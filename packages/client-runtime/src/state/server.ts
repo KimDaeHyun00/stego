@@ -2095,6 +2095,17 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetProviderRuntimeModeLimits,
       staleTimeMs: 5_000,
     }),
+    /**
+     * Live pool member eligibility, cooldowns and usage fractions. Polled only while a
+     * subscriber (pool settings, model picker) holds the atom; the daemon answers cheaply
+     * from memory, so a moderate interval keeps cooldown countdowns honest.
+     */
+    providerPoolStates: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:provider-pool-states",
+      tag: WS_METHODS.serverListProviderPoolStates,
+      staleTimeMs: 10_000,
+      refreshIntervalMs: 30_000,
+    }),
     traceDiagnostics: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:trace-diagnostics",
       tag: WS_METHODS.serverGetTraceDiagnostics,

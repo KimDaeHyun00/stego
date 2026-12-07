@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type ProviderInstanceMutation,
   type ProviderInstanceId,
+  type ProviderPoolMutation,
   ServerSettings,
   type ServerSettingsPatch,
   sessionGrantsScope,
@@ -564,6 +565,18 @@ export function usePersistEnvironmentProviderInstanceMutation(environmentId: Env
     mutateProviderInstance({
       environmentId,
       input: { patch, providerInstanceMutation },
+    });
+}
+
+/** Pool mutations ride the same settings-update RPC as instance mutations. */
+export function usePersistEnvironmentProviderPoolMutation(environmentId: EnvironmentId) {
+  const mutateProviderPool = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  return (providerPoolMutation: ProviderPoolMutation, patch: ServerSettingsPatch = {}) =>
+    mutateProviderPool({
+      environmentId,
+      input: { patch, providerPoolMutation },
     });
 }
 

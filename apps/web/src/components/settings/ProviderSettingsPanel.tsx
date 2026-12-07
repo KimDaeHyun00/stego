@@ -106,6 +106,7 @@ import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
+import { ProviderPoolsSettings } from "./ProviderPoolsSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
@@ -1159,6 +1160,13 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      <ProviderPoolsSettings
+        key={`provider-pools:${environmentId}`}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        readOnly={readOnly}
+      />
 
       <UsageProviderSettings
         key={environmentId}
