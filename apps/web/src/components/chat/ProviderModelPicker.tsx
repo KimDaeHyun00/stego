@@ -1,6 +1,7 @@
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type ProviderInstanceId,
+  type ProviderPoolId,
   type EnvironmentId,
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
@@ -27,6 +28,7 @@ import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import type { PoolPickerEntry } from "../../providerPools";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -92,12 +94,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   environmentId: EnvironmentId | null;
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
+  activePoolId?: ProviderPoolId | undefined;
   model: string;
-  selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
-  onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
+  selectedModels?: ReadonlyArray<{
+    instanceId: ProviderInstanceId;
+    model: string;
+    poolId?: ProviderPoolId | undefined;
+  }>;
+  onToggleModel?: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    selection?: { readonly poolId?: ProviderPoolId | undefined },
+  ) => void;
   lockedProvider: ProviderDriverKind | null;
   lockedContinuationGroupKey?: string | null;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  poolEntries?: ReadonlyArray<PoolPickerEntry>;
   keybindings?: ResolvedKeybindingsConfig;
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   activeProviderIconClassName?: string;
@@ -115,7 +127,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
-  onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  onInstanceModelChange: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    selection?: { readonly poolId?: ProviderPoolId | undefined },
+  ) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -159,6 +175,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
+  const activePoolEntry =
+    props.activePoolId !== undefined
+      ? props.poolEntries?.find((pool) => pool.poolId === props.activePoolId)
+      : undefined;
 
   const activeInstanceId = props.activeInstanceId;
   const selectedInstanceOptions = props.modelOptionsByInstance.get(activeInstanceId) ?? [];
@@ -222,9 +242,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       ?.click();
   };
 
-  const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
+  const handleInstanceModelChange = (
+    instanceId: ProviderInstanceId,
+    model: string,
+    selection?: { readonly poolId?: ProviderPoolId | undefined },
+  ) => {
     if (props.disabled) return;
-    props.onInstanceModelChange(instanceId, model);
+    props.onInstanceModelChange(instanceId, model, selection);
     if (!docked) {
       setIsMenuOpen(false);
       return;
@@ -248,6 +272,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     return {
       ...selection,
       entry,
+      pool: selection.poolId
+        ? props.poolEntries?.find((pool) => pool.poolId === selection.poolId)
+        : undefined,
       label: model
         ? withUnavailable(getTriggerDisplayModelName(model, entry?.driverKind), model.isUnavailable)
         : selection.model,
@@ -306,18 +333,24 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       environmentId={props.environmentId}
       workspaceCwd={props.workspaceCwd ?? null}
       activeInstanceId={activeInstanceId}
+      activePoolId={props.activePoolId}
       model={props.model}
       {...(props.selectedModels !== undefined ? { selectedModels: props.selectedModels } : {})}
       {...(props.onToggleModel
         ? {
-            onToggleModel: (instanceId: ProviderInstanceId, model: string) => {
-              if (!props.disabled) props.onToggleModel?.(instanceId, model);
+            onToggleModel: (
+              instanceId: ProviderInstanceId,
+              model: string,
+              selection?: { readonly poolId?: ProviderPoolId | undefined },
+            ) => {
+              if (!props.disabled) props.onToggleModel?.(instanceId, model, selection);
             },
           }
         : {})}
       lockedProvider={props.lockedProvider}
       lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
       instanceEntries={props.instanceEntries}
+      poolEntries={props.poolEntries ?? []}
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
@@ -407,10 +440,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                     <ProviderInstanceIcon
                       key={`${selection.instanceId}:${selection.model}`}
                       driverKind={selection.entry.driverKind}
-                      displayName={selection.entry.displayName}
-                      accentColor={selection.entry.accentColor}
+                      displayName={selection.pool?.displayName ?? selection.entry.displayName}
+                      accentColor={selection.pool?.accentColor ?? selection.entry.accentColor}
                       acpRegistryAgentId={selection.entry.acpRegistryAgentId}
                       acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
+                      showBadge={selection.pool !== undefined}
+                      {...(selection.pool ? { badgeContent: "pool" as const } : {})}
                       className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
                       iconClassName="size-4"
                     />
@@ -427,11 +462,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             <span data-chat-provider-model-picker-icon className="contents">
               <ProviderInstanceIcon
                 driverKind={activeEntry.driverKind}
-                displayName={activeEntry.displayName}
-                accentColor={activeEntry.accentColor}
+                displayName={activePoolEntry?.displayName ?? activeEntry.displayName}
+                accentColor={activePoolEntry?.accentColor ?? activeEntry.accentColor}
                 acpRegistryAgentId={activeEntry.acpRegistryAgentId}
                 acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
-                showBadge={showInstanceBadge}
+                showBadge={activePoolEntry !== undefined || showInstanceBadge}
+                {...(activePoolEntry ? { badgeContent: "pool" as const } : {})}
                 className="size-4"
                 iconClassName={cn("size-4", props.activeProviderIconClassName)}
                 indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}

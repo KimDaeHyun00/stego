@@ -407,6 +407,7 @@ export function resolveMultipleModelTargets(input: {
         selection.instanceId,
         selection.model,
         providerState.modelOptionsForDispatch,
+        selection.poolId,
       ),
       text: formatOutgoingPrompt({
         provider: provider.driverKind,

@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
+  type ProviderPoolId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -98,7 +99,11 @@ function canonicalModelSelectionOptions(
 }
 
 export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection): boolean {
-  if (left.instanceId !== right.instanceId || left.model !== right.model) {
+  if (
+    left.instanceId !== right.instanceId ||
+    left.model !== right.model ||
+    left.poolId !== right.poolId
+  ) {
     return false;
   }
   const leftOptions = canonicalModelSelectionOptions(left);
@@ -118,10 +123,15 @@ export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection
 export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelSelection): boolean {
   const withoutFastModeOff = (selection: ModelSelection) => {
     const fastMode = selection.options?.find((option) => option.id === "fastMode");
-    return createModelSelection(selection.instanceId, selection.model, [
-      ...(selection.options?.filter((option) => option.id !== "fastMode") ?? []),
-      ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
-    ]);
+    return createModelSelection(
+      selection.instanceId,
+      selection.model,
+      [
+        ...(selection.options?.filter((option) => option.id !== "fastMode") ?? []),
+        ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
+      ],
+      selection.poolId,
+    );
   };
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
 }
@@ -538,11 +548,13 @@ export function createModelSelection(
   instanceId: ProviderInstanceId,
   model: string,
   options?: ReadonlyArray<ProviderOptionSelection> | null,
+  poolId?: ProviderPoolId,
 ): ModelSelection {
   const selections = options ? cloneSelections(options) : [];
   const base: ModelSelection = {
     instanceId,
     model,
+    ...(poolId !== undefined ? { poolId } : {}),
   };
   return selections.length > 0 ? { ...base, options: selections } : base;
 }

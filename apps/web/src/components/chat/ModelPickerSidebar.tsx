@@ -1,5 +1,7 @@
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
+import type { PoolPickerEntry, PoolPickerKey } from "../../providerPools";
+import { poolPickerKey } from "../../providerPools";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { StarIcon } from "lucide-react";
@@ -12,6 +14,39 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
+
+export type ModelPickerSidebarTargetId = ProviderInstanceId | PoolPickerKey | "favorites";
+
+export type ModelPickerSidebarTarget =
+  | {
+      readonly kind: "instance";
+      readonly key: ProviderInstanceId;
+      readonly entry: ProviderInstanceEntry;
+    }
+  | { readonly kind: "pool"; readonly key: PoolPickerKey; readonly pool: PoolPickerEntry };
+
+/** Pools close their driver group: direct accounts first, then the targets that route across them. */
+export function deriveModelPickerSidebarTargets(input: {
+  readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly poolEntries: ReadonlyArray<PoolPickerEntry>;
+}): ReadonlyArray<ModelPickerSidebarTarget> {
+  const out: ModelPickerSidebarTarget[] = [];
+  const poolsByDriver = new Map<PoolPickerEntry["driverKind"], PoolPickerEntry[]>();
+  for (const pool of input.poolEntries) {
+    const bucket = poolsByDriver.get(pool.driverKind) ?? [];
+    bucket.push(pool);
+    poolsByDriver.set(pool.driverKind, bucket);
+  }
+  input.instanceEntries.forEach((entry, index) => {
+    out.push({ kind: "instance", key: entry.instanceId, entry });
+    const next = input.instanceEntries[index + 1];
+    if (next?.driverKind === entry.driverKind) return;
+    for (const pool of poolsByDriver.get(entry.driverKind) ?? []) {
+      out.push({ kind: "pool", key: poolPickerKey(pool.poolId), pool });
+    }
+  });
+  return out;
+}
 
 function describeUnavailableInstance(
   entry: ProviderInstanceEntry,
@@ -56,7 +91,7 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
   messageResolver: MessageResolver;
-  onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
+  onSelectInstance: (instanceId: ModelPickerSidebarTargetId) => void;
   setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
 }) {
   const isUnavailable = !isProviderInstancePickerReady(props.entry);
@@ -136,13 +171,71 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   );
 });
 
+const ModelPickerSidebarPoolItem = memo(function ModelPickerSidebarPoolItem(props: {
+  pool: PoolPickerEntry;
+  targetKey: PoolPickerKey;
+  selected: boolean;
+  disabledPoolKeys: ReadonlySet<PoolPickerKey> | undefined;
+  onSelectInstance: (instanceId: ModelPickerSidebarTargetId) => void;
+}) {
+  const disabled = props.disabledPoolKeys?.has(props.targetKey) ?? false;
+  const button = (
+    <Toolbar.Button
+      className={cn(
+        "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none",
+        disabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
+      )}
+      data-provider-accent-color={props.pool.accentColor}
+      onClick={() => !disabled && props.onSelectInstance(props.targetKey)}
+      disabled={disabled}
+      focusableWhenDisabled={!disabled}
+      aria-pressed={props.selected}
+      type="button"
+      aria-label={props.pool.displayName}
+    >
+      <ProviderInstanceIcon
+        driverKind={props.pool.driverKind}
+        displayName={props.pool.displayName}
+        accentColor={props.pool.accentColor}
+        showBadge
+        badgeContent="pool"
+        className="size-6 z-30"
+        iconClassName="size-5"
+        indicatorBackground={
+          props.selected
+            ? "var(--background)"
+            : "color-mix(in oklab, var(--muted) 30%, transparent)"
+        }
+        badgeClassName="h-3 min-w-3 px-0.5 text-5xs"
+      />
+    </Toolbar.Button>
+  );
+  const trigger = disabled ? <span className="relative block w-full">{button}</span> : button;
+  return (
+    <div className="relative w-full" data-model-picker-provider={props.targetKey}>
+      <Tooltip>
+        <TooltipTrigger render={trigger} />
+        <TooltipPopup
+          side={PICKER_TOOLTIP_SIDE}
+          sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
+          align="center"
+        >
+          {props.pool.displayName}
+        </TooltipPopup>
+      </Tooltip>
+    </div>
+  );
+});
+
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
-  selectedInstanceId: ProviderInstanceId | "favorites";
-  onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
+  selectedInstanceId: ModelPickerSidebarTargetId;
+  onSelectInstance: (instanceId: ModelPickerSidebarTargetId) => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  poolEntries?: ReadonlyArray<PoolPickerEntry>;
   showFavorites?: boolean;
   disabledInstanceIds?: ReadonlySet<ProviderInstanceId>;
+  disabledPoolKeys?: ReadonlySet<PoolPickerKey>;
   selectableUnavailableInstanceIds?: ReadonlySet<ProviderInstanceId>;
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
 }) {
@@ -228,21 +321,35 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             </>
           ) : null}
 
-          {props.instanceEntries.map((entry) => (
-            <ModelPickerSidebarItem
-              key={entry.instanceId}
-              entry={entry}
-              instanceEntries={props.instanceEntries}
-              selected={props.selectedInstanceId === entry.instanceId}
-              hovered={hoveredInstanceId === entry.instanceId}
-              disabledInstanceIds={props.disabledInstanceIds}
-              selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
-              getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
-              messageResolver={m}
-              onSelectInstance={props.onSelectInstance}
-              setHoveredInstanceId={setHoveredInstanceId}
-            />
-          ))}
+          {deriveModelPickerSidebarTargets({
+            instanceEntries: props.instanceEntries,
+            poolEntries: props.poolEntries ?? [],
+          }).map((target) =>
+            target.kind === "pool" ? (
+              <ModelPickerSidebarPoolItem
+                key={target.key}
+                pool={target.pool}
+                targetKey={target.key}
+                selected={props.selectedInstanceId === target.key}
+                disabledPoolKeys={props.disabledPoolKeys}
+                onSelectInstance={props.onSelectInstance}
+              />
+            ) : (
+              <ModelPickerSidebarItem
+                key={target.key}
+                entry={target.entry}
+                instanceEntries={props.instanceEntries}
+                selected={props.selectedInstanceId === target.key}
+                hovered={hoveredInstanceId === target.key}
+                disabledInstanceIds={props.disabledInstanceIds}
+                selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
+                getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
+                messageResolver={m}
+                onSelectInstance={props.onSelectInstance}
+                setHoveredInstanceId={setHoveredInstanceId}
+              />
+            ),
+          )}
         </div>
       </div>
     </Toolbar.Root>

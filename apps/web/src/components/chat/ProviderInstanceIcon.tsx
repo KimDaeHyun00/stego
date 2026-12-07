@@ -1,4 +1,5 @@
 import { type CSSProperties, memo } from "react";
+import { LayersIcon } from "lucide-react";
 
 import {
   normalizeProviderAccentColor,
@@ -93,7 +94,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
   showBadge?: boolean;
-  badgeContent?: "initials" | "none";
+  badgeContent?: "initials" | "none" | "pool";
   size?: "default" | "compact";
   className?: string;
   iconClassName?: string;
@@ -191,7 +192,11 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
           style={{ borderColor: indicatorBackground }}
           aria-hidden
         >
-          {badgeContent === "initials" ? providerInstanceInitials(props.displayName) : null}
+          {badgeContent === "initials" ? (
+            providerInstanceInitials(props.displayName)
+          ) : badgeContent === "pool" ? (
+            <LayersIcon className="size-2" aria-hidden />
+          ) : null}
         </span>
       ) : null}
     </span>

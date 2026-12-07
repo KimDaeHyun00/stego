@@ -14,6 +14,7 @@ import {
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
+  ProviderPoolId,
   ProviderInteractionMode,
   ProviderDriverKind,
   ProviderOptionSelection,
@@ -108,6 +109,7 @@ import { UnifiedSettings } from "@t3tools/contracts/settings";
 const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
+const isProviderPoolId = Schema.is(ProviderPoolId);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
@@ -667,6 +669,7 @@ interface ComposerDraftStoreState {
     nextProviderOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
     options?: {
       instanceId?: ProviderInstanceId | null | undefined;
+      poolId?: ProviderPoolId | null | undefined;
       model?: string | null | undefined;
       persistSticky?: boolean;
     },
@@ -789,6 +792,7 @@ interface ComposerDraftStoreState {
 
 export interface EffectiveComposerModelState {
   selectedModel: string;
+  selectedPoolId?: ProviderPoolId | undefined;
   modelOptions: ProviderOptionSelectionsByProvider | null;
 }
 
@@ -1166,9 +1170,10 @@ function normalizeModelSelection(
   if (!model) {
     return null;
   }
+  const poolId = isProviderPoolId(candidate?.poolId) ? candidate.poolId : undefined;
   if (Array.isArray(candidate?.options)) {
     const selections = coerceProviderOptionSelections(candidate.options);
-    return createModelSelection(instanceId, model, selections) as NormalizedModelSelection;
+    return createModelSelection(instanceId, model, selections, poolId) as NormalizedModelSelection;
   }
   const kindForLegacyOptions = normalizeProviderDriverKind(instanceId);
   const modelOptions = kindForLegacyOptions
@@ -1179,7 +1184,7 @@ function normalizeModelSelection(
       )
     : null;
   const options = kindForLegacyOptions ? modelOptions?.[kindForLegacyOptions] : undefined;
-  return createModelSelection(instanceId, model, options) as NormalizedModelSelection;
+  return createModelSelection(instanceId, model, options, poolId) as NormalizedModelSelection;
 }
 
 type NormalizedModelSelection = Omit<ModelSelection, "instanceId"> & {
@@ -1199,6 +1204,7 @@ function legacySyncModelSelectionOptions(
     modelSelection.instanceId,
     modelSelection.model,
     options,
+    modelSelection.poolId,
   ) as NormalizedModelSelection;
 }
 
@@ -1387,8 +1393,10 @@ export function deriveEffectiveComposerModelState(input: {
       : null,
   );
 
+  const selectedPoolId = activeSelection ? activeSelection.poolId : baseSelection?.poolId;
   return {
     selectedModel,
+    ...(selectedPoolId !== undefined ? { selectedPoolId } : {}),
     modelOptions: draftOptions || storedOptions ? { ...storedOptions, ...draftOptions } : null,
   };
 }
@@ -3293,7 +3301,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextSelection =
               normalized.options !== undefined
                 ? normalized
-                : createModelSelection(normalized.instanceId, normalized.model, current?.options);
+                : createModelSelection(
+                    normalized.instanceId,
+                    normalized.model,
+                    current?.options,
+                    normalized.poolId,
+                  );
             const nextMap: Partial<Record<ProviderInstanceId, ModelSelection>> = {
               ...state.stickyModelSelectionByProvider,
               [normalized.instanceId]: nextSelection,
@@ -3420,6 +3433,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   normalized.instanceId,
                   normalized.model,
                   current?.options,
+                  normalized.poolId,
                 );
               }
             }
@@ -3497,6 +3511,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextMap[instanceKey]?.model ??
                 fallbackModel,
               providerOpts,
+              options?.poolId ?? nextMap[instanceKey]?.poolId,
             );
 
             let nextStickyMap = state.stickyModelSelectionByProvider;
@@ -3518,6 +3533,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                     instanceKey,
                     stickyBase.model,
                     providerOpts,
+                    stickyBase.poolId,
                   );
                 }
                 nextOptionsByModel = {

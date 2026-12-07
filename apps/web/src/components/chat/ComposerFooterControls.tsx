@@ -1,4 +1,9 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import type {
+  ModelSelection,
+  ProviderInstanceId,
+  ProviderPoolId,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
@@ -289,14 +294,19 @@ export function ComposerModelPicker({
   readonly onProviderModelSelect: (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; poolId?: ProviderPoolId | undefined },
   ) => void;
 }) {
   const { instanceEntries, modelOptionsByInstance } = pickerProps;
-  const toggleModel = (instanceId: ProviderInstanceId, model: string) => {
+  const toggleModel = (
+    instanceId: ProviderInstanceId,
+    model: string,
+    selectionTarget?: { readonly poolId?: ProviderPoolId | undefined },
+  ) => {
     const current = multipleModelSelections ?? [selectedModelSelection];
     const matchesModel = (selection: ModelSelection) => {
       if (selection.instanceId !== instanceId) return false;
+      if ((selection.poolId ?? undefined) !== (selectionTarget?.poolId ?? undefined)) return false;
       const entry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
       const resolvedModel = resolveModelPickerSelectedModel({
         driverKind: entry?.driverKind,
@@ -305,10 +315,12 @@ export function ComposerModelPicker({
       });
       return (resolvedModel?.slug ?? selection.model) === model;
     };
+    // A pool is a distinct fanout target even when its representative is the same account:
+    // each spawned thread asks the server to resolve that pool independently.
     const exists = current.some(matchesModel);
     const next = exists
       ? current.filter((selection) => !matchesModel(selection))
-      : [...current, createModelSelection(instanceId, model)];
+      : [...current, createModelSelection(instanceId, model, undefined, selectionTarget?.poolId)];
     if (next.length > 1) {
       onMultipleModelSelectionsChange(next);
     } else {
@@ -316,12 +328,14 @@ export function ComposerModelPicker({
       const remaining = next[0] ?? selectedModelSelection;
       onProviderModelSelect(remaining.instanceId, remaining.model, {
         focusComposer: false,
+        ...(remaining.poolId !== undefined ? { poolId: remaining.poolId } : {}),
       });
     }
   };
   return (
     <ProviderModelPicker
       {...pickerProps}
+      activePoolId={selectedModelSelection.poolId}
       {...(multipleModelsEnabled
         ? {
             ...(multipleModelSelections !== null
@@ -330,9 +344,13 @@ export function ComposerModelPicker({
             onToggleModel: toggleModel,
           }
         : {})}
-      onInstanceModelChange={(instanceId, model) => {
+      onInstanceModelChange={(instanceId, model, selectionTarget) => {
         onMultipleModelSelectionsChange(null);
-        onProviderModelSelect(instanceId, model);
+        onProviderModelSelect(
+          instanceId,
+          model,
+          selectionTarget?.poolId !== undefined ? { poolId: selectionTarget.poolId } : undefined,
+        );
       }}
     />
   );

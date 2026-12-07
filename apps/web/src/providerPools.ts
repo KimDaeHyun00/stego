@@ -16,7 +16,7 @@ import {
 } from "@t3tools/client-runtime/provider-instance-ids";
 import { msg } from "gt-react";
 import type { MessageResolver } from "./i18n/messages";
-import type { ProviderInstanceEntry } from "./providerInstances";
+import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "./providerInstances";
 
 // Keep in sync with the contract's pool slug rule (packages/contracts/src/providerPool.ts).
 export const POOL_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -107,11 +107,34 @@ export function resolvePoolRepresentativeInstance(
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>,
 ): ProviderInstanceId | null {
   const entryById = new Map(instanceEntries.map((entry) => [entry.instanceId, entry]));
-  for (const instanceId of memberInstanceIds) {
-    const entry = entryById.get(instanceId);
+  const entries = memberInstanceIds.map((instanceId) => ({
+    instanceId,
+    entry: entryById.get(instanceId),
+  }));
+  for (const { instanceId, entry } of entries) {
+    if (entry && isProviderInstancePickerReady(entry)) return instanceId;
+  }
+  // A pool with no ready member can still point at an enabled, available account so the picker
+  // can show that account's setup or retained catalog instead of silently disappearing.
+  for (const { instanceId, entry } of entries) {
     if (entry && entry.enabled && entry.isAvailable) return instanceId;
   }
   return null;
+}
+
+/** Sidebar rows and model keys use this pseudo instance id for a pool target. */
+export type PoolPickerKey = `pool:${string}`;
+
+export function poolPickerKey(poolId: ProviderPoolId): PoolPickerKey {
+  return `pool:${poolId}`;
+}
+
+export function parsePoolPickerKey(key: string): ProviderPoolId | null {
+  if (!key.startsWith("pool:")) return null;
+  const poolId = key.slice("pool:".length);
+  return poolId.length <= POOL_ID_MAX_CHARS && POOL_ID_PATTERN.test(poolId)
+    ? ProviderPoolId.make(poolId)
+    : null;
 }
 
 /** A pool as the model picker offers it: one entry, routed through its representative account. */

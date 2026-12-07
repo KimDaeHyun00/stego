@@ -3,6 +3,7 @@ import {
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProviderPoolId,
   type ProviderOptionSelection,
   type ScopedThreadRef,
   type ServerProviderModel,
@@ -47,6 +48,7 @@ type ComposerProviderState = {
 type ComposerTraitsTarget = {
   provider: ProviderDriverKind;
   instanceId: ProviderInstanceId;
+  poolId?: ProviderPoolId | undefined;
   threadRef?: ScopedThreadRef | undefined;
   draftId?: DraftId | undefined;
   onDraftModelOptionsChange?: () => void;
