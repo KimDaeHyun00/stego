@@ -72,6 +72,7 @@ import {
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
   ProviderInstanceId,
+  ProviderPoolError,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderInteractionMode,
   isRuntimeModeAbove,
@@ -218,6 +219,8 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
+import * as PoolService from "../pool/PoolService.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -430,6 +433,8 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  ProviderPoolError,
+  PooldClient.PoolExhausted,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -1787,6 +1792,88 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
       isOrchestrationV2WorkActive(task.status),
   );
 
+/**
+ * A pool id is intent, not an executable provider instance. Resolution happens
+ * at dispatch time so the concrete instance persisted on the thread/run is the
+ * account that actually serves that turn.
+ */
+const resolvePoolModelSelection = Effect.fn("orchestrationV2.resolvePoolModelSelection")(
+  function* (input: { readonly modelSelection: ModelSelection; readonly threadId: string }) {
+    const poolId = input.modelSelection.poolId;
+    if (poolId === undefined) return input.modelSelection;
+    const poolService = yield* Effect.serviceOption(PoolService.PoolService);
+    if (Option.isNone(poolService)) {
+      return yield* new ProviderPoolError({
+        detail: `pool '${poolId}' cannot resolve because the pool service is not running`,
+      });
+    }
+    const resolved = yield* poolService.value.resolveInstance({
+      poolId,
+      threadId: input.threadId,
+    });
+    return {
+      ...input.modelSelection,
+      instanceId: resolved.instanceId,
+    } satisfies ModelSelection;
+  },
+);
+
+/** Resolve explicit pool selections carried by commands that already know their app thread id. */
+const resolvePoolCommandSelection = Effect.fn("orchestrationV2.resolvePoolCommandSelection")(
+  function* (command: DispatchCommand) {
+    // message.dispatch can inherit the thread selection, so it resolves after
+    // its projection decides which selection this message uses.
+    if (command.type === "message.dispatch" || command.type === "delegated_task.request") {
+      return command;
+    }
+    const modelSelection = (command as { readonly modelSelection?: ModelSelection }).modelSelection;
+    if (modelSelection?.poolId === undefined) return command;
+    const resolved = yield* resolvePoolModelSelection({
+      modelSelection,
+      threadId: commandThreadId(command),
+    });
+    if (resolved.instanceId === modelSelection.instanceId) return command;
+    return { ...command, modelSelection: resolved } as DispatchCommand;
+  },
+);
+
+/** Timeline-visible account failover marker; the domain event stream also carries thread.provider-switched. */
+function makePoolFailoverNoticeTurnItem(input: {
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly nodeId: NodeId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly ordinal: number;
+  readonly fromInstanceId: ProviderInstanceId;
+  readonly toInstanceId: ProviderInstanceId;
+  readonly poolId: string;
+  readonly occurredAt: DateTime.Utc;
+}): Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }> {
+  return {
+    id: input.idAllocator.derive.runSignalTurnItem({
+      runId: input.runId,
+      signal: `pool-failover:${input.fromInstanceId}:${input.toInstanceId}`,
+    }),
+    threadId: input.threadId,
+    runId: input.runId,
+    nodeId: input.nodeId,
+    providerThreadId: input.providerThreadId,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: input.ordinal,
+    status: "completed",
+    title: "Provider account failover",
+    startedAt: input.occurredAt,
+    completedAt: input.occurredAt,
+    updatedAt: input.occurredAt,
+    type: "system_notice",
+    level: "info",
+    message: `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${input.toInstanceId}'.`,
+  };
+}
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
@@ -2773,7 +2860,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const modelSelection = yield* resolvePoolModelSelection({
+        modelSelection: queuedRunModelSelection(projection, storedQueuedRun),
+        threadId,
+      });
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -7892,19 +7982,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
+      // Pool failover intentionally continues before the exhausted account's
+      // reset: the explicit target selection is a sibling in the same pool.
+      // Ordinary usage-limit resumes keep the stricter armed-reset rules.
+      const poolFailoverContinuation =
+        run != null &&
+        command.modelSelection?.poolId !== undefined &&
+        command.modelSelection.poolId === run.modelSelection.poolId &&
+        command.modelSelection.instanceId !== run.providerInstanceId;
+      const armedRecoveryDue =
+        recovery?.autoResume === true &&
+        recovery.requestId === command.usageLimitRecoveryRequestId &&
+        recovery.runId === run?.id &&
+        recovery.resetAt === failure?.resetAt &&
+        Date.parse(recovery.resetAt) <= DateTime.toEpochMillis(now) &&
+        projection.thread.providerInstanceId === run?.providerInstanceId;
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
-        !recovery?.autoResume ||
-        recovery.requestId !== command.usageLimitRecoveryRequestId ||
-        recovery.runId !== run.id ||
-        recovery.resetAt !== failure.resetAt ||
-        Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
+        (!poolFailoverContinuation && !armedRecoveryDue) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||
-        projection.thread.providerInstanceId !== run.providerInstanceId ||
         projection.runtimeRequests.some((request) => request.status === "pending") ||
         (projection.thread.snoozedUntil != null &&
           DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now))
@@ -8131,7 +8231,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    let modelSelection = yield* resolvePoolModelSelection({
+      modelSelection: command.modelSelection ?? projection.thread.modelSelection,
+      threadId: command.threadId,
+    });
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -9044,6 +9147,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
     );
     const now = yield* DateTime.now;
+    const usageLimitSourceRun =
+      command.usageLimitContinuationOfRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === command.usageLimitContinuationOfRunId);
+    const poolFailoverNotice =
+      usageLimitSourceRun !== undefined &&
+      modelSelection.poolId !== undefined &&
+      modelSelection.poolId === usageLimitSourceRun.modelSelection.poolId &&
+      modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId
+        ? {
+            fromInstanceId: usageLimitSourceRun.providerInstanceId,
+            poolId: modelSelection.poolId,
+          }
+        : undefined;
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
@@ -9486,6 +9603,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* notificationTasks(command.threadId, message, projection.subagents),
         ),
       });
+      if (poolFailoverNotice !== undefined) {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: makePoolFailoverNoticeTurnItem({
+            idAllocator,
+            threadId: command.threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerThreadId,
+            ordinal: turnItem.ordinal + 1,
+            fromInstanceId: poolFailoverNotice.fromInstanceId,
+            toInstanceId: modelSelection.instanceId,
+            poolId: poolFailoverNotice.poolId,
+            occurredAt: now,
+          }),
+        });
+      }
       if (preparationTurnItem !== null) {
         yield* emitEvent({
           type: "turn-item.updated",
@@ -10555,6 +10694,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* notificationTasks(command.threadId, message, projection.subagents),
       ),
     });
+    if (poolFailoverNotice !== undefined) {
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId,
+        nodeId: rootNodeId,
+        providerInstanceId: modelSelection.instanceId,
+        occurredAt: now,
+        payload: makePoolFailoverNoticeTurnItem({
+          idAllocator,
+          threadId: command.threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerThreadId: providerThread.id,
+          ordinal: turnItem.ordinal + 1,
+          fromInstanceId: poolFailoverNotice.fromInstanceId,
+          toInstanceId: modelSelection.instanceId,
+          poolId: poolFailoverNotice.poolId,
+          occurredAt: now,
+        }),
+      });
+    }
     const forkResolution = nativeForkResolution ?? portableForkResolution;
     if (pendingForkTransfer !== undefined && forkResolution !== null) {
       yield* emitEvent({
@@ -10682,6 +10843,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      const taskNodeId = idAllocator.derive.delegatedTaskNode({
+        commandId: command.commandId,
+      });
+      const childThreadId = idAllocator.derive.delegatedTaskThread({
+        commandId: command.commandId,
+      });
+      const modelSelection = yield* resolvePoolModelSelection({
+        modelSelection: command.modelSelection,
+        threadId: childThreadId,
+      });
+      if (modelSelection.instanceId !== command.modelSelection.instanceId) {
+        command = { ...command, modelSelection };
+      }
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -10694,12 +10868,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
 
       const now = command.createdAt ?? (yield* DateTime.now);
-      const taskNodeId = idAllocator.derive.delegatedTaskNode({
-        commandId: command.commandId,
-      });
-      const childThreadId = idAllocator.derive.delegatedTaskThread({
-        commandId: command.commandId,
-      });
       const childMessageId = idAllocator.derive.delegatedTaskMessage({
         commandId: command.commandId,
       });
@@ -17852,6 +18020,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    command = yield* resolvePoolCommandSelection(command);
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {
@@ -18066,6 +18236,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         receiptThreadId: committed.receipt.threadId,
         commandThreadId: commandThreadId(command),
       });
+    }
+    if (
+      command.type === "thread.archive" ||
+      command.type === "thread.delete" ||
+      ((command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
+        command.modelSelection.poolId === undefined)
+    ) {
+      const poolService = yield* Effect.serviceOption(PoolService.PoolService);
+      if (Option.isSome(poolService)) {
+        for (const threadId of [commandThreadId(command), ...cascadeIds]) {
+          yield* poolService.value.releaseAffinity({ threadId });
+        }
+      }
     }
     if (
       command.type === "queue.resume" ||

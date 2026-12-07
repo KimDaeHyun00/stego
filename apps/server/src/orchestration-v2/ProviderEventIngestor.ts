@@ -22,6 +22,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 
@@ -36,6 +37,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as PoolService from "../pool/PoolService.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
@@ -831,9 +833,30 @@ export const layer: Layer.Layer<
             effect.pipe(
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
+                  if (storedEvents.length === 0 || input.event.type !== "turn.terminal") return;
+                  const poolService = yield* Effect.serviceOption(PoolService.PoolService);
+                  if (Option.isSome(poolService)) {
+                    if (
+                      input.event.status === "failed" &&
+                      input.event.failure.class === "usage_limit"
+                    ) {
+                      const resetAtMs =
+                        input.event.failure.resetAt == null
+                          ? undefined
+                          : Number.isFinite(Date.parse(input.event.failure.resetAt))
+                            ? Date.parse(input.event.failure.resetAt)
+                            : undefined;
+                      yield* poolService.value.reportUsageLimit({
+                        instanceId: input.providerInstanceId,
+                        ...(resetAtMs === undefined ? {} : { resetAtMs }),
+                      });
+                    } else if (input.event.status === "completed") {
+                      yield* poolService.value.reportSuccess({
+                        instanceId: input.providerInstanceId,
+                      });
+                    }
+                  }
                   if (
-                    storedEvents.length === 0 ||
-                    input.event.type !== "turn.terminal" ||
                     input.event.status !== "failed" ||
                     input.event.failure.class !== "usage_limit"
                   )

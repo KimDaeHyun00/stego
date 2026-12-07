@@ -798,15 +798,20 @@ const make = Effect.gen(function* () {
             );
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
-          Effect.flatMap((projection) =>
-            assertProviderInstanceEnabled({
+          Effect.flatMap((projection) => {
+            const selection = command.modelSelection ?? projection.thread.modelSelection;
+            // A pool selection's instance id is only a placeholder until the
+            // orchestrator resolves it; the pool daemon is the authority on member availability.
+            if (selection.poolId !== undefined) return Effect.void;
+            return assertProviderInstanceEnabled({
               projectId: projection.thread.projectId,
               commandId: command.commandId,
-              instanceId: (command.modelSelection ?? projection.thread.modelSelection).instanceId,
-            }),
-          ),
+              instanceId: selection.instanceId,
+            });
+          }),
         );
       case "delegated_task.request":
+        if (command.modelSelection.poolId !== undefined) return Effect.void;
         return orchestrator.getThreadRecords(command.parentThreadId, []).pipe(
           Effect.flatMap((parent) =>
             assertProviderInstanceEnabled({
