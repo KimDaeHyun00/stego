@@ -1,0 +1,54 @@
+{
+  "fixture": "fixtures/claude/01_basic_single_record.jsonl",
+  "inputBytes": 554,
+  "inputSha256": "c1110979775f21c5a8257f4232aeb5091ec61356f1c2521874086661536f701f",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3270017423,
+    "guardLength": 64,
+    "resumeOffset": 554,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "cacheCreation1hTokens": 48,
+      "dedupeKey": "msg_basic:req_basic",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.0123,
+      "sessionId": "claude-basic-session",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 78,
+        "cachedInputTokens": 456,
+        "outputTokens": 42,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 123
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "cacheCreation1hTokens": 48,
+      "dedupeKey": "msg_basic:req_basic",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.0123,
+      "sessionId": "claude-basic-session",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 78,
+        "cachedInputTokens": 456,
+        "outputTokens": 42,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 123
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

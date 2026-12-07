@@ -1,0 +1,144 @@
+{
+  "fixture": "fixtures/codex/09_ledger_transition_flush.jsonl",
+  "inputBytes": 1819,
+  "inputSha256": "07c45497156056212112acaf6261fb87cd9281ec4d2b670a7a59a25f485b26fc",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 392317148,
+    "guardLength": 64,
+    "resumeOffset": 1819,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 50,
+        "output_tokens": 9,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 59
+      },
+      "lastUsageSignature": "{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":11}",
+      "latestCumulativeAtMs": 1785578406000,
+      "malformedRecords": 0,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-flush"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 15
+      },
+      "unresolvedServiceTierTurnId": "turn-flush"
+    },
+    {
+      "dedupeKey": "[\"codex\",\"codex-flush\",\"resp-upgrade\"]",
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 25
+      },
+      "unresolvedServiceTierTurnId": "turn-flush"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "timestampMs": 1785578406000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-flush"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 15
+      },
+      "unresolvedServiceTierTurnId": "turn-flush"
+    },
+    {
+      "dedupeKey": "[\"codex\",\"codex-flush\",\"resp-upgrade\"]",
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 25
+      },
+      "unresolvedServiceTierTurnId": "turn-flush"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-flush",
+      "speed": "standard",
+      "timestampMs": 1785578406000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-flush"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

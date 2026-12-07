@@ -1,0 +1,144 @@
+{
+  "fixture": "fixtures/codex/08_identified_response_ledger.jsonl",
+  "inputBytes": 2614,
+  "inputSha256": "f1a41bed7036c2c725d5cf515daf44603b267df76b326337107d277f65c26bfc",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 1815022024,
+    "guardLength": 64,
+    "resumeOffset": 2614,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 200,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 230
+      },
+      "lastUsageSignature": "{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35}",
+      "latestCumulativeAtMs": 1785578408000,
+      "malformedRecords": 0,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-ledger-2"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": "[\"codex\",\"codex-ledger\",\"resp-1\"]",
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 10,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 80
+      },
+      "unresolvedServiceTierTurnId": "turn-ledger-1"
+    },
+    {
+      "dedupeKey": "[\"codex\",\"codex-ledger\",\"resp-compaction\"]",
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "timestampMs": 1785578405000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 15,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 90
+      },
+      "unresolvedServiceTierTurnId": "turn-ledger-1"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "timestampMs": 1785578408000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 30
+      },
+      "unresolvedServiceTierTurnId": "turn-ledger-2"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "[\"codex\",\"codex-ledger\",\"resp-1\"]",
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 10,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 80
+      },
+      "unresolvedServiceTierTurnId": "turn-ledger-1"
+    },
+    {
+      "dedupeKey": "[\"codex\",\"codex-ledger\",\"resp-compaction\"]",
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "timestampMs": 1785578405000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 15,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 90
+      },
+      "unresolvedServiceTierTurnId": "turn-ledger-1"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-ledger",
+      "speed": "standard",
+      "timestampMs": 1785578408000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 30
+      },
+      "unresolvedServiceTierTurnId": "turn-ledger-2"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

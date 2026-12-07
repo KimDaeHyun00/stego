@@ -1,0 +1,145 @@
+{
+  "fixture": "fixtures/codex/04_resume_restart_counters.jsonl",
+  "inputBytes": 1958,
+  "inputSha256": "7e8aa7c48505ffaf4c85d31337ad193f447137f6a4be15710dcbcb012313e496",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3151741775,
+    "guardLength": 64,
+    "resumeOffset": 1958,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 40,
+        "output_tokens": 7,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 47
+      },
+      "lastUsageSignature": "{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":2,\"reasoning_output_tokens\":0,\"total_tokens\":12}",
+      "latestCumulativeAtMs": 1785578404000,
+      "malformedRecords": 0,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sequenceStartSignature": "[1785578403000,{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35}]",
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-restart"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 100
+      },
+      "unresolvedServiceTierTurnId": "turn-restart"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 30
+      },
+      "unresolvedServiceTierTurnId": "turn-restart"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-restart"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 100
+      },
+      "unresolvedServiceTierTurnId": "turn-restart"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 30
+      },
+      "unresolvedServiceTierTurnId": "turn-restart"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-restart",
+      "speed": "standard",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-restart"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

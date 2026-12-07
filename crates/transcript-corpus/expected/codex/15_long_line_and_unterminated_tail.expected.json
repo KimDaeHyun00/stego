@@ -1,0 +1,94 @@
+{
+  "fixture": "fixtures/codex/15_long_line_and_unterminated_tail.jsonl",
+  "inputBytes": 8500816,
+  "inputSha256": "78ad2cd4969b07a65dc83f10c448dedc58dbf57bd355ea95129c1c817cca1668",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 2750818425,
+    "guardLength": 64,
+    "resumeOffset": 8500558,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 5,
+        "cached_input_tokens": 20,
+        "input_tokens": 100,
+        "output_tokens": 99,
+        "reasoning_output_tokens": 10,
+        "total_tokens": 199
+      },
+      "lastUsageSignature": "{\"input_tokens\":100,\"cached_input_tokens\":20,\"cache_write_input_tokens\":5,\"output_tokens\":99,\"reasoning_output_tokens\":10,\"total_tokens\":199}",
+      "latestCumulativeAtMs": 1785578402000,
+      "malformedRecords": 0,
+      "model": "gpt-5.6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sessionId": "codex-long",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-long"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-5.6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-long",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 20,
+        "outputTokens": 99,
+        "reasoningTokens": 10,
+        "uncachedInputTokens": 75
+      },
+      "unresolvedServiceTierTurnId": "turn-long"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-5.6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-long",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 20,
+        "outputTokens": 99,
+        "reasoningTokens": 10,
+        "uncachedInputTokens": 75
+      },
+      "unresolvedServiceTierTurnId": "turn-long"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-5.6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-long",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 1,
+        "cachedInputTokens": 3,
+        "outputTokens": 21,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 26
+      },
+      "unresolvedServiceTierTurnId": "turn-long"
+    }
+  ]
+}

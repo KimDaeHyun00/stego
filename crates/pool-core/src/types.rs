@@ -59,10 +59,11 @@ pub struct Cooldown {
     pub error_count: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum SelectionPolicy {
     /// Pick the eligible account with the lowest current usage fraction.
+    #[default]
     LeastUsed,
     /// Pick the eligible account whose quota resets soonest (spend the
     /// soon-to-renew budget first).
@@ -71,12 +72,6 @@ pub enum SelectionPolicy {
     RoundRobin,
     /// Lowest priority number first; ties broken by least used.
     Priority,
-}
-
-impl Default for SelectionPolicy {
-    fn default() -> Self {
-        Self::LeastUsed
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

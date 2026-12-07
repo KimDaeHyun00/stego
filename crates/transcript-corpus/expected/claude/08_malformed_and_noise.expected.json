@@ -1,0 +1,84 @@
+{
+  "fixture": "fixtures/claude/08_malformed_and_noise.jsonl",
+  "inputBytes": 1457,
+  "inputSha256": "7858139f7c82ab074c731abfe278cf75de074e12a56a680aff7b37eccfe36649",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 561351513,
+    "guardLength": 64,
+    "resumeOffset": 1457,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "dedupeKey": "msg_noise_before:req_noise_before",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 11,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "msg_noise_after:req_noise_after",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 13,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "msg_noise_before:req_noise_before",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 11,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "msg_noise_after:req_noise_after",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 13,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

@@ -1,7 +1,7 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use std::hint::black_box;
 use stego_pool_core::engine::PoolEngine;
 use stego_pool_core::types::*;
-use std::hint::black_box;
 
 fn make_accounts(n: usize) -> Vec<Account> {
     (0..n)
@@ -54,7 +54,10 @@ fn bench_select_affinity_hit(c: &mut Criterion) {
         let mut now = 2_000u64;
         b.iter(|| {
             now += 1;
-            black_box(e.select(black_box("pool"), black_box("thread-hot"), now).unwrap());
+            black_box(
+                e.select(black_box("pool"), black_box("thread-hot"), now)
+                    .unwrap(),
+            );
         });
     });
 }
@@ -68,23 +71,19 @@ fn bench_select_policy_cold(c: &mut Criterion) {
             ("round_robin", SelectionPolicy::RoundRobin),
             ("priority", SelectionPolicy::Priority),
         ] {
-            group.bench_with_input(
-                BenchmarkId::new(name, n),
-                &n,
-                |b, &n| {
-                    let mut e = engine_with(n, policy);
-                    let mut now = 1_000u64;
-                    let mut thread = 0u64;
-                    b.iter(|| {
-                        now += 1;
-                        thread += 1;
-                        black_box(
-                            e.select(black_box("pool"), black_box(&format!("t-{thread}")), now)
-                                .unwrap(),
-                        );
-                    });
-                },
-            );
+            group.bench_with_input(BenchmarkId::new(name, n), &n, |b, &n| {
+                let mut e = engine_with(n, policy);
+                let mut now = 1_000u64;
+                let mut thread = 0u64;
+                b.iter(|| {
+                    now += 1;
+                    thread += 1;
+                    black_box(
+                        e.select(black_box("pool"), black_box(&format!("t-{thread}")), now)
+                            .unwrap(),
+                    );
+                });
+            });
         }
     }
     group.finish();

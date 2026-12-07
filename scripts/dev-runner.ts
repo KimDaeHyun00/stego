@@ -738,11 +738,13 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
     }
 
     const poolCrate = path.join(repoRoot, "crates/pool-core");
+    // The crates workspace shares one target directory at its root.
+    const poolCratesTarget = path.join(repoRoot, "crates/target");
     const poolBinary =
       (yield* HostProcess.Platform) === "win32" ? "stego-poold.exe" : "stego-poold";
     if (
-      !(yield* exists(path.join(poolCrate, "target/release", poolBinary))) &&
-      !(yield* exists(path.join(poolCrate, "target/debug", poolBinary)))
+      !(yield* exists(path.join(poolCratesTarget, "release", poolBinary))) &&
+      !(yield* exists(path.join(poolCratesTarget, "debug", poolBinary)))
     ) {
       yield* Effect.logInfo("[dev-runner] building the pool daemon (first start only).");
       const exitCode = yield* ChildProcess.make(

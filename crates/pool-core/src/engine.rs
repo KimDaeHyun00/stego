@@ -29,6 +29,9 @@ pub enum SelectError {
     Exhausted(PoolExhausted),
 }
 
+pub type ExportedCooldowns = Vec<(AccountId, Cooldown)>;
+pub type ExportedAffinity = Vec<(ThreadId, AccountId, u64)>;
+
 #[derive(Debug, Default)]
 pub struct PoolEngine {
     accounts: BTreeMap<AccountId, Account>,
@@ -63,7 +66,8 @@ impl PoolEngine {
         for pool in self.pools.values_mut() {
             pool.accounts.retain(|id| id != account_id);
         }
-        self.affinity.retain(|_, entry| entry.account_id != account_id);
+        self.affinity
+            .retain(|_, entry| entry.account_id != account_id);
     }
 
     pub fn report_usage(&mut self, snapshot: UsageSnapshot) {
@@ -123,22 +127,23 @@ impl PoolEngine {
 
     /// Bulk-restore runtime state after a daemon restart. The server owns
     /// durable state and rehydrates cooldowns and affinity entries here.
-    pub fn restore_state(
-        &mut self,
-        cooldowns: Vec<(AccountId, Cooldown)>,
-        affinity: Vec<(ThreadId, AccountId, u64)>,
-    ) {
+    pub fn restore_state(&mut self, cooldowns: ExportedCooldowns, affinity: ExportedAffinity) {
         for (account_id, cooldown) in cooldowns {
             self.cooldowns.insert(account_id, cooldown);
         }
         for (thread_id, account_id, last_used_at_ms) in affinity {
-            self.affinity
-                .insert(thread_id, AffinityEntry { account_id, last_used_at_ms });
+            self.affinity.insert(
+                thread_id,
+                AffinityEntry {
+                    account_id,
+                    last_used_at_ms,
+                },
+            );
         }
     }
 
     /// Export live cooldowns and affinity so the server can persist them.
-    pub fn export_state(&self) -> (Vec<(AccountId, Cooldown)>, Vec<(ThreadId, AccountId, u64)>) {
+    pub fn export_state(&self) -> (ExportedCooldowns, ExportedAffinity) {
         let cooldowns = self
             .cooldowns
             .iter()
@@ -169,22 +174,21 @@ impl PoolEngine {
     }
 
     fn earliest_reset(&self, account_id: &str) -> Option<u64> {
-        self.usage.get(account_id).and_then(|u| {
-            u.windows
-                .iter()
-                .filter_map(|w| w.reset_at_ms)
-                .min()
-        })
+        self.usage
+            .get(account_id)
+            .and_then(|u| u.windows.iter().filter_map(|w| w.reset_at_ms).min())
     }
 
     fn is_eligible(&self, account: &Account, threshold: f64, now_ms: u64) -> bool {
         if !account.enabled {
             return false;
         }
-        if let Some(c) = self.cooldowns.get(&account.id) {
-            if c.until_ms > now_ms {
-                return false;
-            }
+        if self
+            .cooldowns
+            .get(&account.id)
+            .is_some_and(|cooldown| cooldown.until_ms > now_ms)
+        {
+            return false;
         }
         self.effective_fraction(&account.id) < threshold
     }
@@ -498,7 +502,7 @@ mod tests {
         let mut e = engine_with(SelectionPolicy::LeastUsed);
         e.report_rate_limited("a", CooldownKind::Error, None, 1_000);
         e.report_success("a");
-        assert!(e.cooldowns.get("a").is_none());
+        assert!(!e.cooldowns.contains_key("a"));
     }
 
     #[test]

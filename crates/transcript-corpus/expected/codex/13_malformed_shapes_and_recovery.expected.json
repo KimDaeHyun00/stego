@@ -1,0 +1,146 @@
+{
+  "fixture": "fixtures/codex/13_malformed_shapes_and_recovery.jsonl",
+  "inputBytes": 2868,
+  "inputSha256": "e1374f3447c3c31e87eb736dae638319cf9473988307c6d0a7f80b2c0120d109",
+  "malformedRecords": [1785578403000, 1785578405000, 1785578406000],
+  "position": {
+    "guardHash": 3455839433,
+    "guardLength": 64,
+    "resumeOffset": 2868,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 160,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 190
+      },
+      "lastUsageSignature": "{\"input_tokens\":20,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":3,\"reasoning_output_tokens\":0,\"total_tokens\":23}",
+      "latestCumulativeAtMs": 1785578409000,
+      "malformedRecordTimestamps": [1785578403000, 1785578405000, 1785578406000],
+      "malformedRecords": 3,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sequenceStartSignature": "[1785578402000,{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120}]",
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-malformed"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 100
+      },
+      "unresolvedServiceTierTurnId": "turn-malformed"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-malformed"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "timestampMs": 1785578409000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 20
+      },
+      "unresolvedServiceTierTurnId": "turn-malformed"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 100
+      },
+      "unresolvedServiceTierTurnId": "turn-malformed"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-malformed"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-malformed",
+      "speed": "standard",
+      "timestampMs": 1785578409000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 20
+      },
+      "unresolvedServiceTierTurnId": "turn-malformed"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

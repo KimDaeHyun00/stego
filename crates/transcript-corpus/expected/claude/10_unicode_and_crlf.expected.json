@@ -1,0 +1,84 @@
+{
+  "fixture": "fixtures/claude/10_unicode_and_crlf.jsonl",
+  "inputBytes": 978,
+  "inputSha256": "40be9b187d7c68d5932ade9977f465798bd9583de869e77454e542b03b11c7e2",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 1139842943,
+    "guardLength": 64,
+    "resumeOffset": 978,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "dedupeKey": "msg_unicode_1:req_unicode_1",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "세션-α",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 6,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "msg_unicode_2:req_unicode_2",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "세션-α",
+      "speed": "standard",
+      "timestampMs": 1785578401123,
+      "totals": {
+        "cacheCreationTokens": 4,
+        "cachedInputTokens": 21,
+        "outputTokens": 7,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "msg_unicode_1:req_unicode_1",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "세션-α",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 6,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "msg_unicode_2:req_unicode_2",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "세션-α",
+      "speed": "standard",
+      "timestampMs": 1785578401123,
+      "totals": {
+        "cacheCreationTokens": 4,
+        "cachedInputTokens": 21,
+        "outputTokens": 7,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

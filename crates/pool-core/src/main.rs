@@ -1,14 +1,19 @@
-//! stego-poold: stdio JSON-lines daemon exposing the pool selection engine.
+//! stego-poold: stdio JSON-lines daemon exposing the pool selection engine and
+//! high-performance transcript scanning.
 //!
 //! Protocol mirrors native/resource-monitor conventions: one JSON object per
 //! line in each direction, camelCase fields, `type`-tagged commands and
 //! responses, monotonic `id` echo for request/response correlation.
 
 use serde::{Deserialize, Serialize};
-use stego_pool_core::engine::PoolEngine;
-use stego_pool_core::types::*;
 use std::io::{BufRead, BufWriter, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
+use stego_pool_core::engine::PoolEngine;
+use stego_pool_core::scan::{
+    ScanBatchEntry, ScanDocument, ScanOptions, ScanResponseMode, scan_batch, scan_path,
+};
+use stego_pool_core::types::*;
+use transcript_scan::Provider;
 
 const PROTOCOL_VERSION: u32 = 1;
 
@@ -20,7 +25,11 @@ fn now_ms() -> u64 {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum Command {
     Hello {
         id: u64,
@@ -81,6 +90,26 @@ enum Command {
     ExportState {
         id: u64,
     },
+    ScanFile {
+        id: u64,
+        path: String,
+        provider: Provider,
+        #[serde(default)]
+        response_mode: ScanResponseMode,
+        #[serde(default)]
+        include_scan_cache: bool,
+    },
+    ScanBatch {
+        id: u64,
+        paths: Vec<String>,
+        provider: Provider,
+        #[serde(default)]
+        parallelism: Option<usize>,
+        #[serde(default)]
+        response_mode: ScanResponseMode,
+        #[serde(default)]
+        include_scan_cache: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -103,11 +132,16 @@ pub struct AffinityWireEntry {
 }
 
 #[derive(Debug, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 enum Response {
     Hello {
         id: u64,
         protocol_version: u32,
+        capabilities: Vec<&'static str>,
     },
     Ok {
         id: u64,
@@ -135,6 +169,21 @@ enum Response {
         cooldowns: Vec<CooldownEntry>,
         affinity: Vec<AffinityWireEntry>,
     },
+    ScanFileResult {
+        id: u64,
+        scan: ScanDocument,
+    },
+    ScanBatchResult {
+        id: u64,
+        results: Vec<ScanBatchEntry>,
+        total_bytes: u64,
+        wall_ms: f64,
+        scan_ms: f64,
+        serialization_ms: f64,
+        parallelism: usize,
+        scanned_files: usize,
+        failed_files: usize,
+    },
     Error {
         id: u64,
         message: String,
@@ -146,6 +195,7 @@ fn handle(engine: &mut PoolEngine, command: Command) -> Response {
         Command::Hello { id } => Response::Hello {
             id,
             protocol_version: PROTOCOL_VERSION,
+            capabilities: vec!["pool", "scan"],
         },
         Command::Configure {
             id,
@@ -257,12 +307,60 @@ fn handle(engine: &mut PoolEngine, command: Command) -> Response {
                     .collect(),
                 affinity: affinity
                     .into_iter()
-                    .map(|(thread_id, account_id, last_used_at_ms)| AffinityWireEntry {
-                        thread_id,
-                        account_id,
-                        last_used_at_ms,
-                    })
+                    .map(
+                        |(thread_id, account_id, last_used_at_ms)| AffinityWireEntry {
+                            thread_id,
+                            account_id,
+                            last_used_at_ms,
+                        },
+                    )
                     .collect(),
+            }
+        }
+        Command::ScanFile {
+            id,
+            path,
+            provider,
+            response_mode,
+            include_scan_cache,
+        } => {
+            let options = ScanOptions {
+                response_mode,
+                include_scan_cache,
+            };
+            match scan_path(&path, provider, options) {
+                Ok(scan) => Response::ScanFileResult { id, scan },
+                Err(error) => Response::Error {
+                    id,
+                    message: format!("{path}: {error}"),
+                },
+            }
+        }
+        Command::ScanBatch {
+            id,
+            paths,
+            provider,
+            parallelism,
+            response_mode,
+            include_scan_cache,
+        } => {
+            let options = ScanOptions {
+                response_mode,
+                include_scan_cache,
+            };
+            match scan_batch(&paths, provider, parallelism, options) {
+                Ok(outcome) => Response::ScanBatchResult {
+                    id,
+                    results: outcome.results,
+                    total_bytes: outcome.total_bytes,
+                    wall_ms: outcome.wall_ms,
+                    scan_ms: outcome.scan_ms,
+                    serialization_ms: outcome.serialization_ms,
+                    parallelism: outcome.parallelism,
+                    scanned_files: outcome.scanned_files,
+                    failed_files: outcome.failed_files,
+                },
+                Err(message) => Response::Error { id, message },
             }
         }
     }
@@ -271,7 +369,10 @@ fn handle(engine: &mut PoolEngine, command: Command) -> Response {
 fn main() {
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    let mut out = BufWriter::new(stdout.lock());
+    // Scan batches can be multi-megabyte single-line responses. A larger buffer avoids turning
+    // JSON serialization into thousands of small pipe writes while preserving the flush-per-line
+    // response contract.
+    let mut out = BufWriter::with_capacity(1024 * 1024, stdout.lock());
     let mut engine = PoolEngine::new();
 
     for line in stdin.lock().lines() {
@@ -294,6 +395,87 @@ fn main() {
         }
         if out.write_all(b"\n").is_err() || out.flush().is_err() {
             break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn existing_ok_response_shape_is_unchanged() {
+        let value = serde_json::to_value(Response::Ok { id: 3 }).expect("response serializes");
+        assert_eq!(value, json!({"type":"ok","id":3}));
+    }
+
+    #[test]
+    fn hello_response_shape_is_additive() {
+        let value = serde_json::to_value(Response::Hello {
+            id: 7,
+            protocol_version: PROTOCOL_VERSION,
+            capabilities: vec!["pool", "scan"],
+        })
+        .expect("response serializes");
+        assert_eq!(
+            value,
+            json!({
+                "type":"hello",
+                "id":7,
+                "protocolVersion":1,
+                "capabilities":["pool","scan"]
+            })
+        );
+    }
+
+    #[test]
+    fn scan_file_command_parses_camel_case_with_full_defaults() {
+        let command: Command = serde_json::from_str(
+            r#"{"type":"scanFile","id":9,"path":"fixture.jsonl","provider":"claude"}"#,
+        )
+        .expect("scanFile command parses");
+        match command {
+            Command::ScanFile {
+                id,
+                path,
+                provider,
+                response_mode,
+                include_scan_cache,
+            } => {
+                assert_eq!(id, 9);
+                assert_eq!(path, "fixture.jsonl");
+                assert_eq!(provider, Provider::Claude);
+                assert_eq!(response_mode, ScanResponseMode::Full);
+                assert!(!include_scan_cache);
+            }
+            other => panic!("expected scanFile command, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn scan_batch_command_parses_optional_tuning_fields() {
+        let command: Command = serde_json::from_str(
+            r#"{"type":"scanBatch","id":10,"paths":["a.jsonl"],"provider":"codex","parallelism":8,"responseMode":"summary","includeScanCache":true}"#,
+        )
+        .expect("scanBatch command parses");
+        match command {
+            Command::ScanBatch {
+                id,
+                paths,
+                provider,
+                parallelism,
+                response_mode,
+                include_scan_cache,
+            } => {
+                assert_eq!(id, 10);
+                assert_eq!(paths, vec!["a.jsonl".to_owned()]);
+                assert_eq!(provider, Provider::Codex);
+                assert_eq!(parallelism, Some(8));
+                assert_eq!(response_mode, ScanResponseMode::Summary);
+                assert!(include_scan_cache);
+            }
+            other => panic!("expected scanBatch command, got {other:?}"),
         }
     }
 }

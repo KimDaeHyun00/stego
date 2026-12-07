@@ -1,0 +1,84 @@
+{
+  "fixture": "fixtures/claude/13_very_long_line.jsonl",
+  "inputBytes": 8500960,
+  "inputSha256": "141b07a91d4eca8915f2e2e4abf0f0f19fd0ee2ef46005bc2be205e6bf1ebc57",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 2717231910,
+    "guardLength": 64,
+    "resumeOffset": 8500960,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "dedupeKey": "msg_big:req_big",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.25,
+      "sessionId": "claude-session-1",
+      "speed": "fast",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 20,
+        "outputTokens": 42,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "msg_after_big:req_after_big",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 7,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "msg_big:req_big",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.25,
+      "sessionId": "claude-session-1",
+      "speed": "fast",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 20,
+        "outputTokens": 42,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "msg_after_big:req_after_big",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 7,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

@@ -129,9 +129,12 @@ const make = Effect.fn("pool.pooldBinary.make")(function* () {
           path.join("target", "release"),
           path.join("target", "debug"),
         ];
+  // The crates workspace shares one target directory at its root; per-member
+  // target directories are never produced and a stale pre-workspace binary there
+  // would silently lack scan capabilities, so they are not candidates.
   const sourceCandidates = [
-    path.resolve(import.meta.dirname, "../../../../crates/pool-core"),
-    path.resolve(import.meta.dirname, "../../../crates/pool-core"),
+    path.resolve(import.meta.dirname, "../../../../crates"),
+    path.resolve(import.meta.dirname, "../../../crates"),
   ].flatMap((crateDirectory) =>
     cargoOutputDirectories.map((directory) => path.join(crateDirectory, directory, executableName)),
   );
