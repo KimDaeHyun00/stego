@@ -650,8 +650,8 @@ const runRepoScript = Effect.fn("dev-runner.runRepoScript")(function* (
 
 /**
  * The first start in a worktree seeds its empty database from a small live database,
- * builds the native resource monitor, and warms the web dependency cache. Each step
- * checks for its own output, so later starts skip it.
+ * builds the native resource monitor and pool daemon, and warms the web dependency
+ * cache. Each step checks for its own output, so later starts skip it.
  */
 const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (input: {
   readonly mode: DevMode;
@@ -733,6 +733,37 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
       if (exitCode !== 0) {
         yield* Effect.logWarning(
           "[dev-runner] could not build the resource monitor; starting without process telemetry. Install Rust and run `vp run build:resource-monitor`.",
+        );
+      }
+    }
+
+    const poolCrate = path.join(repoRoot, "crates/pool-core");
+    const poolBinary =
+      (yield* HostProcess.Platform) === "win32" ? "stego-poold.exe" : "stego-poold";
+    if (
+      !(yield* exists(path.join(poolCrate, "target/release", poolBinary))) &&
+      !(yield* exists(path.join(poolCrate, "target/debug", poolBinary)))
+    ) {
+      yield* Effect.logInfo("[dev-runner] building the pool daemon (first start only).");
+      const exitCode = yield* ChildProcess.make(
+        "cargo",
+        ["build", "--locked", "--release", "--manifest-path", path.join(poolCrate, "Cargo.toml")],
+        {
+          cwd: repoRoot,
+          stdin: "ignore",
+          stdout: "inherit",
+          stderr: "inherit",
+          env: input.env,
+          extendEnv: false,
+        },
+      ).pipe(
+        Effect.flatMap((child) => child.exitCode),
+        Effect.scoped,
+        Effect.orElseSucceed(() => -1),
+      );
+      if (exitCode !== 0) {
+        yield* Effect.logWarning(
+          "[dev-runner] could not build the pool daemon; starting without account pooling. Install Rust and run `vp run build:pool-core`.",
         );
       }
     }
