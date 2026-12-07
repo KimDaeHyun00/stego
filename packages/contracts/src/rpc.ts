@@ -218,6 +218,11 @@ import {
 } from "./provider.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
+  ProviderPoolError,
+  ProviderPoolMutation,
+  ProviderPoolStatesResult,
+} from "./providerPool.ts";
+import {
   IssueCandidates,
   IssueCandidatesInput,
   IssueCommentInput,
@@ -654,6 +659,7 @@ export const WS_METHODS = {
   peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  serverListProviderPoolStates: "server.listProviderPoolStates",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
@@ -1153,6 +1159,7 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   payload: Schema.Struct({
     patch: ClientServerSettingsPatch,
     providerInstanceMutation: Schema.optionalKey(ProviderInstanceMutation),
+    providerPoolMutation: Schema.optionalKey(ProviderPoolMutation),
     /** Opt-in: encode the reply as default-stripped sparse settings when `settingsDefaultsDigest` matches. */
     sparseResult: Schema.optionalKey(Schema.Boolean),
     /** Compiled digest of client default `ServerSettings`; mismatches fall back to full settings. */
@@ -1160,6 +1167,12 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
   }),
   success: ServerSettingsUpdateResult,
   error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+const WsServerListProviderPoolStatesRpc = Rpc.make(WS_METHODS.serverListProviderPoolStates, {
+  payload: Schema.Struct({}),
+  success: ProviderPoolStatesResult,
+  error: Schema.Union([ProviderPoolError, EnvironmentAuthorizationError]),
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
@@ -2736,6 +2749,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
   WsServerUpdateSettingsRpc,
+  WsServerListProviderPoolStatesRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsThreadHandoffOptionsRpc,

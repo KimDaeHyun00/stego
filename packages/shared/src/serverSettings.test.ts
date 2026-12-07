@@ -3,6 +3,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderPoolId,
   SecretProviderId,
   SecretProviderKind,
   ServerSettings,
@@ -468,6 +469,37 @@ describe("serverSettings helpers", () => {
 
     const removed = applyServerSettingsPatch(added, { secretProviders: { [personal]: null } });
     expect(Object.keys(removed.secretProviders)).toEqual([work]);
+  });
+
+  it("upserts and removes providerPools per entry so concurrent edits cannot clobber", () => {
+    const team = ProviderPoolId.make("team");
+    const overflow = ProviderPoolId.make("overflow");
+    const pool = (driver: string) => ({
+      driver: ProviderDriverKind.make(driver),
+      memberInstanceIds: [],
+      strategy: "leastUsed" as const,
+      autoFailover: true,
+      stickyThread: true,
+      enabled: true,
+    });
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerPools: { [team]: pool("claudeAgent") },
+    };
+
+    const added = applyServerSettingsPatch(current, {
+      providerPools: { [overflow]: pool("codex") },
+    });
+    expect(Object.keys(added.providerPools)).toEqual([team, overflow]);
+
+    const removed = applyServerSettingsPatch(added, { providerPools: { [team]: null } });
+    expect(Object.keys(removed.providerPools)).toEqual([overflow]);
+    // Pool entries replace wholly, like every per-entry map: an omitted field does not survive.
+    const edited = applyServerSettingsPatch(added, {
+      providerPools: { [team]: { ...pool("claudeAgent"), strategy: "priority" } },
+    });
+    expect(edited.providerPools[team]?.strategy).toBe("priority");
+    expect(edited.providerPools[overflow]?.strategy).toBe("leastUsed");
   });
 
   it("stores background activity profiles as a versioned object and syncs legacy aliases", () => {

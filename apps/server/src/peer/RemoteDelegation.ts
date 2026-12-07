@@ -374,7 +374,16 @@ const make = Effect.gen(function* () {
         {
           projectId,
           title,
-          modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+          modelSelection: {
+            instanceId,
+            model,
+            ...(options === undefined ? {} : { options }),
+            // Pool intent inherits with the account, as options do. A peer without
+            // that pool configured falls back to the concrete instanceId it rides on.
+            ...(instanceId === inherited.instanceId && inherited.poolId !== undefined
+              ? { poolId: inherited.poolId }
+              : {}),
+          },
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
           ...(interactionMode === undefined ? {} : { interactionMode }),
           message: task,

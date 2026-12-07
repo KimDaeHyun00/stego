@@ -5,11 +5,18 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderOptionSelections } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderPoolId } from "./providerPool.ts";
 
 const ModelSelectionWire = Schema.Struct({
   instanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
   options: Schema.optionalKey(ProviderOptionSelections),
+  /**
+   * The routing pool this selection resolves through, when the user picked one.
+   * `instanceId` stays the concrete account the pool last resolved to; the server
+   * re-resolves at dispatch while the pool intent survives on the thread.
+   */
+  poolId: Schema.optionalKey(ProviderPoolId),
 });
 
 const ModelSelectionSource = Schema.Struct({
@@ -18,6 +25,7 @@ const ModelSelectionSource = Schema.Struct({
   model: Schema.Unknown,
   // Keep decoding array or object forms; advertised MCP JSON Schema uses the object map.
   options: Schema.optional(Schema.NullOr(ProviderOptionSelections)),
+  poolId: Schema.optionalKey(ProviderPoolId),
 });
 
 export const ModelSelection = ModelSelectionSource.pipe(
@@ -36,6 +44,7 @@ export const ModelSelection = ModelSelectionSource.pipe(
           model: raw.model,
         };
         if (raw.options !== undefined && raw.options !== null) base.options = raw.options;
+        if (raw.poolId !== undefined) base.poolId = raw.poolId;
         return Effect.succeed(base as typeof ModelSelectionWire.Encoded);
       },
       encode: (value) => {
@@ -44,6 +53,7 @@ export const ModelSelection = ModelSelectionSource.pipe(
           model: value.model,
         };
         if (value.options !== undefined) base.options = value.options;
+        if (value.poolId !== undefined) base.poolId = value.poolId;
         return Effect.succeed(base as typeof ModelSelectionSource.Type);
       },
     }),
