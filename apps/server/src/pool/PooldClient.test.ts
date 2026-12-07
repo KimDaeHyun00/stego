@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - this test builds or reuses the real Rust daemon binary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
@@ -22,22 +23,9 @@ const repoRoot = NodePath.resolve(import.meta.dirname, "../../../..");
 const crateManifestPath = NodePath.join(repoRoot, "crates", "pool-core", "Cargo.toml");
 const executableName =
   HostProcess.Platform.defaultValue() === "win32" ? "stego-poold.exe" : "stego-poold";
-const debugBinaryPath = NodePath.join(
-  repoRoot,
-  "crates",
-  "pool-core",
-  "target",
-  "debug",
-  executableName,
-);
-const releaseBinaryPath = NodePath.join(
-  repoRoot,
-  "crates",
-  "pool-core",
-  "target",
-  "release",
-  executableName,
-);
+// The crates workspace shares one target directory at its root.
+const debugBinaryPath = NodePath.join(repoRoot, "crates", "target", "debug", executableName);
+const releaseBinaryPath = NodePath.join(repoRoot, "crates", "target", "release", executableName);
 const cargoAvailable =
   NodeChildProcess.spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
 const binaryExistsAtTestStart = [debugBinaryPath, releaseBinaryPath].some((candidate) =>
@@ -61,6 +49,35 @@ beforeAll(() => {
     throw new Error("failed to build the pool daemon test binary");
   }
 });
+
+const CLAUDE_FIXTURE_LINE = JSON.stringify({
+  type: "assistant",
+  timestamp: "2026-08-01T10:00:00.000Z",
+  sessionId: "claude-basic-session",
+  requestId: "req_basic",
+  cwd: "/workspaces/fixture-project",
+  uuid: "uuid-msg_basic",
+  message: {
+    id: "msg_basic",
+    type: "message",
+    role: "assistant",
+    content: [{ type: "text", text: "fixture response" }],
+    stop_reason: null,
+    usage: {
+      input_tokens: 123,
+      cache_read_input_tokens: 456,
+      cache_creation_input_tokens: 78,
+      output_tokens: 42,
+      cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 48 },
+    },
+    model: "claude-sonnet-4-6",
+  },
+  costUSD: 0.0123,
+});
+
+const scanFixtureDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "stego-poold-scan-test-"));
+const claudeFixturePath = NodePath.join(scanFixtureDir, "session.jsonl");
+NodeFS.writeFileSync(claudeFixturePath, `${CLAUDE_FIXTURE_LINE}\n`);
 
 const accountA: PooldClient.PoolAccountInput = {
   id: "account-a",
@@ -247,5 +264,142 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)("PooldClient", () =
         expect(spawned.handle).not.toBe(firstDaemon);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.live("advertises pool and scan capabilities", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const capabilities = yield* client.capabilities;
+      expect(capabilities).toContain("pool");
+      expect(capabilities).toContain("scan");
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("scanFile returns the production scan document for a transcript", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const scan = yield* client.scanFile({ path: claudeFixturePath, provider: "claude" });
+      expect(scan.schema).toBe("stego-transcript-scan/v1");
+      expect(scan.provider).toBe("claude");
+      expect(scan.path).toBe(claudeFixturePath);
+      expect(scan.responseMode).toBe("full");
+      expect(scan.resumed).toBe(false);
+      expect(scan.inputBytes).toBe(NodeFS.statSync(claudeFixturePath).size);
+      expect(scan.records).toHaveLength(1);
+      const record = scan.records?.[0];
+      expect(record).toMatchObject({
+        provider: "claude",
+        timestampMs: Date.parse("2026-08-01T10:00:00.000Z"),
+        model: "claude-sonnet-4-6",
+        sessionId: "claude-basic-session",
+        totals: {
+          uncachedInputTokens: 123,
+          cachedInputTokens: 456,
+          cacheCreationTokens: 78,
+          outputTokens: 42,
+          reasoningTokens: 0,
+        },
+        cacheCreation1hTokens: 48,
+        reportedCostUsd: 0.0123,
+        speed: "standard",
+        dedupeKey: "msg_basic:req_basic",
+      });
+      expect(scan.tailRecords).toEqual([]);
+      expect(scan.malformedRecords).toEqual([]);
+      expect(scan.position.resumeOffset).toBe(scan.inputBytes);
+      expect(scan.position.guardLength).toBe(Math.min(64, scan.inputBytes));
+      expect(typeof scan.position.guardHash).toBe("number");
+      expect(scan.scanCacheCommittedRecords).toBeUndefined();
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("scanFile honors summary mode and the scan-cache projection", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const summary = yield* client.scanFile({
+        path: claudeFixturePath,
+        provider: "claude",
+        responseMode: "summary",
+      });
+      expect(summary.responseMode).toBe("summary");
+      expect(summary.records).toBeUndefined();
+      expect(summary.recordCount).toBe(1);
+      expect(summary.tailRecordCount).toBe(0);
+      expect(summary.malformedRecordCount).toBe(0);
+      expect(summary.scanCacheCommittedRecordCount).toBeUndefined();
+
+      const projected = yield* client.scanFile({
+        path: claudeFixturePath,
+        provider: "claude",
+        includeScanCache: true,
+      });
+      expect(projected.scanCacheCommittedRecords).toHaveLength(1);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("scanFile surfaces a missing file as a typed daemon error", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const error = yield* client
+        .scanFile({ path: NodePath.join(scanFixtureDir, "missing.jsonl"), provider: "claude" })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("PooldDaemonError");
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("scanBatch preserves input order with per-file error entries", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const missing = NodePath.join(scanFixtureDir, "missing.jsonl");
+      const batch = yield* client.scanBatch({
+        paths: [claudeFixturePath, missing, claudeFixturePath],
+        provider: "claude",
+      });
+      expect(batch.results).toHaveLength(3);
+      expect(batch.results.map((result) => result.path)).toEqual([
+        claudeFixturePath,
+        missing,
+        claudeFixturePath,
+      ]);
+      const [first, second, third] = batch.results;
+      expect(first?.status).toBe("ok");
+      expect(second?.status).toBe("error");
+      expect(third?.status).toBe("ok");
+      if (first?.status === "ok" && third?.status === "ok") {
+        // Duplicate paths are scanned once per occurrence.
+        expect(first.scan.records).toHaveLength(1);
+        expect(third.scan.records).toHaveLength(1);
+      }
+      if (second?.status === "error") {
+        expect(second.message).toContain("missing.jsonl");
+      }
+      expect(batch.scannedFiles).toBe(2);
+      expect(batch.failedFiles).toBe(1);
+      expect(batch.totalBytes).toBe(2 * NodeFS.statSync(claudeFixturePath).size);
+      expect(batch.parallelism).toBeGreaterThan(0);
+      expect(batch.scanMs).toBeGreaterThanOrEqual(0);
+      expect(batch.wallMs).toBeGreaterThanOrEqual(batch.scanMs);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("scanBatch accepts an empty path list", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const batch = yield* client.scanBatch({ paths: [], provider: "claude" });
+      expect(batch.results).toEqual([]);
+      expect(batch.scannedFiles).toBe(0);
+      expect(batch.failedFiles).toBe(0);
+      expect(batch.parallelism).toBe(0);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("pool commands still answer after scan commands in one session", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      yield* client.scanFile({ path: claudeFixturePath, provider: "claude" });
+      yield* client.configure([pool], [accountA, accountB]);
+      const selection = yield* client.select("pool-1", "thread-after-scan");
+      expect(selection.accountId).toBe("account-a");
+    }).pipe(Effect.provide(makeLayer())),
   );
 });

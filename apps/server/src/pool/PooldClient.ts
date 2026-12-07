@@ -22,6 +22,9 @@ const POOLD_PROTOCOL_VERSION = 1;
 
 const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 const REQUEST_TIMEOUT = Duration.seconds(5);
+// Scanning streams tens of MiB per batch through a sequential pipe; a cold corpus can
+// legitimately take seconds to minutes where a pool command would already be wedged.
+const SCAN_REQUEST_TIMEOUT = Duration.minutes(30);
 
 export const WindowUsage = Schema.Struct({
   kind: Schema.String,
@@ -167,10 +170,97 @@ export interface RestoreStateInput {
   }>;
 }
 
+/**
+ * Scan wire shapes mirror the daemon's `stego-transcript-scan/v1` documents exactly.
+ * They are typed but not deep-validated: the daemon is a versioned internal peer whose
+ * output the conformance corpus pins byte-for-byte, and schema-validating hundreds of
+ * thousands of records per batch would cost a large fraction of what the Rust scan saves.
+ */
+export type ScanProvider = "claude" | "codex";
+export type ScanResponseMode = "full" | "summary";
+
+export interface ScanUsageRecord {
+  readonly provider: ScanProvider;
+  readonly timestampMs: number;
+  readonly model: string;
+  readonly rateModel?: string;
+  readonly sessionId: string;
+  readonly totals: {
+    readonly uncachedInputTokens: number;
+    readonly cachedInputTokens: number;
+    readonly cacheCreationTokens: number;
+    readonly outputTokens: number;
+    readonly reasoningTokens: number;
+  };
+  readonly cacheCreation1hTokens?: number;
+  readonly reportedCostUsd: number | null;
+  readonly speed: "standard" | "fast" | "ultrafast";
+  readonly modelCalls?: number;
+  readonly unresolvedServiceTierTurnId?: string;
+  readonly dedupeKey: string | null;
+}
+
+/** No `fileId`: host-specific file identity is a client-side concern the daemon omits deliberately. */
+export interface ScanParsePosition {
+  readonly resumeOffset: number;
+  readonly guardLength: number;
+  readonly guardHash: number;
+  readonly state: unknown;
+}
+
+export interface TranscriptScanDocument {
+  readonly schema: string;
+  readonly provider: ScanProvider;
+  readonly path: string;
+  readonly inputBytes: number;
+  readonly responseMode: ScanResponseMode;
+  readonly records?: readonly ScanUsageRecord[];
+  readonly tailRecords?: readonly ScanUsageRecord[];
+  readonly malformedRecords?: readonly number[];
+  readonly scanCacheCommittedRecords?: readonly ScanUsageRecord[];
+  readonly recordCount?: number;
+  readonly tailRecordCount?: number;
+  readonly malformedRecordCount?: number;
+  readonly scanCacheCommittedRecordCount?: number;
+  readonly position: ScanParsePosition;
+  readonly resumed: boolean;
+}
+
+export type ScanBatchEntry =
+  | { readonly status: "ok"; readonly path: string; readonly scan: TranscriptScanDocument }
+  | { readonly status: "error"; readonly path: string; readonly message: string };
+
+export interface ScanBatchResult {
+  readonly results: readonly ScanBatchEntry[];
+  readonly totalBytes: number;
+  readonly wallMs: number;
+  readonly scanMs: number;
+  readonly serializationMs: number;
+  readonly parallelism: number;
+  readonly scannedFiles: number;
+  readonly failedFiles: number;
+}
+
+export interface ScanFileInput {
+  readonly path: string;
+  readonly provider: ScanProvider;
+  readonly responseMode?: ScanResponseMode;
+  readonly includeScanCache?: boolean;
+}
+
+export interface ScanBatchInput {
+  readonly paths: ReadonlyArray<string>;
+  readonly provider: ScanProvider;
+  readonly parallelism?: number;
+  readonly responseMode?: ScanResponseMode;
+  readonly includeScanCache?: boolean;
+}
+
 const HelloResponse = Schema.Struct({
   type: Schema.Literal("hello"),
   id: Schema.Number,
   protocolVersion: Schema.Number,
+  capabilities: Schema.optional(Schema.Array(Schema.String)),
 });
 
 const OkResponse = Schema.Struct({
@@ -211,6 +301,25 @@ const ExportedStateResponse = Schema.Struct({
   affinity: Schema.Array(AffinityEntry),
 });
 
+const ScanFileResultResponse = Schema.Struct({
+  type: Schema.Literal("scanFileResult"),
+  id: Schema.Number,
+  scan: Schema.Unknown,
+});
+
+const ScanBatchResultResponse = Schema.Struct({
+  type: Schema.Literal("scanBatchResult"),
+  id: Schema.Number,
+  results: Schema.Unknown,
+  totalBytes: Schema.Number,
+  wallMs: Schema.Number,
+  scanMs: Schema.Number,
+  serializationMs: Schema.Number,
+  parallelism: Schema.Number,
+  scannedFiles: Schema.Number,
+  failedFiles: Schema.Number,
+});
+
 const ErrorResponse = Schema.Struct({
   type: Schema.Literal("error"),
   id: Schema.Number,
@@ -225,6 +334,8 @@ const PooldWireResponse = Schema.Union([
   StateResponse,
   StateAllResponse,
   ExportedStateResponse,
+  ScanFileResultResponse,
+  ScanBatchResultResponse,
   ErrorResponse,
 ]);
 type PooldWireResponse = typeof PooldWireResponse.Type;
@@ -389,9 +500,18 @@ export interface PooldCommandSurface {
   readonly snapshotAll: () => Effect.Effect<ReadonlyArray<PoolStateSnapshot>, PooldClientError>;
   readonly restoreState: (state: RestoreStateInput) => Effect.Effect<void, PooldClientError>;
   readonly exportState: () => Effect.Effect<ExportedState, PooldClientError>;
+  readonly scanFile: (
+    input: ScanFileInput,
+  ) => Effect.Effect<TranscriptScanDocument, PooldClientError>;
+  readonly scanBatch: (input: ScanBatchInput) => Effect.Effect<ScanBatchResult, PooldClientError>;
 }
 
 export interface PooldClientService extends PooldCommandSurface {
+  /**
+   * Capability list from the daemon handshake (`["pool","scan"]` since the scan service
+   * landed; empty for older binaries). Acquiring it lazily spawns the daemon.
+   */
+  readonly capabilities: Effect.Effect<ReadonlyArray<string>, PooldClientError>;
   /** Stop the current daemon process. The next command lazily starts and rehydrates a new one. */
   readonly stop: Effect.Effect<void>;
 }
@@ -422,6 +542,8 @@ type PooldOperation =
   | "snapshotAll"
   | "restoreState"
   | "exportState"
+  | "scanFile"
+  | "scanBatch"
   | "waitForExit";
 
 interface PendingRequest {
@@ -438,6 +560,8 @@ interface PooldSessionTransport {
 
 interface PooldSession extends PooldSessionTransport {
   readonly commands: PooldCommandSurface;
+  /** Filled in by the handshake before the session is published; empty for pre-scan daemons. */
+  capabilities: ReadonlyArray<string>;
   readonly scope: Scope.Closeable;
 }
 
@@ -446,16 +570,17 @@ const isDecodeFailed = Schema.is(PooldDecodeFailed);
 function withRequestTimeout<A>(
   effect: Effect.Effect<A, PooldClientError>,
   operation: PooldOperation,
+  timeout: Duration.Duration = REQUEST_TIMEOUT,
 ): Effect.Effect<A, PooldClientError> {
   return effect.pipe(
-    Effect.timeoutOption(REQUEST_TIMEOUT),
+    Effect.timeoutOption(timeout),
     Effect.flatMap(
       Option.match({
         onNone: () =>
           Effect.fail(
             new PooldRequestTimedOut({
               operation,
-              timeoutMs: Duration.toMillis(REQUEST_TIMEOUT),
+              timeoutMs: Duration.toMillis(timeout),
             }),
           ),
         onSome: Effect.succeed,
@@ -627,6 +752,56 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
             : unexpectedResponse("exportState", "exportedState", response),
         ),
       ),
+    scanFile: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "scanFile", {
+          type: "scanFile",
+          path: input.path,
+          provider: input.provider,
+          ...(input.responseMode === undefined ? {} : { responseMode: input.responseMode }),
+          ...(input.includeScanCache === undefined
+            ? {}
+            : { includeScanCache: input.includeScanCache }),
+        }),
+        "scanFile",
+        SCAN_REQUEST_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "scanFileResult"
+            ? Effect.succeed(response.scan as TranscriptScanDocument)
+            : unexpectedResponse("scanFile", "scanFileResult", response),
+        ),
+      ),
+    scanBatch: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "scanBatch", {
+          type: "scanBatch",
+          paths: input.paths,
+          provider: input.provider,
+          ...(input.parallelism === undefined ? {} : { parallelism: input.parallelism }),
+          ...(input.responseMode === undefined ? {} : { responseMode: input.responseMode }),
+          ...(input.includeScanCache === undefined
+            ? {}
+            : { includeScanCache: input.includeScanCache }),
+        }),
+        "scanBatch",
+        SCAN_REQUEST_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "scanBatchResult"
+            ? Effect.succeed({
+                results: response.results as ReadonlyArray<ScanBatchEntry>,
+                totalBytes: response.totalBytes,
+                wallMs: response.wallMs,
+                scanMs: response.scanMs,
+                serializationMs: response.serializationMs,
+                parallelism: response.parallelism,
+                scannedFiles: response.scannedFiles,
+                failedFiles: response.failedFiles,
+              })
+            : unexpectedResponse("scanBatch", "scanBatchResult", response),
+        ),
+      ),
   };
 }
 
@@ -752,6 +927,7 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     const session: PooldSession = {
       ...transport,
       commands: makeCommandSurface(transport),
+      capabilities: [],
       scope: sessionScope,
     };
 
@@ -810,6 +986,7 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
         receivedVersion: helloResponse.protocolVersion,
       });
     }
+    session.capabilities = helloResponse.capabilities ?? [];
 
     if (input.rehydrate !== undefined) {
       yield* input.rehydrate(session.commands);
@@ -938,6 +1115,25 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     },
   );
 
+  const scanFile: PooldClient["Service"]["scanFile"] = Effect.fn("PooldClient.scanFile")(
+    function* (input) {
+      const session = yield* acquireSession;
+      return yield* session.commands.scanFile(input);
+    },
+  );
+
+  const scanBatch: PooldClient["Service"]["scanBatch"] = Effect.fn("PooldClient.scanBatch")(
+    function* (input) {
+      const session = yield* acquireSession;
+      return yield* session.commands.scanBatch(input);
+    },
+  );
+
+  const capabilities: PooldClient["Service"]["capabilities"] = Effect.map(
+    acquireSession,
+    (session) => session.capabilities,
+  ).pipe(Effect.withSpan("PooldClient.capabilities"));
+
   const stop: PooldClient["Service"]["stop"] = mutex
     .withPermits(1)(closeSessionLocked(new PooldStreamClosed()))
     .pipe(Effect.withSpan("PooldClient.stop"));
@@ -955,6 +1151,9 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     snapshotAll,
     restoreState,
     exportState,
+    scanFile,
+    scanBatch,
+    capabilities,
     stop,
   });
 });

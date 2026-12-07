@@ -2194,6 +2194,56 @@ describe("UsageService", () => {
       }),
   );
 
+  // Other cases fake the platform for behavioral consistency, which makes the daemon
+  // binary unresolvable on Windows hosts; this one passes the real platform through,
+  // so cold scans go through the scan daemon wherever `cargo build --release` ran,
+  // and everywhere else the same assertions hold through the TypeScript fallback.
+  it.effect(
+    "scans transcripts through the host scan daemon and resumes, rewrites, and reloads them exactly",
+    () =>
+      Effect.gen(function* () {
+        const { transcript, settings, home } = yield* setup;
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(transcript, claudeLine(1, 5) + claudeLine(2, 7)),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+          // Cold scan: a whole-file parse, which is what the daemon takes over.
+          const cold = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(cold), 12);
+          assert.strictEqual(cold.buckets[0]?.records, 2);
+          yield* service.awaitPersisted;
+
+          // Grow the file: the position the cold scan wrote feeds the incremental resume.
+          yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(3, 11)));
+          const grown = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(grown), 23);
+          assert.strictEqual(grown.buckets[0]?.records, 3);
+
+          // Rewrite smaller: another whole-file parse; nothing may double count.
+          yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+          const shrunk = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(shrunk), 5);
+          assert.strictEqual(shrunk.buckets[0]?.records, 1);
+
+          // Restart: positions written by whichever engine scanned reload exactly.
+          yield* service.awaitPersisted;
+          const restarted = yield* UsageService.make;
+          assert.deepStrictEqual((yield* restarted.readSummary(WINDOW)).buckets, shrunk.buckets);
+        }).pipe(
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-scan-daemon-test",
+              home,
+              settings,
+              // oxlint-disable-next-line t3code/no-global-process-runtime -- The point of this case is resolving the daemon binary for the real host platform.
+              platform: NodeOS.platform(),
+            }),
+          ),
+        );
+      }),
+  );
+
   it.effect.each([4, 14])(
     "upgrades a v%s cache: reparses live Codex usage, keeps deleted rollouts, removes the old file",
     (version) =>
