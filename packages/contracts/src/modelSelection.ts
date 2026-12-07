@@ -1,15 +1,26 @@
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderOptionSelections } from "./model.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderPoolId } from "./providerPool.ts";
+import { ProviderFailoverChainId } from "./providerFailoverChain.ts";
 
 const ModelSelectionWire = Schema.Struct({
   instanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
   options: Schema.optionalKey(ProviderOptionSelections),
+  /**
+   * The routing pool this selection resolves through, when the user picked one.
+   * `instanceId` stays the concrete account the pool last resolved to; the server
+   * re-resolves at dispatch while the pool intent survives on the thread.
+   */
+  poolId: Schema.optionalKey(ProviderPoolId),
+  /** The failover chain this selection belongs to after a chain hop. */
+  chainId: Schema.optionalKey(ProviderFailoverChainId),
+  /** Zero-based chain hop currently serving the thread. */
+  chainHopIndex: Schema.optionalKey(NonNegativeInt),
 });
 
 const ModelSelectionSource = Schema.Struct({
@@ -18,12 +29,15 @@ const ModelSelectionSource = Schema.Struct({
   model: Schema.Unknown,
   // Keep decoding array or object forms; advertised MCP JSON Schema uses the object map.
   options: Schema.optional(Schema.NullOr(ProviderOptionSelections)),
+  poolId: Schema.optionalKey(ProviderPoolId),
+  chainId: Schema.optionalKey(ProviderFailoverChainId),
+  chainHopIndex: Schema.optionalKey(NonNegativeInt),
 });
 
 export const ModelSelection = ModelSelectionSource.pipe(
   Schema.decodeTo(
     ModelSelectionWire,
-    SchemaTransformation.transformEffect({
+    SchemaTransformation.transform({
       decode: (raw) => {
         const instanceIdSource =
           raw.instanceId !== undefined
@@ -36,7 +50,10 @@ export const ModelSelection = ModelSelectionSource.pipe(
           model: raw.model,
         };
         if (raw.options !== undefined && raw.options !== null) base.options = raw.options;
-        return Effect.succeed(base as typeof ModelSelectionWire.Encoded);
+        if (raw.poolId !== undefined) base.poolId = raw.poolId;
+        if (raw.chainId !== undefined) base.chainId = raw.chainId;
+        if (raw.chainHopIndex !== undefined) base.chainHopIndex = raw.chainHopIndex;
+        return base as typeof ModelSelectionWire.Encoded;
       },
       encode: (value) => {
         const base: Record<string, unknown> = {
@@ -44,7 +61,10 @@ export const ModelSelection = ModelSelectionSource.pipe(
           model: value.model,
         };
         if (value.options !== undefined) base.options = value.options;
-        return Effect.succeed(base as typeof ModelSelectionSource.Type);
+        if (value.poolId !== undefined) base.poolId = value.poolId;
+        if (value.chainId !== undefined) base.chainId = value.chainId;
+        if (value.chainHopIndex !== undefined) base.chainHopIndex = value.chainHopIndex;
+        return base as typeof ModelSelectionSource.Type;
       },
     }),
   ),

@@ -403,6 +403,8 @@ export function applyServerSettingsPatch(
     worktreeCleanup: worktreeCleanupPatch,
     // Merged per entry below; its `null` removals must not reach deepMerge.
     usageLimitSources: usageLimitSourcesPatch,
+    providerPools: providerPoolsPatch,
+    providerFailoverChains: providerFailoverChainsPatch,
     textGenerators: textGeneratorsPatch,
     secretProviders: secretProvidersPatch,
     sourceControlHosts: sourceControlHostsPatch,
@@ -619,6 +621,17 @@ export function applyServerSettingsPatch(
           usageLimitSources: mergeSettingsEntries(
             current.usageLimitSources,
             usageLimitSourcesPatch,
+          ),
+        }
+      : {}),
+    ...(providerPoolsPatch !== undefined
+      ? { providerPools: mergeSettingsEntries(current.providerPools, providerPoolsPatch) }
+      : {}),
+    ...(providerFailoverChainsPatch !== undefined
+      ? {
+          providerFailoverChains: mergeSettingsEntries(
+            current.providerFailoverChains,
+            providerFailoverChainsPatch,
           ),
         }
       : {}),

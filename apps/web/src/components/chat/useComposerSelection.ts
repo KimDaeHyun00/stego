@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type ModelSelection,
   ProviderInstanceId,
+  type ProviderPoolId,
   type ServerProvider,
   type ThreadId,
   RuntimeMode,
@@ -134,7 +135,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: { focusComposer?: boolean; poolId?: ProviderPoolId | undefined },
   ) => {
     if (!activeThread) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
@@ -188,7 +189,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       !resolvedModel ||
       (instanceId === shownInstanceId &&
         shownSelection.instanceId === instanceId &&
-        shownSelection.model === resolvedModel)
+        shownSelection.model === resolvedModel &&
+        shownSelection.poolId === options?.poolId)
     ) {
       // Re-picking the shown model keeps its options and saves it again if that save failed.
       if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
@@ -213,8 +215,17 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           : undefined;
     const nextModelSelection: ModelSelection =
       pickOptions !== undefined && pickOptions.length > 0
-        ? { instanceId, model: resolvedModel, options: [...pickOptions] }
-        : { instanceId, model: resolvedModel };
+        ? {
+            instanceId,
+            model: resolvedModel,
+            options: [...pickOptions],
+            ...(options?.poolId !== undefined ? { poolId: options.poolId } : {}),
+          }
+        : {
+            instanceId,
+            model: resolvedModel,
+            ...(options?.poolId !== undefined ? { poolId: options.poolId } : {}),
+          };
     const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
       hasStartedSession: activeRuntime !== null,
       supportsProviderSwitchingViaHandoff,

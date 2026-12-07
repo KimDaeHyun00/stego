@@ -1,0 +1,236 @@
+{
+  "fixture": "fixtures/codex/14_meta_context_tier_attribution.jsonl",
+  "inputBytes": 3065,
+  "inputSha256": "72ecc417b15bb88fefd06e56c6a723324aea1e5bc0cd646d7d6797d6ef30870a",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 4271413849,
+    "guardLength": 64,
+    "resumeOffset": 3065,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 76,
+        "output_tokens": 22,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 98
+      },
+      "lastUsageSignature": "{\"input_tokens\":16,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":7,\"reasoning_output_tokens\":0,\"total_tokens\":23}",
+      "latestCumulativeAtMs": 1785578410000,
+      "malformedRecords": 0,
+      "model": "gpt-6-astra",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": true,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": ""
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-attr"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "fast",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "ultrafast",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 12
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "ultrafast",
+      "timestampMs": 1785578405000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 4,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 13
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "timestampMs": 1785578406000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 14
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "timestampMs": 1785578410000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 7,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 16
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-attr"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "fast",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "ultrafast",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 12
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "ultrafast",
+      "timestampMs": 1785578405000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 4,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 13
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "timestampMs": 1785578406000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 14
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "sess-meta-fallback",
+      "speed": "standard",
+      "timestampMs": 1785578410000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 7,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 16
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

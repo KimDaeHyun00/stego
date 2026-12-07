@@ -1,0 +1,9 @@
+{"type":"assistant","timestamp":"2026-08-01T10:00:00.000Z","sessionId":"claude-session-1","requestId":"req_noise_before","cwd":"/workspaces/fixture-project","uuid":"uuid-msg_noise_before","message":{"id":"msg_noise_before","type":"message","role":"assistant","content":[{"type":"text","text":"fixture response"}],"stop_reason":null,"usage":{"input_tokens":10,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":11},"model":"claude-sonnet-4-6"}}
+
+   
+not json at all
+{"type":"assistant","timestamp":"2026-08-01T10:00:01Z","message":{"model":"claude-sonnet-4-6","usage":
+ERROR "usage" parser noise line
+{"type":"user","timestamp":"2026-08-01T10:00:02Z","message":{"role":"user","content":"usage appears here but type is user"}}
+{"type":"assistant","timestamp":"not-a-date","sessionId":"claude-session-1","message":{"id":"msg_bad_ts","model":"claude-sonnet-4-6","usage":{"input_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":99}}}
+{"type":"assistant","timestamp":"2026-08-01T10:00:00.000Z","sessionId":"claude-session-1","requestId":"req_noise_after","cwd":"/workspaces/fixture-project","uuid":"uuid-msg_noise_after","message":{"id":"msg_noise_after","type":"message","role":"assistant","content":[{"type":"text","text":"fixture response"}],"stop_reason":null,"usage":{"input_tokens":10,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":13},"model":"claude-sonnet-4-6"}}

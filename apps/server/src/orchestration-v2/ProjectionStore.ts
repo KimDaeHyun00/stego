@@ -234,7 +234,12 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "updatedAt"
   | "limitRecovery"
   | "snoozedUntil"
->;
+> & {
+  readonly providerInstanceId?: OrchestrationV2ThreadShell["providerInstanceId"];
+  readonly modelSelection?: OrchestrationV2ThreadShell["modelSelection"];
+  readonly latestRunProviderInstanceId?: OrchestrationV2Run["providerInstanceId"];
+  readonly latestRunModelSelection?: OrchestrationV2Run["modelSelection"];
+};
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -6008,12 +6013,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
         const rows = yield* sql<{
           readonly payload_json: string;
+          readonly run_payload_json: string;
           readonly run_id: string;
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
           readonly last_error: string | null;
         }>`
-          SELECT t.payload_json, r.run_id, r.completed_at,
+          SELECT t.payload_json, r.payload_json AS run_payload_json, r.run_id, r.completed_at,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -6108,6 +6114,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const candidates: Array<ProjectionLimitRecoveryCandidate> = [];
         for (const row of rows) {
           const thread = yield* decodeThreadPayload(row.payload_json);
+          const latestRun = yield* decodeRunPayload(row.run_payload_json);
           const item = yield* decodeTurnItemPayload(row.failure_payload_json);
           const summary = threadErrorSummary(
             item.type === "error" ? item.failure : null,
@@ -6120,6 +6127,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt: summary.usageLimitResetAt,
             latestRunId: RunId.make(row.run_id),
+            providerInstanceId: thread.providerInstanceId,
+            modelSelection: thread.modelSelection,
+            latestRunProviderInstanceId: latestRun.providerInstanceId,
+            latestRunModelSelection: latestRun.modelSelection,
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,

@@ -1965,7 +1965,15 @@ const make = Effect.gen(function* () {
       options = [...selections.values()];
     }
     return {
-      modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+      modelSelection: {
+        instanceId,
+        model,
+        ...(options === undefined ? {} : { options }),
+        // Pool intent inherits with the account it resolved to; an explicit other instance leaves it.
+        ...(instanceId === inheritedSelection.instanceId && inheritedSelection.poolId !== undefined
+          ? { poolId: inheritedSelection.poolId }
+          : {}),
+      },
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
   });

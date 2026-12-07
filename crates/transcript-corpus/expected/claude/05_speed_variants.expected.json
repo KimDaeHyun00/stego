@@ -1,0 +1,180 @@
+{
+  "fixture": "fixtures/claude/05_speed_variants.jsonl",
+  "inputBytes": 2410,
+  "inputSha256": "98b9f71430a394e5ac3901747276d92b4b68df029e69de1d8c9076b16b3c62c5",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3033043723,
+    "guardLength": 64,
+    "resumeOffset": 2410,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "dedupeKey": "msg_speed_missing:req_speed_missing",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_fast:req_speed_fast",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "fast",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_standard:req_speed_standard",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_ultrafast:req_speed_ultrafast",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 4,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_case:req_speed_case",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "msg_speed_missing:req_speed_missing",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_fast:req_speed_fast",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "fast",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_standard:req_speed_standard",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_ultrafast:req_speed_ultrafast",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 4,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    },
+    {
+      "dedupeKey": "msg_speed_case:req_speed_case",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 5,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 1
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

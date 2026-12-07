@@ -8,7 +8,7 @@ import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
 import { Kbd } from "../ui/kbd";
 import { cn } from "~/lib/utils";
-import { modelPickerModelKey } from "./modelPickerKeys";
+import { modelPickerModelKey, type ModelPickerTargetId } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -18,17 +18,20 @@ export const ModelListRow = memo(function ModelListRow(props: {
   name: string;
   subProvider?: string | undefined;
   instanceId: ProviderInstanceId;
+  keyTargetId?: ModelPickerTargetId | undefined;
   driverKind: ProviderDriverKind;
   providerDisplayName: string;
   providerAccentColor?: string | undefined;
   acpRegistryAgentId?: string | undefined;
   acpRegistryIconUrl?: string | undefined;
   isFavorite: boolean;
+  showFavorite?: boolean | undefined;
   /** In Favorites every row is starred, so the star shows only on hover. */
   favoriteStarOnHover?: boolean;
   isSelected: boolean;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
+  providerBadgeContent?: "initials" | "pool" | undefined;
   showNewBadge?: boolean;
   unavailable?: boolean;
   jumpLabel?: string | null;
@@ -47,7 +50,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
       hideIndicator
       selectedFill={false}
       index={props.index}
-      value={modelPickerModelKey(props.instanceId, props.slug)}
+      value={modelPickerModelKey(props.keyTargetId ?? props.instanceId, props.slug)}
       disabled={Boolean(props.disabledReason)}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
@@ -63,6 +66,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
         acpRegistryAgentId={props.acpRegistryAgentId}
         acpRegistryIconUrl={props.acpRegistryIconUrl}
         showBadge={props.showInstanceBadge}
+        {...(props.providerBadgeContent ? { badgeContent: props.providerBadgeContent } : {})}
         className="size-4"
         iconClassName="size-4"
         indicatorBackground="var(--popover)"
@@ -103,34 +107,36 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
-        <SharedTooltipTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                props.onToggleFavorite(props.instanceId, props.slug);
-              }}
-              onKeyDown={(event) => {
-                event.stopPropagation();
-              }}
-              disabled={Boolean(props.disabledReason)}
-              aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
-            >
-              <StarIcon
-                className={cn(
-                  "size-3.5 sm:size-3",
-                  props.isFavorite && "fill-current text-warning",
-                  (!props.isFavorite || props.favoriteStarOnHover) &&
-                    "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
-                )}
-              />
-            </Button>
-          }
-          label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
-          align="center"
-        />
+        {props.showFavorite === false ? null : (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onToggleFavorite(props.instanceId, props.slug);
+                }}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                }}
+                disabled={Boolean(props.disabledReason)}
+                aria-label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
+              >
+                <StarIcon
+                  className={cn(
+                    "size-3.5 sm:size-3",
+                    props.isFavorite && "fill-current text-warning",
+                    (!props.isFavorite || props.favoriteStarOnHover) &&
+                      "opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 in-focus-visible:opacity-100 pointer-coarse:opacity-100",
+                  )}
+                />
+              </Button>
+            }
+            label={props.isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
+            align="center"
+          />
+        )}
         {props.jumpLabel ? <Kbd>{props.jumpLabel}</Kbd> : null}
       </div>
     </ComboboxItem>

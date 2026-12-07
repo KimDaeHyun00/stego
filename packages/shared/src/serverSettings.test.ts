@@ -2,7 +2,9 @@ import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
+  ProviderFailoverChainId,
   ProviderInstanceId,
+  ProviderPoolId,
   SecretProviderId,
   SecretProviderKind,
   ServerSettings,
@@ -468,6 +470,61 @@ describe("serverSettings helpers", () => {
 
     const removed = applyServerSettingsPatch(added, { secretProviders: { [personal]: null } });
     expect(Object.keys(removed.secretProviders)).toEqual([work]);
+  });
+
+  it("upserts and removes providerPools per entry so concurrent edits cannot clobber", () => {
+    const team = ProviderPoolId.make("team");
+    const overflow = ProviderPoolId.make("overflow");
+    const pool = (driver: string) => ({
+      driver: ProviderDriverKind.make(driver),
+      memberInstanceIds: [],
+      strategy: "leastUsed" as const,
+      autoFailover: true,
+      stickyThread: true,
+      enabled: true,
+    });
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerPools: { [team]: pool("claudeAgent") },
+    };
+
+    const added = applyServerSettingsPatch(current, {
+      providerPools: { [overflow]: pool("codex") },
+    });
+    expect(Object.keys(added.providerPools)).toEqual([team, overflow]);
+
+    const removed = applyServerSettingsPatch(added, { providerPools: { [team]: null } });
+    expect(Object.keys(removed.providerPools)).toEqual([overflow]);
+    // Pool entries replace wholly, like every per-entry map: an omitted field does not survive.
+    const edited = applyServerSettingsPatch(added, {
+      providerPools: { [team]: { ...pool("claudeAgent"), strategy: "priority" } },
+    });
+    expect(edited.providerPools[team]?.strategy).toBe("priority");
+    expect(edited.providerPools[overflow]?.strategy).toBe("leastUsed");
+  });
+
+  it("upserts and removes providerFailoverChains per entry", () => {
+    const chainId = ProviderFailoverChainId.make("chain_claude_codex");
+    const otherId = ProviderFailoverChainId.make("chain_codex_claude");
+    const chain = (first: string, second: string) => ({
+      hops: [{ poolId: ProviderPoolId.make(first) }, { poolId: ProviderPoolId.make(second) }],
+      enabled: true,
+      returnToPreferred: false,
+    });
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerFailoverChains: { [chainId]: chain("claude-team", "codex-overflow") },
+    };
+
+    const added = applyServerSettingsPatch(current, {
+      providerFailoverChains: { [otherId]: chain("codex-overflow", "claude-team") },
+    });
+    expect(Object.keys(added.providerFailoverChains)).toEqual([chainId, otherId]);
+
+    const removed = applyServerSettingsPatch(added, {
+      providerFailoverChains: { [chainId]: null },
+    });
+    expect(Object.keys(removed.providerFailoverChains)).toEqual([otherId]);
   });
 
   it("stores background activity profiles as a versioned object and syncs legacy aliases", () => {

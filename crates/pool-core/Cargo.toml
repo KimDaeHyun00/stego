@@ -1,0 +1,23 @@
+[package]
+name = "stego-pool-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+rayon = "1.12"
+serde.workspace = true
+serde_json.workspace = true
+transcript-scan = { path = "../transcript-scan" }
+
+[[bin]]
+name = "stego-poold"
+path = "src/main.rs"
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "selection"
+harness = false

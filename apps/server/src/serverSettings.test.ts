@@ -8,6 +8,7 @@ import {
   ProjectScript,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderPoolId,
   SecretProviderId,
   ServerSettings,
   ServerSettingsPatch,
@@ -1758,6 +1759,176 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         );
       }).pipe(Effect.provide(layerSettings));
     }),
+  );
+
+  it.effect("creates, updates, and removes a provider pool with persistence", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const poolId = ProviderPoolId.make("claude-team");
+
+      yield* serverSettings.updateProviderPool({
+        operation: "create",
+        poolId,
+        pool: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          memberInstanceIds: [ProviderInstanceId.make("claudeAgent")],
+          strategy: "earliestReset",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      });
+      const created = yield* serverSettings.getSettings;
+      assert.equal(created.providerPools[poolId]?.strategy, "earliestReset");
+      const persisted = yield* decodeServerSettingsJson(
+        yield* fs.readFileString(config.settingsPath),
+      );
+      assert.deepEqual(persisted.providerPools[poolId]?.memberInstanceIds, [
+        ProviderInstanceId.make("claudeAgent"),
+      ]);
+
+      yield* serverSettings.updateProviderPool({
+        operation: "upsert",
+        poolId,
+        pool: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          memberInstanceIds: [
+            ProviderInstanceId.make("claudeAgent"),
+            ProviderInstanceId.make("claude_work"),
+          ],
+          strategy: "roundRobin",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      });
+      assert.equal(
+        (yield* serverSettings.getSettings).providerPools[poolId]?.strategy,
+        "roundRobin",
+      );
+
+      yield* serverSettings.updateProviderPool({ operation: "remove", poolId });
+      assert.isUndefined((yield* serverSettings.getSettings).providerPools[poolId]);
+      const persistedAfterRemove = yield* decodeServerSettingsJson(
+        yield* fs.readFileString(config.settingsPath),
+      );
+      assert.isUndefined(persistedAfterRemove.providerPools[poolId]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("refuses to create a provider pool whose id is taken", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const poolId = ProviderPoolId.make("claude-team");
+      const pool = {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        memberInstanceIds: [],
+        strategy: "leastUsed" as const,
+        autoFailover: true,
+        stickyThread: true,
+        enabled: true,
+      };
+      yield* serverSettings.updateProviderPool({ operation: "create", poolId, pool });
+      const duplicate = yield* serverSettings
+        .updateProviderPool({ operation: "create", poolId, pool })
+        .pipe(Effect.result);
+      assert.equal(duplicate._tag, "Failure");
+      // Upsert stays the idempotent write path for the same id.
+      yield* serverSettings.updateProviderPool({ operation: "upsert", poolId, pool });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("removing a custom instance strips its pool memberships", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const customId = ProviderInstanceId.make("claudeAgent_work");
+      const poolId = ProviderPoolId.make("claude-team");
+      yield* serverSettings.updateProviderInstance({
+        operation: "upsert",
+        instanceId: customId,
+        instance: { driver: ProviderDriverKind.make("claudeAgent"), config: {} },
+      });
+      yield* serverSettings.updateProviderPool({
+        operation: "create",
+        poolId,
+        pool: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          memberInstanceIds: [ProviderInstanceId.make("claudeAgent"), customId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      });
+
+      yield* serverSettings.updateProviderInstance({ operation: "remove", instanceId: customId });
+      const pool = (yield* serverSettings.getSettings).providerPools[poolId];
+      assert.deepEqual(pool?.memberInstanceIds, [ProviderInstanceId.make("claudeAgent")]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("resetting a built-in default instance keeps its pool membership", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const defaultId = ProviderInstanceId.make("claudeAgent");
+      const poolId = ProviderPoolId.make("claude-team");
+      yield* serverSettings.updateProviderInstance({
+        operation: "upsert",
+        instanceId: defaultId,
+        instance: { driver: ProviderDriverKind.make("claudeAgent"), config: {} },
+      });
+      yield* serverSettings.updateProviderPool({
+        operation: "create",
+        poolId,
+        pool: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          memberInstanceIds: [defaultId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      });
+
+      // Removing the default instance's config resets it; the account itself still exists.
+      yield* serverSettings.updateProviderInstance({ operation: "remove", instanceId: defaultId });
+      const pool = (yield* serverSettings.getSettings).providerPools[poolId];
+      assert.deepEqual(pool?.memberInstanceIds, [defaultId]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("merges provider pool patch entries per id with null removing one", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const basePool = {
+        memberInstanceIds: [],
+        strategy: "leastUsed" as const,
+        autoFailover: true,
+        stickyThread: true,
+        enabled: true,
+      };
+      const poolA = ProviderPoolId.make("pool-a");
+      const poolB = ProviderPoolId.make("pool-b");
+      const poolC = ProviderPoolId.make("pool-c");
+      yield* serverSettings.updateSettings({
+        providerPools: {
+          [poolA]: { ...basePool, driver: ProviderDriverKind.make("claudeAgent") },
+          [poolB]: { ...basePool, driver: ProviderDriverKind.make("codex") },
+        },
+      });
+      yield* serverSettings.updateSettings({
+        providerPools: {
+          [poolA]: null,
+          [poolC]: { ...basePool, driver: ProviderDriverKind.make("codex"), strategy: "priority" },
+        },
+      });
+      const pools = (yield* serverSettings.getSettings).providerPools;
+      assert.isUndefined(pools[poolA]);
+      assert.equal(pools[poolB]?.driver, "codex");
+      assert.equal(pools[poolC]?.strategy, "priority");
+    }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("folds legacy project overrides into projectSettingsOverrides once", () =>

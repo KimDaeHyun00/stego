@@ -7,6 +7,8 @@ import {
   ProviderInstanceId,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
+  type ProviderPoolId,
+  type ProviderFailoverChainId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -98,7 +100,13 @@ function canonicalModelSelectionOptions(
 }
 
 export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection): boolean {
-  if (left.instanceId !== right.instanceId || left.model !== right.model) {
+  if (
+    left.instanceId !== right.instanceId ||
+    left.model !== right.model ||
+    left.poolId !== right.poolId ||
+    left.chainId !== right.chainId ||
+    left.chainHopIndex !== right.chainHopIndex
+  ) {
     return false;
   }
   const leftOptions = canonicalModelSelectionOptions(left);
@@ -118,10 +126,18 @@ export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection
 export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelSelection): boolean {
   const withoutFastModeOff = (selection: ModelSelection) => {
     const fastMode = selection.options?.find((option) => option.id === "fastMode");
-    return createModelSelection(selection.instanceId, selection.model, [
-      ...(selection.options?.filter((option) => option.id !== "fastMode") ?? []),
-      ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
-    ]);
+    return createModelSelection(
+      selection.instanceId,
+      selection.model,
+      [
+        ...(selection.options?.filter((option) => option.id !== "fastMode") ?? []),
+        ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
+      ],
+      selection.poolId,
+      selection.chainId !== undefined
+        ? { chainId: selection.chainId, chainHopIndex: selection.chainHopIndex }
+        : undefined,
+    );
   };
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
 }
@@ -538,11 +554,19 @@ export function createModelSelection(
   instanceId: ProviderInstanceId,
   model: string,
   options?: ReadonlyArray<ProviderOptionSelection> | null,
+  poolId?: ProviderPoolId,
+  chain?: {
+    readonly chainId: ProviderFailoverChainId;
+    readonly chainHopIndex?: number | undefined;
+  },
 ): ModelSelection {
   const selections = options ? cloneSelections(options) : [];
   const base: ModelSelection = {
     instanceId,
     model,
+    ...(poolId !== undefined ? { poolId } : {}),
+    ...(chain?.chainId !== undefined ? { chainId: chain.chainId } : {}),
+    ...(chain?.chainHopIndex !== undefined ? { chainHopIndex: chain.chainHopIndex } : {}),
   };
   return selections.length > 0 ? { ...base, options: selections } : base;
 }

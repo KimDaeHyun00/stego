@@ -14,6 +14,8 @@ import {
   ModelSelection,
   ProjectId,
   ProviderInstanceId,
+  ProviderPoolId,
+  isProviderFailoverChainId,
   ProviderInteractionMode,
   ProviderDriverKind,
   ProviderOptionSelection,
@@ -108,6 +110,7 @@ import { UnifiedSettings } from "@t3tools/contracts/settings";
 const isElementContextDetails = Schema.is(ElementContextDetails);
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
+const isProviderPoolId = Schema.is(ProviderPoolId);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
@@ -667,6 +670,9 @@ interface ComposerDraftStoreState {
     nextProviderOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined,
     options?: {
       instanceId?: ProviderInstanceId | null | undefined;
+      poolId?: ProviderPoolId | null | undefined;
+      chainId?: ModelSelection["chainId"] | null | undefined;
+      chainHopIndex?: ModelSelection["chainHopIndex"] | null | undefined;
       model?: string | null | undefined;
       persistSticky?: boolean;
     },
@@ -789,6 +795,9 @@ interface ComposerDraftStoreState {
 
 export interface EffectiveComposerModelState {
   selectedModel: string;
+  selectedPoolId?: ProviderPoolId | undefined;
+  selectedChainId?: ModelSelection["chainId"] | undefined;
+  selectedChainHopIndex?: ModelSelection["chainHopIndex"] | undefined;
   modelOptions: ProviderOptionSelectionsByProvider | null;
 }
 
@@ -1166,9 +1175,24 @@ function normalizeModelSelection(
   if (!model) {
     return null;
   }
+  const poolId = isProviderPoolId(candidate?.poolId) ? candidate.poolId : undefined;
+  const chainId = isProviderFailoverChainId(candidate?.chainId) ? candidate.chainId : undefined;
+  const chainHopIndex =
+    typeof candidate?.chainHopIndex === "number" &&
+    Number.isInteger(candidate.chainHopIndex) &&
+    candidate.chainHopIndex >= 0
+      ? candidate.chainHopIndex
+      : undefined;
+  const chain = chainId === undefined ? undefined : { chainId, chainHopIndex };
   if (Array.isArray(candidate?.options)) {
     const selections = coerceProviderOptionSelections(candidate.options);
-    return createModelSelection(instanceId, model, selections) as NormalizedModelSelection;
+    return createModelSelection(
+      instanceId,
+      model,
+      selections,
+      poolId,
+      chain,
+    ) as NormalizedModelSelection;
   }
   const kindForLegacyOptions = normalizeProviderDriverKind(instanceId);
   const modelOptions = kindForLegacyOptions
@@ -1179,7 +1203,13 @@ function normalizeModelSelection(
       )
     : null;
   const options = kindForLegacyOptions ? modelOptions?.[kindForLegacyOptions] : undefined;
-  return createModelSelection(instanceId, model, options) as NormalizedModelSelection;
+  return createModelSelection(
+    instanceId,
+    model,
+    options,
+    poolId,
+    chain,
+  ) as NormalizedModelSelection;
 }
 
 type NormalizedModelSelection = Omit<ModelSelection, "instanceId"> & {
@@ -1199,6 +1229,10 @@ function legacySyncModelSelectionOptions(
     modelSelection.instanceId,
     modelSelection.model,
     options,
+    modelSelection.poolId,
+    modelSelection.chainId !== undefined
+      ? { chainId: modelSelection.chainId, chainHopIndex: modelSelection.chainHopIndex }
+      : undefined,
   ) as NormalizedModelSelection;
 }
 
@@ -1387,8 +1421,16 @@ export function deriveEffectiveComposerModelState(input: {
       : null,
   );
 
+  const selectedPoolId = activeSelection ? activeSelection.poolId : baseSelection?.poolId;
+  const selectedChainId = activeSelection ? activeSelection.chainId : baseSelection?.chainId;
+  const selectedChainHopIndex = activeSelection
+    ? activeSelection.chainHopIndex
+    : baseSelection?.chainHopIndex;
   return {
     selectedModel,
+    ...(selectedPoolId !== undefined ? { selectedPoolId } : {}),
+    ...(selectedChainId !== undefined ? { selectedChainId } : {}),
+    ...(selectedChainHopIndex !== undefined ? { selectedChainHopIndex } : {}),
     modelOptions: draftOptions || storedOptions ? { ...storedOptions, ...draftOptions } : null,
   };
 }
@@ -3290,10 +3332,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             }
             const current = state.stickyModelSelectionByProvider[normalized.instanceId];
             // Model-only updates omit options; preserve sticky traits across model switches and new chats.
-            const nextSelection =
-              normalized.options !== undefined
-                ? normalized
-                : createModelSelection(normalized.instanceId, normalized.model, current?.options);
+            // Chain cursor state belongs to one started thread, not the cross-thread sticky pick.
+            const nextSelection = createModelSelection(
+              normalized.instanceId,
+              normalized.model,
+              normalized.options !== undefined ? normalized.options : current?.options,
+              normalized.poolId,
+            );
             const nextMap: Partial<Record<ProviderInstanceId, ModelSelection>> = {
               ...state.stickyModelSelectionByProvider,
               [normalized.instanceId]: nextSelection,
@@ -3420,6 +3465,10 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   normalized.instanceId,
                   normalized.model,
                   current?.options,
+                  normalized.poolId,
+                  normalized.chainId !== undefined
+                    ? { chainId: normalized.chainId, chainHopIndex: normalized.chainHopIndex }
+                    : undefined,
                 );
               }
             }
@@ -3497,6 +3546,13 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextMap[instanceKey]?.model ??
                 fallbackModel,
               providerOpts,
+              options?.poolId ?? nextMap[instanceKey]?.poolId,
+              (options?.chainId ?? nextMap[instanceKey]?.chainId) !== undefined
+                ? {
+                    chainId: (options?.chainId ?? nextMap[instanceKey]?.chainId)!,
+                    chainHopIndex: options?.chainHopIndex ?? nextMap[instanceKey]?.chainHopIndex,
+                  }
+                : undefined,
             );
 
             let nextStickyMap = state.stickyModelSelectionByProvider;
@@ -3518,6 +3574,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                     instanceKey,
                     stickyBase.model,
                     providerOpts,
+                    stickyBase.poolId,
                   );
                 }
                 nextOptionsByModel = {

@@ -1,0 +1,139 @@
+{
+  "fixture": "fixtures/codex/02_cumulative_normal_progression.jsonl",
+  "inputBytes": 1862,
+  "inputSha256": "4384dc9c1a06c486faed1057a8ac04142f61ac05eed79ca4b52fe45bbfff4d8c",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 1180859955,
+    "guardLength": 64,
+    "resumeOffset": 1862,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 16,
+        "cached_input_tokens": 37,
+        "input_tokens": 140,
+        "output_tokens": 27,
+        "reasoning_output_tokens": 8,
+        "total_tokens": 167
+      },
+      "lastUsageSignature": "{\"input_tokens\":10,\"cached_input_tokens\":2,\"cache_write_input_tokens\":1,\"output_tokens\":2,\"reasoning_output_tokens\":1,\"total_tokens\":12}",
+      "latestCumulativeAtMs": 1785578412000,
+      "malformedRecords": 0,
+      "model": "gpt-6-astra",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": true,
+      "sequenceStartSignature": "[1785578410000,{\"input_tokens\":100,\"cached_input_tokens\":30,\"cache_write_input_tokens\":10,\"output_tokens\":20,\"reasoning_output_tokens\":5,\"total_tokens\":120}]",
+      "sessionId": "codex-normal-session",
+      "speed": "ultrafast",
+      "suppressingForkCopies": false,
+      "turnId": "turn-normal"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-normal-session",
+      "speed": "fast",
+      "timestampMs": 1785578410000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 30,
+        "outputTokens": 20,
+        "reasoningTokens": 5,
+        "uncachedInputTokens": 60
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-normal-session",
+      "speed": "fast",
+      "timestampMs": 1785578411000,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 5,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 20
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-normal-session",
+      "speed": "ultrafast",
+      "timestampMs": 1785578412000,
+      "totals": {
+        "cacheCreationTokens": 1,
+        "cachedInputTokens": 2,
+        "outputTokens": 2,
+        "reasoningTokens": 1,
+        "uncachedInputTokens": 7
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-normal-session",
+      "speed": "fast",
+      "timestampMs": 1785578410000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 30,
+        "outputTokens": 20,
+        "reasoningTokens": 5,
+        "uncachedInputTokens": 60
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-normal-session",
+      "speed": "fast",
+      "timestampMs": 1785578411000,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 5,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 20
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-astra",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-normal-session",
+      "speed": "ultrafast",
+      "timestampMs": 1785578412000,
+      "totals": {
+        "cacheCreationTokens": 1,
+        "cachedInputTokens": 2,
+        "outputTokens": 2,
+        "reasoningTokens": 1,
+        "uncachedInputTokens": 7
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

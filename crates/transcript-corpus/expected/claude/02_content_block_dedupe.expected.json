@@ -1,0 +1,84 @@
+{
+  "fixture": "fixtures/claude/02_content_block_dedupe.jsonl",
+  "inputBytes": 1382,
+  "inputSha256": "8edc957597b152332ef16c26172b3684e00c114890936f8e7b12ee738d2843e3",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 2996803666,
+    "guardLength": 64,
+    "resumeOffset": 1382,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "dedupeKey": "msg_copy:req_copy",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 1097,
+        "cachedInputTokens": 67934,
+        "outputTokens": 3,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_copy:req_copy",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 1097,
+        "cachedInputTokens": 67934,
+        "outputTokens": 100,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_copy:req_copy",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 1097,
+        "cachedInputTokens": 67934,
+        "outputTokens": 264,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "msg_copy:req_copy",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "claude-session-1",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 1097,
+        "cachedInputTokens": 67934,
+        "outputTokens": 264,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

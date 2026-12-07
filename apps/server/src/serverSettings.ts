@@ -10,6 +10,7 @@ import {
   ProjectSettingsOverrides,
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
+  type ProviderPoolMutation,
   defaultInstanceIdForDriver,
   isProviderDriverKind,
   ProviderDriverKind,
@@ -256,6 +257,29 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
+/** Pools referencing `instanceId` with it removed; an unreferenced pool is kept as configured. */
+function withoutPoolMembership(
+  settings: ServerSettings,
+  instanceId: ProviderInstanceId,
+): ServerSettings["providerPools"] {
+  let changed = false;
+  const entries = Object.entries(settings.providerPools).map(([poolId, pool]) => {
+    if (!pool.memberInstanceIds.includes(instanceId)) return [poolId, pool] as const;
+    changed = true;
+    return [
+      poolId,
+      {
+        ...pool,
+        memberInstanceIds: pool.memberInstanceIds.filter((member) => member !== instanceId),
+      },
+    ] as const;
+  });
+  // Keys round-tripped untouched from the decoded record, so the narrowing cast is honest.
+  return changed
+    ? (Object.fromEntries(entries) as ServerSettings["providerPools"])
+    : settings.providerPools;
+}
+
 export function applyProviderInstanceMutation(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
@@ -268,9 +292,12 @@ export function applyProviderInstanceMutation(
   const driver = providerInstances[mutation.instanceId]?.driver;
   delete providerInstances[mutation.instanceId];
   // Resetting a built-in default keeps its per-project switches; a custom id may be reused.
+  // The default instance still exists unconfigured, so its pool memberships survive too.
   if (driver === undefined || mutation.instanceId === defaultInstanceIdForDriver(driver)) {
     return { ...settings, providerInstances };
   }
+  // A removed custom account cannot stay routable, so its pool memberships go with it.
+  const providerPools = withoutPoolMembership(settings, mutation.instanceId);
   // A new instance given the same id must not inherit the removed one's per-project switch.
   const projectSettingsOverrides = { ...settings.projectSettingsOverrides };
   for (const [projectId, entry] of Object.entries(settings.projectSettingsOverrides)) {
@@ -278,7 +305,20 @@ export function applyProviderInstanceMutation(
     const { [mutation.instanceId]: _removed, ...others } = entry.providerInstances;
     projectSettingsOverrides[ProjectId.make(projectId)] = { ...entry, providerInstances: others };
   }
-  return { ...settings, providerInstances, projectSettingsOverrides };
+  return { ...settings, providerInstances, providerPools, projectSettingsOverrides };
+}
+
+export function applyProviderPoolMutation(
+  settings: ServerSettings,
+  mutation: ProviderPoolMutation,
+): ServerSettings {
+  const providerPools = { ...settings.providerPools };
+  if (mutation.operation === "upsert" || mutation.operation === "create") {
+    providerPools[mutation.poolId] = mutation.pool;
+    return { ...settings, providerPools };
+  }
+  delete providerPools[mutation.poolId];
+  return { ...settings, providerPools };
 }
 
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
@@ -356,6 +396,23 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+function ensureProviderPoolMutationAllowed(
+  settings: ServerSettings,
+  mutation: ProviderPoolMutation,
+  settingsPath: string,
+): Effect.Effect<void, ServerSettingsError> {
+  if (mutation.operation === "create" && Object.hasOwn(settings.providerPools, mutation.poolId)) {
+    return Effect.fail(
+      new ServerSettingsError({
+        settingsPath,
+        operation: "create-provider-pool",
+        cause: new Error(`Provider pool ${mutation.poolId} already exists.`),
+      }),
+    );
+  }
+  return Effect.void;
+}
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -374,6 +431,11 @@ export class ServerSettingsService extends Context.Service<
 
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
+      patch?: ServerSettingsPatch,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
+    readonly updateProviderPool: (
+      mutation: ProviderPoolMutation,
       patch?: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
@@ -447,6 +509,14 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
+        }),
+      ),
+    updateProviderPool: (mutation, patch = {}) =>
+      updateTestSettings((currentSettings) =>
+        Effect.gen(function* () {
+          yield* ensureProviderPoolMutationAllowed(currentSettings, mutation, "test settings");
+          const patched = applyServerSettingsPatch(currentSettings, patch);
+          return applyProviderPoolMutation(patched, mutation);
         }),
       ),
     updateProjectMcpServer: (projectId, name, server) =>
@@ -1742,6 +1812,15 @@ const make = Effect.gen(function* () {
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
+        }),
+      ),
+    updateProviderPool: (mutation, patch = {}) =>
+      updateAndPersistSettings(patch, (current) =>
+        Effect.gen(function* () {
+          yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
+          yield* ensureProviderPoolMutationAllowed(current, mutation, settingsPath);
+          const patched = applyServerSettingsPatch(current, patch);
+          return applyProviderPoolMutation(patched, mutation);
         }),
       ),
     updateProjectMcpServer: (projectId, name, server) =>

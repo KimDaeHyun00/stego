@@ -8,11 +8,14 @@ import {
   ProviderInstanceEnvironment,
   ProviderInstanceId,
 } from "./providerInstance.ts";
+import { ProviderPoolId } from "./providerPool.ts";
+import { ProviderFailoverChainId } from "./providerFailoverChain.ts";
 import {
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -207,6 +210,96 @@ describe("provider enabled defaults", () => {
     expect(
       resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: { enabled: true } }),
     ).toBe(false);
+  });
+});
+
+describe("ServerSettings provider pools", () => {
+  it("decodes settings written before pools existed with an empty pool map", () => {
+    const settings = decodeServerSettings({});
+    expect(settings.providerPools).toEqual({});
+  });
+
+  it("round-trips pool config through the settings document", () => {
+    const decoded = decodeServerSettings({
+      providerPools: {
+        "claude-team": {
+          driver: "claudeAgent",
+          memberInstanceIds: ["claudeAgent", "claude_work"],
+          strategy: "earliestReset",
+        },
+      },
+    });
+    const pool = decoded.providerPools[ProviderPoolId.make("claude-team")];
+    expect(pool?.driver).toBe("claudeAgent");
+    expect(pool?.memberInstanceIds).toEqual(["claudeAgent", "claude_work"]);
+    expect(pool?.strategy).toBe("earliestReset");
+    expect(pool?.autoFailover).toBe(true);
+    expect(pool?.stickyThread).toBe(true);
+    expect(pool?.enabled).toBe(true);
+    expect(encodeServerSettings(decoded).providerPools).toEqual({
+      "claude-team": {
+        driver: "claudeAgent",
+        memberInstanceIds: ["claudeAgent", "claude_work"],
+        strategy: "earliestReset",
+        autoFailover: true,
+        stickyThread: true,
+        enabled: true,
+      },
+    });
+  });
+
+  it("decodes per-entry patch values including null removals", () => {
+    const patch = decodeServerSettingsPatch({
+      providerPools: {
+        "claude-team": { driver: "claudeAgent", memberInstanceIds: ["claudeAgent"] },
+        "retired-pool": null,
+      },
+    });
+    expect(patch.providerPools?.[ProviderPoolId.make("claude-team")]?.driver).toBe("claudeAgent");
+    expect(patch.providerPools?.[ProviderPoolId.make("retired-pool")]).toBeNull();
+  });
+
+  it("treats pool writes as a providers-scope change", () => {
+    const patch = decodeServerSettingsPatch({
+      providerPools: { "claude-team": { driver: "claudeAgent" } },
+    });
+    expect(requiredScopesForServerSettingsPatch(patch)).toContain("providers:manage");
+  });
+});
+
+describe("ServerSettings failover chains", () => {
+  it("decodes settings written before chains existed with an empty chain map", () => {
+    expect(decodeServerSettings({}).providerFailoverChains).toEqual({});
+  });
+
+  it("round-trips chain config and per-entry patch values", () => {
+    const decoded = decodeServerSettings({
+      providerFailoverChains: {
+        chain_claude_codex: {
+          displayName: "Claude then Codex",
+          hops: [{ poolId: "claude-team" }, { poolId: "codex-overflow" }],
+        },
+      },
+    });
+    const configured =
+      decoded.providerFailoverChains[ProviderFailoverChainId.make("chain_claude_codex")];
+    expect(configured?.enabled).toBe(true);
+    expect(configured?.returnToPreferred).toBe(false);
+    expect(configured?.hops).toHaveLength(2);
+
+    const patch = decodeServerSettingsPatch({
+      providerFailoverChains: {
+        chain_claude_codex: {
+          hops: [{ poolId: "claude-team" }, { poolId: "codex-overflow" }],
+        },
+        retired_chain: null,
+      },
+    });
+    expect(Object.values(patch.providerFailoverChains ?? {})[0]?.hops).toHaveLength(2);
+    expect(
+      patch.providerFailoverChains?.[ProviderFailoverChainId.make("retired_chain")],
+    ).toBeNull();
+    expect(requiredScopesForServerSettingsPatch(patch)).toContain("providers:manage");
   });
 });
 

@@ -1,0 +1,146 @@
+{
+  "fixture": "fixtures/codex/06_stale_snapshot_replay_malformed.jsonl",
+  "inputBytes": 1955,
+  "inputSha256": "958a91df24304a7d5e76523d96598c02fad71c3302eb6be10cf9b17277b72fa2",
+  "malformedRecords": [1785578402500],
+  "position": {
+    "guardHash": 3048261919,
+    "guardLength": 64,
+    "resumeOffset": 1955,
+    "state": {
+      "forkCopyAnchorMs": 0,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 140,
+        "output_tokens": 30,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 170
+      },
+      "lastUsageSignature": "{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":2,\"reasoning_output_tokens\":0,\"total_tokens\":12}",
+      "latestCumulativeAtMs": 1785578404000,
+      "malformedRecordTimestamps": [1785578402500],
+      "malformedRecords": 1,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sequenceStartSignature": "[1785578402000,{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120}]",
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-stale"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 100
+      },
+      "unresolvedServiceTierTurnId": "turn-stale"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 8,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 30
+      },
+      "unresolvedServiceTierTurnId": "turn-stale"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-stale"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "timestampMs": 1785578402000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 100
+      },
+      "unresolvedServiceTierTurnId": "turn-stale"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "timestampMs": 1785578403000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 8,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 30
+      },
+      "unresolvedServiceTierTurnId": "turn-stale"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "codex-stale",
+      "speed": "standard",
+      "timestampMs": 1785578404000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10
+      },
+      "unresolvedServiceTierTurnId": "turn-stale"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

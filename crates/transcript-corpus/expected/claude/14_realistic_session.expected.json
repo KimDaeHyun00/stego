@@ -1,0 +1,3932 @@
+{
+  "fixture": "fixtures/claude/14_realistic_session.jsonl",
+  "inputBytes": 142933,
+  "inputSha256": "774db2de8991c489dd1d6c6c84630c9497752fd7c7b503635fc272c08cf80a3c",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3644697629,
+    "guardLength": 64,
+    "resumeOffset": 142933,
+    "state": null
+  },
+  "provider": "claude",
+  "records": [
+    {
+      "dedupeKey": "msg_001a:req_001",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582073000,
+      "totals": {
+        "cacheCreationTokens": 337,
+        "cachedInputTokens": 40317,
+        "outputTokens": 18,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_001a:req_001",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582073000,
+      "totals": {
+        "cacheCreationTokens": 337,
+        "cachedInputTokens": 40317,
+        "outputTokens": 74,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_001a:req_001",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00249,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582073000,
+      "totals": {
+        "cacheCreationTokens": 337,
+        "cachedInputTokens": 40317,
+        "outputTokens": 149,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_002a:req_002",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582146000,
+      "totals": {
+        "cacheCreationTokens": 374,
+        "cachedInputTokens": 40634,
+        "outputTokens": 22,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_002a:req_002",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582146000,
+      "totals": {
+        "cacheCreationTokens": 374,
+        "cachedInputTokens": 40634,
+        "outputTokens": 89,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_002a:req_002",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582146000,
+      "totals": {
+        "cacheCreationTokens": 374,
+        "cachedInputTokens": 40634,
+        "outputTokens": 178,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_003a:req_003",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582219000,
+      "totals": {
+        "cacheCreationTokens": 411,
+        "cachedInputTokens": 40951,
+        "outputTokens": 25,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_003a:req_003",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582219000,
+      "totals": {
+        "cacheCreationTokens": 411,
+        "cachedInputTokens": 40951,
+        "outputTokens": 103,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_003a:req_003",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582219000,
+      "totals": {
+        "cacheCreationTokens": 411,
+        "cachedInputTokens": 40951,
+        "outputTokens": 207,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 448,
+      "dedupeKey": "msg_004a:req_004",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582292000,
+      "totals": {
+        "cacheCreationTokens": 448,
+        "cachedInputTokens": 41268,
+        "outputTokens": 29,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 448,
+      "dedupeKey": "msg_004a:req_004",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582292000,
+      "totals": {
+        "cacheCreationTokens": 448,
+        "cachedInputTokens": 41268,
+        "outputTokens": 118,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 448,
+      "dedupeKey": "msg_004a:req_004",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582292000,
+      "totals": {
+        "cacheCreationTokens": 448,
+        "cachedInputTokens": 41268,
+        "outputTokens": 236,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_005a:req_005",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582365000,
+      "totals": {
+        "cacheCreationTokens": 485,
+        "cachedInputTokens": 41585,
+        "outputTokens": 33,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_005a:req_005",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582365000,
+      "totals": {
+        "cacheCreationTokens": 485,
+        "cachedInputTokens": 41585,
+        "outputTokens": 132,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_005a:req_005",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00365,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582365000,
+      "totals": {
+        "cacheCreationTokens": 485,
+        "cachedInputTokens": 41585,
+        "outputTokens": 265,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_006a:req_006",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582438000,
+      "totals": {
+        "cacheCreationTokens": 522,
+        "cachedInputTokens": 41902,
+        "outputTokens": 36,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_006a:req_006",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582438000,
+      "totals": {
+        "cacheCreationTokens": 522,
+        "cachedInputTokens": 41902,
+        "outputTokens": 147,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_006a:req_006",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582438000,
+      "totals": {
+        "cacheCreationTokens": 522,
+        "cachedInputTokens": 41902,
+        "outputTokens": 294,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_007a:req_007",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785582511000,
+      "totals": {
+        "cacheCreationTokens": 559,
+        "cachedInputTokens": 42219,
+        "outputTokens": 40,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_007a:req_007",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785582511000,
+      "totals": {
+        "cacheCreationTokens": 559,
+        "cachedInputTokens": 42219,
+        "outputTokens": 161,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_007a:req_007",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785582511000,
+      "totals": {
+        "cacheCreationTokens": 559,
+        "cachedInputTokens": 42219,
+        "outputTokens": 323,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 596,
+      "dedupeKey": "msg_008a:req_008",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582584000,
+      "totals": {
+        "cacheCreationTokens": 596,
+        "cachedInputTokens": 42536,
+        "outputTokens": 44,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 596,
+      "dedupeKey": "msg_008a:req_008",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582584000,
+      "totals": {
+        "cacheCreationTokens": 596,
+        "cachedInputTokens": 42536,
+        "outputTokens": 176,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 596,
+      "dedupeKey": "msg_008a:req_008",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582584000,
+      "totals": {
+        "cacheCreationTokens": 596,
+        "cachedInputTokens": 42536,
+        "outputTokens": 352,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_009a:req_009",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582657000,
+      "totals": {
+        "cacheCreationTokens": 633,
+        "cachedInputTokens": 42853,
+        "outputTokens": 47,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_009a:req_009",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582657000,
+      "totals": {
+        "cacheCreationTokens": 633,
+        "cachedInputTokens": 42853,
+        "outputTokens": 190,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_009a:req_009",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00481,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582657000,
+      "totals": {
+        "cacheCreationTokens": 633,
+        "cachedInputTokens": 42853,
+        "outputTokens": 381,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_010a:req_010",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 670,
+        "cachedInputTokens": 43170,
+        "outputTokens": 51,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_010a:req_010:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 110,
+        "cachedInputTokens": 510,
+        "outputTokens": 210,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 8910
+      }
+    },
+    {
+      "dedupeKey": "msg_010a:req_010",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 670,
+        "cachedInputTokens": 43170,
+        "outputTokens": 205,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_010a:req_010:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 110,
+        "cachedInputTokens": 510,
+        "outputTokens": 210,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 8910
+      }
+    },
+    {
+      "dedupeKey": "msg_010a:req_010",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 670,
+        "cachedInputTokens": 43170,
+        "outputTokens": 410,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_010a:req_010:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 110,
+        "cachedInputTokens": 510,
+        "outputTokens": 210,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 8910
+      }
+    },
+    {
+      "dedupeKey": "msg_011a:req_011",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582803000,
+      "totals": {
+        "cacheCreationTokens": 707,
+        "cachedInputTokens": 43487,
+        "outputTokens": 54,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_011a:req_011",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582803000,
+      "totals": {
+        "cacheCreationTokens": 707,
+        "cachedInputTokens": 43487,
+        "outputTokens": 219,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_011a:req_011",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582803000,
+      "totals": {
+        "cacheCreationTokens": 707,
+        "cachedInputTokens": 43487,
+        "outputTokens": 439,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 744,
+      "dedupeKey": "msg_012a:req_012",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582876000,
+      "totals": {
+        "cacheCreationTokens": 744,
+        "cachedInputTokens": 43804,
+        "outputTokens": 58,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 744,
+      "dedupeKey": "msg_012a:req_012",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582876000,
+      "totals": {
+        "cacheCreationTokens": 744,
+        "cachedInputTokens": 43804,
+        "outputTokens": 234,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 744,
+      "dedupeKey": "msg_012a:req_012",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582876000,
+      "totals": {
+        "cacheCreationTokens": 744,
+        "cachedInputTokens": 43804,
+        "outputTokens": 468,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_013a:req_013",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582949000,
+      "totals": {
+        "cacheCreationTokens": 781,
+        "cachedInputTokens": 44121,
+        "outputTokens": 62,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_013a:req_013",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582949000,
+      "totals": {
+        "cacheCreationTokens": 781,
+        "cachedInputTokens": 44121,
+        "outputTokens": 248,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_013a:req_013",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00597,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582949000,
+      "totals": {
+        "cacheCreationTokens": 781,
+        "cachedInputTokens": 44121,
+        "outputTokens": 497,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_014a:req_014",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583022000,
+      "totals": {
+        "cacheCreationTokens": 818,
+        "cachedInputTokens": 44438,
+        "outputTokens": 18,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_014a:req_014",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583022000,
+      "totals": {
+        "cacheCreationTokens": 818,
+        "cachedInputTokens": 44438,
+        "outputTokens": 73,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_014a:req_014",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583022000,
+      "totals": {
+        "cacheCreationTokens": 818,
+        "cachedInputTokens": 44438,
+        "outputTokens": 146,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_015a:req_015",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583095000,
+      "totals": {
+        "cacheCreationTokens": 855,
+        "cachedInputTokens": 44755,
+        "outputTokens": 21,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_015a:req_015",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583095000,
+      "totals": {
+        "cacheCreationTokens": 855,
+        "cachedInputTokens": 44755,
+        "outputTokens": 87,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_015a:req_015",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583095000,
+      "totals": {
+        "cacheCreationTokens": 855,
+        "cachedInputTokens": 44755,
+        "outputTokens": 175,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 892,
+      "dedupeKey": "msg_016a:req_016",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583168000,
+      "totals": {
+        "cacheCreationTokens": 892,
+        "cachedInputTokens": 45072,
+        "outputTokens": 25,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 892,
+      "dedupeKey": "msg_016a:req_016",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583168000,
+      "totals": {
+        "cacheCreationTokens": 892,
+        "cachedInputTokens": 45072,
+        "outputTokens": 102,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 892,
+      "dedupeKey": "msg_016a:req_016",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583168000,
+      "totals": {
+        "cacheCreationTokens": 892,
+        "cachedInputTokens": 45072,
+        "outputTokens": 204,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_017a:req_017",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583241000,
+      "totals": {
+        "cacheCreationTokens": 929,
+        "cachedInputTokens": 45389,
+        "outputTokens": 29,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_017a:req_017",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583241000,
+      "totals": {
+        "cacheCreationTokens": 929,
+        "cachedInputTokens": 45389,
+        "outputTokens": 116,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_017a:req_017",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00333,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583241000,
+      "totals": {
+        "cacheCreationTokens": 929,
+        "cachedInputTokens": 45389,
+        "outputTokens": 233,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_018a:req_018",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583314000,
+      "totals": {
+        "cacheCreationTokens": 966,
+        "cachedInputTokens": 45706,
+        "outputTokens": 32,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_018a:req_018",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583314000,
+      "totals": {
+        "cacheCreationTokens": 966,
+        "cachedInputTokens": 45706,
+        "outputTokens": 131,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_018a:req_018",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583314000,
+      "totals": {
+        "cacheCreationTokens": 966,
+        "cachedInputTokens": 45706,
+        "outputTokens": 262,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_019a:req_019",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583387000,
+      "totals": {
+        "cacheCreationTokens": 1003,
+        "cachedInputTokens": 46023,
+        "outputTokens": 36,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_019a:req_019",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583387000,
+      "totals": {
+        "cacheCreationTokens": 1003,
+        "cachedInputTokens": 46023,
+        "outputTokens": 145,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_019a:req_019",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583387000,
+      "totals": {
+        "cacheCreationTokens": 1003,
+        "cachedInputTokens": 46023,
+        "outputTokens": 291,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1040,
+      "dedupeKey": "msg_020a:req_020",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 1040,
+        "cachedInputTokens": 46340,
+        "outputTokens": 40,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_020a:req_020:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 120,
+        "cachedInputTokens": 520,
+        "outputTokens": 220,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 9820
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1040,
+      "dedupeKey": "msg_020a:req_020",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 1040,
+        "cachedInputTokens": 46340,
+        "outputTokens": 160,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_020a:req_020:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 120,
+        "cachedInputTokens": 520,
+        "outputTokens": 220,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 9820
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1040,
+      "dedupeKey": "msg_020a:req_020",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 1040,
+        "cachedInputTokens": 46340,
+        "outputTokens": 320,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_020a:req_020:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 120,
+        "cachedInputTokens": 520,
+        "outputTokens": 220,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 9820
+      }
+    },
+    {
+      "dedupeKey": "msg_021a:req_021",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583533000,
+      "totals": {
+        "cacheCreationTokens": 1077,
+        "cachedInputTokens": 46657,
+        "outputTokens": 43,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_021a:req_021",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583533000,
+      "totals": {
+        "cacheCreationTokens": 1077,
+        "cachedInputTokens": 46657,
+        "outputTokens": 174,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_021a:req_021",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00449,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583533000,
+      "totals": {
+        "cacheCreationTokens": 1077,
+        "cachedInputTokens": 46657,
+        "outputTokens": 349,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_022a:req_022",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583606000,
+      "totals": {
+        "cacheCreationTokens": 1114,
+        "cachedInputTokens": 46974,
+        "outputTokens": 47,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_022a:req_022",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583606000,
+      "totals": {
+        "cacheCreationTokens": 1114,
+        "cachedInputTokens": 46974,
+        "outputTokens": 189,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_022a:req_022",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583606000,
+      "totals": {
+        "cacheCreationTokens": 1114,
+        "cachedInputTokens": 46974,
+        "outputTokens": 378,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_023a:req_023",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583679000,
+      "totals": {
+        "cacheCreationTokens": 1151,
+        "cachedInputTokens": 47291,
+        "outputTokens": 50,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_023a:req_023",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583679000,
+      "totals": {
+        "cacheCreationTokens": 1151,
+        "cachedInputTokens": 47291,
+        "outputTokens": 203,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_023a:req_023",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583679000,
+      "totals": {
+        "cacheCreationTokens": 1151,
+        "cachedInputTokens": 47291,
+        "outputTokens": 407,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1188,
+      "dedupeKey": "msg_024a:req_024",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583752000,
+      "totals": {
+        "cacheCreationTokens": 1188,
+        "cachedInputTokens": 47608,
+        "outputTokens": 54,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1188,
+      "dedupeKey": "msg_024a:req_024",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583752000,
+      "totals": {
+        "cacheCreationTokens": 1188,
+        "cachedInputTokens": 47608,
+        "outputTokens": 218,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1188,
+      "dedupeKey": "msg_024a:req_024",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583752000,
+      "totals": {
+        "cacheCreationTokens": 1188,
+        "cachedInputTokens": 47608,
+        "outputTokens": 436,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_025a:req_025",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583825000,
+      "totals": {
+        "cacheCreationTokens": 1225,
+        "cachedInputTokens": 47925,
+        "outputTokens": 58,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_025a:req_025",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583825000,
+      "totals": {
+        "cacheCreationTokens": 1225,
+        "cachedInputTokens": 47925,
+        "outputTokens": 232,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_025a:req_025",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00565,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583825000,
+      "totals": {
+        "cacheCreationTokens": 1225,
+        "cachedInputTokens": 47925,
+        "outputTokens": 465,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_026a:req_026",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583898000,
+      "totals": {
+        "cacheCreationTokens": 1262,
+        "cachedInputTokens": 48242,
+        "outputTokens": 61,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_026a:req_026",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583898000,
+      "totals": {
+        "cacheCreationTokens": 1262,
+        "cachedInputTokens": 48242,
+        "outputTokens": 247,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_026a:req_026",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583898000,
+      "totals": {
+        "cacheCreationTokens": 1262,
+        "cachedInputTokens": 48242,
+        "outputTokens": 494,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_027a:req_027",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583971000,
+      "totals": {
+        "cacheCreationTokens": 1299,
+        "cachedInputTokens": 48559,
+        "outputTokens": 17,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_027a:req_027",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583971000,
+      "totals": {
+        "cacheCreationTokens": 1299,
+        "cachedInputTokens": 48559,
+        "outputTokens": 71,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_027a:req_027",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583971000,
+      "totals": {
+        "cacheCreationTokens": 1299,
+        "cachedInputTokens": 48559,
+        "outputTokens": 143,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1336,
+      "dedupeKey": "msg_028a:req_028",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584044000,
+      "totals": {
+        "cacheCreationTokens": 1336,
+        "cachedInputTokens": 48876,
+        "outputTokens": 21,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1336,
+      "dedupeKey": "msg_028a:req_028",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584044000,
+      "totals": {
+        "cacheCreationTokens": 1336,
+        "cachedInputTokens": 48876,
+        "outputTokens": 86,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1336,
+      "dedupeKey": "msg_028a:req_028",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584044000,
+      "totals": {
+        "cacheCreationTokens": 1336,
+        "cachedInputTokens": 48876,
+        "outputTokens": 172,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_029a:req_029",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584117000,
+      "totals": {
+        "cacheCreationTokens": 1373,
+        "cachedInputTokens": 49193,
+        "outputTokens": 25,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_029a:req_029",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584117000,
+      "totals": {
+        "cacheCreationTokens": 1373,
+        "cachedInputTokens": 49193,
+        "outputTokens": 100,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_029a:req_029",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00301,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584117000,
+      "totals": {
+        "cacheCreationTokens": 1373,
+        "cachedInputTokens": 49193,
+        "outputTokens": 201,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_030a:req_030",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 1410,
+        "cachedInputTokens": 49510,
+        "outputTokens": 28,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_030a:req_030:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 130,
+        "cachedInputTokens": 530,
+        "outputTokens": 230,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10730
+      }
+    },
+    {
+      "dedupeKey": "msg_030a:req_030",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 1410,
+        "cachedInputTokens": 49510,
+        "outputTokens": 115,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_030a:req_030:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 130,
+        "cachedInputTokens": 530,
+        "outputTokens": 230,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10730
+      }
+    },
+    {
+      "dedupeKey": "msg_030a:req_030",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 1410,
+        "cachedInputTokens": 49510,
+        "outputTokens": 230,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_030a:req_030:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 130,
+        "cachedInputTokens": 530,
+        "outputTokens": 230,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10730
+      }
+    },
+    {
+      "dedupeKey": "msg_031a:req_031",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584263000,
+      "totals": {
+        "cacheCreationTokens": 1447,
+        "cachedInputTokens": 49827,
+        "outputTokens": 32,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_031a:req_031",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584263000,
+      "totals": {
+        "cacheCreationTokens": 1447,
+        "cachedInputTokens": 49827,
+        "outputTokens": 129,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_031a:req_031",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584263000,
+      "totals": {
+        "cacheCreationTokens": 1447,
+        "cachedInputTokens": 49827,
+        "outputTokens": 259,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1484,
+      "dedupeKey": "msg_032a:req_032",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584336000,
+      "totals": {
+        "cacheCreationTokens": 1484,
+        "cachedInputTokens": 50144,
+        "outputTokens": 36,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1484,
+      "dedupeKey": "msg_032a:req_032",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584336000,
+      "totals": {
+        "cacheCreationTokens": 1484,
+        "cachedInputTokens": 50144,
+        "outputTokens": 144,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1484,
+      "dedupeKey": "msg_032a:req_032",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584336000,
+      "totals": {
+        "cacheCreationTokens": 1484,
+        "cachedInputTokens": 50144,
+        "outputTokens": 288,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_033a:req_033",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584409000,
+      "totals": {
+        "cacheCreationTokens": 1521,
+        "cachedInputTokens": 50461,
+        "outputTokens": 39,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_033a:req_033",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584409000,
+      "totals": {
+        "cacheCreationTokens": 1521,
+        "cachedInputTokens": 50461,
+        "outputTokens": 158,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_033a:req_033",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00417,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584409000,
+      "totals": {
+        "cacheCreationTokens": 1521,
+        "cachedInputTokens": 50461,
+        "outputTokens": 317,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_034a:req_034",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584482000,
+      "totals": {
+        "cacheCreationTokens": 1558,
+        "cachedInputTokens": 50778,
+        "outputTokens": 43,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_034a:req_034",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584482000,
+      "totals": {
+        "cacheCreationTokens": 1558,
+        "cachedInputTokens": 50778,
+        "outputTokens": 173,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_034a:req_034",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584482000,
+      "totals": {
+        "cacheCreationTokens": 1558,
+        "cachedInputTokens": 50778,
+        "outputTokens": 346,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_035a:req_035",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584555000,
+      "totals": {
+        "cacheCreationTokens": 1595,
+        "cachedInputTokens": 51095,
+        "outputTokens": 46,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_035a:req_035",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584555000,
+      "totals": {
+        "cacheCreationTokens": 1595,
+        "cachedInputTokens": 51095,
+        "outputTokens": 187,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_035a:req_035",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584555000,
+      "totals": {
+        "cacheCreationTokens": 1595,
+        "cachedInputTokens": 51095,
+        "outputTokens": 375,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1632,
+      "dedupeKey": "msg_036a:req_036",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584628000,
+      "totals": {
+        "cacheCreationTokens": 1632,
+        "cachedInputTokens": 51412,
+        "outputTokens": 50,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1632,
+      "dedupeKey": "msg_036a:req_036",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584628000,
+      "totals": {
+        "cacheCreationTokens": 1632,
+        "cachedInputTokens": 51412,
+        "outputTokens": 202,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1632,
+      "dedupeKey": "msg_036a:req_036",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584628000,
+      "totals": {
+        "cacheCreationTokens": 1632,
+        "cachedInputTokens": 51412,
+        "outputTokens": 404,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_037a:req_037",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584701000,
+      "totals": {
+        "cacheCreationTokens": 1669,
+        "cachedInputTokens": 51729,
+        "outputTokens": 54,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_037a:req_037",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584701000,
+      "totals": {
+        "cacheCreationTokens": 1669,
+        "cachedInputTokens": 51729,
+        "outputTokens": 216,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_037a:req_037",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00533,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584701000,
+      "totals": {
+        "cacheCreationTokens": 1669,
+        "cachedInputTokens": 51729,
+        "outputTokens": 433,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_038a:req_038",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584774000,
+      "totals": {
+        "cacheCreationTokens": 1706,
+        "cachedInputTokens": 52046,
+        "outputTokens": 57,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_038a:req_038",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584774000,
+      "totals": {
+        "cacheCreationTokens": 1706,
+        "cachedInputTokens": 52046,
+        "outputTokens": 231,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_038a:req_038",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584774000,
+      "totals": {
+        "cacheCreationTokens": 1706,
+        "cachedInputTokens": 52046,
+        "outputTokens": 462,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_039a:req_039",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584847000,
+      "totals": {
+        "cacheCreationTokens": 1743,
+        "cachedInputTokens": 52363,
+        "outputTokens": 61,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_039a:req_039",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584847000,
+      "totals": {
+        "cacheCreationTokens": 1743,
+        "cachedInputTokens": 52363,
+        "outputTokens": 245,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_039a:req_039",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584847000,
+      "totals": {
+        "cacheCreationTokens": 1743,
+        "cachedInputTokens": 52363,
+        "outputTokens": 491,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1780,
+      "dedupeKey": "msg_040a:req_040",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 1780,
+        "cachedInputTokens": 52680,
+        "outputTokens": 17,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_040a:req_040:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 140,
+        "cachedInputTokens": 540,
+        "outputTokens": 240,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11640
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1780,
+      "dedupeKey": "msg_040a:req_040",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 1780,
+        "cachedInputTokens": 52680,
+        "outputTokens": 70,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_040a:req_040:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 140,
+        "cachedInputTokens": 540,
+        "outputTokens": 240,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11640
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1780,
+      "dedupeKey": "msg_040a:req_040",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 1780,
+        "cachedInputTokens": 52680,
+        "outputTokens": 140,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_040a:req_040:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 140,
+        "cachedInputTokens": 540,
+        "outputTokens": 240,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11640
+      }
+    },
+    {
+      "dedupeKey": "msg_041a:req_041",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584993000,
+      "totals": {
+        "cacheCreationTokens": 1817,
+        "cachedInputTokens": 52997,
+        "outputTokens": 21,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_041a:req_041",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584993000,
+      "totals": {
+        "cacheCreationTokens": 1817,
+        "cachedInputTokens": 52997,
+        "outputTokens": 84,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_041a:req_041",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00269,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584993000,
+      "totals": {
+        "cacheCreationTokens": 1817,
+        "cachedInputTokens": 52997,
+        "outputTokens": 169,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_042a:req_042",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585066000,
+      "totals": {
+        "cacheCreationTokens": 1854,
+        "cachedInputTokens": 53314,
+        "outputTokens": 24,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_042a:req_042",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585066000,
+      "totals": {
+        "cacheCreationTokens": 1854,
+        "cachedInputTokens": 53314,
+        "outputTokens": 99,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_042a:req_042",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585066000,
+      "totals": {
+        "cacheCreationTokens": 1854,
+        "cachedInputTokens": 53314,
+        "outputTokens": 198,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_043a:req_043",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585139000,
+      "totals": {
+        "cacheCreationTokens": 1891,
+        "cachedInputTokens": 53631,
+        "outputTokens": 28,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_043a:req_043",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585139000,
+      "totals": {
+        "cacheCreationTokens": 1891,
+        "cachedInputTokens": 53631,
+        "outputTokens": 113,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_043a:req_043",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585139000,
+      "totals": {
+        "cacheCreationTokens": 1891,
+        "cachedInputTokens": 53631,
+        "outputTokens": 227,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1928,
+      "dedupeKey": "msg_044a:req_044",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585212000,
+      "totals": {
+        "cacheCreationTokens": 1928,
+        "cachedInputTokens": 53948,
+        "outputTokens": 32,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1928,
+      "dedupeKey": "msg_044a:req_044",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585212000,
+      "totals": {
+        "cacheCreationTokens": 1928,
+        "cachedInputTokens": 53948,
+        "outputTokens": 128,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1928,
+      "dedupeKey": "msg_044a:req_044",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585212000,
+      "totals": {
+        "cacheCreationTokens": 1928,
+        "cachedInputTokens": 53948,
+        "outputTokens": 256,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_045a:req_045",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585285000,
+      "totals": {
+        "cacheCreationTokens": 1965,
+        "cachedInputTokens": 54265,
+        "outputTokens": 35,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_045a:req_045",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585285000,
+      "totals": {
+        "cacheCreationTokens": 1965,
+        "cachedInputTokens": 54265,
+        "outputTokens": 142,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_045a:req_045",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00385,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585285000,
+      "totals": {
+        "cacheCreationTokens": 1965,
+        "cachedInputTokens": 54265,
+        "outputTokens": 285,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_046a:req_046",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585358000,
+      "totals": {
+        "cacheCreationTokens": 2002,
+        "cachedInputTokens": 54582,
+        "outputTokens": 39,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_046a:req_046",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585358000,
+      "totals": {
+        "cacheCreationTokens": 2002,
+        "cachedInputTokens": 54582,
+        "outputTokens": 157,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_046a:req_046",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585358000,
+      "totals": {
+        "cacheCreationTokens": 2002,
+        "cachedInputTokens": 54582,
+        "outputTokens": 314,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_047a:req_047",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585431000,
+      "totals": {
+        "cacheCreationTokens": 2039,
+        "cachedInputTokens": 54899,
+        "outputTokens": 42,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_047a:req_047",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585431000,
+      "totals": {
+        "cacheCreationTokens": 2039,
+        "cachedInputTokens": 54899,
+        "outputTokens": 171,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_047a:req_047",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585431000,
+      "totals": {
+        "cacheCreationTokens": 2039,
+        "cachedInputTokens": 54899,
+        "outputTokens": 343,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 2076,
+      "dedupeKey": "msg_048a:req_048",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585504000,
+      "totals": {
+        "cacheCreationTokens": 2076,
+        "cachedInputTokens": 55216,
+        "outputTokens": 46,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 2076,
+      "dedupeKey": "msg_048a:req_048",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585504000,
+      "totals": {
+        "cacheCreationTokens": 2076,
+        "cachedInputTokens": 55216,
+        "outputTokens": 186,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 2076,
+      "dedupeKey": "msg_048a:req_048",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585504000,
+      "totals": {
+        "cacheCreationTokens": 2076,
+        "cachedInputTokens": 55216,
+        "outputTokens": 372,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_049a:req_049",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585577000,
+      "totals": {
+        "cacheCreationTokens": 313,
+        "cachedInputTokens": 55533,
+        "outputTokens": 50,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_049a:req_049",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585577000,
+      "totals": {
+        "cacheCreationTokens": 313,
+        "cachedInputTokens": 55533,
+        "outputTokens": 200,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_049a:req_049",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00501,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585577000,
+      "totals": {
+        "cacheCreationTokens": 313,
+        "cachedInputTokens": 55533,
+        "outputTokens": 401,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_050a:req_050",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 350,
+        "cachedInputTokens": 55850,
+        "outputTokens": 53,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_050a:req_050:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 150,
+        "cachedInputTokens": 550,
+        "outputTokens": 250,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 12550
+      }
+    },
+    {
+      "dedupeKey": "msg_050a:req_050",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 350,
+        "cachedInputTokens": 55850,
+        "outputTokens": 215,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_050a:req_050:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 150,
+        "cachedInputTokens": 550,
+        "outputTokens": 250,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 12550
+      }
+    },
+    {
+      "dedupeKey": "msg_050a:req_050",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 350,
+        "cachedInputTokens": 55850,
+        "outputTokens": 430,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_050a:req_050:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 150,
+        "cachedInputTokens": 550,
+        "outputTokens": 250,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 12550
+      }
+    },
+    {
+      "dedupeKey": "msg_051a:req_051",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585723000,
+      "totals": {
+        "cacheCreationTokens": 387,
+        "cachedInputTokens": 56167,
+        "outputTokens": 57,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_051a:req_051",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585723000,
+      "totals": {
+        "cacheCreationTokens": 387,
+        "cachedInputTokens": 56167,
+        "outputTokens": 229,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_051a:req_051",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585723000,
+      "totals": {
+        "cacheCreationTokens": 387,
+        "cachedInputTokens": 56167,
+        "outputTokens": 459,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 424,
+      "dedupeKey": "msg_052a:req_052",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585796000,
+      "totals": {
+        "cacheCreationTokens": 424,
+        "cachedInputTokens": 56484,
+        "outputTokens": 61,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 424,
+      "dedupeKey": "msg_052a:req_052",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585796000,
+      "totals": {
+        "cacheCreationTokens": 424,
+        "cachedInputTokens": 56484,
+        "outputTokens": 244,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 424,
+      "dedupeKey": "msg_052a:req_052",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585796000,
+      "totals": {
+        "cacheCreationTokens": 424,
+        "cachedInputTokens": 56484,
+        "outputTokens": 488,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_053a:req_053",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585869000,
+      "totals": {
+        "cacheCreationTokens": 461,
+        "cachedInputTokens": 56801,
+        "outputTokens": 17,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_053a:req_053",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585869000,
+      "totals": {
+        "cacheCreationTokens": 461,
+        "cachedInputTokens": 56801,
+        "outputTokens": 68,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_053a:req_053",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00237,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585869000,
+      "totals": {
+        "cacheCreationTokens": 461,
+        "cachedInputTokens": 56801,
+        "outputTokens": 137,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_054a:req_054",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585942000,
+      "totals": {
+        "cacheCreationTokens": 498,
+        "cachedInputTokens": 57118,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_054a:req_054",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585942000,
+      "totals": {
+        "cacheCreationTokens": 498,
+        "cachedInputTokens": 57118,
+        "outputTokens": 83,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_054a:req_054",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585942000,
+      "totals": {
+        "cacheCreationTokens": 498,
+        "cachedInputTokens": 57118,
+        "outputTokens": 166,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_055a:req_055",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785586015000,
+      "totals": {
+        "cacheCreationTokens": 535,
+        "cachedInputTokens": 57435,
+        "outputTokens": 24,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_055a:req_055",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785586015000,
+      "totals": {
+        "cacheCreationTokens": 535,
+        "cachedInputTokens": 57435,
+        "outputTokens": 97,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_055a:req_055",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785586015000,
+      "totals": {
+        "cacheCreationTokens": 535,
+        "cachedInputTokens": 57435,
+        "outputTokens": 195,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "msg_001a:req_001",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00249,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582073000,
+      "totals": {
+        "cacheCreationTokens": 337,
+        "cachedInputTokens": 40317,
+        "outputTokens": 149,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_002a:req_002",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582146000,
+      "totals": {
+        "cacheCreationTokens": 374,
+        "cachedInputTokens": 40634,
+        "outputTokens": 178,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_003a:req_003",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582219000,
+      "totals": {
+        "cacheCreationTokens": 411,
+        "cachedInputTokens": 40951,
+        "outputTokens": 207,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 448,
+      "dedupeKey": "msg_004a:req_004",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582292000,
+      "totals": {
+        "cacheCreationTokens": 448,
+        "cachedInputTokens": 41268,
+        "outputTokens": 236,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_005a:req_005",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00365,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582365000,
+      "totals": {
+        "cacheCreationTokens": 485,
+        "cachedInputTokens": 41585,
+        "outputTokens": 265,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_006a:req_006",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582438000,
+      "totals": {
+        "cacheCreationTokens": 522,
+        "cachedInputTokens": 41902,
+        "outputTokens": 294,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_007a:req_007",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785582511000,
+      "totals": {
+        "cacheCreationTokens": 559,
+        "cachedInputTokens": 42219,
+        "outputTokens": 323,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 596,
+      "dedupeKey": "msg_008a:req_008",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582584000,
+      "totals": {
+        "cacheCreationTokens": 596,
+        "cachedInputTokens": 42536,
+        "outputTokens": 352,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_009a:req_009",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00481,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582657000,
+      "totals": {
+        "cacheCreationTokens": 633,
+        "cachedInputTokens": 42853,
+        "outputTokens": 381,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_010a:req_010",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 670,
+        "cachedInputTokens": 43170,
+        "outputTokens": 410,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_010a:req_010:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582730000,
+      "totals": {
+        "cacheCreationTokens": 110,
+        "cachedInputTokens": 510,
+        "outputTokens": 210,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 8910
+      }
+    },
+    {
+      "dedupeKey": "msg_011a:req_011",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582803000,
+      "totals": {
+        "cacheCreationTokens": 707,
+        "cachedInputTokens": 43487,
+        "outputTokens": 439,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 744,
+      "dedupeKey": "msg_012a:req_012",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582876000,
+      "totals": {
+        "cacheCreationTokens": 744,
+        "cachedInputTokens": 43804,
+        "outputTokens": 468,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_013a:req_013",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00597,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785582949000,
+      "totals": {
+        "cacheCreationTokens": 781,
+        "cachedInputTokens": 44121,
+        "outputTokens": 497,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_014a:req_014",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583022000,
+      "totals": {
+        "cacheCreationTokens": 818,
+        "cachedInputTokens": 44438,
+        "outputTokens": 146,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_015a:req_015",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583095000,
+      "totals": {
+        "cacheCreationTokens": 855,
+        "cachedInputTokens": 44755,
+        "outputTokens": 175,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 892,
+      "dedupeKey": "msg_016a:req_016",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583168000,
+      "totals": {
+        "cacheCreationTokens": 892,
+        "cachedInputTokens": 45072,
+        "outputTokens": 204,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_017a:req_017",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00333,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583241000,
+      "totals": {
+        "cacheCreationTokens": 929,
+        "cachedInputTokens": 45389,
+        "outputTokens": 233,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_018a:req_018",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583314000,
+      "totals": {
+        "cacheCreationTokens": 966,
+        "cachedInputTokens": 45706,
+        "outputTokens": 262,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_019a:req_019",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583387000,
+      "totals": {
+        "cacheCreationTokens": 1003,
+        "cachedInputTokens": 46023,
+        "outputTokens": 291,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1040,
+      "dedupeKey": "msg_020a:req_020",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 1040,
+        "cachedInputTokens": 46340,
+        "outputTokens": 320,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_020a:req_020:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583460000,
+      "totals": {
+        "cacheCreationTokens": 120,
+        "cachedInputTokens": 520,
+        "outputTokens": 220,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 9820
+      }
+    },
+    {
+      "dedupeKey": "msg_021a:req_021",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00449,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785583533000,
+      "totals": {
+        "cacheCreationTokens": 1077,
+        "cachedInputTokens": 46657,
+        "outputTokens": 349,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_022a:req_022",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583606000,
+      "totals": {
+        "cacheCreationTokens": 1114,
+        "cachedInputTokens": 46974,
+        "outputTokens": 378,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_023a:req_023",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583679000,
+      "totals": {
+        "cacheCreationTokens": 1151,
+        "cachedInputTokens": 47291,
+        "outputTokens": 407,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1188,
+      "dedupeKey": "msg_024a:req_024",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583752000,
+      "totals": {
+        "cacheCreationTokens": 1188,
+        "cachedInputTokens": 47608,
+        "outputTokens": 436,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_025a:req_025",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00565,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583825000,
+      "totals": {
+        "cacheCreationTokens": 1225,
+        "cachedInputTokens": 47925,
+        "outputTokens": 465,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_026a:req_026",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583898000,
+      "totals": {
+        "cacheCreationTokens": 1262,
+        "cachedInputTokens": 48242,
+        "outputTokens": 494,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_027a:req_027",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785583971000,
+      "totals": {
+        "cacheCreationTokens": 1299,
+        "cachedInputTokens": 48559,
+        "outputTokens": 143,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1336,
+      "dedupeKey": "msg_028a:req_028",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584044000,
+      "totals": {
+        "cacheCreationTokens": 1336,
+        "cachedInputTokens": 48876,
+        "outputTokens": 172,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_029a:req_029",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00301,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584117000,
+      "totals": {
+        "cacheCreationTokens": 1373,
+        "cachedInputTokens": 49193,
+        "outputTokens": 201,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_030a:req_030",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 1410,
+        "cachedInputTokens": 49510,
+        "outputTokens": 230,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_030a:req_030:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584190000,
+      "totals": {
+        "cacheCreationTokens": 130,
+        "cachedInputTokens": 530,
+        "outputTokens": 230,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 10730
+      }
+    },
+    {
+      "dedupeKey": "msg_031a:req_031",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584263000,
+      "totals": {
+        "cacheCreationTokens": 1447,
+        "cachedInputTokens": 49827,
+        "outputTokens": 259,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1484,
+      "dedupeKey": "msg_032a:req_032",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584336000,
+      "totals": {
+        "cacheCreationTokens": 1484,
+        "cachedInputTokens": 50144,
+        "outputTokens": 288,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_033a:req_033",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00417,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584409000,
+      "totals": {
+        "cacheCreationTokens": 1521,
+        "cachedInputTokens": 50461,
+        "outputTokens": 317,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_034a:req_034",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584482000,
+      "totals": {
+        "cacheCreationTokens": 1558,
+        "cachedInputTokens": 50778,
+        "outputTokens": 346,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_035a:req_035",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785584555000,
+      "totals": {
+        "cacheCreationTokens": 1595,
+        "cachedInputTokens": 51095,
+        "outputTokens": 375,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1632,
+      "dedupeKey": "msg_036a:req_036",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584628000,
+      "totals": {
+        "cacheCreationTokens": 1632,
+        "cachedInputTokens": 51412,
+        "outputTokens": 404,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_037a:req_037",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00533,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584701000,
+      "totals": {
+        "cacheCreationTokens": 1669,
+        "cachedInputTokens": 51729,
+        "outputTokens": 433,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_038a:req_038",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584774000,
+      "totals": {
+        "cacheCreationTokens": 1706,
+        "cachedInputTokens": 52046,
+        "outputTokens": 462,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_039a:req_039",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584847000,
+      "totals": {
+        "cacheCreationTokens": 1743,
+        "cachedInputTokens": 52363,
+        "outputTokens": 491,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1780,
+      "dedupeKey": "msg_040a:req_040",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 1780,
+        "cachedInputTokens": 52680,
+        "outputTokens": 140,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_040a:req_040:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584920000,
+      "totals": {
+        "cacheCreationTokens": 140,
+        "cachedInputTokens": 540,
+        "outputTokens": 240,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 11640
+      }
+    },
+    {
+      "dedupeKey": "msg_041a:req_041",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00269,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785584993000,
+      "totals": {
+        "cacheCreationTokens": 1817,
+        "cachedInputTokens": 52997,
+        "outputTokens": 169,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_042a:req_042",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585066000,
+      "totals": {
+        "cacheCreationTokens": 1854,
+        "cachedInputTokens": 53314,
+        "outputTokens": 198,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_043a:req_043",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585139000,
+      "totals": {
+        "cacheCreationTokens": 1891,
+        "cachedInputTokens": 53631,
+        "outputTokens": 227,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "cacheCreation1hTokens": 1928,
+      "dedupeKey": "msg_044a:req_044",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585212000,
+      "totals": {
+        "cacheCreationTokens": 1928,
+        "cachedInputTokens": 53948,
+        "outputTokens": 256,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_045a:req_045",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00385,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585285000,
+      "totals": {
+        "cacheCreationTokens": 1965,
+        "cachedInputTokens": 54265,
+        "outputTokens": 285,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "dedupeKey": "msg_046a:req_046",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585358000,
+      "totals": {
+        "cacheCreationTokens": 2002,
+        "cachedInputTokens": 54582,
+        "outputTokens": 314,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "dedupeKey": "msg_047a:req_047",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585431000,
+      "totals": {
+        "cacheCreationTokens": 2039,
+        "cachedInputTokens": 54899,
+        "outputTokens": 343,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "cacheCreation1hTokens": 2076,
+      "dedupeKey": "msg_048a:req_048",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585504000,
+      "totals": {
+        "cacheCreationTokens": 2076,
+        "cachedInputTokens": 55216,
+        "outputTokens": 372,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_049a:req_049",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00501,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "fast",
+      "timestampMs": 1785585577000,
+      "totals": {
+        "cacheCreationTokens": 313,
+        "cachedInputTokens": 55533,
+        "outputTokens": 401,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_050a:req_050",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 350,
+        "cachedInputTokens": 55850,
+        "outputTokens": 430,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    },
+    {
+      "cacheCreation1hTokens": 40,
+      "dedupeKey": "msg_050a:req_050:advisor:1",
+      "model": "claude-fable-5-1",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585650000,
+      "totals": {
+        "cacheCreationTokens": 150,
+        "cachedInputTokens": 550,
+        "outputTokens": 250,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 12550
+      }
+    },
+    {
+      "dedupeKey": "msg_051a:req_051",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585723000,
+      "totals": {
+        "cacheCreationTokens": 387,
+        "cachedInputTokens": 56167,
+        "outputTokens": 459,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    },
+    {
+      "cacheCreation1hTokens": 424,
+      "dedupeKey": "msg_052a:req_052",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585796000,
+      "totals": {
+        "cacheCreationTokens": 424,
+        "cachedInputTokens": 56484,
+        "outputTokens": 488,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 4
+      }
+    },
+    {
+      "dedupeKey": "msg_053a:req_053",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": 0.00237,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585869000,
+      "totals": {
+        "cacheCreationTokens": 461,
+        "cachedInputTokens": 56801,
+        "outputTokens": 137,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 5
+      }
+    },
+    {
+      "dedupeKey": "msg_054a:req_054",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785585942000,
+      "totals": {
+        "cacheCreationTokens": 498,
+        "cachedInputTokens": 57118,
+        "outputTokens": 166,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 6
+      }
+    },
+    {
+      "dedupeKey": "msg_055a:req_055",
+      "model": "claude-sonnet-4-6",
+      "provider": "claude",
+      "reportedCostUsd": null,
+      "sessionId": "5a128faa-8253-489e-b935-6c08e8e670c0",
+      "speed": "standard",
+      "timestampMs": 1785586015000,
+      "totals": {
+        "cacheCreationTokens": 535,
+        "cachedInputTokens": 57435,
+        "outputTokens": 195,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 2
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

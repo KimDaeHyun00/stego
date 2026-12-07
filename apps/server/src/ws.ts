@@ -148,6 +148,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as ServerConfig from "./config.ts";
+import * as PoolService from "./pool/PoolService.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -2080,6 +2081,7 @@ export const layerWsRpc = (
               Effect.orElseSucceed(() => null),
             );
       const usage = yield* UsageService.UsageService;
+      const poolService = yield* PoolService.PoolService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -3658,6 +3660,7 @@ export const layerWsRpc = (
           Effect.fnUntraced(function* ({
             patch,
             providerInstanceMutation,
+            providerPoolMutation,
             sparseResult,
             settingsDefaultsDigest,
           }) {
@@ -3667,15 +3670,27 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
-            const settings = yield* providerInstanceMutation === undefined
-              ? serverSettings.updateSettings(nextPatch)
-              : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            let settings: ContractServerSettings;
+            if (providerInstanceMutation !== undefined) {
+              settings = yield* serverSettings.updateProviderInstance(
+                providerInstanceMutation,
+                nextPatch,
+              );
+              if (providerPoolMutation !== undefined) {
+                settings = yield* serverSettings.updateProviderPool(providerPoolMutation);
+              }
+            } else if (providerPoolMutation !== undefined) {
+              settings = yield* serverSettings.updateProviderPool(providerPoolMutation, nextPatch);
+            } else {
+              settings = yield* serverSettings.updateSettings(nextPatch);
+            }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
               ? { ...redacted, sparseWire: true as const }
               : redacted;
           }),
+        [WS_METHODS.serverListProviderPoolStates]: (_input) => poolService.listPoolStates,
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>

@@ -1058,6 +1058,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const {
     providerInstanceEntries,
+    poolEntries,
     selectedProviderEntry,
     lockedContinuationGroupKey,
     unavailableProviderInstanceId,
@@ -1066,6 +1067,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedProviderModels,
     composerModelOptions,
     selectedModel,
+    selectedPoolId,
+    selectedChainId,
+    selectedChainHopIndex,
     composerProviderState,
   } = useComposerProviderModel({
     providerStatuses,
@@ -1162,6 +1166,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedInstanceId,
     selectedModel,
     selectedModelOptionsForDispatch,
+    selectedPoolId,
+    selectedChainId !== undefined
+      ? { chainId: selectedChainId, chainHopIndex: selectedChainHopIndex }
+      : undefined,
   );
   const selectedModelForPicker = selectedModel;
   const modelOptionsByInstance = new Map<ProviderInstanceId, ReadonlyArray<AppModelOption>>();
@@ -2939,6 +2947,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         lockedProvider={lockedProvider}
         lockedContinuationGroupKey={lockedContinuationGroupKey}
         providerInstanceEntries={providerInstanceEntries}
+        poolEntries={poolEntries}
         keybindings={keybindings}
         modelOptionsByInstance={modelOptionsByInstance}
         terminalOpen={terminalOpen}
@@ -3870,6 +3879,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           .getState()
           .setProviderModelOptions(composerDraftTarget, selectedProvider, change.modelOptions, {
             instanceId: selectedInstanceId,
+            poolId: selectedPoolId,
+            chainId: selectedChainId,
+            chainHopIndex: selectedChainHopIndex,
             model: selectedModel,
             persistSticky: true,
           });

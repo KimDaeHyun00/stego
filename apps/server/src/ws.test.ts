@@ -219,6 +219,7 @@ import * as Keybindings from "./keybindings.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSettings from "./serverSettings.ts";
+import * as PoolService from "./pool/PoolService.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import * as EventStore from "./orchestration-v2/EventStore.ts";
@@ -1604,6 +1605,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
+  PoolService.layerTest,
   Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1730,6 +1732,7 @@ it.live.each([
   ({ subject, extensions, framed }) =>
     Effect.gen(function* () {
       const services = Layer.mergeAll(
+        PoolService.layerTest,
         layerUnusedConfigRpcServices,
         Layer.mock(ServerBrowser.ServerBrowser)({
           profileReporter: Effect.succeed(() => Effect.void),
@@ -3166,6 +3169,7 @@ it.effect(
         const seen: TaskFolders.ProjectCommandsNow[] = [];
         const exits = yield* Queue.unbounded<string>();
         const services = Layer.mergeAll(
+          PoolService.layerTest,
           layerUnusedConfigRpcServices,
           Layer.mock(TaskFolders.TaskFolders)({
             createForProjectFolder: (_input, options) =>
@@ -3261,6 +3265,7 @@ it.effect(
         const recorded: unknown[] = [];
         const exits = yield* Queue.unbounded<string>();
         const services = Layer.mergeAll(
+          PoolService.layerTest,
           layerUnusedConfigRpcServices,
           Layer.mock(TaskFolders.TaskFolders)({
             layoutCommands: () => Effect.succeed({ commands: [{ ...approval, approved: true }] }),
@@ -3346,6 +3351,7 @@ it.effect("a git action that fails partway still refreshes the repository status
     const refreshed = yield* Deferred.make<string>();
     const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
     const services = Layer.mergeAll(
+      PoolService.layerTest,
       layerUnusedConfigRpcServices,
       Layer.mock(GitWorkflowService.GitWorkflowService)({
         runStackedAction: () => Effect.fail(failure),
@@ -4752,6 +4758,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
   calls: Array<unknown>,
 ) {
   const services = Layer.mergeAll(
+    PoolService.layerTest,
     layerUnusedConfigRpcServices,
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({}),
@@ -4822,6 +4829,7 @@ const makeAcpRegistryClient = Effect.fn("test.makeAcpRegistryClient")(function* 
     snapshot: { getSnapshot: Effect.succeed({ nativeSessions: options.nativeSessions }) },
   } as unknown as ProviderInstance;
   const services = Layer.mergeAll(
+    PoolService.layerTest,
     layerUnusedConfigRpcServices,
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({}),
@@ -5032,6 +5040,7 @@ const makeOmittableShellWireCaller = Effect.fn("test.makeOmittableShellWireCalle
   const applicationEvents = yield* OrchestrationEventStore.OrchestrationEventStore;
   const scopes = [AuthOrchestrationReadScope];
   const services = Layer.mergeAll(
+    PoolService.layerTest,
     layerUnusedConfigRpcServices,
     Layer.fresh(layerConfigSources),
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
@@ -5462,6 +5471,7 @@ it.effect(
       ]);
       const scopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
       const services = Layer.mergeAll(
+        PoolService.layerTest,
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({
           resolveAvailableEditors: () => Effect.succeed([]),
@@ -5842,6 +5852,7 @@ it.effect(
       ]);
       const scopes = [AuthOrchestrationReadScope, AuthSettingsWriteScope];
       const services = Layer.mergeAll(
+        PoolService.layerTest,
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({
           resolveAvailableEditors: () => Effect.succeed([]),
@@ -6360,6 +6371,7 @@ it.effect(
       const deletedThreadId = ThreadId.make("thread-targeted-deleted");
 
       const services = Layer.mergeAll(
+        PoolService.layerTest,
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
@@ -6629,6 +6641,7 @@ it.effect(
         match: null,
       };
       const services = Layer.mergeAll(
+        PoolService.layerTest,
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({
           resolveAvailableEditors: () => Effect.succeed([]),
@@ -6825,6 +6838,7 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
     };
     let includeRefsDigest = true;
     const services = Layer.mergeAll(
+      PoolService.layerTest,
       layerUnusedConfigRpcServices,
       Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
         refreshStatus: (cwd, options) =>

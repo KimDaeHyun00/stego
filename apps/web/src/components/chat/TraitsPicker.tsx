@@ -10,6 +10,7 @@ import {
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
+  type ProviderPoolId,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   type ScopedThreadRef,
@@ -294,6 +295,7 @@ export function getReasoningTraitStep(input: {
 export interface TraitsMenuContentProps {
   provider: ProviderDriverKind;
   instanceId?: ProviderInstanceId;
+  poolId?: ProviderPoolId | undefined;
   models: ReadonlyArray<ServerProviderModel>;
   model: string | null | undefined;
   promptUltrathink?: PromptUltrathink | undefined;
@@ -312,6 +314,7 @@ export type TraitsSelectionInput = TraitsMenuContentProps & TraitsPersistence;
 export function useTraitsSelection({
   provider,
   instanceId,
+  poolId,
   models,
   model,
   promptUltrathink,
@@ -324,7 +327,14 @@ export function useTraitsSelection({
   ...persistence
 }: TraitsSelectionInput) {
   const modelSelection =
-    instanceId && model ? { instanceId, model, options: modelOptions ?? [] } : null;
+    instanceId && model
+      ? {
+          instanceId,
+          model,
+          options: modelOptions ?? [],
+          ...(poolId !== undefined ? { poolId } : {}),
+        }
+      : null;
   const setProviderModelOptions = useComposerDraftStore((store) => store.setProviderModelOptions);
   const resolve = useMessages();
   const updateModelOptions = (nextOptions: ProviderOptions | undefined) => {
@@ -338,6 +348,7 @@ export function useTraitsSelection({
     }
     setProviderModelOptions(threadTarget, provider, nextOptions, {
       ...(instanceId ? { instanceId } : {}),
+      ...(poolId !== undefined ? { poolId } : {}),
       model,
       persistSticky: true,
     });

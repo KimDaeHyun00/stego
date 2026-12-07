@@ -16,6 +16,7 @@ import {
   providerInstanceEntriesFor,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
+import { derivePoolPickerEntries } from "../../providerPools";
 import { type UnifiedSettings } from "@t3tools/contracts/settings";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
 import { resolveComposerProviderSelection } from "../ChatView.logic";
@@ -58,6 +59,10 @@ export function useComposerProviderModel(
     settings,
     activeProjectId,
   );
+  const poolEntries = derivePoolPickerEntries({
+    pools: settings.providerPools,
+    instanceEntries: providerInstanceEntries,
+  });
   const selection = resolveComposerProviderSelection({
     entries: providerInstanceEntries,
     candidateInstanceIds: [
@@ -92,14 +97,23 @@ export function useComposerProviderModel(
     promptInjectionState,
     modelOptions: modelState.modelOptions?.[selectedInstanceId],
   });
+  const selectedPoolId =
+    modelState.selectedPoolId !== undefined &&
+    poolEntries.some((pool) => pool.poolId === modelState.selectedPoolId)
+      ? modelState.selectedPoolId
+      : undefined;
   return {
     providerInstanceEntries,
+    poolEntries,
     ...selection,
     selectedInstanceId,
     selectedProvider,
     selectedProviderModels,
     composerModelOptions: modelState.modelOptions,
     selectedModel: modelState.selectedModel,
+    selectedPoolId,
+    selectedChainId: modelState.selectedChainId,
+    selectedChainHopIndex: modelState.selectedChainHopIndex,
     composerProviderState,
   };
 }

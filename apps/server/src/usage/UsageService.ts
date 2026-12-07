@@ -1,5 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure usage summary builder.
 import * as NodeCrypto from "node:crypto";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- bigint stat for the dev:ino file identity effect FileSystem does not expose.
+import * as NodeFSP from "node:fs/promises";
 import {
   defaultInstanceIdForDriver,
   providerInstanceConfigEnabledFlag,
@@ -33,11 +35,14 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as PooldBinary from "../pool/PooldBinary.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@t3tools/provider-core/server/driver";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
@@ -71,6 +76,8 @@ import {
   readDirectoryVolumeId,
   readPhysicalSourceId,
   readTranscriptRecords,
+  type TranscriptFile,
+  type TranscriptParsePosition,
 } from "./usageTranscriptReader.ts";
 import {
   decodeScanCache,
@@ -99,6 +106,14 @@ const STALE_TEMP_DIRECTORY_MS = 60 * 60 * 1000;
 
 const TRANSCRIPT_READ_CONCURRENCY = 4;
 const TRANSCRIPT_DIR_CONCURRENCY = 4;
+// Daemon scan chunking bounds the single-line NDJSON responses a batch produces
+// (full records run at roughly a fifth of input bytes on the wire) and the heap
+// spike of JSON.parse materializing them. Two batches in flight overlap the
+// daemon's scan of one chunk with Node's parse of the previous chunk's response.
+const DAEMON_SCAN_CHUNK_BYTES = 64 * 1024 * 1024;
+const DAEMON_SCAN_CHUNK_FILES = 512;
+const DAEMON_SCAN_BATCH_CONCURRENCY = 2;
+const DAEMON_SCAN_PROVIDERS: ReadonlySet<UsageProviderKind> = new Set(["claude", "codex"]);
 const PERSIST_DEBOUNCE_MS = 2_000;
 const SUMMARY_CACHE_CAPACITY = 16;
 const PERSISTED_SUMMARY_LIMIT = 6;
@@ -335,6 +350,18 @@ export const make = Effect.gen(function* () {
   const hostname = yield* HostProcess.Hostname;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
 
+  // Scanning gets its own stego-poold process: the daemon command loop is sequential,
+  // so a multi-hundred-millisecond scanBatch must not block pool selection behind it.
+  const scanDaemon: PooldClient.PooldClientService | undefined = yield* Effect.gen(function* () {
+    const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+    if (Option.isNone(spawner)) return undefined;
+    return yield* PooldClient.make({}).pipe(
+      Effect.provide(PooldBinary.layer),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+    );
+  });
+
+  let scanUnavailableLogged = false;
   const fileCache: ScanCache = new Map();
   let fileCacheVersion = 0;
   let persistedFileCacheVersion = -1;
@@ -1219,52 +1246,35 @@ export const make = Effect.gen(function* () {
   });
   yield* Effect.addFinalizer(() => awaitPersisted);
 
-  /**
-   * Reads run concurrently, and the caller stores updates in walk order rather
-   * than completion order: saved records of deleted transcripts aggregate in
-   * cache order, where the first copy of a duplicate decides its bucket. Untraced: a scan
-   * reads thousands of files, so scanTranscriptDir records the counts instead.
-   */
-  const readFileRecords = Effect.fnUntraced(function* (
-    filePath: string,
-    size: number,
-    mtimeMs: number,
-    provider: UsageProviderKind,
-    format: TranscriptUsageFormat<unknown>,
-  ): Effect.fn.Return<{
+  interface ReadFileOutcome {
     readonly records: readonly UsageRecord[];
     readonly malformedRecords: readonly number[];
     readonly cached?: CachedFile;
     readonly failed?: true;
     readonly update?: { readonly entry: CachedFile; readonly replaces: CachedFile | undefined };
-  }> {
-    const cached = fileCache.get(filePath);
-    // Provider is part of the identity: if both providers were ever pointed
-    // at one directory, a hit parsed by the other parser must not be reused.
-    if (
-      cached &&
-      cached.size === size &&
-      cached.mtimeMs === mtimeMs &&
-      cached.provider === provider
-    ) {
-      return {
-        records:
-          cached.tailRecords.length === 0
-            ? cached.records
-            : [...cached.records, ...cached.tailRecords],
-        malformedRecords: cached.malformedRecords,
-        cached,
-      };
-    }
+  }
 
-    // Only a strictly grown file may resume. Same size with a new mtime, or
-    // a shrunken file, means rewritten content; re-parse it whole.
-    const resumeFrom =
-      cached !== undefined && cached.provider === provider && size > cached.size
-        ? cached.position
-        : undefined;
+  /** Result shape shared by the TypeScript reader and the Rust daemon scan documents. */
+  interface TranscriptParseLike {
+    readonly records: readonly UsageRecord[];
+    readonly tailRecords: readonly UsageRecord[];
+    readonly malformedRecords: readonly number[];
+    readonly position: TranscriptParsePosition;
+    readonly resumed: boolean;
+  }
 
-    const parsed = yield* Effect.promise(() => readTranscriptRecords(filePath, format, resumeFrom));
+  /**
+   * Applies one file's parse output to the scan cache, whichever engine produced it.
+   * A daemon scan is always a whole-file parse (`resumed: false`), so it flows through
+   * the same correction-preservation and dedupe path as a cold TypeScript parse.
+   */
+  const applyParsedFile = (
+    size: number,
+    mtimeMs: number,
+    provider: UsageProviderKind,
+    cached: CachedFile | undefined,
+    parsed: TranscriptParseLike | null,
+  ): ReadFileOutcome => {
     // A read failure is not an empty transcript: caching it under this
     // (size, mtime) would silently drop the file's usage until it changes.
     if (parsed === null)
@@ -1344,6 +1354,49 @@ export const make = Effect.gen(function* () {
         replaces: cached,
       },
     };
+  };
+
+  /**
+   * Reads run concurrently, and the caller stores updates in walk order rather
+   * than completion order: saved records of deleted transcripts aggregate in
+   * cache order, where the first copy of a duplicate decides its bucket. Untraced: a scan
+   * reads thousands of files, so scanTranscriptDir records the counts instead.
+   */
+  const readFileRecords = Effect.fnUntraced(function* (
+    filePath: string,
+    size: number,
+    mtimeMs: number,
+    provider: UsageProviderKind,
+    format: TranscriptUsageFormat<unknown>,
+  ): Effect.fn.Return<ReadFileOutcome> {
+    const cached = fileCache.get(filePath);
+    // Provider is part of the identity: if both providers were ever pointed
+    // at one directory, a hit parsed by the other parser must not be reused.
+    if (
+      cached &&
+      cached.size === size &&
+      cached.mtimeMs === mtimeMs &&
+      cached.provider === provider
+    ) {
+      return {
+        records:
+          cached.tailRecords.length === 0
+            ? cached.records
+            : [...cached.records, ...cached.tailRecords],
+        malformedRecords: cached.malformedRecords,
+        cached,
+      };
+    }
+
+    // Only a strictly grown file may resume. Same size with a new mtime, or
+    // a shrunken file, means rewritten content; re-parse it whole.
+    const resumeFrom =
+      cached !== undefined && cached.provider === provider && size > cached.size
+        ? cached.position
+        : undefined;
+
+    const parsed = yield* Effect.promise(() => readTranscriptRecords(filePath, format, resumeFrom));
+    return applyParsedFile(size, mtimeMs, provider, cached, parsed);
   });
 
   interface ScannedFile {
@@ -1366,6 +1419,232 @@ export const make = Effect.gen(function* () {
     readonly walked?: readonly string[];
     readonly refreshing?: true;
   }
+
+  type ReadTranscriptOutcome = ReadFileOutcome & { readonly path: string };
+
+  const statFileId = (filePath: string): Promise<string | undefined> =>
+    NodeFSP.stat(filePath, { bigint: true })
+      .then((stats) => `${stats.dev}:${stats.ino}`)
+      .catch(() => undefined);
+
+  // A daemon scan document becomes the TypeScript reader's whole-file parse shape;
+  // the scanner's position encoding is byte-compatible with the TypeScript codecs
+  // (the golden corpus pins it), so injecting the host's `fileId` — which the portable
+  // daemon schema deliberately omits — lets a grown file resume in either engine.
+  const scanDocumentToParseLike = (
+    scan: PooldClient.TranscriptScanDocument,
+    fileId: string | undefined,
+  ): TranscriptParseLike | null => {
+    if (scan.records === undefined || scan.tailRecords === undefined) return null;
+    const position = scan.position;
+    if (
+      typeof position !== "object" ||
+      position === null ||
+      typeof position.resumeOffset !== "number" ||
+      typeof position.guardLength !== "number" ||
+      typeof position.guardHash !== "number"
+    ) {
+      return null;
+    }
+    return {
+      records: scan.records as readonly UsageRecord[],
+      tailRecords: scan.tailRecords as readonly UsageRecord[],
+      malformedRecords: scan.malformedRecords ?? [],
+      position: {
+        ...(fileId === undefined ? {} : { fileId }),
+        resumeOffset: position.resumeOffset,
+        guardLength: position.guardLength,
+        guardHash: position.guardHash,
+        state: position.state ?? null,
+      },
+      resumed: false,
+    };
+  };
+
+  interface DaemonScanCandidate {
+    readonly index: number;
+    readonly path: string;
+    readonly sizeBytes: number;
+  }
+
+  const chunkDaemonScanCandidates = (candidates: readonly DaemonScanCandidate[]) => {
+    const chunks: Array<readonly DaemonScanCandidate[]> = [];
+    let current: DaemonScanCandidate[] = [];
+    let currentBytes = 0;
+    for (const candidate of candidates) {
+      if (
+        current.length > 0 &&
+        (currentBytes + candidate.sizeBytes > DAEMON_SCAN_CHUNK_BYTES ||
+          current.length >= DAEMON_SCAN_CHUNK_FILES)
+      ) {
+        chunks.push(current);
+        current = [];
+        currentBytes = 0;
+      }
+      current.push(candidate);
+      currentBytes += candidate.sizeBytes;
+    }
+    if (current.length > 0) chunks.push(current);
+    return chunks;
+  };
+
+  // Whole-file parses run through the scan-dedicated daemon in input order, one
+  // scanBatch per chunk; any batch-level failure degrades that chunk and every
+  // later chunk in the same scan to the TypeScript reader, so usage display never
+  // depends on the daemon being present.
+  const readTranscriptFiles = Effect.fnUntraced(function* (
+    files: readonly TranscriptFile[],
+    provider: UsageProviderKind,
+    format: TranscriptUsageFormat<unknown>,
+  ): Effect.fn.Return<readonly ReadTranscriptOutcome[]> {
+    const outcomes: Array<ReadTranscriptOutcome | undefined> = Array.from({
+      length: files.length,
+    });
+
+    const applyOutcome = (index: number, parsed: TranscriptParseLike | null) => {
+      const file = files[index]!;
+      outcomes[index] = {
+        path: file.path,
+        ...applyParsedFile(file.size, file.mtimeMs, provider, fileCache.get(file.path), parsed),
+      };
+    };
+
+    const readWithTypescript = (
+      entries: ReadonlyArray<{ readonly index: number; readonly file: TranscriptFile }>,
+    ) =>
+      Effect.forEach(
+        entries,
+        ({ index, file }) =>
+          readFileRecords(file.path, file.size, file.mtimeMs, provider, format).pipe(
+            Effect.map((result) => {
+              outcomes[index] = { path: file.path, ...result };
+            }),
+          ),
+        { concurrency: TRANSCRIPT_READ_CONCURRENCY, discard: true },
+      );
+
+    const tsFiles: Array<{ readonly index: number; readonly file: TranscriptFile }> = [];
+    const daemonCandidates: DaemonScanCandidate[] = [];
+    const daemonSupported = scanDaemon !== undefined && DAEMON_SCAN_PROVIDERS.has(provider);
+    for (const [index, file] of files.entries()) {
+      const cached = fileCache.get(file.path);
+      const hit =
+        cached !== undefined &&
+        cached.size === file.size &&
+        cached.mtimeMs === file.mtimeMs &&
+        cached.provider === provider;
+      // Compressed archives never resume in either engine, and a file that only grew
+      // keeps the cheap incremental TypeScript resume; everything else needing a
+      // whole-file parse is what the daemon parallelizes.
+      const resumable =
+        !hit &&
+        cached !== undefined &&
+        cached.provider === provider &&
+        file.size > cached.size &&
+        !file.path.endsWith(".jsonl.zst");
+      if (!hit && !resumable && daemonSupported) {
+        daemonCandidates.push({ index, path: file.path, sizeBytes: file.size });
+      } else {
+        tsFiles.push({ index, file });
+      }
+    }
+
+    const scanWithDaemon = Effect.fnUntraced(function* () {
+      if (daemonCandidates.length === 0 || scanDaemon === undefined) return;
+      const daemon = scanDaemon;
+      // Provider membership in DAEMON_SCAN_PROVIDERS is exactly the scan wire union.
+      const scanProvider = provider as PooldClient.ScanProvider;
+      const scanAvailable = yield* daemon.capabilities.pipe(
+        Effect.map((capabilities) => capabilities.includes("scan")),
+        Effect.orElseSucceed(() => false),
+      );
+      if (!scanAvailable) {
+        // Scanning degrades to the correct TypeScript baseline either way, so this
+        // must not spam per cycle — but a daemon that never offers scanning silently
+        // negates the feature, so say it once per service instance.
+        if (!scanUnavailableLogged) {
+          scanUnavailableLogged = true;
+          yield* Effect.logWarning(
+            "Transcript scan daemon does not offer scanning; using the TypeScript reader",
+          );
+        }
+        yield* readWithTypescript(
+          daemonCandidates.map((candidate) => ({
+            index: candidate.index,
+            file: files[candidate.index]!,
+          })),
+        );
+        return;
+      }
+
+      let daemonBroken = false;
+      yield* Effect.forEach(
+        chunkDaemonScanCandidates(daemonCandidates),
+        Effect.fnUntraced(function* (chunk) {
+          const fallbackEntries = chunk.map((candidate) => ({
+            index: candidate.index,
+            file: files[candidate.index]!,
+          }));
+          if (daemonBroken) {
+            yield* readWithTypescript(fallbackEntries);
+            return;
+          }
+          const batch = yield* daemon
+            .scanBatch({ paths: chunk.map((candidate) => candidate.path), provider: scanProvider })
+            .pipe(
+              Effect.catch((error) => {
+                daemonBroken = true;
+                return Effect.logWarning(
+                  "Transcript scan daemon unavailable; falling back to the TypeScript reader",
+                  { detail: error.message },
+                ).pipe(Effect.as(null));
+              }),
+            );
+          // Results are exactly in input order; a length or path mismatch means the
+          // daemon cannot be reasoned about, so the whole chunk degrades.
+          const ordered =
+            batch !== null &&
+            batch.results.length === chunk.length &&
+            batch.results.every((result, at) => result.path === chunk[at]?.path);
+          if (!ordered) {
+            if (batch !== null) {
+              daemonBroken = true;
+              yield* Effect.logWarning(
+                "Transcript scan daemon returned results out of order; falling back to the TypeScript reader",
+              );
+            }
+            yield* readWithTypescript(fallbackEntries);
+            return;
+          }
+          const fileIds = yield* Effect.promise(() =>
+            Promise.all(
+              batch.results.map((result) =>
+                result.status === "ok" ? statFileId(result.path) : Promise.resolve(undefined),
+              ),
+            ),
+          );
+          for (const [at, result] of batch.results.entries()) {
+            const candidate = chunk[at]!;
+            applyOutcome(
+              candidate.index,
+              result.status === "ok"
+                ? scanDocumentToParseLike(result.scan, fileIds[at])
+                : // A per-file error is a failed read, not an empty transcript; the
+                  // cached copy, when any, keeps covering this file until it changes.
+                  null,
+            );
+          }
+        }),
+        { concurrency: DAEMON_SCAN_BATCH_CONCURRENCY, discard: true },
+      );
+    });
+
+    yield* Effect.all([readWithTypescript(tsFiles), scanWithDaemon()], {
+      concurrency: "unbounded",
+      discard: true,
+    });
+    return outcomes as readonly ReadTranscriptOutcome[];
+  });
 
   const scanTranscriptDir = Effect.fn("UsageService.scanTranscriptDir")(function* (
     source: TranscriptSource,
@@ -1392,14 +1671,7 @@ export const make = Effect.gen(function* () {
     const { files, walked, failedPaths } = yield* Effect.promise(() =>
       listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
     );
-    const read = yield* Effect.forEach(
-      files,
-      (file) =>
-        readFileRecords(file.path, file.size, file.mtimeMs, provider, format).pipe(
-          Effect.map((result) => ({ path: file.path, ...result })),
-        ),
-      { concurrency: TRANSCRIPT_READ_CONCURRENCY },
-    );
+    const read = yield* readTranscriptFiles(files, provider, format);
     const parsedFiles: ScannedFile[] = read.map(
       ({ path, records, malformedRecords, cached, update }) => {
         if (update === undefined) {

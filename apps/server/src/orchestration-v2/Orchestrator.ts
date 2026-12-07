@@ -72,7 +72,9 @@ import {
   parseGoalCommand,
   orchestrationV2RunWorkStartedAt,
   ProviderInstanceId,
+  ProviderPoolError,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  PROVIDER_DISPLAY_NAMES,
   ProviderInteractionMode,
   isRuntimeModeAbove,
   resolveProviderInstanceEnabled,
@@ -218,6 +220,8 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
+import * as PoolService from "../pool/PoolService.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -430,6 +434,8 @@ export const OrchestratorV2Error = Schema.Union([
   OrchestratorThreadAboveModeLimitError,
   OrchestratorProviderSelectionBusyError,
   OrchestratorRuntimeModeAboveCeilingError,
+  ProviderPoolError,
+  PooldClient.PoolExhausted,
 ]);
 export type OrchestratorV2Error = typeof OrchestratorV2Error.Type;
 
@@ -1787,6 +1793,101 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
       isOrchestrationV2WorkActive(task.status),
   );
 
+/**
+ * A pool id is intent, not an executable provider instance. Resolution happens
+ * at dispatch time so the concrete instance persisted on the thread/run is the
+ * account that actually serves that turn.
+ */
+const resolvePoolModelSelection = Effect.fn("orchestrationV2.resolvePoolModelSelection")(
+  function* (input: { readonly modelSelection: ModelSelection; readonly threadId: string }) {
+    const poolId = input.modelSelection.poolId;
+    if (poolId === undefined) return input.modelSelection;
+    const poolService = yield* Effect.serviceOption(PoolService.PoolService);
+    if (Option.isNone(poolService)) {
+      return yield* new ProviderPoolError({
+        detail: `pool '${poolId}' cannot resolve because the pool service is not running`,
+      });
+    }
+    const resolved = yield* poolService.value.resolveInstance({
+      poolId,
+      threadId: input.threadId,
+    });
+    return {
+      ...input.modelSelection,
+      instanceId: resolved.instanceId,
+    } satisfies ModelSelection;
+  },
+);
+
+/** Resolve explicit pool selections carried by commands that already know their app thread id. */
+const resolvePoolCommandSelection = Effect.fn("orchestrationV2.resolvePoolCommandSelection")(
+  function* (command: DispatchCommand) {
+    // message.dispatch can inherit the thread selection, so it resolves after
+    // its projection decides which selection this message uses.
+    if (command.type === "message.dispatch" || command.type === "delegated_task.request") {
+      return command;
+    }
+    const modelSelection = (command as { readonly modelSelection?: ModelSelection }).modelSelection;
+    if (modelSelection?.poolId === undefined) return command;
+    const resolved = yield* resolvePoolModelSelection({
+      modelSelection,
+      threadId: commandThreadId(command),
+    });
+    if (resolved.instanceId === modelSelection.instanceId) return command;
+    return { ...command, modelSelection: resolved } as DispatchCommand;
+  },
+);
+
+/** Timeline-visible account failover marker; the domain event stream also carries thread.provider-switched. */
+function makePoolFailoverNoticeTurnItem(input: {
+  readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
+  readonly threadId: ThreadId;
+  readonly runId: RunId;
+  readonly nodeId: NodeId;
+  readonly providerThreadId: ProviderThreadId;
+  readonly ordinal: number;
+  readonly fromInstanceId: ProviderInstanceId;
+  readonly toInstanceId: ProviderInstanceId;
+  readonly poolId: string | undefined;
+  readonly chainId: string | undefined;
+  readonly toDriver: ProviderDriverKind | undefined;
+  readonly occurredAt: DateTime.Utc;
+}): Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }> {
+  return {
+    id: input.idAllocator.derive.runSignalTurnItem({
+      runId: input.runId,
+      signal: `pool-failover:${input.fromInstanceId}:${input.toInstanceId}`,
+    }),
+    threadId: input.threadId,
+    runId: input.runId,
+    nodeId: input.nodeId,
+    providerThreadId: input.providerThreadId,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal: input.ordinal,
+    status: "completed",
+    title: input.chainId === undefined ? "Provider account failover" : "Provider failover chain",
+    startedAt: input.occurredAt,
+    completedAt: input.occurredAt,
+    updatedAt: input.occurredAt,
+    type: "system_notice",
+    level: "info",
+    message:
+      input.chainId === undefined
+        ? `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${input.toInstanceId}'.`
+        : `${
+            input.poolId === undefined
+              ? `Provider account '${input.fromInstanceId}'`
+              : `Pool '${input.poolId}'`
+          } is quota exhausted. Continuing this thread on ${
+            input.toDriver === undefined
+              ? "the next provider"
+              : (PROVIDER_DISPLAY_NAMES[input.toDriver] ?? input.toDriver)
+          } account '${input.toInstanceId}' through failover chain '${input.chainId}'.`,
+  };
+}
+
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const checkpointService = yield* CheckpointServiceV2;
   const commandPolicy = yield* CommandPolicyV2;
@@ -2773,7 +2874,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      const modelSelection = yield* resolvePoolModelSelection({
+        modelSelection: queuedRunModelSelection(projection, storedQueuedRun),
+        threadId,
+      });
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -7892,19 +7996,58 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
+      // Pool failover intentionally continues before the exhausted account's
+      // reset: the explicit target selection is a sibling in the same pool. A
+      // failover-chain hop is the same trusted server recovery shape, but may
+      // cross pools/providers; its cursor must move forward from the failed run.
+      const targetChainId = command.modelSelection?.chainId;
+      const targetChainHopIndex = command.modelSelection?.chainHopIndex;
+      const sourceChainHopIndex = run?.modelSelection.chainHopIndex;
+      const chainFailoverContinuation =
+        run != null &&
+        targetChainId !== undefined &&
+        targetChainHopIndex !== undefined &&
+        targetChainHopIndex > (sourceChainHopIndex ?? 0) &&
+        (run.modelSelection.chainId === targetChainId ||
+          run.modelSelection.chainId === undefined) &&
+        command.modelSelection?.instanceId !== undefined &&
+        command.modelSelection.instanceId !== run.providerInstanceId;
+      const poolFailoverContinuation =
+        run != null &&
+        ((command.modelSelection?.poolId !== undefined &&
+          command.modelSelection.poolId === run.modelSelection.poolId &&
+          command.modelSelection.instanceId !== run.providerInstanceId) ||
+          chainFailoverContinuation);
+      // A chain handoff copies the finished conversation, not shell state or a
+      // still-running background agent. Wait in that state instead of silently
+      // leaving the user with incomplete context on the next provider.
+      if (chainFailoverContinuation) {
+        for (const session of projection.providerSessions) {
+          if (session.status === "stopped" || session.status === "error") continue;
+          if (!(yield* sessionHasBackgroundWork(session, projection.providerThreads))) continue;
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "The current provider still has background work running, so failover-chain handoff is waiting for it to finish.",
+          });
+        }
+      }
+      const armedRecoveryDue =
+        recovery?.autoResume === true &&
+        recovery.requestId === command.usageLimitRecoveryRequestId &&
+        recovery.runId === run?.id &&
+        recovery.resetAt === failure?.resetAt &&
+        Date.parse(recovery.resetAt) <= DateTime.toEpochMillis(now) &&
+        projection.thread.providerInstanceId === run?.providerInstanceId;
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
-        !recovery?.autoResume ||
-        recovery.requestId !== command.usageLimitRecoveryRequestId ||
-        recovery.runId !== run.id ||
-        recovery.resetAt !== failure.resetAt ||
-        Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
+        (!poolFailoverContinuation && !armedRecoveryDue) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||
-        projection.thread.providerInstanceId !== run.providerInstanceId ||
         projection.runtimeRequests.some((request) => request.status === "pending") ||
         (projection.thread.snoozedUntil != null &&
           DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now))
@@ -8131,7 +8274,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    let modelSelection = command.modelSelection ?? projection.thread.modelSelection;
+    let modelSelection = yield* resolvePoolModelSelection({
+      modelSelection: command.modelSelection ?? projection.thread.modelSelection,
+      threadId: command.threadId,
+    });
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -9044,6 +9190,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
     );
     const now = yield* DateTime.now;
+    const usageLimitSourceRun =
+      command.usageLimitContinuationOfRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === command.usageLimitContinuationOfRunId);
+    const samePoolFailoverNotice =
+      usageLimitSourceRun !== undefined &&
+      modelSelection.poolId !== undefined &&
+      modelSelection.poolId === usageLimitSourceRun.modelSelection.poolId &&
+      modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId;
+    const chainFailoverNotice =
+      usageLimitSourceRun !== undefined &&
+      modelSelection.chainId !== undefined &&
+      modelSelection.chainHopIndex !== undefined &&
+      modelSelection.chainHopIndex > (usageLimitSourceRun.modelSelection.chainHopIndex ?? 0) &&
+      (usageLimitSourceRun.modelSelection.chainId === modelSelection.chainId ||
+        usageLimitSourceRun.modelSelection.chainId === undefined) &&
+      modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId;
+    const poolFailoverNotice =
+      usageLimitSourceRun !== undefined && (samePoolFailoverNotice || chainFailoverNotice)
+        ? {
+            fromInstanceId: usageLimitSourceRun.providerInstanceId,
+            // For a chain hop this is the exhausted route, which may be absent for a direct hop.
+            poolId: samePoolFailoverNotice
+              ? modelSelection.poolId
+              : usageLimitSourceRun.modelSelection.poolId,
+            chainId: chainFailoverNotice ? modelSelection.chainId : undefined,
+          }
+        : undefined;
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
@@ -9486,6 +9660,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* notificationTasks(command.threadId, message, projection.subagents),
         ),
       });
+      if (poolFailoverNotice !== undefined) {
+        yield* emitEvent({
+          type: "turn-item.updated",
+          threadId: command.threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: makePoolFailoverNoticeTurnItem({
+            idAllocator,
+            threadId: command.threadId,
+            runId,
+            nodeId: rootNodeId,
+            providerThreadId,
+            ordinal: turnItem.ordinal + 1,
+            fromInstanceId: poolFailoverNotice.fromInstanceId,
+            toInstanceId: modelSelection.instanceId,
+            poolId: poolFailoverNotice.poolId,
+            chainId: poolFailoverNotice.chainId,
+            toDriver: adapter.driver,
+            occurredAt: now,
+          }),
+        });
+      }
       if (preparationTurnItem !== null) {
         yield* emitEvent({
           type: "turn-item.updated",
@@ -10555,6 +10753,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* notificationTasks(command.threadId, message, projection.subagents),
       ),
     });
+    if (poolFailoverNotice !== undefined) {
+      yield* emitEvent({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId,
+        nodeId: rootNodeId,
+        providerInstanceId: modelSelection.instanceId,
+        occurredAt: now,
+        payload: makePoolFailoverNoticeTurnItem({
+          idAllocator,
+          threadId: command.threadId,
+          runId,
+          nodeId: rootNodeId,
+          providerThreadId: providerThread.id,
+          ordinal: turnItem.ordinal + 1,
+          fromInstanceId: poolFailoverNotice.fromInstanceId,
+          toInstanceId: modelSelection.instanceId,
+          poolId: poolFailoverNotice.poolId,
+          chainId: poolFailoverNotice.chainId,
+          toDriver: adapter.driver,
+          occurredAt: now,
+        }),
+      });
+    }
     const forkResolution = nativeForkResolution ?? portableForkResolution;
     if (pendingForkTransfer !== undefined && forkResolution !== null) {
       yield* emitEvent({
@@ -10682,6 +10904,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
 
+      const taskNodeId = idAllocator.derive.delegatedTaskNode({
+        commandId: command.commandId,
+      });
+      const childThreadId = idAllocator.derive.delegatedTaskThread({
+        commandId: command.commandId,
+      });
+      const modelSelection = yield* resolvePoolModelSelection({
+        modelSelection: command.modelSelection,
+        threadId: childThreadId,
+      });
+      if (modelSelection.instanceId !== command.modelSelection.instanceId) {
+        command = { ...command, modelSelection };
+      }
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -10694,12 +10929,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
 
       const now = command.createdAt ?? (yield* DateTime.now);
-      const taskNodeId = idAllocator.derive.delegatedTaskNode({
-        commandId: command.commandId,
-      });
-      const childThreadId = idAllocator.derive.delegatedTaskThread({
-        commandId: command.commandId,
-      });
       const childMessageId = idAllocator.derive.delegatedTaskMessage({
         commandId: command.commandId,
       });
@@ -17852,6 +18081,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    command = yield* resolvePoolCommandSelection(command);
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {
@@ -18066,6 +18297,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         receiptThreadId: committed.receipt.threadId,
         commandThreadId: commandThreadId(command),
       });
+    }
+    if (
+      command.type === "thread.archive" ||
+      command.type === "thread.delete" ||
+      ((command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
+        command.modelSelection.poolId === undefined)
+    ) {
+      const poolService = yield* Effect.serviceOption(PoolService.PoolService);
+      if (Option.isSome(poolService)) {
+        for (const threadId of [commandThreadId(command), ...cascadeIds]) {
+          yield* poolService.value.releaseAffinity({ threadId });
+        }
+      }
     }
     if (
       command.type === "queue.resume" ||

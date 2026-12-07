@@ -1,0 +1,16 @@
+{"type":"session_meta","timestamp":"2026-08-01T10:00:00.000Z","payload":{"type":"session_meta","session_id":"sess-meta-fallback","model_provider":"openai"}}
+{"type":"session_meta","timestamp":"2026-08-01T10:00:00.500Z","payload":{"type":"session_meta","id":"evil-override","model_provider":"openai"}}
+{"type":"turn_context","timestamp":"2026-08-01T10:00:01.000Z","payload":{"type":"turn_context","model":"gpt-6-sol","turn_id":"turn-attr"}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:02.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":1,"reasoning_output_tokens":0,"total_tokens":11}}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:02.100Z","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"priority"}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:03.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":11,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0,"total_tokens":13}}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:03.100Z","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"ultrafast"}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:04.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":12,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":3,"reasoning_output_tokens":0,"total_tokens":15}}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:04.100Z","payload":{"type":"thread_settings_applied"}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:05.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":13,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":4,"reasoning_output_tokens":0,"total_tokens":17}}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:05.100Z","payload":{"type":"thread_settings_applied","thread_settings":{"service_tier":"unknown-tier"}}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:06.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":14,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":5,"reasoning_output_tokens":0,"total_tokens":19}}}}
+{"type":"turn_context","timestamp":"2026-08-01T10:00:07.000Z","payload":{"type":"turn_context","model":"","turn_id":"turn-empty-model"}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:08.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":15,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":6,"reasoning_output_tokens":0,"total_tokens":21}}}}
+{"type":"turn_context","timestamp":"2026-08-01T10:00:09.000Z","payload":{"type":"turn_context","model":"gpt-6-astra"}}
+{"type":"event_msg","timestamp":"2026-08-01T10:00:10.000Z","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":16,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":7,"reasoning_output_tokens":0,"total_tokens":23}}}}

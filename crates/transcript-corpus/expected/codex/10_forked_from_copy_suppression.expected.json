@@ -1,0 +1,110 @@
+{
+  "fixture": "fixtures/codex/10_forked_from_copy_suppression.jsonl",
+  "inputBytes": 2124,
+  "inputSha256": "c68c9c472c21d1a5c872c583fa7e2dbd116c2cb5e039adbac55b6c1f03126dfc",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3411171707,
+    "guardLength": 64,
+    "resumeOffset": 2124,
+    "state": {
+      "forkCopyAnchorMs": 1785560400002,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 900,
+        "output_tokens": 90,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 990
+      },
+      "lastUsageSignature": "{\"input_tokens\":400,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":40,\"reasoning_output_tokens\":0,\"total_tokens\":440}",
+      "latestCumulativeAtMs": 1785560406100,
+      "malformedRecords": 0,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sessionId": "child",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-parent"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "child",
+      "speed": "standard",
+      "timestampMs": 1785560406000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 200
+      },
+      "unresolvedServiceTierTurnId": "turn-parent"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "child",
+      "speed": "standard",
+      "timestampMs": 1785560406100,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 40,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 400
+      },
+      "unresolvedServiceTierTurnId": "turn-parent"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "child",
+      "speed": "standard",
+      "timestampMs": 1785560406000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 20,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 200
+      },
+      "unresolvedServiceTierTurnId": "turn-parent"
+    },
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "child",
+      "speed": "standard",
+      "timestampMs": 1785560406100,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 40,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 400
+      },
+      "unresolvedServiceTierTurnId": "turn-parent"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

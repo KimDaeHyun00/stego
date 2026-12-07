@@ -1,0 +1,76 @@
+{
+  "fixture": "fixtures/codex/11_subagent_spawn_copy_suppression.jsonl",
+  "inputBytes": 1290,
+  "inputSha256": "c272a65a8c097ea189c06cc6db6e10af76ac1f6d2319b978f7293612cef96609",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 2703532369,
+    "guardLength": 64,
+    "resumeOffset": 1290,
+    "state": {
+      "forkCopyAnchorMs": 1785560400002,
+      "lastCumulativeUsage": {
+        "cache_write_input_tokens": 0,
+        "cached_input_tokens": 0,
+        "input_tokens": 120,
+        "output_tokens": 12,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 132
+      },
+      "lastUsageSignature": "{\"input_tokens\":20,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":2,\"reasoning_output_tokens\":0,\"total_tokens\":22}",
+      "latestCumulativeAtMs": 1785560401002,
+      "malformedRecords": 0,
+      "model": "gpt-6-sol",
+      "modelProvider": "openai",
+      "requestLedgerActive": false,
+      "sawSessionMeta": true,
+      "sawThreadSettings": false,
+      "sessionId": "subagent-child",
+      "speed": "standard",
+      "suppressingForkCopies": false,
+      "turnId": "turn-spawn"
+    }
+  },
+  "provider": "codex",
+  "records": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "subagent-child",
+      "speed": "standard",
+      "timestampMs": 1785560401002,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 20
+      },
+      "unresolvedServiceTierTurnId": "turn-spawn"
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": null,
+      "model": "gpt-6-sol",
+      "provider": "codex",
+      "reportedCostUsd": null,
+      "sessionId": "subagent-child",
+      "speed": "standard",
+      "timestampMs": 1785560401002,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 2,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 20
+      },
+      "unresolvedServiceTierTurnId": "turn-spawn"
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}
