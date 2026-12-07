@@ -1,8 +1,10 @@
 import {
   AuthProvidersManageScope,
   PROVIDER_DISPLAY_NAMES,
+  ProviderFailoverChainId,
   ProviderPoolId,
   type EnvironmentId,
+  type ProviderFailoverChainConfig,
   type PoolMemberState,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
@@ -31,12 +33,17 @@ import {
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { ProviderPoolEditorDialog, type PoolEditorTarget } from "./ProviderPoolEditorDialog";
+import {
+  ProviderFailoverChainEditorDialog,
+  type ChainEditorTarget,
+} from "./ProviderFailoverChainEditorDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { RefreshIcon } from "../ui/refresh-icon";
@@ -316,6 +323,91 @@ function PoolRow({
   );
 }
 
+function ChainRow({
+  environmentId,
+  chainId,
+  chain,
+  pools,
+  readOnly,
+  onEdit,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly chainId: ProviderFailoverChainId;
+  readonly chain: ProviderFailoverChainConfig;
+  readonly pools: Readonly<Record<string, ProviderPoolConfig>>;
+  readonly readOnly: boolean;
+  readonly onEdit: () => void;
+}) {
+  const gt = useGT();
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const name = chain.displayName?.trim() || chainId;
+  const route = chain.hops
+    .map((hop) => {
+      if (hop.poolId !== undefined) {
+        const pool = pools[hop.poolId as string];
+        return pool === undefined ? String(hop.poolId) : poolDisplayName(hop.poolId, pool);
+      }
+      return hop.instanceId === undefined ? gt`Invalid hop` : String(hop.instanceId);
+    })
+    .join(" → ");
+
+  const toggleEnabled = async (enabled: boolean) => {
+    const result = await updateSettings({
+      environmentId,
+      input: {
+        patch: { providerFailoverChains: { [chainId]: { ...chain, enabled } } },
+      },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update failover chain`,
+        description:
+          error instanceof Error
+            ? (thrownErrorMessage(error, resolveNow) ?? error.message)
+            : gt`The settings update failed.`,
+      });
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-2.5 px-3 py-2 sm:px-4">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+        <LayersIcon className="size-3.5" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm font-medium text-foreground">{name}</span>
+        <span className="truncate text-xs text-muted-foreground">
+          {[route, chain.enabled ? null : gt`Disabled`].filter((part) => part !== null).join(" · ")}
+        </span>
+      </span>
+      {!readOnly ? (
+        <span className="flex shrink-0 items-center gap-1.5">
+          <SharedTooltipTrigger
+            render={
+              <span className="inline-flex">
+                <Switch
+                  size="sm"
+                  checked={chain.enabled}
+                  disabled={!canManage}
+                  aria-label={gt`Enable failover chain ${{ name }}`}
+                  onCheckedChange={(checked) => void toggleEnabled(checked === true)}
+                />
+              </span>
+            }
+            label={chain.enabled ? <T>Chain enabled</T> : <T>Chain disabled</T>}
+          />
+          <Button size="xs" variant="outline" disabled={!canManage} onClick={onEdit}>
+            <T>Edit</T>
+          </Button>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function ProviderPoolsSettings({
   environmentId,
   environmentLabel,
@@ -332,10 +424,13 @@ export function ProviderPoolsSettings({
   const persistPool = usePersistEnvironmentProviderPoolMutation(environmentId);
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const [editorTarget, setEditorTarget] = useState<PoolEditorTarget | null>(null);
+  const [chainEditorTarget, setChainEditorTarget] = useState<ChainEditorTarget | null>(null);
   const [expandedPoolIds, setExpandedPoolIds] = useState<ReadonlySet<string>>(new Set());
 
   const pools = settings.providerPools ?? {};
+  const chains = settings.providerFailoverChains ?? {};
   const poolEntries = Object.entries(pools);
+  const chainEntries = Object.entries(chains);
   const poolStatesQuery = useEnvironmentQuery(
     poolEntries.length > 0
       ? serverEnvironment.providerPoolStates({ environmentId, input: {} })
@@ -483,6 +578,47 @@ export function ProviderPoolsSettings({
             ))
           : null}
       </SettingsSection>
+      <SettingsSection
+        {...searchableSetting("provider-failover-chains")}
+        description={gt`Chains continue a thread on the next provider pool when the pool before it is exhausted. A thread opts in by starting on the chain's first pool; crossing providers uses a full-context handoff and consumes tokens.`}
+        headerAction={
+          !readOnly ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canManage}
+              onClick={() => setChainEditorTarget({ mode: "create" })}
+            >
+              <PlusIcon className="size-3" aria-hidden />
+              <T>Create chain</T>
+            </Button>
+          ) : null
+        }
+      >
+        {chainEntries.length === 0 ? (
+          <SettingsRow
+            title={gt`No failover chains configured.`}
+            description={gt`Create one after configuring pools for the providers you want to span.`}
+          />
+        ) : (
+          chainEntries.map(([rawChainId, chain]) => (
+            <ChainRow
+              key={rawChainId}
+              environmentId={environmentId}
+              chainId={ProviderFailoverChainId.make(rawChainId)}
+              chain={chain}
+              pools={pools}
+              readOnly={readOnly}
+              onEdit={() =>
+                setChainEditorTarget({
+                  mode: "edit",
+                  chainId: ProviderFailoverChainId.make(rawChainId),
+                })
+              }
+            />
+          ))
+        )}
+      </SettingsSection>
       {editorTarget !== null && !readOnly ? (
         <ProviderPoolEditorDialog
           open
@@ -493,6 +629,19 @@ export function ProviderPoolsSettings({
           instances={settings.providerInstances ?? {}}
           onOpenChange={(open) => {
             if (!open) setEditorTarget(null);
+          }}
+        />
+      ) : null}
+      {chainEditorTarget !== null && !readOnly ? (
+        <ProviderFailoverChainEditorDialog
+          open
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          target={chainEditorTarget}
+          chains={chains}
+          pools={pools}
+          onOpenChange={(open) => {
+            if (!open) setChainEditorTarget(null);
           }}
         />
       ) : null}

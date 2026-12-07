@@ -1176,6 +1176,17 @@ const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "provider-failover-chains",
+    title: msg("Failover chains"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg(
+        "cross provider failover chain fallback claude codex pool exhausted handoff continuation",
+      ),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "usage-providers",
     title: msg("Usage providers"),
     to: "/settings/providers",

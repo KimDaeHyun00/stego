@@ -224,7 +224,7 @@ export function poolStateById(
   return new Map((states ?? []).map((state) => [state.poolId as string, state]));
 }
 
-export function poolMemberStateById(
+function poolMemberStateById(
   state: ProviderPoolState | undefined,
 ): ReadonlyMap<string, PoolMemberState> {
   return new Map((state?.members ?? []).map((member) => [member.instanceId as string, member]));

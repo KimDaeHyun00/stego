@@ -112,6 +112,8 @@ export function useComposerProviderModel(
     composerModelOptions: modelState.modelOptions,
     selectedModel: modelState.selectedModel,
     selectedPoolId,
+    selectedChainId: modelState.selectedChainId,
+    selectedChainHopIndex: modelState.selectedChainHopIndex,
     composerProviderState,
   };
 }
