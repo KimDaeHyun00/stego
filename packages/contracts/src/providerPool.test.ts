@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderFailoverChainConfig } from "./providerFailoverChain.ts";
 import {
   ProviderPoolConfig,
   ProviderPoolId,
@@ -115,5 +116,45 @@ it.effect("ProviderPoolStatesResult decodes a daemon snapshot with optional keys
     assert.strictEqual(first?.windows[0]?.kind, "session");
     assert.strictEqual(second?.cooldown?.kind, "quota");
     assert.strictEqual(pool?.nextAvailableAtMs, 2000);
+  }),
+);
+
+const decodeChainConfig = Schema.decodeUnknownEffect(ProviderFailoverChainConfig);
+
+it.effect("ProviderFailoverChainConfig applies defaults and round-trips ordered pool hops", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeChainConfig({
+      displayName: "Claude then Codex",
+      hops: [{ poolId: "claude-team" }, { poolId: "codex-overflow" }],
+    });
+    assert.strictEqual(parsed.enabled, true);
+    assert.strictEqual(parsed.returnToPreferred, false);
+    assert.deepStrictEqual(parsed.hops, [
+      { poolId: ProviderPoolId.make("claude-team") },
+      { poolId: ProviderPoolId.make("codex-overflow") },
+    ]);
+  }),
+);
+
+it.effect("ProviderFailoverChainConfig accepts a direct instance hop with a model override", () =>
+  Effect.gen(function* () {
+    const parsed = yield* decodeChainConfig({
+      hops: [{ poolId: "claude-team" }, { instanceId: "codex", model: "gpt-5-codex" }],
+      enabled: false,
+    });
+    assert.strictEqual(parsed.enabled, false);
+    assert.strictEqual(parsed.hops[1]?.instanceId, ProviderInstanceId.make("codex"));
+    assert.strictEqual(parsed.hops[1]?.model, "gpt-5-codex");
+  }),
+);
+
+it.effect("ProviderFailoverChainConfig rejects ambiguous or empty hops", () =>
+  Effect.gen(function* () {
+    for (const hop of [{}, { poolId: "claude-team", instanceId: "codex" }]) {
+      const result = yield* Effect.exit(decodeChainConfig({ hops: [hop] }));
+      assert.isTrue(result._tag === "Failure");
+    }
+    const empty = yield* Effect.exit(decodeChainConfig({ hops: [] }));
+    assert.isTrue(empty._tag === "Failure");
   }),
 );

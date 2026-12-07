@@ -8,6 +8,7 @@ import {
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   type ProviderPoolId,
+  type ProviderFailoverChainId,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -102,7 +103,9 @@ export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection
   if (
     left.instanceId !== right.instanceId ||
     left.model !== right.model ||
-    left.poolId !== right.poolId
+    left.poolId !== right.poolId ||
+    left.chainId !== right.chainId ||
+    left.chainHopIndex !== right.chainHopIndex
   ) {
     return false;
   }
@@ -131,6 +134,9 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
         ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
       ],
       selection.poolId,
+      selection.chainId !== undefined
+        ? { chainId: selection.chainId, chainHopIndex: selection.chainHopIndex }
+        : undefined,
     );
   };
   return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
@@ -549,12 +555,18 @@ export function createModelSelection(
   model: string,
   options?: ReadonlyArray<ProviderOptionSelection> | null,
   poolId?: ProviderPoolId,
+  chain?: {
+    readonly chainId: ProviderFailoverChainId;
+    readonly chainHopIndex?: number | undefined;
+  },
 ): ModelSelection {
   const selections = options ? cloneSelections(options) : [];
   const base: ModelSelection = {
     instanceId,
     model,
     ...(poolId !== undefined ? { poolId } : {}),
+    ...(chain?.chainId !== undefined ? { chainId: chain.chainId } : {}),
+    ...(chain?.chainHopIndex !== undefined ? { chainHopIndex: chain.chainHopIndex } : {}),
   };
   return selections.length > 0 ? { ...base, options: selections } : base;
 }

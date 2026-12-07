@@ -74,6 +74,7 @@ import {
   ProviderInstanceId,
   ProviderPoolError,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  PROVIDER_DISPLAY_NAMES,
   ProviderInteractionMode,
   isRuntimeModeAbove,
   resolveProviderInstanceEnabled,
@@ -1847,7 +1848,9 @@ function makePoolFailoverNoticeTurnItem(input: {
   readonly ordinal: number;
   readonly fromInstanceId: ProviderInstanceId;
   readonly toInstanceId: ProviderInstanceId;
-  readonly poolId: string;
+  readonly poolId: string | undefined;
+  readonly chainId: string | undefined;
+  readonly toDriver: ProviderDriverKind | undefined;
   readonly occurredAt: DateTime.Utc;
 }): Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }> {
   return {
@@ -1864,13 +1867,24 @@ function makePoolFailoverNoticeTurnItem(input: {
     parentItemId: null,
     ordinal: input.ordinal,
     status: "completed",
-    title: "Provider account failover",
+    title: input.chainId === undefined ? "Provider account failover" : "Provider failover chain",
     startedAt: input.occurredAt,
     completedAt: input.occurredAt,
     updatedAt: input.occurredAt,
     type: "system_notice",
     level: "info",
-    message: `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${input.toInstanceId}'.`,
+    message:
+      input.chainId === undefined
+        ? `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${input.toInstanceId}'.`
+        : `${
+            input.poolId === undefined
+              ? `Provider account '${input.fromInstanceId}'`
+              : `Pool '${input.poolId}'`
+          } is quota exhausted. Continuing this thread on ${
+            input.toDriver === undefined
+              ? "the next provider"
+              : (PROVIDER_DISPLAY_NAMES[input.toDriver] ?? input.toDriver)
+          } account '${input.toInstanceId}' through failover chain '${input.chainId}'.`,
   };
 }
 
@@ -7983,13 +7997,42 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
       // Pool failover intentionally continues before the exhausted account's
-      // reset: the explicit target selection is a sibling in the same pool.
-      // Ordinary usage-limit resumes keep the stricter armed-reset rules.
+      // reset: the explicit target selection is a sibling in the same pool. A
+      // failover-chain hop is the same trusted server recovery shape, but may
+      // cross pools/providers; its cursor must move forward from the failed run.
+      const targetChainId = command.modelSelection?.chainId;
+      const targetChainHopIndex = command.modelSelection?.chainHopIndex;
+      const sourceChainHopIndex = run?.modelSelection.chainHopIndex;
+      const chainFailoverContinuation =
+        run != null &&
+        targetChainId !== undefined &&
+        targetChainHopIndex !== undefined &&
+        targetChainHopIndex > (sourceChainHopIndex ?? 0) &&
+        (run.modelSelection.chainId === targetChainId ||
+          run.modelSelection.chainId === undefined) &&
+        command.modelSelection?.instanceId !== undefined &&
+        command.modelSelection.instanceId !== run.providerInstanceId;
       const poolFailoverContinuation =
         run != null &&
-        command.modelSelection?.poolId !== undefined &&
-        command.modelSelection.poolId === run.modelSelection.poolId &&
-        command.modelSelection.instanceId !== run.providerInstanceId;
+        ((command.modelSelection?.poolId !== undefined &&
+          command.modelSelection.poolId === run.modelSelection.poolId &&
+          command.modelSelection.instanceId !== run.providerInstanceId) ||
+          chainFailoverContinuation);
+      // A chain handoff copies the finished conversation, not shell state or a
+      // still-running background agent. Wait in that state instead of silently
+      // leaving the user with incomplete context on the next provider.
+      if (chainFailoverContinuation) {
+        for (const session of projection.providerSessions) {
+          if (session.status === "stopped" || session.status === "error") continue;
+          if (!(yield* sessionHasBackgroundWork(session, projection.providerThreads))) continue;
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "The current provider still has background work running, so failover-chain handoff is waiting for it to finish.",
+          });
+        }
+      }
       const armedRecoveryDue =
         recovery?.autoResume === true &&
         recovery.requestId === command.usageLimitRecoveryRequestId &&
@@ -9151,14 +9194,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.usageLimitContinuationOfRunId === undefined
         ? undefined
         : projection.runs.find((run) => run.id === command.usageLimitContinuationOfRunId);
-    const poolFailoverNotice =
+    const samePoolFailoverNotice =
       usageLimitSourceRun !== undefined &&
       modelSelection.poolId !== undefined &&
       modelSelection.poolId === usageLimitSourceRun.modelSelection.poolId &&
-      modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId
+      modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId;
+    const chainFailoverNotice =
+      usageLimitSourceRun !== undefined &&
+      modelSelection.chainId !== undefined &&
+      modelSelection.chainHopIndex !== undefined &&
+      modelSelection.chainHopIndex > (usageLimitSourceRun.modelSelection.chainHopIndex ?? 0) &&
+      (usageLimitSourceRun.modelSelection.chainId === modelSelection.chainId ||
+        usageLimitSourceRun.modelSelection.chainId === undefined) &&
+      modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId;
+    const poolFailoverNotice =
+      usageLimitSourceRun !== undefined && (samePoolFailoverNotice || chainFailoverNotice)
         ? {
             fromInstanceId: usageLimitSourceRun.providerInstanceId,
-            poolId: modelSelection.poolId,
+            // For a chain hop this is the exhausted route, which may be absent for a direct hop.
+            poolId: samePoolFailoverNotice
+              ? modelSelection.poolId
+              : usageLimitSourceRun.modelSelection.poolId,
+            chainId: chainFailoverNotice ? modelSelection.chainId : undefined,
           }
         : undefined;
     if (
@@ -9621,6 +9678,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             fromInstanceId: poolFailoverNotice.fromInstanceId,
             toInstanceId: modelSelection.instanceId,
             poolId: poolFailoverNotice.poolId,
+            chainId: poolFailoverNotice.chainId,
+            toDriver: adapter.driver,
             occurredAt: now,
           }),
         });
@@ -10712,6 +10771,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           fromInstanceId: poolFailoverNotice.fromInstanceId,
           toInstanceId: modelSelection.instanceId,
           poolId: poolFailoverNotice.poolId,
+          chainId: poolFailoverNotice.chainId,
+          toDriver: adapter.driver,
           occurredAt: now,
         }),
       });

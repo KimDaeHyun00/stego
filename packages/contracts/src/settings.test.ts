@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import { ProviderPoolId } from "./providerPool.ts";
+import { ProviderFailoverChainId } from "./providerFailoverChain.ts";
 import {
   ClientSettingsSchema,
   ClaudeSettings,
@@ -262,6 +263,42 @@ describe("ServerSettings provider pools", () => {
     const patch = decodeServerSettingsPatch({
       providerPools: { "claude-team": { driver: "claudeAgent" } },
     });
+    expect(requiredScopesForServerSettingsPatch(patch)).toContain("providers:manage");
+  });
+});
+
+describe("ServerSettings failover chains", () => {
+  it("decodes settings written before chains existed with an empty chain map", () => {
+    expect(decodeServerSettings({}).providerFailoverChains).toEqual({});
+  });
+
+  it("round-trips chain config and per-entry patch values", () => {
+    const decoded = decodeServerSettings({
+      providerFailoverChains: {
+        chain_claude_codex: {
+          displayName: "Claude then Codex",
+          hops: [{ poolId: "claude-team" }, { poolId: "codex-overflow" }],
+        },
+      },
+    });
+    const configured =
+      decoded.providerFailoverChains[ProviderFailoverChainId.make("chain_claude_codex")];
+    expect(configured?.enabled).toBe(true);
+    expect(configured?.returnToPreferred).toBe(false);
+    expect(configured?.hops).toHaveLength(2);
+
+    const patch = decodeServerSettingsPatch({
+      providerFailoverChains: {
+        chain_claude_codex: {
+          hops: [{ poolId: "claude-team" }, { poolId: "codex-overflow" }],
+        },
+        retired_chain: null,
+      },
+    });
+    expect(Object.values(patch.providerFailoverChains ?? {})[0]?.hops).toHaveLength(2);
+    expect(
+      patch.providerFailoverChains?.[ProviderFailoverChainId.make("retired_chain")],
+    ).toBeNull();
     expect(requiredScopesForServerSettingsPatch(patch)).toContain("providers:manage");
   });
 });

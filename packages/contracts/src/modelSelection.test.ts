@@ -98,3 +98,22 @@ it.effect("ModelSelection rejects a poolId that is not a valid pool slug", () =>
     assert.isTrue(result._tag === "Failure");
   }),
 );
+
+it.effect("ModelSelection round-trips failover chain cursor state", () =>
+  Effect.gen(function* () {
+    const decoded = yield* decodeModelSelection({
+      instanceId: "codex",
+      model: "gpt-5-codex",
+      poolId: "codex-overflow",
+      chainId: "chain_claude_codex",
+      chainHopIndex: 1,
+    });
+    assert.strictEqual(decoded.chainId, "chain_claude_codex");
+    assert.strictEqual(decoded.chainHopIndex, 1);
+    const encoded = yield* encodeModelSelection(decoded);
+    assert.strictEqual(encoded.chainId, "chain_claude_codex");
+    assert.strictEqual(encoded.chainHopIndex, 1);
+    const reparsed = yield* decodeModelSelection(encoded);
+    assert.strictEqual(reparsed.chainHopIndex, 1);
+  }),
+);

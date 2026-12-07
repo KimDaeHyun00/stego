@@ -1,8 +1,13 @@
 import {
   CommandId,
+  DEFAULT_MODEL_BY_PROVIDER,
   MessageId,
   type OrchestrationV2Command,
+  type ProviderDriverKind,
+  type ProviderFailoverChainConfig,
   type ProviderInstanceId,
+  type ProviderPoolId,
+  type ProviderFailoverChainId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -20,7 +25,13 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as PoolService from "../pool/PoolService.ts";
 import * as PooldClient from "../pool/PooldClient.ts";
-import { decidePoolFailover } from "./PoolFailoverDecision.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import {
+  decidePoolFailover,
+  failoverChainCandidateIndexes,
+  type PoolFailoverResolution,
+  type ProviderFailoverChainHopResolution,
+} from "./PoolFailoverDecision.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
@@ -136,26 +147,47 @@ const makeSweep = Effect.gen(function* () {
       readonly autoResumeLimitedThreads: boolean;
       readonly providerPools?: Record<
         string,
-        { readonly enabled: boolean; readonly autoFailover: boolean }
+        {
+          readonly enabled: boolean;
+          readonly autoFailover: boolean;
+          readonly driver: ProviderDriverKind;
+        }
       >;
+      readonly providerFailoverChains?: Record<string, ProviderFailoverChainConfig>;
     },
   ): Effect.fn.Return<PoolFailoverSweepResult, never> {
-    const poolId = thread.modelSelection?.poolId;
+    const modelSelection = thread.modelSelection;
+    const latestRunModelSelection = thread.latestRunModelSelection;
+    const poolId = modelSelection?.poolId;
     const currentInstanceId = thread.latestRunProviderInstanceId;
     if (
-      poolId === undefined ||
-      thread.modelSelection === undefined ||
+      modelSelection === undefined ||
+      latestRunModelSelection === undefined ||
       currentInstanceId === undefined ||
       thread.latestRunId === null ||
       thread.usageLimitResetAt == null ||
-      thread.latestRunModelSelection?.poolId !== poolId ||
+      latestRunModelSelection.poolId !== modelSelection.poolId ||
+      latestRunModelSelection.chainId !== modelSelection.chainId ||
+      latestRunModelSelection.chainHopIndex !== modelSelection.chainHopIndex ||
       // A manual provider change after the failure is the user's way out of the automatic path.
       thread.providerInstanceId !== currentInstanceId
     ) {
       return { type: "none" };
     }
-    const pool = preferences.providerPools?.[poolId];
-    if (pool?.enabled !== true || pool.autoFailover !== true) return { type: "none" };
+    const pool = poolId === undefined ? undefined : preferences.providerPools?.[poolId];
+    if (poolId !== undefined && (pool?.enabled !== true || pool.autoFailover !== true)) {
+      return { type: "none" };
+    }
+    const chains = preferences.providerFailoverChains ?? {};
+    if (
+      poolId === undefined &&
+      modelSelection.chainId === undefined &&
+      !Object.values(chains).some(
+        (chain) => chain.hops[0]?.instanceId === modelSelection.instanceId,
+      )
+    ) {
+      return { type: "none" };
+    }
     const poolService = yield* Effect.serviceOption(PoolService.PoolService);
     if (Option.isNone(poolService)) return { type: "none" };
     const providerResetAtMs = Date.parse(thread.usageLimitResetAt);
@@ -167,9 +199,8 @@ const makeSweep = Effect.gen(function* () {
       instanceId: currentInstanceId,
       resetAtMs: providerResetAtMs,
     });
-    const resolution = yield* poolService.value
-      .resolveInstance({ poolId, threadId: thread.id })
-      .pipe(
+    const resolvePool = (targetPoolId: ProviderPoolId) =>
+      poolService.value.resolveInstance({ poolId: targetPoolId, threadId: thread.id }).pipe(
         Effect.map((selection) => ({
           type: "resolved" as const,
           instanceId: selection.instanceId,
@@ -183,11 +214,154 @@ const makeSweep = Effect.gen(function* () {
           ProviderPoolError: () => Effect.succeed({ type: "unavailable" as const }),
         }),
       );
+    const resolution: PoolFailoverResolution | { readonly type: "unavailable" } =
+      poolId === undefined
+        ? { type: "exhausted", nextAvailableAtMs: null }
+        : yield* resolvePool(poolId);
     if (resolution.type === "unavailable") return { type: "none" };
+
+    const chainEntry = (() => {
+      if (modelSelection.chainId !== undefined) {
+        const chain = chains[modelSelection.chainId];
+        return chain === undefined
+          ? undefined
+          : ({ chainId: modelSelection.chainId, chain } as const);
+      }
+      // A chain's first hop is its attachment point: picking that pool or
+      // concrete instance opts the thread into the chain rooted there. The
+      // settings UI keeps pool roots unique; key order only breaks edit races
+      // deterministically.
+      const rooted = Object.entries(chains)
+        .filter(([, chain]) => {
+          const firstHop = chain.hops[0];
+          return (
+            chain.enabled &&
+            ((firstHop?.poolId !== undefined && firstHop.poolId === poolId) ||
+              (firstHop?.instanceId !== undefined &&
+                poolId === undefined &&
+                firstHop.instanceId === modelSelection.instanceId))
+          );
+        })
+        .sort(([left], [right]) => left.localeCompare(right));
+      const [chainId, chain] = rooted[0] ?? [];
+      return chainId === undefined || chain === undefined
+        ? undefined
+        : ({ chainId: chainId as ProviderFailoverChainId, chain } as const);
+    })();
+    const hopMatchesSelection = (hop: ProviderFailoverChainConfig["hops"][number]) =>
+      (hop.poolId !== undefined && hop.poolId === modelSelection.poolId) ||
+      (hop.instanceId !== undefined &&
+        modelSelection.poolId === undefined &&
+        hop.instanceId === modelSelection.instanceId);
+    const currentHopIndex = (() => {
+      if (chainEntry === undefined) return undefined;
+      if (
+        modelSelection.chainId === chainEntry.chainId &&
+        modelSelection.chainHopIndex !== undefined &&
+        modelSelection.chainHopIndex < chainEntry.chain.hops.length
+      ) {
+        return modelSelection.chainHopIndex;
+      }
+      const inferred = chainEntry.chain.hops.findIndex(hopMatchesSelection);
+      return inferred >= 0 ? inferred : undefined;
+    })();
+
+    const resolveChainHop = Effect.fn("UsageLimitRecoveryWorker.resolveChainHop")(function* (
+      hop: ProviderFailoverChainConfig["hops"][number],
+      hopIndex: number,
+    ): Effect.fn.Return<ProviderFailoverChainHopResolution, never> {
+      if (hop.poolId !== undefined) {
+        const targetPool = preferences.providerPools?.[hop.poolId];
+        if (targetPool?.enabled !== true) {
+          return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
+        }
+        const selected = yield* resolvePool(hop.poolId);
+        if (selected.type !== "resolved" || selected.instanceId === currentInstanceId) {
+          return {
+            type: "unavailable",
+            hopIndex,
+            nextAvailableAtMs: selected.type === "exhausted" ? selected.nextAvailableAtMs : null,
+          };
+        }
+        const model = hop.model ?? DEFAULT_MODEL_BY_PROVIDER[targetPool.driver];
+        return model === undefined
+          ? { type: "unavailable", hopIndex, nextAvailableAtMs: null }
+          : {
+              type: "resolved",
+              hopIndex,
+              instanceId: selected.instanceId,
+              driver: targetPool.driver,
+              model,
+              poolId: hop.poolId,
+            };
+      }
+      if (hop.instanceId === undefined || hop.instanceId === currentInstanceId) {
+        return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
+      }
+      const adapters = yield* Effect.serviceOption(
+        ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+      );
+      if (Option.isNone(adapters) || adapters.value.getMetadata === undefined) {
+        return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
+      }
+      const metadata = yield* Effect.option(adapters.value.getMetadata(hop.instanceId));
+      if (Option.isNone(metadata) || !metadata.value.enabled) {
+        return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
+      }
+      // Direct hops do not participate in the pool daemon's cooldown ledger.
+      // Use the registry's freshest usage snapshot as a best-effort recovery
+      // estimate so an obviously exhausted account does not receive a costly
+      // handoff merely to fail again. Unknown windows stay eligible.
+      const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+      if (Option.isSome(providerRegistry)) {
+        const providers = yield* providerRegistry.value.getProviders.pipe(
+          Effect.catchCause(() => Effect.succeed([])),
+        );
+        const snapshot = providers.find((provider) => provider.instanceId === hop.instanceId);
+        if (snapshot?.usageLimits?.zeroSpendCap === true) {
+          return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
+        }
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const recoveryAtMs = Math.min(
+          ...(snapshot?.usageLimits?.windows ?? [])
+            .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined)
+            .map((window) => Date.parse(window.resetsAt!))
+            .filter((resetAtMs) => Number.isFinite(resetAtMs) && resetAtMs > now),
+        );
+        if (Number.isFinite(recoveryAtMs)) {
+          return { type: "unavailable", hopIndex, nextAvailableAtMs: recoveryAtMs };
+        }
+      }
+      const model = hop.model ?? DEFAULT_MODEL_BY_PROVIDER[metadata.value.driver];
+      return model === undefined
+        ? { type: "unavailable", hopIndex, nextAvailableAtMs: null }
+        : {
+            type: "resolved",
+            hopIndex,
+            instanceId: hop.instanceId,
+            driver: metadata.value.driver,
+            model,
+          };
+    });
+
+    const chainResolutions: Array<ProviderFailoverChainHopResolution> = [];
+    if (chainEntry !== undefined && currentHopIndex !== undefined && chainEntry.chain.enabled) {
+      for (const hopIndex of failoverChainCandidateIndexes({
+        hops: chainEntry.chain.hops,
+        currentHopIndex,
+        currentInstanceId,
+      })) {
+        const hop = chainEntry.chain.hops[hopIndex];
+        if (hop === undefined) continue;
+        const hopResolution = yield* resolveChainHop(hop, hopIndex);
+        chainResolutions.push(hopResolution);
+        if (hopResolution.type === "resolved") break;
+      }
+    }
 
     const decision = decidePoolFailover({
       failureClass: thread.lastErrorClass ?? "unknown",
-      modelSelection: thread.modelSelection,
+      modelSelection,
       poolId,
       autoFailover: true,
       currentInstanceId,
@@ -200,6 +374,17 @@ const makeSweep = Effect.gen(function* () {
               targetInstanceId: resolution.instanceId,
             })
           : undefined,
+      ...(chainEntry !== undefined && currentHopIndex !== undefined
+        ? {
+            chain: {
+              chainId: chainEntry.chainId,
+              enabled: chainEntry.chain.enabled,
+              currentHopIndex,
+              hops: chainEntry.chain.hops,
+              resolutions: chainResolutions,
+            },
+          }
+        : {}),
     });
     if (decision.type === "none") return { type: "none" };
     if (decision.type === "reset_wait") {

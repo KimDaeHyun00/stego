@@ -63,6 +63,7 @@ import {
   ProviderDriverKind,
 } from "./providerInstance.ts";
 import { ProviderPoolConfig, ProviderPoolId } from "./providerPool.ts";
+import { ProviderFailoverChainConfig, ProviderFailoverChainId } from "./providerFailoverChain.ts";
 import { PullRequestMergeMethod } from "./pullRequest.ts";
 import {
   CloudSpeechModelId,
@@ -1677,6 +1678,10 @@ export const ServerSettings = Schema.Struct({
   providerPools: Schema.Record(ProviderPoolId, ProviderPoolConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  // Ordered cross-provider failover chains over pools or concrete instances.
+  providerFailoverChains: Schema.Record(ProviderFailoverChainId, ProviderFailoverChainConfig).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2333,6 +2338,10 @@ export const ServerSettingsPatch = Schema.Struct({
   providerPools: Schema.optionalKey(
     Schema.Record(ProviderPoolId, Schema.NullOr(ProviderPoolConfig)),
   ),
+  // Merge per entry like providerPools; null removes a chain.
+  providerFailoverChains: Schema.optionalKey(
+    Schema.Record(ProviderFailoverChainId, Schema.NullOr(ProviderFailoverChainConfig)),
+  ),
   // Merge per source to avoid racing other edits; null removes an entry.
   usageLimitSources: Schema.optionalKey(
     Schema.Record(UsageLimitSourceId, Schema.NullOr(UsageLimitSourceConfig)),
@@ -2393,6 +2402,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "providers" ||
       key === "providerInstances" ||
       key === "providerPools" ||
+      key === "providerFailoverChains" ||
       key === "usageLimitSources" ||
       key === "textGenerators" ||
       key === "secretProviders" ||

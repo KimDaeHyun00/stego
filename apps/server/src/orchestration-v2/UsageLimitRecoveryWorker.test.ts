@@ -1,5 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  DEFAULT_MODEL_BY_PROVIDER,
+  ProviderDriverKind,
+  ProviderFailoverChainId,
   ProviderInstanceId,
   ProviderPoolId,
   RunId,
@@ -23,7 +26,8 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
-import { decidePoolFailover } from "./PoolFailoverDecision.ts";
+import { decidePoolFailover, failoverChainCandidateIndexes } from "./PoolFailoverDecision.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -180,6 +184,109 @@ it.effect("pooled usage-limit recovery re-resolves and dispatches a sibling cont
   }),
 );
 
+it.effect("exhausted pooled recovery advances a cross-provider chain with a handoff", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(nowMs);
+    const claudePoolId = ProviderPoolId.make("claude-pool");
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const chainId = ProviderFailoverChainId.make("chain_claude_codex");
+    const targetInstanceId = ProviderInstanceId.make("codex");
+    const thread = failedThread(0, -HOUR_MS);
+    const resolutions = yield* Queue.unbounded<{
+      readonly poolId: ProviderPoolId;
+      readonly threadId: string;
+    }>();
+    const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+    const poolService = PoolService.PoolService.of({
+      resolveInstance: (input) =>
+        Queue.offer(resolutions, input).pipe(
+          Effect.andThen(
+            input.poolId === claudePoolId
+              ? Effect.fail(
+                  new PooldClient.PoolExhausted({
+                    poolId: input.poolId,
+                    threadId: input.threadId,
+                    nextAvailableAtMs: nowMs + HOUR_MS,
+                  }),
+                )
+              : Effect.succeed({ instanceId: targetInstanceId, reason: "policy" as const }),
+          ),
+        ),
+      reportUsageLimit: () => Effect.void,
+      reportRpmLimit: () => Effect.void,
+      reportSuccess: () => Effect.void,
+      releaseAffinity: () => Effect.void,
+      listPoolStates: Effect.succeed({ pools: [] }),
+    });
+    const layer = UsageLimitRecoveryWorker.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Scheduler.layer,
+          Layer.succeed(PoolService.PoolService, poolService),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getLimitRecoveryCandidates: () => Effect.succeed([thread]),
+            getLimitRecoveryWakeAt: () => Effect.succeed(null),
+          }),
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            dispatch: (command) =>
+              Queue.offer(dispatched, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+          }),
+          Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              autoResumeLimitedThreads: true,
+              snoozeLimitedThreads: false,
+              providerPools: {
+                [claudePoolId]: {
+                  enabled: true,
+                  autoFailover: true,
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                },
+                [codexPoolId]: {
+                  enabled: true,
+                  autoFailover: true,
+                  driver: ProviderDriverKind.make("codex"),
+                },
+              },
+              providerFailoverChains: {
+                [chainId]: {
+                  enabled: true,
+                  returnToPreferred: false,
+                  hops: [{ poolId: claudePoolId }, { poolId: codexPoolId }],
+                },
+              },
+            } as never),
+            streamChanges: Stream.never,
+          }),
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      yield* TestClock.adjust("5 seconds");
+      const command = yield* Queue.take(dispatched);
+      assert.equal(command.type, "message.dispatch");
+      if (command.type !== "message.dispatch") return;
+      assert.equal(command.usageLimitContinuationOfRunId, thread.latestRunId);
+      assert.equal(command.modelSelection?.instanceId, targetInstanceId);
+      assert.equal(command.modelSelection?.poolId, codexPoolId);
+      assert.equal(command.modelSelection?.chainId, chainId);
+      assert.equal(command.modelSelection?.chainHopIndex, 1);
+      assert.equal(
+        command.modelSelection?.model,
+        DEFAULT_MODEL_BY_PROVIDER[ProviderDriverKind.make("codex")],
+      );
+      assert.deepEqual(yield* Queue.take(resolutions), {
+        poolId: claudePoolId,
+        threadId: thread.id,
+      });
+      assert.deepEqual(yield* Queue.take(resolutions), {
+        poolId: codexPoolId,
+        threadId: thread.id,
+      });
+    }).pipe(Effect.provide(layer));
+  }),
+);
+
 describe("limitRecoveryCommand arming", () => {
   it("does not freshly arm a failure whose reset passed days ago", () => {
     const thread = failedThread(5 * 24 * HOUR_MS, 4 * 24 * HOUR_MS);
@@ -300,5 +407,155 @@ describe("decidePoolFailover", () => {
       }).type,
       "none",
     );
+  });
+
+  it("advances to the next chain pool with a cross-provider handoff selection", () => {
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const codexInstance = ProviderInstanceId.make("codex");
+    const chainId = ProviderFailoverChainId.make("chain_claude_codex");
+    const decision = decidePoolFailover({
+      ...base,
+      resolution: { type: "exhausted", nextAvailableAtMs: nowMs + HOUR_MS },
+      continuationKeyMatches: undefined,
+      chain: {
+        chainId,
+        enabled: true,
+        currentHopIndex: 0,
+        hops: [{ poolId }, { poolId: codexPoolId }],
+        resolutions: [
+          {
+            type: "resolved",
+            hopIndex: 1,
+            instanceId: codexInstance,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5-codex",
+            poolId: codexPoolId,
+          },
+        ],
+      },
+    });
+    assert.deepEqual(decision, {
+      type: "switch",
+      transition: "create_with_handoff",
+      targetModelSelection: {
+        instanceId: codexInstance,
+        model: "gpt-5-codex",
+        poolId: codexPoolId,
+        chainId,
+        chainHopIndex: 1,
+      },
+    });
+  });
+
+  it("keeps in-pool failover ahead of chain advancement", () => {
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const decision = decidePoolFailover({
+      ...base,
+      resolution: { type: "resolved", instanceId: instanceB },
+      continuationKeyMatches: true,
+      chain: {
+        chainId: ProviderFailoverChainId.make("chain_claude_codex"),
+        enabled: true,
+        currentHopIndex: 0,
+        hops: [{ poolId }, { poolId: codexPoolId }],
+        resolutions: [],
+      },
+    });
+    assert.deepEqual(decision, {
+      type: "switch",
+      transition: "restart_and_resume",
+      targetModelSelection: {
+        ...modelSelection,
+        instanceId: instanceB,
+        chainId: ProviderFailoverChainId.make("chain_claude_codex"),
+        chainHopIndex: 0,
+      },
+    });
+  });
+
+  it("does not use a disabled chain", () => {
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const decision = decidePoolFailover({
+      ...base,
+      resolution: { type: "exhausted", nextAvailableAtMs: null },
+      continuationKeyMatches: undefined,
+      chain: {
+        chainId: ProviderFailoverChainId.make("chain_claude_codex"),
+        enabled: false,
+        currentHopIndex: 0,
+        hops: [{ poolId }, { poolId: codexPoolId }],
+        resolutions: [
+          {
+            type: "resolved",
+            hopIndex: 1,
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5-codex",
+            poolId: codexPoolId,
+          },
+        ],
+      },
+    });
+    assert.deepEqual(decision, {
+      type: "reset_wait",
+      waitUntilMs: base.providerResetAtMs,
+      waitSource: "provider_reset",
+    });
+  });
+
+  it("waits for the earliest final-link recovery estimate when the chain is exhausted", () => {
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const decision = decidePoolFailover({
+      ...base,
+      resolution: { type: "exhausted", nextAvailableAtMs: nowMs + 45_000 },
+      continuationKeyMatches: undefined,
+      chain: {
+        chainId: ProviderFailoverChainId.make("chain_claude_codex"),
+        enabled: true,
+        currentHopIndex: 0,
+        hops: [{ poolId }, { poolId: codexPoolId }],
+        resolutions: [{ type: "unavailable", hopIndex: 1, nextAvailableAtMs: nowMs + 20_000 }],
+      },
+    });
+    assert.deepEqual(decision, {
+      type: "reset_wait",
+      waitUntilMs: nowMs + 20_000,
+      waitSource: "chain_availability",
+    });
+  });
+
+  it("skips repeated and backward chain targets so cycles cannot loop", () => {
+    const otherPoolId = ProviderPoolId.make("other-pool");
+    const hops = [{ poolId }, { poolId: otherPoolId }, { poolId }];
+    assert.deepEqual(
+      failoverChainCandidateIndexes({ hops, currentHopIndex: 0, currentInstanceId: instanceA }),
+      [1],
+    );
+    assert.deepEqual(
+      failoverChainCandidateIndexes({ hops, currentHopIndex: 1, currentInstanceId: instanceA }),
+      [],
+    );
+    const decision = decidePoolFailover({
+      ...base,
+      resolution: { type: "exhausted", nextAvailableAtMs: null },
+      continuationKeyMatches: undefined,
+      chain: {
+        chainId: ProviderFailoverChainId.make("chain_cycle"),
+        enabled: true,
+        currentHopIndex: 0,
+        hops,
+        resolutions: [
+          {
+            type: "resolved",
+            hopIndex: 2,
+            instanceId: instanceB,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            model: "claude-sonnet-4-5",
+            poolId,
+          },
+        ],
+      },
+    });
+    assert.equal(decision.type, "reset_wait");
   });
 });
