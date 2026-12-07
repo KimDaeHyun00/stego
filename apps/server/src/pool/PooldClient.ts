@@ -1,0 +1,962 @@
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as Ndjson from "effect/encoding/Ndjson";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import * as ServerConfig from "../config.ts";
+import * as PooldBinary from "./PooldBinary.ts";
+
+const POOLD_PROTOCOL_VERSION = 1;
+
+const HANDSHAKE_TIMEOUT = Duration.seconds(5);
+const REQUEST_TIMEOUT = Duration.seconds(5);
+
+export const WindowUsage = Schema.Struct({
+  kind: Schema.String,
+  usedFraction: Schema.Number,
+  resetAtMs: Schema.NullOr(Schema.Number),
+});
+export type WindowUsage = typeof WindowUsage.Type;
+
+export interface WindowUsageInput {
+  readonly kind: string;
+  readonly usedFraction?: number;
+  readonly resetAtMs?: number;
+}
+
+export const UsageSnapshot = Schema.Struct({
+  accountId: Schema.String,
+  windows: Schema.Array(WindowUsage),
+  observedAtMs: Schema.Number,
+});
+export type UsageSnapshot = typeof UsageSnapshot.Type;
+
+export interface UsageSnapshotInput {
+  readonly accountId: string;
+  readonly windows: ReadonlyArray<WindowUsageInput>;
+  readonly observedAtMs: number;
+}
+
+export const CooldownKind = Schema.Literals(["rpm", "quota", "error"]);
+export type CooldownKind = typeof CooldownKind.Type;
+
+export const Cooldown = Schema.Struct({
+  kind: CooldownKind,
+  untilMs: Schema.Number,
+  errorCount: Schema.Number,
+});
+export type Cooldown = typeof Cooldown.Type;
+
+export const SelectionPolicy = Schema.Literals([
+  "leastUsed",
+  "earliestReset",
+  "roundRobin",
+  "priority",
+]);
+export type SelectionPolicy = typeof SelectionPolicy.Type;
+
+export const PoolAccount = Schema.Struct({
+  id: Schema.String,
+  provider: Schema.String,
+  label: Schema.NullOr(Schema.String),
+  enabled: Schema.Boolean,
+  priority: Schema.Number,
+});
+export type PoolAccount = typeof PoolAccount.Type;
+
+export interface PoolAccountInput {
+  readonly id: string;
+  readonly provider: string;
+  readonly label?: string | null;
+  readonly enabled: boolean;
+  readonly priority?: number;
+}
+
+export const Pool = Schema.Struct({
+  id: Schema.String,
+  provider: Schema.String,
+  accounts: Schema.Array(Schema.String),
+  policy: SelectionPolicy,
+  exhaustionThreshold: Schema.Number,
+});
+export type Pool = typeof Pool.Type;
+
+export interface PoolInput {
+  readonly id: string;
+  readonly provider: string;
+  readonly accounts: ReadonlyArray<string>;
+  readonly policy?: SelectionPolicy;
+  readonly exhaustionThreshold?: number;
+}
+
+export const SelectionReason = Schema.Literals([
+  "affinity",
+  "affinityReassigned",
+  "policy",
+  "lastResort",
+]);
+export type SelectionReason = typeof SelectionReason.Type;
+
+export const Selection = Schema.Struct({
+  poolId: Schema.String,
+  threadId: Schema.String,
+  accountId: Schema.String,
+  reason: SelectionReason,
+});
+export type Selection = typeof Selection.Type;
+
+export const AccountView = Schema.Struct({
+  account: PoolAccount,
+  usage: Schema.NullOr(UsageSnapshot),
+  cooldown: Schema.NullOr(Cooldown),
+  effectiveUsedFraction: Schema.Number,
+  eligible: Schema.Boolean,
+});
+export type AccountView = typeof AccountView.Type;
+
+export const PoolStateSnapshot = Schema.Struct({
+  pool: Pool,
+  accounts: Schema.Record(Schema.String, AccountView),
+});
+export type PoolStateSnapshot = typeof PoolStateSnapshot.Type;
+
+export const CooldownEntry = Schema.Struct({
+  accountId: Schema.String,
+  kind: CooldownKind,
+  untilMs: Schema.Number,
+  errorCount: Schema.Number,
+});
+export type CooldownEntry = typeof CooldownEntry.Type;
+
+export const AffinityEntry = Schema.Struct({
+  threadId: Schema.String,
+  accountId: Schema.String,
+  lastUsedAtMs: Schema.Number,
+});
+export type AffinityEntry = typeof AffinityEntry.Type;
+
+export const ExportedState = Schema.Struct({
+  cooldowns: Schema.Array(CooldownEntry),
+  affinity: Schema.Array(AffinityEntry),
+});
+export type ExportedState = typeof ExportedState.Type;
+
+export interface RestoreStateInput {
+  readonly cooldowns?: ReadonlyArray<{
+    readonly accountId: string;
+    readonly kind: CooldownKind;
+    readonly untilMs: number;
+    readonly errorCount?: number;
+  }>;
+  readonly affinity?: ReadonlyArray<{
+    readonly threadId: string;
+    readonly accountId: string;
+    readonly lastUsedAtMs?: number;
+  }>;
+}
+
+const HelloResponse = Schema.Struct({
+  type: Schema.Literal("hello"),
+  id: Schema.Number,
+  protocolVersion: Schema.Number,
+});
+
+const OkResponse = Schema.Struct({
+  type: Schema.Literal("ok"),
+  id: Schema.Number,
+});
+
+const SelectedResponse = Schema.Struct({
+  type: Schema.Literal("selected"),
+  id: Schema.Number,
+  selection: Selection,
+});
+
+const ExhaustedResponse = Schema.Struct({
+  type: Schema.Literal("exhausted"),
+  id: Schema.Number,
+  poolId: Schema.String,
+  threadId: Schema.String,
+  nextAvailableAtMs: Schema.NullOr(Schema.Number),
+});
+
+const StateResponse = Schema.Struct({
+  type: Schema.Literal("state"),
+  id: Schema.Number,
+  snapshot: PoolStateSnapshot,
+});
+
+const StateAllResponse = Schema.Struct({
+  type: Schema.Literal("stateAll"),
+  id: Schema.Number,
+  snapshots: Schema.Array(PoolStateSnapshot),
+});
+
+const ExportedStateResponse = Schema.Struct({
+  type: Schema.Literal("exportedState"),
+  id: Schema.Number,
+  cooldowns: Schema.Array(CooldownEntry),
+  affinity: Schema.Array(AffinityEntry),
+});
+
+const ErrorResponse = Schema.Struct({
+  type: Schema.Literal("error"),
+  id: Schema.Number,
+  message: Schema.String,
+});
+
+const PooldWireResponse = Schema.Union([
+  HelloResponse,
+  OkResponse,
+  SelectedResponse,
+  ExhaustedResponse,
+  StateResponse,
+  StateAllResponse,
+  ExportedStateResponse,
+  ErrorResponse,
+]);
+type PooldWireResponse = typeof PooldWireResponse.Type;
+
+const decodePooldResponse = Schema.decodeUnknownEffect(PooldWireResponse);
+const encodeJsonUnknown = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export class PooldSpawnFailed extends Schema.TaggedError<PooldSpawnFailed>()("PooldSpawnFailed", {
+  path: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return `Failed to start pool daemon '${this.path}'.`;
+  }
+}
+
+export class PooldHandshakeTimedOut extends Schema.TaggedError<PooldHandshakeTimedOut>()(
+  "PooldHandshakeTimedOut",
+  {
+    timeoutMs: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Pool daemon handshake timed out after ${this.timeoutMs}ms.`;
+  }
+}
+
+export class PooldRequestTimedOut extends Schema.TaggedError<PooldRequestTimedOut>()(
+  "PooldRequestTimedOut",
+  {
+    operation: Schema.String,
+    timeoutMs: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Pool daemon '${this.operation}' request timed out after ${this.timeoutMs}ms.`;
+  }
+}
+
+export class PooldProtocolMismatch extends Schema.TaggedError<PooldProtocolMismatch>()(
+  "PooldProtocolMismatch",
+  {
+    expectedVersion: Schema.Number,
+    receivedVersion: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Pool daemon protocol ${this.receivedVersion} is incompatible with expected protocol ${this.expectedVersion}.`;
+  }
+}
+
+export class PooldUnexpectedResponse extends Schema.TaggedError<PooldUnexpectedResponse>()(
+  "PooldUnexpectedResponse",
+  {
+    operation: Schema.String,
+    expectedType: Schema.String,
+    actualType: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `Pool daemon '${this.operation}' returned '${this.actualType}' instead of '${this.expectedType}'.`;
+  }
+}
+
+export class PooldDecodeFailed extends Schema.TaggedError<PooldDecodeFailed>()(
+  "PooldDecodeFailed",
+  {
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return "Failed to decode pool daemon output.";
+  }
+}
+
+export class PooldCommandFailed extends Schema.TaggedError<PooldCommandFailed>()(
+  "PooldCommandFailed",
+  {
+    operation: Schema.String,
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Pool daemon command '${this.operation}' failed.`;
+  }
+}
+
+export class PooldDaemonError extends Schema.TaggedError<PooldDaemonError>()("PooldDaemonError", {
+  operation: Schema.String,
+  daemonMessage: Schema.String,
+}) {
+  override get message(): string {
+    return `Pool daemon '${this.operation}' failed: ${this.daemonMessage}`;
+  }
+}
+
+export class PooldExited extends Schema.TaggedError<PooldExited>()("PooldExited", {
+  exitCode: Schema.NullOr(Schema.Number),
+  signal: Schema.NullOr(Schema.String),
+}) {
+  override get message(): string {
+    if (this.exitCode !== null) {
+      return `Pool daemon exited with code ${this.exitCode}.`;
+    }
+    if (this.signal !== null) {
+      return `Pool daemon exited with signal ${this.signal}.`;
+    }
+    return "Pool daemon exited.";
+  }
+}
+
+export class PooldStreamClosed extends Schema.TaggedError<PooldStreamClosed>()(
+  "PooldStreamClosed",
+  {},
+) {
+  override get message(): string {
+    return "Pool daemon response stream closed unexpectedly.";
+  }
+}
+
+export class PoolExhausted extends Schema.TaggedError<PoolExhausted>()("PoolExhausted", {
+  poolId: Schema.String,
+  threadId: Schema.String,
+  nextAvailableAtMs: Schema.NullOr(Schema.Number),
+}) {
+  override get message(): string {
+    return `Pool '${this.poolId}' is exhausted for thread '${this.threadId}'.`;
+  }
+}
+
+export type PooldClientError =
+  | PooldBinary.PooldBinaryError
+  | PooldSpawnFailed
+  | PooldHandshakeTimedOut
+  | PooldRequestTimedOut
+  | PooldProtocolMismatch
+  | PooldUnexpectedResponse
+  | PooldDecodeFailed
+  | PooldCommandFailed
+  | PooldDaemonError
+  | PooldExited
+  | PooldStreamClosed
+  | PoolExhausted;
+
+export interface PooldCommandSurface {
+  readonly configure: (
+    pools: ReadonlyArray<PoolInput>,
+    accounts: ReadonlyArray<PoolAccountInput>,
+  ) => Effect.Effect<void, PooldClientError>;
+  readonly upsertAccount: (account: PoolAccountInput) => Effect.Effect<void, PooldClientError>;
+  readonly removeAccount: (accountId: string) => Effect.Effect<void, PooldClientError>;
+  readonly reportUsage: (snapshot: UsageSnapshotInput) => Effect.Effect<void, PooldClientError>;
+  readonly reportRateLimited: (
+    accountId: string,
+    kind: CooldownKind,
+    untilMs?: number,
+  ) => Effect.Effect<void, PooldClientError>;
+  readonly reportSuccess: (accountId: string) => Effect.Effect<void, PooldClientError>;
+  readonly select: (poolId: string, threadId: string) => Effect.Effect<Selection, PooldClientError>;
+  readonly releaseAffinity: (threadId: string) => Effect.Effect<void, PooldClientError>;
+  readonly snapshot: (poolId: string) => Effect.Effect<PoolStateSnapshot, PooldClientError>;
+  readonly snapshotAll: () => Effect.Effect<ReadonlyArray<PoolStateSnapshot>, PooldClientError>;
+  readonly restoreState: (state: RestoreStateInput) => Effect.Effect<void, PooldClientError>;
+  readonly exportState: () => Effect.Effect<ExportedState, PooldClientError>;
+}
+
+export interface PooldClientService extends PooldCommandSurface {
+  /** Stop the current daemon process. The next command lazily starts and rehydrates a new one. */
+  readonly stop: Effect.Effect<void>;
+}
+
+export class PooldClient extends Context.Service<PooldClient, PooldClientService>()(
+  "t3/pool/PooldClient",
+) {}
+
+export interface PooldClientOptions {
+  /**
+   * Pool state is volatile inside the daemon. This hook runs after every respawn
+   * so the owner can re-send configure/restoreState before the session is used.
+   */
+  readonly rehydrate?: (poold: PooldCommandSurface) => Effect.Effect<void, PooldClientError>;
+}
+
+type PooldOperation =
+  | "hello"
+  | "configure"
+  | "upsertAccount"
+  | "removeAccount"
+  | "reportUsage"
+  | "reportRateLimited"
+  | "reportSuccess"
+  | "select"
+  | "releaseAffinity"
+  | "snapshot"
+  | "snapshotAll"
+  | "restoreState"
+  | "exportState"
+  | "waitForExit";
+
+interface PendingRequest {
+  readonly operation: PooldOperation;
+  readonly deferred: Deferred.Deferred<PooldWireResponse, PooldClientError>;
+}
+
+interface PooldSessionTransport {
+  readonly handle: ChildProcessSpawner.ChildProcessHandle;
+  readonly pending: Ref.Ref<Map<number, PendingRequest>>;
+  readonly nextRequestId: Ref.Ref<number>;
+  readonly writeMutex: Semaphore.Semaphore;
+}
+
+interface PooldSession extends PooldSessionTransport {
+  readonly commands: PooldCommandSurface;
+  readonly scope: Scope.Closeable;
+}
+
+const isDecodeFailed = Schema.is(PooldDecodeFailed);
+
+function withRequestTimeout<A>(
+  effect: Effect.Effect<A, PooldClientError>,
+  operation: PooldOperation,
+): Effect.Effect<A, PooldClientError> {
+  return effect.pipe(
+    Effect.timeoutOption(REQUEST_TIMEOUT),
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.fail(
+            new PooldRequestTimedOut({
+              operation,
+              timeoutMs: Duration.toMillis(REQUEST_TIMEOUT),
+            }),
+          ),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
+}
+
+function withHandshakeTimeout(
+  effect: Effect.Effect<PooldWireResponse, PooldClientError>,
+): Effect.Effect<PooldWireResponse, PooldClientError> {
+  return effect.pipe(
+    Effect.timeoutOption(HANDSHAKE_TIMEOUT),
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.fail(
+            new PooldHandshakeTimedOut({
+              timeoutMs: Duration.toMillis(HANDSHAKE_TIMEOUT),
+            }),
+          ),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
+}
+
+const writeFrame = (
+  session: PooldSessionTransport,
+  operation: PooldOperation,
+  frame: Record<string, unknown>,
+): Effect.Effect<void, PooldClientError> =>
+  session.writeMutex.withPermits(1)(
+    encodeJsonUnknown(frame).pipe(
+      Effect.map((encoded) => `${encoded}\n`),
+      // One complete NDJSON frame per Writable.write. Interrupting a drain wait
+      // leaves the accepted buffer in Node's ordered queue (stdin has endOnDone: false).
+      Effect.flatMap((encoded) =>
+        Stream.run(Stream.encodeText(Stream.make(encoded)), session.handle.stdin),
+      ),
+      Effect.mapError(
+        (cause) =>
+          new PooldCommandFailed({
+            operation,
+            cause,
+          }),
+      ),
+    ),
+  );
+
+const requestOnSession = Effect.fnUntraced(function* (
+  session: PooldSessionTransport,
+  operation: PooldOperation,
+  command: Record<string, unknown>,
+): Effect.fn.Return<PooldWireResponse, PooldClientError> {
+  const requestId = yield* Ref.modify(session.nextRequestId, (current) => [current, current + 1]);
+  const deferred = yield* Deferred.make<PooldWireResponse, PooldClientError>();
+  yield* Ref.update(session.pending, (pending) => {
+    const next = new Map(pending);
+    next.set(requestId, { operation, deferred });
+    return next;
+  });
+  return yield* writeFrame(session, operation, { ...command, id: requestId }).pipe(
+    Effect.andThen(Deferred.await(deferred)),
+    Effect.ensuring(
+      Ref.update(session.pending, (pending) => {
+        const next = new Map(pending);
+        next.delete(requestId);
+        return next;
+      }),
+    ),
+  );
+});
+
+const unexpectedResponse = (
+  operation: PooldOperation,
+  expectedType: string,
+  response: PooldWireResponse,
+): Effect.Effect<never, PooldUnexpectedResponse> =>
+  Effect.fail(
+    new PooldUnexpectedResponse({
+      operation,
+      expectedType,
+      actualType: response.type,
+    }),
+  );
+
+const requestOk = (
+  session: PooldSessionTransport,
+  operation: PooldOperation,
+  command: Record<string, unknown>,
+): Effect.Effect<void, PooldClientError> =>
+  withRequestTimeout(requestOnSession(session, operation, command), operation).pipe(
+    Effect.flatMap((response) =>
+      response.type === "ok" ? Effect.void : unexpectedResponse(operation, "ok", response),
+    ),
+  );
+
+function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface {
+  return {
+    configure: (pools, accounts) =>
+      requestOk(session, "configure", { type: "configure", pools, accounts }),
+    upsertAccount: (account) =>
+      requestOk(session, "upsertAccount", { type: "upsertAccount", account }),
+    removeAccount: (accountId) =>
+      requestOk(session, "removeAccount", { type: "removeAccount", accountId }),
+    reportUsage: (snapshot) => requestOk(session, "reportUsage", { type: "reportUsage", snapshot }),
+    reportRateLimited: (accountId, kind, untilMs) =>
+      requestOk(session, "reportRateLimited", {
+        type: "reportRateLimited",
+        accountId,
+        kind,
+        ...(untilMs !== undefined ? { untilMs } : {}),
+      }),
+    reportSuccess: (accountId) =>
+      requestOk(session, "reportSuccess", { type: "reportSuccess", accountId }),
+    select: (poolId, threadId) =>
+      withRequestTimeout(
+        requestOnSession(session, "select", { type: "select", poolId, threadId }),
+        "select",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "selected"
+            ? Effect.succeed(response.selection)
+            : unexpectedResponse("select", "selected", response),
+        ),
+      ),
+    releaseAffinity: (threadId) =>
+      requestOk(session, "releaseAffinity", { type: "releaseAffinity", threadId }),
+    snapshot: (poolId) =>
+      withRequestTimeout(
+        requestOnSession(session, "snapshot", { type: "snapshot", poolId }),
+        "snapshot",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "state"
+            ? Effect.succeed(response.snapshot)
+            : unexpectedResponse("snapshot", "state", response),
+        ),
+      ),
+    snapshotAll: () =>
+      withRequestTimeout(
+        requestOnSession(session, "snapshotAll", { type: "snapshotAll" }),
+        "snapshotAll",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "stateAll"
+            ? Effect.succeed(response.snapshots)
+            : unexpectedResponse("snapshotAll", "stateAll", response),
+        ),
+      ),
+    restoreState: (state) =>
+      requestOk(session, "restoreState", {
+        type: "restoreState",
+        cooldowns: state.cooldowns ?? [],
+        affinity: state.affinity ?? [],
+      }),
+    exportState: () =>
+      withRequestTimeout(
+        requestOnSession(session, "exportState", { type: "exportState" }),
+        "exportState",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "exportedState"
+            ? Effect.succeed({
+                cooldowns: response.cooldowns,
+                affinity: response.affinity,
+              })
+            : unexpectedResponse("exportState", "exportedState", response),
+        ),
+      ),
+  };
+}
+
+/** @public */
+export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldClientOptions = {}) {
+  const config = yield* ServerConfig.ServerConfig;
+  const binary = yield* PooldBinary.PooldBinary;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const ownerScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+    Scope.close(scope, Exit.void),
+  );
+  const mutex = yield* Semaphore.make(1);
+  const state: { session: PooldSession | null } = { session: null };
+
+  const failPending = Effect.fnUntraced(function* (
+    session: PooldSessionTransport,
+    error: PooldClientError,
+  ) {
+    const pending = yield* Ref.getAndSet(session.pending, new Map());
+    yield* Effect.forEach(pending.values(), (request) => Deferred.fail(request.deferred, error), {
+      discard: true,
+    });
+  });
+
+  const processResponse = Effect.fnUntraced(function* (
+    session: PooldSessionTransport,
+    response: PooldWireResponse,
+  ) {
+    if (response.id === 0) {
+      yield* Effect.logWarning("Pool daemon rejected a command frame", {
+        daemonMessage: response.type === "error" ? response.message : "unknown",
+      });
+      return;
+    }
+
+    const pending = yield* Ref.modify(session.pending, (current) => {
+      const next = new Map(current);
+      const request = next.get(response.id);
+      next.delete(response.id);
+      return [Option.fromUndefinedOr(request), next] as const;
+    });
+    if (Option.isNone(pending)) return;
+
+    if (response.type === "error") {
+      yield* Deferred.fail(
+        pending.value.deferred,
+        new PooldDaemonError({
+          operation: pending.value.operation,
+          daemonMessage: response.message,
+        }),
+      );
+      return;
+    }
+    if (response.type === "exhausted") {
+      yield* Deferred.fail(
+        pending.value.deferred,
+        new PoolExhausted({
+          poolId: response.poolId,
+          threadId: response.threadId,
+          nextAvailableAtMs: response.nextAvailableAtMs,
+        }),
+      );
+      return;
+    }
+    yield* Deferred.succeed(pending.value.deferred, response);
+  });
+
+  const closeSessionLocked = Effect.fnUntraced(function* (
+    error: PooldClientError,
+    expected?: PooldSession,
+  ) {
+    if (expected !== undefined && state.session !== expected) {
+      return;
+    }
+    const session = state.session;
+    state.session = null;
+    if (session === null) return;
+    yield* failPending(session, error);
+    yield* Scope.close(session.scope, Exit.void).pipe(Effect.ignore);
+  });
+
+  const invalidateSession = Effect.fnUntraced(function* (
+    session: PooldSession,
+    error: PooldClientError,
+  ) {
+    // Fail waiters before taking the session mutex: startup itself holds that
+    // mutex, and a daemon exit during hello must release the handshake promptly.
+    yield* failPending(session, error);
+    yield* mutex.withPermits(1)(closeSessionLocked(error, session));
+  });
+
+  const startSession = Effect.fnUntraced(function* (
+    sessionScope: Scope.Closeable,
+  ): Effect.fn.Return<PooldSession, PooldClientError, Scope.Scope> {
+    const executablePath = yield* binary.resolve;
+    const command = ChildProcess.make(executablePath, [], {
+      cwd: config.cwd,
+      stdin: {
+        stream: "pipe",
+        endOnDone: false,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      killSignal: "SIGTERM",
+      forceKillAfter: Duration.seconds(2),
+    });
+    const handle = yield* Effect.acquireRelease(
+      spawner
+        .spawn(command)
+        .pipe(Effect.mapError((cause) => new PooldSpawnFailed({ path: executablePath, cause }))),
+      (child) => child.kill().pipe(Effect.ignore),
+    );
+
+    const pending = yield* Ref.make(new Map<number, PendingRequest>());
+    const nextRequestId = yield* Ref.make(1);
+    const writeMutex = yield* Semaphore.make(1);
+    const transport: PooldSessionTransport = {
+      handle,
+      pending,
+      nextRequestId,
+      writeMutex,
+    };
+    const session: PooldSession = {
+      ...transport,
+      commands: makeCommandSurface(transport),
+      scope: sessionScope,
+    };
+
+    const responseFiber = yield* handle.stdout.pipe(
+      Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
+      Stream.mapEffect((value) =>
+        decodePooldResponse(value).pipe(
+          Effect.mapError((cause) => new PooldDecodeFailed({ cause })),
+        ),
+      ),
+      Stream.runForEach((response) => processResponse(session, response)),
+      Effect.mapError((cause) =>
+        isDecodeFailed(cause) ? cause : new PooldDecodeFailed({ cause }),
+      ),
+      Effect.forkIn(sessionScope),
+    );
+
+    yield* Effect.gen(function* () {
+      const result = yield* Effect.result(Fiber.join(responseFiber));
+      const error = Result.isFailure(result) ? result.failure : new PooldStreamClosed();
+      yield* invalidateSession(session, error);
+    }).pipe(Effect.ignore, Effect.forkIn(ownerScope));
+
+    yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkIn(sessionScope));
+
+    yield* Effect.gen(function* () {
+      const status = yield* handle.exitStatus.pipe(
+        Effect.mapError(
+          (cause) =>
+            new PooldCommandFailed({
+              operation: "waitForExit",
+              cause,
+            }),
+        ),
+      );
+      const error =
+        status._tag === "Exited"
+          ? new PooldExited({ exitCode: Number(status.code), signal: null })
+          : new PooldExited({ exitCode: null, signal: String(status.signal) });
+      yield* invalidateSession(session, error);
+    }).pipe(Effect.ignore, Effect.forkIn(ownerScope));
+
+    const helloResponse = yield* withHandshakeTimeout(
+      requestOnSession(session, "hello", { type: "hello" }),
+    );
+    if (helloResponse.type !== "hello") {
+      return yield* new PooldUnexpectedResponse({
+        operation: "hello",
+        expectedType: "hello",
+        actualType: helloResponse.type,
+      });
+    }
+    if (helloResponse.protocolVersion !== POOLD_PROTOCOL_VERSION) {
+      return yield* new PooldProtocolMismatch({
+        expectedVersion: POOLD_PROTOCOL_VERSION,
+        receivedVersion: helloResponse.protocolVersion,
+      });
+    }
+
+    if (input.rehydrate !== undefined) {
+      yield* input.rehydrate(session.commands);
+    }
+
+    return session;
+  });
+
+  const acquireSession = mutex.withPermits(1)(
+    Effect.gen(function* () {
+      if (state.session !== null) {
+        const running = yield* state.session.handle.isRunning.pipe(
+          Effect.orElseSucceed(() => false),
+        );
+        if (running) {
+          return state.session;
+        }
+        yield* closeSessionLocked(new PooldStreamClosed(), state.session);
+      }
+
+      return yield* Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const sessionScope = yield* Scope.make();
+          const started = yield* Effect.exit(
+            restore(
+              startSession(sessionScope).pipe(Effect.provideService(Scope.Scope, sessionScope)),
+            ),
+          );
+          if (Exit.isFailure(started)) {
+            yield* Scope.close(sessionScope, Exit.void).pipe(Effect.ignore);
+            return yield* Effect.failCause(started.cause);
+          }
+
+          state.session = started.value;
+          return started.value;
+        }),
+      );
+    }),
+  );
+
+  yield* Effect.addFinalizer(() =>
+    mutex.withPermits(1)(closeSessionLocked(new PooldStreamClosed())),
+  );
+
+  const configure: PooldClient["Service"]["configure"] = Effect.fn("PooldClient.configure")(
+    function* (pools, accounts) {
+      const session = yield* acquireSession;
+      return yield* session.commands.configure(pools, accounts);
+    },
+  );
+
+  const upsertAccount: PooldClient["Service"]["upsertAccount"] = Effect.fn(
+    "PooldClient.upsertAccount",
+  )(function* (account) {
+    const session = yield* acquireSession;
+    return yield* session.commands.upsertAccount(account);
+  });
+
+  const removeAccount: PooldClient["Service"]["removeAccount"] = Effect.fn(
+    "PooldClient.removeAccount",
+  )(function* (accountId) {
+    const session = yield* acquireSession;
+    return yield* session.commands.removeAccount(accountId);
+  });
+
+  const reportUsage: PooldClient["Service"]["reportUsage"] = Effect.fn("PooldClient.reportUsage")(
+    function* (snapshot) {
+      const session = yield* acquireSession;
+      return yield* session.commands.reportUsage(snapshot);
+    },
+  );
+
+  const reportRateLimited: PooldClient["Service"]["reportRateLimited"] = Effect.fn(
+    "PooldClient.reportRateLimited",
+  )(function* (accountId, kind, untilMs) {
+    const session = yield* acquireSession;
+    return yield* session.commands.reportRateLimited(accountId, kind, untilMs);
+  });
+
+  const reportSuccess: PooldClient["Service"]["reportSuccess"] = Effect.fn(
+    "PooldClient.reportSuccess",
+  )(function* (accountId) {
+    const session = yield* acquireSession;
+    return yield* session.commands.reportSuccess(accountId);
+  });
+
+  const select: PooldClient["Service"]["select"] = Effect.fn("PooldClient.select")(
+    function* (poolId, threadId) {
+      const session = yield* acquireSession;
+      return yield* session.commands.select(poolId, threadId);
+    },
+  );
+
+  const releaseAffinity: PooldClient["Service"]["releaseAffinity"] = Effect.fn(
+    "PooldClient.releaseAffinity",
+  )(function* (threadId) {
+    const session = yield* acquireSession;
+    return yield* session.commands.releaseAffinity(threadId);
+  });
+
+  const snapshot: PooldClient["Service"]["snapshot"] = Effect.fn("PooldClient.snapshot")(
+    function* (poolId) {
+      const session = yield* acquireSession;
+      return yield* session.commands.snapshot(poolId);
+    },
+  );
+
+  const snapshotAll: PooldClient["Service"]["snapshotAll"] = Effect.fn("PooldClient.snapshotAll")(
+    function* () {
+      const session = yield* acquireSession;
+      return yield* session.commands.snapshotAll();
+    },
+  );
+
+  const restoreState: PooldClient["Service"]["restoreState"] = Effect.fn(
+    "PooldClient.restoreState",
+  )(function* (exportedState) {
+    const session = yield* acquireSession;
+    return yield* session.commands.restoreState(exportedState);
+  });
+
+  const exportState: PooldClient["Service"]["exportState"] = Effect.fn("PooldClient.exportState")(
+    function* () {
+      const session = yield* acquireSession;
+      return yield* session.commands.exportState();
+    },
+  );
+
+  const stop: PooldClient["Service"]["stop"] = mutex
+    .withPermits(1)(closeSessionLocked(new PooldStreamClosed()))
+    .pipe(Effect.withSpan("PooldClient.stop"));
+
+  return PooldClient.of({
+    configure,
+    upsertAccount,
+    removeAccount,
+    reportUsage,
+    reportRateLimited,
+    reportSuccess,
+    select,
+    releaseAffinity,
+    snapshot,
+    snapshotAll,
+    restoreState,
+    exportState,
+    stop,
+  });
+});
+
+export const layer = (input: PooldClientOptions = {}) => Layer.effect(PooldClient, make(input));
