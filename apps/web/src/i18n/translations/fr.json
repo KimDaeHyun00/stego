@@ -7446,8 +7446,6 @@
   "fc7b51a6f2a86236": "Choisissez un fil pour continuer",
   "7543807a82fa9ccd": "Sélectionnez un fil existant ou créez-en un pour commencer.",
   "bbf9419b8e6f5802": "Accueil",
-  "1077226a93f293de": "Ajoutez un projet pour démarrer votre premier fil.",
-  "816f1f01719edfb5": "Ajoutez un projet, ou commencez sans.",
   "c5b11890aa7f406f": "Sur quoi travaille-t-on ?",
   "01059eb93804de5a": "Ajouter un projet",
   "dd2ac2de2ccbf08b": "Démarrer sans projet",
@@ -21367,7 +21365,6 @@
   "5d79960ab601b701": "Choisir un raccourci",
   "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
-  "18600b36873c0a35": "Accueil T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23137,5 +23134,9 @@
   "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
   "466fedece1f482ae": "Modèle",
   "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
-  "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
+  "5d1c224e4ced82b8": "Ajoutez un projet pour démarrer votre premier fil.",
+  "7c3ae485f2ddfff4": "Déposez un projet, démarrez un fil temporaire ou configurez vos groupes de comptes.",
+  "f0bc29121b73e66e": "Groupes de comptes",
+  "dbc3597083a2268d": "Accueil Stego"
 }

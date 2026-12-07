@@ -1,121 +1,111 @@
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
-</p>
-
-<h1 align="center">T3 Code</h1>
-
-<p align="center">The open-source control plane for coding agents.</p>
-
-<p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
+  <img src="./assets/brand/banner-github.svg" alt="Stego" width="100%" />
 </p>
 
 <p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
+  English | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.zh.md">中文</a>
 </p>
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+<p align="center">
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
+  <img alt="Multi-account pools" src="https://img.shields.io/badge/multi--account-pools-22e58a.svg" />
+  <img alt="Rust + Tauri v2 roadmap" src="https://img.shields.io/badge/rust%20%2B%20tauri%20v2-roadmap-4f7cff.svg" />
+  <img alt="i18n EN KO JA ZH" src="https://img.shields.io/badge/i18n-EN%20%C2%B7%20KO%20%C2%B7%20JA%20%C2%B7%20ZH-ff2e63.svg" />
+</p>
 
-It works with Claude Code, Codex, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+# Stego
 
-## What you get
+Stego is an open-source, Rust-accelerated control plane for running coding agents across multiple accounts. It is being built for people who use Claude Code, Codex, Gemini, and other terminal-native agents heavily enough to hit rate limits, context-switching costs, and workstation sprawl.
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
+Stego starts from the excellent MIT-licensed T3 Code codebase and turns it into an independent, community-maintained project with a sharper focus: quota-aware multi-account pools, a fast local control plane, and a pixel-dithered obsidian interface.
 
-## Install
+> Stego is an unofficial fork. It is not affiliated with or endorsed by T3 Tools, Inc. See [NOTICE.md](./NOTICE.md) and [TRADEMARK.md](./TRADEMARK.md).
 
-### Desktop app
+## Why Stego?
 
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
+- **Multiple accounts, one cockpit.** Rotate Claude Code, Codex, and Gemini work across isolated official CLI profiles while keeping every thread auditable.
+- **Quota-aware by design.** Account pools are planned around usage windows, cooldowns, health, and provider-specific constraints instead of naive round-robin.
+- **Local-first and remote-ready.** Run the control plane on your workstation, connect from another device, and keep provider credentials in their official CLI homes.
+- **Fast path in Rust.** Phase 2 moves pool selection, process supervision, and hot-path state into a Cargo workspace, with a Tauri v2 desktop shell planned after that.
+- **Deliberate interface.** Dark obsidian surfaces, electric cobalt accents, crisp pixel artwork, and localization for English, Korean, Japanese, and Chinese.
 
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
+## Feature overview
 
-### Command line
+- Multi-thread agent control plane inherited from T3 Code's production-grade WebSocket architecture
+- Web client today; desktop and mobile compatibility retained while the fork is reworked
+- Account pool model for Claude Code, Codex, and Gemini (Phase 2)
+- Isolated official CLI profiles rather than credential extraction or token harvesting
+- Pixel-dithered Stego brand system and Capy-inspired empty-state hero artwork
+- MIT-licensed open source with transparent fork attribution
 
-This installs the `t3` command. Run `t3` to start the server and open the web app.
+## Architecture
 
-```bash
-curl -fsSL https://t3.codes/install.sh | sh
+```mermaid
+flowchart LR
+  Web[Web client] --> Server[Node control-plane server]
+  Desktop[Tauri v2 desktop shell<br/>Phase 2] --> Server
+  Server --> Rust[Rust crates<br/>Phase 2]
+  Rust --> Pool[pool-core<br/>quota + account selection]
+  Server --> Claude[Claude Code CLI profiles]
+  Server --> Codex[Codex CLI profiles]
+  Server --> Gemini[Gemini CLI profiles]
 ```
 
-On Windows, in PowerShell:
+The current monorepo is intentionally close to upstream so fixes can still be ported while Stego's account-pool architecture lands behind stable contracts.
+
+## Repository structure
+
+```text
+apps/
+  web/          React control-plane UI
+  server/       WebSocket server and provider orchestration
+  desktop/      Current Electron shell (legacy compatibility)
+  mobile/       React Native client (legacy compatibility)
+crates/         Planned Rust Cargo workspace (Phase 2)
+packages/       Shared contracts, runtime, providers, and integrations
+assets/brand/   Stego SVG brand kit
+docs/           Architecture, brand, operations, and internals documentation
+```
+
+## Development quick start
+
+Prerequisites: Git, Node via Vite+, pnpm through Vite+, and Rust for upcoming native crates.
 
 ```powershell
-irm https://t3.codes/install.ps1 | iex
+git clone -c core.longpaths=true <your-stego-remote> stego
+cd stego
+vp i
+vp run dev --home-dir "C:/path/to/.stego-dev-home"
 ```
 
-To try it once without an install, run `npx t3@latest`.
+Useful checks:
 
-### Phone
+```powershell
+vp run i18n:check
+vp run check:changed
+vp run typecheck
+```
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+## Roadmap
 
-### Sign in to an agent
+### Phase 1 — independent foundation
 
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
+- Stego brand system, README translations, notices, and repository documentation
+- Obsidian/cobalt web UI refresh for home and draft-thread hero states
+- Clean separation from T3 Code trademarks while preserving MIT attribution
 
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
+### Phase 2 — Rust account pools
 
-## "Wait, what are you selling me?"
+- `crates/pool-core` for account health, quota windows, cooldowns, and selection policies
+- Official CLI profile isolation for Claude Code, Codex, and Gemini
+- Initial Tauri v2 shell in `apps/desktop-tauri`
 
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
+### Phase 3 — product depth
 
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
+- Pool-aware routing in the orchestrator and UI
+- Localized product copy across the full interface
+- Migration tooling, release packaging, and compatibility tests
 
-## Documentation
+## License and attribution
 
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
-
-[All docs](./docs/README.md) has the full list.
-
-## Contributing
-
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
-
-## License
-
-The source code in this repository is licensed under the [MIT License](./LICENSE).
-
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+Stego is MIT licensed. The original T3 Code copyright and license attribution are preserved in [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md). T3 Code trademarks, logos, and branding are not used as Stego branding; see [TRADEMARK.md](./TRADEMARK.md).

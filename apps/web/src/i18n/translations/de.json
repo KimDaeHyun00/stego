@@ -7466,8 +7466,6 @@
   "fc7b51a6f2a86236": "Wähle einen Thread, um weiterzumachen",
   "7543807a82fa9ccd": "Wähle einen vorhandenen Thread oder erstelle einen neuen, um loszulegen.",
   "bbf9419b8e6f5802": "Start",
-  "1077226a93f293de": "Füge ein Projekt hinzu, um deinen ersten Thread zu starten.",
-  "816f1f01719edfb5": "Füge ein Projekt hinzu oder starte ohne.",
   "c5b11890aa7f406f": "Woran sollen wir arbeiten?",
   "01059eb93804de5a": "Projekt hinzufügen",
   "dd2ac2de2ccbf08b": "Ohne Projekt starten",
@@ -21335,7 +21333,6 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23101,5 +23098,9 @@
   "15cf1e5f6faf65ee": "Keine Stimme passt.",
   "466fedece1f482ae": "Modell",
   "b04d07a7e53f477b": "Das OpenRouter-Modell, das dein Diktat transkribiert.",
-  "e7099a2abf7a2773": "tts text to speech sprachausgabe vorlesen sprechen stimme wiedergabe Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts text to speech sprachausgabe vorlesen sprechen stimme wiedergabe Grok OpenRouter ElevenLabs",
+  "5d1c224e4ced82b8": "Füge ein Projekt hinzu, um deinen ersten Thread zu starten.",
+  "7c3ae485f2ddfff4": "Lege ein Projekt ab, starte einen Scratch-Thread oder konfiguriere deine Kontenpools.",
+  "f0bc29121b73e66e": "Kontenpools",
+  "dbc3597083a2268d": "Stego-Startseite"
 }

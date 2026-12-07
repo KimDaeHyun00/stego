@@ -7338,8 +7338,6 @@
   "fc7b51a6f2a86236": "Välj en tråd att fortsätta i",
   "7543807a82fa9ccd": "Välj en befintlig tråd eller skapa en ny för att komma igång.",
   "bbf9419b8e6f5802": "Hem",
-  "1077226a93f293de": "Lägg till ett projekt för att starta din första tråd.",
-  "816f1f01719edfb5": "Lägg till ett projekt eller starta utan.",
   "c5b11890aa7f406f": "Vad ska vi jobba med?",
   "01059eb93804de5a": "Lägg till projekt",
   "dd2ac2de2ccbf08b": "Starta utan projekt",
@@ -21144,7 +21142,6 @@
   "5d79960ab601b701": "Välj kortkommando",
   "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
-  "18600b36873c0a35": "T3 Code start",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22875,5 +22872,9 @@
   "15cf1e5f6faf65ee": "Ingen röst matchar.",
   "466fedece1f482ae": "Modell",
   "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
-  "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
+  "5d1c224e4ced82b8": "Lägg till ett projekt för att starta din första tråd.",
+  "7c3ae485f2ddfff4": "Släpp ett projekt, starta en scratch-tråd eller konfigurera dina kontopooler.",
+  "f0bc29121b73e66e": "Kontopooler",
+  "dbc3597083a2268d": "Stego-start"
 }

@@ -183,6 +183,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
+  --color-stego-cobalt: #346bf1;
+  --color-stego-highlight: #6b94ff;
+  --color-stego-fringe-red: #ff2e63;
+  --color-stego-fringe-mint: #22e58a;
   --font-sans:
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
@@ -1187,6 +1191,57 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   background-image: var(--surface-grain);
   background-repeat: repeat;
   background-size: var(--surface-grain-size);
+}
+
+.stego-hero-backdrop {
+  background-position:
+    center top,
+    0 0,
+    9px 13px;
+  background-size:
+    100% 100%,
+    18px 18px,
+    28px 28px;
+  mask-image: linear-gradient(to bottom, black 0%, black 32%, transparent 76%);
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 32%, transparent 76%);
+
+  @variant light {
+    background-image:
+      radial-gradient(
+        ellipse 42rem 18rem at 50% 16%,
+        color-mix(in srgb, var(--primary) 5%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--primary) 18%, transparent) 1px,
+        transparent 1.35px
+      ),
+      radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--primary) 9%, transparent) 1px,
+        transparent 1.35px
+      );
+  }
+
+  @variant dark {
+    background-image:
+      radial-gradient(
+        ellipse 42rem 18rem at 50% 16%,
+        color-mix(in srgb, var(--primary) 11%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--primary) 24%, transparent) 1px,
+        transparent 1.35px
+      ),
+      radial-gradient(
+        circle at 1px 1px,
+        color-mix(in srgb, var(--primary) 12%, transparent) 1px,
+        transparent 1.35px
+      );
+  }
 }
 
 /* Suppress all transitions during theme changes */

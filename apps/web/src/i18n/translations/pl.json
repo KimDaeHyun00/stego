@@ -8158,8 +8158,6 @@
   "fc7b51a6f2a86236": "Wybierz wątek do kontynuacji",
   "7543807a82fa9ccd": "Wybierz istniejący wątek lub utwórz nowy, aby zacząć.",
   "bbf9419b8e6f5802": "Strona główna",
-  "1077226a93f293de": "Dodaj projekt, aby rozpocząć swój pierwszy wątek.",
-  "816f1f01719edfb5": "Dodaj projekt albo zacznij bez projektu.",
   "c5b11890aa7f406f": "Nad czym mamy popracować?",
   "01059eb93804de5a": "Dodaj projekt",
   "dd2ac2de2ccbf08b": "Zacznij bez projektu",
@@ -22773,7 +22771,6 @@
   "5d79960ab601b701": "Wybierz skrót",
   "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
-  "18600b36873c0a35": "Strona główna T3 Code",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -24667,5 +24664,9 @@
   "15cf1e5f6faf65ee": "Żaden głos nie pasuje.",
   "466fedece1f482ae": "Model",
   "b04d07a7e53f477b": "Model OpenRouter, który transkrybuje Twoje dyktowanie.",
-  "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs"
+  "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
+  "5d1c224e4ced82b8": "Dodaj projekt, aby rozpocząć pierwszy wątek.",
+  "7c3ae485f2ddfff4": "Upuść projekt, rozpocznij wątek roboczy albo skonfiguruj pule kont.",
+  "f0bc29121b73e66e": "Pule kont",
+  "dbc3597083a2268d": "Strona główna Stego"
 }
