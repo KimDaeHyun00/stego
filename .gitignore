@@ -42,6 +42,8 @@ scripts/.e2e/
 .github/pr-assets/
 native/**/target/
 crates/**/target/
+apps/desktop-tauri/src-tauri/target/
+apps/desktop-tauri/src-tauri/gen/
 node_modules/
 .alchemy/
 *.log
