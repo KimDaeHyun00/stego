@@ -41,14 +41,14 @@ Stego starts from the MIT-licensed T3 Code codebase and is now an independent, c
 
 `stego-poold` is a Rust sidecar daemon that owns deterministic pool selection, cooldown and affinity state, and high-performance transcript scanning. The Node control plane keeps durable state and rehydrates the daemon, while Rust handles the hot path.
 
-Measured on a 102.89 MiB combined synthetic transcript corpus (five passes per provider corpus, median of three runs after warm-up, Windows/24 logical CPUs):
+Measured end to end on the usage/transcript scanning path with the M1 scan-cache pushdown (synthetic provider-shaped corpora of about 52 MiB each, median of three timed runs after warm-up, a Windows i7-13700 machine):
 
-- **Up to 11.31x faster** parallel scanning than the TypeScript baseline (11.11x for Codex, eight independent files scanned in parallel).
-- **1.67–2.43x faster** single-threaded scan wall time.
-- **7.16–8.21x lower peak RSS** in the parallel scanner, even against single-threaded Node.
-- **1.82–2.26 GiB/s** measured scan-engine throughput.
+- **Claude usage scan:** TypeScript baseline 142.8 ms → scan-cache path 25.1 ms, **5.68x faster end to end**.
+- **Codex usage scan:** TypeScript baseline 182.0 ms → scan-cache path 31.3 ms, **5.82x faster end to end**.
+- **82–90% smaller wire payload** than the previous full-object daemon response, using compact scan-cache rows; decoded results remain byte-exact against the TypeScript output.
+- Raw scan-engine microbenchmarks still show parallel scanning up to **11.31x** for Claude and **11.11x** for Codex, plus peak RSS **7.16x** lower for Claude and **8.21x** lower for Codex; those narrower numbers are secondary to the end-to-end measurements above.
 
-These are measurements on one machine, not a cross-platform guarantee. Methodology, raw data, and caveats are in [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md).
+These are measurements on one machine with synthetic provider corpora, not a cross-platform guarantee. Methodology, raw data, and caveats are in [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md).
 
 ### Multi-surface and remote-ready
 
