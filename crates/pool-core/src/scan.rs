@@ -428,12 +428,16 @@ pub fn scan_batch(
         });
     }
 
+    // The cored kernel reserves headroom for the stdin reader, actors, and stdout writer: scan
+    // parallelism caps at max(1, available - 1), and an explicit `parallelism` request applies
+    // together with that cap rather than overriding it (SPEC.md section 4.2).
     let available = std::thread::available_parallelism()
         .map(|count| count.get())
         .unwrap_or(1);
+    let cap = available.saturating_sub(1).max(1);
     let parallelism = requested_parallelism
-        .unwrap_or(available)
-        .min(available)
+        .unwrap_or(cap)
+        .min(cap)
         .min(paths.len())
         .max(1);
 
