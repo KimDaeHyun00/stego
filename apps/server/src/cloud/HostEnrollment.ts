@@ -5,11 +5,11 @@ import {
   RelayHostRequestStatus,
   RelayProtectedError,
   type RelayHostRequestReported,
-} from "@t3tools/contracts/relay";
-import { hostKeyThumbprint, maskHostRequestAddress } from "@t3tools/shared/hostRequest";
-import { normalizeRelayIssuer, RELAY_HOST_REQUEST_TYP } from "@t3tools/shared/relayJwt";
-import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+} from "@stego-dev/contracts/relay";
+import { hostKeyThumbprint, maskHostRequestAddress } from "@stego-dev/shared/hostRequest";
+import { normalizeRelayIssuer, RELAY_HOST_REQUEST_TYP } from "@stego-dev/shared/relayJwt";
+import { withRelayClientTracing } from "@stego-dev/shared/relayTracing";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -29,7 +29,7 @@ import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 /**
  * `t3 connect --for`: the CLI files a request and exits. The background server polls it with
  * proofs signed by the environment key and, once a signed-in device approves, links through the
- * normal link flow exactly once. See docs/internals/06_t3-connect.md.
+ * normal link flow exactly once. See docs/internals/06_stego-connect.md.
  */
 
 const RETRY_HINT = "Run `t3 connect --for <email>` to ask again.";

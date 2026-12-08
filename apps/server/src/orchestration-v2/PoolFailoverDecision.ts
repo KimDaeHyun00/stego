@@ -6,7 +6,7 @@ import type {
   ProviderInstanceId,
   ProviderPoolId,
   ProviderFailoverChainId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 
 /**
  * The pool daemon answer, reduced to the facts a recovery decision needs. The

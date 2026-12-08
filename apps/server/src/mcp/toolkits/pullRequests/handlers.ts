@@ -17,8 +17,8 @@ import {
   type ThreadId,
   type ThreadPullRequestLink,
   TrimmedNonEmptyString,
-} from "@t3tools/contracts";
-import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
+} from "@stego-dev/contracts";
+import { PullRequestProviderError } from "@stego-dev/source-control-core/server/PullRequestProvider";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

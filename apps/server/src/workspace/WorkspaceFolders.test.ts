@@ -4,8 +4,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type ProjectTrackedFolder } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ProjectId, type ProjectTrackedFolder } from "@stego-dev/contracts";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -83,7 +83,7 @@ const gitRepository = Effect.fnUntraced(function* (folder: string, unborn = fals
 const makeTempDir = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.realPath(
-    yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-workspace-folders-" }),
+    yield* fileSystem.makeTempDirectoryScoped({ prefix: "stego-workspace-folders-" }),
   );
 });
 

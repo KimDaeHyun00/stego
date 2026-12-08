@@ -2,11 +2,11 @@ import {
   T3_PROJECT_FILE_NAME,
   VcsProcessTimeoutError,
   type WorktreeSubmodules,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
-import { resolveProjectFileBackedSetting } from "@t3tools/shared/projectSettings";
-import { parseT3ProjectFile } from "@t3tools/shared/t3ProjectFile";
+} from "@stego-dev/contracts";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import * as KeyedLock from "@stego-dev/shared/KeyedLock";
+import { resolveProjectFileBackedSetting } from "@stego-dev/shared/projectSettings";
+import { parseStegoProjectFile } from "@stego-dev/shared/stegoProjectFile";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -169,13 +169,13 @@ export class HandoffGit extends Context.Service<
       HandoffGitError
     >;
   }
->()("t3/peer/handoff/HandoffGit") {}
+>()("stego/peer/handoff/HandoffGit") {}
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Stego",
-  GIT_AUTHOR_EMAIL: "t3code@users.noreply.github.com",
+  GIT_AUTHOR_EMAIL: "stego@users.noreply.github.com",
   GIT_COMMITTER_NAME: "Stego",
-  GIT_COMMITTER_EMAIL: "t3code@users.noreply.github.com",
+  GIT_COMMITTER_EMAIL: "stego@users.noreply.github.com",
 };
 
 interface SubmoduleDeclaration {
@@ -325,7 +325,7 @@ const withGitConfigs = (
   return env;
 };
 
-const handoffRef = (handoffId: string, name: string) => `refs/t3code/handoff/${handoffId}/${name}`;
+const handoffRef = (handoffId: string, name: string) => `refs/stego/handoff/${handoffId}/${name}`;
 
 /**
  * The checkout holds what another machine sent, and a repository can keep its hooks in the
@@ -1158,7 +1158,7 @@ const make = Effect.gen(function* () {
             }).pipe(
               Effect.map((result) =>
                 result.exitCode === 0 && !result.stdoutTruncated
-                  ? parseT3ProjectFile(result.stdout)
+                  ? parseStegoProjectFile(result.stdout)
                   : null,
               ),
               Effect.orElseSucceed(() => null),

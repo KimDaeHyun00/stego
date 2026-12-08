@@ -517,7 +517,7 @@ export interface PooldClientService extends PooldCommandSurface {
 }
 
 export class PooldClient extends Context.Service<PooldClient, PooldClientService>()(
-  "t3/pool/PooldClient",
+  "stego/pool/PooldClient",
 ) {}
 
 export interface PooldClientOptions {

@@ -8,13 +8,13 @@ import {
   type ProviderInstanceId,
   type ProviderPoolId,
   type ProviderFailoverChainId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import type { OrchestrationV2DomainEvent } from "@stego-dev/contracts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -32,7 +32,7 @@ import {
   type PoolFailoverResolution,
   type ProviderFailoverChainHopResolution,
 } from "./PoolFailoverDecision.ts";
-import { routineSpan } from "@t3tools/shared/observability";
+import { routineSpan } from "@stego-dev/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 

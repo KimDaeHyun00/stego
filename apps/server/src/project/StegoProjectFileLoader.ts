@@ -6,13 +6,13 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { T3_PROJECT_FILE_NAME, type T3ProjectFile } from "@t3tools/contracts";
-import { T3ProjectFileFromJson } from "@t3tools/shared/t3ProjectFile";
+import { T3_PROJECT_FILE_NAME, type StegoProjectFile } from "@stego-dev/contracts";
+import { StegoProjectFileFromJson } from "@stego-dev/shared/stegoProjectFile";
 
-const decodeT3ProjectFileJson = Schema.decodeEffect(T3ProjectFileFromJson);
+const decodeStegoProjectFileJson = Schema.decodeEffect(StegoProjectFileFromJson);
 
-export class T3ProjectFileLoadError extends Schema.TaggedError<T3ProjectFileLoadError>()(
-  "T3ProjectFileLoadError",
+export class StegoProjectFileLoadError extends Schema.TaggedError<StegoProjectFileLoadError>()(
+  "StegoProjectFileLoadError",
   {
     operation: Schema.Literals(["read", "decode"]),
     workspaceRoot: Schema.String,
@@ -25,15 +25,15 @@ export class T3ProjectFileLoadError extends Schema.TaggedError<T3ProjectFileLoad
   }
 }
 
-export class T3ProjectFileLoader extends Context.Service<
-  T3ProjectFileLoader,
+export class StegoProjectFileLoader extends Context.Service<
+  StegoProjectFileLoader,
   {
     /** Never fails; missing/unreadable/invalid files return none, with warnings for invalid files. */
-    readonly load: (workspaceRoot: string) => Effect.Effect<Option.Option<T3ProjectFile>>;
+    readonly load: (workspaceRoot: string) => Effect.Effect<Option.Option<StegoProjectFile>>;
   }
->()("t3/project/T3ProjectFileLoader") {}
+>()("stego/project/StegoProjectFileLoader") {}
 
-const logT3ProjectFileLoadError = (error: T3ProjectFileLoadError) =>
+const logStegoProjectFileLoadError = (error: StegoProjectFileLoadError) =>
   Effect.logWarning(error).pipe(
     Effect.annotateLogs({
       operation: error.operation,
@@ -48,7 +48,7 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const load: T3ProjectFileLoader["Service"]["load"] = Effect.fn("T3ProjectFileLoader.load")(
+  const load: StegoProjectFileLoader["Service"]["load"] = Effect.fn("StegoProjectFileLoader.load")(
     function* (workspaceRoot) {
       const filePath = path.join(workspaceRoot, T3_PROJECT_FILE_NAME);
       const raw = yield* fileSystem.readFileString(filePath).pipe(
@@ -57,8 +57,8 @@ export const make = Effect.gen(function* () {
           PlatformError: (error) =>
             error.reason._tag === "NotFound"
               ? Effect.succeed(Option.none<string>())
-              : logT3ProjectFileLoadError(
-                  new T3ProjectFileLoadError({
+              : logStegoProjectFileLoadError(
+                  new StegoProjectFileLoadError({
                     operation: "read",
                     workspaceRoot,
                     filePath,
@@ -68,26 +68,26 @@ export const make = Effect.gen(function* () {
         }),
       );
       if (Option.isNone(raw)) {
-        return Option.none<T3ProjectFile>();
+        return Option.none<StegoProjectFile>();
       }
-      return yield* decodeT3ProjectFileJson(raw.value).pipe(
+      return yield* decodeStegoProjectFileJson(raw.value).pipe(
         Effect.asSome,
         Effect.catchTags({
           SchemaError: (error) =>
-            logT3ProjectFileLoadError(
-              new T3ProjectFileLoadError({
+            logStegoProjectFileLoadError(
+              new StegoProjectFileLoadError({
                 operation: "decode",
                 workspaceRoot,
                 filePath,
                 cause: error,
               }),
-            ).pipe(Effect.as(Option.none<T3ProjectFile>())),
+            ).pipe(Effect.as(Option.none<StegoProjectFile>())),
         }),
       );
     },
   );
 
-  return T3ProjectFileLoader.of({ load });
+  return StegoProjectFileLoader.of({ load });
 });
 
-export const layer = Layer.effect(T3ProjectFileLoader, make);
+export const layer = Layer.effect(StegoProjectFileLoader, make);

@@ -1,4 +1,4 @@
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -56,7 +56,7 @@ export class PooldBinary extends Context.Service<
   {
     readonly resolve: Effect.Effect<string, PooldBinaryError>;
   }
->()("t3/pool/PooldBinary") {}
+>()("stego/pool/PooldBinary") {}
 
 function binaryName(platform: NodeJS.Platform): string {
   return platform === "win32" ? "stego-poold.exe" : "stego-poold";

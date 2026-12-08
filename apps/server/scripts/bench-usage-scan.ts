@@ -14,7 +14,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { TranscriptUsageFormat, UsageRecord } from "@t3tools/provider-core/server/usage";
+import type { TranscriptUsageFormat, UsageRecord } from "@stego-dev/provider-core/server/usage";
 
 import * as ServerConfig from "../src/config.ts";
 import * as PooldBinary from "../src/pool/PooldBinary.ts";

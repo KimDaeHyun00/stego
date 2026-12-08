@@ -1,6 +1,6 @@
-import type { PullRequestActivity, PullRequestDetail } from "@t3tools/contracts";
-import type { ReviewGuideGenerationInput } from "@t3tools/provider-core/server/textGeneration";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
+import type { PullRequestActivity, PullRequestDetail } from "@stego-dev/contracts";
+import type { ReviewGuideGenerationInput } from "@stego-dev/provider-core/server/textGeneration";
+import { splitsSurrogatePair } from "@stego-dev/shared/assistantCitations";
 
 const SETTLED_REMARK_CHARS = 200;
 

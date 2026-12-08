@@ -49,13 +49,13 @@ import {
   type PreviewAppearancePreference,
   PREVIEW_TITLE_MAX_LENGTH,
   truncatePreviewTitle,
-} from "@t3tools/contracts";
-import { AgentScope, agentScopeLauncherScript } from "@t3tools/shared/AgentScope";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { appLinkUrl } from "@t3tools/shared/appLinks";
-import { normalizePreviewUrl } from "@t3tools/shared/preview";
-import { resolvePreviewViewport } from "@t3tools/shared/previewViewport";
+} from "@stego-dev/contracts";
+import { AgentScope, agentScopeLauncherScript } from "@stego-dev/shared/AgentScope";
+import { writeFileStringAtomically } from "@stego-dev/shared/atomicWrite";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { appLinkUrl } from "@stego-dev/shared/appLinks";
+import { normalizePreviewUrl } from "@stego-dev/shared/preview";
+import { resolvePreviewViewport } from "@stego-dev/shared/previewViewport";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -422,7 +422,7 @@ export class ServerBrowser extends Context.Service<
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
->()("t3/preview/ServerBrowser") {}
+>()("stego/preview/ServerBrowser") {}
 
 interface ViewerState {
   readonly id: string;

@@ -9,7 +9,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderPoolId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { it, assert } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
