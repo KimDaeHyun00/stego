@@ -1,38 +1,40 @@
 ---
 import Layout from "../layouts/Layout.astro";
+import { GITHUB_RELEASES_URL } from "../lib/site";
+import { withBase } from "../lib/paths";
 ---
 
-<Layout title="Page not found | Stego" description="This page does not exist on t3.codes." noindex>
+<Layout title="Page not found | Stego" description="This page does not exist on the Stego site." noindex>
   <section class="not-found container">
     <p class="eyebrow">404</p>
     <h1 class="display">This page does not exist.</h1>
     <p class="not-found-lede">
-      t3.codes is the only official Stego website. Download builds from this site, GitHub releases,
-      or the app stores.
+      The Stego site is intentionally small: the brand homepage, release links, source repository,
+      and attribution notices. The path you followed is not one of them.
     </p>
     <div class="not-found-actions">
-      <a class="btn btn-primary btn-lg" href="/download">Download Stego</a>
-      <a class="btn btn-ghost btn-lg" href="/">Home</a>
+      <a class="btn btn-primary btn-lg" href={withBase("/")}>Back to Stego</a>
+      <a class="btn btn-ghost btn-lg" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">View releases</a>
     </div>
   </section>
 </Layout>
 
 <style>
   .not-found {
-    padding-top: 18vh;
-    padding-bottom: 18vh;
     max-width: 720px;
+    padding-top: 17vh;
+    padding-bottom: 17vh;
   }
 
   .not-found h1 {
     margin: 14px 0 18px;
-    font-size: clamp(2.25rem, 5vw, 3.5rem);
+    font-size: clamp(2.4rem, 5vw, 3.7rem);
   }
 
   .not-found-lede {
     color: var(--fg-muted);
-    font-size: 1.05rem;
-    line-height: 1.7;
+    font-size: 1.04rem;
+    line-height: 1.72;
   }
 
   .not-found-actions {

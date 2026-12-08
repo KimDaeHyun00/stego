@@ -9,10 +9,12 @@ import { LOCALES } from "./src/i18n/locales.ts";
 delete process.env.VP_RUN_NODE_CLIENT_PATH;
 
 export default defineConfig({
-  site: "https://t3.codes",
-  // Vercel 308s `/path/` to `/path` (see vercel.ts), so every internal link and canonical uses one form.
-  trailingSlash: "never",
-  // English stays unprefixed at `/`; see src/i18n/locales.ts for each locale's URL segment.
+  site: "https://kimdaehyun00.github.io",
+  // The site deploys as the GitHub Pages project site at https://kimdaehyun00.github.io/stego/.
+  // Internal links are built through src/lib/paths.ts so this stays correct if the base changes.
+  base: "/stego",
+  trailingSlash: "always",
+  output: "static",
   i18n: {
     defaultLocale: "en",
     locales: LOCALES.map(({ code, path }) =>
