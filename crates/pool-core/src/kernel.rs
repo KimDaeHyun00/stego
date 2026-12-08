@@ -232,6 +232,10 @@ enum Command {
         id: u64,
         session_id: String,
         provider: String,
+        /// Provider-specific data-plane mode. Claude stream-json currently accepts
+        /// only "reducer"; absent keeps the M5 provider-default behavior.
+        #[serde(default)]
+        mode: Option<String>,
         #[serde(default)]
         config: ProvConfigWire,
     },
@@ -255,6 +259,8 @@ enum Command {
 pub struct ProvConfigWire {
     pub flush_interval_ms: Option<f64>,
     pub max_message_bytes: Option<u64>,
+    pub batch_byte_cap: Option<usize>,
+    pub batch_event_cap: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2021,7 +2027,7 @@ impl UsageActor {
 // ---------------------------------------------------------------------------
 
 struct ProvSessionState {
-    core: provcore::ProvcoreSession,
+    core: provcore::ProviderMode,
     batch_seq: u64,
     next_in_seq: u64,
 }
@@ -2031,6 +2037,11 @@ fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD
         .decode(input)
         .map_err(|error| format!("invalid base64: {error}"))
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
 /// Serialize one ingestion event to a JSON object string. Raw passthrough frames
@@ -2071,6 +2082,10 @@ fn prov_event_json(event: &provcore::ProvEvent) -> String {
             esc(turn_id),
             esc(item_id),
             esc(text),
+        ),
+        provcore::ProvEvent::WireBytes { bytes } => format!(
+            "{{\"kind\":\"wireBytes\",\"bytesBase64\":\"{}\"}}",
+            base64_encode(bytes),
         ),
         provcore::ProvEvent::Terminated { error } => {
             let tag = match error.tag {
@@ -2163,34 +2178,76 @@ fn run_prov_actor(
                 let Ok(command) = command else { break };
                 let now = now_ms(epoch);
                 match command {
-                    Command::ProvOpen { id, session_id, provider, config } => {
-                        let response = if provider != "codex-app-server" {
-                            Response::Error {
-                                id,
-                                message: format!("unsupported provider ingestion kind: {provider}"),
+                    Command::ProvOpen { id, session_id, provider, mode, config } => {
+                        let core = match provider.as_str() {
+                            "codex-app-server" => {
+                                if let Some(mode) = mode.as_deref()
+                                    && mode != "semantic"
+                                {
+                                    Err(format!(
+                                        "unsupported codex-app-server ingestion mode: {mode}"
+                                    ))
+                                } else {
+                                    let mut core_config = provcore::ProvcoreConfig::default();
+                                    if let Some(ms) = config.flush_interval_ms {
+                                        core_config.flush_interval_ms = ms;
+                                    }
+                                    if let Some(max) = config.max_message_bytes {
+                                        core_config.max_message_bytes = max;
+                                    }
+                                    if let Some(cap) = config.batch_byte_cap {
+                                        core_config.batch_byte_cap = cap;
+                                    }
+                                    if let Some(cap) = config.batch_event_cap {
+                                        core_config.batch_event_cap = cap;
+                                    }
+                                    Ok(provcore::ProviderMode::codex(core_config))
+                                }
                             }
-                        } else if sessions.contains_key(&session_id) {
-                            Response::Error {
+                            "claude-stream-json" => {
+                                if let Some(mode) = mode.as_deref()
+                                    && mode != "reducer"
+                                {
+                                    Err(format!(
+                                        "unsupported claude-stream-json ingestion mode: {mode}"
+                                    ))
+                                } else {
+                                    let mut reducer_config =
+                                        provcore::ClaudeReducerConfig::default();
+                                    if let Some(ms) = config.flush_interval_ms {
+                                        reducer_config.flush_interval_ms = ms;
+                                    }
+                                    if let Some(cap) = config.batch_byte_cap {
+                                        reducer_config.batch_byte_cap = cap;
+                                    }
+                                    if let Some(cap) = config.batch_event_cap {
+                                        reducer_config.batch_event_cap = cap;
+                                    }
+                                    // maxMessageBytes is deliberately not applied: the Claude SDK
+                                    // has no 128MiB line cap, and malformed/oversized lines skip or
+                                    // pass through rather than terminating the protocol.
+                                    Ok(provcore::ProviderMode::claude(reducer_config))
+                                }
+                            }
+                            _ => Err(format!("unsupported provider ingestion kind: {provider}")),
+                        };
+                        let response = match core {
+                            Err(message) => Response::Error { id, message },
+                            Ok(_) if sessions.contains_key(&session_id) => Response::Error {
                                 id,
                                 message: format!("provcore session already open: {session_id}"),
+                            },
+                            Ok(core) => {
+                                sessions.insert(
+                                    session_id,
+                                    ProvSessionState {
+                                        core,
+                                        batch_seq: 0,
+                                        next_in_seq: 0,
+                                    },
+                                );
+                                Response::ProvOpened { id }
                             }
-                        } else {
-                            let mut core_config = provcore::ProvcoreConfig::default();
-                            if let Some(ms) = config.flush_interval_ms {
-                                core_config.flush_interval_ms = ms;
-                            }
-                            if let Some(max) = config.max_message_bytes {
-                                core_config.max_message_bytes = max;
-                            }
-                            sessions.insert(
-                                session_id,
-                                ProvSessionState {
-                                    core: provcore::ProvcoreSession::new(core_config),
-                                    batch_seq: 0,
-                                    next_in_seq: 0,
-                                },
-                            );
-                            Response::ProvOpened { id }
                         };
                         if let Some(line) = serialize_response(&response)
                             && write_tx.send(line).is_err()
@@ -2284,10 +2341,9 @@ fn run_prov_actor(
                     .map(|(id, _)| id.clone())
                     .collect();
                 for session_id in due {
-                    if let Some(state) = sessions.get_mut(&session_id)
-                        && let Some(batch) = state.core.flush_tick(now)
-                    {
-                        emit_prov_batches(&session_id, state, vec![batch], &write_tx);
+                    if let Some(state) = sessions.get_mut(&session_id) {
+                        let batches = state.core.flush_tick(now);
+                        emit_prov_batches(&session_id, state, batches, &write_tx);
                     }
                 }
             }

@@ -79,6 +79,42 @@ routing, termination), client.ts schema validation drops, and
 - Terminated sessions ignore all further input, exactly like the production
   protocol's post-termination behavior.
 
+## Claude stream-json reduction (M6-S1)
+
+- Claude framing is NOT the codex LF-only framing. The vendor SDK uses Node
+  `readline`, whose line terminators are LF, CR, and CRLF. CR terminates a line
+  immediately; one following LF is swallowed even when it arrives in the next
+  chunk. Byte-space scanning is still exact because neither 0x0A nor 0x0D occurs
+  inside a multi-byte UTF-8 sequence. Empty/whitespace-only lines are omitted
+  because the SDK skips them before `JSON.parse`; this is semantic preservation,
+  not frame passthrough preservation.
+- Malformed JSON is passthrough, never termination. Claude has no codex-style
+  128MiB message cap or unroutable termination semantics. `maxMessageBytes` is
+  deliberately ignored for `claude-stream-json` sessions.
+- Raw passthrough writes the original line body bytes verbatim and terminates the
+  output line with LF. Terminator spelling is not preserved because it is not
+  semantic after readline; the emitted line sequence is.
+- Reduction is positive-match-only for root `stream_event` `content_block_delta`
+  frames. `parent_tool_use_id` values other than absent/null, wrong index/payload
+  types, unknown delta types, pre-existing `stego_provcore` marker fields, and
+  unrepresentable surrogate templates all pass through raw.
+- `input_json_delta` and `signature_delta` are dropped only after that positive
+  match. Empty text/thinking deltas are also omitted because production
+  `ProviderTextDeltaCoalescer.append` treats them as complete no-ops.
+- Synthetic text/thinking frames use the first delta frame as the template and
+  mutate only the payload plus the top-level `stego_provcore` marker. Unlike a
+  JSON.stringify oracle, numeric overflow is serialized back as `1e999`/`-1e999`
+  so `JSON.parse` in the SDK observes the same binary64 ±Infinity as the original
+  wire. Finite numbers are round-trip numeric values, not lexeme preservation;
+  synthetic frames are not byte-identical by design.
+- A lone surrogate in a text/thinking payload flushes the safe prefix, passes the
+  offending frame raw, and disables coalescing for that block until its stop/start
+  boundary. A lone surrogate elsewhere in an otherwise hot frame only forces that
+  one frame raw: the payload itself remains representable.
+- `flush_tick` can return multiple capped wire batches in Claude mode. Returning
+  only the first batch would be byte-stream loss; batching caps are a performance
+  shaping mechanism, never a drop authority.
+
 ## Known fidelity gaps (documented, non-realistic-path)
 
 - JS `String(number)` for numeric request ids in unroutable diagnostics is

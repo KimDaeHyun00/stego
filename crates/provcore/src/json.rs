@@ -104,6 +104,36 @@ impl<'a> Json<'a> {
         }
     }
 
+    /// Deep-copy this value into the `'static` lifetime by owning every string.
+    /// Claude reduction keeps the first hot delta frame as a synthetic-frame
+    /// template after the input line backing it has been dropped.
+    pub fn to_owned_static(&self) -> Json<'static> {
+        match self {
+            Json::Null => Json::Null,
+            Json::Bool(value) => Json::Bool(*value),
+            Json::Number(value) => Json::Number(*value),
+            Json::Str(text) => Json::Str(JsonStr {
+                text: Cow::Owned(text.text.as_ref().to_owned()),
+                has_lone_surrogate: text.has_lone_surrogate,
+            }),
+            Json::Array(items) => Json::Array(items.iter().map(Json::to_owned_static).collect()),
+            Json::Object(entries) => Json::Object(
+                entries
+                    .iter()
+                    .map(|(key, value)| {
+                        (
+                            JsonStr {
+                                text: Cow::Owned(key.text.as_ref().to_owned()),
+                                has_lone_surrogate: key.has_lone_surrogate,
+                            },
+                            value.to_owned_static(),
+                        )
+                    })
+                    .collect(),
+            ),
+        }
+    }
+
     /// JavaScript `typeof`-style payload kind used by the protocol's unroutable diagnostics.
     pub fn payload_kind(&self) -> &'static str {
         match self {

@@ -72,6 +72,10 @@ pub enum ProvEvent {
         item_id: String,
         text: String,
     },
+    /// Ordered reduced provider-wire bytes (Claude stream-json reduction mode).
+    /// Consumers concatenate these byte strings verbatim; chunk boundaries carry
+    /// no meaning and may split UTF-8 or JSON lines.
+    WireBytes { bytes: Vec<u8> },
     /// Terminal session event: the last event the session ever emits.
     Terminated { error: TerminationError },
 }
@@ -141,7 +145,7 @@ enum SessionState {
     Terminated,
 }
 
-pub struct ProvcoreSession {
+pub struct CodexSession {
     config: ProvcoreConfig,
     // framing
     line_bytes: Vec<u8>,
@@ -163,9 +167,9 @@ enum Route {
     Unroutable,
 }
 
-impl ProvcoreSession {
+impl CodexSession {
     pub fn new(config: ProvcoreConfig) -> Self {
-        ProvcoreSession {
+        CodexSession {
             config,
             line_bytes: Vec::new(),
             text_keys: Vec::new(),
@@ -720,8 +724,8 @@ fn validate_hot_delta(value: &Json) -> Option<HotDelta> {
 mod tests {
     use super::*;
 
-    fn session() -> ProvcoreSession {
-        ProvcoreSession::new(ProvcoreConfig::default())
+    fn session() -> CodexSession {
+        CodexSession::new(ProvcoreConfig::default())
     }
 
     fn delta_frame(turn: &str, item: &str, delta: &str) -> String {
@@ -879,7 +883,7 @@ mod tests {
 
     #[test]
     fn byte_cap_terminates() {
-        let mut s = ProvcoreSession::new(ProvcoreConfig {
+        let mut s = CodexSession::new(ProvcoreConfig {
             max_message_bytes: 16,
             ..ProvcoreConfig::default()
         });
