@@ -174,6 +174,10 @@ pub struct MutationBatch {
     pub upserted_files: Vec<FileMutation>,
     pub deleted_files: Vec<String>,
     pub upserted_sources: Vec<SourceMutation>,
+    /// Complete in-memory cache order when a scan rewrote it. Updating existing rows in place is
+    /// what lets the SQLite image reproduce JavaScript `Map` reordering without deleting and
+    /// reinserting payloads.
+    pub cache_order: Option<Vec<String>>,
     /// Extra meta keys committed in the same transaction (for example the legacy import
     /// completion markers, which must never land without the rows they describe).
     pub meta_writes: Vec<(String, String)>,
@@ -454,6 +458,16 @@ impl UsageStore {
             }
             for (key, value) in &batch.meta_writes {
                 write_meta(&tx, key, value)?;
+            }
+            if let Some(order) = &batch.cache_order {
+                let mut update_order =
+                    tx.prepare("UPDATE files SET cache_order = ?2 WHERE path = ?1")?;
+                let mut position = 0i64;
+                for path in order {
+                    update_order.execute(params![path, position])?;
+                    position += 1;
+                }
+                self.cache_order_next = position;
             }
             write_meta(&tx, "cache_order_next", &self.cache_order_next.to_string())?;
             write_meta(

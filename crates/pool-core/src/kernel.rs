@@ -23,14 +23,22 @@
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::engine::PoolEngine;
 use crate::legacy_import::import_legacy_cache;
 use crate::scan::{ScanBatchEntry, ScanDocument, ScanOptions, ScanResponseMode};
 use crate::types::*;
-use crate::usage_store::{STORE_SCHEMA_VERSION, UsageStore};
+use crate::usage_ingest::{
+    ReconcileMode, UsageIngestion, UsagePrepareOptions, UsageSourceManifestEntry, file_usage_data,
+    fingerprint_hash,
+};
+use crate::usage_store::{
+    FileMutation, MutationBatch, STORE_SCHEMA_VERSION, SourceMutation, UsageStore,
+};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use transcript_scan::Provider;
 
 const PROTOCOL_VERSION: u32 = 1;
@@ -156,6 +164,42 @@ enum Command {
     UsageFlush {
         id: u64,
     },
+    UsageConfigureSources {
+        id: u64,
+        manifest_revision: String,
+        sources: Vec<UsageSourceManifestEntry>,
+        #[serde(default)]
+        watch_debounce_ms: Option<u64>,
+    },
+    UsagePrepare {
+        id: u64,
+        manifest_revision: String,
+        window_start_ms: f64,
+        #[serde(default)]
+        window_end_ms: f64,
+        #[serde(default)]
+        strict_window_min_ms: f64,
+        #[serde(default)]
+        strict_window_max_ms: f64,
+        #[serde(default)]
+        retention_cutoff_ms: f64,
+        #[serde(default)]
+        max_stale_ms: Option<f64>,
+        #[serde(default)]
+        reconcile: Option<ReconcileMode>,
+    },
+    UsageSubscribe {
+        id: u64,
+        topics: Vec<String>,
+    },
+    UsageUnsubscribe {
+        #[serde(default)]
+        id: Option<u64>,
+        subscription_id: u64,
+    },
+    UsageIngestionFingerprint {
+        id: u64,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -243,6 +287,40 @@ enum Response {
         id: u64,
         scan_generation: u64,
         persisted_scan_generation: u64,
+        cache_dirty: bool,
+    },
+    UsageSourcesConfigured {
+        id: u64,
+        scan_generation: u64,
+        watching_sources: usize,
+    },
+    UsagePrepared {
+        id: u64,
+        scan_generation: u64,
+        reconciled: bool,
+        from_memory: bool,
+        reused_transcript_scan_at_ms: Option<f64>,
+        unlisted_rate_models: Vec<String>,
+        unresolved_service_tier_records: Vec<Value>,
+        source_diagnostics: Vec<Value>,
+    },
+    UsageSubscribed {
+        id: u64,
+        subscription_id: u64,
+    },
+    UsageUnsubscribed {
+        id: u64,
+    },
+    UsageEvent {
+        subscription_id: u64,
+        event: Value,
+    },
+    UsageIngestionFingerprint {
+        id: u64,
+        fingerprint: Value,
+        hash: String,
+        scan_generation: u64,
+        persisted_scan_generation: Option<u64>,
     },
     Error {
         id: u64,
@@ -380,6 +458,9 @@ fn handle_pool_command(engine: &mut PoolEngine, command: Command) -> Response {
 }
 
 fn command_id(command: &Command) -> u64 {
+    if let Command::UsageUnsubscribe { id, .. } = command {
+        return id.unwrap_or(0);
+    }
     match command {
         Command::Hello { id }
         | Command::Configure { id, .. }
@@ -397,7 +478,12 @@ fn command_id(command: &Command) -> u64 {
         | Command::ScanFile { id, .. }
         | Command::ScanBatch { id, .. }
         | Command::UsageOpen { id, .. }
-        | Command::UsageFlush { id } => *id,
+        | Command::UsageFlush { id }
+        | Command::UsageConfigureSources { id, .. }
+        | Command::UsagePrepare { id, .. }
+        | Command::UsageSubscribe { id, .. }
+        | Command::UsageIngestionFingerprint { id } => *id,
+        Command::UsageUnsubscribe { .. } => unreachable!("usageUnsubscribe handled above"),
     }
 }
 
@@ -456,41 +542,121 @@ fn handle_scan_command(command: Command) -> Response {
     }
 }
 
-/// The usage actor: sole owner of the scan-cache store. In this slice the only mutations are the
-/// one-shot legacy import, so the in-memory scan generation can never run ahead of the persisted
-/// generation after `usageOpen` completes; the flush machinery is nevertheless real.
+/// The usage actor: sole owner of scan-cache memory, filesystem watching, and SQLite writes.
+/// Commands may block this actor while a source is scanned; that ordering is intentional because
+/// the cache is a single-writer data structure and query-time reconciliation is the correctness
+/// backstop for every watcher event.
 struct UsageActor {
     store: Option<UsageStore>,
     scan_generation: u64,
+    ingestion: UsageIngestion,
+    watch_tx: crossbeam_channel::Sender<WatchMessage>,
+    watch_rx: crossbeam_channel::Receiver<WatchMessage>,
+    watchers: std::collections::HashMap<String, RecommendedWatcher>,
+    dirty_watch_sources: std::collections::HashSet<String>,
+    watch_deadline: Option<Instant>,
+    watch_debounce: Duration,
+    cache_dirty: bool,
+    first_cache_dirty_at: Option<Instant>,
+    flush_deadline: Option<Instant>,
+    subscriptions: Vec<UsageSubscription>,
+    last_window_start_ms: f64,
+    last_retention_cutoff_ms: f64,
+}
+
+struct UsageSubscription {
+    id: u64,
+    topics: Vec<String>,
+}
+
+enum WatchMessage {
+    Event(String),
+    Failed(String, String),
 }
 
 impl UsageActor {
     fn new() -> Self {
+        let (watch_tx, watch_rx) = crossbeam_channel::unbounded();
         UsageActor {
             store: None,
             scan_generation: 0,
+            ingestion: UsageIngestion::new(0),
+            watch_tx,
+            watch_rx,
+            watchers: std::collections::HashMap::new(),
+            dirty_watch_sources: std::collections::HashSet::new(),
+            watch_deadline: None,
+            watch_debounce: Duration::from_millis(150),
+            cache_dirty: false,
+            first_cache_dirty_at: None,
+            flush_deadline: None,
+            subscriptions: Vec::new(),
+            last_window_start_ms: 0.0,
+            last_retention_cutoff_ms: 0.0,
         }
     }
 
-    fn handle(&mut self, command: Command) -> Response {
-        match command {
+    fn handle(&mut self, command: Command) -> Option<Response> {
+        let response = match command {
             Command::UsageOpen {
                 id,
                 state_dir,
                 legacy_cache_dir,
             } => self.open(id, &state_dir, legacy_cache_dir.as_deref()),
             Command::UsageFlush { id } => self.flush(id),
+            Command::UsageConfigureSources {
+                id,
+                manifest_revision,
+                sources,
+                watch_debounce_ms,
+            } => self.configure_sources(id, manifest_revision, sources, watch_debounce_ms),
+            Command::UsagePrepare {
+                id,
+                manifest_revision,
+                window_start_ms,
+                window_end_ms,
+                strict_window_min_ms: _strict_window_min_ms,
+                strict_window_max_ms: _strict_window_max_ms,
+                retention_cutoff_ms,
+                max_stale_ms,
+                reconcile,
+            } => self.prepare(
+                id,
+                UsagePrepareOptions {
+                    manifest_revision,
+                    window_start_ms,
+                    window_end_ms,
+                    retention_cutoff_ms,
+                    max_stale_ms,
+                    reconcile: reconcile.unwrap_or(ReconcileMode::Required),
+                },
+            ),
+            Command::UsageSubscribe { id, topics } => self.subscribe(id, topics),
+            Command::UsageUnsubscribe {
+                id,
+                subscription_id,
+            } => {
+                self.subscriptions.retain(|sub| sub.id != subscription_id);
+                return id.map(|id| Response::UsageUnsubscribed { id });
+            }
+            Command::UsageIngestionFingerprint { id } => self.ingestion_fingerprint(id),
             other => Response::Error {
                 id: command_id(&other),
                 message: "command is not a usage command".to_owned(),
             },
-        }
+        };
+        Some(response)
     }
 
     fn open(&mut self, id: u64, state_dir: &str, legacy_cache_dir: Option<&str>) -> Response {
         // A repeated usageOpen replaces the store (rehydrate after respawn semantics); dropping
         // the previous store closes its SQLite handle before the new one opens.
         self.store = None;
+        self.watchers.clear();
+        self.dirty_watch_sources.clear();
+        self.cache_dirty = false;
+        self.first_cache_dirty_at = None;
+        self.flush_deadline = None;
         let state_path = std::path::PathBuf::from(state_dir);
         let (mut store, meta) = match UsageStore::open(&state_path) {
             Ok(outcome) => outcome,
@@ -526,6 +692,30 @@ impl UsageActor {
                 }
             }
         }
+
+        let snapshot = store
+            .read_all_files()
+            .and_then(|files| store.read_all_sources().map(|sources| (files, sources)));
+        let (files, sources) = match snapshot {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                drop(store);
+                quarantine_store_image(&state_path);
+                return Response::Error {
+                    id,
+                    message: format!("failed to load usage scan cache snapshot: {error}"),
+                };
+            }
+        };
+        self.ingestion = UsageIngestion::new(scan_generation);
+        if let Err(error) = self.ingestion.load_snapshot(files, sources) {
+            drop(store);
+            quarantine_store_image(&state_path);
+            return Response::Error {
+                id,
+                message: format!("failed to decode usage scan cache snapshot: {error}"),
+            };
+        }
         self.scan_generation = scan_generation;
         let persisted = store.persisted_scan_generation().unwrap_or(0);
         self.store = Some(store);
@@ -538,26 +728,470 @@ impl UsageActor {
         }
     }
 
-    fn flush(&mut self, id: u64) -> Response {
-        let Some(store) = self.store.as_mut() else {
+    fn configure_sources(
+        &mut self,
+        id: u64,
+        manifest_revision: String,
+        sources: Vec<UsageSourceManifestEntry>,
+        watch_debounce_ms: Option<u64>,
+    ) -> Response {
+        if self.store.is_none() {
             return Response::Error {
                 id,
                 message: "usage store is not open".to_owned(),
             };
-        };
-        // Slice 2 has no post-import mutation commands, so memory and persisted generations
-        // cannot diverge; persist_generation still makes the flush transaction real.
-        if let Err(error) = store.persist_generation(self.scan_generation) {
-            return Response::Error {
-                id,
-                message: format!("failed to flush usage scan cache: {error}"),
-            };
         }
-        let persisted = store.persisted_scan_generation().unwrap_or(0);
-        Response::UsageFlushed {
+        if let Some(ms) = watch_debounce_ms {
+            self.watch_debounce = Duration::from_millis(ms.clamp(100, 250));
+        }
+        self.ingestion.configure_sources(manifest_revision, sources);
+        self.scan_generation = self.ingestion.scan_generation;
+        self.observe_ingestion_dirty();
+        self.install_watchers();
+        let watching_sources = self
+            .ingestion
+            .sources
+            .iter()
+            .filter(|source| source.watching)
+            .count();
+        Response::UsageSourcesConfigured {
             id,
             scan_generation: self.scan_generation,
+            watching_sources,
+        }
+    }
+
+    fn install_watchers(&mut self) {
+        let desired: std::collections::HashSet<String> = self
+            .ingestion
+            .sources
+            .iter()
+            .map(|source| source.manifest.source_key.clone())
+            .collect();
+        self.watchers.retain(|key, _| desired.contains(key));
+        for index in 0..self.ingestion.sources.len() {
+            let (source_key, dir) = {
+                let source = &self.ingestion.sources[index].manifest;
+                (source.source_key.clone(), source.dir.clone())
+            };
+            if self.watchers.contains_key(&source_key) {
+                self.ingestion.sources[index].watching = true;
+                self.ingestion.sources[index].watch_message = None;
+                continue;
+            }
+            let tx = self.watch_tx.clone();
+            let event_key = source_key.clone();
+            let created =
+                notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+                    let message = match result {
+                        Ok(_) => WatchMessage::Event(event_key.clone()),
+                        Err(error) => WatchMessage::Failed(event_key.clone(), error.to_string()),
+                    };
+                    let _ = tx.send(message);
+                });
+            match created.and_then(|mut watcher| {
+                watcher
+                    .watch(std::path::Path::new(&dir), RecursiveMode::Recursive)
+                    .map(|()| watcher)
+            }) {
+                Ok(watcher) => {
+                    self.watchers.insert(source_key, watcher);
+                    self.ingestion.sources[index].watching = true;
+                    self.ingestion.sources[index].watch_message = None;
+                }
+                Err(error) => {
+                    self.ingestion.sources[index].watching = false;
+                    self.ingestion.sources[index].watch_message = Some(error.to_string());
+                }
+            }
+        }
+    }
+
+    fn prepare(&mut self, id: u64, options: UsagePrepareOptions) -> Response {
+        if self.store.is_none() {
+            return Response::Error {
+                id,
+                message: "usage store is not open".to_owned(),
+            };
+        }
+        self.last_window_start_ms = options.window_start_ms;
+        self.last_retention_cutoff_ms = options.retention_cutoff_ms;
+        match self.ingestion.prepare(&options) {
+            Ok(outcome) => {
+                self.scan_generation = outcome.scan_generation;
+                self.observe_ingestion_dirty();
+                let source_diagnostics = outcome
+                    .sources
+                    .iter()
+                    .map(|source| {
+                        let watching = self
+                            .ingestion
+                            .sources
+                            .iter()
+                            .find(|state| state.manifest.source_key == source.source_key)
+                            .map(|state| state.watching)
+                            .unwrap_or(false);
+                        json!({
+                            "sourceKey": source.source_key,
+                            "provider": source.provider.as_str(),
+                            "dir": source.dir,
+                            "ordinal": source.ordinal,
+                            "watching": watching,
+                            "files": source.files.as_ref().map(|files| files.len()),
+                            "walked": source.walked.as_ref().map(|walked| walked.len()),
+                            "status": source.status,
+                            "message": source.message,
+                            "reused": source.reused,
+                        })
+                    })
+                    .collect();
+                Response::UsagePrepared {
+                    id,
+                    scan_generation: outcome.scan_generation,
+                    reconciled: outcome.reconciled,
+                    from_memory: outcome.from_memory,
+                    reused_transcript_scan_at_ms: outcome.reused_transcript_scan_at_ms,
+                    unlisted_rate_models: Vec::new(),
+                    unresolved_service_tier_records: outcome.unresolved_service_tier_records,
+                    source_diagnostics,
+                }
+            }
+            Err(error) => Response::Error { id, message: error },
+        }
+    }
+
+    fn subscribe(&mut self, id: u64, topics: Vec<String>) -> Response {
+        let subscription_id = id;
+        self.subscriptions.retain(|sub| sub.id != subscription_id);
+        self.subscriptions.push(UsageSubscription {
+            id: subscription_id,
+            topics,
+        });
+        Response::UsageSubscribed {
+            id,
+            subscription_id,
+        }
+    }
+
+    fn ingestion_fingerprint(&mut self, id: u64) -> Response {
+        if self.store.is_none() {
+            return Response::Error {
+                id,
+                message: "usage store is not open".to_owned(),
+            };
+        }
+        let fingerprint = self.ingestion.fingerprint();
+        let hash = fingerprint_hash(&fingerprint);
+        let persisted = self
+            .store
+            .as_ref()
+            .and_then(|store| store.persisted_scan_generation().ok());
+        Response::UsageIngestionFingerprint {
+            id,
+            fingerprint,
+            hash,
+            scan_generation: self.scan_generation,
             persisted_scan_generation: persisted,
+        }
+    }
+
+    fn observe_ingestion_dirty(&mut self) {
+        if !self.ingestion.dirty_files.is_empty()
+            || !self.ingestion.dirty_deleted_files.is_empty()
+            || !self.ingestion.dirty_sources.is_empty()
+        {
+            self.note_cache_dirty();
+        }
+    }
+
+    fn note_cache_dirty(&mut self) {
+        let now = Instant::now();
+        self.cache_dirty = true;
+        let first = *self.first_cache_dirty_at.get_or_insert(now);
+        let normal = now + Duration::from_millis(250);
+        let latest = first + Duration::from_secs(2);
+        self.flush_deadline = Some(normal.min(latest));
+    }
+
+    fn build_mutation_batch(&self) -> MutationBatch {
+        let mut upserted_files = Vec::new();
+        let mut dirty_files: Vec<&String> = self.ingestion.dirty_files.iter().collect();
+        dirty_files.sort();
+        for path in dirty_files {
+            let Some(entry) = self.ingestion.files.get(path) else {
+                continue;
+            };
+            upserted_files.push(FileMutation {
+                path: path.clone(),
+                provider: entry.provider.as_str().to_owned(),
+                size: entry.size,
+                mtime_ms: entry.mtime_ms,
+                file_id: entry.position.file_id.clone(),
+                resume_offset: entry.position.resume_offset,
+                guard_length: entry.position.guard_length,
+                guard_hash: entry.position.guard_hash,
+                state_json: serde_json::to_string(&entry.position.state)
+                    .unwrap_or_else(|_| "null".to_owned()),
+                usage: file_usage_data(entry),
+            });
+        }
+
+        let mut deleted_files: Vec<String> = self
+            .ingestion
+            .dirty_deleted_files
+            .iter()
+            .filter(|path| !self.ingestion.files.contains(path))
+            .cloned()
+            .collect();
+        deleted_files.sort();
+
+        let mut upserted_sources = Vec::new();
+        let mut dirty_sources: Vec<&String> = self.ingestion.dirty_sources.iter().collect();
+        dirty_sources.sort();
+        for key in dirty_sources {
+            let row = self
+                .ingestion
+                .dirty_source_rows
+                .get(key)
+                .cloned()
+                .or_else(|| {
+                    self.ingestion
+                        .sources
+                        .iter()
+                        .find(|source| &source.manifest.source_key == key)
+                        .map(|source| {
+                            (
+                                source.manifest.provider.as_str().to_owned(),
+                                source.manifest.dir.clone(),
+                                source.manifest.ordinal,
+                                crate::usage_ingest::host_file_identity(&source.manifest.dir),
+                                None,
+                            )
+                        })
+                });
+            let Some((provider, dir, ordinal, volume_id, stored_covered)) = row else {
+                continue;
+            };
+            let coverage_key = format!("{}\u{0}{}", provider, dir);
+            upserted_sources.push(SourceMutation {
+                source_key: key.clone(),
+                provider,
+                dir,
+                ordinal,
+                volume_id,
+                covered_since_ms: self
+                    .ingestion
+                    .covered_since
+                    .get(&coverage_key)
+                    .copied()
+                    .or(stored_covered),
+            });
+        }
+        MutationBatch {
+            upserted_files,
+            deleted_files,
+            upserted_sources,
+            cache_order: Some(self.ingestion.files.keys()),
+            meta_writes: Vec::new(),
+        }
+    }
+
+    /// Flush dirty rows and generation in one transaction. A failure leaves every dirty marker in
+    /// place, so a later flush retries the complete batch rather than resuming halfway.
+    fn flush_dirty(&mut self) -> Result<u64, String> {
+        let scan_generation = self.scan_generation;
+        let has_dirty = !self.ingestion.dirty_files.is_empty()
+            || !self.ingestion.dirty_deleted_files.is_empty()
+            || !self.ingestion.dirty_sources.is_empty();
+        let batch = has_dirty.then(|| self.build_mutation_batch());
+        let Some(store) = self.store.as_mut() else {
+            return Err("usage store is not open".to_owned());
+        };
+        if let Some(batch) = batch {
+            store
+                .commit_batch(&batch, scan_generation)
+                .map_err(|error| error.to_string())?;
+            self.ingestion.clear_dirty();
+        } else {
+            store
+                .persist_generation(scan_generation)
+                .map_err(|error| error.to_string())?;
+        }
+        self.cache_dirty = false;
+        self.first_cache_dirty_at = None;
+        self.flush_deadline = None;
+        store
+            .persisted_scan_generation()
+            .map_err(|error| error.to_string())
+    }
+
+    fn flush(&mut self, id: u64) -> Response {
+        match self.flush_dirty() {
+            Ok(persisted) => Response::UsageFlushed {
+                id,
+                scan_generation: self.scan_generation,
+                persisted_scan_generation: persisted,
+                cache_dirty: self.cache_dirty,
+            },
+            Err(error) => Response::Error {
+                id,
+                message: format!("failed to flush usage scan cache: {error}"),
+            },
+        }
+    }
+
+    fn next_timer_receiver(&self) -> crossbeam_channel::Receiver<Instant> {
+        let deadline = match (self.watch_deadline, self.flush_deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        };
+        match deadline {
+            Some(deadline) => {
+                crossbeam_channel::after(deadline.saturating_duration_since(Instant::now()))
+            }
+            None => crossbeam_channel::never(),
+        }
+    }
+
+    fn handle_watch_message(
+        &mut self,
+        message: WatchMessage,
+        write_tx: &crossbeam_channel::Sender<String>,
+    ) {
+        match message {
+            WatchMessage::Event(source_key) => {
+                if self
+                    .ingestion
+                    .sources
+                    .iter()
+                    .any(|source| source.manifest.source_key == source_key)
+                {
+                    self.dirty_watch_sources.insert(source_key);
+                    self.watch_deadline = Some(Instant::now() + self.watch_debounce);
+                }
+            }
+            WatchMessage::Failed(source_key, message) => {
+                self.watchers.remove(&source_key);
+                if let Some(source) = self
+                    .ingestion
+                    .sources
+                    .iter_mut()
+                    .find(|source| source.manifest.source_key == source_key)
+                {
+                    source.watching = false;
+                    source.watch_message = Some(message.clone());
+                }
+                self.emit_event(
+                    write_tx,
+                    json!({
+                        "kind": "watcherFailed",
+                        "sourceKey": source_key,
+                        "message": message,
+                    }),
+                );
+            }
+        }
+    }
+
+    fn process_timers(&mut self, write_tx: &crossbeam_channel::Sender<String>) {
+        let now = Instant::now();
+        if self.watch_deadline.is_some_and(|deadline| deadline <= now) {
+            self.watch_deadline = None;
+            let dirty = std::mem::take(&mut self.dirty_watch_sources);
+            let indexes: Vec<usize> = self
+                .ingestion
+                .sources
+                .iter()
+                .enumerate()
+                .filter_map(|(index, source)| {
+                    dirty.contains(&source.manifest.source_key).then_some(index)
+                })
+                .collect();
+            if !indexes.is_empty() {
+                let before = self.ingestion.scan_generation;
+                let (generation, changed_paths) = self.ingestion.reconcile_sources(
+                    &indexes,
+                    self.last_window_start_ms,
+                    self.last_retention_cutoff_ms,
+                );
+                self.scan_generation = generation;
+                self.observe_ingestion_dirty();
+                if generation != before || changed_paths > 0 {
+                    self.emit_event(
+                        write_tx,
+                        json!({
+                            "kind": "ingestionIdle",
+                            "scanGeneration": generation,
+                            "changedPaths": changed_paths,
+                        }),
+                    );
+                }
+            }
+        }
+        if self
+            .flush_deadline
+            .is_some_and(|deadline| deadline <= Instant::now())
+        {
+            match self.flush_dirty() {
+                Ok(persisted) => self.emit_event(
+                    write_tx,
+                    json!({
+                        "kind": "cacheFlushed",
+                        "scanGeneration": self.scan_generation,
+                        "persistedScanGeneration": persisted,
+                    }),
+                ),
+                Err(_) => {
+                    // Dirty markers remain intact. Retry shortly; a usageFlush command reports the
+                    // actual error to the control plane, while automatic retries must not lose data.
+                    self.flush_deadline = Some(Instant::now() + Duration::from_millis(250));
+                }
+            }
+        }
+    }
+
+    fn emit_event(&self, write_tx: &crossbeam_channel::Sender<String>, event: Value) {
+        for subscription in &self.subscriptions {
+            if !subscription.topics.iter().any(|topic| topic == "ingestion") {
+                continue;
+            }
+            let response = Response::UsageEvent {
+                subscription_id: subscription.id,
+                event: event.clone(),
+            };
+            if let Some(line) = serialize_response(&response) {
+                let _ = write_tx.send(line);
+            }
+        }
+    }
+}
+
+fn run_usage_actor(
+    usage_rx: crossbeam_channel::Receiver<Command>,
+    write_tx: crossbeam_channel::Sender<String>,
+) {
+    let mut actor = UsageActor::new();
+    let watch_rx = actor.watch_rx.clone();
+    loop {
+        let timer_rx = actor.next_timer_receiver();
+        crossbeam_channel::select! {
+            recv(usage_rx) -> command => {
+                let Ok(command) = command else { break };
+                if let Some(response) = actor.handle(command)
+                    && let Some(line) = serialize_response(&response)
+                    && write_tx.send(line).is_err()
+                {
+                    break;
+                }
+            }
+            recv(watch_rx) -> message => {
+                let Ok(message) = message else { continue };
+                actor.handle_watch_message(message, &write_tx);
+            }
+            recv(timer_rx) -> _ => {
+                actor.process_timers(&write_tx);
+            }
         }
     }
 }
@@ -599,7 +1233,13 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::RestoreState { .. }
         | Command::ExportState { .. } => Dispatch::Pool(command),
         Command::ScanFile { .. } | Command::ScanBatch { .. } => Dispatch::Scan(command),
-        Command::UsageOpen { .. } | Command::UsageFlush { .. } => Dispatch::Usage(command),
+        Command::UsageOpen { .. }
+        | Command::UsageFlush { .. }
+        | Command::UsageConfigureSources { .. }
+        | Command::UsagePrepare { .. }
+        | Command::UsageSubscribe { .. }
+        | Command::UsageUnsubscribe { .. }
+        | Command::UsageIngestionFingerprint { .. } => Dispatch::Usage(command),
     }
 }
 
@@ -679,19 +1319,9 @@ where
             }
         });
 
-        // Usage actor: sole owner of the scan-cache store.
+        // Usage actor: sole owner of the scan-cache store, its watchers, and their timers.
         let usage_write = write_tx.clone();
-        let usage = scope.spawn(move || {
-            let mut actor = UsageActor::new();
-            for command in usage_rx.iter() {
-                let response = actor.handle(command);
-                if let Some(line) = serialize_response(&response)
-                    && usage_write.send(line).is_err()
-                {
-                    break;
-                }
-            }
-        });
+        let usage = scope.spawn(move || run_usage_actor(usage_rx, usage_write));
 
         // stdin reader loop (this thread): parse and dispatch.
         for line in input.lines() {
@@ -711,7 +1341,13 @@ where
                         let response = Response::Hello {
                             id,
                             protocol_version: PROTOCOL_VERSION,
-                            capabilities: vec!["pool", "scan", "scan-cache", "usage"],
+                            capabilities: vec![
+                                "pool",
+                                "scan",
+                                "scan-cache",
+                                "usage",
+                                "usage-incremental",
+                            ],
                         };
                         if let Some(line) = serialize_response(&response)
                             && write_tx.send(line).is_err()
@@ -779,7 +1415,7 @@ mod tests {
         let value = serde_json::to_value(Response::Hello {
             id: 7,
             protocol_version: PROTOCOL_VERSION,
-            capabilities: vec!["pool", "scan", "scan-cache", "usage"],
+            capabilities: vec!["pool", "scan", "scan-cache", "usage", "usage-incremental"],
         })
         .expect("response serializes");
         assert_eq!(
@@ -788,7 +1424,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental"]
             })
         );
     }
@@ -898,6 +1534,49 @@ mod tests {
                 "persistedScanGeneration": 12
             })
         );
+    }
+
+    #[test]
+    fn usage_subscription_wire_shapes() {
+        let command: Command =
+            serde_json::from_str(r#"{"type":"usageSubscribe","id":15,"topics":["ingestion"]}"#)
+                .expect("usageSubscribe parses");
+        assert!(matches!(
+            command,
+            Command::UsageSubscribe { id: 15, ref topics } if topics == &vec!["ingestion".to_owned()]
+        ));
+        let response = serde_json::to_value(Response::UsageSubscribed {
+            id: 15,
+            subscription_id: 15,
+        })
+        .expect("usageSubscribed serializes");
+        assert_eq!(
+            response,
+            json!({"type":"usageSubscribed","id":15,"subscriptionId":15})
+        );
+        let event = serde_json::to_value(Response::UsageEvent {
+            subscription_id: 15,
+            event: json!({"kind":"ingestionIdle","scanGeneration":45,"changedPaths":3}),
+        })
+        .expect("usageEvent serializes");
+        assert_eq!(
+            event,
+            json!({
+                "type":"usageEvent",
+                "subscriptionId":15,
+                "event":{"kind":"ingestionIdle","scanGeneration":45,"changedPaths":3}
+            })
+        );
+        let unsubscribe: Command =
+            serde_json::from_str(r#"{"type":"usageUnsubscribe","subscriptionId":15}"#)
+                .expect("spec-shaped usageUnsubscribe parses without an id");
+        assert!(matches!(
+            unsubscribe,
+            Command::UsageUnsubscribe {
+                id: None,
+                subscription_id: 15
+            }
+        ));
     }
 
     #[test]

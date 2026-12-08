@@ -325,8 +325,8 @@ fn decode_row(row: &Value, context: &RowDecodeContext) -> Option<Option<PayloadR
     // cacheCreation1h, modelCalls. Missing indexes read as undefined.
     let rate_model_index = get(11);
     let unresolved_turn_id = get(12);
-    let cache_creation1h = get(13).map(|value| value);
-    let model_calls_value = get(14).map(|value| value);
+    let cache_creation1h = get(13);
+    let model_calls_value = get(14);
 
     let rate_model = match rate_model_index {
         // undefined and null both mean "no rate model".
