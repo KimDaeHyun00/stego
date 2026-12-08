@@ -25,6 +25,8 @@ const REQUEST_TIMEOUT = Duration.seconds(5);
 // Scanning streams tens of MiB per batch through a sequential pipe; a cold corpus can
 // legitimately take seconds to minutes where a pool command would already be wedged.
 const SCAN_REQUEST_TIMEOUT = Duration.minutes(30);
+// Usage control frames are small; scan-class prepare/summary/open/flush operations use SCAN_REQUEST_TIMEOUT.
+const USAGE_CONTROL_TIMEOUT = Duration.seconds(30);
 
 export const WindowUsage = Schema.Struct({
   kind: Schema.String,
@@ -351,6 +353,107 @@ export interface ScanBatchInput {
   readonly includeScanCache?: boolean;
 }
 
+export type UsageTranscriptProvider = "claude" | "codex" | "pi" | "grok" | "muse";
+
+export interface UsageSourceManifestEntry {
+  readonly sourceKey: string;
+  readonly provider: UsageTranscriptProvider;
+  readonly dir: string;
+  readonly ordinal: number;
+  readonly fileName?: string;
+  readonly physicalSourceId?: string;
+  readonly volumeIdHint?: string;
+}
+
+export interface UsageOpenInput {
+  readonly stateDir: string;
+  readonly legacyCacheDir?: string;
+}
+
+export interface UsageOpenResult {
+  readonly storeVersion: number;
+  readonly importedLegacyCache: boolean;
+  readonly scanGeneration: number;
+  readonly persistedScanGeneration: number;
+}
+
+export interface UsageFlushResult {
+  readonly scanGeneration: number;
+  readonly persistedScanGeneration: number;
+  readonly cacheDirty: boolean;
+}
+
+export interface UsageSetRatesInput {
+  readonly ratesVersion: string;
+  readonly fetchedAtMs: number;
+  readonly documentJson: string;
+}
+
+export interface UsageSetRatesResult {
+  readonly accepted: boolean;
+  readonly modelCount: number;
+}
+
+export interface UsageConfigureSourcesInput {
+  readonly manifestRevision: string;
+  readonly sources: ReadonlyArray<UsageSourceManifestEntry>;
+  readonly watchDebounceMs?: number;
+}
+
+export interface UsageConfigureSourcesResult {
+  readonly scanGeneration: number;
+  readonly watchingSources: number;
+}
+
+export interface UsagePrepareInput {
+  readonly manifestRevision: string;
+  readonly windowStartMs: number;
+  readonly windowEndMs?: number;
+  readonly strictWindowMinMs?: number;
+  readonly strictWindowMaxMs?: number;
+  readonly retentionCutoffMs?: number;
+  readonly maxStaleMs?: number;
+  readonly reconcile?: "required" | "allowStale" | "memoryOnly";
+  readonly pricing?: unknown;
+}
+
+export interface UsagePrepareResult {
+  readonly scanGeneration: number;
+  readonly reconciled: boolean;
+  readonly fromMemory: boolean;
+  readonly reusedTranscriptScanAtMs: number | null;
+  readonly unlistedRateModels: ReadonlyArray<string>;
+  readonly unresolvedServiceTierRecords: ReadonlyArray<unknown>;
+  readonly sourceDiagnostics: ReadonlyArray<unknown>;
+}
+
+export interface UsageSummarizeInput {
+  readonly scanGeneration: number;
+  readonly input: unknown;
+  readonly pricing?: unknown;
+  readonly externalSources?: ReadonlyArray<unknown>;
+  readonly serviceTierCorrections?: ReadonlyArray<unknown>;
+}
+
+export interface UsageSummaryResult {
+  readonly scanGeneration: number;
+  readonly buckets: ReadonlyArray<unknown>;
+  readonly sources: ReadonlyArray<unknown>;
+  readonly readAtMs: number;
+  readonly effectiveScannedAtMs: number;
+  readonly fromMemory: boolean;
+  readonly ingestDurationMs: number;
+  readonly aggregationDurationMs: number;
+  readonly cacheDirty: boolean;
+  readonly provisional: boolean;
+  readonly duplicatesDropped: number;
+  readonly outOfWindow: number;
+}
+
+export interface UsageSubscribeResult {
+  readonly subscriptionId: number;
+}
+
 const HelloResponse = Schema.Struct({
   type: Schema.Literal("hello"),
   id: Schema.Number,
@@ -415,6 +518,87 @@ const ScanBatchResultResponse = Schema.Struct({
   failedFiles: Schema.Number,
 });
 
+const UsageOpenedResponse = Schema.Struct({
+  type: Schema.Literal("usageOpened"),
+  id: Schema.Number,
+  storeVersion: Schema.Number,
+  importedLegacyCache: Schema.Boolean,
+  scanGeneration: Schema.Number,
+  persistedScanGeneration: Schema.Number,
+});
+
+const UsageFlushedResponse = Schema.Struct({
+  type: Schema.Literal("usageFlushed"),
+  id: Schema.Number,
+  scanGeneration: Schema.Number,
+  persistedScanGeneration: Schema.Number,
+  cacheDirty: Schema.Boolean,
+});
+
+const UsageRatesUpdatedResponse = Schema.Struct({
+  type: Schema.Literal("usageRatesUpdated"),
+  id: Schema.Number,
+  accepted: Schema.Boolean,
+  modelCount: Schema.Number,
+});
+
+const UsageSourcesConfiguredResponse = Schema.Struct({
+  type: Schema.Literal("usageSourcesConfigured"),
+  id: Schema.Number,
+  scanGeneration: Schema.Number,
+  watchingSources: Schema.Number,
+});
+
+const UsagePreparedResponse = Schema.Struct({
+  type: Schema.Literal("usagePrepared"),
+  id: Schema.Number,
+  scanGeneration: Schema.Number,
+  reconciled: Schema.Boolean,
+  fromMemory: Schema.Boolean,
+  reusedTranscriptScanAtMs: Schema.NullOr(Schema.Number),
+  unlistedRateModels: Schema.Array(Schema.String),
+  unresolvedServiceTierRecords: Schema.Array(Schema.Unknown),
+  sourceDiagnostics: Schema.Array(Schema.Unknown),
+});
+
+const UsageSummaryResultResponse = Schema.Struct({
+  type: Schema.Literal("usageSummaryResult"),
+  id: Schema.Number,
+  scanGeneration: Schema.Number,
+  buckets: Schema.Array(Schema.Unknown),
+  sources: Schema.Array(Schema.Unknown),
+  readAtMs: Schema.Number,
+  effectiveScannedAtMs: Schema.Number,
+  fromMemory: Schema.Boolean,
+  ingestDurationMs: Schema.Number,
+  aggregationDurationMs: Schema.Number,
+  cacheDirty: Schema.Boolean,
+  provisional: Schema.Boolean,
+  duplicatesDropped: Schema.Number,
+  outOfWindow: Schema.Number,
+});
+
+const UsageSubscribedResponse = Schema.Struct({
+  type: Schema.Literal("usageSubscribed"),
+  id: Schema.Number,
+  subscriptionId: Schema.Number,
+});
+
+const UsageEventResponse = Schema.Struct({
+  type: Schema.Literal("usageEvent"),
+  subscriptionId: Schema.Number,
+  event: Schema.Unknown,
+});
+
+const UsageIngestionFingerprintResponse = Schema.Struct({
+  type: Schema.Literal("usageIngestionFingerprint"),
+  id: Schema.Number,
+  fingerprint: Schema.Unknown,
+  hash: Schema.String,
+  scanGeneration: Schema.Number,
+  persistedScanGeneration: Schema.NullOr(Schema.Number),
+});
+
 const ErrorResponse = Schema.Struct({
   type: Schema.Literal("error"),
   id: Schema.Number,
@@ -431,6 +615,15 @@ const PooldWireResponse = Schema.Union([
   ExportedStateResponse,
   ScanFileResultResponse,
   ScanBatchResultResponse,
+  UsageOpenedResponse,
+  UsageFlushedResponse,
+  UsageRatesUpdatedResponse,
+  UsageSourcesConfiguredResponse,
+  UsagePreparedResponse,
+  UsageSummaryResultResponse,
+  UsageSubscribedResponse,
+  UsageEventResponse,
+  UsageIngestionFingerprintResponse,
   ErrorResponse,
 ]);
 type PooldWireResponse = typeof PooldWireResponse.Type;
@@ -599,6 +792,32 @@ export interface PooldCommandSurface {
     input: ScanFileInput,
   ) => Effect.Effect<TranscriptScanDocument, PooldClientError>;
   readonly scanBatch: (input: ScanBatchInput) => Effect.Effect<ScanBatchResult, PooldClientError>;
+  readonly usageOpen: (input: UsageOpenInput) => Effect.Effect<UsageOpenResult, PooldClientError>;
+  readonly usageFlush: () => Effect.Effect<UsageFlushResult, PooldClientError>;
+  readonly usageSetRates: (
+    input: UsageSetRatesInput,
+  ) => Effect.Effect<UsageSetRatesResult, PooldClientError>;
+  readonly usageConfigureSources: (
+    input: UsageConfigureSourcesInput,
+  ) => Effect.Effect<UsageConfigureSourcesResult, PooldClientError>;
+  readonly usagePrepare: (
+    input: UsagePrepareInput,
+  ) => Effect.Effect<UsagePrepareResult, PooldClientError>;
+  readonly usageSummarize: (
+    input: UsageSummarizeInput,
+  ) => Effect.Effect<UsageSummaryResult, PooldClientError>;
+  readonly usageSubscribe: (
+    topics: ReadonlyArray<string>,
+  ) => Effect.Effect<UsageSubscribeResult, PooldClientError>;
+  readonly usageIngestionFingerprint: () => Effect.Effect<
+    {
+      readonly fingerprint: unknown;
+      readonly hash: string;
+      readonly scanGeneration: number;
+      readonly persistedScanGeneration: number | null;
+    },
+    PooldClientError
+  >;
 }
 
 export interface PooldClientService extends PooldCommandSurface {
@@ -620,7 +839,12 @@ export interface PooldClientOptions {
    * Pool state is volatile inside the daemon. This hook runs after every respawn
    * so the owner can re-send configure/restoreState before the session is used.
    */
-  readonly rehydrate?: (poold: PooldCommandSurface) => Effect.Effect<void, PooldClientError>;
+  readonly rehydrate?: (
+    poold: PooldCommandSurface,
+    capabilities: ReadonlyArray<string>,
+  ) => Effect.Effect<void, PooldClientError>;
+  /** Asynchronous usage event frames are not request responses; they are correlated by subscriptionId. */
+  readonly onUsageEvent?: (subscriptionId: number, event: unknown) => void;
 }
 
 type PooldOperation =
@@ -639,6 +863,14 @@ type PooldOperation =
   | "exportState"
   | "scanFile"
   | "scanBatch"
+  | "usageOpen"
+  | "usageFlush"
+  | "usageSetRates"
+  | "usageConfigureSources"
+  | "usagePrepare"
+  | "usageSummarize"
+  | "usageSubscribe"
+  | "usageIngestionFingerprint"
   | "waitForExit";
 
 interface PendingRequest {
@@ -897,6 +1129,180 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
             : unexpectedResponse("scanBatch", "scanBatchResult", response),
         ),
       ),
+    usageOpen: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "usageOpen", {
+          type: "usageOpen",
+          stateDir: input.stateDir,
+          ...(input.legacyCacheDir === undefined ? {} : { legacyCacheDir: input.legacyCacheDir }),
+        }),
+        "usageOpen",
+        SCAN_REQUEST_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageOpened"
+            ? Effect.succeed({
+                storeVersion: response.storeVersion,
+                importedLegacyCache: response.importedLegacyCache,
+                scanGeneration: response.scanGeneration,
+                persistedScanGeneration: response.persistedScanGeneration,
+              })
+            : unexpectedResponse("usageOpen", "usageOpened", response),
+        ),
+      ),
+    usageFlush: () =>
+      withRequestTimeout(
+        requestOnSession(session, "usageFlush", { type: "usageFlush" }),
+        "usageFlush",
+        SCAN_REQUEST_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageFlushed"
+            ? Effect.succeed({
+                scanGeneration: response.scanGeneration,
+                persistedScanGeneration: response.persistedScanGeneration,
+                cacheDirty: response.cacheDirty,
+              })
+            : unexpectedResponse("usageFlush", "usageFlushed", response),
+        ),
+      ),
+    usageSetRates: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "usageSetRates", {
+          type: "usageSetRates",
+          ratesVersion: input.ratesVersion,
+          fetchedAtMs: input.fetchedAtMs,
+          documentJson: input.documentJson,
+        }),
+        "usageSetRates",
+        USAGE_CONTROL_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageRatesUpdated"
+            ? Effect.succeed({ accepted: response.accepted, modelCount: response.modelCount })
+            : unexpectedResponse("usageSetRates", "usageRatesUpdated", response),
+        ),
+      ),
+    usageConfigureSources: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "usageConfigureSources", {
+          type: "usageConfigureSources",
+          manifestRevision: input.manifestRevision,
+          sources: input.sources,
+          ...(input.watchDebounceMs === undefined
+            ? {}
+            : { watchDebounceMs: input.watchDebounceMs }),
+        }),
+        "usageConfigureSources",
+        USAGE_CONTROL_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageSourcesConfigured"
+            ? Effect.succeed({
+                scanGeneration: response.scanGeneration,
+                watchingSources: response.watchingSources,
+              })
+            : unexpectedResponse("usageConfigureSources", "usageSourcesConfigured", response),
+        ),
+      ),
+    usagePrepare: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "usagePrepare", {
+          type: "usagePrepare",
+          manifestRevision: input.manifestRevision,
+          windowStartMs: input.windowStartMs,
+          windowEndMs: input.windowEndMs ?? 0,
+          strictWindowMinMs: input.strictWindowMinMs ?? 0,
+          strictWindowMaxMs: input.strictWindowMaxMs ?? 0,
+          retentionCutoffMs: input.retentionCutoffMs ?? 0,
+          ...(input.maxStaleMs === undefined ? {} : { maxStaleMs: input.maxStaleMs }),
+          ...(input.reconcile === undefined ? {} : { reconcile: input.reconcile }),
+          pricing: input.pricing ?? {},
+        }),
+        "usagePrepare",
+        SCAN_REQUEST_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usagePrepared"
+            ? Effect.succeed({
+                scanGeneration: response.scanGeneration,
+                reconciled: response.reconciled,
+                fromMemory: response.fromMemory,
+                reusedTranscriptScanAtMs: response.reusedTranscriptScanAtMs,
+                unlistedRateModels: response.unlistedRateModels,
+                unresolvedServiceTierRecords: response.unresolvedServiceTierRecords,
+                sourceDiagnostics: response.sourceDiagnostics,
+              })
+            : unexpectedResponse("usagePrepare", "usagePrepared", response),
+        ),
+      ),
+    usageSummarize: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "usageSummarize", {
+          type: "usageSummarize",
+          scanGeneration: input.scanGeneration,
+          input: input.input,
+          pricing: input.pricing ?? {},
+          externalSources: input.externalSources ?? [],
+          serviceTierCorrections: input.serviceTierCorrections ?? [],
+        }),
+        "usageSummarize",
+        SCAN_REQUEST_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageSummaryResult"
+            ? Effect.succeed({
+                scanGeneration: response.scanGeneration,
+                buckets: response.buckets,
+                sources: response.sources,
+                readAtMs: response.readAtMs,
+                effectiveScannedAtMs: response.effectiveScannedAtMs,
+                fromMemory: response.fromMemory,
+                ingestDurationMs: response.ingestDurationMs,
+                aggregationDurationMs: response.aggregationDurationMs,
+                cacheDirty: response.cacheDirty,
+                provisional: response.provisional,
+                duplicatesDropped: response.duplicatesDropped,
+                outOfWindow: response.outOfWindow,
+              })
+            : unexpectedResponse("usageSummarize", "usageSummaryResult", response),
+        ),
+      ),
+    usageSubscribe: (topics) =>
+      withRequestTimeout(
+        requestOnSession(session, "usageSubscribe", { type: "usageSubscribe", topics }),
+        "usageSubscribe",
+        USAGE_CONTROL_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageSubscribed"
+            ? Effect.succeed({ subscriptionId: response.subscriptionId })
+            : unexpectedResponse("usageSubscribe", "usageSubscribed", response),
+        ),
+      ),
+    usageIngestionFingerprint: () =>
+      withRequestTimeout(
+        requestOnSession(session, "usageIngestionFingerprint", {
+          type: "usageIngestionFingerprint",
+        }),
+        "usageIngestionFingerprint",
+        USAGE_CONTROL_TIMEOUT,
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "usageIngestionFingerprint"
+            ? Effect.succeed({
+                fingerprint: response.fingerprint,
+                hash: response.hash,
+                scanGeneration: response.scanGeneration,
+                persistedScanGeneration: response.persistedScanGeneration,
+              })
+            : unexpectedResponse(
+                "usageIngestionFingerprint",
+                "usageIngestionFingerprint",
+                response,
+              ),
+        ),
+      ),
   };
 }
 
@@ -925,6 +1331,10 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     session: PooldSessionTransport,
     response: PooldWireResponse,
   ) {
+    if (response.type === "usageEvent") {
+      input.onUsageEvent?.(response.subscriptionId, response.event);
+      return;
+    }
     if (response.id === 0) {
       yield* Effect.logWarning("Pool daemon rejected a command frame", {
         daemonMessage: response.type === "error" ? response.message : "unknown",
@@ -1084,7 +1494,7 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     session.capabilities = helloResponse.capabilities ?? [];
 
     if (input.rehydrate !== undefined) {
-      yield* input.rehydrate(session.commands);
+      yield* input.rehydrate(session.commands, session.capabilities);
     }
 
     return session;
@@ -1224,6 +1634,55 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     },
   );
 
+  const usageOpen: PooldClient["Service"]["usageOpen"] = Effect.fn("PooldClient.usageOpen")(
+    function* (input) {
+      const session = yield* acquireSession;
+      return yield* session.commands.usageOpen(input);
+    },
+  );
+  const usageFlush: PooldClient["Service"]["usageFlush"] = Effect.fn("PooldClient.usageFlush")(
+    function* () {
+      const session = yield* acquireSession;
+      return yield* session.commands.usageFlush();
+    },
+  );
+  const usageSetRates: PooldClient["Service"]["usageSetRates"] = Effect.fn(
+    "PooldClient.usageSetRates",
+  )(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.usageSetRates(input);
+  });
+  const usageConfigureSources: PooldClient["Service"]["usageConfigureSources"] = Effect.fn(
+    "PooldClient.usageConfigureSources",
+  )(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.usageConfigureSources(input);
+  });
+  const usagePrepare: PooldClient["Service"]["usagePrepare"] = Effect.fn(
+    "PooldClient.usagePrepare",
+  )(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.usagePrepare(input);
+  });
+  const usageSummarize: PooldClient["Service"]["usageSummarize"] = Effect.fn(
+    "PooldClient.usageSummarize",
+  )(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.usageSummarize(input);
+  });
+  const usageSubscribe: PooldClient["Service"]["usageSubscribe"] = Effect.fn(
+    "PooldClient.usageSubscribe",
+  )(function* (topics) {
+    const session = yield* acquireSession;
+    return yield* session.commands.usageSubscribe(topics);
+  });
+  const usageIngestionFingerprint: PooldClient["Service"]["usageIngestionFingerprint"] = Effect.fn(
+    "PooldClient.usageIngestionFingerprint",
+  )(function* () {
+    const session = yield* acquireSession;
+    return yield* session.commands.usageIngestionFingerprint();
+  });
+
   const capabilities: PooldClient["Service"]["capabilities"] = Effect.map(
     acquireSession,
     (session) => session.capabilities,
@@ -1248,6 +1707,14 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     exportState,
     scanFile,
     scanBatch,
+    usageOpen,
+    usageFlush,
+    usageSetRates,
+    usageConfigureSources,
+    usagePrepare,
+    usageSummarize,
+    usageSubscribe,
+    usageIngestionFingerprint,
     capabilities,
     stop,
   });

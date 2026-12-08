@@ -100,6 +100,9 @@ pub struct AggregateSource {
     pub message: Option<String>,
     pub refreshing: bool,
     pub files: Option<Vec<AggregateFile>>,
+    /// Whether the live directory enumeration itself was unavailable. `files` can still contain
+    /// retained deleted history when this is true.
+    pub live_files_missing: bool,
     pub transcript: bool,
 }
 
@@ -936,10 +939,10 @@ pub fn aggregate_sources(
         }
 
         let source_message = source.message.clone().or_else(|| {
-            (source.files.is_none())
+            (source.live_files_missing)
                 .then(|| "No transcript directory on this environment.".to_owned())
         });
-        let status = if source.files.is_none() && scanned_files == 0 {
+        let status = if source.live_files_missing && scanned_files == 0 {
             "missing"
         } else if malformed_records > 0 {
             match source.status.as_deref() {
@@ -947,6 +950,10 @@ pub fn aggregate_sources(
                 Some(status) if status == "partial" || status == "failed" => status,
                 Some(_) => "partial",
             }
+        } else if source.live_files_missing {
+            // Retained deleted rows still count as usable history; as in the TypeScript pipeline,
+            // the synthesized missing state only applies when there is nothing usable left.
+            "ok"
         } else {
             source.status.as_deref().unwrap_or("ok")
         };

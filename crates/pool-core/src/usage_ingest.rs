@@ -663,6 +663,7 @@ pub struct UsageIngestion {
     pub manifest_revision: Option<String>,
     pub scan_generation: u64,
     pub covered_since: HashMap<String, f64>,
+    source_volume_ids: HashMap<String, String>,
     pub last_full_scans: HashMap<String, Vec<FullScanEntry>>,
     pub dedupe_key_counts: HashMap<String, usize>,
     pub dedupe_collision_version: u64,
@@ -680,6 +681,7 @@ impl UsageIngestion {
             manifest_revision: None,
             scan_generation,
             covered_since: HashMap::new(),
+            source_volume_ids: HashMap::new(),
             last_full_scans: HashMap::new(),
             dedupe_key_counts: HashMap::new(),
             dedupe_collision_version: 0,
@@ -719,6 +721,16 @@ impl UsageIngestion {
                 },
             );
         }
+        self.source_volume_ids = sources
+            .iter()
+            .filter_map(|source| {
+                source
+                    .volume_id
+                    .clone()
+                    .filter(|volume_id| !volume_id.is_empty())
+                    .map(|volume_id| (source.source_key.clone(), volume_id))
+            })
+            .collect();
         self.covered_since = sources
             .into_iter()
             .filter_map(|source| {
@@ -935,9 +947,26 @@ impl UsageIngestion {
             panic!("source index out of range");
         };
         let source = source_state.manifest.clone();
-        let volume_id = host_file_identity(&source.dir).unwrap_or_default();
-        if volume_id != source.volume_id_hint.clone().unwrap_or(volume_id.clone()) {
-            // volumeIdHint is diagnostic only; the daemon's stat result is authoritative.
+        let detected_volume_id = host_file_identity(&source.dir).unwrap_or_default();
+        let detected_or_remembered = if detected_volume_id.is_empty() {
+            self.source_volume_ids
+                .get(&source.source_key)
+                .cloned()
+                .unwrap_or_default()
+        } else {
+            detected_volume_id
+        };
+        // TypeScript owns move/recreation continuity because it knows whether retained history
+        // exists. When it supplies a hint, that hint is therefore authoritative; the daemon's
+        // stat result is only the fallback for a cold or legacy-imported cache.
+        let volume_id = source
+            .volume_id_hint
+            .clone()
+            .filter(|hint| !hint.is_empty())
+            .unwrap_or(detected_or_remembered);
+        if !volume_id.is_empty() {
+            self.source_volume_ids
+                .insert(source.source_key.clone(), volume_id.clone());
         }
         self.mark_source_dirty(
             &source,
