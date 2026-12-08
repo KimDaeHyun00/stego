@@ -184,6 +184,7 @@ import {
   resolveClaudeSdkExecutablePath,
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import * as ClaudeIngestionShadow from "../../provider/ClaudeIngestionShadow.ts";
 import {
   hasClaudeSkillMention,
   planClaudeSkillDispatch,
@@ -1726,6 +1727,9 @@ export const layerQueryRunner: Layer.Layer<
     const launchChild = platform === "linux" ? LaunchedChild.makeLaunch(spawner) : undefined;
     const hostEnvironment = yield* HostProcess.Environment;
     const portDiscovery = yield* PortScanner.PortDiscovery;
+    const ingestionShadow = yield* Effect.serviceOption(
+      ClaudeIngestionShadow.ClaudeIngestionShadow,
+    );
     const processRunner = yield* ProcessRunner.make();
     const psProcessTable = processRunner
       .run({
@@ -1847,6 +1851,11 @@ export const layerQueryRunner: Layer.Layer<
       });
       const logProtocolEvent = (event: ClaudeAgentSdkProtocolLogEvent) =>
         protocolLogger === undefined ? Effect.void : protocolLogger(event);
+      const shadow = Option.isSome(ingestionShadow)
+        ? yield* ingestionShadow.value.openClaudeSession({
+            providerSessionId: input.providerSessionId,
+          })
+        : Option.none();
       // A failed open shuts down its queue before retrying, so the old CLI cannot take the prompt.
       const promptQueue = yield* Queue.unbounded<SDKUserMessage>();
       const prompt = Stream.fromQueue(promptQueue).pipe(
@@ -1978,6 +1987,17 @@ export const layerQueryRunner: Layer.Layer<
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const child = spawnProcess(spawnOptions);
         spawnedProcess = child;
+        if (Option.isSome(shadow)) {
+          // Shadow mode observes production emissions only. It must not attach a
+          // data listener itself: doing so before SDK readline attaches would put
+          // the socket in flowing mode and steal bytes from production.
+          ClaudeIngestionShadow.tapClaudeStdoutEmissions(
+            child.stdout,
+            shadow.value.observeStdoutBytes,
+            shadow.value.observeStdoutEnd,
+            () => runFork(shadow.value.close),
+          );
+        }
         // A spawn that fails emits only "error".
         const releaseAgent = portDiscovery.trackAgent();
         child.once("exit", releaseAgent);
@@ -2091,73 +2111,88 @@ export const layerQueryRunner: Layer.Layer<
         ),
       );
 
-      return {
-        messages: Stream.fromAsyncIterable(
-          claudeQueryMessages(queryRuntime),
-          (cause) => cause,
-        ).pipe(
-          Stream.catch((cause) =>
-            Stream.fromEffect(
-              Effect.gen(function* () {
-                if (!answered) {
-                  yield* Effect.promise(() => stderrClosed).pipe(
-                    Effect.timeoutOption(CLAUDE_STDERR_DRAIN_TIMEOUT),
-                  );
-                }
-                const refusedRoot = !answered && stderrTail.includes(CLAUDE_ROOT_REFUSAL);
-                const startupExit = answered ? undefined : claudeProcessExit(cause);
-                if (startupExit !== undefined) {
-                  // The turn failure omits this output, so the log is the only place it is kept.
-                  yield* Effect.logWarning("orchestration-v2.claude-startup-exit", {
-                    threadId: input.threadId,
-                    status: startupExit.status,
-                    stderr: stderrTail,
-                  });
-                }
-                return yield* queryRunnerError(
-                  refusedRoot
-                    ? new ClaudeCodeRootRefusalError({ cause })
-                    : conversationMissing ||
-                        (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
-                      ? new ClaudeConversationNotFoundError({ cause })
-                      : startupExit !== undefined
-                        ? new ClaudeCodeStartupExitError({
-                            status: startupExit.status,
-                            guidance: providerProcessExitGuidance(stderrTail),
-                            cause,
-                          })
-                        : cause,
-                  "fromAsyncIterable",
+      const productionMessages = Stream.fromAsyncIterable(
+        claudeQueryMessages(queryRuntime),
+        (cause) => cause,
+      ).pipe(
+        Stream.catch((cause) =>
+          Stream.fromEffect(
+            Effect.gen(function* () {
+              if (!answered) {
+                yield* Effect.promise(() => stderrClosed).pipe(
+                  Effect.timeoutOption(CLAUDE_STDERR_DRAIN_TIMEOUT),
                 );
-              }),
-            ),
-          ),
-          Stream.tap((message) =>
-            Effect.sync(() => {
-              answered = true;
-              if (isClaudeConversationNotFoundResult(message)) {
-                conversationMissing = true;
               }
-            }),
-          ),
-          // The result waits for the turn's last tree read, so a session closed on it keeps that job.
-          Stream.tap((message) =>
-            descendants === undefined
-              ? Effect.void
-              : message.type === "result"
-                ? descendants.settle
-                : message.type === "assistant"
-                  ? Effect.sync(descendants.work)
-                  : Effect.void,
-          ),
-          Stream.tap((message) =>
-            logProtocolEvent({
-              direction: "incoming",
-              stage: "decoded",
-              payload: message,
+              const refusedRoot = !answered && stderrTail.includes(CLAUDE_ROOT_REFUSAL);
+              const startupExit = answered ? undefined : claudeProcessExit(cause);
+              if (startupExit !== undefined) {
+                // The turn failure omits this output, so the log is the only place it is kept.
+                yield* Effect.logWarning("orchestration-v2.claude-startup-exit", {
+                  threadId: input.threadId,
+                  status: startupExit.status,
+                  stderr: stderrTail,
+                });
+              }
+              return yield* queryRunnerError(
+                refusedRoot
+                  ? new ClaudeCodeRootRefusalError({ cause })
+                  : conversationMissing ||
+                      (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
+                    ? new ClaudeConversationNotFoundError({ cause })
+                    : startupExit !== undefined
+                      ? new ClaudeCodeStartupExitError({
+                          status: startupExit.status,
+                          guidance: providerProcessExitGuidance(stderrTail),
+                          cause,
+                        })
+                      : cause,
+                "fromAsyncIterable",
+              );
             }),
           ),
         ),
+        Stream.tap((message) =>
+          Effect.sync(() => {
+            answered = true;
+            if (isClaudeConversationNotFoundResult(message)) {
+              conversationMissing = true;
+            }
+          }),
+        ),
+        // The result waits for the turn's last tree read, so a session closed on it keeps that job.
+        Stream.tap((message) =>
+          descendants === undefined
+            ? Effect.void
+            : message.type === "result"
+              ? descendants.settle
+              : message.type === "assistant"
+                ? Effect.sync(descendants.work)
+                : Effect.void,
+        ),
+        Stream.tap((message) =>
+          logProtocolEvent({
+            direction: "incoming",
+            stage: "decoded",
+            payload: message,
+          }),
+        ),
+      );
+      const messages = Option.isSome(shadow)
+        ? productionMessages.pipe(
+            Stream.tap((message) =>
+              Effect.sync(() => {
+                shadow.value.observeSdkMessage(message);
+              }),
+            ),
+            Stream.ensuring(
+              Effect.sync(() => {
+                shadow.value.observeSdkEnd();
+              }),
+            ),
+          )
+        : productionMessages;
+      return {
+        messages,
         offer: (message, onQueued) =>
           Effect.uninterruptibleMask((restore) =>
             restore(Queue.offer(promptQueue, message)).pipe(
@@ -2370,6 +2405,13 @@ export const layerQueryRunner: Layer.Layer<
                 type: "query.close",
               },
             }),
+          ),
+          Effect.ensuring(
+            Option.isSome(shadow)
+              ? Effect.sync(() => {
+                  shadow.value.endInput();
+                })
+              : Effect.void,
           ),
         ),
       } satisfies ClaudeAgentSdkQuerySession;
