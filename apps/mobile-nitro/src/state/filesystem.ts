@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   createFilesystemEnvironmentAtoms,
   resolveFilesystemReadAccess,
-} from "@t3tools/client-runtime/state/filesystem";
-import type { EnvironmentId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/filesystem";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import { AsyncResult } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

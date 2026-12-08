@@ -1,18 +1,18 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { getThreadListV2OrderedSection } from "@t3tools/client-runtime/state/thread-list";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
+import { threadRuntimeCanArchive } from "@stego-dev/client-runtime/state/models";
+import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
+import { getThreadListV2OrderedSection } from "@stego-dev/client-runtime/state/thread-list";
 import {
   createPendingThreadOrder,
   createThreadMovePlanner,
   threadDropLifecycle,
   type ThreadMoveDestination,
-} from "@t3tools/client-runtime/state/thread-order";
-import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
-import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/thread-order";
+import { canSnooze, resolveCustomSnooze } from "@stego-dev/client-runtime/state/thread-settled";
+import { pinOrderKeyBetween } from "@stego-dev/client-runtime/state/thread-sort";
+import * as ThreadUndo from "@stego-dev/client-runtime/state/thread-undo";
+import { AuthOrchestrationOperateScope } from "@stego-dev/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";

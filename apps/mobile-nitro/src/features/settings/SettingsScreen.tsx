@@ -36,7 +36,7 @@ import { NOT_AVAILABLE_YET } from "./controls.tsx";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
 import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
 import { filterSettingsSections } from "./settingsSearch.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
+import { openAccount } from "./StegoConnectProfilePage.tsx";
 
 type Navigation = StackNavigationProp<SettingsRoutes>;
 
@@ -546,7 +546,7 @@ export function SettingsScreen() {
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar
-        title={showsBrandHeader ? { text: "T3 Code", brand: true } : { text: m(msg("Settings")) }}
+        title={showsBrandHeader ? { text: "Stego", brand: true } : { text: m(msg("Settings")) }}
         railCompose
         search={{ placeholder: m(msg("Search settings")), onChange: setQuery }}
         {...(environmentMenu.filters === null ? {} : { filters: environmentMenu.filters })}

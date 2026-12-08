@@ -2,7 +2,7 @@ import {
   hasRelayRoute,
   RelayConnectionRegistration,
   RelayConnectionTarget,
-} from "@t3tools/client-runtime/connection";
+} from "@stego-dev/client-runtime/connection";
 import {
   createManagedRelayQueryManager,
   deregisterManagedRelayEnvironment,
@@ -10,17 +10,17 @@ import {
   managedRelaySessionAtom,
   readManagedRelaySnapshotState,
   setManagedRelaySession,
-} from "@t3tools/client-runtime/relay";
-import { createRelayEnvironmentDiscoveryAtoms } from "@t3tools/client-runtime/state/relay";
+} from "@stego-dev/client-runtime/relay";
+import { createRelayEnvironmentDiscoveryAtoms } from "@stego-dev/client-runtime/state/relay";
 import {
   createRuntimeCommand,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { RelayHostRequest } from "@t3tools/contracts/relay";
+} from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentId } from "@stego-dev/contracts";
+import type { RelayHostRequest } from "@stego-dev/contracts/relay";
 import { useAtomValue } from "@effect/atom-react";
-import { T3Clerk } from "app-t3clerk";
+import { StegoClerk } from "app-stegoclerk";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { ViewController } from "nitro-ui-renderer";
@@ -111,8 +111,8 @@ export function useManagedRelayHostRequests() {
   };
 }
 
-let clerk: T3Clerk | undefined;
-const nativeClerk = () => (clerk ??= new T3Clerk());
+let clerk: StegoClerk | undefined;
+const nativeClerk = () => (clerk ??= new StegoClerk());
 
 let started: Promise<void> | undefined;
 let retryOnActiveInstalled = false;

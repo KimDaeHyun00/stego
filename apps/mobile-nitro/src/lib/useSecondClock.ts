@@ -1,4 +1,4 @@
-import { secondTick } from "@t3tools/client-runtime/clock";
+import { secondTick } from "@stego-dev/client-runtime/clock";
 import { useSyncExternalStore } from "react";
 
 const subscribeInactive = () => () => {};

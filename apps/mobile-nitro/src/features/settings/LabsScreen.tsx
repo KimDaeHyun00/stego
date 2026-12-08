@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentServerConfig } from "@stego-dev/client-runtime/connection";
+import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
   type EnvironmentId,
   isManagedSettingPath,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg } from "gt-i18n";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -40,7 +40,7 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   {
     mode: "auto",
     title: msg("Automatic"),
-    description: msg("Agents also report T3 Code problems they hit on their own."),
+    description: msg("Agents also report Stego problems they hit on their own."),
   },
 ];
 

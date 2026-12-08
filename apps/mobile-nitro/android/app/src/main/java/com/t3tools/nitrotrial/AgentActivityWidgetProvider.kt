@@ -1,4 +1,4 @@
-package com.t3tools.nitrotrial
+package dev.stego.nitro
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -105,7 +105,7 @@ class AgentActivityWidgetProvider : AppWidgetProvider() {
         textObj?.optString("failed")?.takeIf { it.isNotBlank() } ?: "Failed"
       rows.isNotEmpty() ->
         textObj?.optString("done")?.takeIf { it.isNotBlank() } ?: "Done"
-      else -> "T3 Code"
+      else -> "Stego"
     }
 
     val summaryColor = rows.firstOrNull()?.let { phaseColor(it.phase, isDark) } ?: primaryColor
@@ -131,7 +131,7 @@ class AgentActivityWidgetProvider : AppWidgetProvider() {
           ?: textObj?.optString("noActiveAgents")?.takeIf { it.isNotBlank() }
           ?: "No active agents"
       } else {
-        "Open T3 Code to load agent activity"
+        "Open Stego to load agent activity"
       }
       views.setTextViewText(R.id.activity_widget_empty, emptyMsg)
       views.setTextColor(R.id.activity_widget_empty, secondaryColor)
@@ -140,9 +140,9 @@ class AgentActivityWidgetProvider : AppWidgetProvider() {
 
     val rawLink = rows.firstOrNull()?.deepLink
     val targetUrl = if (rawLink != null && rawLink.startsWith("/") && !rawLink.startsWith("//")) {
-      "t3nitro://${rawLink.removePrefix("/")}"
+      "stegonitro://${rawLink.removePrefix("/")}"
     } else {
-      "t3nitro://"
+      "stegonitro://"
     }
     val openIntent = Intent(context, MainActivity::class.java).apply {
       action = Intent.ACTION_VIEW

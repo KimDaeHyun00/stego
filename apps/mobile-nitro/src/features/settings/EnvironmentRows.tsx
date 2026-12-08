@@ -9,15 +9,15 @@ import {
   hasSavedBearerRoute,
   hostFreezeNotice,
   orchestrationProtocolCompatibilityError,
-} from "@t3tools/client-runtime/connection";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { Discovery, relayOfflineReasonMessage } from "@t3tools/client-runtime/relay";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/connection";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
+import { Discovery, relayOfflineReasonMessage } from "@stego-dev/client-runtime/relay";
+import { runAtomCommand, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   resolveEnvironmentMachineKind,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import { msg, type Msg } from "gt-i18n";
 import { useState } from "react";
@@ -48,7 +48,7 @@ import {
   environmentStatusText,
   phaseColor,
 } from "./environmentStatus.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
+import { openAccount } from "./StegoConnectProfilePage.tsx";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -774,7 +774,7 @@ export function CloudEnvironmentRows(props: {
     <View layout={{ gap: 12, paddingTop: showHeader ? 20 : 0 }}>
       {showHeader ? (
         <Text fontSize={14} fontWeight="bold" color={theme.secondary} layout={{ paddingLeft: 4 }}>
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
+          {/* oxlint-disable-next-line stego/no-untranslated-copy -- product name */}
           T3 CONNECT
         </Text>
       ) : null}

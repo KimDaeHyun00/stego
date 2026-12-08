@@ -229,7 +229,7 @@ function TabsScreen() {
   const cancelTitle = m(msg("Cancel"));
   const okTitle = m(msg("OK"));
 
-  // The compose button floats beside the native tab bar (T3UIKit), like apps/mobile's.
+  // The compose button floats beside the native tab bar (StegoUIKit), like apps/mobile's.
   useEffect(() => {
     const activeTabs = (
       visibleTabsKey ? visibleTabsKey.split(",") : []

@@ -1,7 +1,7 @@
-import { buildProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import { createProjectEnvironmentAtoms } from "@t3tools/client-runtime/state/projects";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { buildProjectGroups } from "@stego-dev/client-runtime/state/project-grouping";
+import { createProjectEnvironmentAtoms } from "@stego-dev/client-runtime/state/projects";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
+import type { EnvironmentId, ProjectId } from "@stego-dev/contracts";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

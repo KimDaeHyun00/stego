@@ -3,17 +3,17 @@ import {
   resolveSubagentMetadata,
   subagentCardDetail,
   subagentDetailPreview,
-} from "@t3tools/client-runtime/state/subagent-display";
+} from "@stego-dev/client-runtime/state/subagent-display";
 import {
   isActiveSubagentStatus,
   promptTitle,
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
-} from "@t3tools/client-runtime/state/subagentRuntime";
-import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
-import type { OrchestrationV2Subagent, ServerProvider } from "@t3tools/contracts";
-import { copySorted } from "@t3tools/shared/Array";
-import { resolveSelectableModel } from "@t3tools/shared/model";
+} from "@stego-dev/client-runtime/state/subagentRuntime";
+import { REASONING_EFFORT_OPTION_IDS } from "@stego-dev/client-runtime/state/thread-execution";
+import type { OrchestrationV2Subagent, ServerProvider } from "@stego-dev/contracts";
+import { copySorted } from "@stego-dev/shared/Array";
+import { resolveSelectableModel } from "@stego-dev/shared/model";
 import { msg } from "gt-i18n";
 
 import { m, type MessageResolver } from "../../i18n/messages.ts";

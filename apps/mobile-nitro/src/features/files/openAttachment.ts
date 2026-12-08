@@ -1,4 +1,4 @@
-import type { ChatAttachment, ScopedThreadRef } from "@t3tools/contracts";
+import type { ChatAttachment, ScopedThreadRef } from "@stego-dev/contracts";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 
 import type { DetailRoutes } from "../../routes.ts";

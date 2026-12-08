@@ -1,28 +1,28 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import {
   availableScratchWorkspaceRoot,
   getCloneDirectoryName,
-} from "@t3tools/client-runtime/operations/projects";
+} from "@stego-dev/client-runtime/operations/projects";
 import {
   findPromptLinkProjects,
   findPromptLinkPullRequestThread,
   parseNewThreadLink,
   resolvePromptLinkModelSelection,
-} from "@t3tools/client-runtime/prompt-links";
+} from "@stego-dev/client-runtime/prompt-links";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
+import type { EnvironmentId, ThreadId } from "@stego-dev/contracts";
 import {
   type LinkedPrompt,
   type PromptLinkPullRequest,
   type PromptLinkRepository,
   promptLinkRepositoryName,
-} from "@t3tools/shared/promptLinks";
+} from "@stego-dev/shared/promptLinks";
 import { Atom, type AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
 

@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import { threadAwaitsAdoption } from "@t3tools/client-runtime/state/peerLinks";
+import { threadAwaitsAdoption } from "@stego-dev/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+} from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";

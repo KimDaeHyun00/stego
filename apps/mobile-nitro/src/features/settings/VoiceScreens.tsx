@@ -1,16 +1,16 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { connectionCatalogDisplayUrl } from "@stego-dev/client-runtime/connection";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import {
   configuredSecretSources,
   secretRequestReference,
-} from "@t3tools/client-runtime/secret-request";
+} from "@stego-dev/client-runtime/secret-request";
 import {
   runAtomCommand,
   squashAtomCommandFailure,
   type AtomCommand,
-} from "@t3tools/client-runtime/state/runtime";
-import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
+} from "@stego-dev/client-runtime/state/runtime";
+import { hasFeatureFlag } from "@stego-dev/client-runtime/state/server";
 import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
@@ -25,10 +25,10 @@ import {
   type EnvironmentSpeechModel,
   type SecretProviderId,
   type SettingsSecretValue,
-} from "@t3tools/contracts";
-import { formatBytes } from "@t3tools/shared/formatBytes";
-import { speechModelDownloadPercent } from "@t3tools/shared/speech";
-import { cloudSpeechDisclosure } from "@t3tools/shared/speechCopy";
+} from "@stego-dev/contracts";
+import { formatBytes } from "@stego-dev/shared/formatBytes";
+import { speechModelDownloadPercent } from "@stego-dev/shared/speech";
+import { cloudSpeechDisclosure } from "@stego-dev/shared/speechCopy";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, type Msg } from "gt-i18n";
@@ -240,7 +240,7 @@ function LocalModelMethodRow(props: {
       : canManage
         ? m(msg("No model installed · Choose one to download"))
         : m(
-            msg`No model installed · Add one using ${{ product: "T3 Code" }} on ${{ environment: props.label }}`,
+            msg`No model installed · Add one using ${{ product: "Stego" }} on ${{ environment: props.label }}`,
           );
 
   return (
@@ -511,7 +511,7 @@ export function VoiceScreen() {
             permission === "undetermined"
               ? m(msg("Allow microphone access to record and to see your microphones."))
               : m(
-                  msg`Turn on microphone access for ${{ product: "T3 Code" }} in Settings to use voice input.`,
+                  msg`Turn on microphone access for ${{ product: "Stego" }} in Settings to use voice input.`,
                 )
           }
         >

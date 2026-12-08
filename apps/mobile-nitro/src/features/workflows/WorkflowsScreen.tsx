@@ -10,8 +10,8 @@ import {
   workflowRunState,
   type WorkflowListTab,
   type WorkflowRunNode,
-} from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRunsSnapshot } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/workflows";
+import type { EnvironmentId, WorkflowRunsSnapshot } from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, type Msg } from "gt-i18n";

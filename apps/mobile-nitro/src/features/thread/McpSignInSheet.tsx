@@ -1,18 +1,18 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import {
   type AtomCommandResult,
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import type {
   EnvironmentId,
   OrchestrationV2TurnItem,
   ProviderThreadId,
   ThreadId,
-} from "@t3tools/contracts";
-import { T3UIKit } from "app-t3uikit";
+} from "@stego-dev/contracts";
+import { StegoUIKit } from "app-stegouikit";
 import * as DateTime from "effect/DateTime";
 import { msg } from "gt-i18n";
 import { Atom } from "effect/reactivity";
@@ -71,9 +71,9 @@ const sheetTargetAtom = Atom.make<(SheetTarget & { readonly session: number }) |
   Atom.keepAlive,
 );
 let sheet: ViewController | undefined;
-let native: T3UIKit | undefined;
+let native: StegoUIKit | undefined;
 let sessions = 0;
-const uikit = () => (native ??= new T3UIKit());
+const uikit = () => (native ??= new StegoUIKit());
 
 function openMcpSignInSheet(target: SheetTarget) {
   const session = ++sessions;

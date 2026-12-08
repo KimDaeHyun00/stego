@@ -1,5 +1,5 @@
-import { orderDiffFilesForReview } from "@t3tools/client-runtime/diff-file-order";
-import type { PullRequestDiffResult } from "@t3tools/contracts";
+import { orderDiffFilesForReview } from "@stego-dev/client-runtime/diff-file-order";
+import type { PullRequestDiffResult } from "@stego-dev/contracts";
 
 import { msg } from "gt-i18n";
 

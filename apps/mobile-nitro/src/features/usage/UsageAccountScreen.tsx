@@ -1,22 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
-import { providerClients } from "@t3tools/client-runtime/provider-clients";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
+import { providerClients } from "@stego-dev/client-runtime/provider-clients";
+import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import { resetCreditFailureText } from "@stego-dev/client-runtime/state/usage";
 import {
   AuthProvidersManageScope,
   EnvironmentId,
   type ProviderConsumeResetCreditInput,
   type ProviderConsumeResetCreditOutcome,
   type ServerProviderResetCredits,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   collectLimitAccounts,
   collectLimitPools,
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
-} from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+} from "@stego-dev/shared/usageLimits";
+import { resetCreditChoices } from "@stego-dev/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";

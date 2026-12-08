@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegovoice"],
+  "apple": {
+    "moduleName": "StegoVoice"
+  },
+  "android": {
+    "namespace": ["app", "stegovoice"],
+    "cxxLibName": "StegoVoice"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

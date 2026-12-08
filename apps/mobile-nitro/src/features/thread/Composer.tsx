@@ -1,21 +1,21 @@
 import { useAtomValue } from "@effect/atom-react";
-import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { formatComposerModelMention } from "@stego-dev/client-runtime/composer-model-mentions";
 import {
   isProviderSkillUserInvocable,
   resolveProviderSkillsForCwd,
-} from "@t3tools/client-runtime/providerSkills";
+} from "@stego-dev/client-runtime/providerSkills";
 import {
   type ActiveTurnComposerAction,
   composerRunsDraftLocally,
-} from "@t3tools/client-runtime/state/composer-dispatch";
-import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
-import { parseCodexFeedbackCommand } from "@t3tools/client-runtime/state/threads";
+} from "@stego-dev/client-runtime/state/composer-dispatch";
+import type { ThreadPendingApproval } from "@stego-dev/client-runtime/state/thread-requests";
+import { parseCodexFeedbackCommand } from "@stego-dev/client-runtime/state/threads";
 import {
   pastedTextDisposition,
   replaceTextSelection,
   wouldTextPasteExceedLimit,
   PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES,
-} from "@t3tools/client-runtime/text-paste";
+} from "@stego-dev/client-runtime/text-paste";
 import {
   type AssistantCitation,
   AuthOrchestrationOperateScope,
@@ -24,30 +24,30 @@ import {
   type OrchestrationMessageContext,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   collectAssistantCitations,
   serializeAssistantCitation,
   withAssistantCitationComment,
-} from "@t3tools/shared/assistantCitations";
+} from "@stego-dev/shared/assistantCitations";
 import {
   collectComposerContextReferences,
   isInsideMarkdownCode,
   restoreAttachmentOnlyBootstrapPrompt,
-} from "@t3tools/shared/composerContextReferences";
+} from "@stego-dev/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
   type ComposerInlineToken,
-} from "@t3tools/shared/composerInlineTokens";
+} from "@stego-dev/shared/composerInlineTokens";
 import {
   type ComposerTrigger,
   detectComposerTrigger,
   isClearComposerCommand,
   parseSideChatCommand,
   replaceTextRange,
-} from "@t3tools/shared/composerTrigger";
-import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
-import { trimMessageText } from "@t3tools/shared/model";
+} from "@stego-dev/shared/composerTrigger";
+import { isUsageLimitsCommand } from "@stego-dev/shared/usageLimits";
+import { trimMessageText } from "@stego-dev/shared/model";
 import { msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";

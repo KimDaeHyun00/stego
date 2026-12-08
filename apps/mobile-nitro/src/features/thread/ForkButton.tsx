@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { resolveV2ItemSupport } from "@t3tools/client-runtime/state/item-support";
-import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
+import { resolveV2ItemSupport } from "@stego-dev/client-runtime/state/item-support";
+import { isAtomCommandInterrupted, runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import { canForkProjectedAssistantItem } from "@stego-dev/client-runtime/state/thread-workflows";
 import {
   type OrchestrationV2ProjectedTurnItem,
   type ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg } from "gt-i18n";
 import { memo, useMemo, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";

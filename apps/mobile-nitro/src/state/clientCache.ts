@@ -1,6 +1,6 @@
-import { Persistence } from "@t3tools/client-runtime/platform";
-import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { Persistence } from "@stego-dev/client-runtime/platform";
+import { createRuntimeCommand } from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

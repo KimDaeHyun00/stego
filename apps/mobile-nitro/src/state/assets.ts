@@ -4,9 +4,9 @@ import {
   assetUrlStateFromResult,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
-} from "@t3tools/client-runtime/state/assets";
-import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/assets";
+import { executeAtomQuery } from "@stego-dev/client-runtime/state/runtime";
+import type { AssetResource, EnvironmentId } from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

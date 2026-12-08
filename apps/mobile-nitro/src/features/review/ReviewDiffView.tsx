@@ -1,4 +1,4 @@
-import { T3ReviewDiffView } from "app-t3reviewdiff";
+import { StegoReviewDiffView } from "app-stegoreviewdiff";
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
 
@@ -35,11 +35,11 @@ interface NativeProps extends SharedViewProps {
 
 declare module "nitro-ui-renderer" {
   interface ViewDefinitionMap {
-    T3ReviewDiffView: { view: T3ReviewDiffView; props: NativeProps };
+    StegoReviewDiffView: { view: StegoReviewDiffView; props: NativeProps };
   }
 }
 
-const NativeReviewDiff = registerView("T3ReviewDiffView", () => new T3ReviewDiffView(), {
+const NativeReviewDiff = registerView("StegoReviewDiffView", () => new StegoReviewDiffView(), {
   ...viewPropsSetters,
   contentInsetTop: (view, value) => {
     view.contentInsetTop = value ?? 0;
@@ -131,7 +131,7 @@ export function ReviewDiffView(
   const codeMetrics = resolveCodeSurfaceMetrics(typography.appearance.codeFontSize);
   const dark = theme.appearance === "dark";
   const insets = useSafeArea("bottom", "top");
-  const [view, setView] = useState<T3ReviewDiffView | null>(null);
+  const [view, setView] = useState<StegoReviewDiffView | null>(null);
   const events = useRef<ReviewDiffEvents>(props);
   // Native events read the latest handlers.
   useEffect(() => {
@@ -177,7 +177,7 @@ export function ReviewDiffView(
     highlightingEvents.current = highlighting;
   });
   // Stable, so a re-render does not detach and re-attach the view's listeners.
-  const [attach] = useState(() => (native: T3ReviewDiffView | null) => {
+  const [attach] = useState(() => (native: StegoReviewDiffView | null) => {
     if (native === null) return;
     setView(native);
     native.setOnVisibleFileChange((fileId) =>

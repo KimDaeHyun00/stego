@@ -102,7 +102,7 @@ export const NITRO_LICENSES: ReadonlyArray<LicenseEntry> = [
     version: "1.2.0-t3.20",
     license: "MIT",
     source: "https://github.com/juliusmarminge/enriched-markdown",
-    noticeText: mitNotice("Copyright (c) Software Mansion and T3 Code contributors"),
+    noticeText: mitNotice("Copyright (c) Software Mansion and Stego contributors"),
   },
   {
     key: "tree-sitter",
@@ -113,9 +113,9 @@ export const NITRO_LICENSES: ReadonlyArray<LicenseEntry> = [
     noticeText: mitNotice("Copyright (c) Max Brunsfeld and tree-sitter contributors"),
   },
   {
-    key: "apple-speech-t3voice",
+    key: "apple-speech-stegovoice",
     name: "Apple Speech engine (adapted from @react-native-ai/apple)",
-    version: msg`vendored in ${{ module: "T3Voice" }}`,
+    version: msg`vendored in ${{ module: "StegoVoice" }}`,
     license: "MIT",
     source: "https://github.com/callstackincubator/ai",
     noticeText: mitNotice("Copyright (c) Callstack"),

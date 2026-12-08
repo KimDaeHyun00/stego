@@ -1,5 +1,5 @@
-import type { DeviceStreamStatus } from "@t3tools/client-runtime/device/stream";
-import { isMarked, type Marked } from "@t3tools/client-runtime/errors";
+import type { DeviceStreamStatus } from "@stego-dev/client-runtime/device/stream";
+import { isMarked, type Marked } from "@stego-dev/client-runtime/errors";
 import { msg } from "gt-i18n";
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Platform } from "nitro-ui-core";

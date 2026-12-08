@@ -1,10 +1,10 @@
-import { T3Platform } from "app-t3platform";
+import { StegoPlatform } from "app-stegoplatform";
 
-let instance: T3Platform | undefined;
+let instance: StegoPlatform | undefined;
 
 /** The app's native platform module, created on first use. */
-export function t3Platform(): T3Platform {
-  instance ??= new T3Platform();
+export function t3Platform(): StegoPlatform {
+  instance ??= new StegoPlatform();
   return instance;
 }
 

@@ -1,11 +1,11 @@
-import { ConnectionOnboarding } from "@t3tools/client-runtime/connection";
-import { createEnvironmentPresentationAtoms } from "@t3tools/client-runtime/state/presentation";
-import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
+import { ConnectionOnboarding } from "@stego-dev/client-runtime/connection";
+import { createEnvironmentPresentationAtoms } from "@stego-dev/client-runtime/state/presentation";
+import { createRuntimeCommand } from "@stego-dev/client-runtime/state/runtime";
 import {
   createEnvironmentShellAtoms,
   createEnvironmentSnapshotAtom,
-} from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/shell";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

@@ -1,23 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import {
   buildHomeProjectScopes,
   type HomeProjectScope,
   sortHomeProjectScopes,
-} from "@t3tools/client-runtime/state/home-project-scopes";
+} from "@stego-dev/client-runtime/state/home-project-scopes";
 import {
   isPickableProjectMember,
   isRepositoryRootProject,
   pickableProjectGroups,
-} from "@t3tools/client-runtime/state/project-grouping";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+} from "@stego-dev/client-runtime/state/project-grouping";
+import { isScratchProject } from "@stego-dev/client-runtime/state/projects";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import { msg, part, plural } from "gt-i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";

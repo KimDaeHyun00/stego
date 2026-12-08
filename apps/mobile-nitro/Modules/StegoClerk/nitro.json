@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegoclerk"],
+  "apple": {
+    "moduleName": "StegoClerk"
+  },
+  "android": {
+    "namespace": ["app", "stegoclerk"],
+    "cxxLibName": "StegoClerk"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

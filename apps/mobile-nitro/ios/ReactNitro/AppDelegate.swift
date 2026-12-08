@@ -1,14 +1,14 @@
 import NitroUIApp
 import NitroUIDev
 import NitroUIRuntime
-import T3Platform
-import T3UIKit
+import StegoPlatform
+import StegoUIKit
 import UIKit
 import os
 
 @main
 final class AppDelegate: NitroUIAppDelegate {
-  private static let startupLog = OSLog(subsystem: "com.t3tools.nitrotrial", category: .pointsOfInterest)
+  private static let startupLog = OSLog(subsystem: "dev.stego.nitro", category: .pointsOfInterest)
 
   static func markStartupPhase(_ phase: String) {
     os_signpost(.event, log: startupLog, name: "Startup phase", "%{public}@", phase)

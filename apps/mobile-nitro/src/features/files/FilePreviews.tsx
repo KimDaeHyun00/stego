@@ -1,6 +1,6 @@
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
-import { imageMimeType } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
+import type { AssetResource, EnvironmentId } from "@stego-dev/contracts";
+import { imageMimeType } from "@stego-dev/shared/image";
+import { videoMimeType } from "@stego-dev/shared/video";
 import { msg } from "gt-i18n";
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -156,7 +156,7 @@ export async function saveMediaUrlToLibrary(
   const mimeType = inferMediaMimeType(media.name, url, media.mimeType);
   const libraryKind = mimeType ? mediaLibraryKind(mimeType) : null;
   if (libraryKind === null || mimeType === null) return false;
-  const folder = libraryKind === "video" ? "Movies/T3 Code" : "Pictures/T3 Code";
+  const folder = libraryKind === "video" ? "Movies/Stego" : "Pictures/Stego";
   const toastMessage = Platform.OS === "android" ? resolve(msg`Saved to ${{ folder }}`) : "";
   try {
     await saveToMediaLibrary(

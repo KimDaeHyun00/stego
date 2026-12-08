@@ -1,4 +1,4 @@
-package com.t3tools.nitrotrial
+package dev.stego.nitro
 
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
@@ -66,8 +66,8 @@ class T3WidgetExpiryReceiver : BroadcastReceiver() {
 
   companion object {
     private const val EXPIRY_PREFS = "t3-widget-expiry"
-    private const val ACTION_PREFIX = "com.t3tools.nitrotrial.WIDGET_EXPIRE."
-    private const val EXTRA_KIND = "com.t3tools.nitrotrial.WIDGET_KIND"
-    private const val EXTRA_DEADLINES = "com.t3tools.nitrotrial.WIDGET_DEADLINES"
+    private const val ACTION_PREFIX = "dev.stego.nitro.WIDGET_EXPIRE."
+    private const val EXTRA_KIND = "dev.stego.nitro.WIDGET_KIND"
+    private const val EXTRA_DEADLINES = "dev.stego.nitro.WIDGET_DEADLINES"
   }
 }
