@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = { version = "1.0.150", features = ["raw_value"] }
+serde_json = { version = "1.0.150", features = ["raw_value", "preserve_order"] }
 
 [profile.release]
 codegen-units = 1
