@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
 // Builds the debug oracle/daemon binaries the cross-runtime parity harnesses need,
 // then runs each harness in order. Any non-zero harness exit fails the script.
 import * as NodeChildProcess from "node:child_process";
