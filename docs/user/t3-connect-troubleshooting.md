@@ -1,5 +1,7 @@
 # T3 Connect troubleshooting
 
+T3 Connect is optional inherited cloud integration and is not operated by the Stego fork. This page applies only when your build was deliberately configured with a Connect relay deployment.
+
 A T3 Connect connection passes through four stages:
 
 1. **This device** reaches T3 Connect over the internet.
@@ -7,14 +9,14 @@ A T3 Connect connection passes through four stages:
 3. **The host's tunnel** (`cloudflared`) forwards the request to the host.
 4. **Stego on the host** answers.
 
-When a connection fails, open **Settings → Environments**, select the environment, and choose **Details**—the first failed stage identifies the cause below. On the host itself, run `t3 connect status` or check **Settings → Sharing & access**.
+When a connection fails, open **Settings → Environments**, select the environment, and choose **Details**—the first failed stage identifies the cause below. On the host itself, run `stego connect status` or check **Settings → Sharing & access**.
 
 ## The host's tunnel is offline
 
 T3 Connect could not reach the host's tunnel (host is asleep/offline, Stego isn't running, or outbound port 7844 is blocked).
 
 1. Confirm the host is awake and running Stego.
-2. Run `t3 connect status` on the host.
+2. Run `stego connect status` on the host.
 3. If the host was offline for 7+ days on an older version, start and update Stego on the host to recreate its tunnel.
 
 ## Port 7844 is blocked on the host
@@ -28,15 +30,15 @@ T3 Connect could not reach the host's tunnel (host is asleep/offline, Stego isn'
 
 The tunnel is up, but Stego didn't respond on `127.0.0.1` (crashed, starting up, port changed, or `STEGO_HOST` bound only a non-loopback IP).
 
-Restart Stego on the host (`t3 service restart` for a background service) and run `t3 connect status`.
+Restart Stego on the host (`stego service restart` for a background service) and run `stego connect status`.
 
 ## The T3 Connect address does not resolve or answer
 
 The host's T3 Connect address failed DNS, TLS, connection, or timed out.
 
-1. Confirm the host is online and run `t3 connect status`.
+1. Confirm the host is online and run `stego connect status`.
 2. If only the host fails, check DNS/VPN/proxy (stale DNS caches clear in ~30 minutes).
-3. If the address no longer points to this host, re-link it: toggle **T3 Connect** off and on in **Settings → Sharing & access**, or run `t3 connect link` and restart the server.
+3. If the address no longer points to this host, re-link it: toggle **T3 Connect** off and on in **Settings → Sharing & access**, or run `stego connect link` and restart the server.
 
 ## This device can't reach T3 Connect
 
@@ -48,12 +50,12 @@ The issue is on the client device's network:
 
 ## Sign-in, account, or link problems
 
-- **Different account**: Sign in to the same T3 Connect account on both sides (on host: `t3 connect logout && t3 connect`).
-- **T3 Connect disabled on host**: Turn on **Settings → Sharing & access → T3 Connect** or run `t3 connect`.
-- **Link not yet applied**: Restart Stego on the host (`t3 service restart` or restart desktop app).
+- **Different account**: Sign in to the same T3 Connect account on both sides (on host: `stego connect logout && stego connect`).
+- **T3 Connect disabled on host**: Turn on **Settings → Sharing & access → T3 Connect** or run `stego connect`.
+- **Link not yet applied**: Restart Stego on the host (`stego service restart` or restart desktop app).
 - **Expired session**: Sign out of T3 Connect and sign back in.
-- **Waiting for device approval**: Approve the displayed code from an existing device or run `t3 auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
-- **Machine limit reached**: Deregister an unused host or [link a paid T3 Chat account](./remote-access.md#more-machines-with-t3-chat), then restart the host.
+- **Waiting for device approval**: Approve the displayed code from an existing device or run `stego auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
+- **Machine limit reached**: Deregister an unused host or follow the machine-limit flow for the Connect deployment you configured (the upstream-hosted service uses paid T3 Chat account linking), then restart the host.
 
 ## The clock is off
 
@@ -67,19 +69,19 @@ Update Stego on the host machine ([Updating Stego](./updating.md)).
 
 | Error                                            | Fix                                                                                                                           |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `environment_link_limit_exceeded` / tunnel limit | Deregister an unused host or link a paid T3 Chat account, then restart the host.                                              |
-| `auth_invalid` / `invalid_bearer`                | Run `t3 connect login` (or `t3 connect logout && t3 connect`), then restart the server.                                       |
+| `environment_link_limit_exceeded` / tunnel limit | Deregister an unused host or follow the configured Connect deployment's machine-limit flow, then restart the host.            |
+| `auth_invalid` / `invalid_bearer`                | Run `stego connect login` (or `stego connect logout && stego connect`), then restart the server.                              |
 | Expired or invalid link proof                    | Sync system clock, update Stego, and restart.                                                                                 |
 | HTTP 403 (unrecognized)                          | If device approval is on, update the client and approve it; otherwise check proxies/firewalls and save any Cloudflare Ray ID. |
 | HTTP 408, 429, or 5xx                            | Temporary—wait a few minutes for automatic retry.                                                                             |
 
-After fixing a permanent error, restart the host (`t3 service restart` or restart `t3 serve`). If Stego stops when SSH disconnects, see [background-service troubleshooting](./background-service.md#troubleshooting).
+After fixing a permanent error, restart the host (`stego service restart` or restart `stego serve`). If Stego stops when SSH disconnects, see [background-service troubleshooting](./background-service.md#troubleshooting).
 
 ## Report a problem
 
-Open an issue on [GitHub](https://github.com/pingdotgg/t3code/issues) with:
+Open an issue on [GitHub](https://github.com/KimDaeHyun00/stego/issues) with:
 
 - **Copy diagnostics** from the environment's **Details**
-- Output of `t3 connect status` on the host
+- Output of `stego connect status` on the host
 - Trace ID (if shown)
 - `~/.stego/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)

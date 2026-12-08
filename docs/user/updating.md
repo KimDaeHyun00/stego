@@ -1,21 +1,28 @@
 # Updating Stego
 
-Stego clients and servers can run on different machines and must share a compatible orchestration protocol. When a server or provider is behind, the sidebar update button and **Settings → Environments** handle updates.
+Stego is pre-release. It does not yet publish Stable/Nightly release channels, desktop packages, an npm CLI, or mobile store builds. Do not update a Stego source checkout with upstream T3 Code releases, `npx t3`, Homebrew, winget, AUR, or Nix packages; those distribution channels belong to upstream or are not published for Stego.
 
-## Update everything at once
+## Update a source checkout
 
-Click the **Update** button at the bottom of the sidebar (web or desktop) to update outdated providers, behind servers, and the desktop app in one step.
+From the checkout you use:
 
-- Hover to preview what will update; click while running to view per-machine progress or retry failures.
-- Confirmation dialogs show which machines are skipped (offline or manual-only) and how many active threads will pause/resume.
-- Choose **Later** on the desktop restart countdown to restart when ready.
+```sh
+git pull
+vp i
+vp run build:pool-core
+```
 
-## Switch between Stable and Nightly
+If you run the bundled server or desktop build rather than the dev server, rebuild it before restarting:
 
-In the desktop app, change **Settings → About → Update track** to switch connected machines together.
+```sh
+vp run build:desktop
+```
 
-- Moving a background service to an older Stable release requires running `t3 update --channel stable --allow-downgrade` on that host.
-- A switch is blocked if the machine's database has schema changes the target track doesn't support yet. macOS desktop apps must switch on that Mac.
+Then restart the dev server, bundled server, or desktop shell you use. Use `git status` first if you keep local changes, and review migration notes or the commit log when jumping across a large range.
+
+## Inherited update machinery
+
+The codebase inherited update UI and CLI machinery for packaged installs, update tracks, and connected-server updates. That machinery is not a Stego distribution channel until Stego releases and update manifests are published for this fork. Do not use it to install upstream T3 Code artifacts into a Stego checkout.
 
 ## Continue threads after restarts
 
@@ -25,29 +32,18 @@ In the desktop app, change **Settings → About → Update track** to switch con
 - After 3 consecutive crash recoveries of an unfinished turn, the thread waits for your next message.
 - Updating from V1? Read [Threads from older Stego versions](./thread-migration.md).
 
-## Update a connected server manually
-
-| Situation                           | Action                                                                                                |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Background service / desktop server | Click **Update server** in **Settings → Environments** (desktop hosts relaunch automatically).        |
-| Installed `t3` CLI                  | Run `t3 update <version>` on the host (then `t3 service restart` if you declined the restart prompt). |
-| `npx` server                        | Stop the server and relaunch with `npx t3@<version>` and your usual flags.                            |
-| Package manager (Nix, AUR)          | Update via your package manager.                                                                      |
-
-Each server checks npm/Homebrew/pnpm using its own local registry and proxy settings.
-
 ## Update providers
 
 Open **Settings → Providers** and click **Update now** on individual providers or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
 
-## Mobile updates
+Provider updates are independent of Stego itself: they update tools such as Claude Code, Codex, or OpenCode through those tools' own package managers or updaters.
 
-- Update connected environments and providers from **Settings → Environments** on mobile.
-- Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
+## Mobile builds
+
+There is no Stego mobile store release to update. Development mobile clients are updated by rebuilding or reinstalling a client that matches your checkout; see [Install Stego](./install.md#mobile-app).
 
 ## Troubleshooting
 
-- **Version mismatch**: Update whichever side (app or server) the connection notice names.
-- **Failed update**: Retry once; confirm you updated the host machine (not just the client) and that only one server owns the T3 home directory.
-- **macOS Alpha → Beta**: Open `/Applications/Stego (Beta).app` manually and re-pin it to the Dock.
-- **Desktop won't start**: Use the recovery window's **Update** button, install the linked last-working version, or **Copy details** for a bug report.
+- **Version mismatch**: Update whichever side (app or server) the connection notice names, or rebuild both from the same checkout.
+- **Failed update**: Confirm you updated the host machine (not just the client) and that only one server owns the Stego home directory.
+- **Desktop won't start**: Rebuild from a known-good commit or use the recovery window's **Copy details** for a bug report.

@@ -11,10 +11,12 @@ Open the command palette (`Cmd/Ctrl+K`) and run **Triage an issue**. A no-projec
 If the app won't start or in-app triage fails, run:
 
 ```sh
-npx t3 triage
+stego triage
 # Or choose a specific CLI agent and model:
-npx t3 triage --agent codex --model <model-id>
-npx t3 triage --agent antigravity
+stego triage --agent codex --model <model-id>
+stego triage --agent antigravity
 ```
 
-Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; T3's managed ACP runtime does not include the standalone terminal CLI).
+There is no published `npx` Stego package yet. In a source checkout, build first with `vp run build:desktop` and substitute `node apps/server/dist/bin.mjs` for `stego`.
+
+Supports Claude Code, Codex, and standalone Antigravity (`agy` on `PATH` with its own sign-in; Stego's managed ACP runtime does not include the standalone terminal CLI).
