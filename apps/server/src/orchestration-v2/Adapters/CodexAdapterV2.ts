@@ -5593,7 +5593,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 const context = yield* awaitActiveTurn(event.turnId);
                 if (context === undefined) return;
                 yield* completeProviderRetry(context, yield* DateTime.now);
-                yield* planDeltas.ingestIncrement({
+                yield* planDeltas.append({
                   turnId: event.turnId,
                   itemId: event.itemId,
                   delta: event.text,

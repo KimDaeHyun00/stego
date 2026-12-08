@@ -1,3 +1,4 @@
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -64,6 +65,7 @@ export interface CodexMirrorSession {
 }
 
 export interface ProviderIngestionMirrorService {
+  readonly daemonPid: Effect.Effect<Option.Option<number>, never>;
   readonly openCodexSession: (input: {
     readonly providerSessionId: string;
   }) => Effect.Effect<Option.Option<CodexMirrorSession>, never, Scope.Scope>;
@@ -164,6 +166,7 @@ export const layer = Layer.effect(
     const layerEnvironment = yield* HostProcess.Environment;
     if (!isProvcoreMirrorMode(layerEnvironment.STEGO_PROVCORE_MODE)) {
       return ProviderIngestionMirror.of({
+        daemonPid: Effect.succeedNone,
         openCodexSession: Effect.fn("ProviderIngestionMirror.openCodexSession.disabled")(
           () => Effect.succeedNone,
         ),
@@ -367,7 +370,9 @@ export const layer = Layer.effect(
           Effect.flatMap((batch) => processBatch(state, batch)),
           Effect.forever,
           Effect.catchCause((cause) =>
-            failSession(state, `mirror worker failure: ${cause.toString()}`),
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.void
+              : failSession(state, `mirror worker failure: ${cause.toString()}`),
           ),
         );
 
@@ -428,6 +433,6 @@ export const layer = Layer.effect(
       },
     );
 
-    return ProviderIngestionMirror.of({ openCodexSession });
+    return ProviderIngestionMirror.of({ daemonPid: poold.daemonPid, openCodexSession });
   }),
 );

@@ -7,6 +7,7 @@ import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.t
 import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as PooldBinary from "../pool/PooldBinary.ts";
+import * as ProviderIngestionMirror from "./ProviderIngestionMirror.ts";
 import * as ProviderIngestionShadow from "./ProviderIngestionShadow.ts";
 import type * as CursorAgentSdk from "@stego-dev/provider-cursor/server/CursorAgentSdk";
 import * as CursorAgentSdkProcessRunner from "@stego-dev/provider-cursor/server/CursorAgentSdkProcessRunner";
@@ -65,6 +66,7 @@ export const layer = Layer.mergeAll(
   ClaudeAdapterV2.layerQueryRunner,
   CodexAdapterV2.layerAppServerClientFactory.pipe(
     Layer.provideMerge(ProviderIngestionShadow.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
+    Layer.provideMerge(ProviderIngestionMirror.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
   ),
   Layer.unwrap(
     Effect.gen(function* () {

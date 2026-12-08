@@ -862,6 +862,8 @@ export interface PooldCommandSurface {
 }
 
 export interface PooldClientService extends PooldCommandSurface {
+  /** Current daemon process id, when a transport session is running. */
+  readonly daemonPid: Effect.Effect<Option.Option<number>, never>;
   /**
    * Capability list from the daemon handshake (`["pool","scan"]` since the scan service
    * landed; empty for older binaries). Acquiring it lazily spawns the daemon.
@@ -1917,6 +1919,7 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     provInEof,
     provClose,
     capabilities,
+    daemonPid: Effect.sync(() => Option.fromUndefinedOr(state.session?.handle.pid)),
     stop,
   });
 });
