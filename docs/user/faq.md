@@ -9,8 +9,8 @@ Bring your own: Claude Code, Codex, Grok Build, OpenCode, Google Antigravity, Ki
 ## Why use Stego instead of Claude Code or the Codex app?
 
 - **Bring your own subscription**: Use Claude, Codex, and every other agent you already have installed in one place.
-- **Remote-first**: Run `t3 up` on any box and drive it from anywhere.
-- **Native mobile app**: Approve steps, review PRs, and steer threads from iOS and Android.
+- **Remote-first**: Run `stego up` on any box and drive it from anywhere.
+- **Mobile clients**: Approve steps, review PRs, and steer threads from source-built iOS and Android clients.
 - **Open source (MIT)**: Fork the source code under your own branding if you ever want something different.
 
 ## Can I use Stego with my Claude Code subscription?
@@ -19,39 +19,39 @@ Yes.
 
 ## How much does Stego cost?
 
-Nothing. You pay your own model/agent providers. T3 Connect is free for up to 3 connected host machines per account (phones and browsers don't count). You can also self-host or use LAN/Tailscale.
+Nothing for the source code. You pay your own model/agent providers. The Stego fork does not operate a hosted app, Connect relay, or paid machine tier. T3 Connect is an inherited optional integration; any deployment you configure has its own terms. LAN, Tailscale, and direct pairing do not require a Stego-hosted service.
 
 ## Can I fork or redistribute Stego?
 
-Yes, for the source code. The [MIT License](https://github.com/pingdotgg/t3code/blob/main/LICENSE) covers source code only—not Stego's trademarks, name, wordmark, logos, or icons. Any public fork or build must use its own branding and clearly state that it is unofficial and not affiliated with T3 Tools, Inc. See [TRADEMARK.md](https://github.com/pingdotgg/t3code/blob/main/TRADEMARK.md).
+Yes, for the source code. The [MIT License](../../LICENSE) covers source code only. Preserve the upstream copyright and permission notices documented in [NOTICE.md](../../NOTICE.md). A public fork or derivative build must use its own branding and must not imply affiliation with either T3 Tools, Inc. or the Stego project. See [TRADEMARK.md](../../TRADEMARK.md) for the upstream trademark boundary.
 
-## Can I connect more than 3 machines with T3 Connect?
+## Is there a machine limit?
 
-Yes. Link a paid T3 Chat account from your account menu → **T3 Chat → Link T3 Chat**: T3 Chat Pro raises the limit to 10 machines, and Premier raises it to 100. See [More machines with T3 Chat](./remote-access.md#more-machines-with-t3-chat).
+LAN, Tailscale, and direct pairing have no Stego-imposed account machine limit. T3 Connect machine limits belong to whichever Connect deployment a build is configured to use; the Stego fork does not operate one. See [Remote access](./remote-access.md).
 
 ## Why is my Claude 5-hour limit draining so fast?
 
-Since v0.1.7, Claude in Stego drains your 5-hour limit at the same rate as Claude Code directly (an earlier Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update Stego](./updating.md) on the machine running your agents.
+Current Stego builds drain your Claude 5-hour limit at the same rate as Claude Code directly (an earlier inherited Anthropic Agent SDK discrepancy has been resolved). If you still see it, [update Stego](./updating.md) on the machine running your agents.
 
 ## How do I use Stego remotely?
 
-Your agents run wherever the Stego server runs (desktop, server, or VPS). Run `t3 up` on that machine and connect via T3 Connect, LAN, Tailscale, or [app.t3.codes](https://app.t3.codes). See [Remote access](./remote-access.md).
+Your agents run wherever the Stego server runs (desktop, server, or VPS). Start Stego on that machine and connect through its locally served web app, LAN pairing, or Tailscale. T3 Connect is an inherited optional cloud integration and [app.t3.codes](https://app.t3.codes) is upstream-hosted; neither is operated by the Stego fork. See [Remote access](./remote-access.md).
 
 ## How do I use Stego on my phone?
 
-Install the [iOS](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Android](https://play.google.com/store/apps/details?id=dev.stego) app and connect it to your computer with T3 Connect or a pairing link. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
+There is no Stego App Store or Google Play release yet. Build a development mobile client from source, then connect it to your computer with a pairing link or another configured route. The phone is a remote control—your host computer runs the agents and must stay on. See [Mobile app](./install.md#mobile-app) and [Remote access](./remote-access.md).
 
 ## Why does T3 Connect keep disconnecting?
 
-Open **Settings → Environments**, select the machine, and choose **Details**—the first failed check identifies the cause. See [T3 Connect troubleshooting](./stego-connect-troubleshooting.md). Tailscale also works great as a direct fallback.
+Open **Settings → Environments**, select the machine, and choose **Details**—the first failed check identifies the cause. See [T3 Connect troubleshooting](./t3-connect-troubleshooting.md). Tailscale also works great as a direct fallback.
 
 ## Will I get banned for using my subscription?
 
-No. Stego stays within the TOS of Claude Code, Codex, Google Antigravity, Grok Build, and official ACP bindings.
+No one can guarantee a provider's enforcement decision. Stego uses the official provider CLIs and does not create accounts, hide account selection, or bypass quota/authentication rules, but you remain responsible for following each provider's terms.
 
 ## Can I add a bunch of accounts for one provider?
 
-Stego intentionally does not include an automatic multi-account switcher to avoid risking provider TOS bans. Adding a separate work/personal account is supported ([Codex](./providers-codex.md#use-multiple-accounts), [Claude](./providers-claude.md#multiple-accounts-and-presets)). For larger pools managed externally (e.g. via [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)), Stego can display pooled limits under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
+Yes. Multi-account pools and ordered failover chains are core Stego fork features. Pool membership is explicit configuration over provider accounts you are entitled to use; Stego does not create spare accounts, hide account selection, or bypass provider quota rules. Separate work/personal accounts are documented for [Codex](./providers-codex.md#use-multiple-accounts) and [Claude](./providers-claude.md#multiple-accounts-and-presets), and externally managed usage hubs can be displayed under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 
@@ -61,9 +61,9 @@ Yes. Add another provider instance in **Settings → Providers** with its own en
 
 No. Stego focuses on frontier coding agents.
 
-## Does my code go to T3 servers?
+## Does my code go to Stego servers?
 
-No. Code and prompts go directly from your machine to your chosen provider. With T3 Connect, traffic travels over a Cloudflare tunnel (`cloudflared` on your machine); T3's relay coordinates the link without proxying your HTTP/WebSocket sessions.
+No. Code and prompts go directly from your machine to your chosen provider. With T3 Connect, traffic travels over a Cloudflare tunnel (`cloudflared` on your machine); the configured Connect relay coordinates the link without proxying your HTTP/WebSocket sessions.
 
 Stego sends basic product usage events (provider, model, token totals—no prompts or file contents). Disable with `STEGO_TELEMETRY_ENABLED=false` or `DO_NOT_TRACK=1`. See [Product usage data](./telemetry.md).
 
@@ -77,7 +77,7 @@ Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired e
 
 ## Does it work on Windows, Mac, and Linux?
 
-Yes, all three (desktop app and CLI). Note: there is no standalone `t3` binary for Intel Macs (use the desktop app there), and Windows users can also run agents inside WSL. See [Install](./install.md).
+The source tree supports Windows, macOS, and Linux server/web use, with desktop and mobile packaging still in progress. Windows users can also run agents inside WSL. There are no published prebuilt platform packages yet; see [Install](./install.md).
 
 ## Why is my provider not showing up?
 

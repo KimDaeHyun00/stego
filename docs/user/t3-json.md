@@ -13,7 +13,7 @@ Settings that `t3.json` can declare resolve in this order (first non-inherited v
 
 ## Schema reference
 
-Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and validation:
+Add `"$schema": "https://t3.codes/schema/t3.json"` for editor autocomplete and validation. That URL is the inherited upstream schema identifier still embedded in the Stego implementation; the fork does not operate `t3.codes` or publish a separate schema endpoint. Treat editor integration through it as a compatibility aid rather than a guarantee that the upstream-hosted schema exactly matches this fork.
 
 ```json
 {
@@ -68,7 +68,7 @@ Import `t3.json` scripts or define local actions in **Settings → Projects → 
 | Field                 | Description                                                                                                                                                                                   |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`                | Display name in the actions menu.                                                                                                                                                             |
-| `command`             | Shell command run in a T3 terminal at the project root.                                                                                                                                       |
+| `command`             | Shell command run in a Stego terminal at the project root.                                                                                                                                    |
 | `icon`                | `"play"` (default), `"test"`, `"lint"`, `"configure"`, `"build"`, or `"debug"`.                                                                                                               |
 | `runOnWorktreeCreate` | Runs automatically when a new worktree is created. Skipped for agent-initiated worktrees below **Full access**.                                                                               |
 | `async`               | For `runOnWorktreeCreate` only: `true` (default) starts the agent immediately; `false` waits for the script to finish first.                                                                  |

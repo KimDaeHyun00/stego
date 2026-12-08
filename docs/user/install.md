@@ -1,69 +1,66 @@
 # Install Stego
 
-Stego runs coding agents on your computer (or server) and lets you control them from the desktop app, web app, or mobile app. Install Stego on the machine where your agents will run first.
+Stego runs coding agents on your computer (or server) and lets you control them from connected desktop, web, and mobile clients. Install or run Stego on the machine where your agents will run first.
+
+Stego is pre-release. There is no published Stego installer script, npm package, prebuilt desktop download, hosted web app, or mobile store build yet. Do not use upstream T3 Code installers or releases for this fork; build Stego from source instead.
 
 ## Requirements
 
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch Stego first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
+- Git
+- [Vite+](https://viteplus.dev/guide/) (`vp` installs and uses the repository-pinned Node version)
+- Rust stable, required for the pool daemon, transcript scanner, and native helpers
+- At least one installed, authenticated coding agent (provider) before starting a thread. You can launch Stego first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
-## Command line
+Install Vite+ if needed:
 
-Install the `t3` command to `~/.local/bin`:
-
-```bash
-# macOS / Linux
-curl -fsSL https://t3.codes/install.sh | sh
+```sh
+curl -fsSL https://vite.plus | bash
+# Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-```powershell
-# Windows (PowerShell)
-irm https://t3.codes/install.ps1 | iex
+## Build and run from source
+
+On Windows, clone with long paths enabled (the flag is harmless elsewhere):
+
+```sh
+git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git
+cd stego
+vp i
+vp run dev
 ```
 
-Set `STEGO_CHANNEL=nightly` for nightly builds or `STEGO_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
+Open the pairing URL printed by the dev runner. The first dev start also tries to build `stego-poold`; to build it explicitly, run:
 
-| Task                          | Command                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Start server and open web app | `t3` (or `t3 ./my-project`)                                             |
-| Start server without browser  | `t3 serve`                                                              |
-| Set up remote access          | `t3 up` ([Remote access](./remote-access.md))                           |
-| Run in the background         | `t3 service install` ([Background service](./background-service.md))    |
-| Update                        | `t3 update`                                                             |
-| Reclaim database space        | `t3 doctor` ([Details](./background-service.md#reclaim-database-space)) |
-| Uninstall                     | `t3 uninstall`                                                          |
+```sh
+vp run build:pool-core
+```
 
-If `t3` reports a server is already running, connect with `t3 pair` or pass a separate `--base-dir`. Run `t3 --help` for all commands.
+For a bundled local server build rather than the development server:
 
-### Intel Macs
-
-There is no standalone `t3` binary for Intel Macs—use the desktop app, or build a server from source with `vp` ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout)):
-
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd stego && vp i && vp run build:desktop
+```sh
+vp run build:desktop
 node apps/server/dist/bin.mjs
 ```
 
-## Desktop app
+Run `node apps/server/dist/bin.mjs --help` for the CLI commands available in that build. The user guides write CLI examples as `stego`; in a source checkout, substitute this `node apps/server/dist/bin.mjs` invocation.
 
-Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or install via a package manager:
+### Desktop app
 
-| Platform                | Command                                                        |
-| ----------------------- | -------------------------------------------------------------- |
-| macOS                   | `brew install --cask t3-code`                                  |
-| Windows                 | `winget install T3Tools.Stego` or `scoop install extras/stego` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                             |
-| Arch Linux              | `yay -S stego-bin` (or `yay -S stego-nightly-bin`)             |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#stego`    |
+There is no prebuilt Stego desktop release yet. During development, run the Electron shell from the repository root with:
 
-- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
-- **NixOS / Home Manager**: Add `pkgs.stego` to `environment.systemPackages` or `home.packages` (`stego-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
+```sh
+vp run dev:desktop
+```
 
-### The `t3` command
+Unsigned local desktop artifacts can be built on their host platforms:
 
-The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.
+```sh
+vp run dist:desktop:dmg    # macOS
+vp run dist:desktop:linux  # Linux AppImage
+vp run dist:desktop:win    # Windows installer
+```
 
-- **Open a folder in the running desktop app**: Run `t3 app` (or `t3 app ../my-project`) from a terminal, or drag folders from your file manager onto the desktop sidebar.
+Artifacts are written to `release/`. Platform prerequisites and additional architectures are documented in the [development runbook](https://github.com/KimDaeHyun00/stego/blob/main/docs/operations/00_development.md#desktop-artifacts).
 
 ### Windows Subsystem for Linux
 
@@ -71,10 +68,7 @@ Select a WSL distro in **Settings → Sharing & access** to run agents and proje
 
 ## Mobile app
 
-Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=dev.stego) (QR codes are also in **Settings → About → Mobile app**). The mobile app connects to a server on another machine via [remote access](./remote-access.md).
-
-- Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
-- If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
+There is no Stego App Store or Google Play release yet. The React Native and Nitro mobile clients are source-build development surfaces; see [apps/mobile README](https://github.com/KimDaeHyun00/stego/blob/main/apps/mobile/README.md) and [apps/mobile-nitro README](https://github.com/KimDaeHyun00/stego/blob/main/apps/mobile-nitro/README.md). A mobile client connects to a server on another machine via [remote access](./remote-access.md).
 
 ## Providers
 
@@ -102,7 +96,7 @@ Open **Settings → Providers** (web or desktop), select the environment, and en
 If a working CLI times out during Stego's readiness check, increase its probe deadline (in milliseconds) in the server's environment (or systemd override / `service.env`) and restart:
 
 ```bash
-STEGO_CODEX_PROBE_TIMEOUT_MS=60000 STEGO_CLAUDE_PROBE_TIMEOUT_MS=60000 t3 serve
+STEGO_CODEX_PROBE_TIMEOUT_MS=60000 STEGO_CLAUDE_PROBE_TIMEOUT_MS=60000 stego serve
 ```
 
 | Provider     | Environment variable                  |

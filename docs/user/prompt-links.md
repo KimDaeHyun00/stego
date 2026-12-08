@@ -2,6 +2,8 @@
 
 A prompt link opens Stego with a prefilled draft—useful for sharing prompts or adding one-click fixes in pull request comments.
 
+The `app.t3.codes` URLs in this guide use the inherited upstream-hosted web client; the Stego fork does not operate a hosted equivalent.
+
 Links **never** auto-send or change your permission mode, branch, or worktree. They only open a draft for you to review and send.
 
 ## Create a link
@@ -26,7 +28,7 @@ https://app.t3.codes/new?pr=owner/name/123&prompt=Fix%20the%20failing%20check
 
 ## How links open
 
-Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the current browser, or the download page (**Remember my choice** skips this next time).
+Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the current browser, or the upstream download page (**Remember my choice** skips this next time).
 
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).

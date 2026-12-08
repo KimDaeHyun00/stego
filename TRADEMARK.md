@@ -7,7 +7,7 @@ The [MIT License](./LICENSE) in this repository applies **only to the source cod
 T3 Tools, Inc. owns the following marks and brand assets, whether registered or unregistered:
 
 - The names **T3 Code**, **T3 Connect**, and **T3 Tools**
-- The **T3** wordmark, logos, application icons (including the brand assets in [`assets/`](./assets/) and `T3Wordmark`), and visual trade dress
+- The **T3** wordmark, logos, application icons (including `T3Wordmark` and any inherited upstream brand assets that remain in [`assets/`](./assets/)), and visual trade dress
 - Official domains (`t3.codes`, `app.t3.codes`) and official package or app store listings
 
 ## Forks and derivative projects
@@ -31,7 +31,7 @@ The only official T3 Code websites and distributions are:
 - Websites: [t3.codes](https://t3.codes) and [app.t3.codes](https://app.t3.codes)
 - Source repository and releases: [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code)
 - CLI package: [`t3` on npm](https://www.npmjs.com/package/t3)
-- Mobile apps: [iOS App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) and [Google Play](https://play.google.com/store/apps/details?id=dev.stego.t3code)
+- Mobile apps: [iOS App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) and [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code)
 
 ## Contact
 

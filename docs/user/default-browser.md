@@ -10,4 +10,4 @@ Choose **Stego** in **System Settings → Desktop & Dock → Default web browser
 
 - If the active thread has its browser panel open, the link opens as a new tab there; otherwise Stego opens a new no-project thread with the browser panel maximized so you can ask an agent about the page right away.
 - Pull request links for connected projects open in the PR view (when **Open pull requests in Stego** is enabled).
-- [Prompt links](./prompt-links.md) to `app.t3.codes` open as a draft.
+- [Prompt links](./prompt-links.md) to the upstream-hosted `app.t3.codes` web client open as a draft.
