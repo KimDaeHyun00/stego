@@ -1,5 +1,5 @@
 [workspace]
-members = ["pool-core", "transcript-scan"]
+members = ["pool-core", "provcore", "transcript-scan"]
 resolver = "3"
 
 [workspace.dependencies]

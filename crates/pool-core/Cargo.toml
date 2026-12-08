@@ -9,6 +9,8 @@ publish = false
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 chrono-tz = "0.10"
 crossbeam-channel = "0.5"
+base64 = "0.22"
+provcore = { path = "../provcore" }
 notify = "8"
 rayon = "1.12"
 rusqlite = { version = "0.43", features = ["bundled"] }
