@@ -845,6 +845,8 @@ export interface PooldClientOptions {
   ) => Effect.Effect<void, PooldClientError>;
   /** Asynchronous usage event frames are not request responses; they are correlated by subscriptionId. */
   readonly onUsageEvent?: (subscriptionId: number, event: unknown) => void;
+  /** Additional daemon environment, merged over the server process environment. */
+  readonly environment?: NodeJS.ProcessEnv;
 }
 
 type PooldOperation =
@@ -1404,6 +1406,9 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     const executablePath = yield* binary.resolve;
     const command = ChildProcess.make(executablePath, [], {
       cwd: config.cwd,
+      ...(input.environment === undefined
+        ? {}
+        : { env: input.environment, extendEnv: true as const }),
       stdin: {
         stream: "pipe",
         endOnDone: false,

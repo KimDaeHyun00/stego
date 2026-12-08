@@ -1,5 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - the suite seeds and grows real
 // transcript trees on disk, outside the service's Effect FileSystem.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -8,6 +10,7 @@ import * as NodeZlib from "node:zlib";
 
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -40,6 +43,8 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+// Native child handles are captured through NodeChildProcessSpawner.layerWithSpawn below.
+type NativeChildProcess = NodeChildProcess.ChildProcess;
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -138,6 +143,7 @@ const HOST_POOLD_PATH = NodePath.resolve(
   // oxlint-disable-next-line stego/no-global-process-runtime -- Integration tests must select the real host daemon binary even when provider behavior is faked as Linux.
   NodeOS.platform() === "win32" ? "stego-poold.exe" : "stego-poold",
 );
+const DEBUG_POOLD_EXISTS = NodeFS.existsSync(HOST_POOLD_PATH);
 
 const WINDOW: UsageSummaryInput = {
   timeZone: "UTC",
@@ -150,7 +156,11 @@ const setup = Effect.gen(function* () {
     NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "usage-service-test-")),
   );
   yield* Effect.addFinalizer(() =>
-    Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true })),
+    // Windows can release SQLite WAL/shared-memory handles one kernel tick after the owning daemon
+    // has exited; retries are confined to cleanup and are not used to synchronize test behavior.
+    Effect.promise(() =>
+      NodeFSP.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 10 }),
+    ),
   );
   const transcriptDir = NodePath.join(home, "claude", "projects", "proj");
   yield* Effect.promise(() => NodeFSP.mkdir(transcriptDir, { recursive: true }));
@@ -257,8 +267,15 @@ const layerService = (input: {
   readonly platform?: NodeJS.Platform;
   readonly hostname?: string;
   readonly secretStore?: Partial<ServerSecretStore.ServerSecretStore["Service"]>;
-}) =>
-  layerCursorUsageAccounts(CursorAccountReader.layer).pipe(
+  readonly onPooldSpawn?: (child: NativeChildProcess) => void;
+}) => {
+  const pooldSpawner = NodeChildProcessSpawner.layerWithSpawn((command, args, options) => {
+    const child = NodeChildProcess.spawn(command, args, options);
+    if (command.includes("stego-poold")) input.onPooldSpawn?.(child);
+    return child;
+  }).pipe(Layer.provide(NodeServices.layer));
+
+  return layerCursorUsageAccounts(CursorAccountReader.layer).pipe(
     Layer.provideMerge(AntigravityUsage.layer),
     Layer.provideMerge(MuseUsageHome.layer),
     Layer.provideMerge(ProviderHostLive.layer),
@@ -273,6 +290,9 @@ const layerService = (input: {
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), NodePath.join(input.home, input.prefix)),
     ),
+    // provideMerge precedence resolves to the earliest merge in the chain, so the capture
+    // spawner must precede NodeServices (whose own ChildProcessSpawner would shadow it).
+    Layer.provideMerge(pooldSpawner),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(Layer.succeed(HostProcess.Platform, input.platform ?? "linux")),
     Layer.provideMerge(Layer.succeed(HostProcess.Hostname, input.hostname ?? "usage-test-host")),
@@ -312,10 +332,60 @@ const layerService = (input: {
       }),
     ),
   );
+};
 
 function totalOutputTokens(summary: { buckets: readonly { totals: { outputTokens: number } }[] }) {
   return summary.buckets.reduce((sum, bucket) => sum + bucket.totals.outputTokens, 0);
 }
+
+/** Event-driven barrier used by daemon failure-injection tests; never polls the filesystem. */
+const waitForFileEvent = Effect.fnUntraced(function* (filePath: string): Effect.fn.Return<void> {
+  if (NodeFS.existsSync(filePath)) return;
+  const deferred = Deferred.makeUnsafe<void>();
+  const directory = NodePath.dirname(filePath);
+  const fileName = NodePath.basename(filePath);
+  const watcher = NodeFS.watch(directory, (_event, changed) => {
+    if ((changed === null || changed.toString() === fileName) && NodeFS.existsSync(filePath)) {
+      Deferred.doneUnsafe(deferred, Effect.void);
+    }
+  });
+  if (NodeFS.existsSync(filePath)) Deferred.doneUnsafe(deferred, Effect.void);
+  yield* Deferred.await(deferred).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        watcher.close();
+      }),
+    ),
+  );
+});
+
+/** Terminate only a child PID captured from this test's spawn handle, then wait for reaping. */
+const terminateCapturedProcess = Effect.fnUntraced(function* (child: NativeChildProcess) {
+  yield* Effect.promise(
+    () =>
+      new Promise<void>((resolve) => {
+        if (child.exitCode !== null || child.signalCode !== null) {
+          resolve();
+          return;
+        }
+        child.once("exit", () => resolve());
+        // oxlint-disable-next-line stego/no-global-process-runtime -- Killing a real child process must match the real host kernel, never the platform a test fakes for provider behavior.
+        if (NodeOS.platform() === "win32") {
+          NodeChildProcess.execFile(
+            "taskkill",
+            ["/pid", String(child.pid), "/T", "/F"],
+            () => undefined,
+          );
+          return;
+        }
+        try {
+          process.kill(child.pid!, "SIGKILL");
+        } catch {
+          // The process may already have exited; the exit listener above is the authoritative wait.
+        }
+      }),
+  );
+});
 
 const CURSOR_NOW = Date.parse("2026-08-02T12:00:00Z");
 const HOUR_MS = 60 * 60 * 1000;
@@ -2290,6 +2360,321 @@ describe("UsageService", () => {
         ),
       );
     }),
+  );
+
+  it.live.skipIf(!DEBUG_POOLD_EXISTS)(
+    "respawns a mid-scan crashed usage daemon, rehydrates SQLite state, and returns correct usage",
+    () =>
+      Effect.gen(function* () {
+        const { transcript, settings, home } = yield* setup;
+        yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+        const barrierStarted = NodePath.join(home, "scan-started.log");
+        const barrierRelease = NodePath.join(home, "scan-release");
+        const spawned: NativeChildProcess[] = [];
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+          // A failing assertion must never strand the daemon inside the scan barrier: the usage
+          // actor is single-threaded, so a wedged scan would block the shutdown flush and hang
+          // scope close. Finalizers run in reverse registration order, so this release write
+          // lands before the service's own shutdown effects.
+          yield* Effect.addFinalizer(() =>
+            Effect.promise(() => NodeFSP.writeFile(barrierRelease, "release")).pipe(Effect.ignore),
+          );
+          const cold = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(cold), 5);
+          yield* service.awaitPersisted;
+
+          yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 7)));
+          const read = yield* Effect.forkChild(service.readSummary(WINDOW));
+          yield* waitForFileEvent(barrierStarted);
+          const crashed = spawned[0];
+          assert.isDefined(crashed);
+          if (crashed !== undefined) {
+            yield* terminateCapturedProcess(crashed);
+          }
+          yield* Effect.promise(() => NodeFSP.writeFile(barrierRelease, "release"));
+          const recovered = yield* Fiber.join(read);
+          assert.strictEqual(totalOutputTokens(recovered), 12);
+          assert.strictEqual(recovered.buckets[0]?.costUsd, 12);
+          const stages = (yield* Effect.promise(() => NodeFSP.readFile(barrierStarted, "utf8")))
+            .trim()
+            .split(/\r?\n/);
+          assert.deepStrictEqual(stages, [
+            "incremental-before-size-revalidate",
+            "incremental-before-size-revalidate",
+          ]);
+          yield* Effect.forEach(spawned, (handle) => terminateCapturedProcess(handle));
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-daemon-midscan-crash-test",
+              home,
+              settings,
+              ratesDocument: {
+                "claude-fable-5": { input_cost_per_token: 0, output_cost_per_token: 1 },
+              },
+              environment: {
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_FILE_NAME: NodePath.basename(transcript),
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_STAGE: "incremental-before-size-revalidate",
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_STARTED: barrierStarted,
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_RELEASE: barrierRelease,
+              },
+              onPooldSpawn: (handle) => spawned.push(handle),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.live.skipIf(!DEBUG_POOLD_EXISTS)(
+    "quarantines a corrupted usage SQLite store and cold-scans instead of serving partial cache",
+    () =>
+      Effect.gen(function* () {
+        const { transcript, settings, home } = yield* setup;
+        yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+        const prefix = "usage-service-sqlite-corruption-test";
+        const spawned: NativeChildProcess[] = [];
+        let nextHandleToStop = 0;
+        const stopSpawnedDaemons = Effect.suspend(() => {
+          const handles = spawned.slice(nextHandleToStop);
+          nextHandleToStop = spawned.length;
+          return Effect.forEach(handles, (handle) => terminateCapturedProcess(handle));
+        });
+        yield* Effect.gen(function* () {
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const storePath = NodePath.join(stateDir, "usage-scan-cache-v1.sqlite");
+          const scanOnce = Effect.scoped(
+            Effect.gen(function* () {
+              const service = yield* UsageService.make;
+              const summary = yield* service.readSummary(WINDOW);
+              yield* service.awaitPersisted;
+              return summary;
+            }),
+          );
+
+          const initial = yield* scanOnce;
+          assert.strictEqual(totalOutputTokens(initial), 5);
+          assert.isTrue(NodeFS.existsSync(storePath));
+          assert.strictEqual(spawned.length, 1);
+          yield* stopSpawnedDaemons;
+          yield* Effect.promise(async () => {
+            await NodeFSP.writeFile(storePath, "not a sqlite database image".repeat(256));
+            await NodeFSP.rm(`${storePath}-wal`, { force: true });
+            await NodeFSP.rm(`${storePath}-shm`, { force: true });
+          });
+
+          const recovered = yield* scanOnce;
+          assert.strictEqual(totalOutputTokens(recovered), 5);
+          assert.strictEqual(recovered.buckets[0]?.records, 1);
+          yield* stopSpawnedDaemons;
+          const names = yield* Effect.promise(() => NodeFSP.readdir(stateDir));
+          assert.isTrue(
+            names.some((name) => name.startsWith("usage-scan-cache-v1.sqlite.corrupt-")),
+          );
+          assert.isTrue(NodeFS.existsSync(storePath));
+          assert.isAbove((yield* Effect.promise(() => NodeFSP.stat(storePath))).size, 0);
+
+          const rehydrated = yield* scanOnce;
+          assert.strictEqual(totalOutputTokens(rehydrated), 5);
+          assert.strictEqual(rehydrated.buckets[0]?.records, 1);
+          yield* stopSpawnedDaemons;
+        }).pipe(
+          Effect.provide(
+            layerService({
+              prefix,
+              home,
+              settings,
+              // oxlint-disable-next-line stego/no-global-process-runtime -- The quarantine locking behavior under test is the real host kernel's, not the faked provider platform's.
+              platform: NodeOS.platform(),
+              onPooldSpawn: (handle) => spawned.push(handle),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.live.skipIf(!DEBUG_POOLD_EXISTS)(
+    "rolls back a mid-flush crashed usage daemon commit and rescans without partial rows",
+    () =>
+      Effect.gen(function* () {
+        const { transcript, settings, home } = yield* setup;
+        const initialContent = claudeLine(1, 5);
+        yield* Effect.promise(() => NodeFSP.writeFile(transcript, initialContent));
+        const crashArming = NodePath.join(home, "crash-before-commit");
+        const spawned: NativeChildProcess[] = [];
+        const readCommittedStore = (storePath: string) =>
+          Effect.sync(() => {
+            // A crashed daemon leaves the WAL behind; opening read-write performs the same
+            // recovery the next daemon open would, exposing exactly the committed rows.
+            const db = new NodeSqlite.DatabaseSync(storePath);
+            try {
+              const meta = db
+                .prepare("SELECT key, value FROM meta")
+                .all() as unknown as ReadonlyArray<{
+                readonly key: string;
+                readonly value: string;
+              }>;
+              const files = db
+                .prepare(
+                  "SELECT path, size, resume_offset, payload FROM files ORDER BY cache_order",
+                )
+                .all() as unknown as ReadonlyArray<{
+                readonly path: string;
+                readonly size: number;
+                readonly resume_offset: number;
+                readonly payload: Uint8Array;
+              }>;
+              return {
+                meta: Object.fromEntries(meta.map((row) => [row.key, row.value])),
+                files: files.map((row) => ({
+                  ...row,
+                  payload: Buffer.from(row.payload).toString("hex"),
+                })),
+              };
+            } finally {
+              db.close();
+            }
+          });
+        yield* Effect.gen(function* () {
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const storePath = NodePath.join(stateDir, "usage-scan-cache-v1.sqlite");
+          const service = yield* UsageService.make;
+          const cold = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(cold), 5);
+          yield* service.awaitPersisted;
+          assert.strictEqual(spawned.length, 1);
+          const baseline = yield* readCommittedStore(storePath);
+          assert.strictEqual(baseline.files.length, 1);
+          assert.strictEqual(baseline.files[0]?.size, Buffer.byteLength(initialContent));
+
+          // Arm the pre-commit crash hook and dirty daemon memory with an append. While armed
+          // the daemon never schedules an automatic flush, so the next commit attempt is driven
+          // by an explicit usageFlush and always aborts after row writes but before commit.
+          yield* Effect.promise(() => NodeFSP.writeFile(crashArming, "armed"));
+          yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 7)));
+          const grown = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(grown), 12);
+
+          yield* service.awaitPersisted;
+          const crashed = spawned[0];
+          assert.isDefined(crashed);
+          if (crashed !== undefined) {
+            yield* Effect.promise(
+              () =>
+                new Promise<void>((resolve) => {
+                  if (crashed.exitCode !== null || crashed.signalCode !== null) {
+                    resolve();
+                    return;
+                  }
+                  crashed.once("exit", () => resolve());
+                }),
+            );
+          }
+
+          // The interrupted transaction must roll back wholesale: row bytes and the generation
+          // marker are exactly the pre-append baseline, never a partial batch.
+          const afterCrash = yield* readCommittedStore(storePath);
+          assert.deepStrictEqual(afterCrash, baseline);
+
+          yield* Effect.promise(() => NodeFSP.rm(crashArming, { force: true }));
+          const recovered = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(recovered), 12);
+          assert.strictEqual(recovered.buckets[0]?.records, 2);
+          yield* service.awaitPersisted;
+          // Exactly one crash: the respawned daemon rehydrates clean state and stays alive.
+          assert.strictEqual(spawned.length, 2);
+          assert.isNull(spawned[1]?.exitCode);
+          assert.isNull(spawned[1]?.signalCode);
+          const repersisted = yield* readCommittedStore(storePath);
+          assert.strictEqual(repersisted.files.length, 1);
+          assert.strictEqual(
+            repersisted.files[0]?.size,
+            Buffer.byteLength(initialContent + claudeLine(2, 7)),
+          );
+          yield* Effect.forEach(spawned, (handle) => terminateCapturedProcess(handle));
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-interrupted-flush-test",
+              home,
+              settings,
+              // oxlint-disable-next-line stego/no-global-process-runtime -- The interrupted-commit recovery under test runs on the real host kernel, not the faked provider platform.
+              platform: NodeOS.platform(),
+              environment: {
+                STEGO_USAGE_STORE_TEST_CRASH_BEFORE_COMMIT_FILE: crashArming,
+              },
+              onPooldSpawn: (handle) => spawned.push(handle),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.live.skipIf(!DEBUG_POOLD_EXISTS)(
+    "treats a rewrite during an incremental daemon scan as dirty instead of committing a racing snapshot",
+    () =>
+      Effect.gen(function* () {
+        const { transcript, settings, home } = yield* setup;
+        const initialContent = claudeLine(1, 5);
+        const appendedContent = initialContent + claudeLine(2, 7);
+        const rewrittenContent = appendedContent + claudeLine(3, 11);
+        assert.notStrictEqual(
+          Buffer.byteLength(appendedContent),
+          Buffer.byteLength(rewrittenContent),
+        );
+        yield* Effect.promise(() => NodeFSP.writeFile(transcript, initialContent));
+        const barrierStarted = NodePath.join(home, "scan-started.log");
+        const barrierRelease = NodePath.join(home, "scan-release");
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+          // Same teardown wedge protection as the mid-scan crash test: a stranded barrier scan
+          // would block the single-threaded usage actor and hang the shutdown flush.
+          yield* Effect.addFinalizer(() =>
+            Effect.promise(() => NodeFSP.writeFile(barrierRelease, "release")).pipe(Effect.ignore),
+          );
+          assert.strictEqual(totalOutputTokens(yield* service.readSummary(WINDOW)), 5);
+          yield* service.awaitPersisted;
+
+          yield* Effect.promise(() => NodeFSP.writeFile(transcript, appendedContent));
+          const read = yield* Effect.forkChild(service.readSummary(WINDOW));
+          yield* waitForFileEvent(barrierStarted);
+          yield* Effect.promise(async () => {
+            await NodeFSP.writeFile(transcript, rewrittenContent);
+            await NodeFSP.writeFile(barrierRelease, "release");
+          });
+          const racing = yield* Fiber.join(read);
+          assert.strictEqual(totalOutputTokens(racing), 5);
+          const claudeSource = racing.sources.find(
+            (source) => source.fingerprint.provider === "claude",
+          );
+          assert.strictEqual(claudeSource?.status, "partial");
+
+          const stable = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(stable), 23);
+          assert.strictEqual(stable.buckets[0]?.records, 3);
+          assert.strictEqual(
+            stable.sources.find((source) => source.fingerprint.provider === "claude")?.status,
+            "ok",
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-rewrite-during-scan-test",
+              home,
+              settings,
+              environment: {
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_FILE_NAME: NodePath.basename(transcript),
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_STAGE: "incremental-before-size-revalidate",
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_STARTED: barrierStarted,
+                STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_RELEASE: barrierRelease,
+              },
+            }),
+          ),
+        );
+      }),
   );
 
   it.effect.each([4, 14])(

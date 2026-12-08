@@ -435,6 +435,7 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(spawner)) return undefined;
     return yield* PooldClient.make({
       rehydrate: rehydrateUsageDaemon,
+      environment: hostEnvironment,
       onUsageEvent: () => {
         // Watcher-driven daemon mutations make every scanGeneration-keyed memory summary stale.
         // The map is declared later in service initialization; events only arrive after spawn.
