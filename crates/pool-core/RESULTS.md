@@ -205,3 +205,68 @@ a small deterministic document rather than the production multi-megabyte rates c
 incremental mutation was approximately 24 KiB appended plus 152 KiB new-session input for
 Claude, and 5.4 KiB appended plus 179 KiB new-session input for Codex. No real user data or
 network access was used.
+
+## M4 warm-path performance fix — per-file rollup reuse in the daemon
+
+Date: 2026-12-08, branch `feat/m4-perf-fix`. The payoff measurement above showed the daemon
+losing 8x/4x on warm distinct-window aggregation queries. A measured breakdown (method and
+raw artifacts in `crates-scratch/m4-perf-fix/STEP0-BREAKDOWN.md`) refuted the initial
+wire-dominated hypothesis: summarize responses are only ~8-10 KB at this scale, and the cost
+was daemon-side compute — `aggregate_sources` re-priced and re-bucketed all ~30k records on
+every query (20.3 ms Claude / 26.4 ms Codex), plus a per-prepare `unresolvedServiceTierRecords`
+scan that serialized every codex record's identity JSON (~25 ms, codex only).
+
+The fix mirrors the TypeScript pipeline's structural advantage inside the daemon:
+
+- Per-file pre-aggregated rollups (`build_file_rollup` in `usage_aggregate.rs`): `(day,
+  alias-mapped model)` partial buckets plus pre-filter file facts (`rawDays`, `hasDedupeKey`),
+  cached in the usage actor keyed by path and validated by a new per-file content serial that
+  bumps on every cache replacement or in-place service-tier correction. Rollup contexts key on
+  timeZone + priceOverrides + modelAliases + modelFilter; a rates update clears the cache.
+  Eligibility mirrors `canUseRollup` in `UsageService.ts`: daily resolution only, no tail
+  records, no internal duplicate keys, path unique across the aggregate input, every dedupe
+  key globally unique and absent from external rows, and no cross-file session involvement
+  for codex (conservative per-generation shared-session memo plus per-query fallback/external
+  session intersection). One deviation is deliberate: unresolved service-tier markers do not
+  disqualify, because the content serial already invalidates the rollup exactly when a
+  correction mutates the file — the TypeScript disqualifier exists only because its WeakMap
+  keys on object identity and cannot see mutations.
+- `unresolvedServiceTierRecords` occurrence scanning is memoized per scan generation; only
+  the window filter is query-dependent.
+
+Parity held byte-exact everywhere: `ingestion_shadow_parity.mjs` reports zero diffs across
+all 21 comparisons including the aggregation matrix (canonical bucket bytes and
+insertion-order revision bytes), and the benchmark's cross-process semantic parity check
+matched exactly in every measured phase for both providers.
+
+Median-of-3 wall measurements, same machine and harness as the payoff table above
+(raw: `crates-scratch/m4-perf-fix/rollup-{claude,codex}.json`, baselines in
+`baseline-{claude,codex}.json`):
+
+| corpus                      |                    phase | legacy wall | daemon before | daemon after | before ratio | after ratio |
+| --------------------------- | -----------------------: | ----------: | ------------: | -----------: | -----------: | ----------: |
+| Claude 32 files / 51.80 MiB |           cold hydration |     197.4ms |       216.4ms |      173.3ms |        1.04x |       1.14x |
+| Claude 32 files / 51.80 MiB | warm incremental refresh |      14.5ms |        47.9ms |       21.9ms |        0.35x |       0.66x |
+| Claude 32 files / 51.80 MiB |     warm aggregate query |    2.27ms/q |     32.57ms/q |     3.66ms/q |        0.12x |       0.62x |
+| Codex 50 files / 51.09 MiB  |           cold hydration |     230.5ms |       258.0ms |      199.3ms |        1.08x |       1.16x |
+| Codex 50 files / 51.09 MiB  | warm incremental refresh |      38.5ms |        93.6ms |       60.4ms |        0.49x |       0.64x |
+| Codex 50 files / 51.09 MiB  |     warm aggregate query |   12.53ms/q |     66.16ms/q |     7.15ms/q |        0.24x |   **1.75x** |
+
+(Legacy/before baselines differ slightly across measurement days because the corpus is
+re-copied per run; the before column uses the same-day reproduction in
+`baseline-{claude,codex}.json` where phases overlap, and the original payoff medians
+otherwise. All rows on the after side are same-day medians with exact parity.)
+
+Per-query daemon compute after the fix (self-reported, probe artifacts
+`probe-rollup-{claude,codex}.json`): aggregation 20.3/26.4 ms -> **0.07/0.10 ms**,
+materialize 1.7/3.0 ms -> 0.36/0.11 ms, codex prepare compute 25.5 ms -> 1.2 ms.
+
+Honest remainder: at this corpus size the warm distinct-window query is now dominated by
+fixed costs both modes share (TypeScript scan-dir/settings/revision path, ~2-3 ms) plus the
+daemon's two wire round trips (~2 ms of pipe latency on Windows). The Claude query ratio
+0.62x is within noise of those fixed floors — the daemon's own aggregation work is now
+0.1 ms of a 3.7 ms query — while Codex, whose legacy per-record cost is real, is 1.75x
+_faster_ than legacy. Closing the residual Claude gap requires cutting daemon-specific
+round-trip latency (e.g. a combined prepare+summarize fast path), and the warm incremental
+refresh gap (0.64-0.66x) lives in the scan/ingestion path rather than aggregation; both are
+deliberately out of scope here because they are not rollup-shaped problems.

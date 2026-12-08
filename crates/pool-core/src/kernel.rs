@@ -30,8 +30,8 @@ use crate::legacy_import::import_legacy_cache;
 use crate::scan::{ScanBatchEntry, ScanDocument, ScanOptions, ScanResponseMode};
 use crate::types::*;
 use crate::usage_aggregate::{
-    AggregateFile, AggregateRecord, AggregateSource, UsageAggregateInput, aggregate_sources,
-    resolve_model_aliases,
+    AggregateFile, AggregateRecord, AggregateSource, FileRollup, UsageAggregateInput,
+    aggregate_sources, build_file_rollup, resolve_model_aliases,
 };
 use crate::usage_ingest::{
     ReconcileMode, UsageIngestion, UsagePrepareOptions, UsageSourceManifestEntry,
@@ -331,6 +331,7 @@ enum Response {
         effective_scanned_at_ms: f64,
         from_memory: bool,
         ingest_duration_ms: f64,
+        materialize_duration_ms: f64,
         aggregation_duration_ms: f64,
         cache_dirty: bool,
         provisional: bool,
@@ -351,6 +352,7 @@ enum Response {
         unlisted_rate_models: Vec<String>,
         unresolved_service_tier_records: Vec<Value>,
         source_diagnostics: Vec<Value>,
+        prepare_duration_ms: f64,
     },
     UsageSubscribed {
         id: u64,
@@ -616,6 +618,51 @@ struct UsageActor {
     rates_fetched_at_ms: f64,
     rate_table: RateTable,
     last_prepare: Option<PreparedSnapshot>,
+    /// Per-file pre-aggregated rollups keyed by path, validated by ingestion content serial.
+    /// Mirrors the TypeScript `fileRollupCache`: distinct-window queries then cost
+    /// bucket-merges instead of re-pricing every row.
+    rollup_cache: std::collections::HashMap<String, FileRollupEntry>,
+    /// Per-file eligibility facts keyed by path, validated by ingestion content serial.
+    analysis_cache: std::collections::HashMap<String, (u64, FileAnalysis)>,
+    /// Sessions appearing in two or more distinct codex ingestion files. Conservative superset
+    /// of the per-query shared-session set (it includes files outside the aggregate input);
+    /// rolling up a file absent from it is always exact.
+    shared_sessions_memo: Option<(u64, std::collections::HashSet<String>)>,
+}
+
+struct FileRollupEntry {
+    serial: u64,
+    contexts: std::collections::HashMap<String, std::sync::Arc<FileRollup>>,
+    context_order: Vec<String>,
+}
+
+struct FileAnalysis {
+    has_internal_duplicate_key: bool,
+    unique_dedupe_keys: Vec<String>,
+    session_ids: std::collections::HashSet<String>,
+}
+
+const FILE_ROLLUP_CONTEXT_LIMIT: usize = 2;
+
+fn analyze_file(entry: &crate::usage_ingest::CachedFile) -> FileAnalysis {
+    let mut keys = std::collections::HashSet::new();
+    let mut duplicates = false;
+    let mut sessions = std::collections::HashSet::new();
+    for record in entry.records.iter().chain(entry.tail_records.iter()) {
+        if let Some(key) = &record.dedupe_key
+            && !keys.insert(key.clone())
+        {
+            duplicates = true;
+        }
+        if !record.session_id.is_empty() {
+            sessions.insert(record.session_id.clone());
+        }
+    }
+    FileAnalysis {
+        has_internal_duplicate_key: duplicates,
+        unique_dedupe_keys: keys.into_iter().collect(),
+        session_ids: sessions,
+    }
 }
 
 struct UsageSubscription {
@@ -669,6 +716,9 @@ impl UsageActor {
             rates_fetched_at_ms: 0.0,
             rate_table: RateTable::default(),
             last_prepare: None,
+            rollup_cache: std::collections::HashMap::new(),
+            analysis_cache: std::collections::HashMap::new(),
+            shared_sessions_memo: None,
         }
     }
 
@@ -916,6 +966,7 @@ impl UsageActor {
         self.last_window_start_ms = options.window_start_ms;
         self.last_retention_cutoff_ms = options.retention_cutoff_ms;
         let prepared_at_ms = unix_now_ms_kernel();
+        let prepare_started = Instant::now();
         let ingest_started = Instant::now();
         match self.ingestion.prepare(&options) {
             Ok(outcome) => {
@@ -969,6 +1020,7 @@ impl UsageActor {
                     unlisted_rate_models,
                     unresolved_service_tier_records: outcome.unresolved_service_tier_records,
                     source_diagnostics,
+                    prepare_duration_ms: prepare_started.elapsed().as_secs_f64() * 1000.0,
                 }
             }
             Err(error) => Response::Error { id, message: error },
@@ -992,6 +1044,7 @@ impl UsageActor {
         self.rate_table = parse_rate_table(&document);
         self.rates_version = Some(rates_version);
         self.rates_fetched_at_ms = fetched_at_ms;
+        self.rollup_cache.clear();
         Response::UsageRatesUpdated {
             id,
             accepted: true,
@@ -1038,23 +1091,249 @@ impl UsageActor {
         out
     }
 
-    fn transcript_aggregate_sources(&self, snapshot: &PreparedSnapshot) -> Vec<AggregateSource> {
+    /// Build the transcript half of the aggregate input. Files that are isolated in the
+    /// ingestion cache attach a pre-aggregated rollup instead of materialized rows; everything
+    /// else materializes rows exactly as the row path expects. Rollup reuse is the warm-query
+    /// fast path mirroring `preAggregateFileRecords` in the TypeScript pipeline.
+    fn transcript_aggregate_sources(
+        &mut self,
+        snapshot: &PreparedSnapshot,
+        input: &UsageAggregateInput,
+        overrides: &RateTable,
+        aliases: &std::collections::HashMap<String, String>,
+        externals: &[AggregateSource],
+        context_key: Option<&str>,
+    ) -> Vec<AggregateSource> {
         let cutoff = snapshot.window_start_ms.max(snapshot.retention_cutoff_ms);
+        let is_daily = input.resolution != "hour";
+
+        // External inputs are never rollup files, but their keys and sessions decide whether
+        // transcript files are isolated enough to use one.
+        let mut external_keys = std::collections::HashSet::new();
+        let mut external_sessions = std::collections::HashSet::new();
+        for source in externals {
+            for file in source.files.iter().flatten() {
+                for record in &file.records {
+                    if let Some(key) = &record.dedupe_key {
+                        external_keys.insert(key.clone());
+                    }
+                    if !record.session_id.is_empty() {
+                        external_sessions.insert(record.session_id.clone());
+                    }
+                }
+            }
+        }
+
+        // Conservative shared-session memo over all codex ingestion files, recomputed only
+        // when ingestion state changes. A file whose sessions are absent here cannot share a
+        // session with any other transcript file in any query.
+        let generation = self.ingestion.scan_generation;
+        let memo_stale = self
+            .shared_sessions_memo
+            .as_ref()
+            .is_none_or(|(memo_gen, _)| *memo_gen != generation);
+        if memo_stale {
+            let mut first_path: std::collections::HashMap<String, String> =
+                std::collections::HashMap::new();
+            let mut shared = std::collections::HashSet::new();
+            for (path, entry) in self.ingestion.files.iter() {
+                if entry.provider.as_str() != "codex" {
+                    continue;
+                }
+                let mut local = std::collections::HashSet::new();
+                for record in entry.records.iter().chain(entry.tail_records.iter()) {
+                    if !record.session_id.is_empty() {
+                        local.insert(record.session_id.clone());
+                    }
+                }
+                for session in local {
+                    match first_path.get(&session) {
+                        None => {
+                            first_path.insert(session, path.clone());
+                        }
+                        Some(first) if first != path => {
+                            shared.insert(session.clone());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            self.shared_sessions_memo = Some((generation, shared));
+        }
+
+        // Plan file membership exactly like the row path did: walked files plus retained
+        // deleted history, per source.
+        let mut source_plans: Vec<Vec<(String, bool)>> = Vec::new();
+        for scanned in &snapshot.sources {
+            let mut live = std::collections::HashSet::new();
+            let mut plan = Vec::new();
+            if let Some(scanned_files) = &scanned.files {
+                for file in scanned_files {
+                    live.insert(file.path.clone());
+                    let backed = self
+                        .ingestion
+                        .files
+                        .get(&file.path)
+                        .is_some_and(|entry| entry.provider == scanned.provider);
+                    if !backed && scanned.provider.as_str() == "codex" {
+                        // Fallback rows are invisible to the ingestion-shared-session memo, so
+                        // their sessions must disqualify codex rollups exactly like external
+                        // rows do; otherwise the row path could miss a shared-session rewrite.
+                        for record in &file.records {
+                            if !record.session_id.is_empty() {
+                                external_sessions.insert(record.session_id.clone());
+                            }
+                        }
+                    }
+                    plan.push((file.path.clone(), backed));
+                }
+            }
+            for (path, entry) in self.ingestion.files.iter() {
+                if entry.provider == scanned.provider
+                    && entry.mtime_ms >= cutoff
+                    && !live.contains(path)
+                    && file_parent_within(path, &scanned.dir)
+                {
+                    plan.push((path.clone(), true));
+                }
+            }
+            source_plans.push(plan);
+        }
+        let mut path_counts: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
+        for plan in &source_plans {
+            for (path, _) in plan {
+                *path_counts.entry(path.clone()).or_insert(0) += 1;
+            }
+        }
+        for source in externals {
+            for file in source.files.iter().flatten() {
+                *path_counts.entry(file.path.clone()).or_insert(0) += 1;
+            }
+        }
+
+        // Decide rollup eligibility per ingestion-backed file and build/fetch rollups. This
+        // phase mutates the caches; assembly below only reads.
+        let mut decisions: std::collections::HashMap<String, Option<std::sync::Arc<FileRollup>>> =
+            std::collections::HashMap::new();
+        {
+            let ingestion = &self.ingestion;
+            let analysis_cache = &mut self.analysis_cache;
+            let rollup_cache = &mut self.rollup_cache;
+            let rate_table = &self.rate_table;
+            let shared_memo = self.shared_sessions_memo.as_ref().map(|(_, shared)| shared);
+            for (source_index, plan) in source_plans.iter().enumerate() {
+                let provider = snapshot.sources[source_index].provider.as_str().to_owned();
+                for (path, backed) in plan {
+                    if decisions.contains_key(path) {
+                        continue;
+                    }
+                    let mut decision = None;
+                    if *backed && is_daily && context_key.is_some() {
+                        let context_key = context_key.unwrap_or_default();
+                        if let (Some(entry), Some(serial)) =
+                            (ingestion.files.get(path), ingestion.file_serial(path))
+                        {
+                            if analysis_cache
+                                .get(path)
+                                .is_none_or(|(cached_serial, _)| *cached_serial != serial)
+                            {
+                                let analysis = analyze_file(entry);
+                                analysis_cache.insert(path.clone(), (serial, analysis));
+                            }
+                            let analysis =
+                                &analysis_cache.get(path).expect("analysis inserted above").1;
+                            // Unresolved service-tier markers intentionally do not
+                            // disqualify: a correction mutates the file in place, which bumps
+                            // its content serial and invalidates the rollup exactly. The
+                            // TypeScript disqualifier exists because its cache keys on object
+                            // identity and cannot see the mutation; the serial can.
+                            let isolated = entry.tail_records.is_empty()
+                                && !analysis.has_internal_duplicate_key
+                                && path_counts.get(path).copied().unwrap_or(0) == 1
+                                && analysis.unique_dedupe_keys.iter().all(|key| {
+                                    ingestion.dedupe_key_counts.get(key).copied().unwrap_or(0) <= 1
+                                        && !external_keys.contains(key)
+                                })
+                                && (provider != "codex"
+                                    || (analysis
+                                        .session_ids
+                                        .iter()
+                                        .all(|session| !external_sessions.contains(session))
+                                        && shared_memo.is_none_or(|shared| {
+                                            analysis
+                                                .session_ids
+                                                .iter()
+                                                .all(|session| !shared.contains(session))
+                                        })));
+                            if isolated {
+                                let entry_rollups = rollup_cache
+                                    .entry(path.clone())
+                                    .or_insert_with(|| FileRollupEntry {
+                                        serial,
+                                        contexts: std::collections::HashMap::new(),
+                                        context_order: Vec::new(),
+                                    });
+                                if entry_rollups.serial != serial {
+                                    entry_rollups.serial = serial;
+                                    entry_rollups.contexts.clear();
+                                    entry_rollups.context_order.clear();
+                                }
+                                if !entry_rollups.contexts.contains_key(context_key) {
+                                    let rollup = build_file_rollup(
+                                        &provider,
+                                        &entry.records,
+                                        &input.time_zone,
+                                        rate_table,
+                                        overrides,
+                                        aliases,
+                                        input.model_filter.as_ref(),
+                                    );
+                                    while entry_rollups.context_order.len()
+                                        >= FILE_ROLLUP_CONTEXT_LIMIT
+                                    {
+                                        let oldest = entry_rollups.context_order.remove(0);
+                                        entry_rollups.contexts.remove(&oldest);
+                                    }
+                                    entry_rollups.context_order.push(context_key.to_owned());
+                                    entry_rollups.contexts.insert(
+                                        context_key.to_owned(),
+                                        std::sync::Arc::new(rollup),
+                                    );
+                                }
+                                decision = entry_rollups.contexts.get(context_key).cloned();
+                            }
+                        }
+                    }
+                    decisions.insert(path.clone(), decision);
+                }
+            }
+        }
+
+        // Assemble the aggregate input, materializing rows only for files without a rollup.
         snapshot
             .sources
             .iter()
-            .map(|scanned| {
+            .zip(source_plans.iter())
+            .map(|(scanned, plan)| {
                 let provider = scanned.provider.as_str().to_owned();
                 let mut files = Vec::new();
-                let mut live = std::collections::HashSet::new();
-                if let Some(scanned_files) = &scanned.files {
-                    for file in scanned_files {
-                        live.insert(file.path.clone());
-                        let (records, malformed) = self
-                            .ingestion
+                for (path, backed) in plan {
+                    let rollup = decisions.get(path).cloned().flatten();
+                    let (records, malformed) = if rollup.is_some() {
+                        (
+                            Vec::new(),
+                            self.ingestion
+                                .files
+                                .get(path)
+                                .map(|entry| entry.malformed_records.clone())
+                                .unwrap_or_default(),
+                        )
+                    } else {
+                        self.ingestion
                             .files
-                            .get(&file.path)
-                            .filter(|entry| entry.provider == scanned.provider)
+                            .get(path)
+                            .filter(|entry| *backed && entry.provider == scanned.provider)
                             .map(|entry| {
                                 (
                                     entry
@@ -1069,40 +1348,33 @@ impl UsageActor {
                                 )
                             })
                             .unwrap_or_else(|| {
-                                (
-                                    file.records
-                                        .iter()
-                                        .map(|record| {
-                                            AggregateRecord::from_payload(&provider, record)
-                                        })
-                                        .collect(),
-                                    file.malformed_records.clone(),
-                                )
-                            });
-                        files.push(AggregateFile {
-                            path: file.path.clone(),
-                            records,
-                            malformed_records: malformed,
-                        });
-                    }
-                }
-                for (path, entry) in self.ingestion.files.iter() {
-                    if entry.provider == scanned.provider
-                        && entry.mtime_ms >= cutoff
-                        && !live.contains(path)
-                        && file_parent_within(path, &scanned.dir)
-                    {
-                        files.push(AggregateFile {
-                            path: path.clone(),
-                            records: entry
-                                .records
-                                .iter()
-                                .chain(entry.tail_records.iter())
-                                .map(|record| AggregateRecord::from_payload(&provider, record))
-                                .collect(),
-                            malformed_records: entry.malformed_records.clone(),
-                        });
-                    }
+                                // Walked file without an ingestion entry: fall back to the
+                                // scan payload exactly like the row path did.
+                                scanned
+                                    .files
+                                    .iter()
+                                    .flatten()
+                                    .find(|file| file.path == *path)
+                                    .map(|file| {
+                                        (
+                                            file.records
+                                                .iter()
+                                                .map(|record| {
+                                                    AggregateRecord::from_payload(&provider, record)
+                                                })
+                                                .collect(),
+                                            file.malformed_records.clone(),
+                                        )
+                                    })
+                                    .unwrap_or_default()
+                            })
+                    };
+                    files.push(AggregateFile {
+                        path: path.clone(),
+                        records,
+                        malformed_records: malformed,
+                        rollup,
+                    });
                 }
                 AggregateSource {
                     ordinal: scanned.ordinal,
@@ -1119,8 +1391,6 @@ impl UsageActor {
                     status: Some(scanned.status.clone()),
                     message: scanned.message.clone(),
                     refreshing: false,
-                    // Missing directories still contribute retained deleted history; `files` is
-                    // aggregation input here, not the live-walk wire shape.
                     files: Some(files),
                     live_files_missing: scanned.files.is_none(),
                     transcript: true,
@@ -1174,6 +1444,7 @@ impl UsageActor {
                     ));
                 }
                 out.push(AggregateFile {
+                    rollup: None,
                     path: file
                         .get("path")
                         .and_then(Value::as_str)
@@ -1318,16 +1589,51 @@ impl UsageActor {
                 .cloned()
                 .or_else(|| pricing.get("modelFilter").cloned()),
         };
-        let mut sources = self.transcript_aggregate_sources(&snapshot);
-        for external in &external_sources {
-            match self.decode_external_source(external) {
-                Ok(source) => sources.push(source),
-                Err(message) => return Response::Error { id, message },
-            }
-        }
         let overrides =
             create_override_rate_table(pricing.get("priceOverrides").unwrap_or(&Value::Null));
         let aliases = resolve_model_aliases(pricing.get("modelAliases"));
+        let materialize_started = Instant::now();
+        let mut externals = Vec::with_capacity(external_sources.len());
+        for external in &external_sources {
+            match self.decode_external_source(external) {
+                Ok(source) => externals.push(source),
+                Err(message) => return Response::Error { id, message },
+            }
+        }
+        // Rollup context: the pricing and bucketing inputs a pre-aggregated file depends on.
+        // Rates content is excluded because a rates update clears the whole cache instead.
+        let context_key = if aggregate_input.resolution == "hour" {
+            None
+        } else {
+            // NUL is a safe separator: JSON serialization never emits a raw NUL byte.
+            Some(
+                [
+                    aggregate_input.time_zone.clone(),
+                    serde_json::to_string(pricing.get("priceOverrides").unwrap_or(&Value::Null))
+                        .unwrap_or_default(),
+                    serde_json::to_string(pricing.get("modelAliases").unwrap_or(&Value::Null))
+                        .unwrap_or_default(),
+                    serde_json::to_string(
+                        aggregate_input
+                            .model_filter
+                            .as_ref()
+                            .unwrap_or(&Value::Null),
+                    )
+                    .unwrap_or_default(),
+                ]
+                .join("\u{0}"),
+            )
+        };
+        let mut sources = self.transcript_aggregate_sources(
+            &snapshot,
+            &aggregate_input,
+            &overrides,
+            &aliases,
+            &externals,
+            context_key.as_deref(),
+        );
+        sources.append(&mut externals);
+        let materialize_duration_ms = materialize_started.elapsed().as_secs_f64() * 1000.0;
         let output = aggregate_sources(
             sources,
             &aggregate_input,
@@ -1345,6 +1651,7 @@ impl UsageActor {
             effective_scanned_at_ms: snapshot.effective_scanned_at_ms,
             from_memory: snapshot.from_memory,
             ingest_duration_ms: snapshot.ingest_duration_ms,
+            materialize_duration_ms,
             aggregation_duration_ms: output.aggregation_duration_ms,
             cache_dirty: self.cache_dirty,
             provisional: input

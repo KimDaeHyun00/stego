@@ -86,6 +86,135 @@ pub struct AggregateFile {
     pub path: String,
     pub records: Vec<AggregateRecord>,
     pub malformed_records: Vec<f64>,
+    /// Pre-aggregated per-file rollup for isolated, rollup-eligible transcript files. When
+    /// present, `records` is empty and the aggregation merges these partial buckets instead of
+    /// iterating rows. The merge is exact: eligibility guarantees no dedupe interaction with
+    /// any other input.
+    pub rollup: Option<std::sync::Arc<FileRollup>>,
+}
+
+/// A file's pre-aggregated `(day, mapped-model)` partial buckets plus the file-level facts the
+/// aggregation needs to reproduce per-row scanned/skipped bookkeeping exactly.
+#[derive(Debug)]
+pub struct FileRollup {
+    pub buckets: Vec<RollupBucket>,
+    /// Distinct valid usage days across all committed records, computed before the model
+    /// filter. Drives the file-level in-window relevance test.
+    pub raw_days: Vec<String>,
+    /// Any committed record carries a dedupe key. Keyed records pass the file-level filter even
+    /// outside the window, so this alone makes the file relevant.
+    pub has_dedupe_key: bool,
+}
+
+#[derive(Debug)]
+pub struct RollupBucket {
+    pub day: String,
+    pub model: String,
+    pub totals: MutableBucket,
+}
+
+impl MutableBucket {
+    fn merge(&mut self, other: &MutableBucket) {
+        self.uncached_input_tokens += other.uncached_input_tokens;
+        self.cached_input_tokens += other.cached_input_tokens;
+        self.cache_creation_tokens += other.cache_creation_tokens;
+        self.output_tokens += other.output_tokens;
+        self.reasoning_tokens += other.reasoning_tokens;
+        self.cost_usd += other.cost_usd;
+        self.cache_savings_usd += other.cache_savings_usd;
+        if let Some(category) = &other.category_cost_usd {
+            accumulate_category(&mut self.category_cost_usd, *category);
+        }
+        self.fast_cost_usd += other.fast_cost_usd;
+        self.ultrafast_cost_usd += other.ultrafast_cost_usd;
+        self.speed_premium_usd += other.speed_premium_usd;
+        self.records += other.records;
+        self.unpriced_records += other.unpriced_records;
+        self.unpriced_tokens += other.unpriced_tokens;
+        self.provider_reported_records += other.provider_reported_records;
+        for session in &other.sessions {
+            self.sessions.insert(session.clone());
+        }
+    }
+}
+
+/// Alias mapping shared by the row path and the rollup builder: model alias resolution plus
+/// provider rate-model re-resolution when the alias target has no direct rate.
+pub fn map_model_aliases(
+    record: &AggregateRecord,
+    aliases: &HashMap<String, String>,
+    rates: &RateTable,
+) -> AggregateRecord {
+    let Some(model) = aliases.get(&record.model) else {
+        return record.clone();
+    };
+    let mut mapped = record.clone();
+    mapped.rate_model = None;
+    if lookup_rate(rates, model).is_none()
+        && let Some(rate_model) = provider_rate_model(&record.provider, model)
+    {
+        mapped.rate_model = Some(rate_model);
+    }
+    mapped.model = model.clone();
+    mapped
+}
+
+/// Build a per-file rollup over committed records, mirroring the TypeScript
+/// `preAggregateFileRecords`: day assignment precedes the model filter, buckets key on the
+/// alias-mapped model, and invalid timestamps contribute neither days nor buckets.
+pub fn build_file_rollup(
+    provider: &str,
+    records: &[crate::usage_payload::PayloadRecord],
+    time_zone: &str,
+    rates: &RateTable,
+    overrides: &RateTable,
+    aliases: &HashMap<String, String>,
+    model_filter: Option<&Value>,
+) -> FileRollup {
+    let mut buckets: HashMap<(String, String), usize> = HashMap::new();
+    let mut out: Vec<RollupBucket> = Vec::new();
+    let mut raw_days = Vec::<String>::new();
+    let mut has_dedupe_key = false;
+    for payload in records {
+        let record = AggregateRecord::from_payload(provider, payload);
+        if record.dedupe_key.is_some() {
+            has_dedupe_key = true;
+        }
+        let Some(day) = usage_day(time_zone, record.timestamp_ms) else {
+            continue;
+        };
+        if !raw_days.contains(&day) {
+            raw_days.push(day.clone());
+        }
+        if !keeps_usage_record(model_filter, &record) {
+            continue;
+        }
+        let mapped = map_model_aliases(&record, aliases, rates);
+        let key = (day, mapped.model.clone());
+        let index = match buckets.get(&key) {
+            Some(index) => *index,
+            None => {
+                let index = out.len();
+                out.push(RollupBucket {
+                    day: key.0.clone(),
+                    model: key.1.clone(),
+                    totals: MutableBucket::new(),
+                });
+                buckets.insert(key, index);
+                index
+            }
+        };
+        let bucket = &mut out[index];
+        accumulate_record(&mut bucket.totals, &mapped, rates, overrides);
+        if !mapped.session_id.is_empty() {
+            bucket.totals.sessions.insert(mapped.session_id.clone());
+        }
+    }
+    FileRollup {
+        buckets: out,
+        raw_days,
+        has_dedupe_key,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -373,8 +502,8 @@ fn smallest_grok_copy(held: &AggregateRecord, copy: &AggregateRecord) -> Aggrega
     merged
 }
 
-#[derive(Clone)]
-struct MutableBucket {
+#[derive(Debug, Clone)]
+pub struct MutableBucket {
     uncached_input_tokens: f64,
     cached_input_tokens: f64,
     cache_creation_tokens: f64,
@@ -505,18 +634,34 @@ impl<'a> UsageAggregator<'a> {
     }
 
     fn map_model(&self, record: &AggregateRecord) -> AggregateRecord {
-        let Some(model) = self.aliases.get(&record.model) else {
-            return record.clone();
-        };
-        let mut mapped = record.clone();
-        mapped.rate_model = None;
-        if lookup_rate(self.rates, model).is_none()
-            && let Some(rate_model) = provider_rate_model(&record.provider, model)
-        {
-            mapped.rate_model = Some(rate_model);
+        map_model_aliases(record, self.aliases, self.rates)
+    }
+
+    /// Merge one pre-aggregated rollup bucket. Only valid at day resolution: rollup buckets are
+    /// keyed by usage day and the window test is the same string comparison `place_in_window`
+    /// performs. Returns true when the bucket fell inside the window, matching `add`'s counted
+    /// contract for scanned-session bookkeeping.
+    pub fn add_rollup_bucket(
+        &mut self,
+        provider: &str,
+        source: &str,
+        bucket: &RollupBucket,
+    ) -> bool {
+        if bucket.day < self.input.since_day || bucket.day > self.input.until_day {
+            return false;
         }
-        mapped.model = model.clone();
-        mapped
+        let key = (
+            bucket.day.clone(),
+            String::new(),
+            provider.to_owned(),
+            bucket.model.clone(),
+            source.to_owned(),
+        );
+        self.buckets
+            .entry(key)
+            .or_insert_with(MutableBucket::new)
+            .merge(&bucket.totals);
+        true
     }
 
     fn place_in_window(&mut self, record: &AggregateRecord, source: &str) -> Option<BucketRef> {
@@ -898,18 +1043,46 @@ pub fn aggregate_sources(
         let mut counted = false;
 
         for file in source.files.iter().flatten() {
+            let malformed = file
+                .malformed_records
+                .iter()
+                .copied()
+                .filter(|timestamp| in_window(input, *timestamp))
+                .collect::<Vec<_>>();
+            if let Some(rollup) = &file.rollup {
+                // Rollup-eligible file: isolated by construction, so merging its pre-aggregated
+                // partial buckets is exact. The relevance test mirrors the row path's
+                // keyed-or-in-window file filter using pre-filter file facts.
+                let relevant = rollup.has_dedupe_key
+                    || rollup.raw_days.iter().any(|day| {
+                        input.resolution == "hour"
+                            || (*day >= input.since_day && *day <= input.until_day)
+                    });
+                if !relevant && malformed.is_empty() {
+                    continue;
+                }
+                malformed_records += malformed.len();
+                if !relevant {
+                    skipped_files += 1;
+                    continue;
+                }
+                scanned_files += 1;
+                for bucket in &rollup.buckets {
+                    if aggregator.add_rollup_bucket(&source.provider, &source.dir, bucket) {
+                        counted = true;
+                        for session in &bucket.totals.sessions {
+                            session_ids.insert(session.clone());
+                        }
+                    }
+                }
+                continue;
+            }
             let records = file
                 .records
                 .iter()
                 .filter(|record| {
                     record.dedupe_key.is_some() || in_window(input, record.timestamp_ms)
                 })
-                .collect::<Vec<_>>();
-            let malformed = file
-                .malformed_records
-                .iter()
-                .copied()
-                .filter(|timestamp| in_window(input, *timestamp))
                 .collect::<Vec<_>>();
             if records.is_empty() && malformed.is_empty() {
                 continue;
