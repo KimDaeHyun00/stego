@@ -18,6 +18,16 @@ export interface ProviderTextDeltaCoalescer {
     readonly itemId: string;
     readonly delta: string;
   }) => Effect.Effect<void>;
+  /**
+   * Apply one already-coalesced daemon increment and emit its reconstructed
+   * cumulative snapshot immediately. Completion and turn flushing intentionally
+   * share the same buffer as legacy appends.
+   */
+  readonly ingestIncrement: (input: {
+    readonly turnId: string;
+    readonly itemId: string;
+    readonly delta: string;
+  }) => Effect.Effect<void>;
   readonly complete: (input: {
     readonly turnId: string;
     readonly itemId: string;
@@ -45,6 +55,12 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
   function* (input: {
     readonly flushIntervalMs: number;
     readonly emit: (update: ProviderTextDeltaUpdate) => Effect.Effect<void>;
+    /**
+     * Mirror mode receives daemon increments. A schema-valid hot frame that still
+     * passed through (notably lone-surrogate text) uses `append`; there is no local
+     * timer in this mode, so that rare append is flushed immediately at its wire position.
+     */
+    readonly mode?: "legacy" | "mirror";
   }): Effect.fn.Return<ProviderTextDeltaCoalescer, never, Scope.Scope> {
     const buffered = yield* Ref.make(new Map<string, BufferedProviderText>());
     const flushScheduled = yield* Ref.make(false);
@@ -103,38 +119,68 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
       releaseSchedule: true,
     });
 
-    return {
-      append: ({ turnId, itemId, delta }) =>
-        delta.length === 0
-          ? Effect.void
-          : Effect.uninterruptible(
-              Effect.gen(function* () {
-                const shouldSchedule = yield* flushLock.withPermit(
-                  Effect.gen(function* () {
-                    yield* Ref.update(buffered, (current) => {
-                      const key = providerTextBufferKey(turnId, itemId);
-                      const existing = current.get(key);
-                      const next = new Map(current);
-                      next.set(key, {
-                        turnId,
-                        itemId,
-                        text: `${existing?.text ?? ""}${delta}`,
-                        dirty: true,
-                      });
-                      return next;
+    const ingestIncrement: ProviderTextDeltaCoalescer["ingestIncrement"] = ({
+      turnId,
+      itemId,
+      delta,
+    }) =>
+      delta.length === 0
+        ? Effect.void
+        : Effect.uninterruptible(
+            Effect.gen(function* () {
+              yield* flushLock.withPermit(
+                Ref.update(buffered, (current) => {
+                  const key = providerTextBufferKey(turnId, itemId);
+                  const existing = current.get(key);
+                  const next = new Map(current);
+                  next.set(key, {
+                    turnId,
+                    itemId,
+                    text: `${existing?.text ?? ""}${delta}`,
+                    dirty: true,
+                  });
+                  return next;
+                }),
+              );
+              yield* flushDirty;
+            }),
+          );
+
+    const appendLegacy: ProviderTextDeltaCoalescer["append"] = ({ turnId, itemId, delta }) =>
+      delta.length === 0
+        ? Effect.void
+        : Effect.uninterruptible(
+            Effect.gen(function* () {
+              const shouldSchedule = yield* flushLock.withPermit(
+                Effect.gen(function* () {
+                  yield* Ref.update(buffered, (current) => {
+                    const key = providerTextBufferKey(turnId, itemId);
+                    const existing = current.get(key);
+                    const next = new Map(current);
+                    next.set(key, {
+                      turnId,
+                      itemId,
+                      text: `${existing?.text ?? ""}${delta}`,
+                      dirty: true,
                     });
-                    return yield* Ref.modify(flushScheduled, (scheduled) => [!scheduled, true]);
-                  }),
+                    return next;
+                  });
+                  return yield* Ref.modify(flushScheduled, (scheduled) => [!scheduled, true]);
+                }),
+              );
+              if (shouldSchedule) {
+                yield* Effect.sleep(Duration.millis(Math.max(1, input.flushIntervalMs))).pipe(
+                  Effect.andThen(flushDirty),
+                  Effect.interruptible,
+                  Effect.forkIn(coalescerScope),
                 );
-                if (shouldSchedule) {
-                  yield* Effect.sleep(Duration.millis(Math.max(1, input.flushIntervalMs))).pipe(
-                    Effect.andThen(flushDirty),
-                    Effect.interruptible,
-                    Effect.forkIn(coalescerScope),
-                  );
-                }
-              }),
-            ),
+              }
+            }),
+          );
+
+    return {
+      append: input.mode === "mirror" ? ingestIncrement : appendLegacy,
+      ingestIncrement,
       complete: ({ turnId, itemId, finalText, emitEmpty = true }) =>
         flushLock.withPermit(
           Effect.gen(function* () {

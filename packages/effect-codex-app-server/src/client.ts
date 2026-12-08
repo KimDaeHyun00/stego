@@ -20,6 +20,8 @@ import {
 import { makeChildStdio, makeStderrTail, makeTerminationError } from "./_internal/stdio.ts";
 
 export interface CodexAppServerClientOptions {
+  /** `external` disables in-process stdout ingestion; the owner injects daemon-selected frames. */
+  readonly incoming?: "stdio" | "external";
   readonly logIncoming?: boolean;
   readonly logOutgoing?: boolean;
   readonly logger?: (
@@ -43,6 +45,31 @@ export class CodexAppServerClient extends Context.Service<
   CodexAppServerClient,
   {
     readonly raw: CodexAppServerClientRaw;
+    /** Present only when constructed with `incoming: "external"`. */
+    readonly externalIngress?: {
+      readonly inject: (message: unknown, rawLine?: string) => Effect.Effect<void, never>;
+      readonly terminate: (error?: CodexError.CodexAppServerError) => Effect.Effect<void, never>;
+    };
+    /** Registration surface present when the daemon mirror drives ingestion. */
+    readonly provcoreMirror?: {
+      readonly handleTextIncrement: (
+        handler: (event: {
+          readonly stream: "agent" | "plan" | "reasoningSummary" | "reasoningContent";
+          readonly turnId: string;
+          readonly itemId: string;
+          readonly index?: number;
+          readonly text: string;
+          readonly seq: number;
+        }) => Effect.Effect<void, never>,
+      ) => Effect.Effect<void>;
+      readonly handleOutputIncrement: (
+        handler: (event: {
+          readonly turnId: string;
+          readonly itemId: string;
+          readonly text: string;
+        }) => Effect.Effect<void, never>,
+      ) => Effect.Effect<void>;
+    };
     readonly awaitTermination: Effect.Effect<never, CodexError.CodexAppServerError>;
     readonly request: <M extends CodexRpc.ClientRequestMethod>(
       method: M,
@@ -229,6 +256,7 @@ export const make = Effect.fn("effect-codex-app-server/CodexAppServerClient.make
   const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({
     stdio,
     ...(terminationError ? { terminationError } : {}),
+    ...(options.incoming === undefined ? {} : { incoming: options.incoming }),
     ...(options.logIncoming !== undefined ? { logIncoming: options.logIncoming } : {}),
     ...(options.logOutgoing !== undefined ? { logOutgoing: options.logOutgoing } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
@@ -263,6 +291,14 @@ export const make = Effect.fn("effect-codex-app-server/CodexAppServerClient.make
 
   return CodexAppServerClient.of({
     awaitTermination: Deferred.await(termination),
+    ...(options.incoming === "external"
+      ? {
+          externalIngress: {
+            inject: transport.injectIncoming,
+            terminate: transport.terminateIncoming,
+          },
+        }
+      : {}),
     raw: {
       notifications: transport.incomingNotifications,
       requests: transport.incomingRequests,

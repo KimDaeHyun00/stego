@@ -42,6 +42,12 @@ export interface CodexAppServerIncomingRequest {
 export interface CodexAppServerPatchedProtocolOptions {
   readonly stdio: Stdio.Stdio;
   readonly terminationError?: Effect.Effect<CodexError.CodexAppServerError>;
+  /**
+   * `stdio` reads and frames child stdout in-process (legacy). `external` leaves
+   * stdout unread and requires the owner to inject decoded frames in wire order;
+   * provcore mirror mode uses the daemon as that external ingestion plane.
+   */
+  readonly incoming?: "stdio" | "external";
   readonly logIncoming?: boolean;
   readonly logOutgoing?: boolean;
   // Test override; production uses MAX_INCOMING_MESSAGE_BYTES.
@@ -59,6 +65,16 @@ export interface CodexAppServerPatchedProtocolOptions {
 export interface CodexAppServerPatchedProtocol {
   readonly incomingNotifications: Stream.Stream<CodexAppServerIncomingNotification>;
   readonly incomingRequests: Stream.Stream<CodexAppServerIncomingRequest>;
+  /** Inject an already decoded inbound frame in wire order (external ingestion only). */
+  readonly injectIncoming: (message: unknown, rawLine?: string) => Effect.Effect<void, never>;
+  /**
+   * Terminate the inbound side externally. Omitting `error` is stdout EOF and keeps
+   * the production exit-status/stderr enrichment path; supplying one mirrors an
+   * ingestion parse/transport failure.
+   */
+  readonly terminateIncoming: (
+    error?: CodexError.CodexAppServerError,
+  ) => Effect.Effect<void, never>;
   readonly request: (
     method: string,
     payload?: unknown,
@@ -414,6 +430,31 @@ export const makeCodexAppServerPatchedProtocol = Effect.fn("makeCodexAppServerPa
       return yield* CodexError.CodexAppServerProtocolParseError.fromUnroutableMessage(message);
     });
 
+    const injectDecodedIncoming = (
+      message: unknown,
+      rawLine?: string,
+    ): Effect.Effect<void, never> =>
+      (rawLine === undefined
+        ? Effect.void
+        : logProtocol({
+            direction: "incoming",
+            stage: "raw",
+            payload: rawLine,
+          })
+      ).pipe(
+        Effect.andThen(
+          logProtocol({
+            direction: "incoming",
+            stage: "decoded",
+            payload: message,
+          }),
+        ),
+        Effect.andThen(routeMessage(message)),
+        // The stdio reader turns a routing failure into protocol termination before
+        // accepting another byte. External ingestion must apply the same one-way door.
+        Effect.catch((error) => handleTermination(() => Effect.succeed(error))),
+      );
+
     const handleLine = (line: string): Effect.Effect<void, CodexError.CodexAppServerError> => {
       if (line.trim().length === 0) {
         return Effect.void;
@@ -451,70 +492,72 @@ export const makeCodexAppServerPatchedProtocol = Effect.fn("makeCodexAppServerPa
       );
     };
 
-    yield* options.stdio.stdin.pipe(
-      Stream.interruptWhen(Deferred.await(terminationSignal)),
-      Stream.decodeText(),
-      Stream.runForEach(
-        Effect.fnUntraced(function* (chunk) {
-          let start = 0;
-          while (start < chunk.length) {
-            const newline = chunk.indexOf("\n", start);
-            const fragment = chunk.slice(start, newline === -1 ? chunk.length : newline);
-            // decodeText holds back split UTF-8 sequences, so fragment byte sums are exact.
-            remainderBytes += Buffer.byteLength(fragment, "utf8");
-            if (remainderBytes > maxIncomingMessageBytes) {
+    if (options.incoming !== "external") {
+      yield* options.stdio.stdin.pipe(
+        Stream.interruptWhen(Deferred.await(terminationSignal)),
+        Stream.decodeText(),
+        Stream.runForEach(
+          Effect.fnUntraced(function* (chunk) {
+            let start = 0;
+            while (start < chunk.length) {
+              const newline = chunk.indexOf("\n", start);
+              const fragment = chunk.slice(start, newline === -1 ? chunk.length : newline);
+              // decodeText holds back split UTF-8 sequences, so fragment byte sums are exact.
+              remainderBytes += Buffer.byteLength(fragment, "utf8");
+              if (remainderBytes > maxIncomingMessageBytes) {
+                remainder.length = 0;
+                return yield* new CodexError.CodexAppServerTransportError({
+                  operation: "read-input-stream",
+                  cause: new Error(`Incoming message exceeded ${maxIncomingMessageBytes} bytes.`),
+                });
+              }
+              remainder.push(fragment);
+              if (newline === -1) break;
+              const line = remainder.join("").replace(/\r$/, "");
               remainder.length = 0;
-              return yield* new CodexError.CodexAppServerTransportError({
-                operation: "read-input-stream",
-                cause: new Error(`Incoming message exceeded ${maxIncomingMessageBytes} bytes.`),
-              });
+              remainderBytes = 0;
+              yield* handleLine(line);
+              start = newline + 1;
             }
-            remainder.push(fragment);
-            if (newline === -1) break;
-            const line = remainder.join("").replace(/\r$/, "");
-            remainder.length = 0;
-            remainderBytes = 0;
-            yield* handleLine(line);
-            start = newline + 1;
-          }
-        }),
-      ),
-      Effect.matchEffect({
-        onFailure: (error) =>
-          handleTermination(() =>
-            Effect.succeed(normalizeIncomingError(error, "read-input-stream")),
-          ),
-        onSuccess: () =>
-          Effect.sync(() => {
-            const line = remainder.join("");
-            remainder.length = 0;
-            return line;
-          }).pipe(
-            Effect.flatMap(handleLine),
-            Effect.matchEffect({
-              onFailure: (error) => handleTermination(() => Effect.succeed(error)),
-              onSuccess: () =>
-                handleTermination(() =>
-                  exitStatusOr(
-                    new CodexError.CodexAppServerInputStreamEndedError({}),
-                    "read-input-stream",
+          }),
+        ),
+        Effect.matchEffect({
+          onFailure: (error) =>
+            handleTermination(() =>
+              Effect.succeed(normalizeIncomingError(error, "read-input-stream")),
+            ),
+          onSuccess: () =>
+            Effect.sync(() => {
+              const line = remainder.join("");
+              remainder.length = 0;
+              return line;
+            }).pipe(
+              Effect.flatMap(handleLine),
+              Effect.matchEffect({
+                onFailure: (error) => handleTermination(() => Effect.succeed(error)),
+                onSuccess: () =>
+                  handleTermination(() =>
+                    exitStatusOr(
+                      new CodexError.CodexAppServerInputStreamEndedError({}),
+                      "read-input-stream",
+                    ),
                   ),
-                ),
-            }),
-          ),
-      }),
-      Effect.catchCause((cause) =>
-        handleTermination(() =>
-          Effect.succeed(
-            new CodexError.CodexAppServerTransportError({
-              operation: "read-input-stream",
-              cause: Cause.squash(cause),
-            }),
+              }),
+            ),
+        }),
+        Effect.catchCause((cause) =>
+          handleTermination(() =>
+            Effect.succeed(
+              new CodexError.CodexAppServerTransportError({
+                operation: "read-input-stream",
+                cause: Cause.squash(cause),
+              }),
+            ),
           ),
         ),
-      ),
-      Effect.forkScoped,
-    );
+        Effect.forkScoped,
+      );
+    }
 
     yield* Stream.fromQueue(outgoing).pipe(
       Stream.run(options.stdio.stdout()),
@@ -577,6 +620,16 @@ export const makeCodexAppServerPatchedProtocol = Effect.fn("makeCodexAppServerPa
     return {
       incomingNotifications: Stream.fromQueue(incomingNotifications),
       incomingRequests: Stream.fromQueue(incomingRequests),
+      injectIncoming: injectDecodedIncoming,
+      terminateIncoming: (error) =>
+        handleTermination(() =>
+          error === undefined
+            ? exitStatusOr(
+                new CodexError.CodexAppServerInputStreamEndedError({}),
+                "read-input-stream",
+              )
+            : Effect.succeed(error),
+        ),
       request,
       notify,
       respond,
