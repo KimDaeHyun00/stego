@@ -195,7 +195,7 @@ fn handle(engine: &mut PoolEngine, command: Command) -> Response {
         Command::Hello { id } => Response::Hello {
             id,
             protocol_version: PROTOCOL_VERSION,
-            capabilities: vec!["pool", "scan"],
+            capabilities: vec!["pool", "scan", "scan-cache"],
         },
         Command::Configure {
             id,
@@ -415,7 +415,7 @@ mod tests {
         let value = serde_json::to_value(Response::Hello {
             id: 7,
             protocol_version: PROTOCOL_VERSION,
-            capabilities: vec!["pool", "scan"],
+            capabilities: vec!["pool", "scan", "scan-cache"],
         })
         .expect("response serializes");
         assert_eq!(
@@ -424,7 +424,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan"]
+                "capabilities":["pool","scan","scan-cache"]
             })
         );
     }
