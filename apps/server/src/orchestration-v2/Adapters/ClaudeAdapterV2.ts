@@ -184,6 +184,7 @@ import {
   resolveClaudeSdkExecutablePath,
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import * as ClaudeIngestionMirror from "../../provider/ClaudeIngestionMirror.ts";
 import * as ClaudeIngestionShadow from "../../provider/ClaudeIngestionShadow.ts";
 import {
   hasClaudeSkillMention,
@@ -1730,6 +1731,9 @@ export const layerQueryRunner: Layer.Layer<
     const ingestionShadow = yield* Effect.serviceOption(
       ClaudeIngestionShadow.ClaudeIngestionShadow,
     );
+    const ingestionMirror = yield* Effect.serviceOption(
+      ClaudeIngestionMirror.ClaudeIngestionMirror,
+    );
     const processRunner = yield* ProcessRunner.make();
     const psProcessTable = processRunner
       .run({
@@ -1853,6 +1857,11 @@ export const layerQueryRunner: Layer.Layer<
         protocolLogger === undefined ? Effect.void : protocolLogger(event);
       const shadow = Option.isSome(ingestionShadow)
         ? yield* ingestionShadow.value.openClaudeSession({
+            providerSessionId: input.providerSessionId,
+          })
+        : Option.none();
+      const mirror = Option.isSome(ingestionMirror)
+        ? yield* ingestionMirror.value.openClaudeSession({
             providerSessionId: input.providerSessionId,
           })
         : Option.none();
@@ -1985,9 +1994,12 @@ export const layerQueryRunner: Layer.Layer<
       let processExited = false;
       let processExit: Promise<void> | undefined;
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
-        const child = spawnProcess(spawnOptions);
+        const realChild = spawnProcess(spawnOptions);
+        const child = Option.isSome(mirror)
+          ? mirror.value.wrapSpawnedProcess(realChild)
+          : realChild;
         spawnedProcess = child;
-        if (Option.isSome(shadow)) {
+        if (Option.isSome(shadow) && Option.isNone(mirror)) {
           // Shadow mode observes production emissions only. It must not attach a
           // data listener itself: doing so before SDK readline attaches would put
           // the socket in flowing mode and steal bytes from production.
@@ -2108,6 +2120,10 @@ export const layerQueryRunner: Layer.Layer<
               ),
             ),
           ),
+        ),
+      ).pipe(
+        Effect.onError(() =>
+          Option.isSome(mirror) ? mirror.value.close.pipe(Effect.orDie) : Effect.void,
         ),
       );
 
@@ -2407,11 +2423,16 @@ export const layerQueryRunner: Layer.Layer<
             }),
           ),
           Effect.ensuring(
-            Option.isSome(shadow)
-              ? Effect.sync(() => {
+            Effect.gen(function* () {
+              if (Option.isSome(shadow)) {
+                yield* Effect.sync(() => {
                   shadow.value.endInput();
-                })
-              : Effect.void,
+                });
+              }
+              if (Option.isSome(mirror)) {
+                yield* mirror.value.close;
+              }
+            }),
           ),
         ),
       } satisfies ClaudeAgentSdkQuerySession;
@@ -10582,6 +10603,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
+          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror"
+            ? { mode: "mirror" as const }
+            : {}),
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -10676,6 +10700,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
         const assistantDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
+          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror"
+            ? { mode: "mirror" as const }
+            : {}),
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -12492,6 +12519,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
           if (message.type === "stream_event" && !message.parent_tool_use_id) {
             const event = message.event;
+            const daemonIncrement = Reflect.has(message, "stego_provcore");
             const reasoning = context.reasoning;
             if (event.type === "message_start") {
               reasoning.messageId = event.message.id;
@@ -12528,11 +12556,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ) {
               const itemId = reasoning.streamBlocks.get(event.index);
               if (itemId !== undefined) {
-                yield* reasoningDeltas.append({
-                  turnId: context.nativeTurnId,
-                  itemId,
-                  delta: event.delta.thinking,
-                });
+                yield* (daemonIncrement ? reasoningDeltas.ingestIncrement : reasoningDeltas.append)(
+                  {
+                    turnId: context.nativeTurnId,
+                    itemId,
+                    delta: event.delta.thinking,
+                  },
+                );
               }
             } else if (
               event.type === "content_block_start" &&
@@ -12559,11 +12589,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
               const itemId = context.assistant.streamBlocks.get(event.index);
               if (itemId !== undefined) {
-                yield* assistantDeltas.append({
-                  turnId: context.nativeTurnId,
-                  itemId,
-                  delta: event.delta.text,
-                });
+                yield* (daemonIncrement ? assistantDeltas.ingestIncrement : assistantDeltas.append)(
+                  {
+                    turnId: context.nativeTurnId,
+                    itemId,
+                    delta: event.delta.text,
+                  },
+                );
               }
             } else if (event.type === "content_block_stop") {
               const itemId = reasoning.streamBlocks.get(event.index);
