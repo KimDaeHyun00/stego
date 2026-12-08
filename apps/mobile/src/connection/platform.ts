@@ -1,10 +1,13 @@
-import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
+import { ClientCapabilities, PlatformConnectionSource } from "@stego-dev/client-runtime/platform";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
   Wakeups,
-} from "@t3tools/client-runtime/connection";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+} from "@stego-dev/client-runtime/connection";
+import {
+  managedRelayAccountChanges,
+  managedRelaySessionAtom,
+} from "@stego-dev/client-runtime/relay";
 import * as Clock from "effect/Clock";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";

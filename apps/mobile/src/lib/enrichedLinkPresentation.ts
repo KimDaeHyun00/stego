@@ -1,4 +1,4 @@
-import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@stego-dev/contracts";
 import {
   composerChipSizeSuffix,
   contextChipIcon,
@@ -8,7 +8,7 @@ import {
   UNAVAILABLE_CONTEXT_CHIP_PRESENTATION,
 } from "./composerChipPresentation";
 import type { MessageResolver } from "../i18n/messages";
-import { formatComposerModelMention } from "@t3tools/client-runtime/composer-model-mentions";
+import { formatComposerModelMention } from "@stego-dev/client-runtime/composer-model-mentions";
 import type {
   SelectableMarkdownModel,
   SelectableMarkdownSkill,
@@ -16,9 +16,9 @@ import type {
 import {
   formatComposerContextHref,
   parseComposerContextHref,
-} from "@t3tools/shared/composerContextReferences";
-import { hasThreadLinks, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
-import { INLINE_CODE_FILE_LINK_REGEX } from "@t3tools/shared/markdownLinks";
+} from "@stego-dev/shared/composerContextReferences";
+import { hasThreadLinks, parseThreadLinkHref } from "@stego-dev/shared/threadLinks";
+import { INLINE_CODE_FILE_LINK_REGEX } from "@stego-dev/shared/markdownLinks";
 
 export function enrichedContextLinkPresentation(
   href: string,

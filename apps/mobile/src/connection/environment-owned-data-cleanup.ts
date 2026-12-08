@@ -1,7 +1,7 @@
-import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
-import { Persistence } from "@t3tools/client-runtime/platform";
-import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { safeErrorLogAttributes } from "@stego-dev/client-runtime/errors";
+import { Persistence } from "@stego-dev/client-runtime/platform";
+import { clearIssueCommentDraftsEnvironment } from "@stego-dev/client-runtime/state/issues";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

@@ -1,9 +1,9 @@
-import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
+import { managedRuntimeModeDenial } from "@stego-dev/client-runtime/contract-labels";
 import {
   clampManagedRuntimeMode,
   type ManagedPolicySummary,
   type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

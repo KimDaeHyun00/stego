@@ -1,4 +1,4 @@
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetResource, EnvironmentId } from "@stego-dev/contracts";
 
 import type { FileBackedComposerAttachment } from "../../lib/composerImages";
 import type { AttachPreviewFile, MediaActionsSource } from "../../lib/mediaActionsSource";

@@ -1,6 +1,6 @@
 import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
+import { resolveFilesystemReadAccess } from "@stego-dev/client-runtime/state/filesystem";
 import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
@@ -8,11 +8,14 @@ import {
   createProjectFaviconUrlAtomFamily,
   EMPTY_ASSET_URL_ATOM,
   makeRevisionedAssetUrlFamily,
-} from "@t3tools/client-runtime/state/assets";
-import { executeAtomQuery, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/assets";
+import {
+  executeAtomQuery,
+  squashAtomCommandFailure,
+} from "@stego-dev/client-runtime/state/runtime";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetResource, EnvironmentId } from "@stego-dev/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

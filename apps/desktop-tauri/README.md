@@ -5,7 +5,7 @@
 The shell owns one Stego server sidecar:
 
 1. selects a free loopback port;
-2. creates/uses an isolated `T3CODE_HOME`;
+2. creates/uses an isolated `STEGO_HOME`;
 3. starts `apps/server/src/bin.ts --bootstrap-fd 0` with Node;
 4. writes one `DesktopBackendBootstrap` JSON line plus newline to stdin and closes it;
 5. mirrors the server's stdout/stderr in the shell console;
@@ -22,7 +22,7 @@ The shell does not inject `desktopBridge`. The web app therefore uses its window
 - A built web client:
 
 ```powershell
-vp run --filter @t3tools/web build
+vp run --filter @stego-dev/web build
 ```
 
 ## Run
@@ -54,19 +54,19 @@ The default server home is:
 %TEMP%\stego-desktop-tauri\dev-<checkout-hash>
 ```
 
-(on Unix-like systems, the corresponding temporary-directory path). It is stable for a checkout but isolated from `~/.t3` and `~/.stego`. Delete that directory to reset the dev shell's server state.
+(on Unix-like systems, the corresponding temporary-directory path). It is stable for a checkout but isolated from `~/.stego` and `~/.stego`. Delete that directory to reset the dev shell's server state.
 
 Environment overrides:
 
 | Variable                   | Meaning                                                       |
 | -------------------------- | ------------------------------------------------------------- |
-| `STEGO_TAURI_HOME`         | exact isolated server `T3CODE_HOME`                           |
+| `STEGO_TAURI_HOME`         | exact isolated server `STEGO_HOME`                            |
 | `STEGO_TAURI_NODE`         | Node executable used for the source-tree server               |
 | `STEGO_TAURI_REPO_ROOT`    | source checkout root                                          |
 | `STEGO_TAURI_SERVER_ENTRY` | server entrypoint (defaults to `apps/server/src/bin.ts`)      |
 | `STEGO_TAURI_PROVIDER_CWD` | server/provider working directory (defaults to the repo root) |
 
-The shell strips inherited `T3CODE_*` transport/mode/bootstrap variables that would otherwise override the bootstrap envelope, as well as dev Vite URL variables and service-launcher markers. It does not strip `STEGO_POOLD_PATH`. When no override is set, the server can already discover a checked-out `stego-poold` in `crates/target/{debug,release}` through `PooldBinary`; the Tauri shell therefore does not copy or rebuild the daemon.
+The shell strips inherited `STEGO_*` transport/mode/bootstrap variables that would otherwise override the bootstrap envelope, as well as dev Vite URL variables and service-launcher markers. It does not strip `STEGO_POOLD_PATH`. When no override is set, the server can already discover a checked-out `stego-poold` in `crates/target/{debug,release}` through `PooldBinary`; the Tauri shell therefore does not copy or rebuild the daemon.
 
 Non-secret runtime metadata (`tauriPid`, `sidecarPid`, port, paths) is written to `tauri-runtime.json` inside the isolated home for diagnostics. Bootstrap credentials are deliberately not written there.
 
@@ -91,7 +91,7 @@ The foundation deliberately leaves these unresolved. They are the replacement cr
 1. **Server packaging/runtime:** source-tree execution uses system Node plus TypeScript sources and installed dependencies. Production needs a versioned runtime story (packaged server entry, bundled/managed runtime, dependency graph, integrity validation, and update compatibility).
 2. **Static client packaging:** source mode expects `apps/web/dist`. Production must version, package, validate, and serve release-matched web assets; server startup currently resolves the static directory once.
 3. **Desktop bridge/auth:** implement a real Tauri IPC/preload-compatible bridge rather than fragment-token navigation, including rotating token refresh and the full `DesktopEnvironmentBootstrap` contract expected by the web client.
-4. **Protocol/navigation security:** Electron uses `t3code://`/`t3code-dev://` with navigation policy and CSP. Tauri currently direct-navigates to loopback. Production needs protocol/asset serving, navigation/deny rules, CSP, deep links, and a threat-model review.
+4. **Protocol/navigation security:** Electron uses `stego://`/`stego-dev://` with navigation policy and CSP. Tauri currently direct-navigates to loopback. Production needs protocol/asset serving, navigation/deny rules, CSP, deep links, and a threat-model review.
 5. **Supervision:** the child is killed on shell exit but there is no restart supervisor, exponential backoff, crash-loop handling, or migration-aware readiness budget comparable to Electron's roughly three-minute window.
 6. **Port race:** the shell closes an ephemeral listener before the server binds. The server schema intentionally rejects port 0, so either server-side ephemeral ownership or another race-free handoff is needed.
 7. **Multi-instance/state ownership:** nothing prevents two shells from using the same override home, and there is no server state-dir ownership UI/recovery flow. Server exit codes 77/78 need product handling.

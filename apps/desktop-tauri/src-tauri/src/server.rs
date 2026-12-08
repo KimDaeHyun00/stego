@@ -25,16 +25,16 @@ const ENV_PROVIDER_CWD: &str = "STEGO_TAURI_PROVIDER_CWD";
 // strips the same desktop-launch variables before spawning its backend; do not
 // let a developer shell accidentally pin another port, mode, or dev URL here.
 const BACKEND_ENV_REMOVE: &[&str] = &[
-    "T3CODE_PORT",
-    "T3CODE_MODE",
-    "T3CODE_HOST",
-    "T3CODE_DESKTOP_WS_URL",
-    "T3CODE_DESKTOP_LAN_HOST",
-    "T3CODE_DESKTOP_HTTPS_ENDPOINTS",
-    "T3CODE_TAILSCALE_SERVE",
-    "T3CODE_TAILSCALE_SERVE_PORT",
-    "T3CODE_BOOTSTRAP_FD",
-    "T3CODE_DEV_AUTH_TOKEN",
+    "STEGO_PORT",
+    "STEGO_MODE",
+    "STEGO_HOST",
+    "STEGO_DESKTOP_WS_URL",
+    "STEGO_DESKTOP_LAN_HOST",
+    "STEGO_DESKTOP_HTTPS_ENDPOINTS",
+    "STEGO_TAILSCALE_SERVE",
+    "STEGO_TAILSCALE_SERVE_PORT",
+    "STEGO_BOOTSTRAP_FD",
+    "STEGO_DEV_AUTH_TOKEN",
     "T3_SERVICE_LAUNCHER_CONTEXT",
     "T3_BOOT_SERVICE_UNIT",
     "VITE_DEV_SERVER_URL",
@@ -227,7 +227,7 @@ pub fn spawn_sidecar(config: &ShellConfig) -> Result<SpawnedSidecar, String> {
         && !static_index.is_file()
     {
         eprintln!(
-            "[stego-tauri] WARNING: {} is missing. Build the web client first with `vp run --filter @t3tools/web build`; the server can start without it but cannot serve the UI.",
+            "[stego-tauri] WARNING: {} is missing. Build the web client first with `vp run --filter @stego-dev/web build`; the server can start without it but cannot serve the UI.",
             static_index.display()
         );
     }
@@ -242,7 +242,7 @@ pub fn spawn_sidecar(config: &ShellConfig) -> Result<SpawnedSidecar, String> {
         "mode": "desktop",
         "noBrowser": true,
         "port": port,
-        "t3Home": config.home.to_string_lossy(),
+        "stegoHome": config.home.to_string_lossy(),
         "host": "127.0.0.1",
         "desktopBootstrapToken": bootstrap_token,
         // A per-launch rotating secret matches Electron's behavior. The shell
@@ -258,19 +258,19 @@ pub fn spawn_sidecar(config: &ShellConfig) -> Result<SpawnedSidecar, String> {
     command
         .args(&spec.args)
         .current_dir(&spec.cwd)
-        .env("T3CODE_HOME", &config.home)
-        .env("T3CODE_NO_BROWSER", "1")
+        .env("STEGO_HOME", &config.home)
+        .env("STEGO_NO_BROWSER", "1")
         // Keep server-initiated CLI/update behavior pointed at this source
         // tree instead of the machine-wide installation.
-        .env("T3CODE_CLI_PATH", &spec.cli_path)
+        .env("STEGO_CLI_PATH", &spec.cli_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for name in BACKEND_ENV_REMOVE {
         command.env_remove(name);
     }
-    if env::var_os("T3CODE_TELEMETRY_ENABLED").is_none() {
-        command.env("T3CODE_TELEMETRY_ENABLED", "false");
+    if env::var_os("STEGO_TELEMETRY_ENABLED").is_none() {
+        command.env("STEGO_TELEMETRY_ENABLED", "false");
     }
 
     let mut child = command.spawn().map_err(|error| {

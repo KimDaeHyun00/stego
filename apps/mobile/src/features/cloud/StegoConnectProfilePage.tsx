@@ -1,13 +1,13 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { findErrorTraceId } from "@t3tools/client-runtime/errors";
+import { findErrorTraceId } from "@stego-dev/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import type { MenuAction } from "@react-native-menu/menu";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
+import type { EnvironmentId } from "@stego-dev/contracts";
+import type { RelayClientEnvironmentRecord } from "@stego-dev/contracts/relay";
 import { type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
@@ -60,7 +60,7 @@ function confirmDeregister(environment: RelayClientEnvironmentRecord, onConfirm:
   });
 }
 
-export function T3ConnectProfilePage() {
+export function StegoConnectProfilePage() {
   const gt = useGT();
   const m = useMessages();
   const locale = useFormattingLocale();
@@ -112,7 +112,7 @@ export function T3ConnectProfilePage() {
         ? (errorDisplayMessage(cause, m) ?? cause.message)
         : gt`Could not deregister the server.`;
     const traceId = findErrorTraceId(cause);
-    console.error("[t3-connect] Could not deregister environment", {
+    console.error("[stego-connect] Could not deregister environment", {
       environmentId: environment.environmentId,
       message,
       traceId,

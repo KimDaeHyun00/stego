@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
-import { isUserAuthoredReviewComment } from "@t3tools/shared/reviewCommentFormat";
+import { upgradeLegacyContextMessage } from "@stego-dev/shared/composerContextLegacy";
+import { isUserAuthoredReviewComment } from "@stego-dev/shared/reviewCommentFormat";
 
 import {
   formatReviewCommentContext,

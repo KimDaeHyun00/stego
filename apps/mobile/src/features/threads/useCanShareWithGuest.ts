@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { canShareWithGuest } from "@stego-dev/client-runtime/state/guest-share";
+import type { EnvironmentId } from "@stego-dev/contracts";
 
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 

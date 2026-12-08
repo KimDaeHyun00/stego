@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { missingWorkspacePath, type EnvironmentId } from "@t3tools/contracts";
+import { scopeProjectRef } from "@stego-dev/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
+import { missingWorkspacePath, type EnvironmentId } from "@stego-dev/contracts";
 
 import { useProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";

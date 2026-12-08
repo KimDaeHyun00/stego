@@ -1,4 +1,4 @@
-declare module "@t3tools/mobile-third-party-licenses" {
+declare module "@stego-dev/mobile-third-party-licenses" {
   const manifest: unknown;
   export default manifest;
 }

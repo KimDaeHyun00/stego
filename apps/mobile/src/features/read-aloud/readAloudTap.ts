@@ -2,7 +2,7 @@ import {
   readAloudSourceAtShown,
   readAloudTapAtShown,
   type ReadAloudShownOptions,
-} from "@t3tools/shared/read-aloud";
+} from "@stego-dev/shared/read-aloud";
 import type { RenderedTextChangeEvent, TextPressEvent } from "react-native-enriched-markdown";
 
 /**

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentNotRegisteredError } from "@t3tools/client-runtime/connection";
-import { isTransportConnectionErrorMessage } from "@t3tools/client-runtime/errors";
-import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
+import { EnvironmentNotRegisteredError } from "@stego-dev/client-runtime/connection";
+import { isTransportConnectionErrorMessage } from "@stego-dev/client-runtime/errors";
+import { EnvironmentRpcUnavailableError } from "@stego-dev/client-runtime/rpc";
 import {
   CommandId,
   EnvironmentAuthorizationError,
@@ -11,7 +11,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { AtomRegistry } from "effect/reactivity";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";

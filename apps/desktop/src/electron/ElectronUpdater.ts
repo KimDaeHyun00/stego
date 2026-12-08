@@ -203,7 +203,7 @@ export class ElectronUpdater extends Context.Service<
       listener: (...args: Args) => void,
     ) => Effect.Effect<void, never, Scope.Scope>;
   }
->()("@t3tools/desktop/electron/ElectronUpdater") {}
+>()("@stego-dev/desktop/electron/ElectronUpdater") {}
 
 /** @public */
 export const make = ElectronUpdater.of({

@@ -7,7 +7,7 @@ import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,
   type PullRequestRoutingPermission,
-} from "@t3tools/client-runtime/connection";
+} from "@stego-dev/client-runtime/connection";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
