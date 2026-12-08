@@ -6,14 +6,21 @@ license = "MIT"
 publish = false
 
 [dependencies]
+crossbeam-channel = "0.5"
 rayon = "1.12"
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
 transcript-scan = { path = "../transcript-scan" }
+zstd = "0.13"
 
 [[bin]]
 name = "stego-poold"
 path = "src/main.rs"
+
+[[bin]]
+name = "usage_cache_oracle"
+path = "src/bin/usage_cache_oracle.rs"
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }

@@ -35,6 +35,21 @@ pub fn js_number(value: Option<&JValue<'_>>) -> Option<f64> {
     }
 }
 
+/// JavaScript canonical array-index key test for object enumeration order. A key is an array
+/// index when it is a canonical decimal integer below 2^32 - 1 (no leading zeros except "0"
+/// itself). These keys enumerate numerically before all remaining string keys in JavaScript,
+/// regardless of insertion order.
+pub fn js_array_index_key(key: &str) -> Option<u64> {
+    if key.is_empty() || key.len() > 10 || (key.len() > 1 && key.starts_with('0')) {
+        return None;
+    }
+    if !key.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let index = key.parse::<u64>().ok()?;
+    (index < u32::MAX as u64).then_some(index)
+}
+
 /// JavaScript `Object.entries` for the JSON objects/arrays used by provider parsers.
 ///
 /// The projector keeps duplicate object keys so lookups can implement last-value-wins. Enumeration,
@@ -51,14 +66,7 @@ pub fn js_entries<'v, 'a>(value: &'v JValue<'a>) -> Vec<(Cow<'v, str>, &'v JValu
             .collect(),
         JValue::Object(entries) => {
             fn array_index(key: &str) -> Option<u64> {
-                if key.is_empty() || key.len() > 10 || (key.len() > 1 && key.starts_with('0')) {
-                    return None;
-                }
-                if !key.bytes().all(|byte| byte.is_ascii_digit()) {
-                    return None;
-                }
-                let index = key.parse::<u64>().ok()?;
-                (index < u32::MAX as u64).then_some(index)
+                js_array_index_key(key)
             }
 
             #[derive(Clone, Copy)]
