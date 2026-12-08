@@ -16,7 +16,7 @@
 
 Stego는 Claude Code, Codex, Gemini 같은 코딩 에이전트를 여러 계정으로 운영하는 사람들을 위한 오픈소스 Rust 가속 컨트롤 플레인입니다. 사용량 한도, 계정 전환 비용, 흩어진 워크스테이션 상태를 하나의 빠른 로컬 인터페이스로 모으는 것을 목표로 합니다.
 
-Stego는 MIT 라이선스로 공개된 T3 Code 코드베이스에서 출발하지만, 독립적인 커뮤니티 포크로서 쿼터 인식 멀티계정 풀과 픽셀 디더링 옵시디언 UI에 집중합니다.
+Stego는 MIT 라이선스로 공개된 Stego 코드베이스에서 출발하지만, 독립적인 커뮤니티 포크로서 쿼터 인식 멀티계정 풀과 픽셀 디더링 옵시디언 UI에 집중합니다.
 
 > Stego는 비공식 포크이며 T3 Tools, Inc.와 제휴하거나 그 승인을 받지 않았습니다. [NOTICE.md](./NOTICE.md)와 [TRADEMARK.md](./TRADEMARK.md)를 참고하세요.
 
@@ -30,7 +30,7 @@ Stego는 MIT 라이선스로 공개된 T3 Code 코드베이스에서 출발하�
 
 ## 주요 기능
 
-- T3 Code의 검증된 WebSocket 아키텍처에서 계승한 멀티스레드 에이전트 제어
+- Stego의 검증된 WebSocket 아키텍처에서 계승한 멀티스레드 에이전트 제어
 - 현재는 웹 클라이언트 중심, 포크 재구성 동안 데스크톱·모바일 호환성 유지
 - Claude Code, Codex, Gemini용 계정 풀 모델(2단계)
 - 자격 증명 수집이 아닌 공식 CLI 프로필 격리
@@ -87,7 +87,7 @@ vp run typecheck
 
 - Stego 브랜드 시스템, 다국어 README, 고지 문서, 저장소 문서
 - 홈 및 새 스레드 히어로의 옵시디언/코발트 UI
-- MIT 저작권 표기를 유지하면서 T3 Code 상표와 분리
+- MIT 저작권 표기를 유지하면서 Stego 상표와 분리
 
 ### 2단계 — Rust 계정 풀
 
@@ -103,4 +103,4 @@ vp run typecheck
 
 ## 라이선스 및 출처 표기
 
-Stego는 MIT 라이선스입니다. 원래 T3 Code의 저작권과 라이선스 표기는 [LICENSE](./LICENSE)와 [NOTICE.md](./NOTICE.md)에 유지됩니다. T3 Code 상표, 로고, 브랜딩은 Stego 브랜딩으로 사용하지 않습니다.
+Stego는 MIT 라이선스입니다. 원래 Stego의 저작권과 라이선스 표기는 [LICENSE](./LICENSE)와 [NOTICE.md](./NOTICE.md)에 유지됩니다. Stego 상표, 로고, 브랜딩은 Stego 브랜딩으로 사용하지 않습니다.

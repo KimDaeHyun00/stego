@@ -25,18 +25,18 @@ import {
   resolveAddProjectEnvironment,
   resolveAddProjectPath,
   sortAddProjectProviderSources,
-} from "@t3tools/client-runtime/operations/projects";
+} from "@stego-dev/client-runtime/operations/projects";
 import {
   filterFilesystemBrowseEntries,
   getFilesystemBrowsePath,
-} from "@t3tools/client-runtime/state/filesystem";
+} from "@stego-dev/client-runtime/state/filesystem";
 import {
   appendBrowsePathSegment,
   inferProjectTitleFromPath,
   isExplicitRelativeProjectPath,
   isWindowsPlatform,
-} from "@t3tools/client-runtime/state/projects";
-import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/projects";
+import { executeAtomQuery, runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -44,8 +44,8 @@ import {
   type EnvironmentId,
   ProjectId,
   type SourceControlProviderKind,
-} from "@t3tools/contracts";
-import { resolvePastedPath } from "@t3tools/shared/path";
+} from "@stego-dev/contracts";
+import { resolvePastedPath } from "@stego-dev/shared/path";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -721,11 +721,11 @@ export function AddProjectDestinationScreen() {
   const handoff = params.handoff;
 
   const waitForHandoffClone = (envId: EnvironmentId, projId: ProjectId) =>
-    new Promise<import("@t3tools/contracts").ProjectCloneSnapshot | null>((resolve) => {
+    new Promise<import("@stego-dev/contracts").ProjectCloneSnapshot | null>((resolve) => {
       const atom = projectCloneAtom(envId, projId);
       const done = (
         state: ProjectCloneState,
-      ): state is import("@t3tools/contracts").ProjectCloneSnapshot =>
+      ): state is import("@stego-dev/contracts").ProjectCloneSnapshot =>
         state !== null && state !== "pending" && state.phase !== "running";
       const current = appAtomRegistry.get(atom);
       if (done(current)) {

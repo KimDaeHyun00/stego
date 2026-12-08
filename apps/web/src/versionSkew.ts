@@ -3,9 +3,9 @@ import type {
   ServerConfig,
   ServerInstallation,
   ServerSelfUpdateCapability,
-} from "@t3tools/contracts";
-import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
-import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
+} from "@stego-dev/contracts";
+import type { ServerUpdateState } from "@stego-dev/client-runtime/state/server";
+import { compareSemverVersions, parseSemver } from "@stego-dev/shared/semver";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
@@ -109,8 +109,8 @@ export function manualServerUpdateCommand(
   if (installation?.kind === "npm-global") {
     return `npm install --global --prefix ${quote(installation.prefix)} t3@${targetVersion}`;
   }
-  if (installation?.kind === "t3-launcher") {
-    // An inherited T3CODE_HOME would otherwise send the update to a home the launcher is not in.
+  if (installation?.kind === "stego-launcher") {
+    // An inherited STEGO_HOME would otherwise send the update to a home the launcher is not in.
     return `${quote(installation.launcher)} update --base-dir ${quote(installation.baseDir)} ${targetVersion}`;
   }
   const runner =

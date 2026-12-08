@@ -1,4 +1,4 @@
-import { parseNewThreadLink } from "@t3tools/client-runtime/prompt-links";
+import { parseNewThreadLink } from "@stego-dev/client-runtime/prompt-links";
 import { describe, expect, it } from "vite-plus/test";
 
 import { promptLinkSearchFromParams, stepPendingPromptLink } from "./prompt-link-model";
@@ -30,7 +30,7 @@ describe("promptLinkSearchFromParams", () => {
 });
 
 describe("stepPendingPromptLink", () => {
-  const waiting = "repo=t3tools%2Ft3code";
+  const waiting = "repo=t3tools%2Fstego";
 
   it("holds a link on its screen until its target is ready, then resolves it once", () => {
     expect(stepPendingPromptLink(waiting, { screenOnStack: true, ready: false })).toEqual({

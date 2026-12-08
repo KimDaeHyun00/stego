@@ -1,4 +1,4 @@
-import { CommandId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { CommandId, ProviderInstanceId, ThreadId } from "@stego-dev/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

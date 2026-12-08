@@ -4,9 +4,9 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+} from "@stego-dev/contracts";
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
+import { threadContextRecord } from "@stego-dev/shared/composerContextReferences";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   DraftId,

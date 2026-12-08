@@ -1,7 +1,7 @@
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@stego-dev/contracts";
 import { Menu } from "../../components/ui/Menu";
 import { PullRequestCardRow } from "./PullRequestControls";
-import type { PullRequestAgentTask } from "@t3tools/client-runtime/pull-request-agent-tasks";
+import type { PullRequestAgentTask } from "@stego-dev/client-runtime/pull-request-agent-tasks";
 import { usePullRequestAgentActions } from "./usePullRequestAgentActions";
 import type { PullRequestParams } from "./usePullRequestDiff";
 

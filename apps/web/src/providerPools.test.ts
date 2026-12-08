@@ -4,7 +4,7 @@ import {
   ProviderPoolId,
   type ProviderInstanceConfig,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { m } from "./i18n/messages";
 import { deriveProviderInstanceEntries, type ProviderInstanceEntry } from "./providerInstances";

@@ -1,9 +1,9 @@
-import { ProjectId, type ThreadPullRequestLink } from "@t3tools/contracts";
+import { ProjectId, type ThreadPullRequestLink } from "@stego-dev/contracts";
 import {
   linkedPullRequestMenuTitle,
   openFirstPullRequestListLines,
   selectInlineLinkedPullRequests,
-} from "@t3tools/client-runtime/thread-pull-requests";
+} from "@stego-dev/client-runtime/thread-pull-requests";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PullRequestGlyph } from "../features/pull-requests/pullRequestGlyphs";

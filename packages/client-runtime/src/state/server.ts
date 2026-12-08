@@ -31,11 +31,11 @@ import {
   type UsageSummaryInput,
   type WorkflowRunsSnapshot,
   WS_METHODS,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
-} from "@t3tools/shared/keybindings";
+} from "@stego-dev/shared/keybindings";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

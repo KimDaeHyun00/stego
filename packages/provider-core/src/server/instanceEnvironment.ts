@@ -1,13 +1,13 @@
-import type { ProviderInstanceEnvironment } from "@t3tools/contracts";
-import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { vendorCliInstallDirectories } from "@t3tools/shared/vendorCliInstall";
+import type { ProviderInstanceEnvironment } from "@stego-dev/contracts";
+import { stripAppImageRuntimeEnv } from "@stego-dev/shared/appImageRuntimeEnv";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { vendorCliInstallDirectories } from "@stego-dev/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 
 import { expandHomeVariable } from "./pathExpansion.ts";
 
 /**
- * Appends the vendor CLI install folders after PATH's own entries, so a CLI T3 Code just installed
+ * Appends the vendor CLI install folders after PATH's own entries, so a CLI Stego just installed
  * resolves by name without a restart and never shadows the user's copy. A PATH-less env stays so.
  * Only for envs that run those CLIs. `installEnv` locates the folders when `env` is an overlay.
  */

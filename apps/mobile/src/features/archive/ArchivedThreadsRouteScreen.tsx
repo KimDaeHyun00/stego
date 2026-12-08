@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { orderPinnedEnvironmentsFirst } from "@stego-dev/client-runtime/state/presentation";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { useFocusEffect } from "@react-navigation/native";

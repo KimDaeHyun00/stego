@@ -9,7 +9,7 @@ import {
   type ProviderOptionSelection,
   type ProviderPoolId,
   type ProviderFailoverChainId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { copySorted } from "./Array.ts";

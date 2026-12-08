@@ -1,8 +1,8 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { toServerClock } from "@t3tools/client-runtime/clock";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
+import { toServerClock } from "@stego-dev/client-runtime/clock";
 import { readAloudController } from "../read-aloud/playback";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
@@ -12,14 +12,14 @@ import {
   registerReadAloudFeed,
 } from "../read-aloud/readAloudFollow";
 import { resolveWorktreeSetupAnchorIndex } from "./worktree-setup-state";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import { Sheet } from "../../components/ui/Sheet";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { collectMobileAssistantTextSelectors } from "../../lib/assistantCitationSelection";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
-import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@t3tools/contracts";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type AssistantCitation } from "@stego-dev/contracts";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
@@ -38,7 +38,7 @@ import {
   enrichedSkillInstructionsPath,
   enrichedSkillReference,
 } from "../../lib/enrichedLinkPresentation";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { formatProviderSkillDisplayName } from "@stego-dev/shared/inlineSkills";
 import {
   ThreadContextDivider,
   ThreadStatusLine,
@@ -69,15 +69,15 @@ import * as Haptics from "expo-haptics";
 import { KeyboardAwareLegendList } from "@legendapp/list/keyboard";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { HandoffEndpoints } from "@t3tools/client-runtime/handoff";
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
+import type { HandoffEndpoints } from "@stego-dev/client-runtime/handoff";
 import {
   IDLE_COMPACTING_LABELS,
   resolveUserMessageFileCards,
   resolveUserMessagePresentation,
-} from "@t3tools/client-runtime/user-message";
-import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
-import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
+} from "@stego-dev/client-runtime/user-message";
+import { canForkProjectedAssistantItem } from "@stego-dev/client-runtime/state/thread-workflows";
+import type { WorkflowOpening } from "@stego-dev/client-runtime/state/subagentRuntime";
 import {
   AuthFilesystemReadScope,
   idleCompactionOf,
@@ -94,51 +94,54 @@ import {
   type RunId,
   type ScheduledTaskId,
   type ScopedThreadRef,
-} from "@t3tools/contracts";
-import type { ToolCallVisibility } from "@t3tools/contracts/settings";
-import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+} from "@stego-dev/contracts";
+import type { ToolCallVisibility } from "@stego-dev/contracts/settings";
+import { encodeComposerContextFragment } from "@stego-dev/shared/composerContextClipboard";
 import {
   hasThreadLinks,
   hostedThreadLink,
   parseThreadLinkHref,
   threadLinkRefs,
-} from "@t3tools/shared/threadLinks";
-import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@t3tools/shared/promptLinks";
+} from "@stego-dev/shared/threadLinks";
+import { PROMPT_LINK_MAX_PROMPT_LENGTH, sanitizeLinkedPrompt } from "@stego-dev/shared/promptLinks";
 import {
   parseComposerContextHref,
   collectComposerContextReferences,
   replaceComposerContextReferences,
   formatComposerContextReference,
-} from "@t3tools/shared/composerContextReferences";
-import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
+} from "@stego-dev/shared/composerContextReferences";
+import { composerFileLinksToPlainText } from "@stego-dev/shared/composerInlineTokens";
 import { ComposerContextSheet } from "../../components/ComposerContextSheet";
 import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
-import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
-import { codexArtifactTemplatePresentationLabel } from "@t3tools/shared/codexArtifactTemplatesCopy";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import type { CodexArtifactTemplate } from "@stego-dev/shared/codexArtifactTemplates";
+import { codexArtifactTemplatePresentationLabel } from "@stego-dev/shared/codexArtifactTemplatesCopy";
+import { resolveAssetUrl } from "@stego-dev/client-runtime/state/assets";
+import { formatAttachmentSize } from "@stego-dev/client-runtime/state/attachments";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
   executeAtomQuery,
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { classifyMarkdownImageSource } from "@t3tools/client-runtime/markdown-images";
+} from "@stego-dev/client-runtime/state/runtime";
+import { classifyMarkdownImageSource } from "@stego-dev/client-runtime/markdown-images";
 import {
   contextCompactionTokenCounts,
   resolveViewedImageAsset,
   viewedImageMarkdownSource,
-} from "@t3tools/client-runtime/work-log/presentation";
+} from "@stego-dev/client-runtime/work-log/presentation";
 import {
   renderCodexInlineDirectivesAsMarkdown,
   splitCodexArtifactTemplateMarkdown,
-} from "@t3tools/shared/codexMarkdownDirectives";
-import { CHAT_LIST_ANCHOR_OFFSET, resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
-import { imageMimeType } from "@t3tools/shared/image";
-import { videoMimeType } from "@t3tools/shared/video";
+} from "@stego-dev/shared/codexMarkdownDirectives";
+import {
+  CHAT_LIST_ANCHOR_OFFSET,
+  resolveChatListAnchoredEndSpace,
+} from "@stego-dev/shared/chatList";
+import { imageMimeType } from "@stego-dev/shared/image";
+import { videoMimeType } from "@stego-dev/shared/video";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
-import { textDirection } from "@t3tools/shared/textDirection";
+import { textDirection } from "@stego-dev/shared/textDirection";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType } from "../../native/native-layout-metrics";
@@ -283,7 +286,7 @@ import {
   type WorkRowCopyRequest,
   messageFoldRunId,
   threadFeedEntryMatchesSource,
-} from "@t3tools/client-runtime/work-log/thread-feed";
+} from "@stego-dev/client-runtime/work-log/thread-feed";
 import {
   historyGapSeamsByRow,
   INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -293,7 +296,7 @@ import {
   type ThreadHistoryAutoLoadState,
   type ThreadHistoryAutoLoadViewport,
   type ThreadHistoryGapSeam,
-} from "@t3tools/client-runtime/state/threads";
+} from "@stego-dev/client-runtime/state/threads";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import {
   resolveThreadFeedReflowAnchor,
@@ -320,7 +323,7 @@ import {
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
 import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
-import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
+import { htmlRenderFrameHeight } from "@stego-dev/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
@@ -335,7 +338,7 @@ import {
   pickWorkspaceLinkMatch,
   WORKSPACE_BASENAME_LOOKUP_LIMIT,
   workspaceLinkLookupQuery,
-} from "@t3tools/client-runtime/workspace-basename-lookup";
+} from "@stego-dev/client-runtime/workspace-basename-lookup";
 import {
   resolveThreadLink,
   useEnvironmentPreviewTunnelOff,
@@ -1951,7 +1954,7 @@ function ThreadAutomationMessageRow(props: {
   );
 }
 
-/** Leads with why T3 Code compacted, when it did so without being asked. */
+/** Leads with why Stego compacted, when it did so without being asked. */
 function compactionLabel(
   label: string,
   title: string | undefined,
@@ -2035,7 +2038,7 @@ function RunFoldButton({
     );
   };
   const loadOnExpand = useEffectEvent(load);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restored expanded folds load their deferred server history on mount.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- Restored expanded folds load their deferred server history on mount.
   useEffect(() => {
     if (entry.expanded && anchorsKey && environmentId && threadId) loadOnExpand();
   }, [entry.expanded, anchorsKey, environmentId, threadId]);
@@ -2549,9 +2552,9 @@ function renderFeedEntry(
           className={cn("items-end", props.userMessageGrouping.groupedWithNext ? "mb-1" : "mb-2")}
           {...(enterAnimated ? { entering: FadeInDown.duration(220) } : {})}
         >
-          {presentation.attribution === "t3code" ? (
+          {presentation.attribution === "stego" ? (
             <Text className="mb-1 pr-1 font-t3-medium text-2xs text-foreground-muted opacity-60">
-              {m(msg("Sent by T3 Code"))}
+              {m(msg("Sent by Stego"))}
             </Text>
           ) : null}
           {presentation.guestName !== undefined ? (
@@ -3291,7 +3294,7 @@ let lastSplitViewport: { windowWidth: number; width: number; height: number } | 
 /** Tells mobile:metrics' probe the commit that first showed this thread's rows. */
 function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: string }) {
   const { probe, thread } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports the visible commit to the dev-only perf probe
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- reports the visible commit to the dev-only perf probe
   useLayoutEffect(() => probe.contentShown(thread), [probe, thread]);
   return null;
 }
@@ -3315,7 +3318,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       if (readAloudController.getSnapshot().id && !readsHere()) readAloudController.stop();
     }, [readsHere]),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Closing the thread stops its reading, which outlives the screen otherwise.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- Closing the thread stops its reading, which outlives the screen otherwise.
   useEffect(
     () => () => {
       if (readsHere()) readAloudController.stop();
@@ -3401,7 +3404,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       [],
     ),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to app clipboard writes so a slow work-row detail fetch never overwrites a newer copy
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- subscribes to app clipboard writes so a slow work-row detail fetch never overwrites a newer copy
   useEffect(() => subscribeClipboardWriteStart(() => workRowCopyRef.current?.cancel()), []);
   // A preview belongs to the thread and presentation it was opened from: a change closes it and
   // aborts a pending lookup.
@@ -3410,7 +3413,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     props.threadId,
     props.contentPresentation.kind,
   ]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A scope change (thread or presentation) aborts pending link lookups and copy detail fetches opened from the old scope.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- A scope change (thread or presentation) aborts pending link lookups and copy detail fetches opened from the old scope.
   useLayoutEffect(
     () => () => {
       markdownLinkRequest.current?.abort();
@@ -3445,7 +3448,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     setPreview((current) => (current === null ? null : { ...current, video: null }));
   const [savedToPhotos, setSavedToPhotos] = useState(false);
   const savedToPhotosTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the temporary save toast timer on unmount
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- clears the temporary save toast timer on unmount
   useEffect(
     () => () => {
       if (savedToPhotosTimerRef.current !== null) clearTimeout(savedToPhotosTimerRef.current);
@@ -4086,7 +4089,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const reflowScrollPendingRef = useRef(false);
   const reflowSettleFrameRef = useRef<number | null>(null);
   const headerSizeRef = useRef(usesNativeAutomaticInsets ? 0 : topContentInset);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the landing fallback timer when the feed unmounts
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- clears the landing fallback timer when the feed unmounts
   useEffect(
     () => () => {
       if (landingFallback.current !== null) clearTimeout(landingFallback.current);
@@ -4208,14 +4211,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     };
   });
   // A jump can unfold a run; keep end maintenance off until its position settles.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the native list to the jump target after the commit that rendered its row
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- scrolls the native list to the jump target after the commit that rendered its row
   useEffect(() => {
     if (jumpIndex !== null) return landJump(jumpIndex);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Jumping to a different message whose row index is unchanged must still land the jump.
   }, [jumpToMessageId, jumpIndex]);
 
   const viewportRef = useRef<ViewInstance>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this feed so read aloud can scroll the word it reads into view
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- registers this feed so read aloud can scroll the word it reads into view
   useEffect(
     () =>
       registerReadAloudFeed({
@@ -4366,7 +4369,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     handleMetricsChange();
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state and size updates to report metrics and settle history auto-loads
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- subscribes to the list's end state and size updates to report metrics and settle history auto-loads
   useLayoutEffect(() => {
     const state = listRef.current?.getState();
     if (!state) return;
@@ -4420,7 +4423,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
     },
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with thread switches, load completion, and layout settle
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- syncs the imperative scroll history auto-loader with thread switches, load completion, and layout settle
   useEffect(() => {
     syncHistoryAutoLoad({
       threadKey: feedThreadKey,
@@ -4474,7 +4477,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
   }
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears copy feedback, pending copy fetches, disclosure animation timers, and disclosure and reflow frames on unmount
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- clears copy feedback, pending copy fetches, disclosure animation timers, and disclosure and reflow frames on unmount
   useEffect(
     () => () => {
       workRowCopyRef.current?.cancel();
@@ -4755,7 +4758,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const { textSizeKey } = workRowSizing;
   const hasHtmlRenders = presentedFeed.some((entry) => entry.type === "html-render");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowsKey });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears LegendList size caches after the commit that brings new row geometry
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- clears LegendList size caches after the commit that brings new row geometry
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
     if (
@@ -4949,7 +4952,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           {perfProbe && !settling && props.feed.length > 0 ? (
             <PerfContentMark key={feedThreadKey} probe={perfProbe} thread={feedThreadKey} />
           ) : null}
-          {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
+          {/* oxlint-disable-next-line stego/require-registered-list-scroll -- ThreadFeedScrollView is passed through the iOS-only spread below; the prop rejects undefined. */}
           <KeyboardAwareLegendList
             ref={attachList}
             dataKey={feedThreadKey}

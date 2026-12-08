@@ -3,17 +3,17 @@ import {
   resolveProjectFolderNewThreadProject,
   toProjectFolderGroups,
   type HomeProjectScope,
-} from "@t3tools/client-runtime/state/home-project-scopes";
+} from "@stego-dev/client-runtime/state/home-project-scopes";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+} from "@stego-dev/client-runtime/state/shell";
 import {
   resolveOlderSettledScopes,
   type ThreadListV2ProjectFolders,
-} from "@t3tools/client-runtime/state/thread-list";
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
+} from "@stego-dev/client-runtime/state/thread-list";
+import type { EnvironmentId } from "@stego-dev/contracts";
+import type { SnoozePresetSetting } from "@stego-dev/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 

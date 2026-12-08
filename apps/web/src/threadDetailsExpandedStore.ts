@@ -1,5 +1,5 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "@stego-dev/client-runtime/environment";
+import type { ScopedThreadRef } from "@stego-dev/contracts";
 import { useSyncExternalStore } from "react";
 
 import { createMemoryStorage } from "./lib/storage";

@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegoterminal"],
+  "apple": {
+    "moduleName": "StegoTerminal"
+  },
+  "android": {
+    "namespace": ["app", "stegoterminal"],
+    "cxxLibName": "StegoTerminal"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/Vendor"]
+}

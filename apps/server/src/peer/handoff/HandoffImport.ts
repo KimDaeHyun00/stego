@@ -1,6 +1,6 @@
-import { OrchestratorMcpFailure, type ProjectId } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { OrchestratorMcpFailure, type ProjectId } from "@stego-dev/contracts";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,7 +41,7 @@ export class HandoffImport extends Context.Service<
       };
     }) => Effect.Effect<ThreadImportService.ImportedWorkspace, OrchestratorMcpFailure>;
   }
->()("t3/peer/handoff/HandoffImport") {}
+>()("stego/peer/handoff/HandoffImport") {}
 
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;

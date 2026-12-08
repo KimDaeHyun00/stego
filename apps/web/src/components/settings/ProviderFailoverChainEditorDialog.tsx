@@ -1,10 +1,10 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
   ProviderFailoverChainId,
@@ -12,11 +12,11 @@ import {
   type EnvironmentId,
   type ProviderFailoverChainConfig,
   type ProviderPoolConfig,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   deriveAvailableInstanceId,
   deriveInstanceId,
-} from "@t3tools/client-runtime/provider-instance-ids";
+} from "@stego-dev/client-runtime/provider-instance-ids";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, Trash2Icon } from "lucide-react";

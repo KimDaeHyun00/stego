@@ -20,12 +20,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))((it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const statePath = (yield* Path.Path).join(
-        yield* fs.makeTempDirectoryScoped({ prefix: "t3-policy-show-" }),
+        yield* fs.makeTempDirectoryScoped({ prefix: "stego-policy-show-" }),
         "server-runtime.json",
       );
       const loaded = (organization: string) =>
         ManagedPolicy.loadedPolicy({
-          path: "/etc/t3code/policy.json",
+          path: "/etc/stego/policy.json",
           document: { schemaVersion: 1, organization },
         });
       const installed = yield* loaded("Example Corp");
@@ -45,7 +45,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))((it) => {
       assert.include(yield* running(installed), "loaded this policy.");
       assert.include(
         yield* running(yield* loaded("Other Corp")),
-        "loaded Other Corp's policy from /etc/t3code/policy.json",
+        "loaded Other Corp's policy from /etc/stego/policy.json",
       );
       assert.include(yield* running(null), "loaded no policy. Restart Stego");
       assert.include(yield* running(installed, null), "Restart Stego to apply");

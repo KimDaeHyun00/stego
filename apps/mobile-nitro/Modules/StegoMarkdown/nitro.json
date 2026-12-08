@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegomarkdown"],
+  "apple": {
+    "moduleName": "StegoMarkdown"
+  },
+  "android": {
+    "namespace": ["app", "stegomarkdown"],
+    "cxxLibName": "StegoMarkdown"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/vendor"]
+}

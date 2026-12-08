@@ -4,7 +4,7 @@ import type {
   OrchestrationV2ShellSnapshot,
   ServerConfig,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { AVAILABLE_CONNECTION_STATE, type SupervisorConnectionState } from "../connection/model.ts";

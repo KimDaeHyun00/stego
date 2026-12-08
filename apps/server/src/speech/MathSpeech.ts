@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Speech Rule Engine is required from disk, beside its rule files.
 import * as NodeModule from "node:module";
-import type { SpeechMathRequest } from "@t3tools/contracts";
-import { speakTex } from "@t3tools/shared/read-aloud";
+import type { SpeechMathRequest } from "@stego-dev/contracts";
+import { speakTex } from "@stego-dev/shared/read-aloud";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -25,7 +25,7 @@ export class MathSpeech extends Context.Service<
       language: string,
     ) => Effect.Effect<ReadonlyArray<string | null>>;
   }
->()("t3/speech/MathSpeech") {}
+>()("stego/speech/MathSpeech") {}
 
 let engine: Promise<SpeechRuleEngine> | undefined;
 // Its Node build finds its rules beside itself, and single-executables cannot import disk packages.

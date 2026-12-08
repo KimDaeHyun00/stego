@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { ANTIGRAVITY_DEFAULT_MODEL, type ChatAttachment } from "@t3tools/contracts";
+import { ANTIGRAVITY_DEFAULT_MODEL, type ChatAttachment } from "@stego-dev/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -15,7 +15,7 @@ import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
   antigravityPermissionDisposition,
-  antigravityServesT3Code,
+  antigravityServesStego,
   antigravitySessionMeta,
   antigravitySessionMode,
   buildAntigravityPrompt,
@@ -58,13 +58,13 @@ function makeModelRuntime(
   };
 }
 
-describe("antigravityServesT3Code", () => {
+describe("antigravityServesStego", () => {
   // The model manifest accepts the same `v` and `agy_acp_server_` prefixes.
   it.each([
     ["1.5.0", false],
     ["1.5.1", true],
   ] as const)("%s → %s", (version, serves) => {
-    expect(antigravityServesT3Code(version)).toBe(serves);
+    expect(antigravityServesStego(version)).toBe(serves);
   });
 });
 

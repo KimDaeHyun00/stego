@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import { msg } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
@@ -25,7 +25,7 @@ import {
   requestNotificationPermission,
 } from "../notifications/pushRegistration.ts";
 import { ActionRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
+import { openAccount } from "./StegoConnectProfilePage.tsx";
 
 async function alertOpenSettings(title: string, message: string): Promise<void> {
   const buttons = [
@@ -147,7 +147,7 @@ export function NotificationsScreen() {
     }
     void alertOpenSettings(
       mNow(msg("Disable notifications")),
-      mNow(msg`Open system Settings to disable notifications for ${{ product: "T3 Code" }}.`),
+      mNow(msg`Open system Settings to disable notifications for ${{ product: "Stego" }}.`),
     );
   };
 
@@ -301,7 +301,7 @@ export function NotificationsScreen() {
                 void showAlert(
                   mNow(msg("Couldn't open Settings")),
                   mNow(
-                    msg`Open Android Settings, select ${{ product: "T3 Code" }}, then enable Live Updates in Notifications.`,
+                    msg`Open Android Settings, select ${{ product: "Stego" }}, then enable Live Updates in Notifications.`,
                   ),
                 );
               }

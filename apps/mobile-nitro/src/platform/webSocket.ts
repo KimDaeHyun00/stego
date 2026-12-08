@@ -1,7 +1,7 @@
-import { T3WebSocket } from "app-t3platform";
+import { T3WebSocket } from "app-stegoplatform";
 import * as Layer from "effect/Layer";
 import * as Socket from "effect/socket/Socket";
-import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
+import { ORCHESTRATION_V2_WS_METHODS } from "@stego-dev/contracts";
 import { WebSocket as NitroWebSocket } from "nitro-networking";
 import { markStartupPhase, startupTraceIsActive } from "./startupTrace.ts";
 

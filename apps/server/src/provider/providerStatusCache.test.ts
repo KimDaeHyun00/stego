@@ -3,8 +3,8 @@ import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   type ServerProvider,
-} from "@t3tools/contracts";
-import { createModelCapabilities } from "@t3tools/shared/model";
+} from "@stego-dev/contracts";
+import { createModelCapabilities } from "@stego-dev/shared/model";
 import { assert, it } from "@effect/vitest";
 
 import { hydrateCachedProvider } from "./providerStatusCache.ts";

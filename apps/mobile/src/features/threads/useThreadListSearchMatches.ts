@@ -6,13 +6,13 @@ import {
   threadSearchSubject,
   type EnvironmentThreadSearchMatch,
   type ShownOrder,
-} from "@t3tools/client-runtime/state/thread-search";
+} from "@stego-dev/client-runtime/state/thread-search";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
-import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
+} from "@stego-dev/client-runtime/state/shell";
+import type { EnvironmentId, ProjectId } from "@stego-dev/contracts";
+import { foldSearchQuery, rankMessageMatches } from "@stego-dev/shared/paletteSearch";
 import { useMemo, useState } from "react";
 
 import { scopedProjectKey } from "../../lib/scopedEntities";

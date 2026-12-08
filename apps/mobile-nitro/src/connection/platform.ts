@@ -3,9 +3,12 @@ import {
   ConnectionTransientError,
   Connectivity,
   Wakeups,
-} from "@t3tools/client-runtime/connection";
-import { ClientCapabilities, PlatformConnectionSource } from "@t3tools/client-runtime/platform";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
+} from "@stego-dev/client-runtime/connection";
+import { ClientCapabilities, PlatformConnectionSource } from "@stego-dev/client-runtime/platform";
+import {
+  managedRelayAccountChanges,
+  managedRelaySessionAtom,
+} from "@stego-dev/client-runtime/relay";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -16,7 +19,7 @@ import * as Stream from "effect/Stream";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
 
-import type { NetworkPath } from "app-t3platform";
+import type { NetworkPath } from "app-stegoplatform";
 
 import { m as mNow } from "../i18n/messages.ts";
 import {
@@ -174,8 +177,8 @@ const layerCapabilities = Layer.succeedContext(
       ClientCapabilities.ClientPresentation,
       ClientCapabilities.ClientPresentation.of({
         metadata: {
-          // oxlint-disable-next-line t3code/no-untranslated-copy -- product name, stored by the server
-          label: "T3 Code Nitro",
+          // oxlint-disable-next-line stego/no-untranslated-copy -- product name, stored by the server
+          label: "Stego Nitro",
           deviceType: "mobile",
           os: Platform.OS === "android" ? "Android" : "iOS",
           surface: "mobile",

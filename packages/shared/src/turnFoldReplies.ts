@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@stego-dev/contracts";
 import { looksLikeInterimNarration } from "./orchestrationV2Timeline.ts";
 
 type AssistantMessagePhase = Extract<

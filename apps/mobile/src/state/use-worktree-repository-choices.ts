@@ -1,8 +1,8 @@
 import {
   worktreeRepositoryChoices,
   type WorktreeRepositoryChoice,
-} from "@t3tools/client-runtime/state/thread-repositories";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+} from "@stego-dev/client-runtime/state/thread-repositories";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
 
 import { filesystemEnvironment } from "./filesystem";
 import { useEnvironmentQuery } from "./query";

@@ -7,8 +7,8 @@ import type * as NodeWorkerThreads from "node:worker_threads";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -72,7 +72,7 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
   );
 });
 
-const ownT3Home = Effect.fn(function* () {
+const ownStegoHome = Effect.fn(function* () {
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   // An empty home, so no boot service installed on this machine is read.
   const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
@@ -102,14 +102,14 @@ const latestRecordedMigrationId = Effect.gen(function* () {
   return rows[0]?.id;
 });
 
-const layerT3Home = ServerConfig.layerTest(process.cwd(), { prefix: "t3-sqlite-cli-" });
+const layerStegoHome = ServerConfig.layerTest(process.cwd(), { prefix: "t3-sqlite-cli-" });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig", (it) => {
   it.effect("does not migrate a T3 home a running server owns", () =>
     Effect.gen(function* () {
       const recorded = Math.max(...migrationManifest.map(([id]) => id)) - 1;
       yield* migrateTo(recorded);
-      yield* ownT3Home();
+      yield* ownStegoHome();
 
       const opened = yield* Effect.void.pipe(
         Effect.provide(SqlitePersistence.layerCliConfig),
@@ -121,15 +121,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("layerCliConfig",
       if (opened._tag === "Failure") {
         assert.instanceOf(opened.failure, SqlitePersistence.ServerOwnsDatabaseError);
       }
-    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+    }).pipe(Effect.scoped, Effect.provide(layerStegoHome)),
   );
 
   it.effect("opens a current T3 home while a running server owns it", () =>
     Effect.gen(function* () {
       yield* migrateTo();
-      yield* ownT3Home();
+      yield* ownStegoHome();
 
       yield* Effect.void.pipe(Effect.provide(SqlitePersistence.layerCliConfig));
-    }).pipe(Effect.scoped, Effect.provide(layerT3Home)),
+    }).pipe(Effect.scoped, Effect.provide(layerStegoHome)),
   );
 });

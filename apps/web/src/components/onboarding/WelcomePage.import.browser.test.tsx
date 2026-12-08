@@ -12,7 +12,7 @@ import {
   type AuthSessionState,
   type EnvironmentCloudLinkStateResult,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -53,7 +53,7 @@ const state = vi.hoisted(() => ({
   closeTerminal: vi.fn(),
 }));
 
-vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
+vi.mock(import("@stego-dev/client-runtime/state/session"), async (original) => {
   const actual = await original();
   return {
     ...actual,
@@ -75,9 +75,9 @@ vi.mock(import("../clerk/clerkLoadFailure"), async (original) => ({
   ...(await original()),
   useClerkLoadFailed: () => false,
 }));
-vi.mock(import("../clerk/useT3ConnectAuthPrompt"), async (original) => ({
+vi.mock(import("../clerk/useStegoConnectAuthPrompt"), async (original) => ({
   ...(await original()),
-  useT3ConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
+  useStegoConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
 }));
 vi.mock(import("../../cloud/cloudLinkState"), async (original) => {
   const { useAtomValue } = await import("@effect/atom-react");

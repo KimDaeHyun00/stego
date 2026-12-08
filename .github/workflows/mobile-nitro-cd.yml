@@ -1,7 +1,7 @@
 name: Mobile Nitro CD
 
 # On pushes to main that affect apps/mobile-nitro, uploads the Nitro UI iOS app
-# (com.t3tools.nitrotrial) to TestFlight and builds the Android release APK as a
+# (dev.stego.nitro) to TestFlight and builds the Android release APK as a
 # workflow artifact. A manual dispatch builds either platform or both. A push
 # that leaves the iOS app's native inputs and JavaScript bundle as the last
 # upload had them uploads nothing.
@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
 
-      # Full checkout: Modules/T3Terminal/Vendor symlinks to apps/mobile/modules/t3-terminal/Vendor/*.a.
+      # Full checkout: Modules/StegoTerminal/Vendor symlinks to apps/mobile/modules/t3-terminal/Vendor/*.a.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
@@ -107,13 +107,13 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
-          install-args: --filter=@t3tools/mobile-nitro...
+          install-args: --filter=@stego-dev/mobile-nitro...
 
-      - name: Cache T3Markdown vendor
+      - name: Cache StegoMarkdown vendor
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/mobile-nitro/Modules/T3Markdown/vendor
-          key: nitro-t3markdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile-nitro/Modules/T3Markdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
+          path: apps/mobile-nitro/Modules/StegoMarkdown/vendor
+          key: nitro-stegomarkdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile-nitro/Modules/StegoMarkdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
 
       - name: Cache SwiftPM SourcePackages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -126,7 +126,7 @@ jobs:
             nitro-swiftpm-v1-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Prepare native iOS project
-        run: vp run --filter @t3tools/mobile-nitro prepare:native
+        run: vp run --filter @stego-dev/mobile-nitro prepare:native
 
       # The trigger paths cover every package the app might import, so most pushes change
       # nothing it ships. The identity is the native inputs plus the release bundle; the
@@ -160,7 +160,7 @@ jobs:
       - name: Compute next TestFlight build number
         id: build_number
         env:
-          ASC_BUNDLE_ID: com.t3tools.nitrotrial
+          ASC_BUNDLE_ID: dev.stego.nitro
           PBXPROJ_PATH: apps/mobile-nitro/ios/ReactNitro.xcodeproj/project.pbxproj
           BUILD_NUMBER_OVERRIDE: ${{ inputs.build_number }}
           APPLE_API_KEY_PATH: ${{ env.NITRO_ASC_KEY_PATH }}
@@ -295,7 +295,7 @@ jobs:
 
           {
             echo "### Nitro iOS TestFlight upload"
-            echo "- Bundle ID: \`com.t3tools.nitrotrial\`"
+            echo "- Bundle ID: \`dev.stego.nitro\`"
             echo "- Build number: \`$NEXT_BUILD\`"
             echo "- Commit: \`$GITHUB_SHA\`"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -388,16 +388,16 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
-          install-args: --filter=@t3tools/mobile-nitro...
+          install-args: --filter=@stego-dev/mobile-nitro...
 
-      - name: Cache T3Markdown vendor
+      - name: Cache StegoMarkdown vendor
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: apps/mobile-nitro/Modules/T3Markdown/vendor
-          key: nitro-t3markdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile-nitro/Modules/T3Markdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
+          path: apps/mobile-nitro/Modules/StegoMarkdown/vendor
+          key: nitro-stegomarkdown-vendor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile-nitro/Modules/StegoMarkdown/scripts/vendor.sh', 'apps/mobile/deps/react-native-enriched-markdown-*.tgz', 'apps/mobile/assets/link-icons/**', 'apps/mobile/assets/file-icons/**') }}
 
       - name: Prepare native Android project
-        run: vp run --filter @t3tools/mobile-nitro prepare:native
+        run: vp run --filter @stego-dev/mobile-nitro prepare:native
 
       - name: Build Android release APK
         working-directory: apps/mobile-nitro/android

@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegouikit"],
+  "apple": {
+    "moduleName": "StegoUIKit"
+  },
+  "android": {
+    "namespace": ["app", "stegouikit"],
+    "cxxLibName": "StegoUIKit"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

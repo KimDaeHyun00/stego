@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { expect, vi } from "vite-plus/test";
-import { SpeechSynthesisError, type SpeechSynthesisRequest } from "@t3tools/contracts";
+import { SpeechSynthesisError, type SpeechSynthesisRequest } from "@stego-dev/contracts";
 import type * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";

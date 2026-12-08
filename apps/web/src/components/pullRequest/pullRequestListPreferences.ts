@@ -6,7 +6,7 @@ import {
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 
 export const PullRequestListSort = Schema.Literals([
   "ready",

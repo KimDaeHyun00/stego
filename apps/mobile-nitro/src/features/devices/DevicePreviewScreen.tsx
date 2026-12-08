@@ -3,9 +3,9 @@ import {
   deviceToolUpdateOwnership,
   deviceToolUpdatePolicy,
   deviceToolVersionLabels,
-} from "@t3tools/client-runtime/state/device";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/device";
+import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentId, ThreadId } from "@stego-dev/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";

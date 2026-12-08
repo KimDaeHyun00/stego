@@ -2,8 +2,8 @@ import {
   type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type UserInputAttachmentAnswerPayload,
-} from "@t3tools/contracts";
-import { composerContextProviderTextForDisplay } from "@t3tools/shared/composerContextReferences";
+} from "@stego-dev/contracts";
+import { composerContextProviderTextForDisplay } from "@stego-dev/shared/composerContextReferences";
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)

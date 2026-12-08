@@ -1,4 +1,4 @@
-import type { EnvironmentId, ToolActivityIcon } from "@t3tools/contracts";
+import type { EnvironmentId, ToolActivityIcon } from "@stego-dev/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { createContext, type ReactNode, use } from "react";
 

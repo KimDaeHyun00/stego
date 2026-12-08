@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegohighlights"],
+  "apple": {
+    "moduleName": "StegoHighlights"
+  },
+  "android": {
+    "namespace": ["app", "stegohighlights"],
+    "cxxLibName": "StegoHighlights"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm", "**/lexer"]
+}

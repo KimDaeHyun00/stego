@@ -1,14 +1,14 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import {
   hostRequestObservedLabel,
   verifiedHostRequestCode,
   type HostRequestDecision,
-} from "@t3tools/client-runtime/relay";
+} from "@stego-dev/client-runtime/relay";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { RelayHostRequest } from "@t3tools/contracts/relay";
+} from "@stego-dev/client-runtime/state/runtime";
+import type { RelayHostRequest } from "@stego-dev/contracts/relay";
 import { MonitorSmartphoneIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -26,7 +26,7 @@ import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 
 /** Machines asking to join this account through `t3 connect --for`. Hidden when there are none. */
-export function T3ConnectHostRequests() {
+export function StegoConnectHostRequests() {
   const gt = useGT();
   const m = useMessages();
   const now = Date.parse(`${useNowMinute()}:00.000Z`);
@@ -52,8 +52,8 @@ export function T3ConnectHostRequests() {
   const list = requests.data ?? [];
   if (list.length === 0 && !requests.error) return null;
   return (
-    <section className="border-t py-4" aria-labelledby="t3-connect-host-requests">
-      <h3 id="t3-connect-host-requests" className="text-sm font-medium text-foreground">
+    <section className="border-t py-4" aria-labelledby="stego-connect-host-requests">
+      <h3 id="stego-connect-host-requests" className="text-sm font-medium text-foreground">
         <T>Machines waiting to join</T>
       </h3>
       {requests.error ? (

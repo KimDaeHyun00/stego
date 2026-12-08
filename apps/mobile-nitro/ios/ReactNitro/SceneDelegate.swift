@@ -1,5 +1,5 @@
 import NitroUIRuntime
-import T3Platform
+import StegoPlatform
 import UIKit
 
 final class SceneDelegate: NitroUISceneDelegate {

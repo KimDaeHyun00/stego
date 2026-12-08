@@ -7,8 +7,8 @@ import {
   type ServerSettings,
   isUnconfiguredDefaultInstanceEnabled,
   resolveProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+} from "@stego-dev/contracts";
+import { writeFileStringAtomically } from "@stego-dev/shared/atomicWrite";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -186,7 +186,7 @@ export class PoolService extends Context.Service<
       ProviderPoolError
     >;
   }
->()("t3/pool/PoolService") {}
+>()("stego/pool/PoolService") {}
 
 const readPersistedState = Effect.fn("pool.PoolService.readPersistedState")(function* (
   fs: FileSystem.FileSystem,

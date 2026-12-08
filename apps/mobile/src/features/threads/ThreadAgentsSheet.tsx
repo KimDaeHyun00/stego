@@ -2,20 +2,20 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
-} from "@t3tools/client-runtime/state/subagentRuntime";
+} from "@stego-dev/client-runtime/state/subagentRuntime";
 import {
   subagentThreadTarget,
   type SubagentThreadTarget,
   type ThreadTurnSubagents,
-} from "@t3tools/client-runtime/state/thread-subagents";
+} from "@stego-dev/client-runtime/state/thread-subagents";
 import {
   isOrchestrationV2WorkActive,
   type EnvironmentId,
   type OrchestrationV2Subagent,
   type ThreadId,
-} from "@t3tools/contracts";
-import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+} from "@stego-dev/contracts";
+import { deriveSubagentElapsedMs } from "@stego-dev/shared/orchestrationTiming";
+import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";

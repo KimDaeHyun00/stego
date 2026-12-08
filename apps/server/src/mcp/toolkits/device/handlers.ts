@@ -9,9 +9,9 @@ import {
   DeviceToolUnavailableError,
   LOCAL_DEVICE_HOST_ID,
   type ThreadId,
-} from "@t3tools/contracts";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+} from "@stego-dev/contracts";
+import { splitsSurrogatePair } from "@stego-dev/shared/assistantCitations";
+import { backgroundWorkHoldsCompletion } from "@stego-dev/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as DeviceService from "../../../device/DeviceService.ts";

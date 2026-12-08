@@ -1,15 +1,15 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import {
   isManagedSettingPath,
   type ProviderInstanceId,
   type ProviderInstanceMutation,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, TextInput, View } from "nitro-ui-renderer";

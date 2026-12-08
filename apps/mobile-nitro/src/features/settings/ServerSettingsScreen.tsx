@@ -1,5 +1,5 @@
-import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { supportsSharedSettingsSync } from "@stego-dev/client-runtime/state/shared-settings";
+import { runAtomCommand, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthSettingsWriteScope,
   BranchNamingMode,
@@ -15,7 +15,7 @@ import {
   type ServerSettingsPatch,
   type ThreadEnvMode,
   type WorktreeSubmodules,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useNavigation, useRoute } from "nitro-ui-navigation";
@@ -356,7 +356,7 @@ function BranchNamingSettings(props: {
         >
           <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
             {m(
-              msg`Use ${{ short: "t3" }} or ${{ slash: "t3/" }} for ${{ example: "t3/add-search" }}. Leave empty for no prefix.`,
+              msg`Use ${{ short: "t3" }} or ${{ slash: "stego/" }} for ${{ example: "stego/add-search" }}. Leave empty for no prefix.`,
             )}
           </Text>
           <View

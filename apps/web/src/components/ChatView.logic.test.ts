@@ -1,6 +1,6 @@
 import { deriveRevertTurnCountByUserMessageId } from "../session-logic";
-import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { rewindFileRestore } from "@t3tools/client-runtime/state/thread-repositories";
+import { findRevertCheckpoint } from "@stego-dev/client-runtime/state/thread-checkpoints";
+import { rewindFileRestore } from "@stego-dev/client-runtime/state/thread-repositories";
 import { rewindToMessage } from "./chat/chatViewSend";
 import * as session from "../state/session";
 import {
@@ -8,7 +8,7 @@ import {
   environmentContextReference,
   threadContextReference,
 } from "../lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { threadContextRecord } from "@stego-dev/shared/composerContextReferences";
 import {
   planComposerTurn,
   deriveAvailableRevertTurnCounts,
@@ -16,7 +16,7 @@ import {
   snapshotComposerSend,
 } from "./ChatView.logic";
 import { resolveThreadErrorBanner } from "./ChatView.logic";
-import { ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import { ProviderDriverKind, type ServerProvider } from "@stego-dev/contracts";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import { ensureInlineContextReferences } from "../lib/composerContextReferences";
 import {
@@ -33,7 +33,7 @@ import {
   ThreadId,
   RunId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { AsyncResult, Atom } from "effect/reactivity";

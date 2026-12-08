@@ -1,5 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { buildNewThreadLink, type LinkedPrompt } from "@t3tools/shared/promptLinks";
+import type { ScopedThreadRef } from "@stego-dev/contracts";
+import { buildNewThreadLink, type LinkedPrompt } from "@stego-dev/shared/promptLinks";
 import { msg } from "gt-i18n";
 
 import { m } from "../../i18n/messages.ts";

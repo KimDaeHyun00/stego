@@ -7,10 +7,10 @@ import {
   makeStoredThreadSnapshotEncoder,
   makeThreadCacheWriteOrder,
   yieldToHostTimer,
-} from "@t3tools/client-runtime/platform";
-import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
-import { decodeStoredShellSnapshot } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ServerConfig, ServerProviders } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/platform";
+import { EnvironmentQueryStore } from "@stego-dev/client-runtime/state/query-persistence";
+import { decodeStoredShellSnapshot } from "@stego-dev/client-runtime/state/shell";
+import { EnvironmentId, ServerConfig, ServerProviders } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

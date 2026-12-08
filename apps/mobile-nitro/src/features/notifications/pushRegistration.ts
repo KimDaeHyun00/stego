@@ -1,12 +1,12 @@
 // @effect-diagnostics globalTimers:off - Live Activity reconciliation and token waits run outside Effect.
-import { ManagedRelay } from "@t3tools/client-runtime/relay";
-import { createRuntimeCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { ManagedRelay } from "@stego-dev/client-runtime/relay";
+import { createRuntimeCommand, runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import type {
   RelayAgentActivitySnapshotResponse,
   RelayDeviceRegistrationRequest,
   RelayLiveActivityRegistrationRequest,
-} from "@t3tools/contracts/relay";
+} from "@stego-dev/contracts/relay";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -126,7 +126,7 @@ function isLiveActivitiesEnabled(): boolean {
 }
 
 function appUrlScheme(bundleId: string): string {
-  return bundleId.endsWith(".dev") ? "t3nitro-dev" : "t3nitro";
+  return bundleId.endsWith(".dev") ? "stegonitro-dev" : "stegonitro";
 }
 
 async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
@@ -158,7 +158,7 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
   const payload: RelayDeviceRegistrationRequest = isAndroid
     ? {
         deviceId,
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- stored by the relay as the device's name
+        // oxlint-disable-next-line stego/no-untranslated-copy -- stored by the relay as the device's name
         label: build.deviceName.trim() || "Android device",
         platform: "android",
         androidApiLevel: Number.isFinite(parsedMajor) ? Math.max(parsedMajor, 24) : 26,
@@ -176,7 +176,7 @@ async function registerOnce(overrideLiveActivities?: boolean): Promise<void> {
       }
     : {
         deviceId,
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- stored by the relay as the device's name
+        // oxlint-disable-next-line stego/no-untranslated-copy -- stored by the relay as the device's name
         label: build.deviceName.trim() || "iOS device",
         platform: "ios",
         iosMajorVersion: Number.isFinite(parsedMajor) ? Math.max(parsedMajor, 18) : 18,
@@ -384,7 +384,7 @@ export function armLiveActivityForLocalWork(input: {
       const nowIso = new Date().toISOString();
       const props = {
         text: agentActivityText(1, m),
-        title: "T3 Code",
+        title: "Stego",
         subtitle: m(msg("Agent work in progress")),
         activeCount: 1,
         updatedAt: nowIso,

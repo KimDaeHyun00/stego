@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { usageProgress } from "@t3tools/client-runtime/state/usage-progress";
-import { type EnvironmentId, type UsageProviderKind } from "@t3tools/contracts";
+import { usageProgress } from "@stego-dev/client-runtime/state/usage-progress";
+import { type EnvironmentId, type UsageProviderKind } from "@stego-dev/contracts";
 import {
   enumerateDays,
   enumerateHourStarts,
@@ -11,11 +11,15 @@ import {
   formatTokens,
   formatUsd,
   makeWindow,
-} from "@t3tools/shared/usageFormat";
-import { usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
-import { CHATGPT_USAGE_URL } from "@t3tools/shared/usageLimits";
-import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
-import { isModelCostUnknown, type DailyTotals, type MergedUsage } from "@t3tools/shared/usageMerge";
+} from "@stego-dev/shared/usageFormat";
+import { usageSourceMessages } from "@stego-dev/shared/usageFormatCopy";
+import { CHATGPT_USAGE_URL } from "@stego-dev/shared/usageLimits";
+import { collectExternalUsageLinks } from "@stego-dev/shared/usageLimitsCopy";
+import {
+  isModelCostUnknown,
+  type DailyTotals,
+  type MergedUsage,
+} from "@stego-dev/shared/usageMerge";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Platform } from "nitro-ui-core";

@@ -24,11 +24,11 @@ export interface AccountEmailMessage {
   readonly html: string;
 }
 
-const deletionNoticeText = `Your T3 Code account has been deleted.
+const deletionNoticeText = `Your Stego account has been deleted.
 
 Our systems: we've deleted your T3 Connect account, linked environments and tunnels, and registered phones and notification settings. Usage data and logs linked to your account, and our backups, are deleted within 30 days.
 
-Your devices: uninstalling T3 Code doesn't remove its data from your computer. To remove your threads, projects and settings, uninstall the app and delete the .t3 folder in your home folder. On a phone, deleting the app removes its data.
+Your devices: uninstalling Stego doesn't remove its data from your computer. To remove your threads, projects and settings, uninstall the app and delete the .stego folder in your home folder. On a phone, deleting the app removes its data.
 
 Didn't delete your account, or have a question? Reply to this email or write to ${ACCOUNT_EMAIL_REPLY_TO}.
 
@@ -46,7 +46,7 @@ const deletionNoticeHtml = `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="supported-color-schemes" content="dark" />
-    <title>Your T3 Code account has been deleted</title>
+    <title>Your Stego account has been deleted</title>
   </head>
   <body style="margin:0;padding:0;background:#000000;font-family:${SANS};color:#f1f3f7;-webkit-font-smoothing:antialiased;">
     <div style="display:none;max-height:0;overflow:hidden;">Your T3 Connect account is deleted. Usage data, logs and backups follow within 30 days.</div>
@@ -78,7 +78,7 @@ const deletionNoticeHtml = `<!doctype html>
                   <tr>
                     <td style="padding:22px 24px;">
                       <p style="margin:0 0 6px;font-size:13px;font-weight:600;color:#6e9bfb;">Your devices</p>
-                      <p style="margin:0;font-size:15px;line-height:1.6;color:#f1f3f7;">Uninstalling T3 Code doesn't remove its data from your computer. To remove your threads, projects and settings, uninstall the app <strong style="font-weight:650;">and</strong> delete the <span style="white-space:nowrap;font-weight:650;">.t3</span> folder in your home folder.</p>
+                      <p style="margin:0;font-size:15px;line-height:1.6;color:#f1f3f7;">Uninstalling Stego doesn't remove its data from your computer. To remove your threads, projects and settings, uninstall the app <strong style="font-weight:650;">and</strong> delete the <span style="white-space:nowrap;font-weight:650;">.stego</span> folder in your home folder.</p>
                       <p style="margin:10px 0 0;font-size:15px;line-height:1.6;color:#a3a3a3;">On a phone, deleting the app removes its data.</p>
                     </td>
                   </tr>
@@ -102,7 +102,7 @@ const deletionNoticeHtml = `<!doctype html>
                     </td>
                   </tr>
                   <tr>
-                    <td colspan="2" style="padding:6px 0 0;font-size:12px;line-height:1.6;color:#636368;">Sent because a T3 Code account using this address was deleted.</td>
+                    <td colspan="2" style="padding:6px 0 0;font-size:12px;line-height:1.6;color:#636368;">Sent because a Stego account using this address was deleted.</td>
                   </tr>
                 </table>
               </td>
@@ -116,10 +116,10 @@ const deletionNoticeHtml = `<!doctype html>
 
 export const deletionNotice = (input: { readonly from: string; readonly to: string }) =>
   ({
-    from: { email: input.from, name: "T3 Code" },
+    from: { email: input.from, name: "Stego" },
     to: input.to,
     replyTo: ACCOUNT_EMAIL_REPLY_TO,
-    subject: "Your T3 Code account has been deleted",
+    subject: "Your Stego account has been deleted",
     text: deletionNoticeText,
     html: deletionNoticeHtml,
   }) satisfies AccountEmailMessage;
@@ -131,7 +131,7 @@ export class AccountEmails extends Context.Service<
       readonly to: string;
     }) => Effect.Effect<void, AccountEmailFailed>;
   }
->()("t3code-relay/accounts/AccountEmails") {}
+>()("stego-relay/accounts/AccountEmails") {}
 
 export const layer = (options: {
   readonly from: string;

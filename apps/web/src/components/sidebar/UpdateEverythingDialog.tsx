@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { APP_BASE_NAME } from "../../branding";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@stego-dev/contracts";
 import { Atom } from "effect/reactivity";
 import { ChevronRightIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, Var } from "gt-react";

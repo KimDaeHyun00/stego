@@ -4,14 +4,14 @@ import {
   webhookFilterDrafts,
   webhookFilterDraftsChanged,
   type WebhookFilterDraft,
-} from "@t3tools/client-runtime/scheduled-task-webhook";
-import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+} from "@stego-dev/client-runtime/scheduled-task-webhook";
+import { scheduleTimeZoneLabel } from "@stego-dev/client-runtime/scheduled-task-time-zone";
 import {
   isWebhookDedupeTemplate,
   type ScheduledTask,
   type ScheduledTaskUpsertSchedule,
   type ScheduledTaskWebhookSignature,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg, part, plural, select } from "gt-i18n";
 
 import type { MessageResolver } from "../../i18n/messages.ts";

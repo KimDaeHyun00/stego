@@ -9,8 +9,8 @@ import {
   getSpeechSynthesisModels,
   linkSpeechSynthesisModels,
   removeSpeechSynthesisModel,
-} from "@t3tools/client-runtime/voice-input";
-import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+} from "@stego-dev/client-runtime/voice-input";
+import type { PreparedConnection } from "@stego-dev/client-runtime/connection";
 import {
   CloudSpeechSynthesisProvider,
   AuthFilesystemReadScope,
@@ -25,7 +25,7 @@ import {
   type SpeechSynthesisModelInstall,
   type SpeechSynthesisProvider,
   WORD_TIMING_MODEL_ID,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   getClientSettings,
   useClientSettings,
@@ -104,7 +104,7 @@ function LocalSpeechModel({
   const removeLabel = install?.linkedFrom
     ? gt`Stop using your ${{ name: model.name }} file; the file stays on disk`
     : gt`Delete ${{ name: model.name }}`;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Poll the environment's download progress while it runs.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- Poll the environment's download progress while it runs.
   useEffect(() => {
     if ((!downloading && !requesting) || refreshing) return;
     const timer = window.setTimeout(onChanged, 1_000);
@@ -273,7 +273,7 @@ function WordTimingRow({
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState("");
   const downloading = install.state === "downloading" || install.state === "verifying";
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Poll the environment's download progress while it runs.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- Poll the environment's download progress while it runs.
   useEffect(() => {
     if ((!downloading && !requesting) || refreshing) return;
     const timer = window.setTimeout(onChanged, 1_000);
@@ -564,7 +564,7 @@ export function ReadAloudSettingsSection() {
     settings.provider === "local" ? catalog.models.filter((entry) => entry.install) : [];
   const refreshCatalog = () => setCatalogVersion((value) => value + 1);
   const [systemVoices, setSystemVoices] = useState<SpeechSynthesisVoice[]>([]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The preview belongs to this page, so closing settings stops it.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- The preview belongs to this page, so closing settings stops it.
   useEffect(
     () => () => {
       if (readAloudController.getSnapshot().id === "read-aloud-preview") readAloudController.stop();
@@ -580,7 +580,7 @@ export function ReadAloudSettingsSection() {
     readAloudController.stop();
     void updateClientSettings({ readAloud: { ...settings, ...patch } });
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The browser loads its installed voices asynchronously.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- The browser loads its installed voices asynchronously.
   useEffect(() => {
     if (!("speechSynthesis" in window)) return;
     const refresh = () => setSystemVoices(speechSynthesis.getVoices());
@@ -588,7 +588,7 @@ export function ReadAloudSettingsSection() {
     speechSynthesis.addEventListener("voiceschanged", refresh);
     return () => speechSynthesis.removeEventListener("voiceschanged", refresh);
   }, []);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Fetch speech model and voice choices from the selected environment.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- Fetch speech model and voice choices from the selected environment.
   useEffect(() => {
     if (!remote || !prepared) return;
     const abort = new AbortController();

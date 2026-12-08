@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegoreviewdiff"],
+  "apple": {
+    "moduleName": "StegoReviewDiff"
+  },
+  "android": {
+    "namespace": ["app", "stegoreviewdiff"],
+    "cxxLibName": "StegoReviewDiff"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

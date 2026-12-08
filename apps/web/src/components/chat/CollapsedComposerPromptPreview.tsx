@@ -1,8 +1,8 @@
-import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
-import type { ServerProviderSkill } from "@t3tools/contracts";
-import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
-import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
-import { fileDisplayName } from "@t3tools/shared/path";
+import { isProviderSkillUserInvocable } from "@stego-dev/client-runtime/providerSkills";
+import type { ServerProviderSkill } from "@stego-dev/contracts";
+import { assistantCitationLabel } from "@stego-dev/shared/assistantCitations";
+import { formatProviderSkillDisplayName } from "@stego-dev/shared/inlineSkills";
+import { fileDisplayName } from "@stego-dev/shared/path";
 import {
   CircleDashedIcon,
   ImageIcon,

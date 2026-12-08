@@ -1,10 +1,10 @@
-import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { HostPressureDismissal } from "@stego-dev/client-runtime/host-pressure-dismissals";
 import {
   PullRequestListControls,
   PullRequestSavedView,
-} from "@t3tools/client-runtime/pull-request-list";
-import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
-import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
+} from "@stego-dev/client-runtime/pull-request-list";
+import { SavedViewIdentity } from "@stego-dev/client-runtime/saved-views";
+import { readSearchQueryHistory } from "@stego-dev/client-runtime/search-query-history";
 import {
   EnvironmentId,
   IssueInvolvement,
@@ -12,11 +12,11 @@ import {
   IssueListState,
   PullRequestMergeMethod,
   SidebarProjectGroupingMode,
-} from "@t3tools/contracts";
-import { ToolCallVisibility } from "@t3tools/contracts/settings";
+} from "@stego-dev/contracts";
+import { ToolCallVisibility } from "@stego-dev/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
+import { MOBILE_THEME_IDS, type MobileThemeId } from "@stego-dev/shared/mobileTheme";
 
 import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
 

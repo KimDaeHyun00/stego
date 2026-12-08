@@ -1,6 +1,6 @@
-import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
-import { INDEX_DROPPED_ACCENTS } from "@t3tools/shared/paletteSearch";
+import { assistantCitationsToPlainText } from "@stego-dev/shared/assistantCitations";
+import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@stego-dev/shared/composerContextReferences";
+import { INDEX_DROPPED_ACCENTS } from "@stego-dev/shared/paletteSearch";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
 

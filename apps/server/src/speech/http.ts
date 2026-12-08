@@ -1,5 +1,5 @@
-import { SpeechSynthesisError } from "@t3tools/contracts";
-import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
+import { SpeechSynthesisError } from "@stego-dev/contracts";
+import { decodeSpeechPcmRequest } from "@stego-dev/shared/speech";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
@@ -13,7 +13,7 @@ import {
   requiredScopesForServerSettingsPatch,
   SPEECH_MAX_OPTIONS_BYTES,
   TextGenerationError,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

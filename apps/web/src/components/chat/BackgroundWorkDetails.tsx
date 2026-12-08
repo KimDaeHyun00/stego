@@ -5,13 +5,13 @@ import {
   type ScopedThreadRef,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+} from "@stego-dev/contracts";
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
+import type { ThreadStructure } from "@stego-dev/client-runtime/state/shell";
+import { backgroundWorkHoldsCompletion } from "@stego-dev/shared/orchestrationV2PendingBackgroundWork";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
-import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
+import type { CommandOutputView } from "@stego-dev/client-runtime/state/command-output";
 
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";

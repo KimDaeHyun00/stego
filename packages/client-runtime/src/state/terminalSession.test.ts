@@ -6,7 +6,7 @@ import {
   terminalSequenceStateAfter,
   TerminalSessionSnapshot,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 
 import {
   applyTerminalAttachStreamEvent,

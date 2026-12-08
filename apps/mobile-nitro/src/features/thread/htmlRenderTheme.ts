@@ -3,14 +3,14 @@ import {
   HTML_RENDER_DEFAULT_FONTS,
   htmlRenderTheme,
   type HtmlRenderTheme,
-} from "@t3tools/shared/htmlRender";
+} from "@stego-dev/shared/htmlRender";
 import {
   DEFAULT_MOBILE_THEME_ID,
   getMobileThemeColors,
   getMobileThemeVariables,
   type MobileThemeAppearance,
   nativeColors,
-} from "@t3tools/shared/mobileTheme";
+} from "@stego-dev/shared/mobileTheme";
 import { preferencesAtom } from "../../state/preferences.ts";
 import type { ThemeId } from "../../state/preferences.logic.ts";
 import {

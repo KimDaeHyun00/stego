@@ -1,4 +1,4 @@
-import { AudioPlayer, type AudioPlayerStatus } from "app-t3uikit";
+import { AudioPlayer, type AudioPlayerStatus } from "app-stegouikit";
 
 export type { AudioPlayerStatus };
 

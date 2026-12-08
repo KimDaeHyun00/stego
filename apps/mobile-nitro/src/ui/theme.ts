@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ProjectIconColor } from "@t3tools/contracts";
+import { ProjectIconColor } from "@stego-dev/contracts";
 import {
   DEFAULT_MOBILE_THEME_ID,
   flattenThemeColor,
@@ -9,7 +9,7 @@ import {
   type MobileThemeVariables,
   themeColorWithAlpha,
   themeColorWithContrast,
-} from "@t3tools/shared/mobileTheme";
+} from "@stego-dev/shared/mobileTheme";
 import { useSyncExternalStore } from "react";
 import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";

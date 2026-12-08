@@ -1,6 +1,6 @@
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { executeAtomQuery, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { sourceControlClients } from "@stego-dev/client-runtime/source-control-clients";
+import { executeAtomQuery, runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentId } from "@stego-dev/contracts";
 import { Atom } from "effect/reactivity";
 import { msg, select } from "gt-i18n";
 import type { StackNavigationProp } from "nitro-ui-navigation";

@@ -1,5 +1,5 @@
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentConnectionSummary } from "@t3tools/client-runtime/state/presentation";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/models";
+import type { EnvironmentConnectionSummary } from "@stego-dev/client-runtime/state/presentation";
 
 export type PullRequestEnvironmentTarget = {
   readonly environmentId: string;

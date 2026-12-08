@@ -1,5 +1,5 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
-import type { VcsStatusRemoteResult, VcsStatusResult } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@stego-dev/contracts";
+import type { VcsStatusRemoteResult, VcsStatusResult } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -41,11 +41,11 @@ describe("normalizeGitRemoteUrl", () => {
   });
 
   it("preserves nested group paths for providers like GitLab", () => {
-    expect(normalizeGitRemoteUrl("git@gitlab.com:T3Tools/platform/T3Code.git")).toBe(
-      "gitlab.com/t3tools/platform/t3code",
+    expect(normalizeGitRemoteUrl("git@gitlab.com:T3Tools/platform/Stego.git")).toBe(
+      "gitlab.com/t3tools/platform/stego",
     );
-    expect(normalizeGitRemoteUrl("https://gitlab.com/T3Tools/platform/T3Code.git")).toBe(
-      "gitlab.com/t3tools/platform/t3code",
+    expect(normalizeGitRemoteUrl("https://gitlab.com/T3Tools/platform/Stego.git")).toBe(
+      "gitlab.com/t3tools/platform/stego",
     );
   });
 
@@ -278,7 +278,7 @@ describe("formatGeneratedBranchName", () => {
     expect(
       formatGeneratedBranchName("feat/Add Search", {
         mode: "semantic",
-        prefix: "t3code",
+        prefix: "stego",
         instructions: "",
       }),
     ).toBe("feat/add-search");

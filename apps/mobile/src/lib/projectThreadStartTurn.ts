@@ -8,13 +8,13 @@ import {
   type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   deriveThreadTitleSeed,
   threadTitleTextFromPrompt,
-} from "@t3tools/client-runtime/operations";
-import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { trimCutPrefix } from "@t3tools/shared/String";
+} from "@stego-dev/client-runtime/operations";
+import { splitsSurrogatePair } from "@stego-dev/shared/assistantCitations";
+import { trimCutPrefix } from "@stego-dev/shared/String";
 import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../i18n/messages";

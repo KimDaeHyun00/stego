@@ -1,4 +1,4 @@
-import { T3Voice } from "app-t3voice";
+import { StegoVoice } from "app-stegovoice";
 import { Atom } from "effect/reactivity";
 import { Platform } from "nitro-ui-core";
 import { Appearance } from "nitro-ui-renderer";
@@ -36,9 +36,9 @@ export const preferencesLoadedAtom = Atom.make(false).pipe(
 function systemLocales(): ReadonlyArray<string> {
   const locales: string[] = [];
   try {
-    locales.push(...new T3Voice().preferredLocales());
+    locales.push(...new StegoVoice().preferredLocales());
   } catch {}
-  // Android's T3Voice lists none; Hermes reports the device locale.
+  // Android's StegoVoice lists none; Hermes reports the device locale.
   try {
     locales.push(Intl.DateTimeFormat().resolvedOptions().locale);
   } catch {}

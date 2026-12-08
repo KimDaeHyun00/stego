@@ -1,8 +1,8 @@
-import type { NetworkPath } from "app-t3platform";
+import type { NetworkPath } from "app-stegoplatform";
 
 import { t3Platform } from "./native.ts";
 
-// T3Platform takes one native listener per signal; these fan each out to every subscriber.
+// StegoPlatform takes one native listener per signal; these fan each out to every subscriber.
 
 type Listener<A> = (value: A) => void;
 

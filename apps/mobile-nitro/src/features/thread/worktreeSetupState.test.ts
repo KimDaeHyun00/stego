@@ -1,5 +1,5 @@
-import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
-import { ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
+import type { ThreadFeedEntry } from "@stego-dev/client-runtime/work-log/thread-feed";
+import { ThreadId, type WorktreeSetupSnapshot } from "@stego-dev/contracts";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

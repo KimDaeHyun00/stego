@@ -17,7 +17,7 @@
 
 Stego is an open-source, Rust-accelerated control plane for running coding agents across multiple accounts. It is being built for people who use Claude Code, Codex, Gemini, and other terminal-native agents heavily enough to hit rate limits, context-switching costs, and workstation sprawl.
 
-Stego starts from the excellent MIT-licensed T3 Code codebase and turns it into an independent, community-maintained project with a sharper focus: quota-aware multi-account pools, a fast local control plane, and a pixel-dithered obsidian interface.
+Stego starts from the excellent MIT-licensed Stego codebase and turns it into an independent, community-maintained project with a sharper focus: quota-aware multi-account pools, a fast local control plane, and a pixel-dithered obsidian interface.
 
 > Stego is an unofficial fork. It is not affiliated with or endorsed by T3 Tools, Inc. See [NOTICE.md](./NOTICE.md) and [TRADEMARK.md](./TRADEMARK.md).
 
@@ -31,7 +31,7 @@ Stego starts from the excellent MIT-licensed T3 Code codebase and turns it into 
 
 ## Feature overview
 
-- Multi-thread agent control plane inherited from T3 Code's production-grade WebSocket architecture
+- Multi-thread agent control plane inherited from Stego's production-grade WebSocket architecture
 - Web client today; desktop and mobile compatibility retained while the fork is reworked
 - Account pool model for Claude Code, Codex, and Gemini (Phase 2)
 - Isolated official CLI profiles rather than credential extraction or token harvesting
@@ -92,7 +92,7 @@ vp run typecheck
 
 - Stego brand system, README translations, notices, and repository documentation
 - Obsidian/cobalt web UI refresh for home and draft-thread hero states
-- Clean separation from T3 Code trademarks while preserving MIT attribution
+- Clean separation from Stego trademarks while preserving MIT attribution
 
 ### Phase 2 — Rust account pools
 
@@ -108,4 +108,4 @@ vp run typecheck
 
 ## License and attribution
 
-Stego is MIT licensed. The original T3 Code copyright and license attribution are preserved in [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md). T3 Code trademarks, logos, and branding are not used as Stego branding; see [TRADEMARK.md](./TRADEMARK.md).
+Stego is MIT licensed. The original Stego copyright and license attribution are preserved in [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md). Stego trademarks, logos, and branding are not used as Stego branding; see [TRADEMARK.md](./TRADEMARK.md).

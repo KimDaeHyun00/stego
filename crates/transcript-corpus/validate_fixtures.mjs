@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* oxlint-disable t3code/namespace-node-imports -- vendored fixture-generation utility, not product code. */
+/* oxlint-disable stego/namespace-node-imports -- vendored fixture-generation utility, not product code. */
 /**
  * Corpus integrity checker.
  *

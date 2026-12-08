@@ -3,7 +3,7 @@ import type {
   ProviderInstanceId,
   ResolvedMcpServer,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import type * as Effect from "effect/Effect";
 
 /**

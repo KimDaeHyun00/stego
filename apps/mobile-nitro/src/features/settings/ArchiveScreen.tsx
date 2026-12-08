@@ -1,20 +1,20 @@
 import { useAtomValue } from "@effect/atom-react";
-import { createOrchestrationEnvironmentAtoms } from "@t3tools/client-runtime/state/orchestration";
-import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
-import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { createOrchestrationEnvironmentAtoms } from "@stego-dev/client-runtime/state/orchestration";
+import { orderPinnedEnvironmentsFirst } from "@stego-dev/client-runtime/state/presentation";
+import { runAtomCommand, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import {
   scopeProject,
   scopeThreadShell,
   type EnvironmentProject,
   type EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+} from "@stego-dev/client-runtime/state/shell";
 import {
   type ArchivedSnapshotEntry,
   createArchivedThreadSnapshotsAtomFamily,
   makeArchivedThreadsEnvironmentKey,
-} from "@t3tools/client-runtime/state/threads";
-import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/contracts";
-import { projectSearchPathTerm } from "@t3tools/shared/paletteSearch";
+} from "@stego-dev/client-runtime/state/threads";
+import { AuthOrchestrationOperateScope, type EnvironmentId } from "@stego-dev/contracts";
+import { projectSearchPathTerm } from "@stego-dev/shared/paletteSearch";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import { Atom } from "effect/reactivity";

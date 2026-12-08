@@ -1,4 +1,4 @@
-import { MessageId, RunId, type ScreenReaderAnnouncements } from "@t3tools/contracts";
+import { MessageId, RunId, type ScreenReaderAnnouncements } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { TimelineEntry, WorkLogEntry } from "../../session-logic";

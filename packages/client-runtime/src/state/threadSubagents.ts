@@ -4,8 +4,8 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
   ThreadId,
-} from "@t3tools/contracts";
-import { copySorted } from "@t3tools/shared/Array";
+} from "@stego-dev/contracts";
+import { copySorted } from "@stego-dev/shared/Array";
 
 import { resolveLinkedThreadOpen } from "../linkedThread.ts";
 import { isActiveSubagentStatus, isTerminalSubagentStatus } from "./subagentRuntime.ts";

@@ -3,8 +3,8 @@ import type {
   ProviderInstanceId,
   ProviderPoolId,
   RuntimeMode,
-} from "@t3tools/contracts";
-import { createModelSelection } from "@t3tools/shared/model";
+} from "@stego-dev/contracts";
+import { createModelSelection } from "@stego-dev/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 

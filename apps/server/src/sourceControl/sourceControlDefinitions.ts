@@ -1,12 +1,12 @@
-import * as AzureDevOpsDriver from "@t3tools/source-control-azure-devops/server/driver";
-import * as BitbucketDriver from "@t3tools/source-control-bitbucket/server/driver";
-import * as CursorOriginDriver from "@t3tools/source-control-cursor-origin/server/driver";
-import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
-import * as ForgejoDriver from "@t3tools/source-control-forgejo/server/driver";
-import * as GitCafeDriver from "@t3tools/source-control-gitcafe/server/driver";
-import * as GitHubDriver from "@t3tools/source-control-github/server/driver";
-import * as GitLabDriver from "@t3tools/source-control-gitlab/server/driver";
-import * as TanStackSourceDriver from "@t3tools/source-control-tanstack-source/server/driver";
+import * as AzureDevOpsDriver from "@stego-dev/source-control-azure-devops/server/driver";
+import * as BitbucketDriver from "@stego-dev/source-control-bitbucket/server/driver";
+import * as CursorOriginDriver from "@stego-dev/source-control-cursor-origin/server/driver";
+import { builtInSourceControlDefinitions } from "@stego-dev/source-control-definitions/registry";
+import * as ForgejoDriver from "@stego-dev/source-control-forgejo/server/driver";
+import * as GitCafeDriver from "@stego-dev/source-control-gitcafe/server/driver";
+import * as GitHubDriver from "@stego-dev/source-control-github/server/driver";
+import * as GitLabDriver from "@stego-dev/source-control-gitlab/server/driver";
+import * as TanStackSourceDriver from "@stego-dev/source-control-tanstack-source/server/driver";
 
 /**
  * In the shared registry's order, which is the order hosts are listed and probed in. Feature

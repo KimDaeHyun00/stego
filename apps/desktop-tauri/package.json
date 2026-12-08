@@ -1,5 +1,5 @@
 {
-  "name": "@t3tools/desktop-tauri",
+  "name": "@stego-dev/desktop-tauri",
   "version": "0.1.0",
   "private": true,
   "type": "module",

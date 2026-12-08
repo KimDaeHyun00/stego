@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["app", "stegoplatform"],
+  "apple": {
+    "moduleName": "StegoPlatform"
+  },
+  "android": {
+    "namespace": ["app", "stegoplatform"],
+    "cxxLibName": "StegoPlatform"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}

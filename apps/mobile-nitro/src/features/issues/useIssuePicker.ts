@@ -5,10 +5,10 @@ import {
   issuePicksFor,
   issueWriteAfterPicks,
   noIssuePicks,
-} from "@t3tools/client-runtime/issue-selection";
-import type { SelectionDraft } from "@t3tools/client-runtime/pull-request-selection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { IssueDetail } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/issue-selection";
+import type { SelectionDraft } from "@stego-dev/client-runtime/pull-request-selection";
+import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
+import type { IssueDetail } from "@stego-dev/contracts";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 

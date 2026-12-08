@@ -10,7 +10,7 @@
 
 Stego 是一个开源、由 Rust 加速的编码代理多账户控制平面，面向同时使用 Claude Code、Codex、Gemini 等终端原生代理的开发者。它希望把速率限制、上下文切换成本和分散的工作站状态收拢到一个快速的本地界面中。
 
-Stego 以 MIT 许可的 T3 Code 代码库为起点，但作为独立社区分叉，专注于配额感知的多账户池和像素抖动的黑曜石界面。
+Stego 以 MIT 许可的 Stego 代码库为起点，但作为独立社区分叉，专注于配额感知的多账户池和像素抖动的黑曜石界面。
 
 > Stego 是非官方分叉，不隶属于 T3 Tools, Inc.，也未获得其认可。请参阅 [NOTICE.md](./NOTICE.md) 与 [TRADEMARK.md](./TRADEMARK.md)。
 
@@ -24,7 +24,7 @@ Stego 以 MIT 许可的 T3 Code 代码库为起点，但作为独立社区分叉
 
 ## 功能概览
 
-- 继承 T3 Code 生产级 WebSocket 架构的多线程代理控制
+- 继承 Stego 生产级 WebSocket 架构的多线程代理控制
 - 当前以 Web 客户端为中心，分叉重构期间保留桌面和移动兼容性
 - Claude Code、Codex、Gemini 账户池模型（第二阶段）
 - 隔离官方 CLI 配置，而不是提取或收集凭据
@@ -81,7 +81,7 @@ vp run typecheck
 
 - Stego 品牌系统、多语言 README、声明和仓库文档
 - 首页与新线程 hero 的黑曜石/钴蓝界面
-- 保留 MIT 归属，同时与 T3 Code 商标清晰分离
+- 保留 MIT 归属，同时与 Stego 商标清晰分离
 
 ### 第二阶段 — Rust 账户池
 
@@ -97,4 +97,4 @@ vp run typecheck
 
 ## 许可证与归属
 
-Stego 使用 MIT 许可证。原 T3 Code 的版权和许可声明保留在 [LICENSE](./LICENSE) 与 [NOTICE.md](./NOTICE.md) 中。T3 Code 商标、标志和品牌不会作为 Stego 品牌使用。
+Stego 使用 MIT 许可证。原 Stego 的版权和许可声明保留在 [LICENSE](./LICENSE) 与 [NOTICE.md](./NOTICE.md) 中。Stego 商标、标志和品牌不会作为 Stego 品牌使用。

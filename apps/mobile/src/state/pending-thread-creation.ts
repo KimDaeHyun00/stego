@@ -1,8 +1,8 @@
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { LocalThreadMessage } from "@t3tools/client-runtime/work-log/thread-feed";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
-import { pendingThreadCreationShell as sharedPendingThreadCreationShell } from "@t3tools/client-runtime/state/thread-outbox";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
+import type { LocalThreadMessage } from "@stego-dev/client-runtime/work-log/thread-feed";
+import { threadKey } from "@stego-dev/client-runtime/state/entities";
+import { asLaunchingThread } from "@stego-dev/client-runtime/state/thread-inbox";
+import { pendingThreadCreationShell as sharedPendingThreadCreationShell } from "@stego-dev/client-runtime/state/thread-outbox";
 import { Atom } from "effect/reactivity";
 
 import { m, type MessageResolver } from "../i18n/messages";

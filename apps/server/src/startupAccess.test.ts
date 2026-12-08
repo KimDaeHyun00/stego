@@ -156,7 +156,7 @@ describe("headlessServeOutput", () => {
             Layer.mock(HttpServer.HttpServer)({
               address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
             }),
-            ServerConfig.layerTest(process.cwd(), { prefix: "t3code-startup-access-test-" }).pipe(
+            ServerConfig.layerTest(process.cwd(), { prefix: "stego-startup-access-test-" }).pipe(
               Layer.provide(NodeServices.layer),
             ),
           ),

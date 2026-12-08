@@ -3,8 +3,8 @@ import {
   groupWorkflowRuns,
   withWorkflowRun,
   workflowResultLines,
-} from "@t3tools/client-runtime/workflows";
-import { EnvironmentId } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/workflows";
+import { EnvironmentId } from "@stego-dev/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { ScrollView, View } from "react-native";

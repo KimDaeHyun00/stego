@@ -8,16 +8,16 @@ import {
   type ServerLifecycleWelcomePayload,
   type ServerProvider,
   type ServerSettings,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
   type EnvironmentPresentation,
-} from "@t3tools/client-runtime/connection";
-import { createServerEnvironmentAtoms } from "@t3tools/client-runtime/state/server";
-import { createOutdatedServerUpdateCommand } from "@t3tools/client-runtime/state/outdatedServerUpdate";
-import { createEnvironmentServerConfigsAtom } from "@t3tools/client-runtime/state/shell";
-import { mergeWithDefaultKeybindings } from "@t3tools/shared/keybindings";
+} from "@stego-dev/client-runtime/connection";
+import { createServerEnvironmentAtoms } from "@stego-dev/client-runtime/state/server";
+import { createOutdatedServerUpdateCommand } from "@stego-dev/client-runtime/state/outdatedServerUpdate";
+import { createEnvironmentServerConfigsAtom } from "@stego-dev/client-runtime/state/shell";
+import { mergeWithDefaultKeybindings } from "@stego-dev/shared/keybindings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
