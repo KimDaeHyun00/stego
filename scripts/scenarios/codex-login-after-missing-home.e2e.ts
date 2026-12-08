@@ -1,5 +1,5 @@
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
-import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
+import { ProviderDriverKind, ProviderInstanceId } from "@stego-dev/contracts";
+import { writeFakeCli } from "@stego-dev/provider-testing/fakeCli";
 import { expect } from "e2e";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

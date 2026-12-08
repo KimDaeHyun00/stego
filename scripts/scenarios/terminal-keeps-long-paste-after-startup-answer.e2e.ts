@@ -1,4 +1,4 @@
-import { DEFAULT_TERMINAL_ID, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_TERMINAL_ID, ThreadId } from "@stego-dev/contracts";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -71,7 +71,7 @@ test(
             threadId,
             terminalId: DEFAULT_TERMINAL_ID,
             cwd,
-            env: { T3CODE_TERMINAL_SHELL: shell },
+            env: { STEGO_TERMINAL_SHELL: shell },
           }),
         ),
         Effect.scoped,

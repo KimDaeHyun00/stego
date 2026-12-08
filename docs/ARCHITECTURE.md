@@ -1,6 +1,6 @@
 # Stego architecture
 
-Stego is currently a close fork of the T3 Code monorepo. That is deliberate: the existing WebSocket control plane, event-sourced orchestration, provider adapters, and multi-client contracts are production-tested. Stego's independent architecture lands in phases behind stable contracts rather than as a big-bang rewrite.
+Stego is currently a close fork of the Stego monorepo. That is deliberate: the existing WebSocket control plane, event-sourced orchestration, provider adapters, and multi-client contracts are production-tested. Stego's independent architecture lands in phases behind stable contracts rather than as a big-bang rewrite.
 
 ## Current monorepo
 
