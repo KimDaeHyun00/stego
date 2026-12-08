@@ -99,6 +99,26 @@ function fingerprint(byFile: ReadonlyArray<readonly UsageRecord[]>): string {
   return `${records}:${tokens}:${costMilli}:${keys.size}:${keyHash}`;
 }
 
+const canonicalJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+};
+
+const sameCanonicalRecords = (
+  left: ReadonlyArray<readonly UsageRecord[]>,
+  right: ReadonlyArray<readonly UsageRecord[]>,
+) =>
+  left.length === right.length &&
+  left.every((rows, index) => canonicalJson(rows) === canonicalJson(right[index]));
+
 /** Production's pre-daemon path: per-file TypeScript reads with bounded concurrency. */
 async function scanWithTypescript(): Promise<{
   readonly wallMs: number;
@@ -151,14 +171,36 @@ const median = (values: readonly number[]) => {
 };
 
 const fileIndexByPath = new Map(files.map((file, index) => [file.path, index] as const));
+// Kept outside the Effect program: measuring a trusted daemon response cannot introduce
+// user-controlled cyclic values, and this diagnostic must not allocate a schema round-trip.
+const responseJsonBytes = (value: unknown) => JSON.stringify(value).length;
 
 const program = Effect.gen(function* () {
   const client = yield* PooldClient.make({}).pipe(Effect.provide(PooldBinary.layer));
 
-  /** The wired path: scanBatch chunks, transport, conversion, dedupe — as UsageService does it. */
-  const scanWithDaemon = Effect.fnUntraced(function* () {
+  const recordsFromScan = (scan: PooldClient.TranscriptScanDocument): readonly UsageRecord[] => {
+    const projection = scan.scanCacheProjection;
+    if (projection !== undefined) {
+      const decoded = PooldClient.decodeScanCacheRecordRows(
+        projection.committedRecords,
+        projection.models,
+        projection.sessions,
+        scan.provider,
+      );
+      if (decoded === null) throw new Error(`malformed scan-cache projection for ${scan.path}`);
+      return decoded as readonly UsageRecord[];
+    }
+    return dedupeWithinFile((scan.records ?? []) as readonly UsageRecord[]);
+  };
+
+  /** One wired daemon mode: scanBatch chunks, transport, conversion, and file-id injection. */
+  const scanWithDaemon = Effect.fnUntraced(function* (responseMode: PooldClient.ScanResponseMode) {
     const started = yield* Effect.sync(() => performance.now());
     const deduped: Array<readonly UsageRecord[]> = Array.from({ length: files.length });
+    let wireBytes = 0;
+    let postMs = 0;
+    let daemonScanMs = 0;
+    let daemonWallMs = 0;
     const chunks = chunkFiles();
     yield* Effect.forEach(
       chunks,
@@ -166,7 +208,12 @@ const program = Effect.gen(function* () {
         const batch = yield* client.scanBatch({
           paths: chunk.map((file) => file.path),
           provider,
+          responseMode,
         });
+        wireBytes += responseJsonBytes(batch);
+        daemonScanMs += batch.scanMs;
+        daemonWallMs += batch.wallMs;
+        const postStarted = performance.now();
         yield* Effect.promise(() =>
           Promise.all(
             batch.results.map(async (result) => {
@@ -175,63 +222,119 @@ const program = Effect.gen(function* () {
               if (index === undefined) return;
               // fileId injection is part of the wired cost, even though the bench never resumes.
               await NodeFSP.stat(result.path, { bigint: true }).catch(() => undefined);
-              deduped[index] = dedupeWithinFile(
-                (result.scan.records ?? []) as readonly UsageRecord[],
-              );
+              deduped[index] = recordsFromScan(result.scan);
             }),
           ),
         );
+        postMs += performance.now() - postStarted;
       }),
       { concurrency: DAEMON_SCAN_BATCH_CONCURRENCY, discard: true },
     );
     const wallMs = (yield* Effect.sync(() => performance.now())) - started;
-    return { wallMs, deduped };
+    return { wallMs, deduped, wireBytes, postMs, daemonScanMs, daemonWallMs };
   });
 
-  // Warm the TypeScript parser machinery and the daemon process once, untimed.
+  // Warm the TypeScript parser machinery and both daemon response modes once, untimed.
   const warmupTs = yield* Effect.promise(() => scanWithTypescript());
-  const warmupDaemon = yield* scanWithDaemon();
+  const warmupFull = yield* scanWithDaemon("full");
+  const warmupCompact = yield* scanWithDaemon("scanCache");
+  // The untimed warmup performs the strict byte-for-byte canonical-record parity check;
+  // timed iterations use the cheap fingerprint only as a regression tripwire.
   const warmupIdentity =
-    fingerprint(warmupTs.deduped) === fingerprint(warmupDaemon.deduped) ? "match" : "MISMATCH";
+    sameCanonicalRecords(warmupTs.deduped, warmupFull.deduped) &&
+    sameCanonicalRecords(warmupTs.deduped, warmupCompact.deduped)
+      ? "exact match"
+      : "MISMATCH";
 
   const tsWalls: number[] = [];
-  const daemonWalls: number[] = [];
-  const daemonTimings: Array<{ scanMs: number; wallMs: number }> = [];
+  const fullWalls: number[] = [];
+  const compactWalls: number[] = [];
   let identity = warmupIdentity;
   let recordCount = 0;
+  let fullStats = warmupFull;
+  let compactStats = warmupCompact;
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     const ts = yield* Effect.promise(() => scanWithTypescript());
     tsWalls.push(ts.wallMs);
-    const daemon = yield* scanWithDaemon();
-    daemonWalls.push(daemon.wallMs);
-    if (fingerprint(ts.deduped) !== fingerprint(daemon.deduped)) identity = "MISMATCH";
+    const full = yield* scanWithDaemon("full");
+    fullWalls.push(full.wallMs);
+    fullStats = full;
+    const compact = yield* scanWithDaemon("scanCache");
+    compactWalls.push(compact.wallMs);
+    compactStats = compact;
+    if (
+      fingerprint(ts.deduped) !== fingerprint(full.deduped) ||
+      fingerprint(ts.deduped) !== fingerprint(compact.deduped)
+    ) {
+      identity = "MISMATCH";
+    }
     recordCount = ts.deduped.reduce((sum, rows) => sum + rows.length, 0);
   }
 
-  // Daemon-side timings for one last batch, to split scan work from transport/parse.
-  const probe = yield* client.scanBatch({ paths: files.map((file) => file.path), provider });
-  daemonTimings.push({ scanMs: probe.scanMs, wallMs: probe.wallMs });
+  // Daemon-side timings for single unchunked probes, splitting scan work from transport/parse.
+  const fullProbe = yield* client.scanBatch({
+    paths: files.map((file) => file.path),
+    provider,
+    responseMode: "full",
+  });
+  const compactProbe = yield* client.scanBatch({
+    paths: files.map((file) => file.path),
+    provider,
+    responseMode: "scanCache",
+  });
 
   const tsMedian = median(tsWalls);
-  const daemonMedian = median(daemonWalls);
+  const fullMedian = median(fullWalls);
+  const compactMedian = median(compactWalls);
   yield* Effect.sync(() => {
+    const formatWalls = (walls: readonly number[]) =>
+      walls.map((wall) => wall.toFixed(0)).join(", ");
+    const daemonLine = (
+      label: string,
+      walls: readonly number[],
+      medianMs: number,
+      stats: typeof compactStats,
+      probe: typeof compactProbe,
+    ) => [
+      `${label}:`,
+      `  median ${medianMs.toFixed(1)} ms  (${mibPerSec(inputBytes, medianMs).toFixed(0)} MiB/s)   [${formatWalls(walls)}]`,
+      `  wire ${mib(stats.wireBytes).toFixed(2)} MiB, daemon scan ${stats.daemonScanMs.toFixed(1)} ms / wall ${stats.daemonWallMs.toFixed(1)} ms, TS post ${stats.postMs.toFixed(1)} ms`,
+      `  unchunked probe: scan ${probe.scanMs.toFixed(1)} ms, wall ${probe.wallMs.toFixed(1)} ms`,
+    ];
     const lines = [
       "",
       `corpus: ${files.length} files, ${mib(inputBytes).toFixed(2)} MiB input, provider ${provider}`,
       `committed+deduped records per full scan: ${recordCount}`,
-      `identity (old vs new): ${identity}`,
+      `identity (TypeScript vs full vs scanCache): ${identity}`,
       "",
-      `old (TypeScript reader, concurrency ${TRANSCRIPT_READ_CONCURRENCY}):`,
-      `  median ${tsMedian.toFixed(1)} ms  (${mibPerSec(inputBytes, tsMedian).toFixed(0)} MiB/s)   [${tsWalls.map((wall) => wall.toFixed(0)).join(", ")}]`,
-      `new (daemon scanBatch as wired, chunk ${DAEMON_SCAN_CHUNK_BYTES / (1024 * 1024)} MiB, pipeline ${DAEMON_SCAN_BATCH_CONCURRENCY}):`,
-      `  median ${daemonMedian.toFixed(1)} ms  (${mibPerSec(inputBytes, daemonMedian).toFixed(0)} MiB/s)   [${daemonWalls.map((wall) => wall.toFixed(0)).join(", ")}]`,
+      `TypeScript reader baseline (concurrency ${TRANSCRIPT_READ_CONCURRENCY}):`,
+      `  median ${tsMedian.toFixed(1)} ms  (${mibPerSec(inputBytes, tsMedian).toFixed(0)} MiB/s)   [${formatWalls(tsWalls)}]`,
       "",
-      `end-to-end speedup: ${(tsMedian / daemonMedian).toFixed(2)}x`,
-      `daemon-side reference (single unchunked probe batch): scan ${probe.scanMs.toFixed(1)} ms, wall ${probe.wallMs.toFixed(1)} ms — the gap to the wired median is NDJSON transfer + JSON.parse + post-processing`,
+      ...daemonLine(
+        "daemon full object rows (previous wire)",
+        fullWalls,
+        fullMedian,
+        fullStats,
+        fullProbe,
+      ),
+      "",
+      ...daemonLine(
+        "daemon scanCache compact rows (new wire)",
+        compactWalls,
+        compactMedian,
+        compactStats,
+        compactProbe,
+      ),
+      "",
+      `end-to-end speedup vs TypeScript: full ${(tsMedian / fullMedian).toFixed(2)}x, scanCache ${(tsMedian / compactMedian).toFixed(2)}x`,
+      `wire reduction full -> scanCache: ${((1 - compactStats.wireBytes / fullStats.wireBytes) * 100).toFixed(1)}%`,
+      `compact improvement over previous daemon wire: ${(fullMedian / compactMedian).toFixed(2)}x`,
+      "",
+      "wire bytes are the client-side re-encoded scanBatch payload (excluding the constant type/id envelope); for these corpora JSON.stringify reproduces the daemon's compact byte representation.",
       "",
     ];
     console.log(lines.join("\n"));
-    if (identity !== "match") process.exitCode = 1;
+    if (identity !== "exact match") process.exitCode = 1;
   });
 });
 
