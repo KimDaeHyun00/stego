@@ -6,7 +6,7 @@ import {
   withCompactShellStreamItemWire,
   WsOrchestrationV2SubscribeShellRpc,
   WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import { RpcSchema } from "effect/rpc";

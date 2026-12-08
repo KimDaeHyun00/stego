@@ -14,12 +14,12 @@ import {
   type WorkflowRunSubject,
   type WorkflowStep,
   type WorkflowSummary,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { markdownLinkDestinationScanner } from "@t3tools/shared/markdownLinks";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { parseUrl } from "@t3tools/shared/url";
+import { markdownLinkDestinationScanner } from "@stego-dev/shared/markdownLinks";
+import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
+import { parseUrl } from "@stego-dev/shared/url";
 
 export interface WorkflowQuestionChoice {
   readonly value: string;

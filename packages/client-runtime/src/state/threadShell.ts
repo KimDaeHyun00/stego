@@ -7,12 +7,12 @@ import type {
   ScopedProjectRef,
   ScopedThreadRef,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { Atom } from "effect/reactivity";
 import { sameData } from "./sameData.ts";
 

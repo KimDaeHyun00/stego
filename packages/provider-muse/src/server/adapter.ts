@@ -23,12 +23,12 @@ import {
   type RuntimeRequestId,
   type ServerProviderModel,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import type { MuseSettings } from "../settings.ts";
-import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { AgentScope } from "@t3tools/shared/AgentScope";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
-import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { imageMimeTypeFromBytes } from "@stego-dev/shared/image";
+import { AgentScope } from "@stego-dev/shared/AgentScope";
+import { getModelSelectionStringOptionValue } from "@stego-dev/shared/model";
+import { formatDuration } from "@stego-dev/shared/orchestrationTiming";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -40,10 +40,10 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as ProviderHost from "@stego-dev/provider-core/server/ProviderHost";
+import * as McpProviderSession from "@stego-dev/provider-core/server/mcpSession";
+import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
+import { buildRuntimeInstructions } from "@stego-dev/provider-core/server/runtimeInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
 import {
   MuseApproval,
@@ -79,29 +79,29 @@ import {
   type createMuseSdkHost,
   type MuseSdkHost,
 } from "./sdk.ts";
-import type * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
-import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
+import type * as ProviderEventLoggers from "@stego-dev/provider-core/server/ProviderEventLoggers";
+import type { ManagedServerProvider } from "@stego-dev/provider-core/server/snapshot";
 import {
   providerMessageTextWithAttachmentPaths,
   isProviderNativeImageAttachment,
-} from "@t3tools/provider-core/server/attachmentPrompt";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+} from "@stego-dev/provider-core/server/attachmentPrompt";
+import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
+import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 import {
   backgroundWorkNotification,
   type BackgroundWorkReport,
-} from "@t3tools/provider-core/server/notification";
-import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
+} from "@stego-dev/provider-core/server/notification";
+import type * as ProviderContinuationRequests from "@stego-dev/provider-core/server/ProviderContinuationRequests";
 import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
-} from "@t3tools/provider-core/server/failure";
+} from "@stego-dev/provider-core/server/failure";
 import {
   makeSubagentChildThread,
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
-} from "@t3tools/provider-core/server/subagentProjection";
-import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
+} from "@stego-dev/provider-core/server/subagentProjection";
+import { turnScopedSelectionTransition } from "@stego-dev/provider-core/server/selectionTransition";
 import { museItemStatus, museToolPresentation } from "./itemPresentation.ts";
 
 const MUSE_PROVIDER = ProviderDriverKind.make("muse");
@@ -1798,7 +1798,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
           {
             ...options.environment,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
-            T3CODE_THREAD_ID: input.threadId,
+            STEGO_THREAD_ID: input.threadId,
           },
           mcpSession,
         );

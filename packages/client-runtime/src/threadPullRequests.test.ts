@@ -2,9 +2,9 @@ import {
   ProjectId,
   type ThreadPullRequestLink,
   type ThreadPullRequestSnapshot,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { threadSearchPullRequests } from "@t3tools/shared/threadPullRequests";
+import { threadSearchPullRequests } from "@stego-dev/shared/threadPullRequests";
 
 import {
   applyThreadPullRequestLinkUpdate,
@@ -204,7 +204,7 @@ describe("chain selection and badge state", () => {
 describe("threadSearchPullRequests", () => {
   const branchPullRequest = {
     projectId: ProjectId.make("project"),
-    repository: "PingDotGG/T3Code",
+    repository: "PingDotGG/Stego",
     number: 42,
     url: "https://github.com/pingdotgg/t3code/pull/42",
   };

@@ -2,24 +2,24 @@ import type {
   AssetResource,
   OrchestrationV2FileSearchResult,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { commandItemOutput } from "@t3tools/shared/commandOutput";
-import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
-import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
+} from "@stego-dev/contracts";
+import { EnvironmentId, ThreadId } from "@stego-dev/contracts";
+import { commandItemOutput } from "@stego-dev/shared/commandOutput";
+import { MCP_APP_OUTPUT_KEY } from "@stego-dev/shared/mcpApp";
+import { viewedImagePreviewPath } from "@stego-dev/shared/mediaPreview";
 import {
   collectToolFilePaths,
   isJavaScriptReplTool,
   truncatedCommandNotificationPrefix,
-} from "@t3tools/shared/toolActivity";
+} from "@stego-dev/shared/toolActivity";
 import {
   compactDynamicToolOutput,
   mcpToolResultOutput,
   toolOutputImageBlocks,
   toolOutputImages,
-} from "@t3tools/shared/toolOutput";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import { replaceThreadLinks, threadLinkCandidates } from "@t3tools/shared/threadLinks";
+} from "@stego-dev/shared/toolOutput";
+import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { replaceThreadLinks, threadLinkCandidates } from "@stego-dev/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 
 const MAX_TEXT_BLOCK_DEPTH = 4;

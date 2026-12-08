@@ -1,4 +1,4 @@
-import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@t3tools/contracts";
+import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@stego-dev/contracts";
 
 import { parseUrl } from "./url.ts";
 

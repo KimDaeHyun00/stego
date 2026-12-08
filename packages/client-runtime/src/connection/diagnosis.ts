@@ -1,8 +1,8 @@
 import {
   t3ConnectTroubleshootingUrl,
-  type T3ConnectTroubleshootingSection,
-} from "@t3tools/contracts";
-import type { RelayEnvironmentStatusResponse } from "@t3tools/contracts/relay";
+  type StegoConnectTroubleshootingSection,
+} from "@stego-dev/contracts";
+import type { RelayEnvironmentStatusResponse } from "@stego-dev/contracts/relay";
 import * as DateTime from "effect/DateTime";
 
 import type {
@@ -282,10 +282,10 @@ function steps(
 function helpSection(
   located: Located,
   failure: ConnectionAttemptError | null,
-): T3ConnectTroubleshootingSection {
+): StegoConnectTroubleshootingSection {
   switch (located.cause) {
     case "offline":
-      return "this-device-cant-reach-t3-connect";
+      return "this-device-cant-reach-stego-connect";
     case "outdated":
       return "the-host-runs-an-older-t3-code";
     case "clock_skew":
@@ -296,7 +296,7 @@ function helpSection(
     case "tunnel_not_enabled":
       return "sign-in-account-or-link-problems";
     case "relay_error":
-      return "t3-connect-returned-an-error";
+      return "stego-connect-returned-an-error";
     case "released":
     case "tunnel_down":
     case "tunnel_pending":
@@ -309,7 +309,7 @@ function helpSection(
     case "refused":
     case "timeout":
     case "unknown":
-      return "the-t3-connect-address-does-not-resolve-or-answer";
+      return "the-stego-connect-address-does-not-resolve-or-answer";
     case null:
       break;
   }
@@ -319,13 +319,13 @@ function helpSection(
     failure?.reason === "timeout";
   switch (located.hop) {
     case "device":
-      return "this-device-cant-reach-t3-connect";
+      return "this-device-cant-reach-stego-connect";
     case "relay":
       return failure?.reason === "authentication"
         ? "sign-in-account-or-link-problems"
-        : "this-device-cant-reach-t3-connect";
+        : "this-device-cant-reach-stego-connect";
     case "tunnel":
-      return onThisDevice ? "this-device-cant-reach-t3-connect" : "the-hosts-tunnel-is-offline";
+      return onThisDevice ? "this-device-cant-reach-stego-connect" : "the-hosts-tunnel-is-offline";
     case "server":
       return failure?.reason === "authentication" || failure?.reason === "permission"
         ? "sign-in-account-or-link-problems"

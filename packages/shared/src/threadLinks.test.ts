@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@stego-dev/contracts";
 import { mFallback } from "gt-i18n";
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
@@ -264,7 +264,7 @@ describe("hosted thread links", () => {
     expect(link).toBe("https://app.t3.codes/threads/env%2E1/thread%3Adelegated%2Fmcp%253A1%2E");
     expect(parseThreadLinkHref(link)).toEqual({ ...thread, hosted: true });
     expect(hostedThreadLink(thread, "https://preview.t3.codes/")).toMatch(
-      /^https:\/\/preview\.t3\.codes\/threads\//,
+      /^https:\/\/preview\.stego\.codes\/threads\//,
     );
 
     const literal = ref("local", "task%3A1");

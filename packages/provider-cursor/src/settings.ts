@@ -1,4 +1,8 @@
-import { CustomModelSetting, makeProviderSettingsSchema, TrimmedString } from "@t3tools/contracts";
+import {
+  CustomModelSetting,
+  makeProviderSettingsSchema,
+  TrimmedString,
+} from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
