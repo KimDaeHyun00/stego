@@ -228,6 +228,33 @@ enum Command {
     UsageIngestionFingerprint {
         id: u64,
     },
+    ProvOpen {
+        id: u64,
+        session_id: String,
+        provider: String,
+        #[serde(default)]
+        config: ProvConfigWire,
+    },
+    ProvInBytes {
+        session_id: String,
+        seq: u64,
+        /// base64-encoded stdout bytes (NDJSON channel — see M5 SPEC §10.1 decision).
+        bytes: String,
+    },
+    ProvInEof {
+        session_id: String,
+    },
+    ProvClose {
+        id: u64,
+        session_id: String,
+    },
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProvConfigWire {
+    pub flush_interval_ms: Option<f64>,
+    pub max_message_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -371,6 +398,12 @@ enum Response {
         hash: String,
         scan_generation: u64,
         persisted_scan_generation: Option<u64>,
+    },
+    ProvOpened {
+        id: u64,
+    },
+    ProvClosed {
+        id: u64,
     },
     Error {
         id: u64,
@@ -536,6 +569,8 @@ fn command_id(command: &Command) -> u64 {
         | Command::UsageSubscribe { id, .. }
         | Command::UsageIngestionFingerprint { id } => *id,
         Command::UsageUnsubscribe { .. } => unreachable!("usageUnsubscribe handled above"),
+        Command::ProvOpen { id, .. } | Command::ProvClose { id, .. } => *id,
+        Command::ProvInBytes { .. } | Command::ProvInEof { .. } => 0,
     }
 }
 
@@ -1979,6 +2014,287 @@ impl UsageActor {
     }
 }
 
+// ---------------------------------------------------------------------------
+// provcore ingestion service plane (M5-S1): one sequential actor multiplexing
+// provider ingestion sessions. Sessions are independent `ProvcoreSession` state
+// machines; the actor supplies real time and wire plumbing only.
+// ---------------------------------------------------------------------------
+
+struct ProvSessionState {
+    core: provcore::ProvcoreSession,
+    batch_seq: u64,
+    next_in_seq: u64,
+}
+
+fn base64_decode(input: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(input)
+        .map_err(|error| format!("invalid base64: {error}"))
+}
+
+/// Serialize one ingestion event to a JSON object string. Raw passthrough frames
+/// are spliced VERBATIM — the line bytes are valid JSON (they parsed) embedded
+/// un-reserialized, which is the byte-exactness contract of SPEC §2.3.
+fn prov_event_json(event: &provcore::ProvEvent) -> String {
+    let esc = |s: &str| serde_json::to_string(s).expect("string serialization");
+    match event {
+        provcore::ProvEvent::Raw { line } => {
+            format!("{{\"kind\":\"raw\",\"json\":{line}}}")
+        }
+        provcore::ProvEvent::TextInc {
+            stream,
+            turn_id,
+            item_id,
+            index,
+            text,
+            seq,
+        } => {
+            let index_part = match index {
+                Some(index) => format!(",\"index\":{index}"),
+                None => String::new(),
+            };
+            format!(
+                "{{\"kind\":\"textInc\",\"stream\":{},\"turnId\":{},\"itemId\":{}{index_part},\"text\":{},\"seq\":{seq}}}",
+                esc(stream.as_str()),
+                esc(turn_id),
+                esc(item_id),
+                esc(text),
+            )
+        }
+        provcore::ProvEvent::OutInc {
+            turn_id,
+            item_id,
+            text,
+        } => format!(
+            "{{\"kind\":\"outInc\",\"turnId\":{},\"itemId\":{},\"text\":{}}}",
+            esc(turn_id),
+            esc(item_id),
+            esc(text),
+        ),
+        provcore::ProvEvent::Terminated { error } => {
+            let tag = match error.tag {
+                provcore::TerminationTag::InputStreamEnded => "inputStreamEnded",
+                provcore::TerminationTag::TransportError => "transportError",
+                provcore::TerminationTag::ParseError => "parseError",
+            };
+            let mut err = format!("{{\"tag\":\"{tag}\",\"message\":{}", esc(&error.message));
+            if let Some(operation) = error.operation {
+                err.push_str(&format!(",\"operation\":\"{operation}\""));
+            }
+            if let Some(payload_kind) = error.payload_kind {
+                err.push_str(&format!(",\"payloadKind\":\"{payload_kind}\""));
+            }
+            if let Some(fields) = &error.present_fields {
+                let list = fields
+                    .iter()
+                    .map(|field| format!("\"{field}\""))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                err.push_str(&format!(",\"presentFields\":[{list}]"));
+            }
+            if let Some(method) = &error.method {
+                err.push_str(&format!(",\"method\":{}", esc(method)));
+            }
+            if let Some(request_id) = &error.request_id {
+                err.push_str(&format!(",\"requestId\":{}", esc(request_id)));
+            }
+            err.push('}');
+            format!("{{\"kind\":\"terminated\",\"error\":{err}}}")
+        }
+    }
+}
+
+fn emit_prov_batches(
+    session_id: &str,
+    state: &mut ProvSessionState,
+    batches: Vec<provcore::Batch>,
+    write_tx: &crossbeam_channel::Sender<String>,
+) {
+    for batch in batches {
+        if batch.events.is_empty() {
+            continue;
+        }
+        state.batch_seq += 1;
+        let events = batch
+            .events
+            .iter()
+            .map(prov_event_json)
+            .collect::<Vec<_>>()
+            .join(",");
+        let session = serde_json::to_string(session_id).expect("string serialization");
+        let line = format!(
+            "{{\"type\":\"provEvents\",\"sessionId\":{session},\"batchSeq\":{},\"events\":[{events}]}}",
+            state.batch_seq
+        );
+        let _ = write_tx.send(line);
+    }
+}
+
+#[allow(clippy::map_entry)] // duplicate-open rejection must distinguish the error branch
+fn run_prov_actor(
+    prov_rx: crossbeam_channel::Receiver<Command>,
+    write_tx: crossbeam_channel::Sender<String>,
+) {
+    let mut sessions: std::collections::HashMap<String, ProvSessionState> =
+        std::collections::HashMap::new();
+    let epoch = Instant::now();
+    let now_ms = |epoch: Instant| epoch.elapsed().as_secs_f64() * 1000.0;
+    loop {
+        // Nearest flush deadline across sessions drives the timer, exactly like the
+        // usage actor's timer receiver pattern.
+        let now = now_ms(epoch);
+        let nearest = sessions
+            .values()
+            .filter_map(|state| state.core.next_flush_deadline())
+            .filter(|deadline| deadline.is_finite())
+            .fold(None, |acc: Option<f64>, deadline| {
+                Some(acc.map_or(deadline, |best| best.min(deadline)))
+            });
+        let timer_rx = match nearest {
+            Some(deadline) => {
+                let wait = (deadline - now).max(0.0);
+                crossbeam_channel::after(Duration::from_secs_f64(wait / 1000.0))
+            }
+            None => crossbeam_channel::never(),
+        };
+        crossbeam_channel::select! {
+            recv(prov_rx) -> command => {
+                let Ok(command) = command else { break };
+                let now = now_ms(epoch);
+                match command {
+                    Command::ProvOpen { id, session_id, provider, config } => {
+                        let response = if provider != "codex-app-server" {
+                            Response::Error {
+                                id,
+                                message: format!("unsupported provider ingestion kind: {provider}"),
+                            }
+                        } else if sessions.contains_key(&session_id) {
+                            Response::Error {
+                                id,
+                                message: format!("provcore session already open: {session_id}"),
+                            }
+                        } else {
+                            let mut core_config = provcore::ProvcoreConfig::default();
+                            if let Some(ms) = config.flush_interval_ms {
+                                core_config.flush_interval_ms = ms;
+                            }
+                            if let Some(max) = config.max_message_bytes {
+                                core_config.max_message_bytes = max;
+                            }
+                            sessions.insert(
+                                session_id,
+                                ProvSessionState {
+                                    core: provcore::ProvcoreSession::new(core_config),
+                                    batch_seq: 0,
+                                    next_in_seq: 0,
+                                },
+                            );
+                            Response::ProvOpened { id }
+                        };
+                        if let Some(line) = serialize_response(&response)
+                            && write_tx.send(line).is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Command::ProvInBytes { session_id, seq, bytes } => {
+                        let mut error = None;
+                        if let Some(state) = sessions.get_mut(&session_id) {
+                            if seq != state.next_in_seq {
+                                error = Some(format!(
+                                    "provInBytes seq gap on {session_id}: expected {}, got {seq}",
+                                    state.next_in_seq
+                                ));
+                            } else {
+                                state.next_in_seq += 1;
+                                match base64_decode(&bytes) {
+                                    Ok(decoded) => {
+                                        let batches = state.core.feed(&decoded, now);
+                                        emit_prov_batches(&session_id, state, batches, &write_tx);
+                                    }
+                                    Err(message) => error = Some(message),
+                                }
+                            }
+                        } else {
+                            error = Some(format!("unknown provcore session: {session_id}"));
+                        }
+                        if let Some(message) = error {
+                            // Byte-plane corruption is a session-fatal protocol violation:
+                            // surface it as a correlated error frame on id 0 (fire-and-forget
+                            // commands carry no id) so the client observes it in order.
+                            let response = Response::Error { id: 0, message };
+                            if let Some(line) = serialize_response(&response)
+                                && write_tx.send(line).is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    Command::ProvInEof { session_id } => {
+                        if let Some(mut state) = sessions.remove(&session_id) {
+                            let batches = state.core.eof(now);
+                            emit_prov_batches(&session_id, &mut state, batches, &write_tx);
+                        } else {
+                            let response = Response::Error {
+                                id: 0,
+                                message: format!("unknown provcore session: {session_id}"),
+                            };
+                            if let Some(line) = serialize_response(&response)
+                                && write_tx.send(line).is_err()
+                            {
+                                break;
+                            }
+                        }
+                    }
+                    Command::ProvClose { id, session_id } => {
+                        if let Some(mut state) = sessions.remove(&session_id) {
+                            state.core.close();
+                        }
+                        let response = Response::ProvClosed { id };
+                        if let Some(line) = serialize_response(&response)
+                            && write_tx.send(line).is_err()
+                        {
+                            break;
+                        }
+                    }
+                    other => {
+                        let response = Response::Error {
+                            id: command_id(&other),
+                            message: "command is not a provcore command".to_owned(),
+                        };
+                        if let Some(line) = serialize_response(&response)
+                            && write_tx.send(line).is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            recv(timer_rx) -> _ => {
+                let now = now_ms(epoch);
+                let due: Vec<String> = sessions
+                    .iter()
+                    .filter(|(_, state)| {
+                        state
+                            .core
+                            .next_flush_deadline()
+                            .is_some_and(|deadline| deadline <= now)
+                    })
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for session_id in due {
+                    if let Some(state) = sessions.get_mut(&session_id)
+                        && let Some(batch) = state.core.flush_tick(now)
+                    {
+                        emit_prov_batches(&session_id, state, vec![batch], &write_tx);
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn run_usage_actor(
     usage_rx: crossbeam_channel::Receiver<Command>,
     write_tx: crossbeam_channel::Sender<String>,
@@ -2026,6 +2342,7 @@ enum Dispatch {
     Pool(Command),
     Scan(Command),
     Usage(Command),
+    Prov(Command),
     Hello(u64),
 }
 
@@ -2054,6 +2371,10 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::UsageIngestionFingerprint { .. }
         | Command::UsageSetRates { .. }
         | Command::UsageSummarize { .. } => Dispatch::Usage(command),
+        Command::ProvOpen { .. }
+        | Command::ProvInBytes { .. }
+        | Command::ProvInEof { .. }
+        | Command::ProvClose { .. } => Dispatch::Prov(command),
     }
 }
 
@@ -2081,6 +2402,7 @@ where
     let (pool_tx, pool_rx) = crossbeam_channel::unbounded::<Command>();
     let (scan_tx, scan_rx) = crossbeam_channel::unbounded::<Command>();
     let (usage_tx, usage_rx) = crossbeam_channel::unbounded::<Command>();
+    let (prov_tx, prov_rx) = crossbeam_channel::unbounded::<Command>();
     let (write_tx, write_rx) = crossbeam_channel::unbounded::<String>();
     let stdout_failed = Arc::new(AtomicBool::new(false));
 
@@ -2137,6 +2459,10 @@ where
         let usage_write = write_tx.clone();
         let usage = scope.spawn(move || run_usage_actor(usage_rx, usage_write));
 
+        // Provcore actor: provider ingestion sessions (M5-S1), one sequential actor.
+        let prov_write = write_tx.clone();
+        let prov = scope.spawn(move || run_prov_actor(prov_rx, prov_write));
+
         // stdin reader loop (this thread): parse and dispatch.
         for line in input.lines() {
             let Ok(line) = line else {
@@ -2162,6 +2488,7 @@ where
                                 "usage",
                                 "usage-incremental",
                                 "usage-summary",
+                                "provcore",
                             ],
                         };
                         if let Some(line) = serialize_response(&response)
@@ -2185,6 +2512,11 @@ where
                             break;
                         }
                     }
+                    Dispatch::Prov(command) => {
+                        if prov_tx.send(command).is_err() {
+                            break;
+                        }
+                    }
                 },
                 Err(error) => {
                     let response = Response::Error {
@@ -2205,9 +2537,11 @@ where
         drop(pool_tx);
         drop(scan_tx);
         drop(usage_tx);
+        drop(prov_tx);
         let _ = pool.join();
         let _ = scan.join();
         let _ = usage.join();
+        let _ = prov.join();
         drop(write_tx);
         let _ = writer.join();
     });
@@ -2237,6 +2571,7 @@ mod tests {
                 "usage",
                 "usage-incremental",
                 "usage-summary",
+                "provcore",
             ],
         })
         .expect("response serializes");
@@ -2246,7 +2581,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore"]
             })
         );
     }
