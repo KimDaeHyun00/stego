@@ -29,9 +29,17 @@ use crate::engine::PoolEngine;
 use crate::legacy_import::import_legacy_cache;
 use crate::scan::{ScanBatchEntry, ScanDocument, ScanOptions, ScanResponseMode};
 use crate::types::*;
+use crate::usage_aggregate::{
+    AggregateFile, AggregateRecord, AggregateSource, UsageAggregateInput, aggregate_sources,
+    resolve_model_aliases,
+};
 use crate::usage_ingest::{
-    ReconcileMode, UsageIngestion, UsagePrepareOptions, UsageSourceManifestEntry, file_usage_data,
-    fingerprint_hash,
+    ReconcileMode, UsageIngestion, UsagePrepareOptions, UsageSourceManifestEntry,
+    file_parent_within, file_usage_data, fingerprint_hash,
+};
+use crate::usage_payload::decode_compact_row;
+use crate::usage_pricing::{
+    RateTable, create_override_rate_table, is_unlisted_model, parse_rate_table,
 };
 use crate::usage_store::{
     FileMutation, MutationBatch, STORE_SCHEMA_VERSION, SourceMutation, UsageStore,
@@ -164,6 +172,24 @@ enum Command {
     UsageFlush {
         id: u64,
     },
+    UsageSetRates {
+        id: u64,
+        rates_version: String,
+        #[serde(default)]
+        fetched_at_ms: f64,
+        document_json: String,
+    },
+    UsageSummarize {
+        id: u64,
+        scan_generation: u64,
+        input: Value,
+        #[serde(default)]
+        pricing: Value,
+        #[serde(default)]
+        external_sources: Vec<Value>,
+        #[serde(default)]
+        service_tier_corrections: Vec<Value>,
+    },
     UsageConfigureSources {
         id: u64,
         manifest_revision: String,
@@ -187,6 +213,8 @@ enum Command {
         max_stale_ms: Option<f64>,
         #[serde(default)]
         reconcile: Option<ReconcileMode>,
+        #[serde(default)]
+        pricing: Value,
     },
     UsageSubscribe {
         id: u64,
@@ -288,6 +316,26 @@ enum Response {
         scan_generation: u64,
         persisted_scan_generation: u64,
         cache_dirty: bool,
+    },
+    UsageRatesUpdated {
+        id: u64,
+        accepted: bool,
+        model_count: usize,
+    },
+    UsageSummaryResult {
+        id: u64,
+        scan_generation: u64,
+        buckets: Vec<Value>,
+        sources: Vec<Value>,
+        read_at_ms: f64,
+        effective_scanned_at_ms: f64,
+        from_memory: bool,
+        ingest_duration_ms: f64,
+        aggregation_duration_ms: f64,
+        cache_dirty: bool,
+        provisional: bool,
+        duplicates_dropped: usize,
+        out_of_window: usize,
     },
     UsageSourcesConfigured {
         id: u64,
@@ -479,6 +527,8 @@ fn command_id(command: &Command) -> u64 {
         | Command::ScanBatch { id, .. }
         | Command::UsageOpen { id, .. }
         | Command::UsageFlush { id }
+        | Command::UsageSetRates { id, .. }
+        | Command::UsageSummarize { id, .. }
         | Command::UsageConfigureSources { id, .. }
         | Command::UsagePrepare { id, .. }
         | Command::UsageSubscribe { id, .. }
@@ -562,6 +612,10 @@ struct UsageActor {
     subscriptions: Vec<UsageSubscription>,
     last_window_start_ms: f64,
     last_retention_cutoff_ms: f64,
+    rates_version: Option<String>,
+    rates_fetched_at_ms: f64,
+    rate_table: RateTable,
+    last_prepare: Option<PreparedSnapshot>,
 }
 
 struct UsageSubscription {
@@ -572,6 +626,24 @@ struct UsageSubscription {
 enum WatchMessage {
     Event(String),
     Failed(String, String),
+}
+
+#[derive(Clone)]
+struct PreparedSnapshot {
+    scan_generation: u64,
+    sources: Vec<crate::usage_ingest::ScannedSource>,
+    window_start_ms: f64,
+    retention_cutoff_ms: f64,
+    from_memory: bool,
+    effective_scanned_at_ms: f64,
+    ingest_duration_ms: f64,
+}
+
+fn unix_now_ms_kernel() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs_f64() * 1000.0)
+        .unwrap_or(0.0)
 }
 
 impl UsageActor {
@@ -593,6 +665,10 @@ impl UsageActor {
             subscriptions: Vec::new(),
             last_window_start_ms: 0.0,
             last_retention_cutoff_ms: 0.0,
+            rates_version: None,
+            rates_fetched_at_ms: 0.0,
+            rate_table: RateTable::default(),
+            last_prepare: None,
         }
     }
 
@@ -620,6 +696,7 @@ impl UsageActor {
                 retention_cutoff_ms,
                 max_stale_ms,
                 reconcile,
+                pricing,
             } => self.prepare(
                 id,
                 UsagePrepareOptions {
@@ -630,6 +707,7 @@ impl UsageActor {
                     max_stale_ms,
                     reconcile: reconcile.unwrap_or(ReconcileMode::Required),
                 },
+                &pricing,
             ),
             Command::UsageSubscribe { id, topics } => self.subscribe(id, topics),
             Command::UsageUnsubscribe {
@@ -640,6 +718,27 @@ impl UsageActor {
                 return id.map(|id| Response::UsageUnsubscribed { id });
             }
             Command::UsageIngestionFingerprint { id } => self.ingestion_fingerprint(id),
+            Command::UsageSetRates {
+                id,
+                rates_version,
+                fetched_at_ms,
+                document_json,
+            } => self.set_rates(id, rates_version, fetched_at_ms, document_json),
+            Command::UsageSummarize {
+                id,
+                scan_generation,
+                input,
+                pricing,
+                external_sources,
+                service_tier_corrections,
+            } => self.summarize(
+                id,
+                scan_generation,
+                input,
+                pricing,
+                external_sources,
+                service_tier_corrections,
+            ),
             other => Response::Error {
                 id: command_id(&other),
                 message: "command is not a usage command".to_owned(),
@@ -807,7 +906,7 @@ impl UsageActor {
         }
     }
 
-    fn prepare(&mut self, id: u64, options: UsagePrepareOptions) -> Response {
+    fn prepare(&mut self, id: u64, options: UsagePrepareOptions, pricing: &Value) -> Response {
         if self.store.is_none() {
             return Response::Error {
                 id,
@@ -816,8 +915,11 @@ impl UsageActor {
         }
         self.last_window_start_ms = options.window_start_ms;
         self.last_retention_cutoff_ms = options.retention_cutoff_ms;
+        let prepared_at_ms = unix_now_ms_kernel();
+        let ingest_started = Instant::now();
         match self.ingestion.prepare(&options) {
             Ok(outcome) => {
+                let ingest_duration_ms = ingest_started.elapsed().as_secs_f64() * 1000.0;
                 self.scan_generation = outcome.scan_generation;
                 self.observe_ingestion_dirty();
                 let source_diagnostics = outcome
@@ -845,18 +947,402 @@ impl UsageActor {
                         })
                     })
                     .collect();
+                let effective_scanned_at_ms = outcome
+                    .reused_transcript_scan_at_ms
+                    .unwrap_or(prepared_at_ms);
+                self.last_prepare = Some(PreparedSnapshot {
+                    scan_generation: outcome.scan_generation,
+                    sources: outcome.sources.clone(),
+                    window_start_ms: options.window_start_ms,
+                    retention_cutoff_ms: options.retention_cutoff_ms,
+                    from_memory: outcome.from_memory,
+                    effective_scanned_at_ms,
+                    ingest_duration_ms,
+                });
+                let unlisted_rate_models = self.unlisted_rate_models(&options, pricing);
                 Response::UsagePrepared {
                     id,
                     scan_generation: outcome.scan_generation,
                     reconciled: outcome.reconciled,
                     from_memory: outcome.from_memory,
                     reused_transcript_scan_at_ms: outcome.reused_transcript_scan_at_ms,
-                    unlisted_rate_models: Vec::new(),
+                    unlisted_rate_models,
                     unresolved_service_tier_records: outcome.unresolved_service_tier_records,
                     source_diagnostics,
                 }
             }
             Err(error) => Response::Error { id, message: error },
+        }
+    }
+
+    fn set_rates(
+        &mut self,
+        id: u64,
+        rates_version: String,
+        fetched_at_ms: f64,
+        document_json: String,
+    ) -> Response {
+        let Ok(document) = serde_json::from_str::<Value>(&document_json) else {
+            return Response::UsageRatesUpdated {
+                id,
+                accepted: false,
+                model_count: self.rate_table.len(),
+            };
+        };
+        self.rate_table = parse_rate_table(&document);
+        self.rates_version = Some(rates_version);
+        self.rates_fetched_at_ms = fetched_at_ms;
+        Response::UsageRatesUpdated {
+            id,
+            accepted: true,
+            model_count: self.rate_table.len(),
+        }
+    }
+
+    fn unlisted_rate_models(&self, options: &UsagePrepareOptions, pricing: &Value) -> Vec<String> {
+        if self.rate_table.is_empty() {
+            return Vec::new();
+        }
+        let aliases = resolve_model_aliases(pricing.get("modelAliases"));
+        let overrides =
+            create_override_rate_table(pricing.get("priceOverrides").unwrap_or(&Value::Null));
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (_, entry) in self.ingestion.files.iter() {
+            for record in entry.records.iter().chain(entry.tail_records.iter()) {
+                if record.dedupe_key.is_none()
+                    && (record.timestamp_ms < options.window_start_ms
+                        || (options.window_end_ms > 0.0
+                            && record.timestamp_ms >= options.window_end_ms))
+                {
+                    continue;
+                }
+                let raw = record.model.as_str();
+                let aliased = aliases.get(raw).cloned();
+                let model = aliased.as_deref().unwrap_or(raw);
+                if overrides.contains_key(model.trim()) {
+                    continue;
+                }
+                let candidate = if aliased.is_some() {
+                    model
+                } else {
+                    record.rate_model.as_deref().unwrap_or(model)
+                };
+                if seen.insert(candidate.to_owned())
+                    && is_unlisted_model(&self.rate_table, candidate)
+                {
+                    out.push(candidate.to_owned());
+                }
+            }
+        }
+        out
+    }
+
+    fn transcript_aggregate_sources(&self, snapshot: &PreparedSnapshot) -> Vec<AggregateSource> {
+        let cutoff = snapshot.window_start_ms.max(snapshot.retention_cutoff_ms);
+        snapshot
+            .sources
+            .iter()
+            .map(|scanned| {
+                let provider = scanned.provider.as_str().to_owned();
+                let mut files = Vec::new();
+                let mut live = std::collections::HashSet::new();
+                if let Some(scanned_files) = &scanned.files {
+                    for file in scanned_files {
+                        live.insert(file.path.clone());
+                        let (records, malformed) = self
+                            .ingestion
+                            .files
+                            .get(&file.path)
+                            .filter(|entry| entry.provider == scanned.provider)
+                            .map(|entry| {
+                                (
+                                    entry
+                                        .records
+                                        .iter()
+                                        .chain(entry.tail_records.iter())
+                                        .map(|record| {
+                                            AggregateRecord::from_payload(&provider, record)
+                                        })
+                                        .collect::<Vec<_>>(),
+                                    entry.malformed_records.clone(),
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                (
+                                    file.records
+                                        .iter()
+                                        .map(|record| {
+                                            AggregateRecord::from_payload(&provider, record)
+                                        })
+                                        .collect(),
+                                    file.malformed_records.clone(),
+                                )
+                            });
+                        files.push(AggregateFile {
+                            path: file.path.clone(),
+                            records,
+                            malformed_records: malformed,
+                        });
+                    }
+                }
+                for (path, entry) in self.ingestion.files.iter() {
+                    if entry.provider == scanned.provider
+                        && entry.mtime_ms >= cutoff
+                        && !live.contains(path)
+                        && file_parent_within(path, &scanned.dir)
+                    {
+                        files.push(AggregateFile {
+                            path: path.clone(),
+                            records: entry
+                                .records
+                                .iter()
+                                .chain(entry.tail_records.iter())
+                                .map(|record| AggregateRecord::from_payload(&provider, record))
+                                .collect(),
+                            malformed_records: entry.malformed_records.clone(),
+                        });
+                    }
+                }
+                AggregateSource {
+                    ordinal: scanned.ordinal,
+                    provider,
+                    dir: scanned.dir.clone(),
+                    volume_id: String::new(),
+                    physical_source_id: None,
+                    host_id: None,
+                    status: Some(scanned.status.clone()),
+                    message: scanned.message.clone(),
+                    refreshing: false,
+                    files: scanned.files.as_ref().map(|_| files),
+                    transcript: true,
+                }
+            })
+            .collect()
+    }
+
+    fn decode_external_source(&self, value: &Value) -> Result<AggregateSource, String> {
+        let provider = value
+            .get("provider")
+            .and_then(Value::as_str)
+            .ok_or("external source missing provider")?
+            .to_owned();
+        let files = if value.get("files").is_none_or(Value::is_null) {
+            None
+        } else {
+            let mut out = Vec::new();
+            for file in value
+                .get("files")
+                .and_then(Value::as_array)
+                .ok_or("external source files must be an array")?
+            {
+                let models = file
+                    .get("models")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let sessions = file
+                    .get("sessions")
+                    .and_then(Value::as_array)
+                    .map(|rows| {
+                        rows.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                let mut records = Vec::new();
+                for row in file
+                    .get("records")
+                    .and_then(Value::as_array)
+                    .ok_or("external file records must be an array")?
+                {
+                    records.push(AggregateRecord::from_payload(
+                        &provider,
+                        &decode_compact_row(row, &models, &sessions)?,
+                    ));
+                }
+                out.push(AggregateFile {
+                    path: file
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    records,
+                    malformed_records: Vec::new(),
+                });
+            }
+            Some(out)
+        };
+        Ok(AggregateSource {
+            ordinal: value
+                .get("ordinal")
+                .and_then(Value::as_i64)
+                .ok_or("external source missing ordinal")?,
+            provider,
+            dir: value
+                .get("dir")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            volume_id: value
+                .get("volumeId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            physical_source_id: value
+                .get("physicalSourceId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            host_id: value
+                .get("hostId")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            status: value
+                .get("status")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            message: value
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            refreshing: value
+                .get("refreshing")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            files,
+            transcript: false,
+        })
+    }
+
+    fn summarize(
+        &mut self,
+        id: u64,
+        scan_generation: u64,
+        input: Value,
+        pricing: Value,
+        external_sources: Vec<Value>,
+        corrections: Vec<Value>,
+    ) -> Response {
+        if self.store.is_none() {
+            return Response::Error {
+                id,
+                message: "usage store is not open".to_owned(),
+            };
+        }
+        let Some(snapshot) = self.last_prepare.clone() else {
+            return Response::Error {
+                id,
+                message: "staleGeneration: usagePrepare has not captured a scan generation"
+                    .to_owned(),
+            };
+        };
+        if scan_generation != snapshot.scan_generation
+            || scan_generation != self.ingestion.scan_generation
+        {
+            return Response::Error {
+                id,
+                message: format!(
+                    "staleGeneration: requested {scan_generation}, current {}",
+                    self.ingestion.scan_generation
+                ),
+            };
+        }
+        if let Some(version) = pricing.get("ratesVersion").and_then(Value::as_str)
+            && self
+                .rates_version
+                .as_deref()
+                .is_some_and(|current| current != version)
+        {
+            return Response::Error {
+                id,
+                message: format!("staleRates: requested {version}"),
+            };
+        }
+        if !corrections.is_empty() {
+            if let Err(message) = self.ingestion.apply_service_tier_corrections(&corrections) {
+                return Response::Error { id, message };
+            }
+            self.scan_generation = self.ingestion.scan_generation;
+            if let Some(stored) = &mut self.last_prepare {
+                stored.scan_generation = self.ingestion.scan_generation;
+            }
+            self.observe_ingestion_dirty();
+        }
+        let since_day = input
+            .get("sinceDay")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let until_day = input
+            .get("untilDay")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if since_day.is_empty() || until_day.is_empty() || since_day > until_day {
+            return Response::Error {
+                id,
+                message: "invalid usage summary day window".to_owned(),
+            };
+        }
+        let aggregate_input = UsageAggregateInput {
+            since_day,
+            until_day,
+            time_zone: input
+                .get("timeZone")
+                .and_then(Value::as_str)
+                .unwrap_or("UTC")
+                .to_owned(),
+            resolution: input
+                .get("resolution")
+                .and_then(Value::as_str)
+                .unwrap_or("day")
+                .to_owned(),
+            since_time_ms: input.get("sinceTimeMs").and_then(Value::as_f64),
+            until_time_ms: input.get("untilTimeMs").and_then(Value::as_f64),
+            model_filter: input
+                .get("modelFilter")
+                .cloned()
+                .or_else(|| pricing.get("modelFilter").cloned()),
+        };
+        let mut sources = self.transcript_aggregate_sources(&snapshot);
+        for external in &external_sources {
+            match self.decode_external_source(external) {
+                Ok(source) => sources.push(source),
+                Err(message) => return Response::Error { id, message },
+            }
+        }
+        let overrides =
+            create_override_rate_table(pricing.get("priceOverrides").unwrap_or(&Value::Null));
+        let aliases = resolve_model_aliases(pricing.get("modelAliases"));
+        let output = aggregate_sources(
+            sources,
+            &aggregate_input,
+            &self.rate_table,
+            &overrides,
+            &aliases,
+            snapshot.from_memory,
+        );
+        Response::UsageSummaryResult {
+            id,
+            scan_generation: self.ingestion.scan_generation,
+            buckets: output.buckets,
+            sources: output.sources,
+            read_at_ms: unix_now_ms_kernel(),
+            effective_scanned_at_ms: snapshot.effective_scanned_at_ms,
+            from_memory: snapshot.from_memory,
+            ingest_duration_ms: snapshot.ingest_duration_ms,
+            aggregation_duration_ms: output.aggregation_duration_ms,
+            cache_dirty: self.cache_dirty,
+            provisional: input
+                .get("provisional")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            duplicates_dropped: output.duplicates_dropped,
+            out_of_window: output.out_of_window,
         }
     }
 
@@ -1239,7 +1725,9 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::UsagePrepare { .. }
         | Command::UsageSubscribe { .. }
         | Command::UsageUnsubscribe { .. }
-        | Command::UsageIngestionFingerprint { .. } => Dispatch::Usage(command),
+        | Command::UsageIngestionFingerprint { .. }
+        | Command::UsageSetRates { .. }
+        | Command::UsageSummarize { .. } => Dispatch::Usage(command),
     }
 }
 
