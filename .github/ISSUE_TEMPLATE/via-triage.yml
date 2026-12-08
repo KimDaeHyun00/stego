@@ -38,7 +38,7 @@ body:
     attributes:
       label: Version
       description: Stego version the bug happened on, or unknown.
-      placeholder: 0.0.33
+      placeholder: source build, main @ abc1234
     validations:
       required: true
 

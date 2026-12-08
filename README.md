@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego" width="100%" />
+  <img src="./assets/brand/banner-github.svg" alt="Stego — multi-account control plane for coding agents" width="100%" />
 </p>
 
 <p align="center">
@@ -7,105 +7,146 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <img alt="Multi-account pools" src="https://img.shields.io/badge/multi--account-pools-22e58a.svg" />
-  <img alt="Rust + Tauri v2 roadmap" src="https://img.shields.io/badge/rust%20%2B%20tauri%20v2-roadmap-4f7cff.svg" />
-  <img alt="i18n EN KO JA ZH" src="https://img.shields.io/badge/i18n-EN%20%C2%B7%20KO%20%C2%B7%20JA%20%C2%B7%20ZH-ff2e63.svg" />
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-Stego is an open-source, Rust-accelerated control plane for running coding agents across multiple accounts. It is being built for people who use Claude Code, Codex, Gemini, and other terminal-native agents heavily enough to hit rate limits, context-switching costs, and workstation sprawl.
+**Stego is the multi-account control plane for coding agents.** It is built for people who run Claude Code, Codex, Gemini CLI, and other terminal-native agents hard enough to hit quota walls. Stego groups isolated provider accounts into pools, keeps a thread on its account while that account stays healthy, and can continue the work on the next eligible account or provider with a full-context handoff instead of leaving the thread dead.
 
-Stego starts from the excellent MIT-licensed T3 Code codebase and turns it into an independent, community-maintained project with a sharper focus: quota-aware multi-account pools, a fast local control plane, and a pixel-dithered obsidian interface.
+Stego starts from the MIT-licensed T3 Code codebase and is now an independent, community-maintained fork focused on quota-aware orchestration, a Rust-native hot path, and a fast multi-surface control plane.
 
 > Stego is an unofficial fork. It is not affiliated with or endorsed by T3 Tools, Inc. See [NOTICE.md](./NOTICE.md) and [TRADEMARK.md](./TRADEMARK.md).
 
-## Why Stego?
+> **Project status:** pre-release. Multi-account pools, failover chains, the Rust pool daemon, and transcript scanning are implemented in the source tree. The Tauri v2 desktop shell is a development foundation, not yet an Electron replacement. Build from source until the first release publishes prebuilt downloads.
 
-- **Multiple accounts, one cockpit.** Rotate Claude Code, Codex, and Gemini work across isolated official CLI profiles while keeping every thread auditable.
-- **Quota-aware by design.** Account pools are planned around usage windows, cooldowns, health, and provider-specific constraints instead of naive round-robin.
-- **Local-first and remote-ready.** Run the control plane on your workstation, connect from another device, and keep provider credentials in their official CLI homes.
-- **Fast path in Rust.** Phase 2 moves pool selection, process supervision, and hot-path state into a Cargo workspace, with a Tauri v2 desktop shell planned after that.
-- **Deliberate interface.** Dark obsidian surfaces, electric cobalt accents, crisp pixel artwork, and localization for English, Korean, Japanese, and Chinese.
+## What makes Stego different
 
-## Feature overview
+### Multi-account pools that fail over, not just rotate
 
-- Multi-thread agent control plane inherited from T3 Code's production-grade WebSocket architecture
-- Web client today; desktop and mobile compatibility retained while the fork is reworked
-- Account pool model for Claude Code, Codex, and Gemini (Phase 2)
-- Isolated official CLI profiles rather than credential extraction or token harvesting
-- Pixel-dithered Stego brand system and Capy-inspired empty-state hero artwork
-- MIT-licensed open source with transparent fork attribution
+- **One-click pool creation.** When Settings finds two or more accounts for the same provider driver, it can create a pool from those accounts in one click. A pool spans accounts of one driver; supported shapes include Claude Code, Codex, Gemini CLI through ACP, and other configured provider instances.
+- **Sticky thread affinity.** An active thread stays on the same account while that account remains eligible, preserving provider-side prompt-cache locality instead of rotating every message.
+- **Quota-aware automatic failover.** Usage windows, quota cooldowns, rate-limit cooldowns, error backoff, and account priority feed deterministic selection policies (`leastUsed`, `earliestReset`, `roundRobin`, or `priority`). When the active account hits a quota wall, the pool can select another member automatically.
+- **Context survives the move.** A compatible same-driver move can restart and resume; otherwise Stego creates a full-context handoff from the visible thread history. Crossing providers always uses that handoff shape and can consume tokens.
+
+### Cross-provider failover chains
+
+- Ordered chains can span pools or concrete provider accounts: for example, **Claude pool → Codex pool → Gemini-capable ACP account**.
+- A thread opts in by starting on the first hop. Later hops are tried only after the current route is exhausted.
+- Chain cursors move forward, repeated targets and loops are skipped, and failover is visible in the thread timeline rather than hidden as a silent provider change.
+
+### Rust-native core, with measured numbers
+
+`stego-poold` is a Rust sidecar daemon that owns deterministic pool selection, cooldown and affinity state, and high-performance transcript scanning. The Node control plane keeps durable state and rehydrates the daemon, while Rust handles the hot path.
+
+Measured on a 102.89 MiB combined synthetic transcript corpus (five passes per provider corpus, median of three runs after warm-up, Windows/24 logical CPUs):
+
+- **Up to 11.31x faster** parallel scanning than the TypeScript baseline (11.11x for Codex, eight independent files scanned in parallel).
+- **1.67–2.43x faster** single-threaded scan wall time.
+- **7.16–8.21x lower peak RSS** in the parallel scanner, even against single-threaded Node.
+- **1.82–2.26 GiB/s** measured scan-engine throughput.
+
+These are measurements on one machine, not a cross-platform guarantee. Methodology, raw data, and caveats are in [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md).
+
+### Multi-surface and remote-ready
+
+- Local-first WebSocket control plane with typed contracts shared by clients.
+- Web client, inherited Electron desktop compatibility surface, and React Native/Nitro mobile clients.
+- Remote-ready architecture for controlling a workstation from another device.
+- A lightweight Tauri v2 shell exists in `apps/desktop-tauri` as an explicitly in-progress foundation; its production gaps are documented rather than hand-waved.
+
+### Deliberate boundaries
+
+Stego does not create spare provider accounts, bypass provider quota rules, or hide account selection. Pool membership is explicit user configuration over provider instances the user is entitled to use.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  Web[Web client] --> Server[Node control-plane server]
-  Desktop[Tauri v2 desktop shell<br/>Phase 2] --> Server
-  Server --> Rust[Rust crates<br/>Phase 2]
-  Rust --> Pool[pool-core<br/>quota + account selection]
-  Server --> Claude[Claude Code CLI profiles]
-  Server --> Codex[Codex CLI profiles]
-  Server --> Gemini[Gemini CLI profiles]
+  Web["Web client"] --> Server["Node control-plane server"]
+  Desktop["Desktop shells<br/>Electron today · Tauri v2 dev"] --> Server
+  Mobile["Mobile clients"] --> Server
+  Server --> Orchestrator["Event-sourced orchestrator"]
+  Orchestrator --> Poold["stego-poold<br/>Rust sidecar"]
+  Poold --> Selection["Quota-aware selection<br/>sticky affinity + cooldowns"]
+  Poold --> Scanner["Parallel transcript scanner"]
+  Orchestrator --> Chains["Ordered failover chains<br/>full-context handoff"]
+  Orchestrator --> Claude["Claude Code instances"]
+  Orchestrator --> Codex["Codex instances"]
+  Orchestrator --> Acp["ACP agents<br/>including Gemini CLI"]
 ```
 
-The current monorepo is intentionally close to upstream so fixes can still be ported while Stego's account-pool architecture lands behind stable contracts.
+The TypeScript server remains the product control plane: provider supervision, persistence, auth, remote access, and client synchronization. Rust is introduced where ownership is narrow and measurable. `packages/contracts` remains the wire boundary so web, desktop, mobile, and future shell implementations can evolve without forking the protocol.
 
-## Repository structure
+See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the current architectural boundaries and transition plan.
 
-```text
-apps/
-  web/          React control-plane UI
-  server/       WebSocket server and provider orchestration
-  desktop/      Current Electron shell (legacy compatibility)
-  mobile/       React Native client (legacy compatibility)
-crates/         Planned Rust Cargo workspace (Phase 2)
-packages/       Shared contracts, runtime, providers, and integrations
-assets/brand/   Stego SVG brand kit
-docs/           Architecture, brand, operations, and internals documentation
+## Install and download
+
+### Prebuilt downloads
+
+There is no prebuilt Stego release yet. Prebuilt downloads will be published on the [GitHub Releases page](https://github.com/KimDaeHyun00/stego/releases) with the first release. Do not trust repackaged binaries in the meantime.
+
+### Build from source
+
+Prerequisites:
+
+- Git
+- [Vite+](https://viteplus.dev/guide/) (`vp` installs and uses the repository-pinned Node version)
+- Rust stable, required for the pool daemon, transcript scanner, and native helpers
+
+Install Vite+ if needed:
+
+```sh
+curl -fsSL https://vite.plus | bash
+# Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-## Development quick start
+Clone and run the development build:
 
-Prerequisites: Git, Node via Vite+, pnpm through Vite+, and Rust for upcoming native crates.
-
-```powershell
-git clone -c core.longpaths=true <your-stego-remote> stego
+```sh
+git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git
 cd stego
 vp i
-vp run dev --home-dir "C:/path/to/.stego-dev-home"
+vp run dev
 ```
 
-Useful checks:
+Open the pairing URL printed by the dev runner. The first dev start also tries to build `stego-poold`; if you want to build it explicitly, run:
 
-```powershell
-vp run i18n:check
-vp run check:changed
-vp run typecheck
+```sh
+vp run build:pool-core
 ```
 
-## Roadmap
+For a bundled local server build rather than the development server:
 
-### Phase 1 — independent foundation
+```sh
+vp run build:desktop
+node apps/server/dist/bin.mjs
+```
 
-- Stego brand system, README translations, notices, and repository documentation
-- Obsidian/cobalt web UI refresh for home and draft-thread hero states
-- Clean separation from T3 Code trademarks while preserving MIT attribution
+Packaged builds expose that entrypoint as the `stego` command; the direct `node` invocation above is the source-tree equivalent. Internal workspace packages use the `@stego-dev/*` scope.
 
-### Phase 2 — Rust account pools
+Runtime state belongs under `~/.stego` in normal use, with `STEGO_HOME` available for explicit isolation. Use separate homes for experiments and never point a development server at a live production state directory.
 
-- `crates/pool-core` for account health, quota windows, cooldowns, and selection policies
-- Official CLI profile isolation for Claude Code, Codex, and Gemini
-- Initial Tauri v2 shell in `apps/desktop-tauri`
+## Documentation
 
-### Phase 3 — product depth
+- [Architecture](./docs/ARCHITECTURE.md) — current control-plane, pool daemon, failover, and desktop boundaries
+- [Development runbook](./docs/operations/00_development.md) — setup, ports, checks, dev servers, and local artifact builds
+- [Transcript scanner results](./crates/transcript-scan/RESULTS.md) — conformance corpus, benchmark method, measurements, and caveats
+- [Tauri desktop shell](./apps/desktop-tauri/README.md) — honest dev-foundation status and production replacement criteria
+- [User guide index](./docs/user/README.md) — product guides for threads, providers, remote access, settings, and workflows
+- [Brand kit](./docs/BRAND.md) — Stego marks, colors, and usage rules
 
-- Pool-aware routing in the orchestrator and UI
-- Localized product copy across the full interface
-- Migration tooling, release packaging, and compatibility tests
+## Community and contributing
+
+- **Bug reports:** use the [bug report form](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml) with a minimal reproduction and redacted logs.
+- **Feature ideas:** open a [feature request](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml) before opening a large PR.
+- **Security:** follow the [security policy](./.github/SECURITY.md) and do not disclose vulnerabilities publicly before maintainers have a reasonable chance to respond.
+- **Pull requests:** keep one problem per PR, include verification results, and run `vp run check:changed` before handing off. Read the [development runbook](./docs/operations/00_development.md) first.
+
+Stego is pre-release, so the highest-value contributions right now are reproducible bug reports, measured performance data, documentation corrections, and focused fixes that respect the architecture boundaries.
 
 ## License and attribution
 
-Stego is MIT licensed. The original T3 Code copyright and license attribution are preserved in [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md). T3 Code trademarks, logos, and branding are not used as Stego branding; see [TRADEMARK.md](./TRADEMARK.md).
+Stego's source code is available under the [MIT License](./LICENSE). The original T3 Code copyright and license attribution are preserved in [LICENSE](./LICENSE) and [NOTICE.md](./NOTICE.md). Stego is unofficial and uses its own name and pixel-art brand; see [TRADEMARK.md](./TRADEMARK.md) for the upstream trademark boundary.

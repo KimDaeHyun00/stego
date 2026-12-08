@@ -1,100 +1,152 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego" width="100%" />
+  <img src="./assets/brand/banner-github.svg" alt="Stego — 面向编程智能体的多账户控制平面" width="100%" />
 </p>
 
 <p align="center">
   <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | 中文
 </p>
 
+<p align="center">
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
+</p>
+
 # Stego
 
-Stego 是一个开源、由 Rust 加速的编码代理多账户控制平面，面向同时使用 Claude Code、Codex、Gemini 等终端原生代理的开发者。它希望把速率限制、上下文切换成本和分散的工作站状态收拢到一个快速的本地界面中。
+**Stego 是面向编程智能体的多账户控制平面。** 它服务于把 Claude Code、Codex、Gemini CLI 等终端原生代理用到配额上限的开发者。Stego 将相互隔离的提供商账户组成账户池，在账户仍然健康时让线程固定在同一个账户上；当账户触发配额上限时，不会把线程丢在失败状态，而是可以通过完整上下文交接，在下一个可用账户或提供商上继续工作。
 
-Stego 以 MIT 许可的 T3 Code 代码库为起点，但作为独立社区分叉，专注于配额感知的多账户池和像素抖动的黑曜石界面。
+Stego 以 MIT 许可的 T3 Code 代码库为起点，现在是由社区维护的独立分叉，专注于配额感知编排、Rust 原生热路径，以及快速的多端控制平面。
 
-> Stego 是非官方分叉，不隶属于 T3 Tools, Inc.，也未获得其认可。请参阅 [NOTICE.md](./NOTICE.md) 与 [TRADEMARK.md](./TRADEMARK.md)。
+> Stego 是非官方分叉，不隶属于 T3 Tools, Inc.，也未获得其认可。请参阅 [NOTICE.md](./NOTICE.md) 和 [TRADEMARK.md](./TRADEMARK.md)。
 
-## 为什么是 Stego？
+> **项目状态：** 预发布。多账户池、故障转移链、Rust 池守护进程和转录扫描已经在源码树中实现。Tauri v2 桌面壳仍是开发基础，尚不能替代 Electron。在首个版本发布预构建下载之前，请从源码构建。
 
-- **多个账户，一个驾驶舱。** 在隔离的官方 CLI 配置之间轮换 Claude Code、Codex 和 Gemini 工作，同时保留可审计线程。
-- **配额感知设计。** 账户池围绕用量窗口、冷却时间、健康状态和提供商约束设计，而不是简单轮询。
-- **本地优先，支持远程。** 控制平面运行在工作站上，其他设备可以连接；凭据继续保存在官方 CLI 的位置。
-- **Rust 高速路径。** 第二阶段将把池选择、进程监督和热点状态移入 Cargo workspace，并规划 Tauri v2 桌面壳。
-- **有意识的界面。** 黑曜石深色表面、钴蓝强调色、像素艺术，以及英语、韩语、日语、中文本地化。
+## Stego 的不同之处
 
-## 功能概览
+### 不只是轮换，而是会故障转移的多账户池
 
-- 继承 T3 Code 生产级 WebSocket 架构的多线程代理控制
-- 当前以 Web 客户端为中心，分叉重构期间保留桌面和移动兼容性
-- Claude Code、Codex、Gemini 账户池模型（第二阶段）
-- 隔离官方 CLI 配置，而不是提取或收集凭据
-- 像素抖动 Stego 品牌系统和新的空状态艺术作品
-- MIT 开源许可与透明的分叉归属说明
+- **一键创建账户池。** 当设置界面发现同一提供商驱动下有两个或更多账户时，可以一键用这些账户创建池。一个池跨越同一驱动下的多个账户；支持的形态包括 Claude Code、Codex、通过 ACP 接入的 Gemini CLI，以及其他已配置的提供商实例。
+- **粘性线程亲和。** 只要账户仍然可用，活动线程就保持在同一个账户上，而不是每条消息都重新轮换，从而保留提供商侧提示词缓存的局部性。
+- **配额感知自动故障转移。** 用量窗口、配额冷却、速率限制冷却、错误退避和账户优先级，会进入确定性的选择策略（`leastUsed`、`earliestReset`、`roundRobin` 或 `priority`）。当活动账户触发配额上限时，池可以自动选择另一个成员。
+- **移动后仍保留上下文。** 兼容的同驱动迁移可以重启并恢复；否则 Stego 会从可见线程历史创建完整上下文交接。跨提供商迁移总是使用这种交接形式，并且可能消耗 token。
+
+### 跨提供商故障转移链
+
+- 有序链可以连接账户池或具体的提供商账户，例如 **Claude 池 → Codex 池 → 支持 Gemini 的 ACP 账户**。
+- 线程从第一个节点开始运行时即加入该链。只有当前路径耗尽后，才会尝试后续节点。
+- 链游标只向前移动，重复目标和循环会被跳过。故障转移会明确显示在线程时间线中，而不是静默更换提供商。
+
+### 有实测数字的 Rust 原生核心
+
+`stego-poold` 是一个 Rust sidecar 守护进程，负责确定性的池选择、冷却与亲和状态，以及高性能转录扫描。Node 控制平面保存持久状态并恢复守护进程状态，Rust 则处理热路径。
+
+在合计 102.89 MiB 的合成转录语料上测量（每个提供商语料扫描五遍，热身后三次运行取中位数，Windows/24 个逻辑 CPU）：
+
+- 相比 TypeScript 基线，并行扫描**最高快 11.31 倍**（Codex 为 11.11 倍，并行扫描 8 个独立文件）
+- 单线程扫描实际耗时**快 1.67–2.43 倍**
+- 并行扫描器的峰值 RSS 比单线程 Node **改善 7.16–8.21 倍**
+- 测得扫描引擎吞吐量为 **1.82–2.26 GiB/s**
+
+这些数字来自一台机器上的测量，不是跨平台保证。方法、原始数据和注意事项见 [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md)。
+
+### 多端与远程就绪
+
+- 本地优先的 WebSocket 控制平面，客户端共享类型安全契约
+- Web 客户端、继承的 Electron 桌面兼容层，以及 React Native/Nitro 移动客户端
+- 可从另一台设备控制工作站的远程就绪架构
+- `apps/desktop-tauri` 中存在明确标注为进行中的轻量 Tauri v2 壳基础；生产化缺口也已如实记录
+
+### 明确的边界
+
+Stego 不会创建额外的提供商账户、绕过提供商配额规则，也不会隐藏账户选择。池成员资格是用户对有权使用的提供商实例所做的显式配置。
 
 ## 架构
 
 ```mermaid
 flowchart LR
-  Web[Web 客户端] --> Server[Node 控制平面服务器]
-  Desktop[Tauri v2 桌面壳<br/>第二阶段] --> Server
-  Server --> Rust[Rust crates<br/>第二阶段]
-  Rust --> Pool[pool-core<br/>配额 + 账户选择]
-  Server --> Claude[Claude Code CLI 配置]
-  Server --> Codex[Codex CLI 配置]
-  Server --> Gemini[Gemini CLI 配置]
+  Web["Web 客户端"] --> Server["Node 控制平面服务器"]
+  Desktop["桌面壳<br/>当前 Electron · Tauri v2 开发中"] --> Server
+  Mobile["移动客户端"] --> Server
+  Server --> Orchestrator["事件溯源编排器"]
+  Orchestrator --> Poold["stego-poold<br/>Rust sidecar"]
+  Poold --> Selection["配额感知选择<br/>线程固定 + 冷却"]
+  Poold --> Scanner["并行转录扫描器"]
+  Orchestrator --> Chains["有序故障转移链<br/>完整上下文交接"]
+  Orchestrator --> Claude["Claude Code 实例"]
+  Orchestrator --> Codex["Codex 实例"]
+  Orchestrator --> Acp["ACP 代理<br/>包括 Gemini CLI"]
 ```
 
-## 仓库结构
+TypeScript 服务器仍然是产品控制平面，负责提供商监督、持久化、认证、远程访问和客户端同步。Rust 只引入到所有权边界窄且可测量的位置。`packages/contracts` 继续作为通信契约边界，使 Web、桌面、移动端和未来的壳实现无需分叉协议即可演进。
 
-```text
-apps/
-  web/          React 控制平面 UI
-  server/       WebSocket 服务器和提供商编排
-  desktop/      当前 Electron 壳（兼容性保留）
-  mobile/       React Native 客户端（兼容性保留）
-crates/         计划的 Rust Cargo workspace（第二阶段）
-packages/       共享契约、运行时、提供商和集成
-assets/brand/   Stego SVG 品牌资产
-docs/           架构、品牌、运维和内部文档
+当前架构边界和迁移计划见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)。
+
+## 安装与下载
+
+### 预构建下载
+
+目前还没有预构建的 Stego 版本。预构建下载将随首个版本发布到 [GitHub Releases 页面](https://github.com/KimDaeHyun00/stego/releases)。在此之前，请勿相信重新打包的二进制文件。
+
+### 从源码构建
+
+前提条件：
+
+- Git
+- [Vite+](https://viteplus.dev/guide/)（`vp` 会安装并使用仓库固定的 Node 版本）
+- Rust stable——池守护进程、转录扫描器和原生辅助组件需要
+
+如需安装 Vite+：
+
+```sh
+curl -fsSL https://vite.plus | bash
+# Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-## 开发快速开始
+克隆并运行开发构建：
 
-```powershell
-git clone -c core.longpaths=true <your-stego-remote> stego
+```sh
+git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git
 cd stego
 vp i
-vp run dev --home-dir "C:/path/to/.stego-dev-home"
+vp run dev
 ```
 
-常用检查：
+打开开发运行器输出的配对 URL。首次开发启动也会尝试构建 `stego-poold`；如需显式构建，请运行：
 
-```powershell
-vp run i18n:check
-vp run check:changed
-vp run typecheck
+```sh
+vp run build:pool-core
 ```
 
-## 路线图
+如果需要捆绑的本地服务器构建，而不是开发服务器：
 
-### 第一阶段 — 独立基础
+```sh
+vp run build:desktop
+node apps/server/dist/bin.mjs
+```
 
-- Stego 品牌系统、多语言 README、声明和仓库文档
-- 首页与新线程 hero 的黑曜石/钴蓝界面
-- 保留 MIT 归属，同时与 T3 Code 商标清晰分离
+打包构建会把该入口暴露为 `stego` 命令；上面的直接 `node` 调用是源码树中的等效方式。内部 workspace 包使用 `@stego-dev/*` 作用域。
 
-### 第二阶段 — Rust 账户池
+正常运行时状态位于 `~/.stego` 下，也可以使用 `STEGO_HOME` 显式隔离。实验时请使用独立目录，永远不要让开发服务器指向正在使用的生产状态目录。
 
-- 用 `crates/pool-core` 处理账户健康、配额窗口、冷却时间和选择策略
-- 隔离 Claude Code、Codex、Gemini 官方 CLI 配置
-- `apps/desktop-tauri` 初始 Tauri v2 壳
+## 文档
 
-### 第三阶段 — 产品深度
+- [架构](./docs/ARCHITECTURE.md) — 当前控制平面、池守护进程、故障转移和桌面边界
+- [开发运行手册](./docs/operations/00_development.md) — 设置、端口、检查、开发服务器和本地产物构建
+- [转录扫描结果](./crates/transcript-scan/RESULTS.md) — 一致性测试语料、基准方法、测量值和注意事项
+- [Tauri 桌面壳](./apps/desktop-tauri/README.md) — 开发基础的真实状态和生产替代标准
+- [用户指南索引](./docs/user/README.md) — 线程、提供商、远程访问、设置和工作流指南
+- [品牌套件](./docs/BRAND.md) — Stego 标志、颜色和使用规则
 
-- 编排器和 UI 中的账户池感知路由
-- 完整界面本地化
-- 迁移工具、发布打包和兼容性测试
+## 社区与贡献
+
+- **错误报告：** 使用[错误报告表单](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml)，附上最小复现和已脱敏日志。
+- **功能想法：** 在打开大型 PR 之前，先提交[功能请求](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml)。
+- **安全问题：** 遵循[安全政策](./.github/SECURITY.md)；在维护者有合理机会响应之前，不要公开披露漏洞。
+- **Pull request：** 一个 PR 只解决一个问题，附上验证结果，并在提交前运行 `vp run check:changed`。请先阅读[开发运行手册](./docs/operations/00_development.md)。
+
+Stego 处于预发布阶段，因此当前最有价值的贡献是可复现的错误报告、实测性能数据、文档修正，以及尊重架构边界的范围明确的修复。
 
 ## 许可证与归属
 
-Stego 使用 MIT 许可证。原 T3 Code 的版权和许可声明保留在 [LICENSE](./LICENSE) 与 [NOTICE.md](./NOTICE.md) 中。T3 Code 商标、标志和品牌不会作为 Stego 品牌使用。
+Stego 的源代码以 [MIT License](./LICENSE) 提供。原 T3 Code 的版权和许可声明保留在 [LICENSE](./LICENSE) 与 [NOTICE.md](./NOTICE.md) 中。Stego 是非官方项目，使用自己的名称和像素艺术品牌；上游商标边界请参阅 [TRADEMARK.md](./TRADEMARK.md)。
