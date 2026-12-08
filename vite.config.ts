@@ -403,7 +403,7 @@ export default defineConfig({
         rules: { "stego/no-global-process-runtime": "off" },
       },
       {
-        // The `t3` npm launcher is published as plain, dependency-free Node.
+        // The `stego` npm launcher is published as plain, dependency-free Node.
         files: ["scripts/npm-launcher/**"],
         rules: {
           "stego/no-global-process-runtime": "off",

@@ -47,7 +47,7 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const baseDir =
-    input.baseDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-install-test-" }));
+    input.baseDir ?? (yield* fs.makeTempDirectoryScoped({ prefix: "stegox-install-test-" }));
   const localDirectory = `${baseDir}/local`;
   const localBinaryPath = `${localDirectory}/codex${input.platform === "win32" ? ".exe" : ""}`;
   const probeLog = `${baseDir}/local-probes.txt`;
@@ -213,7 +213,7 @@ const compileNative = Effect.fn("test.compileNative")(function* (
 it.effect("recognizes an installed Codex after a temporary local probe failure clears", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-probe-retry-" });
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "stegox-probe-retry-" });
     const packageDirectory = `${baseDir}/npm/lib/node_modules/@openai/codex`;
     const payload = `${packageDirectory}/bin/codex.js`;
     const unavailable = `${baseDir}/unavailable`;
@@ -249,7 +249,7 @@ it.effect.each([{ layout: "npm bin symlink", persists: true }])(
   ({ layout, persists }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-install-test-" });
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "stegox-install-test-" });
       const packageDirectory =
         layout === "npm shim"
           ? `${baseDir}/local/node_modules/@openai/codex`

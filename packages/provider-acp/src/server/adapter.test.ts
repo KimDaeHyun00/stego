@@ -40,8 +40,8 @@ describe("acpMcpContext", () => {
     expect(bridged).toMatchObject({
       command: "/usr/bin/t3",
       env: expect.arrayContaining([
-        { name: "T3_ACP_MCP_ENDPOINT", value: `${endpoint}/up/notes` },
-        { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer session" },
+        { name: "STEGO_ACP_MCP_ENDPOINT", value: `${endpoint}/up/notes` },
+        { name: "STEGO_ACP_MCP_AUTHORIZATION", value: "Bearer session" },
       ]),
     });
     // An agent that takes HTTP gets the gateway address directly.

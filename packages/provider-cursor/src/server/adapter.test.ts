@@ -961,10 +961,10 @@ describe("CursorAdapterV2", () => {
                   // Like the SDK, team policy covers the agent's own servers as well as the turn's,
                   // and wraps its InlineMcpServersBlockedError in an UnknownAgentError.
                   const servers = [openInput.options.mcpServers, input.options?.mcpServers];
-                  if (teamBlocksT3 && servers.some((set) => set?.["t3-code"])) {
+                  if (teamBlocksT3 && servers.some((set) => set?.["stego"])) {
                     const blocked = Object.assign(new Error("Blocked by team policy"), {
                       name: "InlineMcpServersBlockedError",
-                      servers: [{ name: "t3-code", reason: "teamPolicy" }],
+                      servers: [{ name: "stego", reason: "teamPolicy" }],
                     });
                     return Effect.fail(
                       new CursorAgentSdk.CursorAgentSdkRunnerError({
@@ -1252,7 +1252,7 @@ describe("CursorAdapterV2", () => {
         "a turn without T3's server leaves out its instructions",
       );
       assert.isUndefined(sentServers.at(-1));
-      assert.property(sentServers.at(-2), "t3-code");
+      assert.property(sentServers.at(-2), "stego");
       assert.equal(notices, 1);
       assert.deepEqual(yield* send(), told(false, false, false));
       assert.isUndefined(sentServers.at(-1));
@@ -2878,7 +2878,7 @@ describe("CursorAdapterV2", () => {
     };
 
     assert.deepEqual(cursorMcpServers(mcpSession), {
-      "t3-code": {
+      stego: {
         type: "http",
         url: "http://127.0.0.1:43123/mcp",
         headers: {
