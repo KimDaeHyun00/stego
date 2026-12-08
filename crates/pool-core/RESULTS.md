@@ -43,6 +43,61 @@ node crates/pool-core/tests/ingestion_shadow_parity.mjs
 The harness is not wired into `cargo test` because it needs a Node runtime with the
 TypeScript oracle; run it explicitly before changing ingestion semantics.
 
+## M4 Slice 4 — aggregation/pricing/summary shadow parity
+
+The daemon now owns the exact-read aggregation data plane behind `usagePrepare` →
+`usageSummarize`: insertion-ordered cross-file dedupe, keyed-copy merging, codex shared
+sessions, model aliases and filters, LiteLLM parsing/overrides, speed/context-tier pricing,
+cache savings, timezone day/hour buckets, source metadata, external scan-kind rows, and the
+two-phase codex service-tier correction mutation. New wire commands are `usageSetRates` and
+`usageSummarize`; `usagePrepare` accepts pricing context for unlisted-model candidates.
+
+The extended cross-runtime harness compares production TypeScript `UsageAggregator` output
+with the real daemon over NDJSON, including canonical bucket bytes and insertion-order
+summary revision bytes: **21 comparisons, 16 distinct cache states, 7 host file identity
+checks — zero diffs**. The aggregation matrix covers pricing and provider-reported scaling,
+price overrides, fast/ultrafast and context-tier rates, cache savings, aliases, external
+scan rows, two-phase service-tier correction, model filters, UTC/Asia/Seoul/invalid-zone
+fallback, America/New_York DST hourly windows, Australia/Lord_Howe daily windows, and the
+original append/rename/delete/archive/watcher/SQLite ingestion matrix.
+
+Command:
+
+```text
+node crates/pool-core/tests/ingestion_shadow_parity.mjs
+```
+
+### Slice-4 wire contract notes
+
+- Rates are pushed as the raw LiteLLM JSON document plus control-plane `ratesVersion`;
+  the daemon returns only `accepted`/`modelCount` and never performs network fetches.
+- `usageSummarize` validates the captured scan generation before mutation. Service-tier
+  corrections are validated atomically against `recordRef` path/stream/ordinal/occurrence/
+  identity/native turn, update speed, clear the unresolved marker, dirty payloads, and
+  return the post-correction generation. A mismatch is an error; a generation mismatch is
+  `staleGeneration` and the adapter must restart at `usagePrepare`.
+- External scan-kind rows use the compact positional row encoding with per-file interned
+  model/session tables and a global flattened source ordinal. They are inputs to aggregation
+  only; collection and freshness policy remain in TypeScript.
+- Bucket JSON property order is the contract order because summary revisions hash
+  insertion-ordered JSON, not canonicalized JSON.
+
+### Remaining slice-5 integration boundary
+
+The production `UsageService` shadow adapter is deliberately not wired yet. The evaluation
+showed that a safe adapter cannot be a small local patch: it must reproduce or share the
+scan-dir resolution/freshness policy, LiteLLM cache lifecycle, access-request/control-plane
+settings reads, Codex resolver object-identity semantics, Cursor/OpenCode/Antigravity
+collection, persisted-summary validation, and response adaptation while never affecting the
+TS response. Slice 5 should introduce that adapter behind a default-off flag and use this
+slice's harness protocol as its conformance target.
+
+A precision caveat remains in bucket ordering: Rust uses a deterministic ASCII/Unicode-aware
+lowercase-primary approximation of JavaScript `localeCompare`, not the full ICU collator.
+The harness matrix is byte-identical for realistic provider/model names, but slice 5 should
+replace this with an ICU collator if arbitrary non-ASCII model names become part of the
+supported corpus.
+
 ## M4 Slice 3 — legacy scan-cache import parity
 
 The legacy v4–v18 JSON cache importer (`src/legacy_import.rs`) was verified against a
@@ -69,7 +124,7 @@ node crates/pool-core/tests/ingestion_shadow_parity.mjs
 node crates/transcript-scan/tests/append_fuzz_parity.mjs
 ```
 
-All green at the slice-3 commit: 55 lib tests + 5 kernel concurrency tests + scan-cache
+All green at the slice-3 commit: 62 lib tests + 5 kernel concurrency tests + scan-cache
 conformance + transcript-scan conformance/fuzz, clippy clean with `-D warnings`, fmt
 clean.
 

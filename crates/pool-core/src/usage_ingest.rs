@@ -370,7 +370,7 @@ pub fn is_within_directory(file_or_dir: &str, dir: &str) -> bool {
     }
 }
 
-fn file_parent_within(path: &str, dir: &str) -> bool {
+pub fn file_parent_within(path: &str, dir: &str) -> bool {
     let parent = Path::new(path)
         .parent()
         .map(path_to_string)
@@ -531,19 +531,72 @@ fn apply_parse(
         return (records, malformed, None, true);
     };
 
+    let mut parsed_committed = parsed
+        .records
+        .iter()
+        .map(usage_record_to_payload)
+        .collect::<Vec<_>>();
+    let mut tail_records = parsed
+        .tail_records
+        .iter()
+        .map(usage_record_to_payload)
+        .collect::<Vec<_>>();
+
+    if !parsed.resumed
+        && let Some(entry) = cached.filter(|entry| entry.provider == provider)
+    {
+        // Whole-file reparses re-emit requests unresolved; occurrence-order matching preserves
+        // corrections even when equal rows repeat, mirroring TypeScript applyParsedFile.
+        let mut saved: HashMap<String, std::collections::VecDeque<PayloadRecord>> = HashMap::new();
+        for previous in entry.records.iter().chain(entry.tail_records.iter()) {
+            saved
+                .entry(record_identity_json(previous, provider))
+                .or_default()
+                .push_back(previous.clone());
+        }
+        for record in parsed_committed.iter_mut().chain(tail_records.iter_mut()) {
+            let corrected = saved
+                .get_mut(&record_identity_json(record, provider))
+                .and_then(std::collections::VecDeque::pop_front);
+            if record.unresolved_service_tier_turn_id.is_some()
+                && corrected
+                    .as_ref()
+                    .is_some_and(|corrected| corrected.unresolved_service_tier_turn_id.is_none())
+            {
+                let corrected = corrected.expect("checked");
+                record.speed = corrected.speed;
+                record.unresolved_service_tier_turn_id = None;
+            }
+        }
+    }
+    if parsed.resumed
+        && let Some(entry) = cached.filter(|entry| entry.provider == provider)
+        && !entry.tail_records.is_empty()
+    {
+        let mut reparsed = parsed_committed.iter_mut().chain(tail_records.iter_mut());
+        for previous in &entry.tail_records {
+            let Some(record) = reparsed.next() else {
+                break;
+            };
+            if record.unresolved_service_tier_turn_id.is_some()
+                && previous.unresolved_service_tier_turn_id.is_none()
+                && record_identity_json(record, provider)
+                    == record_identity_json(previous, provider)
+            {
+                record.speed = previous.speed;
+                record.unresolved_service_tier_turn_id = None;
+            }
+        }
+    }
+
     let mut committed = Vec::new();
     if parsed.resumed
         && let Some(entry) = cached.filter(|entry| entry.provider == provider)
     {
         committed.extend(entry.records.iter().cloned());
     }
-    committed.extend(parsed.records.iter().map(usage_record_to_payload));
+    committed.extend(parsed_committed);
     let committed = dedupe_payload_within_file(&committed);
-    let tail_records = parsed
-        .tail_records
-        .iter()
-        .map(usage_record_to_payload)
-        .collect::<Vec<_>>();
     let mut visible = committed.clone();
     visible.extend(tail_records.iter().cloned());
     let malformed = parsed
@@ -1196,10 +1249,11 @@ impl UsageIngestion {
     ) -> Vec<Value> {
         let mut out = Vec::new();
         for source in &self.sources {
-            let mut occurrence_by_identity: HashMap<String, usize> = HashMap::new();
+            if source.manifest.provider != Provider::Codex {
+                continue;
+            }
             for (path, entry) in self.files.iter() {
                 if entry.provider != source.manifest.provider
-                    || entry.provider != Provider::Codex
                     || !file_parent_within(path, &source.manifest.dir)
                 {
                     continue;
@@ -1207,7 +1261,12 @@ impl UsageIngestion {
                 for (stream, records) in
                     [("committed", &entry.records), ("tail", &entry.tail_records)]
                 {
+                    let mut occurrence_by_identity: HashMap<String, usize> = HashMap::new();
                     for (ordinal, record) in records.iter().enumerate() {
+                        let identity = record_identity_json(record, entry.provider);
+                        let occurrence =
+                            occurrence_by_identity.get(&identity).copied().unwrap_or(0) + 1;
+                        occurrence_by_identity.insert(identity.clone(), occurrence);
                         let Some(turn_id) = &record.unresolved_service_tier_turn_id else {
                             continue;
                         };
@@ -1216,10 +1275,6 @@ impl UsageIngestion {
                         {
                             continue;
                         }
-                        let identity = record_identity_json(record, entry.provider);
-                        let occurrence =
-                            occurrence_by_identity.get(&identity).copied().unwrap_or(0) + 1;
-                        occurrence_by_identity.insert(identity.clone(), occurrence);
                         out.push(json!({
                             "sourceKey": source.manifest.source_key,
                             "path": path,
@@ -1236,6 +1291,102 @@ impl UsageIngestion {
             }
         }
         out
+    }
+
+    /// Validate then apply the second phase of service-tier correction. A stale or mismatched
+    /// batch is rejected atomically; the caller retries from a fresh usagePrepare.
+    pub fn apply_service_tier_corrections(
+        &mut self,
+        corrections: &[Value],
+    ) -> Result<usize, String> {
+        #[derive(Clone, Copy)]
+        struct Valid<'a> {
+            path: &'a str,
+            stream: &'a str,
+            ordinal: usize,
+            speed: UsageSpeed,
+        }
+        let mut valid = Vec::new();
+        for correction in corrections {
+            let reference = correction
+                .get("recordRef")
+                .ok_or("correction missing recordRef")?;
+            let path = reference
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or("correction missing path")?;
+            let stream = reference
+                .get("stream")
+                .and_then(Value::as_str)
+                .ok_or("correction missing stream")?;
+            let ordinal = reference
+                .get("ordinal")
+                .and_then(Value::as_u64)
+                .ok_or("correction bad ordinal")? as usize;
+            let speed = match correction.get("speed").and_then(Value::as_str) {
+                Some("standard") => UsageSpeed::Standard,
+                Some("fast") => UsageSpeed::Fast,
+                Some("ultrafast") => UsageSpeed::Ultrafast,
+                _ => return Err("correction bad speed".to_owned()),
+            };
+            let entry = self
+                .files
+                .get(path)
+                .ok_or_else(|| format!("correction path not cached: {path}"))?;
+            let records = match stream {
+                "committed" => &entry.records,
+                "tail" => &entry.tail_records,
+                _ => return Err("correction bad stream".to_owned()),
+            };
+            let record = records.get(ordinal).ok_or("correction ordinal stale")?;
+            let identity = record_identity_json(record, entry.provider);
+            if reference.get("identityJson").and_then(Value::as_str) != Some(identity.as_str()) {
+                return Err(format!("correction identity mismatch at {path}"));
+            }
+            if reference.get("nativeTurnId").and_then(Value::as_str)
+                != record.unresolved_service_tier_turn_id.as_deref()
+            {
+                return Err(format!("correction turn mismatch at {path}"));
+            }
+            let occurrence = records
+                .iter()
+                .take(ordinal + 1)
+                .filter(|candidate| record_identity_json(candidate, entry.provider) == identity)
+                .count();
+            if reference.get("occurrence").and_then(Value::as_u64) != Some(occurrence as u64) {
+                return Err(format!("correction occurrence mismatch at {path}"));
+            }
+            valid.push(Valid {
+                path,
+                stream,
+                ordinal,
+                speed,
+            });
+        }
+        if valid.is_empty() {
+            return Ok(0);
+        }
+        let mut touched = HashSet::new();
+        for correction in valid {
+            let entry = self
+                .files
+                .entries
+                .get_mut(correction.path)
+                .ok_or("correction path disappeared")?;
+            let record = match correction.stream {
+                "committed" => &mut entry.records[correction.ordinal],
+                _ => &mut entry.tail_records[correction.ordinal],
+            };
+            record.speed = correction.speed;
+            record.unresolved_service_tier_turn_id = None;
+            touched.insert(correction.path.to_owned());
+        }
+        for path in touched.iter().cloned() {
+            self.dirty_deleted_files.remove(&path);
+            self.dirty_files.insert(path);
+        }
+        self.bump_generation();
+        Ok(touched.len())
     }
 
     pub fn fingerprint(&self) -> Value {

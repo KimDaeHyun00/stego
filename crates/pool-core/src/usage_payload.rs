@@ -322,6 +322,16 @@ fn decode_row(
     })
 }
 
+/// Decode one compact positional row against per-file intern tables. External scan-kind sources
+/// use the same wire row format as file payloads, without being persisted as transcript cache rows.
+pub fn decode_compact_row(
+    row: &Value,
+    models: &[String],
+    sessions: &[String],
+) -> Result<PayloadRecord, String> {
+    decode_row(row, models, sessions)
+}
+
 fn decode_rows(
     value: Option<&Value>,
     models: &[String],

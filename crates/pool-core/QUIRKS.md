@@ -84,3 +84,26 @@ differs from the TypeScript driver is a bug here, not an improvement.
   TS side compares them as JS numbers (including fractional grok timestamps). Converting
   to integers would change equality behavior at exactly the boundary cases the shadow
   harness exercises.
+
+## Aggregation and pricing semantics
+
+- **Keyed-record insertion order is semantic.** Cross-file dedupe merges copies into the
+  first copy's bucket; keyed contributions are accumulated at finish time in first-seen
+  insertion order. Rust hash-map iteration order must never leak into cost addition because
+  binary64 addition is not associative.
+- **A keyed copy outside the window still claims its key.** Later in-window copies then only
+  update the held copy and may contribute nothing, matching TypeScript exactly.
+- **Bucket ordering follows JavaScript `localeCompare`, not byte ordering.** The current
+  implementation uses a lowercase-primary deterministic approximation suitable for the ASCII
+  provider/model corpus; full ICU collation is a documented slice-5 integration decision.
+- **Bucket/revision JSON property order is contractual.** Summary revision bytes hash the
+  insertion-ordered payload, so buckets are constructed field-by-field rather than through
+  sorted maps or reordered structs.
+- **Reported-cost scaling is not list pricing.** Category costs and speed premium scale by
+  `reported / listCost`; cache savings remain unscaled list-price savings. Overrides suppress
+  provider-reported cost and use per-million settings keys exactly.
+- **Timezone conversion is wall-clock arithmetic.** Day strings come from the IANA zone;
+  hourly `hourIndex` is anchored at `sinceTimeMs`, not at the zone's wall-clock hour.
+- **Service-tier corrections survive reparses by identity plus occurrence order.** Whole-file
+  reparses consume same-identity corrections in row order; resumed tail reparses only inherit
+  cached tail corrections when both tail index and identity match.

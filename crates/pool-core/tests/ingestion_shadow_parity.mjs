@@ -16,6 +16,14 @@ import {
   readTranscriptRecords,
 } from "../../../apps/server/src/usage/usageTranscriptReader.ts";
 import { dedupeWithinFile } from "../../../apps/server/src/usage/usageScanCache.ts";
+import {
+  UsageAggregator,
+  resolveModelAliases,
+} from "../../../apps/server/src/usage/usageAggregation.ts";
+import {
+  createOverrideRateTable,
+  parseRateTable,
+} from "../../../apps/server/src/usage/usagePricing.ts";
 import { TEST_FORMATS } from "../../../apps/server/src/usage/usageTestFormats.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -585,6 +593,283 @@ try {
 
   await compare("11-allow-stale-reuse", { reconcile: "allowStale", maxStaleMs: 60_000 });
   await compare("12-memory-only", { reconcile: "memoryOnly" });
+
+  // Slice-4 aggregation shadow matrix. The TypeScript oracle feeds the same logical rows (in
+  // daemon cache/source order) to the production UsageAggregator; the Rust side receives the
+  // rows through usagePrepare + usageSummarize. Canonical bucket bytes and insertion-order
+  // revision bytes are both checked.
+  const ratesDocument = Object.fromEntries(
+    [
+      "claude-sonnet-4-6",
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "grok-4.5",
+      "grok-free",
+      "grok",
+      "actual-model",
+      "requested-model",
+      "Tools/summaries",
+      "muse-model",
+      "priced-model",
+      "opencode-target",
+    ].map((model, index) => [
+      model,
+      {
+        input_cost_per_token: (index + 1) / 1e6,
+        output_cost_per_token: (index + 2) / 1e6,
+        cache_read_input_token_cost: (index + 1) / 1e7,
+        cache_creation_input_token_cost: (index + 1) / 8e5,
+        ...(model === "gpt-6-sol"
+          ? {
+              input_cost_per_token_priority: 0.000002,
+              output_cost_per_token_priority: 0.000004,
+              input_cost_per_token_ultrafast: 0.000003,
+              output_cost_per_token_ultrafast: 0.000006,
+              input_cost_per_token_above_0k_tokens: 0.000002,
+              output_cost_per_token_above_0k_tokens: 0.000005,
+            }
+          : {}),
+      },
+    ]),
+  );
+  const ratesVersion = "shadow-rates-v1";
+  await command("usageSetRates", {
+    ratesVersion,
+    fetchedAtMs: Date.now(),
+    documentJson: JSON.stringify(ratesDocument),
+  });
+  const tsRates = parseRateTable(ratesDocument);
+  const pricing = {
+    ratesVersion,
+    priceOverrides: {
+      "grok-free": {
+        inputCostPerMillionTokens: 20,
+        outputCostPerMillionTokens: 30,
+        cacheWriteCostPerMillionTokens: 25,
+        cacheReadCostPerMillionTokens: 2,
+      },
+    },
+    modelAliases: { "opencode-raw": "opencode-target" },
+  };
+  const tsAliases = resolveModelAliases(pricing.modelAliases);
+  const tsOverrides = createOverrideRateTable(pricing.priceOverrides);
+  const externalTsRecord = {
+    provider: "opencode",
+    timestampMs: 1785578460000,
+    model: "opencode-raw",
+    sessionId: "external-session",
+    totals: {
+      uncachedInputTokens: 100,
+      cachedInputTokens: 20,
+      cacheCreationTokens: 10,
+      outputTokens: 30,
+      reasoningTokens: 5,
+    },
+    reportedCostUsd: null,
+    speed: "fast",
+    dedupeKey: "external-key",
+  };
+  const externalRows = [
+    [1785578460000, 0, 0, 100, 20, 10, 30, 5, "external-key", null, 1, 0],
+    [1785578460000, 0, 0, 80, 10, 5, 20, 2, "external-key", null, 1, 0],
+    [1772953199000, 0, 0, 1, 0, 0, 1, 0, "dst-before", null, 0, 0],
+    [1772953200000, 0, 0, 2, 0, 0, 2, 0, "dst-after", null, 0, 0],
+  ];
+  const externalSources = [
+    {
+      ordinal: 6,
+      provider: "opencode",
+      dir: "opencode:/external",
+      volumeId: "external-volume",
+      files: [
+        {
+          path: "opencode:/external/session",
+          models: ["opencode-raw"],
+          sessions: ["external-session"],
+          records: externalRows,
+        },
+      ],
+    },
+  ];
+
+  function oracleRows() {
+    const rows = [];
+    for (const source of manifest) {
+      for (const [filePath, entry] of oracle.fileCache.entries()) {
+        if (
+          entry.provider !== source.provider ||
+          !oracle.isWithinDirectory(path.dirname(filePath), source.dir)
+        )
+          continue;
+        rows.push(
+          ...[...entry.records, ...entry.tailRecords].map((record) => [record, source.dir]),
+        );
+      }
+    }
+    rows.push(
+      [externalTsRecord, "opencode:/external"],
+      [
+        {
+          ...externalTsRecord,
+          totals: {
+            ...externalTsRecord.totals,
+            uncachedInputTokens: 80,
+            cachedInputTokens: 10,
+            cacheCreationTokens: 5,
+            outputTokens: 20,
+            reasoningTokens: 2,
+          },
+        },
+        "opencode:/external",
+      ],
+    );
+    for (const [timestampMs, size, key] of [
+      [1772953199000, 1, "dst-before"],
+      [1772953200000, 2, "dst-after"],
+    ]) {
+      rows.push([
+        {
+          ...externalTsRecord,
+          timestampMs,
+          speed: "standard",
+          dedupeKey: key,
+          totals: {
+            uncachedInputTokens: size,
+            cachedInputTokens: 0,
+            cacheCreationTokens: 0,
+            outputTokens: size,
+            reasoningTokens: 0,
+          },
+        },
+        "opencode:/external",
+      ]);
+    }
+    return rows;
+  }
+  function revision(input, buckets) {
+    return crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify([
+          6,
+          input.timeZone,
+          input.sinceDay,
+          input.untilDay,
+          input.resolution ?? "day",
+          input.sinceTime ?? null,
+          input.untilTime ?? null,
+          input.modelFilter ?? null,
+          buckets,
+        ]),
+        "utf8",
+      )
+      .digest("base64url");
+  }
+  async function compareAggregation(label, extraInput = {}) {
+    const input = {
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-10",
+      timeZone: "UTC",
+      resolution: "day",
+      ...extraInput,
+    };
+    const rows = oracleRows();
+    const aggregator = new UsageAggregator({
+      ...input,
+      sinceTimeMs: input.sinceTime === undefined ? undefined : Date.parse(input.sinceTime),
+      untilTimeMs: input.untilTime === undefined ? undefined : Date.parse(input.untilTime),
+      rates: tsRates,
+      priceOverrides: tsOverrides,
+      modelAliases: tsAliases,
+      modelFilter: input.modelFilter,
+    });
+    for (const [record, sourcePath] of rows) aggregator.add(record, sourcePath);
+    const tsResult = aggregator.finish();
+    const daemonResult = await command("usageSummarize", {
+      scanGeneration: (await command("usagePrepare", prepareFields({ reconcile: "memoryOnly" })))
+        .scanGeneration,
+      input: {
+        ...input,
+        sinceTimeMs: input.sinceTime === undefined ? undefined : Date.parse(input.sinceTime),
+        untilTimeMs: input.untilTime === undefined ? undefined : Date.parse(input.untilTime),
+      },
+      pricing,
+      externalSources,
+      serviceTierCorrections: [],
+    });
+    const same = canonText(tsResult.buckets) === canonText(daemonResult.buckets);
+    const tsRevision = revision(input, tsResult.buckets);
+    const rsRevision = revision(input, daemonResult.buckets);
+    comparisons.push({
+      label,
+      tsHash: fingerprintHash(tsResult.buckets),
+      rsHash: fingerprintHash(daemonResult.buckets),
+    });
+    if (!same || tsRevision !== rsRevision) {
+      fs.writeFileSync(
+        path.join(temp, `${label}-ts-buckets.json`),
+        JSON.stringify(tsResult.buckets, null, 2),
+      );
+      fs.writeFileSync(
+        path.join(temp, `${label}-rust-buckets.json`),
+        JSON.stringify(daemonResult.buckets, null, 2),
+      );
+      failures.push(
+        `${label}: aggregation mismatch canonical=${same} revisions ${tsRevision}/${rsRevision}`,
+      );
+    }
+  }
+
+  // Resolve the two ledger speed tiers through the two-phase correction protocol, then mutate the
+  // same TypeScript oracle objects. Reparse preservation is exercised by the next memory-only prepare.
+  const correctionPrepare = await command(
+    "usagePrepare",
+    prepareFields({ reconcile: "memoryOnly" }),
+  );
+  const corrections = correctionPrepare.unresolvedServiceTierRecords.map((recordRef, index) => ({
+    recordRef,
+    speed: index === 2 ? "ultrafast" : "fast",
+  }));
+  for (const entry of oracle.fileCache.values()) {
+    for (const record of [...entry.records, ...entry.tailRecords]) {
+      if (record.unresolvedServiceTierTurnId !== undefined) {
+        record.speed =
+          record.unresolvedServiceTierTurnId === "turn-ledger-2" ? "ultrafast" : "fast";
+        delete record.unresolvedServiceTierTurnId;
+      }
+    }
+  }
+  await command("usageSummarize", {
+    scanGeneration: correctionPrepare.scanGeneration,
+    input: { sinceDay: "2026-08-01", untilDay: "2026-08-10", timeZone: "UTC", resolution: "day" },
+    pricing,
+    externalSources,
+    serviceTierCorrections: corrections,
+  });
+  await compareAggregation("15-aggregation-daily-pricing-alias-external-tier");
+  await compareAggregation("16-aggregation-seoul-daily", { timeZone: "Asia/Seoul" });
+  await compareAggregation("17-aggregation-invalid-zone-fallback", { timeZone: "not/a-zone" });
+  await compareAggregation("18-aggregation-hourly", {
+    resolution: "hour",
+    sinceTime: "2026-08-01T10:00:00.000Z",
+    untilTime: "2026-08-01T13:00:00.000Z",
+  });
+  await compareAggregation("19-aggregation-model-filter", {
+    modelFilter: { include: [{ provider: "opencode", model: "opencode-raw" }] },
+  });
+  await compareAggregation("20-aggregation-new-york-dst-hourly", {
+    timeZone: "America/New_York",
+    resolution: "hour",
+    sinceDay: "2026-03-08",
+    untilDay: "2026-03-08",
+    sinceTime: "2026-03-08T06:00:00.000Z",
+    untilTime: "2026-03-08T10:00:00.000Z",
+  });
+  await compareAggregation("21-aggregation-lord-howe-daily", {
+    timeZone: "Australia/Lord_Howe",
+    sinceDay: "2026-03-08",
+    untilDay: "2026-03-08",
+  });
 
   // SQLite durability proof: flush, kill the process, reopen the same state directory, restore
   // the control-plane manifest, and compare the rehydrated pre-scan cache image.
