@@ -267,12 +267,12 @@
   "82bcca755b3375da": "El túnel de vista previa está desactivado allí, así que sus servidores locales solo se abren en el navegador transmitido.",
   "02149a5e94cf92b9": "Este dispositivo no puede abrir páginas de localhost",
   "01e9eeba94f16e47": [["reason"], " Aún puedes usar el navegador transmitido para esta pestaña."],
-  "dfeb121b3d5b58c6": ["Actualiza Stego en ", ["environment"]],
+  "a225a80c99b11d24": ["Update Stego on ", ["environment"]],
   "75468727bc97f171": ["Sin conexión con ", ["environment"]],
   "ef0966762e0bc8a2": ["No se puede acceder a ", ["host"]],
-  "af5b12bdf2165f3d": [
+  "31c9d1882a69970a": [
     ["environment"],
-    " ejecuta una versión de Stego que no puede abrir sus páginas de localhost en este dispositivo. Actualízala allí y vuelve a intentarlo."
+    " runs a version of Stego that can't open its localhost pages on this device. Update it there, then try again."
   ],
   "e0024a2eaf9b5531": [
     "Las páginas del localhost de ",
@@ -341,43 +341,43 @@
       }
     ]
   ],
-  "dc169b011b0738a6": [
+  "8b3caa805131efd7": [
     ["device"],
-    " se conectó a través de ",
+    " connected through ",
     ["product"],
-    ". Si no fuiste tú, quítalo en Ajustes → Acceso en Stego en ese ordenador."
+    ". If this was not you, remove it in Settings → Access in Stego on that computer."
   ],
-  "c8b9648b261cadc6": [
+  "d9793562409c7bed": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " dispositivo se conectó"],
-        "other": [["count"], " dispositivos se conectaron"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    " a través de ",
+    " connected through ",
     ["product"],
-    ". Si no fuiste tú, quítalos en Ajustes → Acceso en Stego en ese ordenador."
+    ". If this was not you, remove them in Settings → Access in Stego on that computer."
   ],
-  "264a434905bff2fe": [
+  "d3d401ef09e6fd18": [
     ["device"],
-    " se conectó a través de ",
+    " connected through ",
     ["product"],
-    ". Si no fuiste tú, quítalo en Ajustes → Acceso en Stego en cada ordenador."
+    ". If this was not you, remove it in Settings → Access in Stego on each computer."
   ],
-  "6d9f3fb9c7f97392": [
+  "84f28d1534259b00": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " dispositivo se conectó"],
-        "other": [["count"], " dispositivos se conectaron"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    " a través de ",
+    " connected through ",
     ["product"],
-    ". Si no fuiste tú, quítalos en Ajustes → Acceso en Stego en cada ordenador."
+    ". If this was not you, remove them in Settings → Access in Stego on each computer."
   ],
   "1b724aa461039271": "Denegar",
   "24cb27df6ff1c9fc": "Aprobar",
@@ -633,10 +633,9 @@
   "20de429f218cecde": [["name"], " está sobrecargado"],
   "cc68f10e6c5a1150": "Los agentes esperan una y otra vez mientras el sistema libera memoria, así que pueden dejar de responder. Detener el agente más grande ayuda al resto.",
   "86bfd4007360f1b2": "Los agentes fallan cuando el disco se llena. Elimina los worktrees que ya no necesites.",
-  "54088d2b7b56b87b": [
-    "Quedan ",
+  "bd73a319be54e6ef": [
     ["free"],
-    " donde Stego guarda sus datos y worktrees. Los agentes fallan cuando se llena. Elimina los worktrees que ya no necesites."
+    " left where Stego keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
   "79c1175191d93fb9": "El trabajo espera una CPU libre la mayor parte del tiempo, así que los agentes y las compilaciones van lentos.",
   "a6932d527b6e3772": "El trabajo espera la mayor parte del tiempo a lecturas y escrituras del disco, así que los agentes van lentos.",
@@ -1072,7 +1071,7 @@
   "06f372b474ad4cc7": "Entorno sin conexión",
   "d499607681259951": "Vuelve a conectarte para cargar issues.",
   "9d4dd7d1d3c2c1bf": "Issues no disponibles",
-  "129754340233135d": "Actualiza el servidor de Stego del entorno para explorar issues.",
+  "ec01705595bee849": "Update the environment's Stego server to browse issues.",
   "a20baba0c6f9c47f": "Conectar un entorno",
   "6302509a41c43566": "Añade un entorno en Ajustes para explorar sus issues.",
   "ee07a37a7d4fa36f": "No se pudo cargar la página siguiente.",
@@ -2613,7 +2612,7 @@
   "67b629d0f2dcabdb": "Cuando lo pida",
   "0c642bfe7530bfda": "Cuando lo pides, ves un breve informe y lo envías si lo apruebas.",
   "7649181bd2173f19": "Automático",
-  "1c3550ca6f3e631a": "Los agentes también informan por su cuenta de los problemas que encuentran en Stego.",
+  "9a9a8ec985a505cf": "Agents also report Stego problems they hit on their own.",
   "6274c9c302ffafc6": "Barra lateral",
   "305873990baf4738": "Agrupa los hilos de la barra lateral en carpetas de proyecto. Los hilos fijados quedan arriba, y Pospuestos y Resueltos quedan debajo de las carpetas.",
   "ccc1e5c173b087a2": "Barra lateral simple (agrupar por proyecto)",
@@ -3873,7 +3872,7 @@
   "6d49600afc9dede2": "No hay mensajes esperando en esta cola.",
   "509a461bc24d0107": "Adjuntos",
   "7ac271fd763812bc": "Mensaje en cola",
-  "202218c66cf95127": "Enviado por Stego",
+  "966b2fe4558c7ad1": "Sent by Stego",
   "79dc8f0e03d92a29": "Editando",
   "a4a5a4c55a65e00d": ["Acciones del mensaje en cola ", ["number"]],
   "30acc752519ca54c": "Enviar ahora",
@@ -10591,7 +10590,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Vista previa",
   "72204cfcf2944f48": "Superficie de control móvil para tus entornos de código en vivo",
-  "4dff75c6cde64b6e": "Stego, Hilos",
+  "eaaf75b87f7bfea3": "Stego, Threads",
   "fef8fba3d31d6e90": ["Reintentar la subida de ", ["name"]],
   "c487d01b5d9e8bf4": ["Subiendo ", ["name"], ", ", ["percent"], "%"],
   "b7fc3c8b11777d62": ["Abrir ", ["name"]],
@@ -11296,7 +11295,7 @@
       }
     ]
   ],
-  "bb42e5259b4a0da4": "Ayuda al equipo de Stego a solucionar problemas de conexión. Las trazas incluyen tiempos, tipos de error, un ID de esta sesión de la app y la versión de la app, nunca tus hilos, prompts ni código. Puedes cambiarlo en Ajustes > Acerca de Stego > Diagnóstico.",
+  "070e9b5ed493d937": "Helps the Stego team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About Stego > Diagnostics.",
   "8895876176426e1e": "La coordenada de la clave DPoP no tiene 32 bytes canónicos.",
   "f45d8b49e274c62e": "La clave pública DPoP generada no es un punto P-256 sin comprimir.",
   "ca1fe70966326619": "No se pudo generar el par de claves DPoP.",
@@ -11450,14 +11449,14 @@
   "7464b878a45eda77": "Los registros de fallos al iniciar solo se guardan en las compilaciones de la tienda y de TestFlight.",
   "b769ecfb64585798": "Informes de fallos",
   "dc7bb245682702c3": "Enviar informes de fallos",
-  "e98d7b1583b5057c": [
-    "Cuando la app se conecta a un ordenador mediante ",
+  "c03cf730d38b90a8": [
+    "When the app connects to a computer through ",
     ["product"],
-    ", envía al equipo de Stego cuánto tardó cada paso, el tipo de error, un ID de esta sesión de la app y la versión de la app. Las trazas nunca incluyen tus hilos, prompts ni código."
+    ", it sends the Stego team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
   "93eb8ae0bf209025": "Leyendo el registro de fallos…",
   "4429ccae147b2b2f": "Pega el informe en una incidencia de GitHub. Contiene la versión de la app, el mensaje de error de JavaScript y la pila de componentes. Los mensajes de error pueden citar valores de la app, así que revísalo antes de compartirlo.",
-  "58df920ec2681250": "Cuando la app falla o encuentra un error, envía al equipo de Stego el mensaje de error, la traza de la pila, la versión de la app y el modelo y la versión del sistema del dispositivo. Cada inicio también envía tiempos de arranque. Los informes llevan un ID aleatorio para esta instalación.",
+  "e7aba9436d046b33": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Stego team. Each launch also sends startup timings. Reports carry a random ID for this install.",
   "1dd993097b000338": "No se pudo mostrar el diff",
   "9f5803fbf9c4c9f2": "Prueba a cargar de nuevo la vista del diff.",
   "6303d25312581389": "Reintentar diff",
@@ -12229,7 +12228,7 @@
   "06159fe223ae0433": "Omitir bloques de código",
   "95be9183d2878d55": "Detener la vista previa",
   "92d17671e6a4dff8": "Reproducir vista previa",
-  "184c28e16922152d": "Esto es Stego. La respuesta de tu agente está lista para leerse en voz alta.",
+  "4edea8d64428e14c": "This is Stego. Your agent’s response is ready to read aloud.",
   "8ed56457c94b3078": "Se ejecuta en el entorno seleccionado, así que las respuestas se leen sin salir de él.",
   "635dac88b4f0e978": ["Cancelar la descarga de ", ["name"]],
   "f3df412f1662e110": [["percent"], "% descargado"],
@@ -13450,7 +13449,7 @@
   ],
   "1f8486f9b5a75976": "No se pudo guardar el acceso al uso",
   "411d9136c9e0dae3": "¿Mostrar el uso de los agentes?",
-  "b8621dc367f22530": "Stego lee esto de cada agente en todo el sistema. Elige qué agentes permitir.",
+  "43e7d47419bd22db": "Stego reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "Puedes cambiarlo para cada agente en Configuración → Proveedores en la web o el escritorio.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Permitir",
@@ -13656,7 +13655,7 @@
   "c43ff42b3f7fabea": "Oculta los controles de dictado",
   "6cd19936ba9f9f89": "Reintentar dictado",
   "136e886dfbe5951a": "La grabadora de voz no está lista. Inténtalo de nuevo.",
-  "8aa3e3ac3bbc5255": "Actualiza Stego para transcribir en un entorno.",
+  "d2079751d60b6346": "Update Stego to transcribe on an environment.",
   "60fbd9ca94b40a70": ["Motivo de ", ["title"]],
   "5609160185fd6322": [
     "preguntó",

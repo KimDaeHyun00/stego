@@ -277,13 +277,12 @@
     ["reason"],
     " Für diesen Tab kannst du weiterhin den gestreamten Browser verwenden."
   ],
-  "dfeb121b3d5b58c6": ["Stego auf ", ["environment"], " aktualisieren"],
+  "a225a80c99b11d24": ["Update Stego on ", ["environment"]],
   "75468727bc97f171": ["Keine Verbindung zu ", ["environment"]],
   "ef0966762e0bc8a2": [["host"], " nicht erreichbar"],
-  "af5b12bdf2165f3d": [
-    "Auf ",
+  "31c9d1882a69970a": [
     ["environment"],
-    " läuft eine T3-Code-Version, die ihre localhost-Seiten nicht auf diesem Gerät öffnen kann. Aktualisiere sie dort und versuche es dann erneut."
+    " runs a version of Stego that can't open its localhost pages on this device. Update it there, then try again."
   ],
   "e0024a2eaf9b5531": [
     "Seiten auf dem localhost von ",
@@ -353,43 +352,43 @@
     ],
     " angemeldet"
   ],
-  "dc169b011b0738a6": [
+  "8b3caa805131efd7": [
     ["device"],
-    " hat sich über ",
+    " connected through ",
     ["product"],
-    " verbunden. Warst du das nicht, entferne es in Stego auf diesem Computer unter Einstellungen → Zugriff."
+    ". If this was not you, remove it in Settings → Access in Stego on that computer."
   ],
-  "c8b9648b261cadc6": [
+  "d9793562409c7bed": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    " sich über ",
+    " connected through ",
     ["product"],
-    " verbunden. Warst du das nicht, entferne sie in Stego auf diesem Computer unter Einstellungen → Zugriff."
+    ". If this was not you, remove them in Settings → Access in Stego on that computer."
   ],
-  "264a434905bff2fe": [
+  "d3d401ef09e6fd18": [
     ["device"],
-    " hat sich über ",
+    " connected through ",
     ["product"],
-    " verbunden. Warst du das nicht, entferne es in Stego auf jedem Computer unter Einstellungen → Zugriff."
+    ". If this was not you, remove it in Settings → Access in Stego on each computer."
   ],
-  "6d9f3fb9c7f97392": [
+  "84f28d1534259b00": [
     [
       "count",
       "plural",
       {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    " sich über ",
+    " connected through ",
     ["product"],
-    " verbunden. Warst du das nicht, entferne sie in Stego auf jedem Computer unter Einstellungen → Zugriff."
+    ". If this was not you, remove them in Settings → Access in Stego on each computer."
   ],
   "1b724aa461039271": "Ablehnen",
   "24cb27df6ff1c9fc": "Genehmigen",
@@ -648,10 +647,9 @@
   "20de429f218cecde": [["name"], " ist überlastet"],
   "cc68f10e6c5a1150": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt, und reagieren eventuell nicht mehr. Den größten Agent zu stoppen hilft den übrigen.",
   "86bfd4007360f1b2": "Agents schlagen fehl, sobald die Festplatte voll ist. Entferne Worktrees, die du nicht mehr brauchst.",
-  "54088d2b7b56b87b": [
-    "Noch ",
+  "bd73a319be54e6ef": [
     ["free"],
-    " frei, wo Stego seine Daten und Worktrees speichert. Agents schlagen fehl, sobald der Speicher voll ist. Entferne Worktrees, die du nicht mehr brauchst."
+    " left where Stego keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
   "79c1175191d93fb9": "Die Arbeit wartet die meiste Zeit auf eine freie CPU, daher laufen Agents und Builds langsam.",
   "a6932d527b6e3772": "Die Arbeit wartet die meiste Zeit auf Lese- und Schreibzugriffe der Festplatte, daher laufen Agents langsam.",
@@ -1087,7 +1085,7 @@
   "06f372b474ad4cc7": "Umgebung offline",
   "d499607681259951": "Verbinde dich erneut, um Issues zu laden.",
   "9d4dd7d1d3c2c1bf": "Issues nicht verfügbar",
-  "129754340233135d": "Aktualisiere den T3-Code-Server der Umgebung, um Issues zu durchsuchen.",
+  "ec01705595bee849": "Update the environment's Stego server to browse issues.",
   "a20baba0c6f9c47f": "Umgebung verbinden",
   "6302509a41c43566": "Füge in den Einstellungen eine Umgebung hinzu, um ihre Issues zu durchsuchen.",
   "ee07a37a7d4fa36f": "Die nächste Seite konnte nicht geladen werden.",
@@ -2583,7 +2581,7 @@
   "67b629d0f2dcabdb": "Wenn ich darum bitte",
   "0c642bfe7530bfda": "Wenn du darum bittest, siehst du einen kurzen Bericht und sendest ihn, wenn du zustimmst.",
   "7649181bd2173f19": "Automatisch",
-  "1c3550ca6f3e631a": "Agenten melden auch selbstständig Probleme mit Stego, auf die sie stoßen.",
+  "9a9a8ec985a505cf": "Agents also report Stego problems they hit on their own.",
   "6274c9c302ffafc6": "Seitenleiste",
   "305873990baf4738": "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.",
   "ccc1e5c173b087a2": "Schlichte Seitenleiste (nach Projekt gruppieren)",
@@ -3848,7 +3846,7 @@
   "6d49600afc9dede2": "Keine wartenden Nachrichten in dieser Warteschlange.",
   "509a461bc24d0107": "Anhänge",
   "7ac271fd763812bc": "Eingereihte Nachricht",
-  "202218c66cf95127": "Von Stego gesendet",
+  "966b2fe4558c7ad1": "Sent by Stego",
   "79dc8f0e03d92a29": "Wird bearbeitet",
   "a4a5a4c55a65e00d": ["Aktionen für eingereihte Nachricht ", ["number"]],
   "30acc752519ca54c": "Jetzt senden",
@@ -10614,7 +10612,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Vorschau",
   "72204cfcf2944f48": "Mobile Steuerung für deine laufenden Coding-Umgebungen",
-  "4dff75c6cde64b6e": "Stego, Threads",
+  "eaaf75b87f7bfea3": "Stego, Threads",
   "fef8fba3d31d6e90": ["Hochladen von ", ["name"], " wiederholen"],
   "c487d01b5d9e8bf4": [["name"], " wird hochgeladen, ", ["percent"], " %"],
   "b7fc3c8b11777d62": [["name"], " öffnen"],
@@ -11316,7 +11314,7 @@
       }
     ]
   ],
-  "bb42e5259b4a0da4": "Hilft dem Stego-Team, Verbindungsprobleme zu beheben. Traces enthalten Zeiten, Fehlertypen, eine ID für diese App-Sitzung und die App-Version, nie deine Threads, Prompts oder deinen Code. Du kannst das unter Einstellungen > Über Stego > Diagnose ändern.",
+  "070e9b5ed493d937": "Helps the Stego team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About Stego > Diagnostics.",
   "8895876176426e1e": "DPoP-Schlüsselkoordinate besteht nicht aus 32 kanonischen Bytes.",
   "f45d8b49e274c62e": "Der generierte öffentliche DPoP-Schlüssel ist kein unkomprimierter P-256-Punkt.",
   "ca1fe70966326619": "Das DPoP-Schlüsselpaar konnte nicht generiert werden.",
@@ -11469,14 +11467,14 @@
   "7464b878a45eda77": "Aufzeichnungen über Abstürze beim Start werden nur in Store- und TestFlight-Builds gespeichert.",
   "b769ecfb64585798": "Absturzberichte",
   "dc7bb245682702c3": "Absturzberichte senden",
-  "e98d7b1583b5057c": [
-    "Wenn die App über ",
+  "c03cf730d38b90a8": [
+    "When the app connects to a computer through ",
     ["product"],
-    " eine Verbindung zu einem Computer herstellt, sendet sie dem Stego-Team, wie lange jeder Schritt gedauert hat, den Fehlertyp, eine ID für diese App-Sitzung und die App-Version. Traces enthalten nie deine Threads, Prompts oder deinen Code."
+    ", it sends the Stego team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
   "93eb8ae0bf209025": "Absturzprotokoll wird gelesen…",
   "4429ccae147b2b2f": "Füge den Bericht in ein GitHub-Issue ein. Er enthält die App-Version, die JavaScript-Fehlermeldung und den Komponenten-Stack. Fehlermeldungen können Werte aus der App zitieren, also lies ihn vor dem Teilen durch.",
-  "58df920ec2681250": "Wenn die App abstürzt oder auf einen Fehler stößt, sendet sie die Fehlermeldung, den Stacktrace, die App-Version sowie Gerätemodell und Betriebssystemversion an das T3-Code-Team. Jeder Start sendet außerdem Startzeiten. Berichte tragen eine zufällige ID für diese Installation.",
+  "e7aba9436d046b33": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Stego team. Each launch also sends startup timings. Reports carry a random ID for this install.",
   "1dd993097b000338": "Diff konnte nicht angezeigt werden",
   "9f5803fbf9c4c9f2": "Versuch, die Diff-Ansicht erneut zu laden.",
   "6303d25312581389": "Diff erneut laden",
@@ -12245,7 +12243,7 @@
   "06159fe223ae0433": "Codeblöcke überspringen",
   "95be9183d2878d55": "Vorschau beenden",
   "92d17671e6a4dff8": "Vorschau abspielen",
-  "184c28e16922152d": "Das ist Stego. Die Antwort Ihres Agenten kann jetzt vorgelesen werden.",
+  "4edea8d64428e14c": "This is Stego. Your agent’s response is ready to read aloud.",
   "8ed56457c94b3078": "Läuft in der ausgewählten Umgebung, sodass Antworten vorgelesen werden, ohne sie zu verlassen.",
   "635dac88b4f0e978": ["Download von ", ["name"], " abbrechen"],
   "f3df412f1662e110": [["percent"], " % heruntergeladen"],
@@ -13487,7 +13485,7 @@
   ],
   "1f8486f9b5a75976": "Nutzungszugriff konnte nicht gespeichert werden",
   "411d9136c9e0dae3": "Agenten-Nutzung anzeigen?",
-  "b8621dc367f22530": "Stego liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
+  "43e7d47419bd22db": "Stego reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "Du kannst das für jeden Agenten in den Web- oder Desktop-Einstellungen unter Anbieter ändern.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Erlauben",
@@ -13684,7 +13682,7 @@
   "c43ff42b3f7fabea": "Blendet die Diktiersteuerung aus",
   "6cd19936ba9f9f89": "Diktieren wiederholen",
   "136e886dfbe5951a": "Die Sprachaufnahme ist nicht bereit. Versuch es erneut.",
-  "8aa3e3ac3bbc5255": "Aktualisiere Stego, um in einer Umgebung zu transkribieren.",
+  "d2079751d60b6346": "Update Stego to transcribe on an environment.",
   "60fbd9ca94b40a70": ["Begründung für ", ["title"]],
   "5609160185fd6322": [
     "gefragt",

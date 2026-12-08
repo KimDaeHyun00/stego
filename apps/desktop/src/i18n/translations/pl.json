@@ -35,8 +35,8 @@
   "f39b14bc450764b9": "Stego will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
   "4560ec821ca3b814": "Falling back to the Windows backend so Stego can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
-  "aea21e929b1e1440": "Another Stego server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen Stego. You can also set a separate STEGO_HOME and pair with the running server.",
-  "75bc622bd8d7ed80": [
+  "f5a3d1d5866fe044": "Another Stego server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen Stego. You can also set a separate STEGO_HOME and pair with the running server.",
+  "efe0157100084b0e": [
     "The Stego background service is using this T3 home (PID ",
     ["pid"],
     ", port ",
@@ -45,14 +45,14 @@
     ["version"],
     "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
   ],
-  "791a251838fa1ceb": [
+  "9f0e4738008fd106": [
     "The Stego background service is using this T3 home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
   ],
-  "ca7aa4cab9a830ae": [
+  "360d2f11f8e310e4": [
     "Another Stego server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
     ["pid"],
     ", port ",
@@ -61,7 +61,7 @@
     ["version"],
     "). If a Stego app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
   ],
-  "24534dc7c9d6c81e": [
+  "ce916cab8647665e": [
     "Another Stego server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
     ["pid"],
     ", port ",

@@ -261,12 +261,12 @@
   "82bcca755b3375da": "그곳에서 미리보기 터널이 꺼져 있어 로컬 서버는 스트리밍 브라우저에서만 열립니다.",
   "02149a5e94cf92b9": "이 기기에서는 localhost 페이지를 열 수 없습니다",
   "01e9eeba94f16e47": [["reason"], " 이 탭에서는 스트리밍 브라우저를 계속 사용할 수 있습니다."],
-  "dfeb121b3d5b58c6": [["environment"], "의 Stego를 업데이트하세요"],
+  "a225a80c99b11d24": ["Update Stego on ", ["environment"]],
   "75468727bc97f171": [["environment"], "에 연결되지 않음"],
   "ef0966762e0bc8a2": [["host"], "에 연결할 수 없음"],
-  "af5b12bdf2165f3d": [
+  "31c9d1882a69970a": [
     ["environment"],
-    "에서 실행 중인 Stego 버전은 이 기기에서 localhost 페이지를 열 수 없습니다. 그곳에서 업데이트한 후 다시 시도하세요."
+    " runs a version of Stego that can't open its localhost pages on this device. Update it there, then try again."
   ],
   "e0024a2eaf9b5531": [
     ["environment"],
@@ -332,41 +332,43 @@
     ],
     "에 새 기기가 로그인했습니다"
   ],
-  "dc169b011b0738a6": [
+  "8b3caa805131efd7": [
     ["device"],
-    "이(가) ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 해당 컴퓨터의 Stego에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove it in Settings → Access in Stego on that computer."
   ],
-  "c8b9648b261cadc6": [
+  "d9793562409c7bed": [
     [
       "count",
       "plural",
       {
-        "other": ["기기 ", ["count"], "대"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    "가 ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 해당 컴퓨터의 Stego에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove them in Settings → Access in Stego on that computer."
   ],
-  "264a434905bff2fe": [
+  "d3d401ef09e6fd18": [
     ["device"],
-    "이(가) ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 각 컴퓨터의 Stego에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove it in Settings → Access in Stego on each computer."
   ],
-  "6d9f3fb9c7f97392": [
+  "84f28d1534259b00": [
     [
       "count",
       "plural",
       {
-        "other": ["기기 ", ["count"], "대"]
+        "one": [["count"], " device"],
+        "other": [["count"], " devices"]
       }
     ],
-    "가 ",
+    " connected through ",
     ["product"],
-    "를 통해 연결되었습니다. 본인이 아니라면 각 컴퓨터의 Stego에서 설정 → 액세스에서 제거하세요."
+    ". If this was not you, remove them in Settings → Access in Stego on each computer."
   ],
   "1b724aa461039271": "거부",
   "24cb27df6ff1c9fc": "승인",
@@ -609,10 +611,9 @@
   "20de429f218cecde": [["name"], " 과부하"],
   "cc68f10e6c5a1150": "시스템이 메모리를 확보하는 동안 에이전트가 계속 기다리므로 응답하지 않을 수 있습니다. 가장 큰 에이전트를 중지하면 나머지에 도움이 됩니다.",
   "86bfd4007360f1b2": "디스크가 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요.",
-  "54088d2b7b56b87b": [
-    "Stego가 데이터와 워크트리를 보관하는 곳에 ",
+  "bd73a319be54e6ef": [
     ["free"],
-    " 남았습니다. 가득 차면 에이전트가 실패합니다. 더 이상 필요 없는 워크트리를 삭제하세요."
+    " left where Stego keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need."
   ],
   "79c1175191d93fb9": "작업이 대부분의 시간 동안 여유 CPU를 기다리고 있어 에이전트와 빌드가 느리게 실행됩니다.",
   "a6932d527b6e3772": "작업이 대부분의 시간 동안 디스크 읽기와 쓰기를 기다리고 있어 에이전트가 느리게 실행됩니다.",
@@ -1017,7 +1018,7 @@
   "06f372b474ad4cc7": "환경 오프라인",
   "d499607681259951": "이슈를 불러오려면 다시 연결하세요.",
   "9d4dd7d1d3c2c1bf": "이슈를 사용할 수 없음",
-  "129754340233135d": "이슈를 탐색하려면 환경의 Stego 서버를 업데이트하세요.",
+  "ec01705595bee849": "Update the environment's Stego server to browse issues.",
   "a20baba0c6f9c47f": "환경 연결",
   "6302509a41c43566": "이슈를 탐색하려면 설정에서 환경을 추가하세요.",
   "ee07a37a7d4fa36f": "다음 페이지를 불러오지 못했습니다.",
@@ -2506,7 +2507,7 @@
   "67b629d0f2dcabdb": "내가 요청할 때",
   "0c642bfe7530bfda": "요청하면 짧은 보고서가 표시되며, 승인하면 보냅니다.",
   "7649181bd2173f19": "자동",
-  "1c3550ca6f3e631a": "에이전트가 직접 겪은 Stego 문제도 보고합니다.",
+  "9a9a8ec985a505cf": "Agents also report Stego problems they hit on their own.",
   "6274c9c302ffafc6": "사이드바",
   "305873990baf4738": "사이드바 스레드를 프로젝트 폴더로 묶습니다. 고정된 스레드는 맨 위에, 다시 알림과 정리됨은 폴더 아래에 유지됩니다.",
   "ccc1e5c173b087a2": "단순 사이드바(프로젝트별 그룹화)",
@@ -3733,7 +3734,7 @@
   "6d49600afc9dede2": "이 대기열에 대기 중인 메시지가 없습니다.",
   "509a461bc24d0107": "첨부 파일",
   "7ac271fd763812bc": "대기 메시지",
-  "202218c66cf95127": "Stego에서 보냄",
+  "966b2fe4558c7ad1": "Sent by Stego",
   "79dc8f0e03d92a29": "편집 중",
   "a4a5a4c55a65e00d": ["대기 메시지 ", ["number"], " 작업"],
   "30acc752519ca54c": "지금 보내기",
@@ -10007,7 +10008,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Preview",
   "72204cfcf2944f48": "실행 중인 코딩 환경을 위한 모바일 제어 화면",
-  "4dff75c6cde64b6e": "Stego, 스레드",
+  "eaaf75b87f7bfea3": "Stego, Threads",
   "fef8fba3d31d6e90": [["name"], " 다시 업로드"],
   "c487d01b5d9e8bf4": [["name"], " 업로드 중, ", ["percent"], "%"],
   "b7fc3c8b11777d62": [["name"], " 열기"],
@@ -10604,7 +10605,7 @@
       }
     ]
   ],
-  "bb42e5259b4a0da4": "Stego 팀이 연결 문제를 해결하는 데 도움이 됩니다. 트레이스에는 소요 시간, 오류 유형, 이 앱 세션의 ID, 앱 버전이 포함되며 스레드, 프롬프트, 코드는 포함되지 않습니다. 설정 > Stego 정보 > 진단에서 변경할 수 있습니다.",
+  "070e9b5ed493d937": "Helps the Stego team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About Stego > Diagnostics.",
   "8895876176426e1e": "DPoP 키 좌표가 32바이트 정규 형식이 아닙니다.",
   "f45d8b49e274c62e": "생성된 DPoP 공개 키가 압축되지 않은 P-256 포인트가 아닙니다.",
   "ca1fe70966326619": "DPoP 키 쌍을 생성할 수 없습니다.",
@@ -10753,14 +10754,14 @@
   "7464b878a45eda77": "시작 시 충돌 기록은 스토어 및 TestFlight 빌드에서만 보관됩니다.",
   "b769ecfb64585798": "충돌 보고서",
   "dc7bb245682702c3": "충돌 보고서 보내기",
-  "e98d7b1583b5057c": [
-    "앱이 ",
+  "c03cf730d38b90a8": [
+    "When the app connects to a computer through ",
     ["product"],
-    "를 통해 컴퓨터에 연결하면 각 단계에 걸린 시간, 오류 유형, 이 앱 세션의 ID, 앱 버전을 Stego 팀에 보냅니다. 트레이스에는 스레드, 프롬프트, 코드가 포함되지 않습니다."
+    ", it sends the Stego team how long each step took, any error type, an ID for this app session, and the app version. Traces never include your threads, prompts, or code."
   ],
   "93eb8ae0bf209025": "충돌 로그 읽는 중…",
   "4429ccae147b2b2f": "보고서를 GitHub 이슈에 붙여 넣으세요. 앱 버전, JavaScript 오류 메시지, 구성 요소 스택이 포함됩니다. 오류 메시지에 앱의 값이 인용될 수 있으므로 공유하기 전에 읽어 보세요.",
-  "58df920ec2681250": "앱이 충돌하거나 오류가 발생하면 오류 메시지, 스택 추적, 앱 버전, 기기 모델 및 OS 버전을 Stego 팀에 보냅니다. 실행할 때마다 시작 소요 시간도 보냅니다. 보고서에는 이 설치에 대한 임의 ID가 포함됩니다.",
+  "e7aba9436d046b33": "When the app crashes or hits an error, it sends the error message, the stack trace, the app version, and the device model and OS version to the Stego team. Each launch also sends startup timings. Reports carry a random ID for this install.",
   "1dd993097b000338": "변경 사항을 표시할 수 없습니다",
   "9f5803fbf9c4c9f2": "변경 사항 보기를 다시 불러와 보세요.",
   "6303d25312581389": "변경 사항 다시 시도",
@@ -11472,7 +11473,7 @@
   "06159fe223ae0433": "코드 블록 건너뛰기",
   "95be9183d2878d55": "미리 듣기 중지",
   "92d17671e6a4dff8": "미리 듣기 재생",
-  "184c28e16922152d": "Stego입니다. 에이전트의 응답을 소리 내어 읽을 준비가 되었습니다.",
+  "4edea8d64428e14c": "This is Stego. Your agent’s response is ready to read aloud.",
   "8ed56457c94b3078": "선택한 환경에서 실행되므로 답변이 환경 밖으로 나가지 않고 읽힙니다.",
   "635dac88b4f0e978": [["name"], " 다운로드 취소"],
   "f3df412f1662e110": [["percent"], "% 다운로드됨"],
@@ -12650,7 +12651,7 @@
   ],
   "1f8486f9b5a75976": "사용량 접근 설정을 저장할 수 없습니다",
   "411d9136c9e0dae3": "에이전트 사용량을 표시할까요?",
-  "b8621dc367f22530": "Stego는 시스템 전체에서 각 에이전트의 이 정보를 읽습니다. 허용할 에이전트를 선택하세요.",
+  "43e7d47419bd22db": "Stego reads these from each agent, system-wide. Pick which agents to allow.",
   "16d1331d666983ae": "웹 또는 데스크톱의 설정 → 제공자에서 에이전트별로 변경할 수 있습니다.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "허용",
@@ -12811,7 +12812,7 @@
   "c43ff42b3f7fabea": "받아쓰기 컨트롤을 숨깁니다",
   "6cd19936ba9f9f89": "받아쓰기 다시 시도",
   "136e886dfbe5951a": "음성 녹음기가 준비되지 않았습니다. 다시 시도하세요.",
-  "8aa3e3ac3bbc5255": "환경에서 받아쓰려면 Stego를 업데이트하세요.",
+  "d2079751d60b6346": "Update Stego to transcribe on an environment.",
   "60fbd9ca94b40a70": [["title"], "의 이유"],
   "5609160185fd6322": [
     {
