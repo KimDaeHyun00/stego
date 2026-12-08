@@ -140,3 +140,68 @@ clean.
 - `reconciled` in the `usagePrepare` response currently reports whether the requested
   reconcile mode was satisfied from memory; the exact contract will be pinned when the
   TS adapter consumes it in slice 4.
+
+## M4 domain cutover payoff
+
+End-to-end production `UsageService` measurements were run on 2026-12-08 in the
+`stego-payoff` worktree with `apps/server/scripts/bench-usage-domain.ts`. Each measured
+run used a fresh Node child process, fresh state directory, copied byte-identical corpus,
+pinned file mtimes, static preseeded rates, `usageHistoryRetentionDays: "unlimited"`, one
+discarded warmup per mode, and three measured iterations per mode. Cold latency ends when
+`readSummary` returns; persistence flushing is separately available as `settled` in the raw
+JSON. Cold daemon-mode latency includes first daemon spawn/handshake/`usageOpen`, since that
+is the user-visible first-read cost. Raw artifacts and environment notes are under
+`crates-scratch/m4-payoff/`.
+
+Machine: Windows 10.0.26300 x64, 13th Gen Intel Core i7-13700 (24 logical CPUs), 31.8 GiB
+RAM, Node v22.23.2, release `stego-poold.exe` SHA-256
+`7ab461e6ebe9537d4b79860fd081f6370e78a97a2fae082d5ff9e90ad481c3e0`.
+
+Median wall time / total CPU (Node server plus captured daemon child):
+
+| corpus                      |                    phase |  legacy `STEGO_USAGE_ENGINE=legacy` |                      daemon cutover | legacy/daemon wall ratio |
+| --------------------------- | -----------------------: | ----------------------------------: | ----------------------------------: | -----------------------: |
+| Claude 32 files / 51.80 MiB |           cold hydration |             240.2 ms / 282.5 ms CPU |             239.1 ms / 374.8 ms CPU |                    1.00x |
+| Claude 32 files / 51.80 MiB | warm incremental refresh |               17.2 ms / 31.0 ms CPU |               49.4 ms / 46.9 ms CPU |                    0.35x |
+| Claude 32 files / 51.80 MiB |     warm aggregate query |   4.07 ms/query / 7.17 ms CPU/query | 33.13 ms/query / 35.18 ms CPU/query |                    0.12x |
+| Codex 50 files / 51.09 MiB  |           cold hydration |             259.6 ms / 406.5 ms CPU |             265.1 ms / 374.5 ms CPU |                    0.98x |
+| Codex 50 files / 51.09 MiB  | warm incremental refresh |               41.8 ms / 77.0 ms CPU |               91.0 ms / 78.1 ms CPU |                    0.46x |
+| Codex 50 files / 51.09 MiB  |     warm aggregate query | 13.69 ms/query / 18.25 ms CPU/query | 64.82 ms/query / 68.36 ms CPU/query |                    0.21x |
+
+Peak working-set snapshots at cold-read completion were not a daemon win in this harness:
+Claude server peak was 305.8 MiB legacy vs 270.9 MiB daemon-mode, with daemon process peaks
+of 42.8 MiB and 47.4 MiB respectively; Codex server peak was 286.6 MiB legacy vs 273.1 MiB
+daemon-mode, with daemon peaks of 28.7 MiB and 47.8 MiB. These are per-process Windows
+working-set peaks, not a precise peak combined-memory measurement.
+
+Correctness held under the benchmark's cross-process semantic parity check for both providers:
+exact bucket identity, integer token/record/session totals, aggregate nanodollar cost, and
+source row counts matched in every measured cold, incremental, cached-control, and aggregation
+query run. Individual f64 bucket cost components can differ by about one microdollar across
+independently hydrated processes because addition order differs; the raw JSON retains those
+values instead of treating that representation artifact as a data mismatch.
+
+The important performance result is negative, not a payoff: at this ~52 MiB scale the daemon
+cutover is neutral for cold hydration and substantially slower for warm incremental refresh
+and warm aggregation. Two structural facts explain most of that outcome and bound how the
+numbers should be interpreted:
+
+1. `STEGO_USAGE_ENGINE=legacy` is not a pure-TypeScript scanner. `UsageService`'s legacy
+   aggregation path still uses the pre-existing scan daemon for whole-file transcript scanning
+   (`apps/server/src/usage/UsageService.ts`, `readTranscriptFiles`). Consequently these numbers
+   isolate the usage-domain ownership/aggregation cutover on top of the already-migrated scan
+   plane; they must not be added to the scan-only speedup as if scan time were being migrated
+   again. A truly pre-scan-daemon TypeScript end-to-end baseline requires either historical
+   code or an explicit scan-disable hook and remains unmeasured here.
+2. The warm-query comparison is asymmetric by design. After the untimed rollup warmup, legacy
+   aggregation reuses TypeScript per-file rollups, while daemon mode performs a SQLite/wire
+   aggregation per distinct query. The cached-control rows in the raw output are almost as
+   expensive as distinct aggregation queries in daemon mode, indicating fixed daemon freshness/
+   wire cost dominates this small corpus rather than useful aggregation work.
+
+Other caveats: Windows process CPU accounting is quantized (often 15.625 ms); cold iterations
+show substantial spread (for example Claude daemon cold was 219.8/239.1/388.7 ms); rates were
+a small deterministic document rather than the production multi-megabyte rates cache; and the
+incremental mutation was approximately 24 KiB appended plus 152 KiB new-session input for
+Claude, and 5.4 KiB appended plus 179 KiB new-session input for Codex. No real user data or
+network access was used.
