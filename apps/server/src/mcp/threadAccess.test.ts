@@ -24,7 +24,7 @@ const client: McpInvocationContext.McpInvocationScope = {
 };
 
 const linksHint =
-  "Thread ids belong to one environment: for a thread on a linked one, find it with `t3_environment_links` and pass its `environmentId` to a tool that takes one.";
+  "Thread ids belong to one environment: for a thread on a linked one, find it with `stego_environment_links` and pass its `environmentId` to a tool that takes one.";
 
 const readBare = (
   existing: ReadonlyArray<OrchestrationV2ThreadShell | ThreadId>,

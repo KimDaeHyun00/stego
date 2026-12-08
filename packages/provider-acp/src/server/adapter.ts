@@ -1206,11 +1206,11 @@ const ACP_MCP_CALL_LAUNCHER = [
   "@echo off",
   "setlocal EnableExtensions DisableDelayedExpansion",
   'set "ELECTRON_RUN_AS_NODE=1"',
-  "if not defined T3_ACP_MCP_ENTRYPOINT goto packaged",
-  '"%T3_ACP_MCP_NODE%" "%T3_ACP_MCP_ENTRYPOINT%" acp-mcp-call %*',
+  "if not defined STEGO_ACP_MCP_ENTRYPOINT goto packaged",
+  '"%STEGO_ACP_MCP_NODE%" "%STEGO_ACP_MCP_ENTRYPOINT%" acp-mcp-call %*',
   "exit /b %errorlevel%",
   ":packaged",
-  '"%T3_ACP_MCP_NODE%" acp-mcp-call %*',
+  '"%STEGO_ACP_MCP_NODE%" acp-mcp-call %*',
   "",
 ].join("\r\n");
 
@@ -1296,10 +1296,10 @@ export function acpMcpContext(
       env: [
         { name: "ELECTRON_RUN_AS_NODE", value: "1" },
         {
-          name: "T3_ACP_MCP_ENDPOINT",
+          name: "STEGO_ACP_MCP_ENDPOINT",
           value: server.transport.type === "http" ? server.transport.url : "",
         },
-        { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+        { name: "STEGO_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
       ],
     })),
   ];
@@ -1307,27 +1307,27 @@ export function acpMcpContext(
   return {
     servers: [
       {
-        name: "t3-code",
+        name: "stego",
         command: self.command,
         args: [...selfInvocationArgs(self, ["acp-mcp-bridge"])],
         env: [
           { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-          { name: "T3_ACP_MCP_ENDPOINT", value: session.endpoint },
-          { name: "T3_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
+          { name: "STEGO_ACP_MCP_ENDPOINT", value: session.endpoint },
+          { name: "STEGO_ACP_MCP_AUTHORIZATION", value: session.authorizationHeader },
           ...(bridgeToolExposure === undefined
             ? []
-            : [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
+            : [{ name: "STEGO_ACP_MCP_TOOL_EXPOSURE", value: bridgeToolExposure }]),
         ],
       },
       ...bridgedUserServers,
     ],
-    acpServers: [{ type: "acp", name: "t3-code", serverId: "t3-code" }, ...bridgedUserServers],
+    acpServers: [{ type: "acp", name: "stego", serverId: "stego" }, ...bridgedUserServers],
     httpServers:
       mcpOverHttp === true
         ? [
             {
               type: "http",
-              name: "t3-code",
+              name: "stego",
               url: session.endpoint,
               headers: [
                 { name: "Authorization", value: session.authorizationHeader },
@@ -1348,11 +1348,11 @@ export function acpMcpContext(
       // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
       // because this package cannot reach apps/server).
       STEGO_THREAD_ID: session.threadId,
-      T3_ACP_MCP_ENDPOINT: session.endpoint,
-      T3_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
-      T3_ACP_MCP_NODE: self.command,
-      ...(self.entrypoint === undefined ? {} : { T3_ACP_MCP_ENTRYPOINT: self.entrypoint }),
-      ...(callLauncher === undefined ? {} : { T3_ACP_MCP_CALL: callLauncher }),
+      STEGO_ACP_MCP_ENDPOINT: session.endpoint,
+      STEGO_ACP_MCP_AUTHORIZATION: session.authorizationHeader,
+      STEGO_ACP_MCP_NODE: self.command,
+      ...(self.entrypoint === undefined ? {} : { STEGO_ACP_MCP_ENTRYPOINT: self.entrypoint }),
+      ...(callLauncher === undefined ? {} : { STEGO_ACP_MCP_CALL: callLauncher }),
     },
   };
 }
@@ -3767,7 +3767,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               elicitation: { form: {}, ...(flavor.onUrlElicitation ? { url: {} } : {}) },
               ...(flavor.clientCapabilitiesMeta ? { _meta: flavor.clientCapabilitiesMeta } : {}),
             },
-            clientInfo: { name: "t3-code", version: "0.0.0" },
+            clientInfo: { name: "stego", version: "0.0.0" },
             onTermination: (error) =>
               Effect.sync(() => agentRequests.clear()).pipe(Effect.andThen(onTermination(error))),
             ...(promptInactivityTimeoutMillis === undefined

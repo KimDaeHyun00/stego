@@ -1,4 +1,4 @@
-// T3 Code signs agents' MCP servers in itself and keeps the tokens in its secret store.
+// Stego signs agents' MCP servers in itself and keeps the tokens in its secret store.
 // Only the MCP gateway reads them, to add them to the upstream request; they never reach
 // provider config, logs, transcripts or tool output.
 import type { ResolvedMcpServer } from "@stego-dev/contracts";
@@ -260,7 +260,7 @@ export class McpClientOAuth extends Context.Service<
       refused?: string,
     ) => Effect.Effect<string | undefined>;
     readonly holdsToken: (server: ResolvedMcpServer) => Effect.Effect<boolean>;
-    /** Forgets T3's sign-in to the server, and any sign-in still waiting for its address. */
+    /** Forgets Stego's sign-in to the server, and any sign-in still waiting for its address. */
     readonly signOut: (server: ResolvedMcpServer) => Effect.Effect<void, McpClientOAuthError>;
   }
 >()("stego/mcp/McpClientOAuth") {}

@@ -73,7 +73,7 @@ export class McpServerIcons extends Context.Service<
   {
     /**
      * A data URL for the server at this address, or undefined when it shows none. `headers` are
-     * the ones an MCP request to it carries once signed in, T3's token included: with them, the
+     * the ones an MCP request to it carries once signed in, Stego's token included: with them, the
      * icon it advertises comes first.
      */
     readonly iconFor: (
@@ -134,7 +134,7 @@ const make = Effect.gen(function* () {
   /** The first icon `initialize` advertises, from a session that closes as soon as it's read. */
   const advertised = Effect.fn("McpServerIcons.advertised")(
     function* (url: URL, headers: Readonly<Record<string, string>>) {
-      const client = yield* McpClient.make({ name: "t3-code", version: "1.0.0" }).pipe(
+      const client = yield* McpClient.make({ name: "stego", version: "1.0.0" }).pipe(
         Effect.provideServiceEffect(
           McpClient.Transport,
           McpClient.http({ url, protocol: McpProtocol.v2025_11_25, headers }),

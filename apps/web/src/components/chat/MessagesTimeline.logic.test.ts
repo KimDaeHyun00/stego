@@ -1437,7 +1437,7 @@ describe("v2 run and attempt history", () => {
         message("user-1", "user", "Ship the PR", 0),
         tool("work-edit", 2),
         message("assistant-summary", "assistant", summary, 5),
-        tool("work-watch", 6, "mcp__t3-code__watch_pull_request"),
+        tool("work-watch", 6, "mcp__stego__watch_pull_request"),
         message("assistant-final", "assistant", "Watching #25632.", 8),
       ];
       expect(rowIds(entries)).toEqual([
@@ -2612,7 +2612,7 @@ describe("linked timeline resources", () => {
               runId,
               type: "dynamic_tool",
               status: failed ? "failed" : status,
-              toolName: "t3-code.delegate_task",
+              toolName: "stego.delegate_task",
               input: { task: taskId === "b" ? "a" : taskId, role },
               ...(status === "completed"
                 ? {

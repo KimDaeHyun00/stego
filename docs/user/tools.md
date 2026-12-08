@@ -70,8 +70,8 @@ With **Settings → Labs → MCP gateway** on, Stego signs in to such servers it
 that gets your servers reaches them through Stego, which keeps the sign-in out of the agent's
 config. With it off, only Claude and Codex use `oauth`; other agents connect without it.
 
-Set `"enabled": false` on a server to switch it off without removing it. The names `t3-code` and
-`t3-code-direct` are taken by Stego's own servers.
+Set `"enabled": false` on a server to switch it off without removing it. The names `stego` and
+`stego-direct` are taken by Stego's own servers.
 
 These servers come on top of the ones each agent loads from its own config, which Stego never
 edits. Claude, Codex, Grok Build, OpenCode and the ACP agents (such as Kiro and Antigravity) get

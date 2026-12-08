@@ -1066,7 +1066,7 @@ const captureThreadReads = (nativeFetch: typeof globalThis.fetch) => {
       } = JSON.parse(body);
       if (
         rpc.method === "tools/call" &&
-        rpc.params?.name === "t3_thread_read" &&
+        rpc.params?.name === "stego_thread_read" &&
         rpc.params.arguments !== undefined
       ) {
         reads.push(rpc.params.arguments);
@@ -2190,7 +2190,7 @@ it.effect("stopping the parent stops follow-up work on a task there that has its
       });
 
       // The parent sends the thread there a follow-up, which starts a run there as a new task.
-      const sent = yield* a.call("t3_thread_send", {
+      const sent = yield* a.call("stego_thread_send", {
         environmentId: box.environmentId,
         threadId: delegated.remoteChild.threadId,
         message: "Now run the slow suite too.",
@@ -2280,7 +2280,7 @@ it.effect("a follow-up sent after the parent's own run ended is still a task", (
         ],
       });
 
-      const sent = yield* a.call("t3_thread_send", {
+      const sent = yield* a.call("stego_thread_send", {
         environmentId: box.environmentId,
         threadId: delegated.remoteChild.threadId,
         message: "Now run the slow suite too.",
@@ -2333,7 +2333,7 @@ const followUpsBehindEachOther = Effect.fnUntraced(function* (queueBehind = true
   yield* taskResult(a, delegated.taskId);
   const send = (message: string, mode?: "queue") =>
     a
-      .call("t3_thread_send", {
+      .call("stego_thread_send", {
         environmentId: box.environmentId,
         threadId: delegated.remoteChild.threadId,
         message,
