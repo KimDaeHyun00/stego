@@ -425,6 +425,7 @@ export interface UsagePrepareResult {
   readonly unlistedRateModels: ReadonlyArray<string>;
   readonly unresolvedServiceTierRecords: ReadonlyArray<unknown>;
   readonly sourceDiagnostics: ReadonlyArray<unknown>;
+  readonly prepareDurationMs?: number | undefined;
 }
 
 export interface UsageSummarizeInput {
@@ -443,6 +444,7 @@ export interface UsageSummaryResult {
   readonly effectiveScannedAtMs: number;
   readonly fromMemory: boolean;
   readonly ingestDurationMs: number;
+  readonly materializeDurationMs?: number | undefined;
   readonly aggregationDurationMs: number;
   readonly cacheDirty: boolean;
   readonly provisional: boolean;
@@ -559,6 +561,7 @@ const UsagePreparedResponse = Schema.Struct({
   unlistedRateModels: Schema.Array(Schema.String),
   unresolvedServiceTierRecords: Schema.Array(Schema.Unknown),
   sourceDiagnostics: Schema.Array(Schema.Unknown),
+  prepareDurationMs: Schema.optional(Schema.Number),
 });
 
 const UsageSummaryResultResponse = Schema.Struct({
@@ -571,6 +574,7 @@ const UsageSummaryResultResponse = Schema.Struct({
   effectiveScannedAtMs: Schema.Number,
   fromMemory: Schema.Boolean,
   ingestDurationMs: Schema.Number,
+  materializeDurationMs: Schema.optional(Schema.Number),
   aggregationDurationMs: Schema.Number,
   cacheDirty: Schema.Boolean,
   provisional: Schema.Boolean,
@@ -1234,6 +1238,7 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
                 unlistedRateModels: response.unlistedRateModels,
                 unresolvedServiceTierRecords: response.unresolvedServiceTierRecords,
                 sourceDiagnostics: response.sourceDiagnostics,
+                prepareDurationMs: response.prepareDurationMs,
               })
             : unexpectedResponse("usagePrepare", "usagePrepared", response),
         ),
@@ -1261,6 +1266,7 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
                 effectiveScannedAtMs: response.effectiveScannedAtMs,
                 fromMemory: response.fromMemory,
                 ingestDurationMs: response.ingestDurationMs,
+                materializeDurationMs: response.materializeDurationMs,
                 aggregationDurationMs: response.aggregationDurationMs,
                 cacheDirty: response.cacheDirty,
                 provisional: response.provisional,

@@ -671,6 +671,13 @@ pub struct UsageIngestion {
     pub dirty_deleted_files: HashSet<String>,
     pub dirty_sources: HashSet<String>,
     pub dirty_source_rows: HashMap<String, DirtySourceRow>,
+    /// Per-process content serial for rollup invalidation. Assigned on every replacement or
+    /// in-place mutation of a cached file; never persisted because the rollup cache is
+    /// per-process as well.
+    file_serials: HashMap<String, u64>,
+    next_file_serial: u64,
+    unresolved_memo_generation: u64,
+    unresolved_memo: Vec<(f64, Value)>,
 }
 
 impl UsageIngestion {
@@ -689,6 +696,10 @@ impl UsageIngestion {
             dirty_deleted_files: HashSet::new(),
             dirty_sources: HashSet::new(),
             dirty_source_rows: HashMap::new(),
+            file_serials: HashMap::new(),
+            next_file_serial: 0,
+            unresolved_memo_generation: u64::MAX,
+            unresolved_memo: Vec::new(),
         }
     }
 
@@ -787,6 +798,9 @@ impl UsageIngestion {
     /// takeover still has one observable ordering rule: the old provider's freshness markers for
     /// enclosing directories must not vouch for a cache now owned by another parser.
     fn insert_file_entry(&mut self, path: String, entry: CachedFile) {
+        self.next_file_serial += 1;
+        self.file_serials
+            .insert(path.clone(), self.next_file_serial);
         let new_keys = Self::unique_dedupe_keys(&entry);
         let new_provider = entry.provider;
         let previous = self.files.set(path.clone(), entry);
@@ -824,6 +838,7 @@ impl UsageIngestion {
         let Some(removed) = self.files.delete(path) else {
             return false;
         };
+        self.file_serials.remove(path);
         self.remove_dedupe_counts(&removed);
         self.dirty_files.remove(path);
         self.dirty_deleted_files.insert(path.to_owned());
@@ -1271,55 +1286,71 @@ impl UsageIngestion {
         })
     }
 
+    /// The identity-JSON occurrence scan is a pure function of ingestion state; only the
+    /// window filter varies per query. Memoize the full scan per scan generation so warm
+    /// repeated prepares do not re-serialize every codex record.
     fn unresolved_service_tier_records(
-        &self,
+        &mut self,
         window_start_ms: f64,
         window_end_ms: f64,
     ) -> Vec<Value> {
-        let mut out = Vec::new();
-        for source in &self.sources {
-            if source.manifest.provider != Provider::Codex {
-                continue;
-            }
-            for (path, entry) in self.files.iter() {
-                if entry.provider != source.manifest.provider
-                    || !file_parent_within(path, &source.manifest.dir)
-                {
+        if self.unresolved_memo_generation != self.scan_generation {
+            let mut entries = Vec::new();
+            for source in &self.sources {
+                if source.manifest.provider != Provider::Codex {
                     continue;
                 }
-                for (stream, records) in
-                    [("committed", &entry.records), ("tail", &entry.tail_records)]
-                {
-                    let mut occurrence_by_identity: HashMap<String, usize> = HashMap::new();
-                    for (ordinal, record) in records.iter().enumerate() {
-                        let identity = record_identity_json(record, entry.provider);
-                        let occurrence =
-                            occurrence_by_identity.get(&identity).copied().unwrap_or(0) + 1;
-                        occurrence_by_identity.insert(identity.clone(), occurrence);
-                        let Some(turn_id) = &record.unresolved_service_tier_turn_id else {
-                            continue;
-                        };
-                        if record.timestamp_ms < window_start_ms
-                            || (window_end_ms > 0.0 && record.timestamp_ms >= window_end_ms)
-                        {
-                            continue;
+                for (path, entry) in self.files.iter() {
+                    if entry.provider != source.manifest.provider
+                        || !file_parent_within(path, &source.manifest.dir)
+                    {
+                        continue;
+                    }
+                    for (stream, records) in
+                        [("committed", &entry.records), ("tail", &entry.tail_records)]
+                    {
+                        let mut occurrence_by_identity: HashMap<String, usize> = HashMap::new();
+                        for (ordinal, record) in records.iter().enumerate() {
+                            let identity = record_identity_json(record, entry.provider);
+                            let occurrence =
+                                occurrence_by_identity.get(&identity).copied().unwrap_or(0) + 1;
+                            occurrence_by_identity.insert(identity.clone(), occurrence);
+                            let Some(turn_id) = &record.unresolved_service_tier_turn_id else {
+                                continue;
+                            };
+                            entries.push((
+                                record.timestamp_ms,
+                                json!({
+                                    "sourceKey": source.manifest.source_key,
+                                    "path": path,
+                                    "stream": stream,
+                                    "ordinal": ordinal,
+                                    "occurrence": occurrence,
+                                    "identityJson": identity,
+                                    "sessionId": record.session_id,
+                                    "nativeTurnId": turn_id,
+                                    "model": record.model,
+                                }),
+                            ));
                         }
-                        out.push(json!({
-                            "sourceKey": source.manifest.source_key,
-                            "path": path,
-                            "stream": stream,
-                            "ordinal": ordinal,
-                            "occurrence": occurrence,
-                            "identityJson": identity,
-                            "sessionId": record.session_id,
-                            "nativeTurnId": turn_id,
-                            "model": record.model,
-                        }));
                     }
                 }
             }
+            self.unresolved_memo = entries;
+            self.unresolved_memo_generation = self.scan_generation;
         }
-        out
+        self.unresolved_memo
+            .iter()
+            .filter(|(timestamp_ms, _)| {
+                *timestamp_ms >= window_start_ms
+                    && !(window_end_ms > 0.0 && *timestamp_ms >= window_end_ms)
+            })
+            .map(|(_, value)| value.clone())
+            .collect()
+    }
+
+    pub fn file_serial(&self, path: &str) -> Option<u64> {
+        self.file_serials.get(path).copied()
     }
 
     /// Validate then apply the second phase of service-tier correction. A stale or mismatched
@@ -1411,6 +1442,9 @@ impl UsageIngestion {
             touched.insert(correction.path.to_owned());
         }
         for path in touched.iter().cloned() {
+            self.next_file_serial += 1;
+            self.file_serials
+                .insert(path.clone(), self.next_file_serial);
             self.dirty_deleted_files.remove(&path);
             self.dirty_files.insert(path);
         }
