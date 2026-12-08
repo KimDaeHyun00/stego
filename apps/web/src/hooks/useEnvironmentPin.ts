@@ -1,9 +1,9 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { errorDisplayMessage } from "@stego-dev/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+} from "@stego-dev/client-runtime/state/runtime";
+import type { EnvironmentId, ResolvedKeybindingsConfig } from "@stego-dev/contracts";
 import { msg } from "gt-react";
 import type { KeyboardEvent } from "react";
 

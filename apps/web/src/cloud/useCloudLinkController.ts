@@ -1,13 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useAuth } from "@clerk/react";
-import { findErrorTraceId, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@t3tools/contracts";
-import { ManagedRelay } from "@t3tools/client-runtime/relay";
+import { findErrorTraceId, thrownErrorMessage } from "@stego-dev/client-runtime/errors";
+import { AuthRelayReadScope, AuthRelayWriteScope, type EnvironmentId } from "@stego-dev/contracts";
+import { ManagedRelay } from "@stego-dev/client-runtime/relay";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { useState } from "react";
 import { msg } from "gt-react";
@@ -32,7 +32,7 @@ import {
 } from "./linkEnvironmentAtoms";
 import { readCachedCloudLinkState, useCloudLinkState } from "./cloudLinkState";
 import { resolveRelayClerkTokenOptions } from "./publicConfig";
-import { cloudChangeReplacesLink, isManagedTunnelActive } from "./t3ConnectState";
+import { cloudChangeReplacesLink, isManagedTunnelActive } from "./stegoConnectState";
 
 export interface CloudLinkDesiredState {
   readonly managedTunnel: boolean;
@@ -79,7 +79,7 @@ export function useCloudLinkController(environmentId: EnvironmentId | null) {
     const message =
       thrownErrorMessage(cause, m) ?? m(msg("Could not update Stego Connect access."));
     const traceId = findErrorTraceId(cause);
-    console.error("[t3-connect] Could not update Stego Connect", { message, traceId, cause });
+    console.error("[stego-connect] Could not update Stego Connect", { message, traceId, cause });
     setOperationError(traceId ? m(msg`${{ message }} Trace ID: ${{ traceId }}`) : message);
     toastManager.add(
       stackedThreadToast({

@@ -10,7 +10,7 @@ import {
   type ProviderInstanceId,
   type ProviderPoolConfig,
   type ServerProvider,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, LayersIcon, PlusIcon } from "lucide-react";
@@ -51,8 +51,8 @@ import { providerClients } from "./providerDriverMeta";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+} from "@stego-dev/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { m as resolveNow } from "../../i18n/messages";
 
 function formatClockTime(untilMs: number, locale: string): string {

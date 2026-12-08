@@ -133,7 +133,7 @@ describe("searchSettings", () => {
       "review-guide-model",
       "review-guide-instructions",
       "source-control-writing-style",
-      "t3-connect",
+      "stego-connect",
       "hold-webhooks-while-offline",
       "tailscale-https",
       "wsl-backend",

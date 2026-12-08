@@ -1,7 +1,10 @@
-import type { OrchestrationV2FileChangeDetail, OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { turnItemHasDetail } from "@t3tools/client-runtime/work-log/item-detail";
-import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
-import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import type {
+  OrchestrationV2FileChangeDetail,
+  OrchestrationV2TurnItem,
+} from "@stego-dev/contracts";
+import { turnItemHasDetail } from "@stego-dev/client-runtime/work-log/item-detail";
+import { isHostPath, resolveWorkspaceFilePath } from "@stego-dev/shared/path";
+import { collectToolFilePaths } from "@stego-dev/shared/toolActivity";
 
 export function fileReadNotFoundText(
   item: OrchestrationV2TurnItem,

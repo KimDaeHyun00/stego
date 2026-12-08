@@ -1,5 +1,5 @@
-import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
-import { isSvgAttachment } from "@t3tools/shared/image";
+import { hostPreviewMimeTypeFromExtension } from "@stego-dev/shared/filePreview";
+import { isSvgAttachment } from "@stego-dev/shared/image";
 import * as Base64 from "effect/encoding/Base64";
 
 /**

@@ -6,9 +6,9 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
-import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
-import { EMPTY_TERMINAL_OUTPUT } from "@t3tools/shared/terminalOutput";
+} from "@stego-dev/contracts";
+import type { CommandOutputView } from "@stego-dev/client-runtime/state/command-output";
+import { EMPTY_TERMINAL_OUTPUT } from "@stego-dev/shared/terminalOutput";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

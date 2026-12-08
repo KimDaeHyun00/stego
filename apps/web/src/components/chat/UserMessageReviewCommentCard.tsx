@@ -1,7 +1,7 @@
 import { use } from "react";
 import { useMessages } from "gt-react";
 import { FileDiff } from "@pierre/diffs/react";
-import { isUserAuthoredReviewComment } from "@t3tools/shared/reviewCommentFormat";
+import { isUserAuthoredReviewComment } from "@stego-dev/shared/reviewCommentFormat";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { DiffWorkerPoolProvider } from "../DiffWorkerPoolProvider";
 import { getRenderablePatch, useDiffThemeName, resolveFileDiffPath } from "../../lib/diffRendering";

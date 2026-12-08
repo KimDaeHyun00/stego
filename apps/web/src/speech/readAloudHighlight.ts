@@ -1,11 +1,11 @@
-import type { ReadAloudHighlight } from "@t3tools/client-runtime/read-aloud";
-import { fileLinkLabelParts } from "@t3tools/shared/fileLinks";
+import type { ReadAloudHighlight } from "@stego-dev/client-runtime/read-aloud";
+import { fileLinkLabelParts } from "@stego-dev/shared/fileLinks";
 import {
   readAloudFileParts,
   readAloudSourceAtShown,
   spokenWordAt,
   type ReadAloudCue,
-} from "@t3tools/shared/read-aloud";
+} from "@stego-dev/shared/read-aloud";
 import { readAloudController } from "./readAloud";
 
 const BLOCK_HIGHLIGHT = "t3-read-aloud-block";

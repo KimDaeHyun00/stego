@@ -1,4 +1,4 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderInstanceId } from "@stego-dev/contracts";
 import type { PoolPickerKey } from "../../providerPools";
 
 export type ModelPickerTargetId = ProviderInstanceId | PoolPickerKey;

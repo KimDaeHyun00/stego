@@ -1,7 +1,7 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
-import { createThreadHandoffEnvironmentAtoms } from "@t3tools/client-runtime/state/peerLinks";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "@stego-dev/client-runtime/environment";
+import { offersLinkedEnvironments } from "@stego-dev/client-runtime/link-request";
+import { createThreadHandoffEnvironmentAtoms } from "@stego-dev/client-runtime/state/peerLinks";
+import type { EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
 import { Atom } from "effect/reactivity";
 
 import { registerThreadOverlay } from "../components/chat/threadOverlayRetention";

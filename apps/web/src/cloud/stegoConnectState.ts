@@ -1,9 +1,9 @@
-import type { EnvironmentCloudLinkStateResult } from "@t3tools/contracts";
+import type { EnvironmentCloudLinkStateResult } from "@stego-dev/contracts";
 import type {
   RelayManagedEndpoint,
   RelayManagedEndpointProviderKind,
-} from "@t3tools/contracts/relay";
-import { parseUrl } from "@t3tools/shared/url";
+} from "@stego-dev/contracts/relay";
+import { parseUrl } from "@stego-dev/shared/url";
 
 // Require managed discovery: stale tunnel config after a publish-only switch causes endpoint_provider_not_managed.
 export function isManagedTunnelActive(
@@ -59,7 +59,7 @@ export function t3ConnectMcpUrl(input: {
 }
 
 /** Where T3 Connect can be turned on for an environment: from here, only by policy, or on its host. */
-export type T3ConnectTurnOn =
+export type StegoConnectTurnOn =
   | { readonly kind: "here" }
   | { readonly kind: "policy"; readonly reason: string }
   | { readonly kind: "on-host" };
@@ -68,13 +68,13 @@ export type T3ConnectTurnOn =
  * Settings and the MCP wizard share this, so a Turn on control shows only where linking works.
  * `linkableHere` is the environment's own answer for this session (its link state).
  */
-export function resolveT3ConnectTurnOn(input: {
+export function resolveStegoConnectTurnOn(input: {
   readonly linkableHere: boolean;
   readonly cloudConfigured: boolean;
   readonly canReadRelay: boolean;
   readonly canWriteRelay: boolean;
   readonly connectDenial: string | undefined;
-}): T3ConnectTurnOn {
+}): StegoConnectTurnOn {
   if (input.connectDenial !== undefined) return { kind: "policy", reason: input.connectDenial };
   return input.linkableHere && input.cloudConfigured && input.canReadRelay && input.canWriteRelay
     ? { kind: "here" }

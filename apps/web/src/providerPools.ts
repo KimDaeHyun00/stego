@@ -9,11 +9,11 @@ import {
   type ProviderPoolConfig,
   type ProviderPoolState,
   type ProviderPoolStrategy,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import {
   deriveAvailableInstanceId,
   deriveInstanceId,
-} from "@t3tools/client-runtime/provider-instance-ids";
+} from "@stego-dev/client-runtime/provider-instance-ids";
 import { msg } from "gt-react";
 import type { MessageResolver } from "./i18n/messages";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "./providerInstances";

@@ -1,16 +1,16 @@
-import { GENERIC_MIME_TYPES, imageMimeTypeFromBytes } from "@t3tools/shared/image";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { GENERIC_MIME_TYPES, imageMimeTypeFromBytes } from "@stego-dev/shared/image";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import {
   formatFilePathForClipboard,
   type MediaActionId,
-} from "@t3tools/client-runtime/media-actions";
+} from "@stego-dev/client-runtime/media-actions";
 import {
   mediaReferenceFileName,
   type MediaReference,
-} from "@t3tools/client-runtime/media-reference";
-import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/media-reference";
+import { resolveAssetUrl } from "@stego-dev/client-runtime/state/assets";
+import { settlePromise, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthFilesystemReadScope,
   type AssetResource,
@@ -19,7 +19,7 @@ import {
   sessionGrantsScope,
   type SessionGrantInput,
   type ContextMenuSource,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";

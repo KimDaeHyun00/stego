@@ -1,11 +1,11 @@
-import type { UsageTokenTotals } from "@t3tools/contracts";
+import type { UsageTokenTotals } from "@stego-dev/contracts";
 import {
   isModelCostUnknown,
   type CategoryCost,
   type ModelTotals,
   type SpeedCost,
-} from "@t3tools/shared/usageMerge";
-import { formatDateTimeShort, formatHourShort } from "@t3tools/shared/usageFormat";
+} from "@stego-dev/shared/usageMerge";
+import { formatDateTimeShort, formatHourShort } from "@stego-dev/shared/usageFormat";
 
 import { msg } from "gt-react";
 

@@ -4,13 +4,13 @@ import {
   type ProviderInstanceId,
   type ProviderUsageAccess,
   withProviderUsageAccess,
-} from "@t3tools/contracts";
-import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
-import { usageAccessReadsLabel } from "@t3tools/client-runtime/state/usage-access";
+} from "@stego-dev/contracts";
+import { resolveProviderInstanceDisplayName } from "@stego-dev/client-runtime/state/provider-instance-display";
+import { usageAccessReadsLabel } from "@stego-dev/client-runtime/state/usage-access";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";

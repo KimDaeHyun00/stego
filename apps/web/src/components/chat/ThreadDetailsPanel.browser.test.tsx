@@ -1,4 +1,4 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@stego-dev/client-runtime/environment";
 import {
   AuthSourceControlWriteScope,
   EnvironmentId,
@@ -8,13 +8,13 @@ import {
   type ScopedThreadRef,
   type ThreadPullRequestLink,
   type VcsRef,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-const SCRATCH_ROOT = "/home/user/.t3/scratch";
+const SCRATCH_ROOT = "/home/user/.stego/scratch";
 
 const state = vi.hoisted(() => ({
   workspaceRoot: "",
@@ -333,16 +333,16 @@ function Panel({
 }
 
 it("updates the draft base branch instead of checking out a previous worktree when forceNewWorktree is set", async () => {
-  const worktreePath = "/work/repo/.t3/worktrees/prev";
+  const worktreePath = "/work/repo/.stego/worktrees/prev";
   const draftId = DraftId.make("multi-model-draft");
   using fixture = setup({
     workspaceRoot: "/work/repo",
     folder: worktreePath,
     hasServerThread: false,
     repo: {
-      currentBranch: "t3/previous",
+      currentBranch: "stego/previous",
       refs: [
-        { name: "t3/previous", current: true, isDefault: false, worktreePath },
+        { name: "stego/previous", current: true, isDefault: false, worktreePath },
         { name: "feature", current: false, isDefault: false, worktreePath: null },
         { name: "main", current: false, isDefault: true, worktreePath: "/work/repo" },
       ],
@@ -355,7 +355,7 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     draftId,
   );
   store.setDraftThreadContext(draftId, {
-    branch: "t3/previous",
+    branch: "stego/previous",
     worktreePath,
     envMode: "worktree",
   });

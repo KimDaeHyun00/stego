@@ -1,9 +1,9 @@
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef } from "@stego-dev/client-runtime/environment";
 import {
   deriveLogicalProjectKeyFromSettings,
   selectProjectGroupingSettings,
-} from "@t3tools/client-runtime/state/project-grouping";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+} from "@stego-dev/client-runtime/state/project-grouping";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
 
 import {
   composerDraftHasUserContent,

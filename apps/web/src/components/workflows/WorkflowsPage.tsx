@@ -1,5 +1,5 @@
-import { workflowReferenceThreadId } from "@t3tools/client-runtime/workflows";
-import { EnvironmentId, type WorkflowRunSubject } from "@t3tools/contracts";
+import { workflowReferenceThreadId } from "@stego-dev/client-runtime/workflows";
+import { EnvironmentId, type WorkflowRunSubject } from "@stego-dev/contracts";
 import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FileCode2Icon } from "lucide-react";
@@ -129,7 +129,7 @@ export function WorkflowsPage() {
   };
   const sidebar = useSidebar();
   // Workflows wants the width the threads sidebar takes, in either view; leaving gives it back.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- collapses the app sidebar while Workflows is open and restores it after
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- collapses the app sidebar while Workflows is open and restores it after
   useEffect(() => {
     const wasOpen = sidebar.open && !sidebar.isMobile;
     if (wasOpen) sidebar.setOpen(false);

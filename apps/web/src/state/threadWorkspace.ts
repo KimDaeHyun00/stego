@@ -1,9 +1,9 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey } from "@stego-dev/client-runtime/environment";
 import type {
   EnvironmentId,
   ScopedThreadRef,
   ThreadWorkspaceDestination,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { Atom } from "effect/reactivity";
 
 import {

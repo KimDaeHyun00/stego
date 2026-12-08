@@ -1,9 +1,9 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   settlePromise,
   squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+} from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthProvidersManageScope,
   defaultInstanceIdForDriver,
@@ -14,7 +14,7 @@ import {
   type ProviderInstanceConfig,
   type ProviderPoolConfig,
   isManagedDriverAllowed,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";

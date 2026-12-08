@@ -1,10 +1,10 @@
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { managedCapabilityDenial } from "@stego-dev/client-runtime/contract-labels";
+import { squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthTerminalOperateScope,
   type WorktreeLayoutCommand,
   type WorktreeLayoutCommandKind,
-} from "@t3tools/contracts";
+} from "@stego-dev/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 

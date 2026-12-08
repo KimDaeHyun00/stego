@@ -1,7 +1,7 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@stego-dev/contracts";
 import { T } from "gt-react";
 
-/** What turning on usage access lets T3 Code read for this agent. Keep in step with its usage reader. */
+/** What turning on usage access lets Stego read for this agent. Keep in step with its usage reader. */
 export function UsageAccessReads({ driver }: { readonly driver: ProviderDriverKind }) {
   switch (driver) {
     case "claudeAgent":

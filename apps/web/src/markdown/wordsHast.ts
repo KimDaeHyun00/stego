@@ -7,19 +7,19 @@ import {
 import wordsWasm from "@pierre/words/wasm";
 import { decodeHTML, decodeHTMLAttribute } from "entities";
 import { find, html as htmlSchema, svg as svgSchema } from "property-information";
-import { resolveCodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
-import { resolveCodexFileCitationLink } from "@t3tools/shared/codexFileCitations";
-import type { ReferenceAutolink } from "@t3tools/client-runtime/source-control-clients";
-import { expandGithubEmojiAliases } from "@t3tools/client-runtime/pull-request-markdown";
-import { resolveChangeRequestMediaUrl } from "@t3tools/client-runtime/pull-request-references";
-import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation";
-import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
-import { absoluteFilePathMatches } from "@t3tools/shared/markdownLinks";
+import { resolveCodexArtifactTemplate } from "@stego-dev/shared/codexArtifactTemplates";
+import { resolveCodexFileCitationLink } from "@stego-dev/shared/codexFileCitations";
+import type { ReferenceAutolink } from "@stego-dev/client-runtime/source-control-clients";
+import { expandGithubEmojiAliases } from "@stego-dev/client-runtime/pull-request-markdown";
+import { resolveChangeRequestMediaUrl } from "@stego-dev/client-runtime/pull-request-references";
+import { expandIndentedCodeTabs } from "@stego-dev/shared/markdownListIndentation";
+import { GITHUB_ALERT_MARKER } from "@stego-dev/shared/markdownGithubAlerts";
+import { absoluteFilePathMatches } from "@stego-dev/shared/markdownLinks";
 import {
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
   sanitizeChatHast,
-} from "@t3tools/shared/markdownHast";
+} from "@stego-dev/shared/markdownHast";
 
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";

@@ -1,11 +1,11 @@
-import { Connection, type ConnectionTarget } from "@t3tools/client-runtime/connection";
-import type { ServerConfigSubscriptionOptions } from "@t3tools/client-runtime/state/server";
-import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
+import { Connection, type ConnectionTarget } from "@stego-dev/client-runtime/connection";
+import type { ServerConfigSubscriptionOptions } from "@stego-dev/client-runtime/state/server";
+import { ShellSnapshotLoader } from "@stego-dev/client-runtime/state/shell";
 import {
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
-} from "@t3tools/client-runtime/state/threads";
-import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
+} from "@stego-dev/client-runtime/state/threads";
+import { PullRequestDiffLoader } from "@stego-dev/client-runtime/state/pull-requests";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
