@@ -1,3 +1,5 @@
+import * as NodeOS from "node:os";
+
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -170,7 +172,8 @@ const make = Effect.fn("pool.pooldBinary.make")(function* () {
         // Windows skips exec-bit checks, so directories would otherwise pass until spawn.
         const unusable =
           stat.value.type === "Directory" ||
-          (platform !== "win32" && (stat.value.mode & 0o111) === 0);
+          // oxlint-disable-next-line stego/no-global-process-runtime -- Native executable bits are a property of the real host, not the platform tests fake for provider behavior.
+          (NodeOS.platform() !== "win32" && (stat.value.mode & 0o111) === 0);
         if (unusable) {
           return yield* new PooldBinaryNotExecutable({
             path: candidate,

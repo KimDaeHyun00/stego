@@ -2,6 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- bigint stat for the dev:ino file identity effect FileSystem does not expose.
 import * as NodeFSP from "node:fs/promises";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- broken symlink fallback must preserve junction targets even when their destination is missing.
+import * as NodePath from "node:path";
 import {
   defaultInstanceIdForDriver,
   providerInstanceConfigEnabledFlag,
@@ -88,6 +90,7 @@ import {
   type CachedFile,
   type ScanCache,
 } from "./usageScanCache.ts";
+import { readUsageSqliteCache, USAGE_SQLITE_CACHE_FILE_NAME } from "./usageSqliteCache.ts";
 
 const LITELLM_RATES_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -118,7 +121,10 @@ const PERSIST_DEBOUNCE_MS = 2_000;
 const SUMMARY_CACHE_CAPACITY = 16;
 const PERSISTED_SUMMARY_LIMIT = 6;
 const SUMMARY_DISK_CACHE_FILE_NAME = "usage-summary-cache-v1.json";
+const SUMMARY_DISK_CACHE_FILE_NAME_V2 = "usage-summary-cache-v2.json";
 const FILE_ROLLUP_CONTEXT_LIMIT = 2;
+
+const stringifyJson = (value: unknown) => JSON.stringify(value);
 
 const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
@@ -174,6 +180,27 @@ const decodePersistedSummaryCache = Schema.decodeUnknownEffect(
 );
 const encodePersistedSummaryCache = Schema.encodeEffect(
   Schema.fromJsonString(PersistedSummaryCacheFile),
+);
+
+const DaemonPersistedSummaryCacheFile = Schema.Struct({
+  version: Schema.Literal(2),
+  contractVersion: Schema.Number,
+  entries: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      scanGeneration: Schema.Number,
+      persistedScanGeneration: Schema.Number,
+      ratesFingerprint: Schema.String,
+      scannedAtMs: Schema.Number,
+      summary: UsageSummary,
+    }),
+  ),
+});
+const decodeDaemonPersistedSummaryCache = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(DaemonPersistedSummaryCacheFile),
+);
+const encodeDaemonPersistedSummaryCache = Schema.encodeEffect(
+  Schema.fromJsonString(DaemonPersistedSummaryCacheFile),
 );
 
 const ScanCacheJson = Schema.fromJsonString(Schema.Unknown);
@@ -350,12 +377,70 @@ export const make = Effect.gen(function* () {
   const hostname = yield* HostProcess.Hostname;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
 
-  // Scanning gets its own stego-poold process: the daemon command loop is sequential,
-  // so a multi-hundred-millisecond scanBatch must not block pool selection behind it.
+  const usageDaemonControl: {
+    manifestRevision: string | null;
+    sources: readonly PooldClient.UsageSourceManifestEntry[];
+    ratesVersion: string | null;
+    ratesFetchedAtMs: number;
+    documentJson: string | null;
+  } = {
+    manifestRevision: null,
+    sources: [],
+    ratesVersion: null,
+    ratesFetchedAtMs: 0,
+    documentJson: null,
+  };
+  let usageDaemonOpenSerial = 0;
+  let usageDaemonOpened: PooldClient.UsageOpenResult | null = null;
+  const rehydrateUsageDaemon = Effect.fn("UsageService.rehydrateUsageDaemon")(function* (
+    client: PooldClient.PooldCommandSurface,
+    capabilities: ReadonlyArray<string>,
+  ) {
+    if ((hostEnvironment.STEGO_USAGE_ENGINE?.trim().toLowerCase() ?? "daemon") === "legacy") {
+      return;
+    }
+    if (
+      !capabilities.includes("usage") ||
+      !capabilities.includes("usage-incremental") ||
+      !capabilities.includes("usage-summary")
+    ) {
+      return;
+    }
+    const opened = yield* client.usageOpen({
+      stateDir: config.stateDir,
+      legacyCacheDir: config.stateDir,
+    });
+    usageDaemonOpened = opened;
+    usageDaemonOpenSerial += 1;
+    if (usageDaemonControl.manifestRevision !== null) {
+      yield* client.usageConfigureSources({
+        manifestRevision: usageDaemonControl.manifestRevision,
+        sources: usageDaemonControl.sources,
+      });
+    }
+    if (usageDaemonControl.documentJson !== null && usageDaemonControl.ratesVersion !== null) {
+      yield* client.usageSetRates({
+        ratesVersion: usageDaemonControl.ratesVersion,
+        fetchedAtMs: usageDaemonControl.ratesFetchedAtMs,
+        documentJson: usageDaemonControl.documentJson,
+      });
+    }
+    yield* client.usageSubscribe(["ingestion"]).pipe(Effect.ignore);
+  });
+
+  // Scanning/usage ingestion gets its own stego-poold process: pool ordering must never wait
+  // behind a usage scan, and the usage actor owns the SQLite scan cache inside that process.
   const scanDaemon: PooldClient.PooldClientService | undefined = yield* Effect.gen(function* () {
     const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
     if (Option.isNone(spawner)) return undefined;
-    return yield* PooldClient.make({}).pipe(
+    return yield* PooldClient.make({
+      rehydrate: rehydrateUsageDaemon,
+      onUsageEvent: () => {
+        // Watcher-driven daemon mutations make every scanGeneration-keyed memory summary stale.
+        // The map is declared later in service initialization; events only arrive after spawn.
+        summaryCache.clear();
+      },
+    }).pipe(
       Effect.provide(PooldBinary.layer),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
     );
@@ -534,10 +619,15 @@ export const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => hostname),
     ));
   let rates: RateTable = new Map();
+  let ratesDocumentJson: string | null = null;
   let ratesVersion = 0;
   let persistedRatesVersion = 0;
   let ratesFileUpdatedSinceBoot = false;
   let ratesFetchedAtMs: number | null = null;
+  const daemonRatesFingerprint = () =>
+    NodeCrypto.createHash("sha256")
+      .update(stringifyJson([ratesDocumentJson, ratesFetchedAtMs ?? 0]))
+      .digest("base64url");
   let ratesLastFailedAtMs: number | null = null;
   let ratesStatus: UsagePricing["status"] = "unavailable";
   let backgroundRatesRefreshRunning = false;
@@ -571,6 +661,7 @@ export const make = Effect.gen(function* () {
         const parsed = parseRateTable(saved.document);
         if (parsed.size === 0) return;
         rates = parsed;
+        ratesDocumentJson = stringifyJson(saved.document);
         ratesVersion += 1;
         persistedRatesVersion = ratesVersion;
         ratesFetchedAtMs = saved.fetchedAtMs;
@@ -593,6 +684,7 @@ export const make = Effect.gen(function* () {
     }
 
     rates = fetched.parsed;
+    ratesDocumentJson = stringifyJson(fetched.document);
     ratesVersion += 1;
     ratesFileUpdatedSinceBoot = true;
     ratesFetchedAtMs = now;
@@ -771,6 +863,30 @@ export const make = Effect.gen(function* () {
     return requests;
   });
 
+  const realPathPreservingLinks = async (input: string): Promise<string> => {
+    try {
+      return await NodeFSP.realpath(input);
+    } catch {
+      const missing: string[] = [];
+      let current = input;
+      for (;;) {
+        try {
+          const target = await NodeFSP.readlink(current);
+          const resolved = NodePath.isAbsolute(target)
+            ? target
+            : NodePath.resolve(NodePath.dirname(current), target);
+          return await realPathPreservingLinks(NodePath.join(resolved, ...missing.reverse()));
+        } catch {
+          // Keep walking to a symlinkable ancestor.
+        }
+        const parent = NodePath.dirname(current);
+        if (parent === current) return input;
+        missing.unshift(NodePath.basename(current));
+        current = parent;
+      }
+    }
+  };
+
   const resolveTranscriptDirs = Effect.fn("UsageService.resolveTranscriptDirs")(function* (
     settings: ServerSettingsValue,
     retentionCutoffMs: number,
@@ -827,10 +943,14 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const sourceKey = provider + "\0" + directory;
-        const previous = sourceCache.get(sourceKey);
-        const dir = yield* fileSystem
-          .realPath(directory)
-          .pipe(Effect.orElseSucceed(() => previous?.dir ?? directory));
+        const unresolvedPrevious = sourceCache.get(sourceKey);
+        const dir = yield* Effect.promise(() => realPathPreservingLinks(directory)).pipe(
+          Effect.orElseSucceed(() => unresolvedPrevious?.dir ?? directory),
+        );
+        // Aliased/junctioned input directories are not daemon manifest sources after canonical
+        // dedupe, but their canonical source metadata is. Reuse it for volume continuity.
+        const previous =
+          unresolvedPrevious ?? sourceCache.get(provider + "\0" + dir) ?? unresolvedPrevious;
         const currentVolumeId = yield* Effect.promise(() => readDirectoryVolumeId(dir));
         const needsHistoryCheck =
           previous?.dir === dir &&
@@ -875,6 +995,7 @@ export const make = Effect.gen(function* () {
   });
 
   let scanCacheLoaded = false;
+  let usageSqliteCacheHydrated = false;
   // Share first loads so concurrent readers cannot scan against a still-empty cache.
   const ensureScanCacheLoaded = yield* Effect.cached(
     Effect.gen(function* () {
@@ -883,6 +1004,28 @@ export const make = Effect.gen(function* () {
           Effect.flatMap((raw) => decodeScanCacheFile(raw)),
           Effect.catchCause(() => Effect.succeed(null)),
         );
+      const sqliteCachePath = path.join(config.stateDir, USAGE_SQLITE_CACHE_FILE_NAME);
+      const sqliteSnapshot = (yield* fileSystem.exists(sqliteCachePath).pipe(
+        Effect.orElseSucceed(() => false),
+        Effect.flatMap((exists) =>
+          exists ? Effect.sync(() => readUsageSqliteCache(sqliteCachePath)) : Effect.succeed(null),
+        ),
+      )) as ReturnType<typeof readUsageSqliteCache>;
+      if (sqliteSnapshot !== null) {
+        for (const [filePath, entry] of sqliteSnapshot.files) setFileCache(filePath, entry);
+        for (const [sourceKey, source] of sqliteSnapshot.sources)
+          sourceCache.set(sourceKey, source);
+        for (const [sourceKey, since] of sqliteSnapshot.coveredSince)
+          coveredSince.set(sourceKey, since);
+        usageSqliteCacheHydrated = true;
+        scanCacheLoaded = true;
+        return;
+      }
+      if (yield* fileSystem.exists(sqliteCachePath).pipe(Effect.orElseSucceed(() => false))) {
+        yield* Effect.logWarning("usage daemon SQLite cache could not be decoded; scanning cold", {
+          path: sqliteCachePath,
+        });
+      }
       let document = yield* readDocument(scanCachePath);
       const current = document !== null;
       for (const fileName of LEGACY_SCAN_CACHE_FILE_NAMES) {
@@ -922,6 +1065,17 @@ export const make = Effect.gen(function* () {
   }
 
   const persistedSummaries = new Map<string, PersistedSummaryEntry>();
+  interface DaemonPersistedSummaryEntry {
+    readonly summary: UsageSummary;
+    readonly scanGeneration: number;
+    readonly persistedScanGeneration: number;
+    readonly ratesFingerprint: string;
+    readonly scannedAtMs: number;
+  }
+  const daemonPersistedSummaries = new Map<string, DaemonPersistedSummaryEntry>();
+  const daemonSummaryCachePath = path.join(config.stateDir, SUMMARY_DISK_CACHE_FILE_NAME_V2);
+  let usageDaemonPersistenceNeeded = false;
+  let usageDaemonDirtyScanGeneration = 0;
   let summaryCacheDirty = false;
   let scanCacheChangedSinceBoot = false;
   let persistedSummaryMeta: {
@@ -1037,6 +1191,26 @@ export const make = Effect.gen(function* () {
     summaryCacheDirty = true;
   };
 
+  const rememberDaemonPersistedSummary = (
+    key: string,
+    summary: UsageSummary,
+    scanGeneration: number,
+    scannedAtMs: number,
+  ) => {
+    if (daemonPersistedSummaries.has(key)) daemonPersistedSummaries.delete(key);
+    daemonPersistedSummaries.set(key, {
+      summary,
+      scanGeneration,
+      persistedScanGeneration: scanGeneration,
+      ratesFingerprint: daemonRatesFingerprint(),
+      scannedAtMs,
+    });
+    if (daemonPersistedSummaries.size > PERSISTED_SUMMARY_LIMIT) {
+      const oldest = daemonPersistedSummaries.keys().next().value;
+      if (oldest !== undefined) daemonPersistedSummaries.delete(oldest);
+    }
+  };
+
   const ensurePersistedSummariesLoaded = yield* Effect.cached(
     Effect.gen(function* () {
       const raw = yield* fileSystem.readFileString(summaryCachePath);
@@ -1075,6 +1249,25 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.ignoreCause),
   );
 
+  const ensureDaemonPersistedSummariesLoaded = yield* Effect.cached(
+    Effect.gen(function* () {
+      const raw = yield* fileSystem.readFileString(daemonSummaryCachePath);
+      const saved = yield* decodeDaemonPersistedSummaryCache(raw);
+      if (saved.contractVersion !== USAGE_CONTRACT_VERSION) return;
+      for (const entry of saved.entries) {
+        if (!daemonPersistedSummaries.has(entry.key)) {
+          daemonPersistedSummaries.set(entry.key, {
+            summary: entry.summary,
+            scanGeneration: entry.scanGeneration,
+            persistedScanGeneration: entry.persistedScanGeneration,
+            ratesFingerprint: entry.ratesFingerprint,
+            scannedAtMs: entry.scannedAtMs,
+          });
+        }
+      }
+    }).pipe(Effect.ignoreCause),
+  );
+
   const writeScanCache = makeScanCacheWriter();
   // Serialize writes so concurrently finished window scans cannot overwrite newer snapshots.
   const persistLock = yield* Semaphore.make(1);
@@ -1107,7 +1300,8 @@ export const make = Effect.gen(function* () {
 
   // Clear dirty before encoding to retain concurrent changes; restore it on failure for retry.
   const persistCaches = Effect.gen(function* () {
-    if (cacheDirty) {
+    const daemonOwnsScanCache = usageDaemonOpened !== null || usageSqliteCacheHydrated;
+    if (cacheDirty && !daemonOwnsScanCache) {
       cacheDirty = false;
       const snapshotFileCacheVersion = fileCacheVersion;
       yield* Effect.sync(() =>
@@ -1139,6 +1333,7 @@ export const make = Effect.gen(function* () {
     if (
       summaryCacheDirty &&
       persistedSummaries.size > 0 &&
+      !daemonOwnsScanCache &&
       !cacheDirty &&
       persistedFileCacheVersion === fileCacheVersion &&
       persistedRatesVersion === ratesVersion
@@ -1200,9 +1395,73 @@ export const make = Effect.gen(function* () {
         return fiber;
       }),
     );
+  const writeDaemonPersistedSummaries = Effect.fn("UsageService.writeDaemonPersistedSummaries")(
+    function* (persistedScanGeneration: number) {
+      const entries: Array<{
+        readonly key: string;
+        readonly scanGeneration: number;
+        readonly persistedScanGeneration: number;
+        readonly ratesFingerprint: string;
+        readonly scannedAtMs: number;
+        readonly summary: UsageSummary;
+      }> = [];
+      for (const [key, entry] of daemonPersistedSummaries) {
+        // A summary is durable only when the exact scan generation it was computed from has
+        // reached SQLite. Older generations can never become valid after the store advances.
+        if (entry.scanGeneration !== persistedScanGeneration) {
+          daemonPersistedSummaries.delete(key);
+          continue;
+        }
+        entries.push({ key, ...entry, persistedScanGeneration });
+      }
+      const payload = {
+        version: 2 as const,
+        contractVersion: USAGE_CONTRACT_VERSION,
+        entries,
+      };
+      yield* encodeDaemonPersistedSummaryCache(payload).pipe(
+        Effect.flatMap((contents) => writeCacheFile(daemonSummaryCachePath, contents)),
+      );
+    },
+  );
+
+  const flushUsageDaemonPersistence = Effect.suspend(() => {
+    if (scanDaemon === undefined || usageDaemonOpened === null) return Effect.void;
+    return scanDaemon.usageFlush().pipe(
+      Effect.tap((flushed) =>
+        Effect.gen(function* () {
+          usageDaemonLastScanGeneration = Math.max(
+            usageDaemonLastScanGeneration,
+            flushed.scanGeneration,
+          );
+          usageDaemonOpened = {
+            ...usageDaemonOpened!,
+            scanGeneration: flushed.scanGeneration,
+            persistedScanGeneration: flushed.persistedScanGeneration,
+          };
+          if (flushed.persistedScanGeneration >= usageDaemonDirtyScanGeneration) {
+            usageDaemonPersistenceNeeded = false;
+          }
+          yield* writeDaemonPersistedSummaries(flushed.persistedScanGeneration).pipe(
+            Effect.catchCause(() =>
+              Effect.logWarning("usage daemon summary snapshot write failed", {
+                path: daemonSummaryCachePath,
+              }),
+            ),
+          );
+        }),
+      ),
+      Effect.catchIf(isPooldError, (error) =>
+        Effect.logError("usage daemon flush failed", { detail: error.message }),
+      ),
+      Effect.asVoid,
+    );
+  });
+
   const schedulePersist = Effect.suspend(() => {
-    if ((!cacheDirty && !summaryCacheDirty) || persistDebounceFiber !== undefined)
-      return Effect.void;
+    const daemonOwned = scanDaemon !== undefined && usageDaemonOpened !== null;
+    const dirty = daemonOwned ? usageDaemonPersistenceNeeded : cacheDirty || summaryCacheDirty;
+    if (!dirty || persistDebounceFiber !== undefined) return Effect.void;
     return Effect.forkDetach(
       Effect.sleep(Duration.millis(PERSIST_DEBOUNCE_MS)).pipe(
         Effect.ensuring(
@@ -1210,7 +1469,7 @@ export const make = Effect.gen(function* () {
             persistDebounceFiber = undefined;
           }),
         ),
-        Effect.andThen(trackPersist(persistCaches)),
+        Effect.andThen(trackPersist(daemonOwned ? flushUsageDaemonPersistence : persistCaches)),
         Effect.asVoid,
       ),
     ).pipe(
@@ -1219,7 +1478,22 @@ export const make = Effect.gen(function* () {
       }),
     );
   });
+  const awaitProviderPersistence = Effect.forEach(
+    scanReaders,
+    ({ reader }) =>
+      reader.awaitPersisted === undefined
+        ? Effect.void
+        : reader.awaitPersisted(config.stateDir).pipe(Effect.provideContext(readerContext)),
+    { concurrency: "unbounded", discard: true },
+  );
+
   const awaitPersisted = Effect.suspend(() => {
+    if (scanDaemon !== undefined && usageDaemonOpened !== null) {
+      return flushUsageDaemonPersistence.pipe(
+        Effect.andThen(awaitProviderPersistence),
+        Effect.asVoid,
+      );
+    }
     const waiting = persistDebounceFiber;
     persistDebounceFiber = undefined;
     return (waiting !== undefined ? Fiber.interrupt(waiting) : Effect.void).pipe(
@@ -1231,16 +1505,7 @@ export const make = Effect.gen(function* () {
             : Effect.void,
         ),
       ),
-      Effect.andThen(
-        Effect.forEach(
-          scanReaders,
-          ({ reader }) =>
-            reader.awaitPersisted === undefined
-              ? Effect.void
-              : reader.awaitPersisted(config.stateDir).pipe(Effect.provideContext(readerContext)),
-          { concurrency: "unbounded", discard: true },
-        ),
-      ),
+      Effect.andThen(awaitProviderPersistence),
       Effect.asVoid,
     );
   });
@@ -1910,7 +2175,301 @@ export const make = Effect.gen(function* () {
     }
   };
 
-  const scanSummary = Effect.fn("UsageService.scanSummary")(function* (
+  let usageDaemonConfiguredKey: string | null = null;
+  let usageDaemonRatesSentKey: string | null = null;
+  let usageDaemonLastScanGeneration = 0;
+  const daemonCorrectionSpeeds = new Map<string, "standard" | "fast" | "ultrafast">();
+  const usageEnginePreference =
+    hostEnvironment.STEGO_USAGE_ENGINE?.trim().toLowerCase() ?? "daemon";
+
+  interface DaemonRecordRef {
+    readonly sourceKey: string;
+    readonly path: string;
+    readonly stream: "committed" | "tail";
+    readonly ordinal: number;
+    readonly occurrence: number;
+    readonly identityJson: string;
+    readonly sessionId: string;
+    readonly nativeTurnId: string;
+    readonly model: string;
+  }
+
+  const pooldErrorTags = new Set([
+    "PooldBinaryUnsupported",
+    "PooldBinaryNotFound",
+    "PooldBinaryNotExecutable",
+    "PooldSpawnFailed",
+    "PooldHandshakeTimedOut",
+    "PooldRequestTimedOut",
+    "PooldProtocolMismatch",
+    "PooldUnexpectedResponse",
+    "PooldDecodeFailed",
+    "PooldCommandFailed",
+    "PooldDaemonError",
+    "PooldExited",
+    "PooldStreamClosed",
+  ]);
+  const isPooldError = (error: unknown): error is PooldClient.PooldClientError =>
+    typeof error === "object" &&
+    error !== null &&
+    "_tag" in error &&
+    pooldErrorTags.has(String((error as { readonly _tag: unknown })._tag));
+
+  const encodeExternalRecords = (records: readonly UsageRecord[]) => {
+    const models: string[] = [];
+    const sessions: string[] = [];
+    const modelIndexes = new Map<string, number>();
+    const sessionIndexes = new Map<string, number>();
+    const intern = (value: string, values: string[], indexes: Map<string, number>) => {
+      const existing = indexes.get(value);
+      if (existing !== undefined) return existing;
+      const index = values.length;
+      values.push(value);
+      indexes.set(value, index);
+      return index;
+    };
+    const speedIndexes = { standard: 0, fast: 1, ultrafast: 2 } as const;
+    const rows = records.map((record) => {
+      const row: Array<number | string | null> = [
+        record.timestampMs,
+        intern(record.model, models, modelIndexes),
+        intern(record.sessionId, sessions, sessionIndexes),
+        record.totals.uncachedInputTokens,
+        record.totals.cachedInputTokens,
+        record.totals.cacheCreationTokens,
+        record.totals.outputTokens,
+        record.totals.reasoningTokens,
+        record.dedupeKey,
+        record.reportedCostUsd,
+        speedIndexes[record.speed],
+        0,
+      ];
+      let flags = 0;
+      if (record.rateModel !== undefined) {
+        flags |= 1;
+        row.push(intern(record.rateModel, models, modelIndexes));
+      }
+      if (record.cacheCreation1hTokens !== undefined) {
+        flags |= 2;
+        row.push(record.cacheCreation1hTokens);
+      }
+      if (record.modelCalls !== undefined) {
+        flags |= 4;
+        row.push(record.modelCalls);
+      }
+      if (record.unresolvedServiceTierTurnId !== undefined) {
+        flags |= 8;
+        row.push(record.unresolvedServiceTierTurnId);
+      }
+      row[11] = flags;
+      return row;
+    });
+    return { models, sessions, rows };
+  };
+
+  const externalSourceWire = (source: ScannedDir, ordinal: number): Record<string, unknown> => ({
+    ordinal,
+    provider: source.provider,
+    dir: source.dir,
+    volumeId: source.volumeId,
+    ...(source.physicalSourceId === undefined ? {} : { physicalSourceId: source.physicalSourceId }),
+    ...(source.hostId === undefined ? {} : { hostId: source.hostId }),
+    ...(source.status === undefined ? {} : { status: source.status }),
+    ...(source.message === undefined || source.message === null ? {} : { message: source.message }),
+    ...(source.refreshing === true ? { refreshing: true } : {}),
+    files:
+      source.files === null
+        ? null
+        : source.files.map((file) => {
+            const encoded = encodeExternalRecords(file.records);
+            return {
+              path: file.path,
+              models: encoded.models,
+              sessions: encoded.sessions,
+              records: encoded.rows,
+            };
+          }),
+  });
+
+  const collectScanKindDirs = Effect.fn("UsageService.collectScanKindDirs")(function* (
+    windowStartMs: number,
+    settings: ServerSettingsValue,
+    retentionCutoffMs: number,
+    awaitRefresh: boolean,
+    scansFromMemory: boolean,
+    startedAtMs: number,
+    maxStaleMs: number | undefined,
+  ) {
+    let oldestReusedScanAtMs = startedAtMs;
+    const scanReadersCouldReuse =
+      !scansFromMemory &&
+      maxStaleMs !== undefined &&
+      maxStaleMs > 0 &&
+      lastScanReaderFreshAtMs > 0 &&
+      startedAtMs - lastScanReaderFreshAtMs <= maxStaleMs;
+    if (scanReadersCouldReuse && lastScanReaderFreshAtMs < oldestReusedScanAtMs) {
+      oldestReusedScanAtMs = lastScanReaderFreshAtMs;
+    }
+    const scanDirs = yield* Effect.forEach(
+      scanReaders,
+      ({ driver, reader }) =>
+        usageInstances(driver, settings).pipe(
+          Effect.flatMap((instances) =>
+            reader.scan({
+              instances,
+              settings,
+              windowStartMs,
+              retentionCutoffMs,
+              awaitRefresh,
+              fromMemory: scansFromMemory,
+              ...(scanReadersCouldReuse && maxStaleMs !== undefined ? { maxStaleMs } : {}),
+              stateDir: config.stateDir,
+            }),
+          ),
+          Effect.flatMap((sources) =>
+            Effect.forEach(sources, ({ volumeId, ...source }) =>
+              Effect.map(
+                volumeId === undefined
+                  ? Effect.all([
+                      Effect.promise(() => readDirectoryVolumeId(source.dir)),
+                      physicalSourceId(source.dir),
+                    ])
+                  : Effect.succeed<[string, string | undefined]>([volumeId, undefined]),
+                ([resolved, sourceId]): ScannedDir => ({
+                  ...source,
+                  files: source.files?.map((file) => ({ ...file, malformedRecords: [] })) ?? null,
+                  provider: reader.provider,
+                  volumeId: resolved,
+                  ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
+                }),
+              ),
+            ),
+          ),
+          Effect.provideContext(readerContext),
+        ),
+      { concurrency: "unbounded" },
+    );
+    const flattened = scanDirs.flat();
+    if (
+      !scansFromMemory &&
+      !scanReadersCouldReuse &&
+      !flattened.some(
+        (source) =>
+          source.refreshing === true || source.status === "partial" || source.status === "failed",
+      )
+    ) {
+      lastScanReaderFreshAtMs = Math.max(lastScanReaderFreshAtMs, startedAtMs);
+    }
+    return { scanDirs: flattened, effectiveScannedAtMs: oldestReusedScanAtMs };
+  });
+
+  const correctionMemoryKey = (recordRef: DaemonRecordRef) =>
+    `${recordRef.stream}\0${recordRef.occurrence}\0${recordRef.identityJson}`;
+
+  const syntheticRecordForRef = (recordRef: DaemonRecordRef): UsageRecord | null => {
+    try {
+      const identity = JSON.parse(recordRef.identityJson) as readonly [
+        UsageProviderKind,
+        string,
+        number,
+        string,
+        string | undefined,
+        UsageRecord["totals"],
+        number | null,
+        string | null,
+      ];
+      return {
+        provider: identity[0],
+        sessionId: identity[1],
+        timestampMs: identity[2],
+        model: identity[3],
+        ...(identity[4] === undefined ? {} : { rateModel: identity[4] }),
+        totals: identity[5],
+        reportedCostUsd: identity[6],
+        dedupeKey: identity[7],
+        speed: "standard",
+        unresolvedServiceTierTurnId: recordRef.nativeTurnId,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const resolveDaemonServiceTierCorrections = Effect.fn(
+    "UsageService.resolveDaemonServiceTierCorrections",
+  )(function* (references: readonly DaemonRecordRef[], fromMemory: boolean) {
+    if (references.length === 0 || fromMemory) return [];
+    const corrections: Array<{
+      readonly recordRef: DaemonRecordRef;
+      readonly speed: "standard" | "fast" | "ultrafast";
+    }> = [];
+    const unresolved: Array<{ readonly recordRef: DaemonRecordRef; readonly record: UsageRecord }> =
+      [];
+    for (const recordRef of references) {
+      const remembered = daemonCorrectionSpeeds.get(correctionMemoryKey(recordRef));
+      if (remembered !== undefined) {
+        corrections.push({ recordRef, speed: remembered });
+        continue;
+      }
+      const record = syntheticRecordForRef(recordRef);
+      if (record !== null) unresolved.push({ recordRef, record });
+    }
+    if (unresolved.length > 0) {
+      const codexReader = transcriptReaders.find(
+        ({ reader }) => reader.provider === "codex",
+      )?.reader;
+      if (codexReader?.resolveServiceTiers !== undefined) {
+        const records = unresolved.map(({ record }) => record);
+        const resolved = yield* codexReader
+          .resolveServiceTiers(records)
+          .pipe(Effect.provideContext(readerContext));
+        for (const [index, item] of unresolved.entries()) {
+          const speed = resolved.get(records[index]!);
+          if (speed === undefined) continue;
+          daemonCorrectionSpeeds.set(correctionMemoryKey(item.recordRef), speed);
+          corrections.push({ recordRef: item.recordRef, speed });
+        }
+      }
+    }
+    return corrections;
+  });
+
+  const orderedDaemonBucket = (bucket: UsageSummary["buckets"][number]) => ({
+    day: bucket.day,
+    ...(bucket.hourStart === undefined ? {} : { hourStart: bucket.hourStart }),
+    provider: bucket.provider,
+    model: bucket.model,
+    ...(bucket.sourcePath === undefined ? {} : { sourcePath: bucket.sourcePath }),
+    totals: {
+      uncachedInputTokens: bucket.totals.uncachedInputTokens,
+      cachedInputTokens: bucket.totals.cachedInputTokens,
+      cacheCreationTokens: bucket.totals.cacheCreationTokens,
+      outputTokens: bucket.totals.outputTokens,
+      reasoningTokens: bucket.totals.reasoningTokens,
+    },
+    costUsd: bucket.costUsd,
+    cacheSavingsUsd: bucket.cacheSavingsUsd,
+    ...(bucket.categoryCostUsd === undefined
+      ? {}
+      : {
+          categoryCostUsd: {
+            input: bucket.categoryCostUsd.input,
+            cacheRead: bucket.categoryCostUsd.cacheRead,
+            cacheWrite: bucket.categoryCostUsd.cacheWrite,
+            output: bucket.categoryCostUsd.output,
+          },
+        }),
+    ...(bucket.fastCostUsd === undefined ? {} : { fastCostUsd: bucket.fastCostUsd }),
+    ...(bucket.ultrafastCostUsd === undefined ? {} : { ultrafastCostUsd: bucket.ultrafastCostUsd }),
+    ...(bucket.speedPremiumUsd === undefined ? {} : { speedPremiumUsd: bucket.speedPremiumUsd }),
+    costSource: bucket.costSource,
+    records: bucket.records,
+    unpricedRecords: bucket.unpricedRecords,
+    unpricedTokens: bucket.unpricedTokens,
+    sessions: bucket.sessions,
+  });
+
+  const scanSummaryLegacy = Effect.fn("UsageService.scanSummaryLegacy")(function* (
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
@@ -2621,6 +3180,417 @@ export const make = Effect.gen(function* () {
     }
 
     return { summary, fromMemory };
+  });
+
+  const scanSummaryDaemonOnce = Effect.fn("UsageService.scanSummaryDaemon")(function* (
+    input: UsageSummaryInput,
+    settings: ServerSettingsValue,
+    provisional: boolean,
+  ) {
+    if (scanDaemon === undefined) {
+      return yield* new PooldClient.PooldDaemonError({
+        operation: "usageOpen",
+        daemonMessage: "usage daemon is unavailable",
+      });
+    }
+    if (input.sinceDay > input.untilDay) {
+      return yield* new UsageReadError({
+        reason: "invalidWindow",
+        detail: `sinceDay '${input.sinceDay}' is after untilDay '${input.untilDay}'`,
+      });
+    }
+    let hourlyWindow: { readonly sinceTimeMs: number; readonly untilTimeMs: number } | null = null;
+    if (input.resolution === "hour") {
+      const sinceTime =
+        input.sinceTime === undefined ? Option.none() : DateTime.make(input.sinceTime);
+      const untilTime =
+        input.untilTime === undefined ? Option.none() : DateTime.make(input.untilTime);
+      if (Option.isNone(sinceTime) || Option.isNone(untilTime)) {
+        return yield* new UsageReadError({
+          reason: "invalidWindow",
+          detail: "Hourly usage requires valid sinceTime and untilTime instants",
+        });
+      }
+      const sinceTimeMs = DateTime.toEpochMillis(sinceTime.value);
+      const untilTimeMs = DateTime.toEpochMillis(untilTime.value);
+      const durationMs = untilTimeMs - sinceTimeMs;
+      if (durationMs <= 0 || durationMs > MAX_HOURLY_WINDOW_MS) {
+        return yield* new UsageReadError({
+          reason: "invalidWindow",
+          detail: "Hourly usage window must be greater than zero and at most 24 hours",
+        });
+      }
+      hourlyWindow = { sinceTimeMs, untilTimeMs };
+    }
+    const windowStart = DateTime.make(`${input.sinceDay}T00:00:00Z`);
+    if (Option.isNone(windowStart)) {
+      return yield* new UsageReadError({
+        reason: "invalidWindow",
+        detail: `sinceDay '${input.sinceDay}' is not a valid date`,
+      });
+    }
+
+    const startedAtMs = yield* Clock.currentTimeMillis;
+    const maxStaleMs = provisional ? undefined : input.maxStaleMs;
+    if (maxStaleMs !== undefined && maxStaleMs > 0) {
+      yield* loadSavedRates;
+      const cachedSummary = summaryCache.get(
+        summaryCacheKey(input, settings, ratesVersion, usageDaemonLastScanGeneration),
+      );
+      if (cachedSummary !== undefined && startedAtMs - cachedSummary.scannedAtMs <= maxStaleMs) {
+        return { summary: { ...cachedSummary.summary, scanDurationMs: 0 }, fromMemory: false };
+      }
+    }
+
+    const windowStartMs =
+      (hourlyWindow?.sinceTimeMs ?? DateTime.toEpochMillis(windowStart.value)) - MTIME_SLACK_MS;
+    const retentionCutoffMs =
+      settings.usageHistoryRetentionDays === "unlimited"
+        ? 0
+        : Math.max(0, startedAtMs - settings.usageHistoryRetentionDays * 24 * 60 * 60 * 1000);
+    const windowEndMs =
+      hourlyWindow?.untilTimeMs ??
+      Date.parse(`${input.untilDay}T00:00:00Z`) + 86400000 + MTIME_SLACK_MS;
+    const strictTzMarginMs = 15 * 60 * 60 * 1000;
+    const strictWindowMinMs =
+      hourlyWindow?.sinceTimeMs ?? Date.parse(`${input.sinceDay}T00:00:00Z`) + strictTzMarginMs;
+    const strictWindowMaxMs =
+      hourlyWindow !== null
+        ? hourlyWindow.untilTimeMs - 1
+        : Date.parse(`${input.untilDay}T00:00:00Z`) + 86400000 - strictTzMarginMs;
+    const awaitRefresh = input.awaitRefresh === true;
+
+    // Source/volume continuity is control-plane state. Hydrate it from the daemon's SQLite image
+    // (read-only) even though transcript rows themselves are owned by the daemon data plane.
+    yield* ensureScanCacheLoaded;
+    const resolved = yield* resolveTranscriptDirs(settings, retentionCutoffMs, awaitRefresh).pipe(
+      Effect.provideContext(readerContext),
+    );
+    const manifestSources = resolved.dirs.map((source, ordinal) => ({
+      sourceKey: `${source.provider}\0${source.dir}`,
+      provider: source.provider as PooldClient.UsageTranscriptProvider,
+      dir: source.dir,
+      ordinal,
+      ...(source.fileName === undefined ? {} : { fileName: source.fileName }),
+      ...(source.physicalSourceId === undefined
+        ? {}
+        : { physicalSourceId: source.physicalSourceId }),
+      volumeIdHint: source.volumeId,
+    }));
+    const manifestRevision = NodeCrypto.createHash("sha256")
+      .update(
+        stringifyJson([
+          persistedSummarySettings(settings),
+          manifestSources,
+          resolved.pending.map((source) => [
+            source.provider,
+            source.dir,
+            source.refreshing === true,
+          ]),
+        ]),
+      )
+      .digest("base64url");
+
+    const capabilities = yield* scanDaemon.capabilities;
+    if (
+      !capabilities.includes("usage") ||
+      !capabilities.includes("usage-incremental") ||
+      !capabilities.includes("usage-summary")
+    ) {
+      return yield* new PooldClient.PooldDaemonError({
+        operation: "usageOpen",
+        daemonMessage: "usage summary capability is missing",
+      });
+    }
+    if (usageDaemonOpened === null) {
+      usageDaemonOpened = yield* scanDaemon.usageOpen({
+        stateDir: config.stateDir,
+        legacyCacheDir: config.stateDir,
+      });
+      usageDaemonOpenSerial += 1;
+    }
+    usageDaemonLastScanGeneration = Math.max(
+      usageDaemonLastScanGeneration,
+      usageDaemonOpened.scanGeneration,
+    );
+
+    usageDaemonControl.manifestRevision = manifestRevision;
+    usageDaemonControl.sources = manifestSources;
+    const configureKey = `${usageDaemonOpenSerial}:${manifestRevision}`;
+    if (usageDaemonConfiguredKey !== configureKey) {
+      const configured = yield* scanDaemon.usageConfigureSources({
+        manifestRevision,
+        sources: manifestSources,
+      });
+      usageDaemonConfiguredKey = configureKey;
+      usageDaemonLastScanGeneration = Math.max(
+        usageDaemonLastScanGeneration,
+        configured.scanGeneration,
+      );
+    }
+
+    if (!provisional) {
+      yield* ensureRates(false);
+    } else {
+      yield* loadSavedRates;
+    }
+
+    // Daemon cold-start fast path: v2 summaries are self-validating. They are usable only when
+    // the generation they were computed from is exactly the generation committed in SQLite and
+    // the effective rates input is byte-for-byte unchanged.
+    if (provisional && input.resolution !== "hour") {
+      yield* ensureDaemonPersistedSummariesLoaded;
+      const key = persistedSummaryKey(input, settings);
+      const saved = daemonPersistedSummaries.get(key);
+      const persistedScanGeneration = usageDaemonOpened?.persistedScanGeneration;
+      if (
+        saved !== undefined &&
+        persistedScanGeneration !== undefined &&
+        saved.scanGeneration === persistedScanGeneration &&
+        saved.persistedScanGeneration === persistedScanGeneration &&
+        saved.ratesFingerprint === daemonRatesFingerprint()
+      ) {
+        const countedSources = new Set<string>();
+        for (const bucket of saved.summary.buckets) {
+          countedSources.add(`${bucket.provider}\0${bucket.sourcePath ?? ""}`);
+        }
+        let markedRefreshing = false;
+        const markedSources = saved.summary.sources.map((source) => {
+          const hasBuckets =
+            countedSources.has(
+              `${source.fingerprint.provider}\0${source.fingerprint.resolvedHomePath}`,
+            ) || countedSources.has(`${source.fingerprint.provider}\0`);
+          if (hasBuckets) {
+            markedRefreshing = true;
+            return { ...source, refreshing: true as const };
+          }
+          return source;
+        });
+        if (markedRefreshing) {
+          const finishedAtMs = yield* Clock.currentTimeMillis;
+          return {
+            summary: {
+              ...saved.summary,
+              sources: markedSources,
+              scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
+              revision:
+                saved.summary.revision ?? computeUsageSummaryRevision(input, saved.summary.buckets),
+            },
+            fromMemory: true,
+          };
+        }
+      }
+    }
+
+    const wireRatesVersion = `ts-${ratesVersion}-${ratesFetchedAtMs ?? 0}`;
+    if (ratesDocumentJson !== null) {
+      usageDaemonControl.ratesVersion = wireRatesVersion;
+      usageDaemonControl.ratesFetchedAtMs = ratesFetchedAtMs ?? 0;
+      usageDaemonControl.documentJson = ratesDocumentJson;
+      const ratesKey = `${usageDaemonOpenSerial}:${wireRatesVersion}`;
+      if (usageDaemonRatesSentKey !== ratesKey) {
+        yield* scanDaemon.usageSetRates({
+          ratesVersion: wireRatesVersion,
+          fetchedAtMs: ratesFetchedAtMs ?? 0,
+          documentJson: ratesDocumentJson,
+        });
+        usageDaemonRatesSentKey = ratesKey;
+      }
+    }
+
+    const pricingContext = {
+      ratesVersion: wireRatesVersion,
+      priceOverrides: settings.usagePriceOverrides,
+      modelAliases: settings.usageModelAliases,
+      ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+    };
+    const prepare = yield* scanDaemon.usagePrepare({
+      manifestRevision,
+      windowStartMs,
+      windowEndMs,
+      strictWindowMinMs,
+      strictWindowMaxMs,
+      retentionCutoffMs,
+      ...(maxStaleMs === undefined ? {} : { maxStaleMs }),
+      reconcile: provisional ? "memoryOnly" : maxStaleMs !== undefined ? "allowStale" : "required",
+      pricing: pricingContext,
+    });
+    usageDaemonLastScanGeneration = Math.max(usageDaemonLastScanGeneration, prepare.scanGeneration);
+
+    if (!provisional || !prepare.fromMemory) {
+      if (provisional) yield* ensureRates(false);
+      const unlisted = new Set(prepare.unlistedRateModels);
+      if (!prepare.fromMemory && unlisted.size > 0) {
+        yield* refreshForUnlistedModels(unlisted);
+        if (ratesDocumentJson !== null) {
+          const refreshedVersion = `ts-${ratesVersion}-${ratesFetchedAtMs ?? 0}`;
+          usageDaemonControl.ratesVersion = refreshedVersion;
+          usageDaemonControl.ratesFetchedAtMs = ratesFetchedAtMs ?? 0;
+          usageDaemonControl.documentJson = ratesDocumentJson;
+          const ratesKey = `${usageDaemonOpenSerial}:${refreshedVersion}`;
+          if (usageDaemonRatesSentKey !== ratesKey) {
+            yield* scanDaemon.usageSetRates({
+              ratesVersion: refreshedVersion,
+              fetchedAtMs: ratesFetchedAtMs ?? 0,
+              documentJson: ratesDocumentJson,
+            });
+            usageDaemonRatesSentKey = ratesKey;
+          }
+          pricingContext.ratesVersion = refreshedVersion;
+        }
+      }
+    }
+
+    const scanKind = yield* collectScanKindDirs(
+      windowStartMs,
+      settings,
+      retentionCutoffMs,
+      awaitRefresh,
+      provisional,
+      startedAtMs,
+      maxStaleMs,
+    );
+    const externalSources: Array<Record<string, unknown>> = [];
+    let ordinal = resolved.dirs.length;
+    for (const pending of resolved.pending) {
+      externalSources.push(externalSourceWire(pending, ordinal++));
+    }
+    for (const source of scanKind.scanDirs) {
+      externalSources.push(externalSourceWire(source, ordinal++));
+    }
+
+    const corrections = yield* resolveDaemonServiceTierCorrections(
+      prepare.unresolvedServiceTierRecords as readonly DaemonRecordRef[],
+      prepare.fromMemory,
+    );
+    const result = yield* scanDaemon.usageSummarize({
+      scanGeneration: prepare.scanGeneration,
+      input: {
+        sinceDay: input.sinceDay,
+        untilDay: input.untilDay,
+        timeZone: input.timeZone,
+        resolution: input.resolution ?? "day",
+        ...(hourlyWindow === null
+          ? {}
+          : { sinceTimeMs: hourlyWindow.sinceTimeMs, untilTimeMs: hourlyWindow.untilTimeMs }),
+        ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+        provisional,
+      },
+      pricing: pricingContext,
+      externalSources,
+      serviceTierCorrections: corrections,
+    });
+    usageDaemonLastScanGeneration = Math.max(usageDaemonLastScanGeneration, result.scanGeneration);
+
+    const finishedAtMs = yield* Clock.currentTimeMillis;
+    const pendingAccessRequests = yield* accessRequests(settings).pipe(
+      Effect.provideContext(readerContext),
+    );
+    const buckets = (result.buckets as UsageSummary["buckets"]).map(orderedDaemonBucket);
+    const revision = computeUsageSummaryRevision(input, buckets);
+    const daemonSources = result.sources as readonly UsageSource[];
+    const sources = daemonSources.map((source) => ({
+      ...source,
+      fingerprint: {
+        ...source.fingerprint,
+        hostId: source.fingerprint.hostId || hostId,
+      },
+    }));
+    const effectiveScannedAtMs = Math.min(
+      result.effectiveScannedAtMs,
+      scanKind.effectiveScannedAtMs,
+    );
+    const readAt =
+      effectiveScannedAtMs < startedAtMs
+        ? DateTime.makeUnsafe(effectiveScannedAtMs)
+        : yield* DateTime.now;
+    const summaryPricing = pricing();
+    const summary = {
+      contractVersion: USAGE_CONTRACT_VERSION,
+      readAt: DateTime.formatIso(readAt),
+      timeZone: input.timeZone,
+      sinceDay: input.sinceDay,
+      untilDay: input.untilDay,
+      buckets,
+      sources,
+      pricing: summaryPricing,
+      scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
+      ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      accessRequests: pendingAccessRequests,
+      revision,
+    } satisfies UsageSummary;
+
+    const settled =
+      !result.fromMemory &&
+      pendingAccessRequests.length === 0 &&
+      !sources.some(
+        (source) =>
+          source.refreshing === true || source.status === "partial" || source.status === "failed",
+      );
+    if (settled) {
+      rememberSummary(
+        summaryCacheKey(input, settings, ratesVersion, result.scanGeneration),
+        summary,
+        effectiveScannedAtMs,
+      );
+      rememberDaemonPersistedSummary(
+        persistedSummaryKey(input, settings),
+        summary,
+        result.scanGeneration,
+        effectiveScannedAtMs,
+      );
+    }
+    usageDaemonDirtyScanGeneration = Math.max(
+      usageDaemonDirtyScanGeneration,
+      result.scanGeneration,
+    );
+    usageDaemonPersistenceNeeded = true;
+    return { summary, fromMemory: result.fromMemory };
+  });
+
+  const resetUsageDaemonControlState = Effect.sync(() => {
+    usageDaemonOpened = null;
+    usageDaemonConfiguredKey = null;
+    usageDaemonRatesSentKey = null;
+    usageDaemonControl.manifestRevision = null;
+    usageDaemonControl.sources = [];
+    usageDaemonControl.ratesVersion = null;
+    usageDaemonControl.ratesFetchedAtMs = 0;
+    usageDaemonControl.documentJson = null;
+  });
+
+  const scanSummaryDaemon = Effect.fn("UsageService.scanSummaryDaemonWithRetry")(function* (
+    input: UsageSummaryInput,
+    settings: ServerSettingsValue,
+    provisional: boolean,
+  ) {
+    return yield* scanSummaryDaemonOnce(input, settings, provisional).pipe(
+      Effect.catchIf(isPooldError, (error) =>
+        Effect.logWarning("usage daemon failed; retrying once after respawn", {
+          detail: error.message,
+        }).pipe(
+          Effect.andThen(resetUsageDaemonControlState),
+          Effect.andThen(scanSummaryDaemonOnce(input, settings, provisional)),
+        ),
+      ),
+    );
+  });
+
+  const scanSummary = Effect.fn("UsageService.scanSummary")(function* (
+    input: UsageSummaryInput,
+    settings: ServerSettingsValue,
+    provisional: boolean,
+  ) {
+    if (usageEnginePreference === "legacy") {
+      return yield* scanSummaryLegacy(input, settings, provisional);
+    }
+    return yield* scanSummaryDaemon(input, settings, provisional).pipe(
+      Effect.catchIf(isPooldError, (error) =>
+        Effect.logWarning("usage daemon unavailable; using the TypeScript usage pipeline", {
+          detail: error.message,
+        }).pipe(Effect.andThen(scanSummaryLegacy(input, settings, provisional))),
+      ),
+    );
   });
 
   const readWindow = Effect.fn("UsageService.readWindow")(function* (

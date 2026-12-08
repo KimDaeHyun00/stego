@@ -1108,13 +1108,21 @@ impl UsageActor {
                     ordinal: scanned.ordinal,
                     provider,
                     dir: scanned.dir.clone(),
-                    volume_id: String::new(),
-                    physical_source_id: None,
+                    volume_id: scanned.volume_id.clone(),
+                    physical_source_id: self
+                        .ingestion
+                        .sources
+                        .iter()
+                        .find(|state| state.manifest.source_key == scanned.source_key)
+                        .and_then(|state| state.manifest.physical_source_id.clone()),
                     host_id: None,
                     status: Some(scanned.status.clone()),
                     message: scanned.message.clone(),
                     refreshing: false,
-                    files: scanned.files.as_ref().map(|_| files),
+                    // Missing directories still contribute retained deleted history; `files` is
+                    // aggregation input here, not the live-walk wire shape.
+                    files: Some(files),
+                    live_files_missing: scanned.files.is_none(),
                     transcript: true,
                 }
             })
@@ -1177,6 +1185,7 @@ impl UsageActor {
             }
             Some(out)
         };
+        let live_files_missing = files.is_none();
         Ok(AggregateSource {
             ordinal: value
                 .get("ordinal")
@@ -1214,6 +1223,7 @@ impl UsageActor {
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             files,
+            live_files_missing,
             transcript: false,
         })
     }
@@ -1835,6 +1845,7 @@ where
                                 "scan-cache",
                                 "usage",
                                 "usage-incremental",
+                                "usage-summary",
                             ],
                         };
                         if let Some(line) = serialize_response(&response)
@@ -1903,7 +1914,14 @@ mod tests {
         let value = serde_json::to_value(Response::Hello {
             id: 7,
             protocol_version: PROTOCOL_VERSION,
-            capabilities: vec!["pool", "scan", "scan-cache", "usage", "usage-incremental"],
+            capabilities: vec![
+                "pool",
+                "scan",
+                "scan-cache",
+                "usage",
+                "usage-incremental",
+                "usage-summary",
+            ],
         })
         .expect("response serializes");
         assert_eq!(
@@ -1912,7 +1930,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage","usage-incremental"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary"]
             })
         );
     }

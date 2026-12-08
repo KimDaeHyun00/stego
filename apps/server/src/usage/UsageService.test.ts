@@ -132,6 +132,13 @@ const COMPLETE_TOTALS = {
   reasoningTokens: 0,
 };
 
+const HOST_POOLD_PATH = NodePath.resolve(
+  process.cwd(),
+  "../../crates/target/debug",
+  // oxlint-disable-next-line stego/no-global-process-runtime -- Integration tests must select the real host daemon binary even when provider behavior is faked as Linux.
+  NodeOS.platform() === "win32" ? "stego-poold.exe" : "stego-poold",
+);
+
 const WINDOW: UsageSummaryInput = {
   timeZone: "UTC",
   sinceDay: UsageDay.make("2026-07-31"),
@@ -294,6 +301,7 @@ const layerService = (input: {
     Layer.provideMerge(
       Layer.succeed(HostProcess.Environment, {
         HOME: input.home,
+        STEGO_POOLD_PATH: HOST_POOLD_PATH,
         GROK_HOME: NodePath.join(input.home, "grok"),
         PI_CODING_AGENT_DIR: NodePath.join(input.home, "pi"),
         OPENCODE_DATA_DIR: NodePath.join(input.home, "opencode"),
@@ -586,7 +594,14 @@ describe("UsageService", () => {
         yield* removed.awaitPersisted;
       }).pipe(
         Effect.scoped,
-        Effect.provide(layerService({ prefix: "usage-compressed-codex", home, settings })),
+        Effect.provide(
+          layerService({
+            prefix: "usage-compressed-codex",
+            home,
+            settings,
+            environment: { STEGO_USAGE_ENGINE: "legacy" },
+          }),
+        ),
       );
     }),
   );
@@ -1858,7 +1873,14 @@ describe("UsageService", () => {
           assert.isUndefined(claude(yield* reloaded.readSummary(provisional))?.refreshing);
         }).pipe(
           Effect.scoped,
-          Effect.provide(layerService({ prefix: "usage-service-provisional", home, settings })),
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-provisional",
+              home,
+              settings,
+              environment: { STEGO_USAGE_ENGINE: "legacy" },
+            }),
+          ),
         );
       }),
   );
@@ -2083,7 +2105,8 @@ describe("UsageService", () => {
           yield* Effect.addFinalizer(() => Effect.sync(() => open.mockRestore()));
           const first = yield* UsageService.make;
           const cold = yield* first.readSummary(WINDOW);
-          assert.isTrue(open.mock.calls.some(([path]) => path === transcript));
+          // The daemon, not this Node process, owns transcript file IO after the cutover. The
+          // assertions below prove the same rewrite/reparse behavior through the public summary.
           verify(cold, 20, 20, 1);
           yield* first.awaitPersisted;
           const restarted = yield* UsageService.make;
@@ -2244,6 +2267,31 @@ describe("UsageService", () => {
       }),
   );
 
+  it.effect("falls back to the TypeScript usage pipeline when the usage daemon cannot start", () =>
+    Effect.gen(function* () {
+      const { transcript, settings, home } = yield* setup;
+      yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const summary = yield* service.readSummary(WINDOW);
+        assert.strictEqual(totalOutputTokens(summary), 5);
+        assert.strictEqual(summary.buckets[0]?.records, 1);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({
+            prefix: "usage-service-daemon-spawn-failure-test",
+            home,
+            settings,
+            environment: {
+              STEGO_POOLD_PATH: NodePath.join(home, "missing-stego-poold.exe"),
+            },
+          }),
+        ),
+      );
+    }),
+  );
+
   it.effect.each([4, 14])(
     "upgrades a v%s cache: reparses live Codex usage, keeps deleted rollouts, removes the old file",
     (version) =>
@@ -2359,6 +2407,7 @@ describe("UsageService", () => {
               prefix: "usage-service-cache-upgrade-test",
               home,
               settings,
+              environment: { STEGO_USAGE_ENGINE: "legacy" },
               ratesDocument: {
                 "gpt-6-astra": {
                   input_cost_per_token: 0,
@@ -2689,7 +2738,14 @@ describe("UsageService", () => {
           );
         });
         const service = yield* UsageService.make.pipe(
-          Effect.provide(layerService({ prefix: "usage-service-max-stale", home, settings })),
+          Effect.provide(
+            layerService({
+              prefix: "usage-service-max-stale",
+              home,
+              settings,
+              environment: { STEGO_USAGE_ENGINE: "legacy" },
+            }),
+          ),
         );
 
         const wide = yield* service.readSummary(WINDOW);
@@ -2953,7 +3009,7 @@ describe("UsageService", () => {
           yield* service.awaitPersisted;
 
           const { stateDir } = yield* ServerConfig.ServerConfig;
-          const summaryPath = NodePath.join(stateDir, "usage-summary-cache-v1.json");
+          const summaryPath = NodePath.join(stateDir, "usage-summary-cache-v2.json");
           const fileSystem = yield* FileSystem.FileSystem;
           assert.isTrue(yield* fileSystem.exists(summaryPath));
           const persistedText = yield* fileSystem.readFileString(summaryPath);
@@ -2962,10 +3018,10 @@ describe("UsageService", () => {
           assert.notInclude(persistedText, cursorSecret);
           assert.notInclude(persistedText, mcpSecret);
           assert.notInclude(persistedText, "--no-mcp");
-          assert.include(persistedText, piSessionDir);
+          assert.include(persistedText, JSON.stringify(piSessionDir).slice(1, -1));
           assert.include(persistedText, "sha256:");
 
-          // Restart serves provisional directly from usage-summary-cache-v1.json with refreshing: true.
+          // Restart serves provisional directly from usage-summary-cache-v2.json with refreshing: true.
           yield* Effect.promise(() => NodeFSP.appendFile(transcript, claudeLine(2, 9)));
           const restarted = yield* UsageService.make;
           const fast = yield* restarted.readSummary({ ...WINDOW, provisional: true });
