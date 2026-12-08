@@ -61,6 +61,12 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
 <html lang={locale} data-base={baseUrl}>
   <head>
     <meta charset="UTF-8" />
+    <script is:inline>
+      // Hidden pre-reveal states only apply under `html.js`, and this must be set before first
+      // paint so scroll-reveal targets never flash visible-then-hidden. Without JavaScript the
+      // class never appears and every element renders visible.
+      document.documentElement.classList.add("js");
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
     <meta name="theme-color" content="#0d0e11" />
@@ -204,6 +210,102 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
       };
       window.addEventListener("scroll", onScroll, { passive: true });
       onScroll();
+
+      // Scroll-triggered reveals. Every hidden state lives behind `html.js` and the
+      // `prefers-reduced-motion: no-preference` media query in CSS, so this observer is the
+      // only writer of the visible state: fire once per element, then never again.
+      const revealTargets = [...document.querySelectorAll<HTMLElement>("[data-reveal]")];
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+      const countUp = (el: HTMLElement) => {
+        const finalText = el.textContent ?? "";
+        const tokens = [...finalText.matchAll(/\d+(?:\.\d+)?/g)];
+        if (tokens.length === 0) return;
+        const duration = 1100;
+        const started = performance.now();
+        const tick = (now: number) => {
+          const t = Math.min(1, (now - started) / duration);
+          if (t >= 1) {
+            el.textContent = finalText;
+            return;
+          }
+          // easeOutQuart: numbers rush up, then settle into the final value.
+          const eased = 1 - Math.pow(1 - t, 4);
+          let out = "";
+          let cursor = 0;
+          for (const token of tokens) {
+            const tokenIndex = token.index ?? 0;
+            out += finalText.slice(cursor, tokenIndex);
+            const decimals = token[0].includes(".") ? token[0].split(".")[1].length : 0;
+            out += (Number.parseFloat(token[0]) * eased).toFixed(decimals);
+            cursor = tokenIndex + token[0].length;
+          }
+          out += finalText.slice(cursor);
+          el.textContent = out;
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      };
+
+      const settle = (el: HTMLElement, delayMs: number) => {
+        // The revealed end state equals the element's natural state, so once the entrance
+        // finishes (stagger delay + 640ms transform) the reveal machinery is stripped.
+        // That hands hover transitions (the feature-card lift) back to their own rules.
+        window.setTimeout(
+          () => {
+            el.classList.remove("is-revealed");
+            el.removeAttribute("data-reveal");
+            el.style.removeProperty("--rd");
+          },
+          delayMs + 700,
+        );
+      };
+
+      const reveal = (el: HTMLElement, delayMs: number) => {
+        el.classList.add("is-revealed");
+        settle(el, delayMs);
+        for (const fill of el.querySelectorAll("[data-scan-fill]")) {
+          fill.classList.add("is-revealed");
+        }
+        for (const counter of el.querySelectorAll<HTMLElement>("[data-count]")) {
+          countUp(counter);
+        }
+      };
+
+      if (revealTargets.length > 0) {
+        if (reduceMotion.matches || !("IntersectionObserver" in window)) {
+          // No observer, no hidden states: strip the hooks so the CSS can never apply them.
+          // (Reduced motion already keeps every hidden state behind its media query; this
+          // guard is for browsers without IntersectionObserver.)
+          for (const el of revealTargets) el.removeAttribute("data-reveal");
+          for (const fill of document.querySelectorAll("[data-scan-fill]")) {
+            fill.removeAttribute("data-scan-fill");
+          }
+        } else {
+          const io = new IntersectionObserver(
+            (entries) => {
+              // Elements entering in the same frame cascade in reading order, 75ms apart,
+              // capped so late items never lag far behind the first.
+              const fresh = entries
+                .filter((entry) => entry.isIntersecting)
+                .sort((a, b) =>
+                  a.target.compareDocumentPosition(b.target) & Node.DOCUMENT_POSITION_FOLLOWING
+                    ? -1
+                    : 1,
+                );
+              fresh.forEach((entry, index) => {
+                const el = entry.target as HTMLElement;
+                io.unobserve(el);
+                const delayMs = Math.min(index, 4) * 75;
+                el.style.setProperty("--rd", `${delayMs}ms`);
+                reveal(el, delayMs);
+              });
+            },
+            { rootMargin: "0px 0px -12% 0px", threshold: 0 },
+          );
+          for (const el of revealTargets) io.observe(el);
+        }
+      }
 
       // Remembering a picker click is what makes the auto-detector respect a manual English choice.
       document.addEventListener("click", (event) => {
@@ -430,6 +532,50 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
   [data-rise] {
     animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
     animation-delay: var(--d, 0ms);
+  }
+
+  /*
+   * Scroll-triggered reveals. Hidden states exist only inside this media query and only under
+   * `html.js` (set by the inline head script before first paint), so content is always visible
+   * without JavaScript and always settled under reduced motion. Transform and opacity only —
+   * the entrance is composite-only. The observer in the body script fires once per element and
+   * strips the hooks again after the entrance, so nothing replays and hover rules return.
+   */
+  @media (prefers-reduced-motion: no-preference) {
+    .js [data-reveal] {
+      opacity: 0;
+      transform: translateY(20px);
+      transition:
+        opacity 540ms cubic-bezier(0.2, 0.7, 0.2, 1),
+        transform 640ms cubic-bezier(0.2, 0.7, 0.2, 1);
+      transition-delay: var(--rd, 0ms);
+    }
+
+    .js [data-reveal].is-revealed {
+      opacity: 1;
+      transform: none;
+    }
+
+    /* Benchmark bars grow from their left edge once the panel around them is revealed. */
+    .js [data-scan-fill] {
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 880ms cubic-bezier(0.2, 0.7, 0.2, 1);
+      transition-delay: var(--rd, 0ms);
+    }
+
+    .js [data-scan-fill].is-revealed {
+      transform: none;
+    }
+  }
+
+  /* Print renders the whole page regardless of scroll position. */
+  @media print {
+    .js [data-reveal],
+    .js [data-scan-fill] {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
