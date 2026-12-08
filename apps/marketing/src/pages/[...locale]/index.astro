@@ -197,7 +197,7 @@ const scanBars = [
 
   <section id="features" class="section features-section">
     <div class="container">
-      <div class="section-head" data-rise>
+      <div class="section-head" data-reveal>
         <p class="eyebrow">{t.featuresEyebrow}</p>
         <h2 class="display">{t.featuresTitle}</h2>
         <p>{t.featuresSub}</p>
@@ -205,7 +205,7 @@ const scanBars = [
 
       <div class="feature-grid">
         {t.features.map((feature, index) => (
-          <article class="feature-card" data-rise style={`--d:${index * 55}ms`}>
+          <article class="feature-card" data-reveal>
             <div class="feature-card-top">
               <span class="feature-index">{String(index + 1).padStart(2, "0")}</span>
               <span class="feature-pixel" aria-hidden="true"></span>
@@ -220,28 +220,28 @@ const scanBars = [
 
   <section id="performance" class="section performance-section">
     <div class="container performance-inner">
-      <div class="section-head" data-rise>
+      <div class="section-head" data-reveal>
         <p class="eyebrow">{t.performanceEyebrow}</p>
         <h2 class="display">{t.performanceTitle}</h2>
         <p>{t.performanceSub}</p>
       </div>
 
       <div class="metrics-grid">
-        {t.performanceMetrics.map((metric, index) => (
-          <div class="metric-card" data-rise style={`--d:${index * 55}ms`}>
-            <strong>{metric.value}</strong>
+        {t.performanceMetrics.map((metric) => (
+          <div class="metric-card" data-reveal>
+            <strong data-count>{metric.value}</strong>
             <span>{metric.label}</span>
             <p>{metric.detail}</p>
           </div>
         ))}
       </div>
 
-      <div class="benchmark-panel tile" data-rise style="--d:180ms">
+      <div class="benchmark-panel tile" data-reveal>
         <div class="benchmark-chart" aria-hidden="true">
-          {scanBars.map((bar) => (
+          {scanBars.map((bar, index) => (
             <div class="scan-row">
               <span class="scan-label">{bar.label}</span>
-              <span class="scan-track"><span class="scan-fill" style={`width:${bar.width}`}></span></span>
+              <span class="scan-track"><span class="scan-fill" data-scan-fill style={`width:${bar.width};--rd:${160 + index * 110}ms`}></span></span>
               <span class="scan-value">{bar.value}</span>
             </div>
           ))}
@@ -259,12 +259,12 @@ const scanBars = [
 
   <section id="how" class="section how-section">
     <div class="container how-inner">
-      <div class="how-copy" data-rise>
-        <p class="eyebrow">{t.howEyebrow}</p>
-        <h2 class="display">{t.howTitle}</h2>
+      <div class="how-copy">
+        <p class="eyebrow" data-reveal>{t.howEyebrow}</p>
+        <h2 class="display" data-reveal>{t.howTitle}</h2>
         <div class="how-steps">
           {t.howSteps.map((step, index) => (
-            <article class="how-step">
+            <article class="how-step" data-reveal>
               <span class="how-step-number">{index + 1}</span>
               <div>
                 <h3>{step.title}</h3>
@@ -275,7 +275,7 @@ const scanBars = [
         </div>
       </div>
 
-      <div class="chain-diagram" data-rise style="--d:180ms" aria-hidden="true">
+      <div class="chain-diagram" data-reveal aria-hidden="true">
         <div class="chain-node chain-node--active">
           <span>Claude pool</span>
           <small>least-used · 3 accounts</small>
@@ -301,7 +301,7 @@ const scanBars = [
   <section id="install" class="section install-section">
     <div class="container">
       <div class="install-panel tile">
-        <div class="install-copy" data-rise>
+        <div class="install-copy" data-reveal>
           <p class="eyebrow">{t.installEyebrow}</p>
           <h2 class="display">{t.installTitle}</h2>
           <p class="install-body">{t.installBody}</p>
@@ -311,7 +311,7 @@ const scanBars = [
             <a class="btn btn-ghost" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.installArchitecture}</a>
           </div>
         </div>
-        <div class="terminal" data-rise style="--d:120ms" aria-label="Stego source install commands">
+        <div class="terminal" data-reveal aria-label="Stego source install commands">
           <div class="terminal-head">
             <span></span><span></span><span></span>
             <small>stego / source</small>
@@ -329,7 +329,7 @@ const scanBars = [
 
   <section id="license" class="section license-section">
     <div class="container">
-      <div class="license-panel tile" data-rise>
+      <div class="license-panel tile" data-reveal>
         <div class="license-copy">
           <p class="eyebrow">{t.licenseEyebrow}</p>
           <h2 class="display">{t.licenseTitle}</h2>
@@ -354,11 +354,11 @@ const scanBars = [
   </section>
 
   <section class="final-cta">
-    <div class="container final-cta-inner" data-rise>
-      <div class="final-cta-mark" aria-hidden="true"><img src={logoMark} alt="" width="72" height="72" /></div>
-      <h2 class="display">{t.ctaTitle}</h2>
-      <p>{t.ctaSub}</p>
-      <div class="hero-actions">
+    <div class="container final-cta-inner">
+      <div class="final-cta-mark" data-reveal aria-hidden="true"><img src={logoMark} alt="" width="72" height="72" /></div>
+      <h2 class="display" data-reveal>{t.ctaTitle}</h2>
+      <p data-reveal>{t.ctaSub}</p>
+      <div class="hero-actions" data-reveal>
         <a class="btn btn-primary btn-lg" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.ctaPrimary}</a>
         <a class="btn btn-ghost btn-lg" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{t.ctaSecondary}</a>
       </div>
@@ -1412,6 +1412,23 @@ const scanBars = [
     width: 8px;
     height: 15px;
     background: var(--cobalt-highlight);
+  }
+
+  @keyframes caret-blink {
+    0%,
+    45% {
+      opacity: 1;
+    }
+    50%,
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .terminal-caret {
+      animation: caret-blink 1.1s linear infinite;
+    }
   }
 
   .license-section {
