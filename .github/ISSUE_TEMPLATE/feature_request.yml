@@ -1,0 +1,51 @@
+name: Feature request
+description: Propose an improvement or new capability.
+title: "[Feature]: "
+labels:
+  - enhancement
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep one request per issue and search existing issues first.
+        For bugs, regressions, crashes, or reliability problems, use the bug report form instead.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user problem or workflow limitation should this solve?
+      placeholder: When a provider account hits its quota, I need to ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest useful behavior change. Include edge cases and what should not change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence or measurements
+      description: Links, logs, benchmark data, workflow examples, or provider constraints that ground the request. Redact secrets.
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds, existing settings, or simpler designs you considered.
+    validations:
+      required: false
+
+  - type: input
+    id: related
+    attributes:
+      label: Related issues or pull requests
+      description: Existing discussion that should inform this request.

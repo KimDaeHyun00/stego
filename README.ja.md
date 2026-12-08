@@ -1,100 +1,152 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego" width="100%" />
+  <img src="./assets/brand/banner-github.svg" alt="Stego — コーディングエージェントのためのマルチアカウント・コントロールプレーン" width="100%" />
 </p>
 
 <p align="center">
   <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | 日本語 | <a href="./README.zh.md">中文</a>
 </p>
 
+<p align="center">
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
+  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
+</p>
+
 # Stego
 
-Stegoは、Claude Code、Codex、Geminiなどのコーディングエージェントを複数アカウントで運用するための、オープンソースのRustアクセラレーテッド・コントロールプレーンです。レートリミット、コンテキスト切り替え、分散したワークステーション状態を、高速なローカルインターフェースに集約することを目指しています。
+**Stegoは、コーディングエージェントのためのマルチアカウント・コントロールプレーンです。** Claude Code、Codex、Gemini CLIなどのターミナルネイティブなエージェントを、クォータの限界まで使い込む人のために作られています。Stegoは分離されたプロバイダーアカウントをプールにまとめ、アカウントが正常な間はスレッドをそのアカウントに固定し、上限に達した場合でもスレッドを放置せず、フルコンテキストハンドオフによって次に利用可能なアカウントまたはプロバイダーで作業を続けられます。
 
-StegoはMITライセンスのStegoコードベースを起点としながら、クォータを意識したマルチアカウントプールとピクセルディザリングのオブシディアンUIに集中する独立したコミュニティフォークです。
+StegoはMITライセンスのT3 Codeコードベースを起点とした、コミュニティによってメンテナンスされる独立フォークです。現在はクォータ認識オーケストレーション、Rustネイティブのホットパス、高速なマルチサーフェス・コントロールプレーンに注力しています。
 
 > Stegoは非公式フォークであり、T3 Tools, Inc.と提携しているわけでも、承認されているわけでもありません。[NOTICE.md](./NOTICE.md)と[TRADEMARK.md](./TRADEMARK.md)を参照してください。
 
-## なぜStegoか
+> **プロジェクト状態:** プレリリースです。マルチアカウントプール、フェイルオーバーチェーン、Rustプールデーモン、トランスクリプトスキャンはソースツリーに実装済みです。Tauri v2デスクトップシェルは開発基盤であり、まだElectronの代替ではありません。最初のリリースでプリビルド版が公開されるまでは、ソースからビルドしてください。
 
-- **複数アカウントを一つのコックピットに。** 公式CLIプロファイルを分離したまま、Claude Code、Codex、Geminiの作業をローテーションできます。
-- **クォータ認識設計。** 単純なラウンドロビンではなく、使用ウィンドウ、クールダウン、アカウント状態、プロバイダー固有の制約を中心に設計します。
-- **ローカルファーストでリモート対応。** ワークステーションでコントロールプレーンを動かし、別デバイスから接続できます。資格情報は公式CLIの管理領域に残します。
-- **Rustによる高速経路。** Phase 2でプール選択、プロセス監督、ホットパス状態をCargoワークスペースへ移し、Tauri v2デスクトップシェルを計画します。
-- **明快なインターフェース。** オブシディアンの暗色面、コバルトアクセント、ピクセルアート、英語・韓国語・日本語・中国語のローカライズを重視します。
+## Stegoの特徴
 
-## 機能概要
+### 単純なローテーションではなくフェイルオーバーするマルチアカウントプール
 
-- Stegoの実運用向けWebSocketアーキテクチャを継承したマルチスレッド制御
-- 現在はWebクライアント中心。フォーク再構成中もデスクトップ・モバイル互換性を維持
-- Claude Code、Codex、Gemini向けアカウントプールモデル（Phase 2）
-- 資格情報の抽出ではなく公式CLIプロファイルの分離
-- ピクセルディザリングのStegoブランドとホーム/新規スレッドのアートワーク
-- MITライセンスと透明なフォーク帰属表示
+- **ワンクリックのプール作成。** 設定画面で同じプロバイダードライバーのアカウントが2つ以上見つかると、それらのアカウントからワンクリックでプールを作成できます。プールは1つのドライバーに属する複数アカウントを対象とし、Claude Code、Codex、ACP経由のGemini CLI、その他の設定済みプロバイダーインスタンスをサポートします。
+- **スレッド固定アフィニティ。** アカウントが利用可能な間、アクティブなスレッドは同じアカウントに固定されます。メッセージごとに無作為にローテーションするのではなく、プロバイダー側のプロンプトキャッシュの局所性を維持します。
+- **クォータ認識の自動フェイルオーバー。** 使用状況ウィンドウ、クォータクールダウン、レートリミットクールダウン、エラーバックオフ、アカウント優先度が、決定論的な選択ポリシー(`leastUsed`、`earliestReset`、`roundRobin`、`priority`)に反映されます。アクティブなアカウントがクォータの壁に達すると、プールは別のメンバーを自動選択できます。
+- **移動してもコンテキストを保持。** 互換性のある同一ドライバー間の移動では再起動して再開できます。それ以外では、Stegoが可視スレッド履歴からフルコンテキストハンドオフを作成します。プロバイダーをまたぐ移動では常にこのハンドオフ形式を使い、トークンを消費する場合があります。
+
+### クロスプロバイダー・フェイルオーバーチェーン
+
+- プールまたは個別のプロバイダーアカウントを順序付きで連結できます。例: **Claudeプール → Codexプール → Gemini対応ACPアカウント**。
+- スレッドは最初のホップで開始するとチェインにオプトインします。後続のホップは、現在の経路が枯渇した後にだけ試行されます。
+- チェインカーソルは前方向にのみ進み、重複するターゲットとループはスキップされます。フェイルオーバーは静かなプロバイダー切り替えではなく、スレッドのタイムラインに明示的に表示されます。
+
+### 測定値を示すRustネイティブコア
+
+`stego-poold`は、決定論的なプール選択、クールダウンとアフィニティの状態、高性能トランスクリプトスキャンを担当するRustサイドカーデーモンです。Nodeコントロールプレーンは永続状態を所有してデーモンの状態を復元し、Rustがホットパスを処理します。
+
+合計102.89 MiBの合成トランスクリプトコーパスで測定しました(プロバイダー別コーパスを5回ずつスキャン、ウォームアップ後3回実行の中央値、Windows/論理CPU 24個):
+
+- TypeScriptベースラインと比べて並列スキャンが**最大11.31倍高速**(Codexでは11.11倍、独立した8ファイルを並列スキャン)
+- シングルスレッドのスキャンwall timeが**1.67～2.43倍高速**
+- 並列スキャナーのピークRSSがシングルスレッドNodeより**7.16～8.21倍低い**
+- 測定されたスキャンエンジンのスループットは**1.82～2.26 GiB/s**
+
+これらは1台のマシンでの測定値であり、クロスプラットフォームの保証ではありません。方法論、生データ、注意点は[crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md)にあります。
+
+### マルチサーフェスとリモート対応
+
+- クライアント間で共有される型付きコントラクトを持つ、ローカルファーストのWebSocketコントロールプレーン
+- Webクライアント、継承されたElectronデスクトップ互換サーフェス、React Native/Nitroモバイルクライアント
+- 別デバイスからワークステーションを操作できるリモート対応アーキテクチャ
+- `apps/desktop-tauri`には進行中であることを明記した軽量Tauri v2シェルの基盤があり、プロダクション化に残る課題も曖昧にせず文書化されています
+
+### 明確な境界
+
+Stegoは予備のプロバイダーアカウントを作成したり、プロバイダーのクォータルールを回避したり、アカウント選択を隠したりしません。プールのメンバーシップは、ユーザーが利用権を持つプロバイダーインスタンスに対する明示的なユーザー設定です。
 
 ## アーキテクチャ
 
 ```mermaid
 flowchart LR
-  Web[Webクライアント] --> Server[Nodeコントロールプレーンサーバー]
-  Desktop[Tauri v2デスクトップシェル<br/>Phase 2] --> Server
-  Server --> Rust[Rust crates<br/>Phase 2]
-  Rust --> Pool[pool-core<br/>クォータ + アカウント選択]
-  Server --> Claude[Claude Code CLIプロファイル]
-  Server --> Codex[Codex CLIプロファイル]
-  Server --> Gemini[Gemini CLIプロファイル]
+  Web["Webクライアント"] --> Server["Nodeコントロールプレーンサーバー"]
+  Desktop["デスクトップシェル<br/>現在はElectron · Tauri v2は開発中"] --> Server
+  Mobile["モバイルクライアント"] --> Server
+  Server --> Orchestrator["イベントソーシング・オーケストレーター"]
+  Orchestrator --> Poold["stego-poold<br/>Rustサイドカー"]
+  Poold --> Selection["クォータ認識選択<br/>スレッド固定 + クールダウン"]
+  Poold --> Scanner["並列トランスクリプトスキャナー"]
+  Orchestrator --> Chains["順序付きフェイルオーバーチェーン<br/>フルコンテキストハンドオフ"]
+  Orchestrator --> Claude["Claude Codeインスタンス"]
+  Orchestrator --> Codex["Codexインスタンス"]
+  Orchestrator --> Acp["ACPエージェント<br/>Gemini CLIを含む"]
 ```
 
-## リポジトリ構造
+TypeScriptサーバーは、プロバイダー監督、永続化、認証、リモートアクセス、クライアント同期を担う製品コントロールプレーンであり続けます。Rustは所有権が狭く測定可能な場所に導入されています。`packages/contracts`はワイヤ境界として維持されるため、Web、デスクトップ、モバイル、将来のシェル実装はプロトコルをフォークせずに進化できます。
 
-```text
-apps/
-  web/          ReactコントロールプレーンUI
-  server/       WebSocketサーバーとプロバイダーオーケストレーション
-  desktop/      現在のElectronシェル（互換性維持）
-  mobile/       React Nativeクライアント（互換性維持）
-crates/         Rust Cargoワークスペース計画（Phase 2）
-packages/       共有コントラクト、ランタイム、プロバイダー、統合
-assets/brand/   Stego SVGブランドキット
-docs/           アーキテクチャ、ブランド、運用、内部ドキュメント
+現在のアーキテクチャ境界と移行計画は[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)を参照してください。
+
+## インストールとダウンロード
+
+### プリビルド版ダウンロード
+
+まだプリビルドのStegoリリースはありません。プリビルドのダウンロードは、最初のリリースとともに[GitHub Releasesページ](https://github.com/KimDaeHyun00/stego/releases)で公開されます。それまでは再パッケージされたバイナリを信用しないでください。
+
+### ソースからビルド
+
+前提条件:
+
+- Git
+- [Vite+](https://viteplus.dev/guide/)(`vp`がリポジトリで固定されたNodeバージョンをインストールして使用)
+- Rust stable — プールデーモン、トランスクリプトスキャナー、ネイティブヘルパーに必要
+
+必要に応じてVite+をインストールします:
+
+```sh
+curl -fsSL https://vite.plus | bash
+# Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-## 開発クイックスタート
+クローンして開発ビルドを実行します:
 
-```powershell
-git clone -c core.longpaths=true <your-stego-remote> stego
+```sh
+git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git
 cd stego
 vp i
-vp run dev --home-dir "C:/path/to/.stego-dev-home"
+vp run dev
 ```
 
-確認コマンド:
+開発ランナーが出力するペアリングURLを開いてください。最初の開発起動でも`stego-poold`のビルドが試行されます。明示的にビルドする場合は次を実行します:
 
-```powershell
-vp run i18n:check
-vp run check:changed
-vp run typecheck
+```sh
+vp run build:pool-core
 ```
 
-## ロードマップ
+開発サーバーではなく、バンドル済みのローカルサーバービルドが必要な場合:
 
-### Phase 1 — 独立基盤
+```sh
+vp run build:desktop
+node apps/server/dist/bin.mjs
+```
 
-- Stegoブランド、翻訳README、通知文書、リポジトリ文書
-- ホームと新規スレッドヒーローのオブシディアン/コバルトUI
-- MIT帰属を保ちながらStego商標から分離
+パッケージ済みビルドではこのエントリーポイントが`stego`コマンドとして公開されます。上記の直接`node`呼び出しは、ソースツリーにおける同等の実行方法です。内部ワークスペースパッケージは`@stego-dev/*`スコープを使います。
 
-### Phase 2 — Rustアカウントプール
+ランタイム状態は通常`~/.stego`配下に置かれ、明示的な分離には`STEGO_HOME`を利用できます。実験には個別のホームを使い、開発サーバーを稼働中のプロダクション状態ディレクトリに向けないでください。
 
-- アカウント状態、クォータウィンドウ、クールダウン、選択ポリシーの`crates/pool-core`
-- Claude Code、Codex、Gemini公式CLIプロファイルの分離
-- `apps/desktop-tauri`の初期Tauri v2シェル
+## ドキュメント
 
-### Phase 3 — 製品の深化
+- [アーキテクチャ](./docs/ARCHITECTURE.md) — 現在のコントロールプレーン、プールデーモン、フェイルオーバー、デスクトップ境界
+- [開発ランブック](./docs/operations/00_development.md) — セットアップ、ポート、チェック、開発サーバー、ローカル成果物ビルド
+- [トランスクリプトスキャナー結果](./crates/transcript-scan/RESULTS.md) — 適合性確認コーパス、ベンチマーク方法、測定値、注意点
+- [Tauriデスクトップシェル](./apps/desktop-tauri/README.md) — 開発基盤の現状とプロダクション置換基準
+- [ユーザーガイド索引](./docs/user/README.md) — スレッド、プロバイダー、リモートアクセス、設定、ワークフローのガイド
+- [ブランドキット](./docs/BRAND.md) — Stegoのマーク、色、使用ルール
 
-- オーケストレーターとUIのプール認識ルーティング
-- インターフェース全体のローカライズ
-- 移行ツール、リリースパッケージ、互換性テスト
+## コミュニティとコントリビューション
+
+- **バグ報告:** 最小限の再現手順と秘匿情報を除いたログを添えて、[バグ報告フォーム](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml)を使ってください。
+- **機能提案:** 大きなPRを開く前に、まず[機能リクエスト](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml)を提出してください。
+- **セキュリティ:** [セキュリティポリシー](./.github/SECURITY.md)に従い、メンテナーが対応する合理的な機会を得るまで脆弱性を公開しないでください。
+- **プルリクエスト:** 1つのPRで1つの問題だけを扱い、検証結果を含め、提出前に`vp run check:changed`を実行してください。先に[開発ランブック](./docs/operations/00_development.md)を読んでください。
+
+Stegoはプレリリースなので、現在最も価値のある貢献は、再現可能なバグ報告、測定済みの性能データ、ドキュメント修正、アーキテクチャ境界を尊重するスコープを絞った修正です。
 
 ## ライセンスと帰属
 
-StegoはMITライセンスです。Stego原本の著作権とライセンス表示は[LICENSE](./LICENSE)および[NOTICE.md](./NOTICE.md)に保持されています。Stegoの商標、ロゴ、ブランディングはStegoのブランディングとして使用しません。
+Stegoのソースコードは[MIT License](./LICENSE)で提供されています。T3 Code原本の著作権およびライセンス表示は[LICENSE](./LICENSE)と[NOTICE.md](./NOTICE.md)に保持されています。Stegoは非公式プロジェクトであり、独自の名前とピクセルアートブランドを使用します。アップストリームの商標境界については[TRADEMARK.md](./TRADEMARK.md)を参照してください。

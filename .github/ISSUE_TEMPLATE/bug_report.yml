@@ -9,7 +9,7 @@ body:
     attributes:
       value: |
         Use this form for broken behavior, regressions, crashes, or reliability problems.
-        Feature requests belong in [Discussions](https://github.com/KimDaeHyun00/stego/discussions/categories/ideas).
+        Feature requests belong in the [feature request form](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml).
         Search existing issues first and keep the report focused on one problem.
 
   - type: checkboxes
@@ -31,7 +31,10 @@ body:
         - apps/web
         - apps/server
         - apps/desktop
+        - apps/desktop-tauri
         - apps/mobile
+        - Multi-account pools or failover chains
+        - stego-poold or transcript scanning
         - packages/contracts or packages/shared
         - Build, CI, or release tooling
         - Docs
@@ -92,8 +95,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: OS, browser or desktop app version, Node/Bun version, provider/model if relevant.
-      placeholder: macOS 15.3, Chrome 135, Bun 1.3.9, Codex app-server ...
+      description: OS, browser or desktop app version, Node version, provider/model if relevant.
+      placeholder: Windows 11, Chrome 135, Node 26.x, Claude Code ...
 
   - type: textarea
     id: logs
