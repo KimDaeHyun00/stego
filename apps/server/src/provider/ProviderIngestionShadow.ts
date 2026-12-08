@@ -713,18 +713,19 @@ export const layer = Layer.effect(
     };
 
     const poold = yield* PooldClient.make({
-      onProvEvents: (sessionId, batchSeq, events, rawLine) => {
-        const state = sessions.get(sessionId);
-        if (state === undefined) return;
-        guardObservation(state, "daemon-batch", () => {
-          observeDaemonBatch(state, batchSeq, events, rawLine);
-        });
-        if (state.daemonFinalized) {
-          sessions.delete(sessionId);
-          Effect.runFork(finalizeComparison(state));
-        }
-      },
-      onUncorrelatedError: degradeAll,
+      onProvEvents: (sessionId, batchSeq, events, rawLine) =>
+        Effect.sync(() => {
+          const state = sessions.get(sessionId);
+          if (state === undefined) return;
+          guardObservation(state, "daemon-batch", () => {
+            observeDaemonBatch(state, batchSeq, events, rawLine);
+          });
+          if (state.daemonFinalized) {
+            sessions.delete(sessionId);
+            Effect.runFork(finalizeComparison(state));
+          }
+        }),
+      onUncorrelatedError: (message) => Effect.sync(() => degradeAll(message)),
     });
 
     const pumpSession = Effect.fnUntraced(function* (state: SessionState) {

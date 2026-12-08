@@ -895,9 +895,14 @@ export interface PooldClientOptions {
     batchSeq: number,
     events: ReadonlyArray<unknown>,
     rawLine: string,
-  ) => void;
+  ) => Effect.Effect<void, never>;
+  /**
+   * The daemon transport was invalidated (exit, stream close, or decode failure).
+   * Mirror-mode sessions are session-fatal at this point; shadow mode ignores it.
+   */
+  readonly onSessionInvalidated?: (error: PooldClientError) => Effect.Effect<void, never>;
   /** Fire-and-forget command violations are reported by the daemon with uncorrelated id 0. */
-  readonly onUncorrelatedError?: (message: string) => void;
+  readonly onUncorrelatedError?: (message: string) => Effect.Effect<void, never>;
   /** Additional daemon environment, merged over the server process environment. */
   readonly environment?: NodeJS.ProcessEnv;
 }
@@ -1487,12 +1492,14 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
       return;
     }
     if (response.type === "provEvents") {
-      input.onProvEvents?.(response.sessionId, response.batchSeq, response.events, rawLine);
+      if (input.onProvEvents !== undefined) {
+        yield* input.onProvEvents(response.sessionId, response.batchSeq, response.events, rawLine);
+      }
       return;
     }
     if (response.id === 0) {
       const message = response.type === "error" ? response.message : "unknown";
-      input.onUncorrelatedError?.(message);
+      if (input.onUncorrelatedError !== undefined) yield* input.onUncorrelatedError(message);
       yield* Effect.logWarning("Pool daemon rejected a command frame", {
         daemonMessage: message,
       });
@@ -1552,6 +1559,9 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     // Fail waiters before taking the session mutex: startup itself holds that
     // mutex, and a daemon exit during hello must release the handshake promptly.
     yield* failPending(session, error);
+    if (input.onSessionInvalidated !== undefined) {
+      yield* input.onSessionInvalidated(error);
+    }
     yield* mutex.withPermits(1)(closeSessionLocked(error, session));
   });
 

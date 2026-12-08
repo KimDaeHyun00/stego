@@ -1,5 +1,6 @@
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ProviderIngestionMirror from "../../provider/ProviderIngestionMirror.ts";
 import * as ProviderIngestionShadow from "../../provider/ProviderIngestionShadow.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
 import {
@@ -2114,6 +2115,9 @@ export const layerAppServerClientFactory: Layer.Layer<
     const ingestionShadow = yield* Effect.serviceOption(
       ProviderIngestionShadow.ProviderIngestionShadow,
     );
+    const ingestionMirror = yield* Effect.serviceOption(
+      ProviderIngestionMirror.ProviderIngestionMirror,
+    );
 
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
@@ -2152,11 +2156,18 @@ export const layerAppServerClientFactory: Layer.Layer<
         yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
           Effect.sync(release),
         );
-        const shadow = Option.isSome(ingestionShadow)
-          ? yield* ingestionShadow.value.openCodexSession({
+        const mirror = Option.isSome(ingestionMirror)
+          ? yield* ingestionMirror.value.openCodexSession({
               providerSessionId: input.providerSessionId,
             })
           : Option.none();
+        const shadow = Option.isSome(mirror)
+          ? Option.none()
+          : Option.isSome(ingestionShadow)
+            ? yield* ingestionShadow.value.openCodexSession({
+                providerSessionId: input.providerSessionId,
+              })
+            : Option.none();
         const protocolLogger = makeCodexAppServerProtocolLogger({
           nativeEventLogger,
           providerSessionId: input.providerSessionId,
@@ -2166,6 +2177,7 @@ export const layerAppServerClientFactory: Layer.Layer<
           ...(Option.isSome(shadow) ? [shadow.value.protocolLogger] : []),
         ];
         const clientOptions: CodexClient.CodexAppServerClientOptions = {
+          ...(Option.isSome(mirror) ? { incoming: "external" as const } : {}),
           ...(loggers.length === 0
             ? {}
             : {
@@ -2182,11 +2194,18 @@ export const layerAppServerClientFactory: Layer.Layer<
             : {}),
         };
         const context = yield* Layer.build(CodexClient.layerChildProcess(handle, clientOptions));
-        const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+        const baseClient = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
           Effect.provide(context),
         );
-        if (Option.isSome(shadow)) yield* shadow.value.attach(client);
-        return client;
+        if (Option.isSome(mirror)) {
+          yield* mirror.value.attach({ handle, client: baseClient });
+          return {
+            ...baseClient,
+            provcoreMirror: mirror.value.mirror,
+          } satisfies CodexClient.CodexAppServerClient["Service"];
+        }
+        if (Option.isSome(shadow)) yield* shadow.value.attach(baseClient);
+        return baseClient;
       }),
     });
   }),
@@ -5552,6 +5571,64 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           };
           return { node, request, turnItem, nativeQuestionIds };
         });
+
+        if (client.provcoreMirror !== undefined) {
+          yield* client.provcoreMirror.handleTextIncrement((event) =>
+            Effect.gen(function* () {
+              if (event.stream === "agent") {
+                const context = yield* Ref.get(activeTurns).pipe(
+                  Effect.map((turns) => turns.get(event.turnId)),
+                );
+                if (context !== undefined) {
+                  yield* completeProviderRetry(context, yield* DateTime.now);
+                }
+                yield* agentMessageDeltas.ingestIncrement({
+                  turnId: event.turnId,
+                  itemId: event.itemId,
+                  delta: event.text,
+                });
+                return;
+              }
+              if (event.stream === "plan") {
+                const context = yield* awaitActiveTurn(event.turnId);
+                if (context === undefined) return;
+                yield* completeProviderRetry(context, yield* DateTime.now);
+                yield* planDeltas.ingestIncrement({
+                  turnId: event.turnId,
+                  itemId: event.itemId,
+                  delta: event.text,
+                });
+                return;
+              }
+              if (event.index === undefined) return;
+              yield* appendReasoning(
+                { turnId: event.turnId, itemId: event.itemId, delta: event.text },
+                event.stream === "reasoningSummary" ? "summary" : "content",
+                event.index,
+              );
+            }).pipe(Effect.orDie),
+          );
+          yield* client.provcoreMirror.handleOutputIncrement((event) =>
+            Effect.gen(function* () {
+              const context =
+                (yield* Ref.get(activeTurns).pipe(
+                  Effect.map((turns) => turns.get(event.turnId)),
+                )) ?? (yield* Ref.get(settledTurns)).get(event.turnId);
+              if (context === undefined) return;
+              yield* completeProviderRetry(context, yield* DateTime.now);
+              yield* emitProviderEvent({
+                type: "command_output.delta",
+                driver: CODEX_PROVIDER,
+                threadId: context.projectionThreadId,
+                itemId: idAllocator.derive.turnItemFromProviderItem({
+                  driver: CODEX_PROVIDER,
+                  nativeItemId: event.itemId,
+                }),
+                chunk: event.text,
+              });
+            }).pipe(Effect.orDie),
+          );
+        }
 
         yield* client.handleServerNotification("item/agentMessage/delta", (payload) =>
           Effect.gen(function* () {
