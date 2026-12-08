@@ -6,6 +6,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
+import * as PooldBinary from "../pool/PooldBinary.ts";
+import * as ProviderIngestionShadow from "./ProviderIngestionShadow.ts";
 import type * as CursorAgentSdk from "@stego-dev/provider-cursor/server/CursorAgentSdk";
 import * as CursorAgentSdkProcessRunner from "@stego-dev/provider-cursor/server/CursorAgentSdkProcessRunner";
 import * as CursorSdk from "@stego-dev/provider-cursor/server/CursorSdk";
@@ -61,7 +63,9 @@ const resolveCursorWorkerLaunch = Effect.gen(function* () {
 /** Reuse the continuation worker's exact layer reference so memoization shares one queue. */
 export const layer = Layer.mergeAll(
   ClaudeAdapterV2.layerQueryRunner,
-  CodexAdapterV2.layerAppServerClientFactory,
+  CodexAdapterV2.layerAppServerClientFactory.pipe(
+    Layer.provideMerge(ProviderIngestionShadow.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
+  ),
   Layer.unwrap(
     Effect.gen(function* () {
       const path = yield* Path.Path;

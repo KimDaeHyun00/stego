@@ -1,5 +1,6 @@
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ProviderIngestionShadow from "../../provider/ProviderIngestionShadow.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
 import {
   revertCodexThread,
@@ -2110,6 +2111,9 @@ export const layerAppServerClientFactory: Layer.Layer<
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
     const portDiscovery = yield* PortScanner.PortDiscovery;
+    const ingestionShadow = yield* Effect.serviceOption(
+      ProviderIngestionShadow.ProviderIngestionShadow,
+    );
 
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
@@ -2148,22 +2152,41 @@ export const layerAppServerClientFactory: Layer.Layer<
         yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
           Effect.sync(release),
         );
+        const shadow = Option.isSome(ingestionShadow)
+          ? yield* ingestionShadow.value.openCodexSession({
+              providerSessionId: input.providerSessionId,
+            })
+          : Option.none();
         const protocolLogger = makeCodexAppServerProtocolLogger({
           nativeEventLogger,
           providerSessionId: input.providerSessionId,
         });
-        const clientOptions: CodexClient.CodexAppServerClientOptions =
-          protocolLogger === undefined
+        const loggers = [
+          ...(protocolLogger === undefined ? [] : [protocolLogger]),
+          ...(Option.isSome(shadow) ? [shadow.value.protocolLogger] : []),
+        ];
+        const clientOptions: CodexClient.CodexAppServerClientOptions = {
+          ...(loggers.length === 0
             ? {}
             : {
                 logIncoming: true,
-                logOutgoing: true,
-                logger: protocolLogger,
-              };
+                ...(protocolLogger === undefined ? {} : { logOutgoing: true }),
+                logger: (event) =>
+                  Effect.forEach(loggers, (logger) => logger(event), { discard: true }),
+              }),
+          ...(Option.isSome(shadow)
+            ? {
+                onIncomingBytes: shadow.value.observeStdoutBytes,
+                onIncomingBytesEnd: shadow.value.observeStdoutEnd,
+              }
+            : {}),
+        };
         const context = yield* Layer.build(CodexClient.layerChildProcess(handle, clientOptions));
-        return yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+        const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
           Effect.provide(context),
         );
+        if (Option.isSome(shadow)) yield* shadow.value.attach(client);
+        return client;
       }),
     });
   }),

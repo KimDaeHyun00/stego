@@ -594,6 +594,23 @@ const UsageEventResponse = Schema.Struct({
   event: Schema.Unknown,
 });
 
+const ProvOpenedResponse = Schema.Struct({
+  type: Schema.Literal("provOpened"),
+  id: Schema.Number,
+});
+
+const ProvClosedResponse = Schema.Struct({
+  type: Schema.Literal("provClosed"),
+  id: Schema.Number,
+});
+
+const ProvEventsResponse = Schema.Struct({
+  type: Schema.Literal("provEvents"),
+  sessionId: Schema.String,
+  batchSeq: Schema.Number,
+  events: Schema.Array(Schema.Unknown),
+});
+
 const UsageIngestionFingerprintResponse = Schema.Struct({
   type: Schema.Literal("usageIngestionFingerprint"),
   id: Schema.Number,
@@ -627,6 +644,9 @@ const PooldWireResponse = Schema.Union([
   UsageSummaryResultResponse,
   UsageSubscribedResponse,
   UsageEventResponse,
+  ProvOpenedResponse,
+  ProvClosedResponse,
+  ProvEventsResponse,
   UsageIngestionFingerprintResponse,
   ErrorResponse,
 ]);
@@ -822,6 +842,23 @@ export interface PooldCommandSurface {
     },
     PooldClientError
   >;
+  readonly provOpen: (input: {
+    readonly sessionId: string;
+    readonly provider: "codex-app-server";
+    readonly config?: {
+      readonly flushIntervalMs?: number;
+      readonly maxMessageBytes?: number;
+    };
+  }) => Effect.Effect<void, PooldClientError>;
+  /** Fire-and-forget byte-plane command. Daemon protocol violations surface on uncorrelated id 0. */
+  readonly provInBytes: (input: {
+    readonly sessionId: string;
+    readonly seq: number;
+    readonly bytesBase64: string;
+  }) => Effect.Effect<void, PooldClientError>;
+  /** Fire-and-forget EOF marker. */
+  readonly provInEof: (sessionId: string) => Effect.Effect<void, PooldClientError>;
+  readonly provClose: (sessionId: string) => Effect.Effect<void, PooldClientError>;
 }
 
 export interface PooldClientService extends PooldCommandSurface {
@@ -849,6 +886,18 @@ export interface PooldClientOptions {
   ) => Effect.Effect<void, PooldClientError>;
   /** Asynchronous usage event frames are not request responses; they are correlated by subscriptionId. */
   readonly onUsageEvent?: (subscriptionId: number, event: unknown) => void;
+  /**
+   * Asynchronous provcore batches are not request responses. `rawLine` is the daemon
+   * output line before JSON parsing; raw passthrough events are spliced into it verbatim.
+   */
+  readonly onProvEvents?: (
+    sessionId: string,
+    batchSeq: number,
+    events: ReadonlyArray<unknown>,
+    rawLine: string,
+  ) => void;
+  /** Fire-and-forget command violations are reported by the daemon with uncorrelated id 0. */
+  readonly onUncorrelatedError?: (message: string) => void;
   /** Additional daemon environment, merged over the server process environment. */
   readonly environment?: NodeJS.ProcessEnv;
 }
@@ -877,6 +926,10 @@ type PooldOperation =
   | "usageSummarize"
   | "usageSubscribe"
   | "usageIngestionFingerprint"
+  | "provOpen"
+  | "provInBytes"
+  | "provInEof"
+  | "provClose"
   | "waitForExit";
 
 interface PendingRequest {
@@ -897,6 +950,53 @@ interface PooldSession extends PooldSessionTransport {
   capabilities: ReadonlyArray<string>;
   readonly scope: Scope.Closeable;
 }
+
+const makePooldLineCapture = () => {
+  const decoder = new TextDecoder();
+  const lines: Array<string> = [];
+  let pending: Array<Uint8Array> = [];
+  let pendingBytes = 0;
+
+  const pushLine = (bytes: Uint8Array) => {
+    const line = decoder.decode(bytes);
+    if (line.trim().length > 0) lines.push(line);
+  };
+
+  const appendLinePart = (part: Uint8Array) => {
+    if (part.byteLength === 0) return;
+    pending.push(part);
+    pendingBytes += part.byteLength;
+  };
+
+  const finishLine = (part: Uint8Array) => {
+    appendLinePart(part);
+    const bytes = new Uint8Array(pendingBytes);
+    let offset = 0;
+    for (const pendingPart of pending) {
+      bytes.set(pendingPart, offset);
+      offset += pendingPart.byteLength;
+    }
+    pending = [];
+    pendingBytes = 0;
+    pushLine(bytes);
+  };
+
+  return {
+    accept: (chunk: Uint8Array) => {
+      let start = 0;
+      for (;;) {
+        const newline = chunk.indexOf(0x0a, start);
+        if (newline === -1) {
+          if (start < chunk.byteLength) appendLinePart(chunk.subarray(start));
+          return;
+        }
+        finishLine(chunk.subarray(start, newline));
+        start = newline + 1;
+      }
+    },
+    next: () => lines.shift(),
+  };
+};
 
 const isDecodeFailed = Schema.is(PooldDecodeFailed);
 
@@ -1311,6 +1411,48 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
               ),
         ),
       ),
+    provOpen: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "provOpen", {
+          type: "provOpen",
+          sessionId: input.sessionId,
+          provider: input.provider,
+          config: input.config ?? {},
+        }),
+        "provOpen",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "provOpened"
+            ? Effect.void
+            : unexpectedResponse("provOpen", "provOpened", response),
+        ),
+      ),
+    provInBytes: (input) =>
+      writeFrame(session, "provInBytes", {
+        type: "provInBytes",
+        sessionId: input.sessionId,
+        seq: input.seq,
+        bytes: input.bytesBase64,
+      }),
+    provInEof: (sessionId) =>
+      writeFrame(session, "provInEof", {
+        type: "provInEof",
+        sessionId,
+      }),
+    provClose: (sessionId) =>
+      withRequestTimeout(
+        requestOnSession(session, "provClose", {
+          type: "provClose",
+          sessionId,
+        }),
+        "provClose",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "provClosed"
+            ? Effect.void
+            : unexpectedResponse("provClose", "provClosed", response),
+        ),
+      ),
   };
 }
 
@@ -1338,14 +1480,21 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
   const processResponse = Effect.fnUntraced(function* (
     session: PooldSessionTransport,
     response: PooldWireResponse,
+    rawLine: string,
   ) {
     if (response.type === "usageEvent") {
       input.onUsageEvent?.(response.subscriptionId, response.event);
       return;
     }
+    if (response.type === "provEvents") {
+      input.onProvEvents?.(response.sessionId, response.batchSeq, response.events, rawLine);
+      return;
+    }
     if (response.id === 0) {
+      const message = response.type === "error" ? response.message : "unknown";
+      input.onUncorrelatedError?.(message);
       yield* Effect.logWarning("Pool daemon rejected a command frame", {
-        daemonMessage: response.type === "error" ? response.message : "unknown",
+        daemonMessage: message,
       });
       return;
     }
@@ -1447,14 +1596,20 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
       scope: sessionScope,
     };
 
-    const responseFiber = yield* handle.stdout.pipe(
+    const lineCapture = input.onProvEvents === undefined ? undefined : makePooldLineCapture();
+    const stdout =
+      lineCapture === undefined
+        ? handle.stdout
+        : handle.stdout.pipe(Stream.tap((chunk) => Effect.sync(() => lineCapture.accept(chunk))));
+    const responseFiber = yield* stdout.pipe(
       Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
       Stream.mapEffect((value) =>
         decodePooldResponse(value).pipe(
+          Effect.map((response) => ({ line: lineCapture?.next() ?? "", response })),
           Effect.mapError((cause) => new PooldDecodeFailed({ cause })),
         ),
       ),
-      Stream.runForEach((response) => processResponse(session, response)),
+      Stream.runForEach(({ line, response }) => processResponse(session, response, line)),
       Effect.mapError((cause) =>
         isDecodeFailed(cause) ? cause : new PooldDecodeFailed({ cause }),
       ),
@@ -1694,6 +1849,27 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     return yield* session.commands.usageIngestionFingerprint();
   });
 
+  const provOpen: PooldClient["Service"]["provOpen"] = Effect.fn("PooldClient.provOpen")(
+    function* (input) {
+      const session = yield* acquireSession;
+      return yield* session.commands.provOpen(input);
+    },
+  );
+  const provInBytes: PooldClient["Service"]["provInBytes"] = Effect.fnUntraced(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.provInBytes(input);
+  });
+  const provInEof: PooldClient["Service"]["provInEof"] = Effect.fnUntraced(function* (sessionId) {
+    const session = yield* acquireSession;
+    return yield* session.commands.provInEof(sessionId);
+  });
+  const provClose: PooldClient["Service"]["provClose"] = Effect.fn("PooldClient.provClose")(
+    function* (sessionId) {
+      const session = yield* acquireSession;
+      return yield* session.commands.provClose(sessionId);
+    },
+  );
+
   const capabilities: PooldClient["Service"]["capabilities"] = Effect.map(
     acquireSession,
     (session) => session.capabilities,
@@ -1726,6 +1902,10 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     usageSummarize,
     usageSubscribe,
     usageIngestionFingerprint,
+    provOpen,
+    provInBytes,
+    provInEof,
+    provClose,
     capabilities,
     stop,
   });
