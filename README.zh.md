@@ -41,14 +41,14 @@ Stego 以 MIT 许可的 T3 Code 代码库为起点，现在是由社区维护的
 
 `stego-poold` 是一个 Rust sidecar 守护进程，负责确定性的池选择、冷却与亲和状态，以及高性能转录扫描。Node 控制平面保存持久状态并恢复守护进程状态，Rust 则处理热路径。
 
-在合计 102.89 MiB 的合成转录语料上测量（每个提供商语料扫描五遍，热身后三次运行取中位数，Windows/24 个逻辑 CPU）：
+在采用 M1 scan-cache 下推的使用量/转录扫描路径上进行端到端测量（符合提供商形态的合成语料各约 52 MiB，热身后三次计时取中位数，搭载 i7-13700 的 Windows 机器）：
 
-- 相比 TypeScript 基线，并行扫描**最高快 11.31 倍**（Codex 为 11.11 倍，并行扫描 8 个独立文件）
-- 单线程扫描实际耗时**快 1.67–2.43 倍**
-- 并行扫描器的峰值 RSS 比单线程 Node **改善 7.16–8.21 倍**
-- 测得扫描引擎吞吐量为 **1.82–2.26 GiB/s**
+- **Claude 使用量扫描：** TypeScript 基线 142.8 ms → scan-cache 路径 25.1 ms，端到端**快 5.68 倍**。
+- **Codex 使用量扫描：** TypeScript 基线 182.0 ms → scan-cache 路径 31.3 ms，端到端**快 5.82 倍**。
+- 采用紧凑 scan-cache 行后，**传输负载较此前的 full-object 守护进程响应减少 82–90%**，且结果与 TypeScript 结果逐字节一致。
+- 扫描引擎单独运行的微基准仍显示，Claude 并行扫描最高 **11.31 倍**、Codex 为 **11.11 倍**；峰值 RSS 在 Claude 和 Codex 上分别低 **7.16 倍**和 **8.21 倍**。这些范围更窄的数字只是辅助信息，以上端到端测量为主。
 
-这些数字来自一台机器上的测量，不是跨平台保证。方法、原始数据和注意事项见 [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md)。
+这些数字是在一台机器上使用合成提供商语料测得的，不是跨平台保证。方法、原始数据和注意事项见 [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md)。
 
 ### 多端与远程就绪
 

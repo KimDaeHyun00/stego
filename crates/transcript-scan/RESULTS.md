@@ -125,3 +125,30 @@ node bench/bench_ts.mjs bench/data/claude --provider claude 5 ../../stego
   especially expensive.
 - Numbers are Windows measurements on one machine and should be treated as directional, not as a
   cross-platform guarantee.
+
+## Addendum: M1 end-to-end usage-scan measurements
+
+Date: 2026-12-08. Commit context: `09a51baaa7` (M1 scan-cache pushdown merge).
+
+The results above are raw scan-engine microbenchmarks: they isolate parsing and scanning throughput
+and memory. After the M1 scan-cache pushdown shipped, `apps/server/scripts/bench-usage-scan.ts`
+measured the production-shaped usage/transcript scanning path end to end. The comparison covers the
+TypeScript reader baseline at production concurrency versus the wired daemon `scanBatch` path. The
+daemon-side measurement includes transport, JSON processing, file-identity injection, and post-scan
+dedupe or projection decoding. The synthetic provider-shaped corpus was about 52 MiB per provider
+corpus; results are the median of three timed runs after warm-up on Windows with an i7-13700.
+
+| provider | TypeScript baseline | scan-cache wired path | end-to-end speedup | result parity |
+| -------- | ------------------: | --------------------: | -----------------: | ------------- |
+| Claude   |            142.8 ms |               25.1 ms |          **5.68x** | byte-exact    |
+| Codex    |            182.0 ms |               31.3 ms |          **5.82x** | byte-exact    |
+
+Additional measurements and interpretation:
+
+- Compact scan-cache rows reduced the wire payload by **82–90%** versus the previous full-object
+  daemon response.
+- The strict canonical-record comparison was byte-exact against the TypeScript results; the harness
+  fails the run when that identity check mismatches.
+- These end-to-end numbers are the headline for the usage/transcript scanning path. The earlier
+  11.31x/11.11x parallel-scan speedups and 7.16x/8.21x lower peak RSS remain valid raw scan-engine
+  microbenchmarks, but they measure a narrower part of the path.
