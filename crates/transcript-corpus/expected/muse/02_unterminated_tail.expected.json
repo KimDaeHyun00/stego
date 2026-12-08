@@ -1,0 +1,69 @@
+{
+  "fixture": "fixtures/muse/02_unterminated_tail.jsonl",
+  "inputBytes": 868,
+  "inputSha256": "f6d6b4c85e6c2f2d18540a658fb3e98989dae8cee9d84c34c941377042cc8645",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3164695075,
+    "guardLength": 64,
+    "resumeOffset": 432,
+    "state": null
+  },
+  "provider": "muse",
+  "records": [
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 8,
+        "uncachedInputTokens": 30
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 8,
+        "uncachedInputTokens": 30
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": [
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578401000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 8,
+        "uncachedInputTokens": 30
+      }
+    }
+  ]
+}

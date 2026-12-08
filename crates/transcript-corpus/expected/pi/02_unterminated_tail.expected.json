@@ -1,0 +1,74 @@
+{
+  "fixture": "fixtures/pi/02_unterminated_tail.jsonl",
+  "inputBytes": 773,
+  "inputSha256": "9069e0f11869a305fc5ef93a7ab6544be7bd24f000d8135d644e28082eb65333",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 441756560,
+    "guardLength": 64,
+    "resumeOffset": 407,
+    "state": {
+      "sessionId": "tail-session"
+    }
+  },
+  "provider": "pi",
+  "records": [
+    {
+      "dedupeKey": "[\"pi\",\"committed\",\"2026-08-01T10:00:00Z\",\"anthropic/actual-model\"]",
+      "model": "anthropic/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 1,
+      "sessionId": "tail-session",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "[\"pi\",\"committed\",\"2026-08-01T10:00:00Z\",\"anthropic/actual-model\"]",
+      "model": "anthropic/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 1,
+      "sessionId": "tail-session",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": [
+    {
+      "dedupeKey": "[\"pi\",\"tail-row\",\"2026-08-01T10:05:00Z\",\"anthropic/actual-model\"]",
+      "model": "anthropic/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 1,
+      "sessionId": "tail-session",
+      "speed": "standard",
+      "timestampMs": 1785578700000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    }
+  ]
+}

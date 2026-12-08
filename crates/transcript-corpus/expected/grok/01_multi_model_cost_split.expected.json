@@ -1,0 +1,118 @@
+{
+  "fixture": "fixtures/grok/01_multi_model_cost_split.jsonl",
+  "inputBytes": 1719,
+  "inputSha256": "755f3e085db967f5e66a4a590f5db66600729c987123d3e2951dc7f7248ad6f9",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 1586191616,
+    "guardLength": 64,
+    "resumeOffset": 1719,
+    "state": null
+  },
+  "provider": "grok",
+  "records": [
+    {
+      "dedupeKey": "grok-session:prompt-1:1786372566485.5:grok-4.5",
+      "model": "grok-4.5",
+      "modelCalls": 2,
+      "provider": "grok",
+      "reportedCostUsd": 0.4,
+      "sessionId": "grok-session",
+      "speed": "standard",
+      "timestampMs": 1786372566485.5,
+      "totals": {
+        "cacheCreationTokens": 50,
+        "cachedInputTokens": 100,
+        "outputTokens": 60,
+        "reasoningTokens": 60,
+        "uncachedInputTokens": 450
+      }
+    },
+    {
+      "dedupeKey": "grok-session:prompt-1:1786372566485.5:grok-free",
+      "model": "grok-free",
+      "provider": "grok",
+      "reportedCostUsd": 0.6,
+      "sessionId": "grok-session",
+      "speed": "standard",
+      "timestampMs": 1786372566485.5,
+      "totals": {
+        "cacheCreationTokens": 50,
+        "cachedInputTokens": 100,
+        "outputTokens": 40,
+        "reasoningTokens": 10,
+        "uncachedInputTokens": 250
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "grok",
+      "provider": "grok",
+      "reportedCostUsd": null,
+      "sessionId": "grok-session",
+      "speed": "standard",
+      "timestampMs": 1786372567000,
+      "totals": {
+        "cacheCreationTokens": 1,
+        "cachedInputTokens": 2,
+        "outputTokens": 5,
+        "reasoningTokens": 5,
+        "uncachedInputTokens": 7
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "grok-session:prompt-1:1786372566485.5:grok-4.5",
+      "model": "grok-4.5",
+      "modelCalls": 2,
+      "provider": "grok",
+      "reportedCostUsd": 0.4,
+      "sessionId": "grok-session",
+      "speed": "standard",
+      "timestampMs": 1786372566485.5,
+      "totals": {
+        "cacheCreationTokens": 50,
+        "cachedInputTokens": 100,
+        "outputTokens": 60,
+        "reasoningTokens": 60,
+        "uncachedInputTokens": 450
+      }
+    },
+    {
+      "dedupeKey": "grok-session:prompt-1:1786372566485.5:grok-free",
+      "model": "grok-free",
+      "provider": "grok",
+      "reportedCostUsd": 0.6,
+      "sessionId": "grok-session",
+      "speed": "standard",
+      "timestampMs": 1786372566485.5,
+      "totals": {
+        "cacheCreationTokens": 50,
+        "cachedInputTokens": 100,
+        "outputTokens": 40,
+        "reasoningTokens": 10,
+        "uncachedInputTokens": 250
+      }
+    },
+    {
+      "dedupeKey": null,
+      "model": "grok",
+      "provider": "grok",
+      "reportedCostUsd": null,
+      "sessionId": "grok-session",
+      "speed": "standard",
+      "timestampMs": 1786372567000,
+      "totals": {
+        "cacheCreationTokens": 1,
+        "cachedInputTokens": 2,
+        "outputTokens": 5,
+        "reasoningTokens": 5,
+        "uncachedInputTokens": 7
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

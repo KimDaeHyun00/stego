@@ -1,0 +1,132 @@
+{
+  "fixture": "fixtures/muse/01_runtime_session_envelopes.jsonl",
+  "inputBytes": 4226,
+  "inputSha256": "44ce32307315a563ea607bda3375da97a65b354afc24f63a3442358fa74151be",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 3164695075,
+    "guardLength": 64,
+    "resumeOffset": 4226,
+    "state": null
+  },
+  "provider": "muse",
+  "records": [
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 8,
+        "uncachedInputTokens": 30
+      }
+    },
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 8,
+        "uncachedInputTokens": 30
+      }
+    },
+    {
+      "dedupeKey": "[\"muse\",\"review\"]",
+      "model": "priced-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "child",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 20,
+        "uncachedInputTokens": 40
+      }
+    },
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 30,
+        "outputTokens": 10,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 60
+      }
+    },
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 0,
+        "outputTokens": 10,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 90
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "[\"muse\",\"source-run\"]",
+      "model": "muse-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 10,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 8,
+        "uncachedInputTokens": 90
+      }
+    },
+    {
+      "dedupeKey": "[\"muse\",\"review\"]",
+      "model": "priced-model",
+      "provider": "muse",
+      "reportedCostUsd": null,
+      "sessionId": "child",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 60,
+        "outputTokens": 20,
+        "reasoningTokens": 20,
+        "uncachedInputTokens": 40
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

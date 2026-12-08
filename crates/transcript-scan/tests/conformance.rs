@@ -56,7 +56,7 @@ fn corpus_fixtures_match_golden_outputs() {
     let mut failures = Vec::new();
     let mut total = 0usize;
 
-    for provider in [Provider::Claude, Provider::Codex] {
+    for provider in Provider::ALL {
         let provider_name = provider.as_str();
         let fixture_dir = root.join("fixtures").join(provider_name);
         let expected_dir = root.join("expected").join(provider_name);

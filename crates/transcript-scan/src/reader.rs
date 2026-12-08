@@ -1,4 +1,6 @@
+use std::fmt::{Display, Formatter};
 use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -7,21 +9,54 @@ use memmap2::MmapOptions;
 use sha2::{Digest, Sha256};
 
 use crate::claude::parse_claude_line;
-use crate::codex::{parse_codex_line, CodexScanState};
+use crate::codex::{decode_codex_scan_state, parse_codex_line, CodexScanState};
 use crate::dedupe::dedupe_within_file;
+use crate::grok::parse_grok_line;
+use crate::muse::parse_muse_line;
+use crate::pi::{parse_pi_line, PiScanState};
 use crate::types::{
-    ConformanceDocument, Provider, TranscriptParsePosition, TranscriptParseResult, UsageRecord,
+    ConformanceDocument, Provider, ResumePosition, TranscriptParsePosition, TranscriptParseResult,
+    UsageRecord,
 };
 
 pub const GUARD_LENGTH: u64 = 64;
+const MAX_SAFE_INTEGER_U64: u64 = 9_007_199_254_740_991;
 
-// The Codex state is intentionally inline: it is cloned once per file for speculative tail parsing,
-// and avoiding a permanent extra allocation matters more than the unused bytes in Claude scans.
+#[derive(Debug)]
+pub enum ScanError {
+    Io(std::io::Error),
+    /// The incremental snapshot was coherent when read, but the file size changed before commit-time
+    /// validation completed. Callers must treat this as dirty and retry/reconcile rather than cache it.
+    FileChanged,
+}
+
+impl Display for ScanError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => write!(formatter, "{error}"),
+            Self::FileChanged => write!(formatter, "file changed while scanning"),
+        }
+    }
+}
+
+impl std::error::Error for ScanError {}
+
+impl From<std::io::Error> for ScanError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+// Stateful variants are intentionally inline: they are cloned once per file for speculative tail
+// parsing, and avoiding a permanent extra allocation matters more than unused bytes in stateless scans.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 enum ScannerState {
     Claude,
     Codex(CodexScanState),
+    Grok,
+    Pi(PiScanState),
+    Muse,
 }
 
 impl ScannerState {
@@ -29,27 +64,71 @@ impl ScannerState {
         match provider {
             Provider::Claude => Self::Claude,
             Provider::Codex => Self::Codex(CodexScanState::initial()),
+            Provider::Grok => Self::Grok,
+            Provider::Pi => Self::Pi(PiScanState::initial()),
+            Provider::Muse => Self::Muse,
+        }
+    }
+
+    fn provider(&self) -> Provider {
+        match self {
+            Self::Claude => Provider::Claude,
+            Self::Codex(_) => Provider::Codex,
+            Self::Grok => Provider::Grok,
+            Self::Pi(_) => Provider::Pi,
+            Self::Muse => Provider::Muse,
         }
     }
 
     fn encoded(&self) -> serde_json::Value {
         match self {
-            Self::Claude => serde_json::Value::Null,
+            Self::Claude | Self::Grok | Self::Muse => serde_json::Value::Null,
             Self::Codex(state) => serde_json::to_value(state).unwrap_or(serde_json::Value::Null),
+            Self::Pi(state) => serde_json::to_value(state).unwrap_or(serde_json::Value::Null),
         }
     }
 
     fn malformed_records(&self) -> Vec<i64> {
         match self {
-            Self::Claude => Vec::new(),
+            Self::Claude | Self::Grok | Self::Pi(_) | Self::Muse => Vec::new(),
             Self::Codex(state) => state.malformed_timestamps(),
         }
+    }
+
+    /// TypeScript serializes committed state, then decodes that serialization into the tail copy.
+    /// Perform the same round trip instead of sharing mutable parser state with speculative tail rows.
+    fn serialized_copy(&self) -> Self {
+        let provider = self.provider();
+        if !provider_is_stateful(provider) {
+            return self.clone();
+        }
+        let encoded = self.encoded();
+        decode_scanner_state(provider, &encoded).unwrap_or_else(|| self.clone())
+    }
+}
+
+fn provider_is_stateful(provider: Provider) -> bool {
+    matches!(provider, Provider::Codex | Provider::Pi)
+}
+
+fn decode_scanner_state(provider: Provider, value: &serde_json::Value) -> Option<ScannerState> {
+    match provider {
+        Provider::Claude => Some(ScannerState::Claude),
+        Provider::Grok => Some(ScannerState::Grok),
+        Provider::Muse => Some(ScannerState::Muse),
+        Provider::Pi => serde_json::from_value::<PiScanState>(value.clone())
+            .ok()
+            .map(ScannerState::Pi),
+        Provider::Codex => decode_codex_scan_state(value).map(ScannerState::Codex),
     }
 }
 
 fn marker_matcher(provider: Provider) -> &'static AhoCorasick {
     static CLAUDE_MARKERS: OnceLock<AhoCorasick> = OnceLock::new();
     static CODEX_MARKERS: OnceLock<AhoCorasick> = OnceLock::new();
+    static GROK_MARKERS: OnceLock<AhoCorasick> = OnceLock::new();
+    static PI_MARKERS: OnceLock<AhoCorasick> = OnceLock::new();
+    static MUSE_MARKERS: OnceLock<AhoCorasick> = OnceLock::new();
     match provider {
         Provider::Claude => CLAUDE_MARKERS.get_or_init(|| {
             AhoCorasick::new([b"\"usage\"".as_slice()]).expect("valid marker automaton")
@@ -61,6 +140,20 @@ fn marker_matcher(provider: Provider) -> &'static AhoCorasick {
                 b"\"turn_context\"".as_slice(),
                 b"\"thread_settings_applied\"".as_slice(),
                 b"\"session_meta\"".as_slice(),
+            ])
+            .expect("valid marker automaton")
+        }),
+        Provider::Grok => GROK_MARKERS.get_or_init(|| {
+            AhoCorasick::new([b"\"turn_completed\"".as_slice()]).expect("valid marker automaton")
+        }),
+        Provider::Pi => PI_MARKERS.get_or_init(|| {
+            AhoCorasick::new([b"\"usage\"".as_slice(), b"\"session\"".as_slice()])
+                .expect("valid marker automaton")
+        }),
+        Provider::Muse => MUSE_MARKERS.get_or_init(|| {
+            AhoCorasick::new([
+                b"\"model_completed\"".as_slice(),
+                b"\"automated_review_completed\"".as_slice(),
             ])
             .expect("valid marker automaton")
         }),
@@ -94,6 +187,11 @@ fn parse_marked_line_bytes(
         (Provider::Codex, ScannerState::Codex(codex_state)) => {
             out.extend(parse_codex_line(&text, codex_state));
         }
+        (Provider::Grok, ScannerState::Grok) => out.extend(parse_grok_line(&text)),
+        (Provider::Pi, ScannerState::Pi(pi_state)) => {
+            out.extend(parse_pi_line(&text, pi_state));
+        }
+        (Provider::Muse, ScannerState::Muse) => out.extend(parse_muse_line(&text)),
         _ => unreachable!("scanner state does not match provider"),
     }
 }
@@ -109,7 +207,9 @@ fn parse_line_bytes(
     }
 }
 
-fn fnv1a(bytes: &[u8]) -> u32 {
+/// Exact TypeScript FNV-1a port: xor the byte first, then unsigned wrapping multiplication by the
+/// 32-bit FNV prime. Reversing those operations or using a signed product produces a different guard.
+pub fn fnv1a_32(bytes: &[u8]) -> u32 {
     let mut hash = 0x811c9dc5u32;
     for byte in bytes {
         hash ^= u32::from(*byte);
@@ -118,20 +218,32 @@ fn fnv1a(bytes: &[u8]) -> u32 {
     hash
 }
 
-/// Scan a complete byte slice. Line splitting still follows only byte 0x0A. Instead of visiting
-/// every physical line, one Aho-Corasick pass over the committed prefix finds every line that can
-/// affect usage; line boundaries are then recovered with local reverse/forward newline searches.
-/// This preserves the TypeScript byte-marker gate while avoiding several full-input scans.
-fn scan_bytes(data: &[u8], provider: Provider) -> TranscriptParseResult {
+struct ScanCore {
+    records: Vec<UsageRecord>,
+    tail_records: Vec<UsageRecord>,
+    malformed_records: Vec<i64>,
+    resume_offset: u64,
+    state: serde_json::Value,
+}
+
+/// Scan bytes whose first byte is at `base_offset` in the logical uncompressed transcript. The base
+/// is always immediately after a LF (or zero), so physical line reconstruction inside the window is
+/// identical to the streaming TypeScript reader. Only bytes in this window are parsed.
+fn scan_window_bytes(
+    data: &[u8],
+    provider: Provider,
+    base_offset: u64,
+    initial_state: ScannerState,
+) -> ScanCore {
     let matcher = marker_matcher(provider);
-    let mut state = ScannerState::new(provider);
+    let mut state = initial_state;
     let mut records = Vec::new();
 
-    // resumeOffset is immediately after the final committed LF, or zero when no LF exists.
-    let resume_offset = memchr::memrchr(0x0a, data)
-        .map(|index| index as u64 + 1)
+    // resumeOffset is immediately after the final committed LF within this window. With no new LF
+    // it remains at the scan's starting offset rather than rewinding to zero.
+    let committed_len = memchr::memrchr(0x0a, data)
+        .map(|index| index + 1)
         .unwrap_or(0);
-    let committed_len = resume_offset as usize;
     let committed = &data[..committed_len];
 
     let mut active_line_end = 0usize;
@@ -159,9 +271,10 @@ fn scan_bytes(data: &[u8], provider: Provider) -> TranscriptParseResult {
         );
     }
 
-    // Parse unfinished tails against copied state so the next scan can replay from resumeOffset.
+    // Parse unfinished tails against a serialized-then-decoded state copy so the next scan can
+    // replay from resumeOffset and tail-only mutations cannot leak into committed state.
     let encoded_state = state.encoded();
-    let mut tail_state = state.clone();
+    let mut tail_state = state.serialized_copy();
     let mut tail_records = Vec::new();
     let tail = &data[committed_len..];
     if !tail.is_empty() {
@@ -169,34 +282,188 @@ fn scan_bytes(data: &[u8], provider: Provider) -> TranscriptParseResult {
     }
     let malformed_records = tail_state.malformed_records();
 
-    let guard_length = GUARD_LENGTH.min(resume_offset);
-    let guard_hash = if guard_length > 0 {
-        let start = (resume_offset - guard_length) as usize;
-        fnv1a(&data[start..committed_len])
-    } else {
-        0
-    };
-
-    TranscriptParseResult {
+    ScanCore {
         records,
         tail_records,
         malformed_records,
-        position: TranscriptParsePosition {
-            resume_offset,
+        resume_offset: base_offset + committed_len as u64,
+        state: encoded_state,
+    }
+}
+
+fn position_with_guard(
+    core: ScanCore,
+    guard_bytes: impl FnOnce(u64, u64) -> std::io::Result<Vec<u8>>,
+) -> std::io::Result<(TranscriptParsePosition, ScanCore)> {
+    let guard_length = GUARD_LENGTH.min(core.resume_offset);
+    let guard_hash = if guard_length > 0 {
+        let start = core.resume_offset - guard_length;
+        fnv1a_32(&guard_bytes(start, guard_length)?)
+    } else {
+        0
+    };
+    Ok((
+        TranscriptParsePosition {
+            resume_offset: core.resume_offset,
             guard_length,
             guard_hash,
-            state: encoded_state,
+            state: core.state.clone(),
         },
+        core,
+    ))
+}
+
+/// Scan a complete uncompressed byte slice with no prior resume position.
+fn scan_bytes(data: &[u8], provider: Provider) -> TranscriptParseResult {
+    let core = scan_window_bytes(data, provider, 0, ScannerState::new(provider));
+    let data_len = data.len() as u64;
+    let (position, core) = position_with_guard(core, |start, length| {
+        let end = start + length;
+        if end > data_len {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "guard window extends beyond transcript bytes",
+            ));
+        }
+        Ok(data[start as usize..end as usize].to_vec())
+    })
+    .expect("in-memory whole-file guard windows are always readable");
+
+    TranscriptParseResult {
+        records: core.records,
+        tail_records: core.tail_records,
+        malformed_records: core.malformed_records,
+        position,
         resumed: false,
     }
 }
 
+#[cfg(unix)]
+fn read_exact_at(file: &File, offset: u64, length: u64) -> std::io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+
+    let mut bytes = vec![0; length as usize];
+    file.read_exact_at(&mut bytes, offset)?;
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn read_exact_at(file: &File, offset: u64, length: u64) -> std::io::Result<Vec<u8>> {
+    use std::os::windows::fs::FileExt;
+
+    let mut bytes = vec![0; length as usize];
+    let mut filled = 0usize;
+    while filled < bytes.len() {
+        let read = file.seek_read(&mut bytes[filled..], offset + filled as u64)?;
+        if read == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "short positional read",
+            ));
+        }
+        filled += read;
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn read_exact_at(file: &File, offset: u64, length: u64) -> std::io::Result<Vec<u8>> {
+    let mut clone = file.try_clone()?;
+    clone.seek(SeekFrom::Start(offset))?;
+    let mut bytes = vec![0; length as usize];
+    clone.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn valid_resume_state(
+    provider: Provider,
+    position: &ResumePosition,
+) -> Option<(u64, ScannerState)> {
+    if position.resume_offset == 0
+        || position.resume_offset > MAX_SAFE_INTEGER_U64
+        || position.guard_length == 0
+        || position.guard_length > GUARD_LENGTH
+        || position.guard_length > position.resume_offset
+    {
+        return None;
+    }
+    if provider_is_stateful(provider) {
+        if position.state.is_null() {
+            return None;
+        }
+        let state = decode_scanner_state(provider, &position.state)?;
+        Some((position.resume_offset, state))
+    } else {
+        Some((position.resume_offset, ScannerState::new(provider)))
+    }
+}
+
+fn scan_whole_plain_file(
+    file: &File,
+    provider: Provider,
+) -> std::io::Result<TranscriptParseResult> {
+    let length = file.metadata()?.len();
+    if length == 0 {
+        return Ok(scan_bytes(&[], provider));
+    }
+
+    // SAFETY: the mapping is read-only and is dropped before this function returns. Transcript
+    // files can be appended concurrently, but read-only mapping of an append-only log is the same
+    // operational assumption made by the incremental TS scanner. If mapping fails, fall back to an
+    // owned read so correctness does not depend on platform mmap behavior.
+    if let Ok(map) = unsafe { MmapOptions::new().map(file) } {
+        return Ok(scan_bytes(&map, provider));
+    }
+    let mut clone = file.try_clone()?;
+    clone.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::with_capacity(length as usize);
+    clone.read_to_end(&mut bytes)?;
+    Ok(scan_bytes(&bytes, provider))
+}
+
+fn scan_plain_file(
+    path: &Path,
+    provider: Provider,
+    resume_position: Option<&ResumePosition>,
+) -> Result<TranscriptParseResult, ScanError> {
+    let mut file = File::open(path)?;
+    let initial_size = file.metadata()?.len();
+
+    let valid_resume = resume_position.and_then(|position| {
+        let (resume_offset, state) = valid_resume_state(provider, position)?;
+        let guard_start = resume_offset - position.guard_length;
+        let guard = read_exact_at(&file, guard_start, position.guard_length).ok()?;
+        (fnv1a_32(&guard) == position.guard_hash).then_some((resume_offset, state))
+    });
+
+    let Some((resume_offset, initial_state)) = valid_resume else {
+        return Ok(scan_whole_plain_file(&file, provider)?);
+    };
+
+    // Incremental scans intentionally avoid trusting a long-lived whole-file mmap. Read only the
+    // append range, parse that range, and revalidate size before exposing the snapshot for commit.
+    file.seek(SeekFrom::Start(resume_offset))?;
+    let mut appended = Vec::new();
+    file.read_to_end(&mut appended)?;
+    let core = scan_window_bytes(&appended, provider, resume_offset, initial_state);
+    let (position, core) =
+        position_with_guard(core, |start, length| read_exact_at(&file, start, length))?;
+
+    if file.metadata()?.len() != initial_size {
+        return Err(ScanError::FileChanged);
+    }
+
+    Ok(TranscriptParseResult {
+        records: core.records,
+        tail_records: core.tail_records,
+        malformed_records: core.malformed_records,
+        position,
+        resumed: true,
+    })
+}
+
 /// Read one uncompressed JSONL transcript with the committed-line/tail semantics of
 /// readTranscriptRecords. No resume position is supplied, matching the corpus oracle entry point.
-///
-/// The fast path memory-maps the file read-only. That keeps the scan zero-copy and lazily paged
-/// (unlike materializing the transcript), while the JSON projector itself streams byte-by-byte and
-/// does not retain ignored payload strings.
 pub fn try_read_transcript_records(
     file_path: impl AsRef<Path>,
     provider: Provider,
@@ -213,28 +480,44 @@ pub fn try_read_transcript_records(
         let compressed_file = File::open(path)?;
         let mut decoder = zstd::stream::read::Decoder::new(compressed_file)?;
         let mut decoded = Vec::new();
-        std::io::Read::read_to_end(&mut decoder, &mut decoded)?;
+        decoder.read_to_end(&mut decoded)?;
         let mut result = scan_bytes(&decoded, provider);
         result.position.resume_offset = 0;
         result.position.guard_length = 0;
         result.position.guard_hash = 0;
         return Ok(result);
     }
-    let file = File::open(path)?;
-    let length = file.metadata()?.len();
-    if length == 0 {
-        return Ok(scan_bytes(&[], provider));
-    }
+    scan_plain_file(path, provider, None).map_err(|error| match error {
+        ScanError::Io(error) => error,
+        ScanError::FileChanged => std::io::Error::new(
+            std::io::ErrorKind::Interrupted,
+            "file changed while scanning",
+        ),
+    })
+}
 
-    // SAFETY: the mapping is read-only and is dropped before this function returns. Transcript
-    // files can be appended concurrently, but read-only mapping of an append-only log is the same
-    // operational assumption made by the incremental TS scanner. If mapping fails, fall back to an
-    // owned read so correctness does not depend on platform mmap behavior.
-    if let Ok(map) = unsafe { MmapOptions::new().map(&file) } {
-        return Ok(scan_bytes(&map, provider));
+/// Resume scanning a plain `.jsonl` transcript from a previously committed position when the guard
+/// proves that the bytes before `resumeOffset` are unchanged. Guard/state failure intentionally falls
+/// back to a whole-file parse with `resumed:false`, exactly as the TypeScript reader does.
+///
+/// `.jsonl.zst` archives never resume: compressed byte offsets cannot represent decoded positions,
+/// so they are always parsed whole and return a zero/non-resumable position.
+///
+/// Host file identity is deliberately outside this portable engine-level position. The cache driver
+/// that adopts this API must compare it before calling, just as the TypeScript caller does.
+pub fn scan_file_incremental(
+    path: &Path,
+    provider: Provider,
+    position: &ResumePosition,
+) -> Result<TranscriptParseResult, ScanError> {
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("");
+    if file_name.ends_with(".jsonl.zst") {
+        return try_read_transcript_records(path, provider).map_err(ScanError::Io);
     }
-    let bytes = std::fs::read(path)?;
-    Ok(scan_bytes(&bytes, provider))
+    scan_plain_file(path, provider, Some(position))
 }
 
 pub fn read_transcript_records(

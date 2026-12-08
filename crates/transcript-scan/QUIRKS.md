@@ -32,7 +32,7 @@ Stego's TypeScript usage scanner and from JavaScript's JSON/number semantics.
   `guardLength=min(64,resumeOffset)`, and `guardHash` is unsigned 32-bit FNV-1a over the bytes before
   that offset. For `.jsonl.zst`, TS does not support byte-offset resume and returns a zero offset,
   zero guard length, and zero guard hash; this port does the same.
-- **State round-trip for tails.** The committed Codex state is serialized before tail parsing and a
+- **State round-trip for tails.** The committed Codex/Pi state is serialized before tail parsing and a
   copy is decoded back, matching the TS cache/state behavior. Consequently tail-only mutations do not
   leak into `position.state`, while malformed-tail diagnostics can still appear in
   `malformedRecords`.
@@ -40,6 +40,11 @@ Stego's TypeScript usage scanner and from JavaScript's JSON/number semantics.
   snapshots, fork-copy suppression, restart/reconcile/rewind/replay, bridge rows, compaction, model
   and service-tier state are all order-dependent. The scanner cannot be reduced to independent line
   parsing for Codex.
+- **Pi session state is minimal but still stateful.** A valid `{type:"session",id}` row emits no usage
+  record but updates the serialized `{sessionId}` used by later rows. Grok and Muse are stateless.
+- **Grok timestamps are JS numbers, not integer milliseconds.** `agentTimestampMs` is used unchanged,
+  including fractional values. The Rust public record model therefore stores `timestampMs` as `f64`
+  and serializes it with JavaScript number spelling.
 
 ## Approximations and edge cases not proven by the golden corpus
 
@@ -66,11 +71,13 @@ Stego's TypeScript usage scanner and from JavaScript's JSON/number semantics.
   stream, then scanned from the decoded bytes. This is correct for the exposed result but uses memory
   proportional to decoded size. TS streams decoded chunks. Compressed files are archival snapshots in
   the source system and are not part of the benchmark corpus.
-- **Resume entry point.** The public scanner implements the corpus entry point with no prior resume
-  position (`resumed:false`). Guard/state encoding is produced for integration, but the incremental
-  cache driver that consumes an existing position is outside this crate.
-- **Windows file identity.** Host-specific `fileId` (`dev:ino` in TS) is deliberately absent from the
-  portable golden schema and from this crate's serialized position.
+- **Host file identity is caller responsibility.** `scan_file_incremental` implements the engine-level
+  guard/state resume contract. It deliberately omits host-specific `fileId` (`dev:ino` in TS); a cache
+  driver must compare identity before reusing a position, just as the TS caller does. Positions whose
+  state or byte guard do not validate fall back to a whole-file scan with `resumed:false`.
+- **Commit-time size revalidation.** Incremental scans re-read only the append window and then
+  revalidate file size before returning success. `ScanError::FileChanged` marks a dirty/racing snapshot
+  so the caller must not commit it. Whole-file scans retain the same mmap/platform caveat below.
 
 ## Parser/performance invariants
 

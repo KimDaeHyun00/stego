@@ -78,7 +78,7 @@ pub fn parse_claude_record(parsed: &JValue<'_>) -> Vec<UsageRecord> {
 
     let executor = UsageRecord {
         provider: Provider::Claude,
-        timestamp_ms,
+        timestamp_ms: timestamp_ms as f64,
         model: model.to_owned(),
         rate_model: None,
         session_id,
@@ -112,7 +112,7 @@ pub fn parse_claude_record(parsed: &JValue<'_>) -> Vec<UsageRecord> {
             }
             records.push(UsageRecord {
                 provider: Provider::Claude,
-                timestamp_ms,
+                timestamp_ms: timestamp_ms as f64,
                 model: advisor_model.to_owned(),
                 rate_model: None,
                 session_id: executor.session_id.clone(),

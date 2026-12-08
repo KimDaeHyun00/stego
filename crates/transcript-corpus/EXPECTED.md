@@ -36,7 +36,7 @@ Keys are recursively sorted in the JSON files. A conforming implementation shoul
 JSON values, not object key order or whitespace.
 
 - `schema`: literal `t3-transcript-usage-conformance/v1`.
-- `provider`: `claude` or `codex`.
+- `provider`: `claude`, `codex`, `grok`, `pi`, or `muse`.
 - `fixture`: path of the input relative to the corpus root.
 - `inputBytes`: byte length of the exact UTF-8 input file.
 - `inputSha256`: SHA-256 hex digest of the exact input bytes.
@@ -58,11 +58,32 @@ JSON values, not object key order or whitespace.
 - `position.guardHash`: unsigned FNV-1a 32-bit hash of the last `guardLength` bytes immediately before
   `resumeOffset` (`usageTranscriptReader.ts:73-80`, `292-309`, `489-495`).
 - `position.state`: serialized parser state at the committed offset. Claude is stateless and therefore
-  `null`; Codex has a substantial state object.
+  `null`; Codex has a substantial state object; Pi has `{sessionId}`; Grok and Muse are stateless.
 - `resumed`: always `false` in this corpus because no resume position was supplied.
 
 `UsageRecord` fields are defined at `packages/provider-core/src/server/usage.ts:14-29`. In these
 fixtures optional fields are absent rather than `undefined`; JSON has no `undefined`.
+
+## Grok, Pi, and Muse fixture expectations
+
+The six newer fixtures are intentionally compact adversarial inputs generated as data, then frozen with
+the production TypeScript oracle:
+
+- `grok/01_multi_model_cost_split.jsonl`: multi-model insertion-order output, ticked versus unticked cost
+  allocation, negative-tick/null-USD behavior, reasoning clamping, fractional agent timestamps, top-level
+  fallback rows, non-turn rows, and zero-row drops.
+- `grok/02_edges_and_unterminated_tail.jsonl`: single-model top-level `modelCalls` fallback, invalid/empty
+  model entries, cache arithmetic clamping, and a valid unterminated tail row.
+- `pi/01_messages_auxiliary_and_sessions.jsonl`: parent/fork session mutation, assistant `responseModel`
+  precedence, tool/compaction/branch-summary model assignment, cache-warm usage, positive-cost zero-token
+  retention, zero-cost zero-token drops, and invalid Effect-schema shapes.
+- `pi/02_unterminated_tail.jsonl`: committed state plus speculative assistant tail.
+- `muse/01_runtime_session_envelopes.jsonl`: schema payload versions 1/3, duplicate committed rows and
+  scan-cache dedupe, string/object model forms, cache nullish fallback and negative first-value precedence,
+  reasoning clamping, invalid envelope kinds/types/timestamps, and zero-row drops.
+- `muse/02_unterminated_tail.jsonl`: speculative envelope tail.
+
+Detailed reducer semantics are in `PARSER_SEMANTICS.md` section 20. Golden JSON remains authoritative.
 
 ## Token tuple notation used below
 

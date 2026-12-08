@@ -24,6 +24,25 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+// Slice 1 adds grok/pi/muse to the portable transcript-scan engine, but the daemon scan wire is not
+// part of that slice. Keep this separate wire enum so an internal Provider enum extension cannot
+// accidentally widen the production daemon contract.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ScanWireProvider {
+    Claude,
+    Codex,
+}
+
+impl From<ScanWireProvider> for Provider {
+    fn from(provider: ScanWireProvider) -> Self {
+        match provider {
+            ScanWireProvider::Claude => Provider::Claude,
+            ScanWireProvider::Codex => Provider::Codex,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
@@ -93,7 +112,7 @@ enum Command {
     ScanFile {
         id: u64,
         path: String,
-        provider: Provider,
+        provider: ScanWireProvider,
         #[serde(default)]
         response_mode: ScanResponseMode,
         #[serde(default)]
@@ -102,7 +121,7 @@ enum Command {
     ScanBatch {
         id: u64,
         paths: Vec<String>,
-        provider: Provider,
+        provider: ScanWireProvider,
         #[serde(default)]
         parallelism: Option<usize>,
         #[serde(default)]
@@ -131,6 +150,8 @@ pub struct AffinityWireEntry {
     pub last_used_at_ms: u64,
 }
 
+// Responses are serialized immediately after construction; enum size is not a hot-path cost here.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "type",
@@ -328,7 +349,7 @@ fn handle(engine: &mut PoolEngine, command: Command) -> Response {
                 response_mode,
                 include_scan_cache,
             };
-            match scan_path(&path, provider, options) {
+            match scan_path(&path, provider.into(), options) {
                 Ok(scan) => Response::ScanFileResult { id, scan },
                 Err(error) => Response::Error {
                     id,
@@ -348,7 +369,7 @@ fn handle(engine: &mut PoolEngine, command: Command) -> Response {
                 response_mode,
                 include_scan_cache,
             };
-            match scan_batch(&paths, provider, parallelism, options) {
+            match scan_batch(&paths, provider.into(), parallelism, options) {
                 Ok(outcome) => Response::ScanBatchResult {
                     id,
                     results: outcome.results,
@@ -445,12 +466,23 @@ mod tests {
             } => {
                 assert_eq!(id, 9);
                 assert_eq!(path, "fixture.jsonl");
-                assert_eq!(provider, Provider::Claude);
+                assert!(matches!(provider, ScanWireProvider::Claude));
                 assert_eq!(response_mode, ScanResponseMode::Full);
                 assert!(!include_scan_cache);
             }
             other => panic!("expected scanFile command, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn scan_wire_does_not_yet_accept_engine_only_providers() {
+        let result = serde_json::from_str::<Command>(
+            r#"{"type":"scanFile","id":11,"path":"fixture.jsonl","provider":"grok"}"#,
+        );
+        assert!(
+            result.is_err(),
+            "grok must remain outside the daemon scan wire in slice 1"
+        );
     }
 
     #[test]
@@ -470,7 +502,7 @@ mod tests {
             } => {
                 assert_eq!(id, 10);
                 assert_eq!(paths, vec!["a.jsonl".to_owned()]);
-                assert_eq!(provider, Provider::Codex);
+                assert!(matches!(provider, ScanWireProvider::Codex));
                 assert_eq!(parallelism, Some(8));
                 assert_eq!(response_mode, ScanResponseMode::Summary);
                 assert!(include_scan_cache);

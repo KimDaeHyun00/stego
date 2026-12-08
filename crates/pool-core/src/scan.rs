@@ -72,7 +72,7 @@ impl Serialize for JsNumber {
 /// `crates/transcript-scan/PUSHDOWN-DESIGN.md`; optional values appear in bitmask order.
 #[derive(Debug)]
 pub struct ScanCacheRecordRow {
-    timestamp_ms: i64,
+    timestamp_ms: f64,
     model_index: usize,
     session_index: usize,
     totals: UsageTokenTotals,
@@ -120,7 +120,7 @@ impl Serialize for ScanCacheRecordRow {
         let flags = self.optional_flags();
         let optional_count = usize::from(flags.count_ones() as u8);
         let mut tuple = serializer.serialize_tuple(12 + optional_count)?;
-        tuple.serialize_element(&self.timestamp_ms)?;
+        tuple.serialize_element(&JsNumber(self.timestamp_ms))?;
         tuple.serialize_element(&self.model_index)?;
         tuple.serialize_element(&self.session_index)?;
         tuple.serialize_element(&self.totals.uncached_input_tokens)?;
@@ -623,7 +623,7 @@ mod tests {
     fn compact_row_bitmask_round_trips_every_optional_field() {
         let record = UsageRecord {
             provider: Provider::Codex,
-            timestamp_ms: 42,
+            timestamp_ms: 42.0,
             model: "model".to_owned(),
             rate_model: Some("rate-model".to_owned()),
             session_id: "session".to_owned(),

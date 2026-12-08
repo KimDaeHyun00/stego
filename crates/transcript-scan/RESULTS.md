@@ -3,7 +3,7 @@
 ## Conformance
 
 - Corpus: `../transcript-corpus`, golden schema `t3-transcript-usage-conformance/v1`
-- Result: **30/30 fixtures passed**
+- Result: **36/36 fixtures passed**
 - Comparison: parsed JSON values, not object key order or whitespace
 - Command:
 
@@ -13,11 +13,41 @@ cargo test --test conformance -- --nocapture
 
 The corpus covers Claude assistant/advisor/dedupe behavior and the stateful Codex token ledger,
 cumulative snapshots, malformed timestamps, rewind/replay, fork suppression, compaction, tail rows,
-resume guards, and scan-cache committed-record deduplication.
+resume guards, and scan-cache committed-record deduplication. It also covers Grok multi-model cost
+splitting and JavaScript number interpolation, Pi session-state/tool-summary/cost/schema behavior, Muse
+runtime-envelope/cache-fallback behavior, and unterminated speculative tails for all three newer
+providers.
 
 A compressed-input smoke check also compared one Claude fixture with a zstd-compressed copy. The
 records, tail records, and encoded provider state matched; the compressed position was correctly
 non-resumable (`resumeOffset=0`, `guardLength=0`, `guardHash=0`).
+
+## Addendum: M4 Slice 1 parser/resume verification
+
+Date: 2026-04-15. The conformance corpus grew from 30 Claude/Codex fixtures to **36/36** total fixtures
+with Grok, Pi, and Muse. In addition to golden whole-file conformance:
+
+- Rust deterministic append fuzz: **36 fixtures, 144 scenarios, 252 append steps, 185 resumed scans,
+  67 guard/state fallbacks, zero mismatches** against whole-file scans.
+- TypeScript-oracle append parity harness: **36 fixtures, 72 scenarios, 108 append steps, 83 resumed
+  plus 25 fallback Rust scans, 144 whole-file comparisons, zero diffs**. Compared canonical committed
+  records, scan-cache deduped records, tail records, malformed timestamps, positions, parser state, and
+  resume/fallback behavior.
+- Targeted checks cover FNV-1a operation order, accepted append resume, guard mismatch rewrite,
+  truncation, invalid serialized Pi state, compressed `.jsonl.zst` non-resumability, and speculative
+  unterminated tails.
+
+Commands:
+
+```text
+cargo test --test append_fuzz -- --nocapture
+cargo build -p transcript-scan --bin scan_oracle
+node tests/append_fuzz_parity.mjs
+```
+
+The engine-level resume API is `scan_file_incremental(path, provider, position)`. Host file identity is
+not part of the portable position; callers that cache positions must validate it before calling, matching
+the TypeScript cache driver boundary.
 
 ## Benchmark corpus
 
