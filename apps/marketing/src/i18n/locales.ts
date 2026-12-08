@@ -1,25 +1,19 @@
-// `code` is Astro's locale code and the BCP 47 tag for `<html lang>` and hreflang. `path` is the URL
-// segment. pt-BR lives at `/pt-br`: lowercase like every other path on the site, with the region
-// kept so a future pt-PT can sit beside it. zh is Simplified Chinese.
+// `code` is Astro's locale code and the BCP 47 tag for `<html lang>` and hreflang. `path` is the
+// URL segment. zh is Simplified Chinese; the marketing site intentionally ships the four locales
+// Stego's product copy is written for today.
 export const LOCALES = [
   { code: "en", path: "", name: "English" },
-  { code: "es", path: "es", name: "Español" },
-  { code: "zh-Hans", path: "zh", name: "简体中文" },
-  { code: "pt-BR", path: "pt-br", name: "Português (Brasil)" },
-  { code: "fr", path: "fr", name: "Français" },
-  { code: "de", path: "de", name: "Deutsch" },
-  { code: "ja", path: "ja", name: "日本語" },
   { code: "ko", path: "ko", name: "한국어" },
-  { code: "pl", path: "pl", name: "Polski" },
-  { code: "ru", path: "ru", name: "Русский" },
+  { code: "ja", path: "ja", name: "日本語" },
+  { code: "zh", path: "zh", name: "简体中文" },
 ] as const;
 
 export type Locale = (typeof LOCALES)[number]["code"];
 
 export const DEFAULT_LOCALE: Locale = "en";
 
-/** Pages that exist in every locale. Legal pages, the 404, and /95 stay English-only. */
-export const LOCALIZED_PATHS = ["/", "/download"] as const;
+/** Pages that exist in every locale. The 404 stays English-only. */
+export const LOCALIZED_PATHS = ["/"] as const;
 
 export type LocalizedPath = (typeof LOCALIZED_PATHS)[number];
 
@@ -28,10 +22,15 @@ export const isLocalizedPath = (path: string): path is LocalizedPath =>
 
 export const localeInfo = (locale: Locale) => LOCALES.find((entry) => entry.code === locale)!;
 
+export const localizedPathname = (locale: Locale): string => {
+  const prefix = localeInfo(locale).path;
+  return prefix ? `/${prefix}/` : "/";
+};
+
 export const localizedHref = (locale: Locale, path: LocalizedPath): string => {
   const prefix = localeInfo(locale).path;
   if (!prefix) return path;
-  return path === "/" ? `/${prefix}` : `/${prefix}${path}`;
+  return path === "/" ? `/${prefix}/` : `/${prefix}${path}`;
 };
 
 /** `getStaticPaths` entries for a `[...locale]` route: English at the root, the rest prefixed. */

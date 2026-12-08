@@ -1,55 +1,72 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createLatestReleaseLoader, fetchLatestRelease, withChannel } from "./releases";
+import { fetchLatestRelease, findAssetForTarget, scoreReleaseAsset } from "./releases";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const asset = (name: string) => ({
+  name,
+  browser_download_url: `https://example.com/${name}`,
+});
+
 describe("fetchLatestRelease", () => {
   it("rejects a GitHub API error response instead of returning it as a release", async () => {
-    vi.stubGlobal("sessionStorage", { getItem: () => null });
-    vi.stubGlobal("fetch", async () =>
-      Response.json({ message: "API rate limit exceeded" }, { status: 403 }),
-    );
+    vi.stubGlobal("fetch", async () => Response.json({ message: "Not Found" }, { status: 404 }));
 
-    await expect(fetchLatestRelease("stable")).rejects.toThrow("403");
+    await expect(fetchLatestRelease()).rejects.toThrow("404");
   });
 });
 
-describe("withChannel", () => {
-  it("carries the nightly channel onto a localized language link", () => {
-    expect(withChannel("/fr/download", "nightly")).toBe("/fr/download?channel=nightly");
-    expect(withChannel("/download", "nightly")).toBe("/download?channel=nightly");
+describe("release asset matching", () => {
+  const assets = [
+    asset("Stego-0.1.0-windows-x64.exe"),
+    asset("Stego-0.1.0-windows-arm64.exe"),
+    asset("Stego-0.1.0-macos-arm64.dmg"),
+    asset("Stego-0.1.0-macos-x64.dmg"),
+    asset("Stego-0.1.0-linux-x86_64.AppImage"),
+    asset("Stego-0.1.0-linux-aarch64.AppImage"),
+  ];
+
+  it.each([
+    ["windows-x64", "Stego-0.1.0-windows-x64.exe"],
+    ["windows-arm64", "Stego-0.1.0-windows-arm64.exe"],
+    ["macos-x64", "Stego-0.1.0-macos-x64.dmg"],
+    ["macos-arm64", "Stego-0.1.0-macos-arm64.dmg"],
+    ["linux-x64", "Stego-0.1.0-linux-x86_64.AppImage"],
+    ["linux-arm64", "Stego-0.1.0-linux-aarch64.AppImage"],
+  ] as const)("selects the exact %s asset", (target, expected) => {
+    expect(findAssetForTarget(assets, target)?.name).toBe(expected);
   });
 
-  it("drops the channel when switching back to stable", () => {
-    expect(withChannel("/fr/download?channel=nightly", "stable")).toBe("/fr/download");
+  it("prefers an exact macOS architecture over a universal build", () => {
+    const universal = asset("Stego-0.1.0-macos-universal.dmg");
+    const exact = asset("Stego-0.1.0-macos-arm64.dmg");
+
+    expect(findAssetForTarget([universal, exact], "macos-arm64")?.name).toBe(exact.name);
   });
-});
 
-describe("createLatestReleaseLoader", () => {
-  it("ignores an older load's failure once a newer load for the same channel resolved", async () => {
-    const release = {
-      tag_name: "v0.1.13",
-      html_url: "https://github.com/pingdotgg/t3code/releases/tag/v0.1.13",
-      published_at: "2026-12-01T00:00:00Z",
-      assets: [
-        { name: "T3-Code-0.1.13-x64.exe", browser_download_url: "https://example.com/x64.exe" },
-      ],
-    };
-    const responses = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
-    let call = 0;
-    vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: () => {} });
-    vi.stubGlobal("fetch", () => responses[call++]!.promise);
+  it("uses a universal macOS build when no exact architecture exists", () => {
+    const universal = asset("Stego-0.1.0-macos-universal.dmg");
 
-    const loadLatestRelease = createLatestReleaseLoader();
-    const first = loadLatestRelease("stable");
-    const second = loadLatestRelease("stable");
-    responses[1]!.resolve(Response.json(release));
-    await expect(second).resolves.toEqual(release);
-    responses[0]!.resolve(new Response("", { status: 503 }));
+    expect(findAssetForTarget([universal], "macos-arm64")?.name).toBe(universal.name);
+    expect(findAssetForTarget([universal], "macos-x64")?.name).toBe(universal.name);
+  });
 
-    await expect(first).resolves.toBeUndefined();
+  it("does not turn an architecture-less installer into a guess", () => {
+    expect(scoreReleaseAsset("StegoSetup.exe", "windows-x64")).toBe(0);
+    expect(scoreReleaseAsset("StegoSetup.exe", "windows-arm64")).toBe(0);
+  });
+
+  it("rejects wrong-operating-system assets even when the extension family overlaps", () => {
+    expect(scoreReleaseAsset("Stego-0.1.0-linux-x64.zip", "windows-x64")).toBe(0);
+    expect(scoreReleaseAsset("Stego-0.1.0-windows-x64.zip", "linux-x64")).toBe(0);
+    expect(scoreReleaseAsset("Stego-0.1.0-macos-arm64.dmg", "linux-arm64")).toBe(0);
+  });
+
+  it("requires an OS token for portable archives", () => {
+    expect(scoreReleaseAsset("Stego-0.1.0-x64.zip", "windows-x64")).toBe(0);
+    expect(scoreReleaseAsset("Stego-0.1.0-windows-x64.zip", "windows-x64")).toBeGreaterThan(0);
   });
 });
