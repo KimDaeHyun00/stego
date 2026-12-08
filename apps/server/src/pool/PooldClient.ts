@@ -844,10 +844,13 @@ export interface PooldCommandSurface {
   >;
   readonly provOpen: (input: {
     readonly sessionId: string;
-    readonly provider: "codex-app-server";
+    readonly provider: "codex-app-server" | "claude-stream-json";
+    readonly mode?: "semantic" | "reducer";
     readonly config?: {
       readonly flushIntervalMs?: number;
       readonly maxMessageBytes?: number;
+      readonly batchByteCap?: number;
+      readonly batchEventCap?: number;
     };
   }) => Effect.Effect<void, PooldClientError>;
   /** Fire-and-forget byte-plane command. Daemon protocol violations surface on uncorrelated id 0. */
@@ -1424,6 +1427,7 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
           type: "provOpen",
           sessionId: input.sessionId,
           provider: input.provider,
+          mode: input.mode,
           config: input.config ?? {},
         }),
         "provOpen",
