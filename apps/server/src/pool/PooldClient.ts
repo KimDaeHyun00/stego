@@ -177,7 +177,7 @@ export interface RestoreStateInput {
  * thousands of records per batch would cost a large fraction of what the Rust scan saves.
  */
 export type ScanProvider = "claude" | "codex";
-export type ScanResponseMode = "full" | "summary";
+export type ScanResponseMode = "full" | "summary" | "scanCache";
 
 export interface ScanUsageRecord {
   readonly provider: ScanProvider;
@@ -198,6 +198,100 @@ export interface ScanUsageRecord {
   readonly modelCalls?: number;
   readonly unresolvedServiceTierTurnId?: string;
   readonly dedupeKey: string | null;
+}
+
+/**
+ * Positional compact usage-record row used by `responseMode: "scanCache"`.
+ * Indexes 0-11 are timestamp, model index, session index, five token totals, dedupe key,
+ * cost, speed index, and an optional-field bitmask. Optional values follow in bit order:
+ * rate-model index (1), cacheCreation1hTokens (2), modelCalls (4), unresolved turn id (8).
+ */
+export type ScanCacheRecordRow = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  string | null,
+  number | null,
+  number,
+  number,
+  ...(number | string)[],
+];
+
+export interface ScanCacheProjection {
+  readonly models: readonly string[];
+  readonly sessions: readonly string[];
+  readonly committedRecords: readonly ScanCacheRecordRow[];
+  readonly tailRecords: readonly ScanCacheRecordRow[];
+}
+
+const SCAN_CACHE_SPEEDS = ["standard", "fast", "ultrafast"] as const;
+
+type MutableScanUsageRecord = {
+  -readonly [Key in keyof ScanUsageRecord]: ScanUsageRecord[Key];
+};
+
+/** Decode rows emitted by the internal scan-cache wire mode. Returns null on structural mismatch. */
+export function decodeScanCacheRecordRows(
+  rows: readonly ScanCacheRecordRow[],
+  models: readonly string[],
+  sessions: readonly string[],
+  provider: ScanProvider,
+): readonly ScanUsageRecord[] | null {
+  const decoded: ScanUsageRecord[] = [];
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 12) return null;
+    const flags = row[11];
+    if (!Number.isInteger(flags) || flags < 0 || flags > 15) return null;
+    const model = models[row[1]];
+    const sessionId = sessions[row[2]];
+    const speed = SCAN_CACHE_SPEEDS[row[10]];
+    if (model === undefined || sessionId === undefined || speed === undefined) return null;
+
+    let cursor = 12;
+    let rateModel: string | undefined;
+    let cacheCreation1hTokens: number | undefined;
+    let modelCalls: number | undefined;
+    let unresolvedServiceTierTurnId: string | undefined;
+    if ((flags & 1) !== 0) {
+      const rateModelIndex = row[cursor++] as number;
+      rateModel = models[rateModelIndex];
+      if (rateModel === undefined) return null;
+    }
+    if ((flags & 2) !== 0) cacheCreation1hTokens = row[cursor++] as number;
+    if ((flags & 4) !== 0) modelCalls = row[cursor++] as number;
+    if ((flags & 8) !== 0) unresolvedServiceTierTurnId = row[cursor++] as string;
+    if (cursor !== row.length) return null;
+
+    const record: MutableScanUsageRecord = {
+      provider,
+      timestampMs: row[0],
+      model,
+      sessionId,
+      totals: {
+        uncachedInputTokens: row[3],
+        cachedInputTokens: row[4],
+        cacheCreationTokens: row[5],
+        outputTokens: row[6],
+        reasoningTokens: row[7],
+      },
+      reportedCostUsd: row[9],
+      speed,
+      dedupeKey: row[8],
+    };
+    if (rateModel !== undefined) record.rateModel = rateModel;
+    if (cacheCreation1hTokens !== undefined) record.cacheCreation1hTokens = cacheCreation1hTokens;
+    if (modelCalls !== undefined) record.modelCalls = modelCalls;
+    if (unresolvedServiceTierTurnId !== undefined) {
+      record.unresolvedServiceTierTurnId = unresolvedServiceTierTurnId;
+    }
+    decoded.push(record);
+  }
+  return decoded;
 }
 
 /** No `fileId`: host-specific file identity is a client-side concern the daemon omits deliberately. */
@@ -222,6 +316,7 @@ export interface TranscriptScanDocument {
   readonly tailRecordCount?: number;
   readonly malformedRecordCount?: number;
   readonly scanCacheCommittedRecordCount?: number;
+  readonly scanCacheProjection?: ScanCacheProjection;
   readonly position: ScanParsePosition;
   readonly resumed: boolean;
 }

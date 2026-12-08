@@ -16,6 +16,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { beforeAll, describe, expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import { dedupeWithinFile } from "../usage/usageScanCache.ts";
 import * as PooldBinary from "./PooldBinary.ts";
 import * as PooldClient from "./PooldClient.ts";
 
@@ -78,6 +79,21 @@ const CLAUDE_FIXTURE_LINE = JSON.stringify({
 const scanFixtureDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "stego-poold-scan-test-"));
 const claudeFixturePath = NodePath.join(scanFixtureDir, "session.jsonl");
 NodeFS.writeFileSync(claudeFixturePath, `${CLAUDE_FIXTURE_LINE}\n`);
+const duplicateFixturePath = NodePath.join(scanFixtureDir, "duplicates.jsonl");
+NodeFS.writeFileSync(duplicateFixturePath, `${CLAUDE_FIXTURE_LINE}\n${CLAUDE_FIXTURE_LINE}\n`);
+
+const canonicalJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+};
 
 const accountA: PooldClient.PoolAccountInput = {
   id: "account-a",
@@ -131,6 +147,37 @@ const makeLayer = (options: PooldClient.PooldClientOptions = {}, probe?: Spawned
 };
 
 describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)("PooldClient", () => {
+  it("decodes every optional compact scan-cache row field", () => {
+    const decoded = PooldClient.decodeScanCacheRecordRows(
+      [[42, 0, 0, 1, 2, 3, 4, 5, "key", 1, 2, 15, 1, 6, 7, "turn"]],
+      ["model", "rate-model"],
+      ["session"],
+      "codex",
+    );
+    expect(decoded).toEqual([
+      {
+        provider: "codex",
+        timestampMs: 42,
+        model: "model",
+        rateModel: "rate-model",
+        sessionId: "session",
+        totals: {
+          uncachedInputTokens: 1,
+          cachedInputTokens: 2,
+          cacheCreationTokens: 3,
+          outputTokens: 4,
+          reasoningTokens: 5,
+        },
+        cacheCreation1hTokens: 6,
+        reportedCostUsd: 1,
+        speed: "ultrafast",
+        modelCalls: 7,
+        unresolvedServiceTierTurnId: "turn",
+        dedupeKey: "key",
+      },
+    ]);
+  });
+
   it.live("round-trips the command surface over NDJSON", () =>
     Effect.gen(function* () {
       const nowMs = yield* Clock.currentTimeMillis;
@@ -272,6 +319,7 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)("PooldClient", () =
       const capabilities = yield* client.capabilities;
       expect(capabilities).toContain("pool");
       expect(capabilities).toContain("scan");
+      expect(capabilities).toContain("scan-cache");
     }).pipe(Effect.provide(makeLayer())),
   );
 
@@ -334,6 +382,47 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)("PooldClient", () =
         includeScanCache: true,
       });
       expect(projected.scanCacheCommittedRecords).toHaveLength(1);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("scanCache mode preserves the canonical committed and tail records byte-for-byte", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const full = yield* client.scanFile({ path: duplicateFixturePath, provider: "claude" });
+      const compact = yield* client.scanFile({
+        path: duplicateFixturePath,
+        provider: "claude",
+        responseMode: "scanCache",
+      });
+      expect(compact.responseMode).toBe("scanCache");
+      expect(compact.records).toBeUndefined();
+      expect(compact.tailRecords).toBeUndefined();
+      expect(compact.recordCount).toBe(2);
+      expect(compact.scanCacheCommittedRecordCount).toBe(1);
+      const projection = compact.scanCacheProjection;
+      expect(projection).toBeDefined();
+      if (projection === undefined) return;
+      const committed = PooldClient.decodeScanCacheRecordRows(
+        projection.committedRecords,
+        projection.models,
+        projection.sessions,
+        "claude",
+      );
+      const tail = PooldClient.decodeScanCacheRecordRows(
+        projection.tailRecords,
+        projection.models,
+        projection.sessions,
+        "claude",
+      );
+      expect(committed).not.toBeNull();
+      expect(tail).not.toBeNull();
+      const expectedCommitted = dedupeWithinFile(
+        (full.records ?? []) as Parameters<typeof dedupeWithinFile>[0],
+      );
+      expect(canonicalJson(committed)).toBe(canonicalJson(expectedCommitted));
+      expect(canonicalJson(tail)).toBe(canonicalJson(full.tailRecords ?? []));
+      expect(compact.malformedRecords).toEqual(full.malformedRecords);
+      expect(compact.position).toEqual(full.position);
     }).pipe(Effect.provide(makeLayer())),
   );
 
