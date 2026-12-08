@@ -224,13 +224,13 @@ function routeAddressKey(route: ConnectionRoute): string | null {
   }
 }
 
-const T3_CONNECT_NAME = "Stego Connect";
+const STEGO_CONNECT_NAME = "Stego Connect";
 
 /** @public */
 export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mFallback): string {
   switch (connectionRouteKind(route)) {
     case "relay":
-      return T3_CONNECT_NAME;
+      return STEGO_CONNECT_NAME;
     case "loopback":
       return resolve(msg("This device"));
     case "lan":

@@ -43,7 +43,7 @@ const TUNNEL_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
  * tunnel hostname; a saved machine's comes from T3 Connect, and only a tunnel counts there,
  * since a publish-only link registers its local address as `manual`.
  */
-export function t3ConnectMcpUrl(input: {
+export function stegoConnectMcpUrl(input: {
   readonly thisMachine: boolean;
   readonly tunnelHostname: string | undefined;
   readonly relayEndpoint: RelayManagedEndpoint | undefined;

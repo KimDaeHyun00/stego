@@ -61,7 +61,7 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useStegoConnectTurnOn } from "~/cloud/useStegoConnectTurnOn";
 import { useCloudLinkController } from "~/cloud/useCloudLinkController";
 import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
-import { t3ConnectMcpUrl } from "~/cloud/stegoConnectState";
+import { stegoConnectMcpUrl } from "~/cloud/stegoConnectState";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useStegoConnectAccountPage } from "../clerk/StegoConnectAccountPages";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
@@ -545,7 +545,7 @@ export function LocalEnvironmentMcpUrlRow({ entry }: { readonly entry: Connectio
   const setting = useSearchableSetting();
   const gt = useGT();
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
-  const tunnelMcpUrl = t3ConnectMcpUrl({
+  const tunnelMcpUrl = stegoConnectMcpUrl({
     thisMachine: true,
     tunnelHostname: cloudLink.data?.tunnelHostname,
     relayEndpoint: undefined,

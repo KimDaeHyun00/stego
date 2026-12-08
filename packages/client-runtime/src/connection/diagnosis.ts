@@ -1,5 +1,5 @@
 import {
-  t3ConnectTroubleshootingUrl,
+  stegoConnectTroubleshootingUrl,
   type StegoConnectTroubleshootingSection,
 } from "@stego-dev/contracts";
 import type { RelayEnvironmentStatusResponse } from "@stego-dev/contracts/relay";
@@ -333,7 +333,7 @@ function helpSection(
   }
 }
 
-const T3_CONNECT_NAME = "Stego Connect";
+const STEGO_CONNECT_NAME = "Stego Connect";
 
 const HOP_ORDER = {
   relay: ["device", "relay", "tunnel", "server"],
@@ -345,7 +345,7 @@ function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
     case "device":
       return resolve(msg("This device"));
     case "relay":
-      return T3_CONNECT_NAME;
+      return STEGO_CONNECT_NAME;
     case "tunnel":
       return resolve(msg`${{ host }} tunnel`);
     case "server":
@@ -420,7 +420,7 @@ export function presentConnectionDiagnosis(
     facts,
     moreInfoUrl:
       relayPath || located.cause === "session_pending"
-        ? t3ConnectTroubleshootingUrl(helpSection(located, failure))
+        ? stegoConnectTroubleshootingUrl(helpSection(located, failure))
         : null,
   };
 }

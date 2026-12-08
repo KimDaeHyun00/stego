@@ -5,7 +5,7 @@ import { LogInIcon, RotateCwIcon } from "lucide-react";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "../ui/sidebar";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerkLoadFailure";
-import { T3_CONNECT_ACCOUNT_PAGES } from "./StegoConnectAccountPages";
+import { STEGO_CONNECT_ACCOUNT_PAGES } from "./StegoConnectAccountPages";
 import { useStegoConnectAuthPrompt } from "./useStegoConnectAuthPrompt";
 
 export function StegoConnectSidebarSignIn() {
@@ -36,7 +36,7 @@ function ConfiguredStegoConnectSidebarAvatar() {
         },
       }}
     >
-      {T3_CONNECT_ACCOUNT_PAGES.map((page) => (
+      {STEGO_CONNECT_ACCOUNT_PAGES.map((page) => (
         <UserButton.UserProfilePage
           key={page.url}
           label={m(page.label)}

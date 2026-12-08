@@ -529,7 +529,7 @@ export function formatConnectReachable(
 }
 
 /** Sections of docs/user/stego-connect-troubleshooting.md (GitHub heading anchors). */
-const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
+const STEGO_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
   "the-tunnel-works-but-t3-code-does-not-answer",
@@ -541,10 +541,12 @@ const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "stego-connect-returned-an-error",
 ] as const;
 export type StegoConnectTroubleshootingSection =
-  (typeof T3_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
+  (typeof STEGO_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
 
 /** Clients, the CLI, and server logs link here as "More info". */
-export function t3ConnectTroubleshootingUrl(section: StegoConnectTroubleshootingSection): string {
+export function stegoConnectTroubleshootingUrl(
+  section: StegoConnectTroubleshootingSection,
+): string {
   return `https://github.com/pingdotgg/t3code/blob/main/docs/user/stego-connect-troubleshooting.md#${section}`;
 }
 
@@ -561,7 +563,7 @@ const REACHABILITY_SECTION = {
 } satisfies Record<EnvironmentConnectReachabilityCause, StegoConnectTroubleshootingSection>;
 
 export function connectReachabilityHelpUrl(cause: EnvironmentConnectReachabilityCause): string {
-  return t3ConnectTroubleshootingUrl(REACHABILITY_SECTION[cause]);
+  return stegoConnectTroubleshootingUrl(REACHABILITY_SECTION[cause]);
 }
 
 export const EnvironmentCloudLinkStateResult = Schema.Struct({
