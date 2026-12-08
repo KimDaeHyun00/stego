@@ -61,6 +61,21 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Debug-build failure injection: integration tests create the named file to crash after all batch
+/// row writes but before commit, proving that SQLite rolls the interrupted transaction back.
+#[cfg(debug_assertions)]
+fn crash_before_commit_if_armed() {
+    if std::env::var("STEGO_USAGE_STORE_TEST_CRASH_BEFORE_COMMIT_FILE")
+        .ok()
+        .is_some_and(|path| Path::new(&path).exists())
+    {
+        std::process::abort();
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn crash_before_commit_if_armed() {}
+
 #[derive(Debug)]
 pub enum StoreError {
     Io(std::io::Error),
@@ -94,6 +109,40 @@ impl From<std::io::Error> for StoreError {
     fn from(error: std::io::Error) -> Self {
         StoreError::Io(error)
     }
+}
+
+/// Windows does not rename a file while another process holds it open, and SQLite never opens
+/// with delete sharing, so a concurrent read-only snapshot reader (or an antivirus scan) makes
+/// the quarantine rename fail with ERROR_SHARING_VIOLATION/ERROR_ACCESS_DENIED for a few
+/// milliseconds. Those readers always finish, so a briefly retried rename is correct; a
+/// persistent lock (a second live daemon) still surfaces as an error instead of being papered
+/// over. Rust maps the sharing violation to `ErrorKind::Uncategorized`, so the raw OS codes
+/// (ERROR_ACCESS_DENIED 5, ERROR_SHARING_VIOLATION 32, ERROR_LOCK_VIOLATION 33) are matched
+/// directly. POSIX renames do not fail for open files, so there every error is genuine and
+/// reported immediately.
+#[cfg(windows)]
+fn is_transient_lock_error(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+#[cfg(not(windows))]
+fn is_transient_lock_error(_error: &std::io::Error) -> bool {
+    false
+}
+
+pub(crate) fn rename_with_lock_retries(from: &Path, to: &Path) -> std::io::Result<()> {
+    const MAX_ATTEMPTS: u32 = 100;
+    const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(20);
+    for attempt in 0..=MAX_ATTEMPTS {
+        match std::fs::rename(from, to) {
+            Err(error) if attempt < MAX_ATTEMPTS && is_transient_lock_error(&error) => {
+                std::thread::sleep(RETRY_DELAY);
+            }
+            outcome => return outcome,
+        }
+    }
+    unreachable!()
 }
 
 /// True when the failure means the database image itself cannot be read (as opposed to locking,
@@ -201,14 +250,14 @@ impl UsageStore {
                 let quarantined = state_dir.join(format!("{STORE_FILE_NAME}.corrupt-{}", now_ms()));
                 // Never destroy evidence: if the rename fails the store stays put and the error
                 // propagates so the caller can fall back instead of silently scanning cold.
-                std::fs::rename(&path, &quarantined)?;
+                rename_with_lock_retries(&path, &quarantined)?;
                 // WAL/SHM sidecars belong to the corrupt image; move them out of the way too.
                 for suffix in ["-wal", "-shm"] {
                     let sidecar = state_dir.join(format!("{STORE_FILE_NAME}{suffix}"));
                     if sidecar.exists() {
-                        let _ = std::fs::rename(
+                        let _ = rename_with_lock_retries(
                             &sidecar,
-                            state_dir
+                            &state_dir
                                 .join(format!("{STORE_FILE_NAME}{suffix}.corrupt-{}", now_ms())),
                         );
                     }
@@ -476,6 +525,7 @@ impl UsageStore {
                 &scan_generation.to_string(),
             )?;
         }
+        crash_before_commit_if_armed();
         tx.commit()?;
         Ok(())
     }
@@ -778,6 +828,46 @@ mod tests {
         store.commit_batch(&batch, 4).expect("commit");
         let files = store.read_all_files().expect("read files");
         assert_eq!(files[2].cache_order, 2);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    /// SQLite opens database files without delete sharing, so on Windows any live connection —
+    /// including a read-only snapshot in another process — blocks the quarantine rename outright.
+    /// The retry helper must ride out a lock that is released shortly after the first attempt.
+    #[cfg(windows)]
+    #[test]
+    fn rename_with_lock_retries_rides_out_a_held_sqlite_connection() {
+        let directory = test_dir("rename-lock");
+        let path = directory.join(STORE_FILE_NAME);
+        let quarantined = directory.join("quarantined.sqlite");
+        let connection = Connection::open(&path).expect("open lock-holder connection");
+        connection
+            .execute_batch("CREATE TABLE rows (key TEXT); INSERT INTO rows VALUES ('x');")
+            .expect("write lock-holder row");
+
+        // The premise of the production fix: an unlocked rename is impossible while the
+        // connection lives, and the failure is the raw sharing violation the helper matches.
+        let blocked = std::fs::rename(&path, &quarantined).expect_err("locked rename must fail");
+        assert!(
+            is_transient_lock_error(&blocked),
+            "locked rename error must be classified transient, got {blocked:?}"
+        );
+
+        let rename_thread = std::thread::spawn({
+            let path = path.clone();
+            let quarantined = quarantined.clone();
+            move || rename_with_lock_retries(&path, &quarantined)
+        });
+        // Give the retry loop time to fail its first attempts before the release; the loop
+        // waits two orders of magnitude longer than this window.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        drop(connection);
+        rename_thread
+            .join()
+            .expect("rename thread panics")
+            .expect("rename succeeds once the lock is released");
+        assert!(quarantined.exists());
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(directory);
     }
 }

@@ -1407,6 +1407,15 @@ impl UsageActor {
         let normal = now + Duration::from_millis(250);
         let latest = first + Duration::from_secs(2);
         self.flush_deadline = Some(normal.min(latest));
+        #[cfg(debug_assertions)]
+        if std::env::var("STEGO_USAGE_STORE_TEST_CRASH_BEFORE_COMMIT_FILE")
+            .ok()
+            .is_some_and(|path| std::path::Path::new(&path).exists())
+        {
+            // Interrupted-write tests arm the crash before dirtying memory and then drive usageFlush
+            // explicitly; an automatic flush would make the injection point nondeterministic.
+            self.flush_deadline = None;
+        }
     }
 
     fn build_mutation_batch(&self) -> MutationBatch {
@@ -1695,9 +1704,9 @@ fn run_usage_actor(
 fn quarantine_store_image(state_dir: &std::path::Path) {
     let path = state_dir.join(crate::usage_store::STORE_FILE_NAME);
     if path.exists() {
-        let _ = std::fs::rename(
+        let _ = crate::usage_store::rename_with_lock_retries(
             &path,
-            state_dir.join(format!(
+            &state_dir.join(format!(
                 "{}.corrupt-{}",
                 crate::usage_store::STORE_FILE_NAME,
                 now_ms()

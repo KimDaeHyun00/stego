@@ -41,6 +41,70 @@ impl Display for ScanError {
 
 impl std::error::Error for ScanError {}
 
+#[cfg(debug_assertions)]
+struct ScanTestBarrier {
+    file_name: String,
+    stage: Option<String>,
+    started_path: Option<std::path::PathBuf>,
+    release_path: Option<std::path::PathBuf>,
+}
+
+#[cfg(debug_assertions)]
+fn scan_test_barrier_config() -> &'static Option<ScanTestBarrier> {
+    static CONFIG: OnceLock<Option<ScanTestBarrier>> = OnceLock::new();
+    CONFIG.get_or_init(|| {
+        let file_name = std::env::var("STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_FILE_NAME").ok()?;
+        Some(ScanTestBarrier {
+            file_name,
+            stage: std::env::var("STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_STAGE").ok(),
+            started_path: std::env::var("STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_STARTED")
+                .ok()
+                .map(std::path::PathBuf::from),
+            release_path: std::env::var("STEGO_TRANSCRIPT_SCAN_TEST_BARRIER_RELEASE")
+                .ok()
+                .map(std::path::PathBuf::from),
+        })
+    })
+}
+
+/// Deterministic failure-injection hook for debug daemon tests. Release builds do not carry the
+/// filesystem barrier; tests use it to freeze a scan at an exact internal commit boundary.
+#[cfg(debug_assertions)]
+fn scan_test_barrier(path: &Path, stage: &str) {
+    let Some(config) = scan_test_barrier_config() else {
+        return;
+    };
+    if path.file_name().and_then(|name| name.to_str()) != Some(config.file_name.as_str()) {
+        return;
+    }
+    if config
+        .stage
+        .as_deref()
+        .is_some_and(|wanted| wanted != stage)
+    {
+        return;
+    }
+    if let Some(started_path) = &config.started_path {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(started_path)
+        {
+            use std::io::Write;
+            let _ = writeln!(file, "{stage}");
+        }
+    }
+    let Some(release_path) = &config.release_path else {
+        return;
+    };
+    while !release_path.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn scan_test_barrier(_path: &Path, _stage: &str) {}
+
 impl From<std::io::Error> for ScanError {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)
@@ -426,6 +490,7 @@ fn scan_plain_file(
     provider: Provider,
     resume_position: Option<&ResumePosition>,
 ) -> Result<TranscriptParseResult, ScanError> {
+    scan_test_barrier(path, "start");
     let mut file = File::open(path)?;
     let initial_size = file.metadata()?.len();
 
@@ -449,6 +514,7 @@ fn scan_plain_file(
     let (position, core) =
         position_with_guard(core, |start, length| read_exact_at(&file, start, length))?;
 
+    scan_test_barrier(path, "incremental-before-size-revalidate");
     if file.metadata()?.len() != initial_size {
         return Err(ScanError::FileChanged);
     }
