@@ -1261,6 +1261,8 @@ export const make = Effect.gen(function* () {
     readonly malformedRecords: readonly number[];
     readonly position: TranscriptParsePosition;
     readonly resumed: boolean;
+    /** Records were already canonicalized by in-file dedupe before crossing the wire. */
+    readonly committedRecordsDeduped?: true;
   }
 
   /**
@@ -1335,7 +1337,10 @@ export const make = Effect.gen(function* () {
       }
     }
     const base = parsed.resumed && cached !== undefined ? cached.records : [];
-    const records = dedupeWithinFile([...base, ...parsed.records]);
+    const records =
+      parsed.committedRecordsDeduped === true && base.length === 0
+        ? parsed.records
+        : dedupeWithinFile([...base, ...parsed.records]);
     const tailRecords = parsed.tailRecords;
 
     return {
@@ -1435,7 +1440,6 @@ export const make = Effect.gen(function* () {
     scan: PooldClient.TranscriptScanDocument,
     fileId: string | undefined,
   ): TranscriptParseLike | null => {
-    if (scan.records === undefined || scan.tailRecords === undefined) return null;
     const position = scan.position;
     if (
       typeof position !== "object" ||
@@ -1446,17 +1450,44 @@ export const make = Effect.gen(function* () {
     ) {
       return null;
     }
+    const parsePosition = {
+      ...(fileId === undefined ? {} : { fileId }),
+      resumeOffset: position.resumeOffset,
+      guardLength: position.guardLength,
+      guardHash: position.guardHash,
+      state: position.state ?? null,
+    };
+    const malformedRecords = scan.malformedRecords ?? [];
+    const projection = scan.scanCacheProjection;
+    if (projection !== undefined) {
+      const committed = PooldClient.decodeScanCacheRecordRows(
+        projection.committedRecords,
+        projection.models,
+        projection.sessions,
+        scan.provider,
+      );
+      const tail = PooldClient.decodeScanCacheRecordRows(
+        projection.tailRecords,
+        projection.models,
+        projection.sessions,
+        scan.provider,
+      );
+      if (committed === null || tail === null) return null;
+      return {
+        records: committed as readonly UsageRecord[],
+        tailRecords: tail as readonly UsageRecord[],
+        malformedRecords,
+        position: parsePosition,
+        resumed: false,
+        committedRecordsDeduped: true,
+      };
+    }
+    if (scan.records === undefined || scan.tailRecords === undefined) return null;
     return {
       records: scan.records as readonly UsageRecord[],
       tailRecords: scan.tailRecords as readonly UsageRecord[],
-      malformedRecords: scan.malformedRecords ?? [],
-      position: {
-        ...(fileId === undefined ? {} : { fileId }),
-        resumeOffset: position.resumeOffset,
-        guardLength: position.guardLength,
-        guardHash: position.guardHash,
-        state: position.state ?? null,
-      },
+      malformedRecords,
+      position: parsePosition,
       resumed: false,
     };
   };
@@ -1554,10 +1585,13 @@ export const make = Effect.gen(function* () {
       const daemon = scanDaemon;
       // Provider membership in DAEMON_SCAN_PROVIDERS is exactly the scan wire union.
       const scanProvider = provider as PooldClient.ScanProvider;
-      const scanAvailable = yield* daemon.capabilities.pipe(
-        Effect.map((capabilities) => capabilities.includes("scan")),
-        Effect.orElseSucceed(() => false),
+      const scanCapabilities = yield* daemon.capabilities.pipe(
+        Effect.orElseSucceed(() => [] as readonly string[]),
       );
+      const scanAvailable = scanCapabilities.includes("scan");
+      const scanResponseMode: PooldClient.ScanResponseMode = scanCapabilities.includes("scan-cache")
+        ? "scanCache"
+        : "full";
       if (!scanAvailable) {
         // Scanning degrades to the correct TypeScript baseline either way, so this
         // must not spam per cycle — but a daemon that never offers scanning silently
@@ -1590,7 +1624,11 @@ export const make = Effect.gen(function* () {
             return;
           }
           const batch = yield* daemon
-            .scanBatch({ paths: chunk.map((candidate) => candidate.path), provider: scanProvider })
+            .scanBatch({
+              paths: chunk.map((candidate) => candidate.path),
+              provider: scanProvider,
+              responseMode: scanResponseMode,
+            })
             .pipe(
               Effect.catch((error) => {
                 daemonBroken = true;
