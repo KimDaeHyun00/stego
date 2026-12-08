@@ -110,6 +110,24 @@ const handleMethod = (message: Record<string, unknown>) => {
       respond(message.id as number | string, { answered: true });
       return;
     }
+    case "mock/writeRaw": {
+      const params = message.params as { readonly text?: string };
+      if (typeof params.text === "string") {
+        const newline = String.fromCharCode(10);
+        process.stdout.write(params.text.endsWith(newline) ? params.text : params.text + newline);
+      }
+      if (message.id !== undefined) {
+        respond(message.id as number | string, { written: true });
+      }
+      return;
+    }
+    case "mock/exit": {
+      if (message.id !== undefined) {
+        respond(message.id as number | string, { exiting: true });
+      }
+      setTimeout(() => process.exit(0), 25);
+      return;
+    }
     default: {
       if (message.id !== undefined) {
         respondError(message.id as number | string, -32601, `Unhandled request: ${method}`);

@@ -25,6 +25,9 @@ export interface CodexAppServerClientOptions {
   readonly logger?: (
     event: CodexProtocol.CodexAppServerProtocolLogEvent,
   ) => Effect.Effect<void, never>;
+  /** Raw child-stdout tap used only by opt-in validation wiring; exceptions are swallowed. */
+  readonly onIncomingBytes?: (chunk: Uint8Array) => void;
+  readonly onIncomingBytesEnd?: () => void;
 }
 
 interface CodexAppServerClientRaw {
@@ -314,7 +317,10 @@ const makeChildProcessClient = Effect.fn(
 )(function* (handle: ChildProcessSpawner.ChildProcessHandle, options: CodexAppServerClientOptions) {
   const stderrTail = yield* makeStderrTail(handle.stderr);
   return yield* make(
-    makeChildStdio(handle, stderrTail.awaitDrained),
+    makeChildStdio(handle, stderrTail.awaitDrained, {
+      ...(options.onIncomingBytes === undefined ? {} : { onBytes: options.onIncomingBytes }),
+      ...(options.onIncomingBytesEnd === undefined ? {} : { onEnd: options.onIncomingBytesEnd }),
+    }),
     options,
     makeTerminationError(handle, stderrTail.read),
   );

@@ -17,17 +17,55 @@ const encoder = new TextEncoder();
 export const makeChildStdio = (
   handle: Pick<ChildProcessSpawner.ChildProcessHandle, "stdin" | "stdout">,
   stderrDrained: Effect.Effect<void>,
-) =>
-  Stdio.make({
+  observer: {
+    readonly onBytes?: (chunk: Uint8Array) => void;
+    readonly onEnd?: () => void;
+  } = {},
+) => {
+  const swallow = (observe: (() => void) | undefined) => {
+    if (observe === undefined) return;
+    try {
+      observe();
+    } catch {
+      // Validation taps must never change production process behavior.
+    }
+  };
+  const tapped =
+    observer.onBytes === undefined
+      ? handle.stdout
+      : handle.stdout.pipe(
+          Stream.tap((chunk) =>
+            Effect.sync(() => {
+              try {
+                observer.onBytes?.(chunk);
+              } catch {
+                // Validation taps must never change production process behavior.
+              }
+            }),
+          ),
+        );
+  const stdin =
+    observer.onEnd === undefined
+      ? tapped.pipe(Stream.onEnd(stderrDrained))
+      : tapped.pipe(
+          Stream.onEnd(
+            Effect.sync(() => {
+              swallow(observer.onEnd);
+            }),
+          ),
+          Stream.onEnd(stderrDrained),
+        );
+  return Stdio.make({
     args: Effect.succeed([]),
     // Finish stderr separately from the protocol's exit-status deadline.
-    stdin: handle.stdout.pipe(Stream.onEnd(stderrDrained)),
+    stdin,
     stdout: () =>
       Sink.mapInput(handle.stdin, (chunk: string | Uint8Array) =>
         typeof chunk === "string" ? encoder.encode(chunk) : chunk,
       ),
     stderr: () => Sink.drain,
   });
+};
 
 export const makeInMemoryStdio = Effect.fn("makeInMemoryStdio")(function* () {
   const input = yield* Queue.unbounded<Uint8Array, Cause.Done<void>>();

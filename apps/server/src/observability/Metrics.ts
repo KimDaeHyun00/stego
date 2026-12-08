@@ -59,6 +59,19 @@ export const providerTurnsTotal = Metric.counter("t3_provider_turns_total", {
   incremental: true,
 });
 
+export const provcoreShadowDivergencesTotal = Metric.counter(
+  "t3_provcore_shadow_divergences_total",
+  {
+    description: "Provcore shadow parity divergences by kind.",
+    incremental: true,
+  },
+);
+
+export const provcoreShadowDegradedTotal = Metric.counter("t3_provcore_shadow_degraded_total", {
+  description: "Provcore shadow sessions degraded before a parity verdict, by reason.",
+  incremental: true,
+});
+
 export const providerTurnDuration = Metric.timer("t3_provider_turn_duration", {
   description: "Time for the provider adapter to start a turn, not how long the turn runs.",
 });
