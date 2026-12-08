@@ -4,9 +4,10 @@ This document specifies the behavior frozen by the conformance corpus. It is int
 a precise independent specification rather than a port of TypeScript control flow. Source citations refer
 to the oracle snapshot listed in `EXPECTED.md`.
 
-The corpus covers JSONL transcript usage parsing for **Claude** and **Codex**, plus the byte-scanning,
-long-line projection, committed-tail, resume-position, malformed-diagnostic, and in-file dedupe behavior
-surrounding them. Antigravity is documented only to explain why it is out of scope.
+The corpus covers JSONL transcript usage parsing for **Claude**, **Codex**, **Grok**, **Pi**, and
+**Muse**, plus the byte-scanning, long-line projection, committed-tail, resume-position,
+malformed-diagnostic, and in-file dedupe behavior surrounding them. Antigravity is documented only to
+explain why it is out of scope.
 
 ---
 
@@ -89,9 +90,9 @@ Required fields:
 
 Optional fields:
 
-- `rateModel` (not produced by Claude/Codex JSONL parsers in this corpus)
+- `rateModel` (Pi assistant and top-level usage rows)
 - `cacheCreation1hTokens`
-- `modelCalls` (not produced by these parsers)
+- `modelCalls` (Grok rows when the oracle emits a count greater than one)
 - `unresolvedServiceTierTurnId` (Codex only)
 
 In serialized golden JSON, optional fields are absent when not produced.
@@ -1060,3 +1061,84 @@ A conforming harness should, for every `.jsonl` fixture:
 
 The large realistic fixtures should additionally be used for allocation/throughput measurements, but speed
 must not change output ordering or state transitions.
+
+---
+
+## 20. Grok, Pi, and Muse parser semantics
+
+These sections freeze the provider-specific behavior added to the corpus after the original Claude/Codex
+port. The shared scanner rules in section 3 still apply unchanged.
+
+### 20.1 Grok
+
+A Grok row is accepted only when the projected object passes the hand-written object checks and
+`params.update.sessionUpdate === "turn_completed"`. Marker false positives inside strings therefore parse
+but normally fail this gate.
+
+Timestamp precedence is exactly:
+
+1. finite numeric `params._meta.agentTimestampMs`, used unchanged; otherwise
+2. finite numeric top-level `timestamp`, multiplied by 1000 when it is not greater than `1e12`.
+
+Rows without either timestamp are dropped. Fractional millisecond values are legal output values.
+
+Top-level usage totals use `tokenCount` truncation. `inputTokens` is inclusive of cache reads and cache
+creation. `uncachedInputTokens` is `max(0, input - cachedRead - cacheCreation)`, while the cache buckets
+remain unclamped. Reasoning is clamped to output. `costUsdTicks` must be finite to be read; conversion to
+USD additionally requires a nonnegative value and divides by `10_000_000_000`. Negative ticks therefore
+produce null USD but still count as a ticked per-model entry during cost distribution.
+
+When `modelUsage` has valid entries, models enumerate in JavaScript object order. Array-index-like keys are
+sorted numerically first; string keys then retain insertion order, and duplicate keys keep first position
+with the final value. Zero-token model rows are dropped. Models with nonnegative or negative finite tick
+values consume their own cost; only unticked valid models share remaining top-level cost in token-total
+proportion, using the oracle's binary64 operation order. `modelCalls` is the entry count when positive;
+otherwise the top-level count when there is exactly one model entry; otherwise one. It is serialized only
+when final value is greater than one. If there is no usable `modelUsage`, zero-token rows are dropped and
+nonzero rows use model `"grok"`.
+
+`dedupeKey` is null without a nonempty `prompt_id`; otherwise it is
+`sessionId:prompt_id:timestampMs:model`, with JavaScript number-to-string interpolation for the timestamp.
+This includes the `1e20`/`1e21` and `1e-6`/`1e-7` fixed/scientific notation boundaries.
+
+### 20.2 Pi
+
+Pi is stateful. Committed parser state is exactly `{ "sessionId": string }` and changes only on valid
+`{type:"session",id}` entries, which emit no row. Resume requires that schema shape; extra unknown object
+keys are stripped by the Effect oracle and do not invalidate decode.
+
+Accepted row-producing variants are assistant or toolResult `message` entries, top-level `usage` entries,
+`compaction`, and `branch_summary`. Timestamp is the original string interpreted through JavaScript
+`Date.parse`. `id` must be nonempty. Assistant/top-level usage entries require nonempty `provider` and
+`model`; assistant rows prefer present nonempty `responseModel` over `model` as `rateModel`, and output
+model is `provider + "/" + rateModel`. Tool/summary rows use `Tools/summaries` and omit `rateModel`.
+
+The Pi Effect usage schema is structural rather than a permissive local shape check. `usage` itself may
+not be an array or null. If `cost` is present it must be an object containing the required `total` key,
+although the value of `total` is unknown-typed until positive finite-number cost extraction. Optional
+string fields such as `responseModel` follow Effect optional-key behavior: absence is acceptable, but an
+invalid present value (including an empty string for nonempty-string fields) rejects the whole variant.
+
+Token channels are already disjoint in the oracle and are copied through `tokenCount`; only reasoning is
+clamped to output. Reported cost is positive finite `usage.cost.total` only. A row is dropped only when all
+five channels are zero and no positive cost exists; positive-cost zero-token rows are retained.
+
+`dedupeKey` is `JSON.stringify(["pi", entry.id, entry.timestamp, model])`. The timestamp inside the key is
+the original timestamp string, not `timestampMs`.
+
+### 20.3 Muse
+
+Muse accepts only exact runtime session envelopes: schema version 1, record type `"event"`, payload type
+`"runtime.session"`, payload schema version 1 or 3, nonempty envelope id, safe nonnegative integer
+`recorded_at` in microseconds, session stream kind/id, and `model_completed` or
+`automated_review_completed` event kind. Model is either a nonempty string or an object with nonempty
+`model_id`. Output timestamp is `trunc(recorded_at / 1000)` milliseconds.
+
+Cached input is selected by nullish fallback in the exact order `cache_read_tokens ?? cached_input_tokens
+?? cached_tokens`, then clamped to input. A non-null negative first value therefore wins and coerces to
+zero; a null first value falls through. Cache creation is clamped to input minus the selected cached input;
+uncached input is the remainder. Reasoning is clamped to output. Zero-token rows are dropped. Cost is never
+reported and speed is standard. Session id is `stream.id`.
+
+`dedupeKey` is `JSON.stringify(["muse", source_run_record_id ?? id])`; both candidates must be nonempty
+strings when present.

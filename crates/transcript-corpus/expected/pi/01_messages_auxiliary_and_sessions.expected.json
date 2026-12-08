@@ -1,0 +1,288 @@
+{
+  "fixture": "fixtures/pi/01_messages_auxiliary_and_sessions.jsonl",
+  "inputBytes": 3109,
+  "inputSha256": "975706ea5a1050965d48dce94ae4a81e307d80108137d9fcae234eafd0b69672",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 860670148,
+    "guardLength": 64,
+    "resumeOffset": 3109,
+    "state": {
+      "sessionId": "fork"
+    }
+  },
+  "provider": "pi",
+  "records": [
+    {
+      "dedupeKey": "[\"pi\",\"assistant-response\",\"2026-08-01T10:00:00Z\",\"anthropic/actual-model\"]",
+      "model": "anthropic/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 1,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"assistant-plain\",\"2026-08-01T10:01:00Z\",\"anthropic/requested-model\"]",
+      "model": "anthropic/requested-model",
+      "provider": "pi",
+      "rateModel": "requested-model",
+      "reportedCostUsd": 1,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578460000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"tool\",\"2026-08-01T11:00:00Z\",\"Tools/summaries\"]",
+      "model": "Tools/summaries",
+      "provider": "pi",
+      "reportedCostUsd": 2,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785582000000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"compact\",\"2026-08-01T11:01:00Z\",\"Tools/summaries\"]",
+      "model": "Tools/summaries",
+      "provider": "pi",
+      "reportedCostUsd": 3,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785582060000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"summary\",\"2026-08-01T11:02:00Z\",\"Tools/summaries\"]",
+      "model": "Tools/summaries",
+      "provider": "pi",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785582120000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"warm\",\"2026-08-01T12:00:00Z\",\"openai/actual-model\"]",
+      "model": "openai/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785585600000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"zero-positive-cost\",\"2026-08-01T12:01:00Z\",\"openai/actual-model\"]",
+      "model": "openai/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 4,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785585660000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 0,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 0
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"after-fork\",\"2026-08-01T13:00:00Z\",\"openai/another-model\"]",
+      "model": "openai/another-model",
+      "provider": "pi",
+      "rateModel": "another-model",
+      "reportedCostUsd": 1,
+      "sessionId": "fork",
+      "speed": "standard",
+      "timestampMs": 1785589200000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "[\"pi\",\"assistant-response\",\"2026-08-01T10:00:00Z\",\"anthropic/actual-model\"]",
+      "model": "anthropic/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 1,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578400000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"assistant-plain\",\"2026-08-01T10:01:00Z\",\"anthropic/requested-model\"]",
+      "model": "anthropic/requested-model",
+      "provider": "pi",
+      "rateModel": "requested-model",
+      "reportedCostUsd": 1,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785578460000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"tool\",\"2026-08-01T11:00:00Z\",\"Tools/summaries\"]",
+      "model": "Tools/summaries",
+      "provider": "pi",
+      "reportedCostUsd": 2,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785582000000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"compact\",\"2026-08-01T11:01:00Z\",\"Tools/summaries\"]",
+      "model": "Tools/summaries",
+      "provider": "pi",
+      "reportedCostUsd": 3,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785582060000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"summary\",\"2026-08-01T11:02:00Z\",\"Tools/summaries\"]",
+      "model": "Tools/summaries",
+      "provider": "pi",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785582120000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"warm\",\"2026-08-01T12:00:00Z\",\"openai/actual-model\"]",
+      "model": "openai/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": null,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785585600000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"zero-positive-cost\",\"2026-08-01T12:01:00Z\",\"openai/actual-model\"]",
+      "model": "openai/actual-model",
+      "provider": "pi",
+      "rateModel": "actual-model",
+      "reportedCostUsd": 4,
+      "sessionId": "parent",
+      "speed": "standard",
+      "timestampMs": 1785585660000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 0,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 0
+      }
+    },
+    {
+      "dedupeKey": "[\"pi\",\"after-fork\",\"2026-08-01T13:00:00Z\",\"openai/another-model\"]",
+      "model": "openai/another-model",
+      "provider": "pi",
+      "rateModel": "another-model",
+      "reportedCostUsd": 1,
+      "sessionId": "fork",
+      "speed": "standard",
+      "timestampMs": 1785589200000,
+      "totals": {
+        "cacheCreationTokens": 3,
+        "cachedInputTokens": 20,
+        "outputTokens": 5,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 10
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": []
+}

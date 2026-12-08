@@ -288,6 +288,143 @@ pub struct CodexScanState {
     pub fork_copy_anchor_ms: i64,
 }
 
+fn decode_schema_usage(value: &serde_json::Value) -> Option<CodexTokenUsage> {
+    let object = value.as_object()?;
+    fn integer(object: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<u64> {
+        safe_non_negative_integer(object.get(key)?.as_f64()?)
+    }
+    CodexTokenUsage {
+        input_tokens: integer(object, "input_tokens")?,
+        cached_input_tokens: integer(object, "cached_input_tokens")?,
+        cache_write_input_tokens: integer(object, "cache_write_input_tokens")?,
+        output_tokens: integer(object, "output_tokens")?,
+        reasoning_output_tokens: integer(object, "reasoning_output_tokens")?,
+        total_tokens: integer(object, "total_tokens")?,
+    }
+    .validate()
+}
+
+fn decode_schema_speed(value: &serde_json::Value) -> Option<UsageSpeed> {
+    match value.as_str()? {
+        "standard" => Some(UsageSpeed::Standard),
+        "fast" => Some(UsageSpeed::Fast),
+        "ultrafast" => Some(UsageSpeed::Ultrafast),
+        _ => None,
+    }
+}
+
+fn decode_required_integer(value: &serde_json::Value) -> Option<i64> {
+    let number = value.as_f64()?;
+    if !number.is_finite()
+        || number.trunc() != number
+        || number < i64::MIN as f64
+        || number > i64::MAX as f64
+    {
+        return None;
+    }
+    Some(number as i64)
+}
+
+fn decode_unreported_request(value: &serde_json::Value) -> Option<CodexUnreportedRequest> {
+    let object = value.as_object()?;
+    Some(CodexUnreportedRequest {
+        timestamp_ms: decode_required_integer(object.get("timestampMs")?)?,
+        model: object.get("model")?.as_str()?.to_owned(),
+        turn_id: object.get("turnId")?.as_str()?.to_owned(),
+        speed: decode_schema_speed(object.get("speed")?)?,
+        saw_thread_settings: object.get("sawThreadSettings")?.as_bool()?,
+        usage: decode_schema_usage(object.get("usage")?)?,
+    })
+}
+
+/// Decode persisted Codex parser state with the same required-key/type/invariant checks as the
+/// TypeScript Effect Schema. Serde's derive treats missing `Option` keys as `None`, but the two
+/// nullable baseline fields are required keys in the oracle schema, so state validation lives here.
+pub fn decode_codex_scan_state(value: &serde_json::Value) -> Option<CodexScanState> {
+    let object = value.as_object()?;
+    let required = [
+        "model",
+        "speed",
+        "sessionId",
+        "lastUsageSignature",
+        "lastCumulativeUsage",
+        "malformedRecords",
+        "sawSessionMeta",
+        "modelProvider",
+        "turnId",
+        "sawThreadSettings",
+        "suppressingForkCopies",
+        "forkCopyAnchorMs",
+    ];
+    if required.iter().any(|key| !object.contains_key(*key)) {
+        return None;
+    }
+
+    let last_usage_signature = match object.get("lastUsageSignature")? {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(value) => Some(value.clone()),
+        _ => return None,
+    };
+    let last_cumulative_usage = match object.get("lastCumulativeUsage")? {
+        serde_json::Value::Null => None,
+        value => Some(decode_schema_usage(value)?),
+    };
+    let sequence_start_signature = match object.get("sequenceStartSignature") {
+        None => None,
+        Some(serde_json::Value::String(value)) => Some(value.clone()),
+        Some(_) => return None,
+    };
+    let latest_cumulative_at_ms = match object.get("latestCumulativeAtMs") {
+        None => None,
+        Some(value) => Some(decode_required_integer(value)?),
+    };
+    let unreported_requests = match object.get("unreportedRequests") {
+        None => None,
+        Some(serde_json::Value::Array(values)) => Some(
+            values
+                .iter()
+                .map(decode_unreported_request)
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        Some(_) => return None,
+    };
+    let request_ledger_active = match object.get("requestLedgerActive") {
+        None => None,
+        Some(serde_json::Value::Bool(value)) => Some(*value),
+        Some(_) => return None,
+    };
+    let malformed_record_timestamps = match object.get("malformedRecordTimestamps") {
+        None => None,
+        Some(serde_json::Value::Array(values)) => Some(
+            values
+                .iter()
+                .map(decode_required_integer)
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        Some(_) => return None,
+    };
+
+    Some(CodexScanState {
+        model: object.get("model")?.as_str()?.to_owned(),
+        speed: decode_schema_speed(object.get("speed")?)?,
+        session_id: object.get("sessionId")?.as_str()?.to_owned(),
+        last_usage_signature,
+        last_cumulative_usage,
+        sequence_start_signature,
+        latest_cumulative_at_ms,
+        unreported_requests,
+        request_ledger_active,
+        malformed_records: safe_non_negative_integer(object.get("malformedRecords")?.as_f64()?)?,
+        malformed_record_timestamps,
+        saw_session_meta: object.get("sawSessionMeta")?.as_bool()?,
+        model_provider: object.get("modelProvider")?.as_str()?.to_owned(),
+        turn_id: object.get("turnId")?.as_str()?.to_owned(),
+        saw_thread_settings: object.get("sawThreadSettings")?.as_bool()?,
+        suppressing_fork_copies: object.get("suppressingForkCopies")?.as_bool()?,
+        fork_copy_anchor_ms: decode_required_integer(object.get("forkCopyAnchorMs")?)?,
+    })
+}
+
 impl CodexScanState {
     pub fn initial() -> Self {
         Self {
@@ -390,7 +527,7 @@ fn codex_request_record(
 
     UsageRecord {
         provider: Provider::Codex,
-        timestamp_ms: attribution.timestamp_ms,
+        timestamp_ms: attribution.timestamp_ms as f64,
         model: attribution.model.clone(),
         rate_model: None,
         session_id: state.session_id.clone(),

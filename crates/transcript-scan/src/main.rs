@@ -3,7 +3,7 @@ use std::path::Path;
 use transcript_scan::{scan_conformance_file, Provider};
 
 fn usage(program: &str) -> ! {
-    eprintln!("usage: {program} <fixture.jsonl> --provider claude|codex");
+    eprintln!("usage: {program} <fixture.jsonl> --provider claude|codex|grok|pi|muse");
     std::process::exit(2);
 }
 
@@ -18,11 +18,7 @@ fn main() {
         usage(&program);
     }
     let path = args.remove(0);
-    let provider = match args[1].as_str() {
-        "claude" => Provider::Claude,
-        "codex" => Provider::Codex,
-        _ => usage(&program),
-    };
+    let provider = Provider::parse(&args[1]).unwrap_or_else(|| usage(&program));
 
     // Corpus-style labels are stable across machines when the input is below a fixtures/<provider>
     // directory. Other paths are printed as supplied, with Windows separators normalized.

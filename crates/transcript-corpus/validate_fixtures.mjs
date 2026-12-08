@@ -18,6 +18,9 @@ const expectedRoot = path.join(root, "expected");
 const UNTERMINATED = new Set([
   "claude/09_unterminated_tail.jsonl",
   "codex/15_long_line_and_unterminated_tail.jsonl",
+  "grok/02_edges_and_unterminated_tail.jsonl",
+  "pi/02_unterminated_tail.jsonl",
+  "muse/02_unterminated_tail.jsonl",
 ]);
 
 // 1-based physical JSONL line numbers. Blank and whitespace-only lines count as malformed here.
@@ -47,13 +50,12 @@ function logicalLines(text) {
   return lines.map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
 }
 
-for (const provider of ["claude", "codex"]) {
+for (const provider of ["claude", "codex", "grok", "pi", "muse"]) {
   const dir = path.join(fixtureRoot, provider);
   const names = (await fs.readdir(dir)).filter((name) => name.endsWith(".jsonl")).sort();
-  if (provider === "claude" && names.length !== 14)
-    fail(`expected 14 claude fixtures, found ${names.length}`);
-  if (provider === "codex" && names.length !== 16)
-    fail(`expected 16 codex fixtures, found ${names.length}`);
+  const expectedCounts = { claude: 14, codex: 16, grok: 2, pi: 2, muse: 2 };
+  if (names.length !== expectedCounts[provider])
+    fail(`expected ${expectedCounts[provider]} ${provider} fixtures, found ${names.length}`);
 
   for (const name of names) {
     checkedFiles += 1;

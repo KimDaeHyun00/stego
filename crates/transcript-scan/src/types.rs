@@ -3,23 +3,29 @@ use serde::{Deserialize, Serialize, Serializer};
 /// JSON.stringify has one number type: integral f64 values (including -0) print as integers.
 /// serde_json otherwise preserves Rust's float syntax as `0.0`, which is a different serde_json
 /// value even though it is the same JavaScript number. Use JavaScript's canonical spelling here.
+fn serialize_js_number<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    let number = *value;
+    if number.is_finite()
+        && number.trunc() == number
+        && number >= i64::MIN as f64
+        && number <= i64::MAX as f64
+    {
+        serializer.serialize_i64(number as i64)
+    } else {
+        serializer.serialize_f64(number)
+    }
+}
+
 fn serialize_js_number_option<S>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
     match value {
         None => serializer.serialize_none(),
-        Some(number) => {
-            if number.is_finite()
-                && number.trunc() == *number
-                && *number >= i64::MIN as f64
-                && *number <= i64::MAX as f64
-            {
-                serializer.serialize_i64(*number as i64)
-            } else {
-                serializer.serialize_f64(*number)
-            }
-        }
+        Some(number) => serialize_js_number(number, serializer),
     }
 }
 
@@ -28,6 +34,9 @@ where
 pub enum Provider {
     Claude,
     Codex,
+    Grok,
+    Pi,
+    Muse,
 }
 
 impl Provider {
@@ -35,8 +44,24 @@ impl Provider {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Grok => "grok",
+            Self::Pi => "pi",
+            Self::Muse => "muse",
         }
     }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "claude" => Some(Self::Claude),
+            "codex" => Some(Self::Codex),
+            "grok" => Some(Self::Grok),
+            "pi" => Some(Self::Pi),
+            "muse" => Some(Self::Muse),
+            _ => None,
+        }
+    }
+
+    pub const ALL: [Self; 5] = [Self::Claude, Self::Codex, Self::Grok, Self::Pi, Self::Muse];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,8 +89,8 @@ pub struct UsageTokenTotals {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UsageRecord {
     pub provider: Provider,
-    #[serde(rename = "timestampMs")]
-    pub timestamp_ms: i64,
+    #[serde(rename = "timestampMs", serialize_with = "serialize_js_number")]
+    pub timestamp_ms: f64,
     pub model: String,
     #[serde(rename = "rateModel", skip_serializing_if = "Option::is_none")]
     pub rate_model: Option<String>,
@@ -92,6 +117,28 @@ pub struct UsageRecord {
     pub unresolved_service_tier_turn_id: Option<String>,
     #[serde(rename = "dedupeKey")]
     pub dedupe_key: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResumePosition {
+    #[serde(rename = "resumeOffset")]
+    pub resume_offset: u64,
+    #[serde(rename = "guardLength")]
+    pub guard_length: u64,
+    #[serde(rename = "guardHash")]
+    pub guard_hash: u32,
+    pub state: serde_json::Value,
+}
+
+impl From<&TranscriptParsePosition> for ResumePosition {
+    fn from(position: &TranscriptParsePosition) -> Self {
+        Self {
+            resume_offset: position.resume_offset,
+            guard_length: position.guard_length,
+            guard_hash: position.guard_hash,
+            state: position.state.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

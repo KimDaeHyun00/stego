@@ -1,0 +1,103 @@
+{
+  "fixture": "fixtures/grok/02_edges_and_unterminated_tail.jsonl",
+  "inputBytes": 1627,
+  "inputSha256": "804a14ebfad1ede0a660c58c98b75fa8cd5bbd7beff764207fdf4405e228c60f",
+  "malformedRecords": [],
+  "position": {
+    "guardHash": 1221490611,
+    "guardLength": 64,
+    "resumeOffset": 1131,
+    "state": null
+  },
+  "provider": "grok",
+  "records": [
+    {
+      "dedupeKey": "grok-edge:single:1786372600250:grok-single",
+      "model": "grok-single",
+      "modelCalls": 7,
+      "provider": "grok",
+      "reportedCostUsd": 0.25,
+      "sessionId": "grok-edge",
+      "speed": "standard",
+      "timestampMs": 1786372600250,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 20,
+        "outputTokens": 10,
+        "reasoningTokens": 10,
+        "uncachedInputTokens": 75
+      }
+    },
+    {
+      "dedupeKey": "grok-edge:clamp:1786372601001:grok-clamp",
+      "model": "grok-clamp",
+      "provider": "grok",
+      "reportedCostUsd": null,
+      "sessionId": "grok-edge",
+      "speed": "standard",
+      "timestampMs": 1786372601001,
+      "totals": {
+        "cacheCreationTokens": 8,
+        "cachedInputTokens": 8,
+        "outputTokens": 2,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 0
+      }
+    }
+  ],
+  "resumed": false,
+  "scanCacheCommittedRecords": [
+    {
+      "dedupeKey": "grok-edge:single:1786372600250:grok-single",
+      "model": "grok-single",
+      "modelCalls": 7,
+      "provider": "grok",
+      "reportedCostUsd": 0.25,
+      "sessionId": "grok-edge",
+      "speed": "standard",
+      "timestampMs": 1786372600250,
+      "totals": {
+        "cacheCreationTokens": 5,
+        "cachedInputTokens": 20,
+        "outputTokens": 10,
+        "reasoningTokens": 10,
+        "uncachedInputTokens": 75
+      }
+    },
+    {
+      "dedupeKey": "grok-edge:clamp:1786372601001:grok-clamp",
+      "model": "grok-clamp",
+      "provider": "grok",
+      "reportedCostUsd": null,
+      "sessionId": "grok-edge",
+      "speed": "standard",
+      "timestampMs": 1786372601001,
+      "totals": {
+        "cacheCreationTokens": 8,
+        "cachedInputTokens": 8,
+        "outputTokens": 2,
+        "reasoningTokens": 2,
+        "uncachedInputTokens": 0
+      }
+    }
+  ],
+  "schema": "t3-transcript-usage-conformance/v1",
+  "tailRecords": [
+    {
+      "dedupeKey": "grok-edge:tail:1786372602000:grok-tail",
+      "model": "grok-tail",
+      "provider": "grok",
+      "reportedCostUsd": 0.3,
+      "sessionId": "grok-edge",
+      "speed": "standard",
+      "timestampMs": 1786372602000,
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cachedInputTokens": 0,
+        "outputTokens": 1,
+        "reasoningTokens": 0,
+        "uncachedInputTokens": 3
+      }
+    }
+  ]
+}

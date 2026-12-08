@@ -5,7 +5,7 @@ use std::time::Instant;
 use transcript_scan::{read_transcript_records, Provider};
 
 fn usage() -> ! {
-    eprintln!("usage: bench_scan <directory> --provider claude|codex [repetitions] [threads]");
+    eprintln!("usage: bench_scan <directory> --provider claude|codex|grok|pi|muse [repetitions] [threads]");
     std::process::exit(2);
 }
 
@@ -23,11 +23,7 @@ fn main() {
         usage();
     }
     let directory = PathBuf::from(&args[0]);
-    let provider = match args[2].as_str() {
-        "claude" => Provider::Claude,
-        "codex" => Provider::Codex,
-        _ => usage(),
-    };
+    let provider = Provider::parse(&args[2]).unwrap_or_else(|| usage());
     let repetitions = args
         .get(3)
         .and_then(|value| value.parse::<usize>().ok())

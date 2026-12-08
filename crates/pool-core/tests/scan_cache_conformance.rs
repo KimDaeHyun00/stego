@@ -6,8 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use stego_pool_core::scan::{ScanOptions, ScanResponseMode, scan_path};
 use serde_json::{Map, Value, json};
+use stego_pool_core::scan::{ScanOptions, ScanResponseMode, scan_path};
 use transcript_scan::Provider;
 
 fn corpus_root() -> PathBuf {
@@ -84,11 +84,9 @@ fn check_fixture(expected_path: &Path) {
     )
     .expect("expected fixture parses");
     let input = corpus_root().join(expected["fixture"].as_str().expect("fixture path"));
-    let provider = match expected["provider"].as_str().expect("provider") {
-        "claude" => Provider::Claude,
-        "codex" => Provider::Codex,
-        other => panic!("unsupported corpus provider {other}"),
-    };
+    let provider_name = expected["provider"].as_str().expect("provider");
+    let provider = Provider::parse(provider_name)
+        .unwrap_or_else(|| panic!("unsupported corpus provider {provider_name}"));
     let scan = scan_path(
         &input.to_string_lossy(),
         provider,
@@ -104,7 +102,6 @@ fn check_fixture(expected_path: &Path) {
         .expect("scan-cache projection is present");
     let models: Vec<String> = serde_json::from_value(projection["models"].clone()).unwrap();
     let sessions: Vec<String> = serde_json::from_value(projection["sessions"].clone()).unwrap();
-    let provider_name = expected["provider"].as_str().unwrap();
     let committed = decode_rows(
         &projection["committedRecords"],
         &models,
@@ -147,7 +144,7 @@ fn check_fixture(expected_path: &Path) {
 #[test]
 fn scan_cache_projection_matches_every_golden_fixture() {
     let mut checked = 0usize;
-    for provider in ["claude", "codex"] {
+    for provider in ["claude", "codex", "grok", "pi", "muse"] {
         let mut paths = std::fs::read_dir(corpus_root().join("expected").join(provider))
             .expect("expected corpus directory reads")
             .map(|entry| entry.expect("corpus entry").path())
@@ -158,8 +155,9 @@ fn scan_cache_projection_matches_every_golden_fixture() {
             checked += 1;
         }
     }
-    assert_eq!(
-        checked, 30,
-        "the conformance corpus currently has 30 fixtures"
+    assert!(
+        checked >= 30,
+        "the conformance corpus must include at least the original 30 fixtures"
     );
+    eprintln!("scan-cache projection parity checked {checked} fixtures");
 }

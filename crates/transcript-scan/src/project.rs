@@ -20,6 +20,16 @@ enum Selection {
     CodexSubagent,
     CodexThreadSpawn,
     CodexInfo,
+    GrokRoot,
+    GrokParams,
+    GrokMeta,
+    GrokUpdate,
+    PiRoot,
+    PiMessage,
+    MuseRoot,
+    MuseStream,
+    MusePayload,
+    MuseEvent,
 }
 
 impl Selection {
@@ -27,6 +37,9 @@ impl Selection {
         match provider {
             Provider::Claude => Self::ClaudeRoot,
             Provider::Codex => Self::CodexRoot,
+            Provider::Grok => Self::GrokRoot,
+            Provider::Pi => Self::PiRoot,
+            Provider::Muse => Self::MuseRoot,
         }
     }
 
@@ -74,6 +87,59 @@ impl Selection {
             },
             Self::CodexInfo => match key {
                 "last_token_usage" | "total_token_usage" => Self::All,
+                _ => Self::None,
+            },
+            Self::GrokRoot => match key {
+                "timestamp" => Self::All,
+                "params" => Self::GrokParams,
+                _ => Self::None,
+            },
+            Self::GrokParams => match key {
+                "sessionId" => Self::All,
+                "_meta" => Self::GrokMeta,
+                "update" => Self::GrokUpdate,
+                _ => Self::None,
+            },
+            Self::GrokMeta => match key {
+                "agentTimestampMs" => Self::All,
+                _ => Self::None,
+            },
+            Self::GrokUpdate => match key {
+                "sessionUpdate" | "prompt_id" => Self::All,
+                "usage" => Self::All,
+                _ => Self::None,
+            },
+            Self::PiRoot => match key {
+                "type" | "id" | "timestamp" | "provider" | "model" | "usage" => Self::All,
+                "message" => Self::PiMessage,
+                _ => Self::None,
+            },
+            Self::PiMessage => match key {
+                "role" | "provider" | "model" | "responseModel" | "usage" => Self::All,
+                _ => Self::None,
+            },
+            Self::MuseRoot => match key {
+                "schema_version"
+                | "record_type"
+                | "payload_type"
+                | "payload_schema_version"
+                | "id"
+                | "recorded_at" => Self::All,
+                "stream" => Self::MuseStream,
+                "payload" => Self::MusePayload,
+                _ => Self::None,
+            },
+            Self::MuseStream => match key {
+                "kind" | "id" => Self::All,
+                _ => Self::None,
+            },
+            Self::MusePayload => match key {
+                "source_run_record_id" => Self::All,
+                "event" => Self::MuseEvent,
+                _ => Self::None,
+            },
+            Self::MuseEvent => match key {
+                "kind" | "model" | "usage" => Self::All,
                 _ => Self::None,
             },
             Self::None => Self::None,
