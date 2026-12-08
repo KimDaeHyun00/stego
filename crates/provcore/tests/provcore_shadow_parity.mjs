@@ -38,6 +38,22 @@ const Sink = await import(u(EFFECT + "/dist/Sink.js"));
 const Deferred = await import(u(EFFECT + "/dist/Deferred.js"));
 const proto = await import(u(repo + "/packages/effect-codex-app-server/src/protocol.ts"));
 const client = await import(u(repo + "/packages/effect-codex-app-server/src/client.ts"));
+const Schema = await import(u(EFFECT + "/dist/Schema.js"));
+const rpc = await import(u(repo + "/packages/effect-codex-app-server/src/rpc.ts"));
+
+// Production validation for the mirror's lifecycle driver: the TypeScript consumer
+// validates notifications with these exact schemas and drops failures — the mirror
+// must replicate that drop authority (QUIRKS.md). Returns true when production
+// validation would accept the notification params.
+const validatesAsProduction = (method, params) => {
+  const schema = rpc.SERVER_NOTIFICATION_PARAMS[method];
+  if (!schema) return true; // unknown methods carry no mirror logic anyway
+  try {
+    return Schema.decodeUnknownExit(schema)(params)._tag === "Success";
+  } catch {
+    return false;
+  }
+};
 const coalescerMod = await import(
   u(repo + "/apps/server/src/orchestration-v2/Adapters/ProviderTextDeltaCoalescer.ts")
 );
@@ -442,20 +458,28 @@ async function runOracle(scenario, chunking) {
       },
     );
     // Validated payloads are fresh objects, so object identity cannot correlate
-    // them back to wire lines. Frames process strictly in order, so a handler
-    // claims the oldest unclaimed line record carrying its method — exact even
-    // under duplicate frames, because every valid hot frame is claimed exactly
-    // once in order.
-    const claim = (method) => {
+    // them back to wire lines. Handlers fire ONLY for frames production validation
+    // accepted, so correlate by content: the first unclaimed line record (in wire
+    // order) whose parsed params match the validated payload on the schema's
+    // identity fields. Invalid frames of the same method never match because the
+    // validated payload only exists for valid ones.
+    const claim = (method, payload) => {
       for (const record of lineRecords) {
         if (record.coalesced || !record.obj) continue;
-        if (record.obj.method === method) {
+        if (record.obj.method !== method) continue;
+        const params = record.obj.params;
+        if (!params || typeof params !== "object") continue;
+        if (
+          params.turnId === payload.turnId &&
+          params.itemId === payload.itemId &&
+          params.delta === payload.delta
+        ) {
           record.coalesced = true;
           return;
         }
       }
     };
-    const coalesced = (payload, method) => claim(method);
+    const coalesced = (payload, method) => claim(method, payload);
     const emitText = (stream) => (emission) =>
       Effect.sync(() => {
         trace.emissions.push({
@@ -564,9 +588,10 @@ async function runOracle(scenario, chunking) {
     );
     yield* svc.handleServerNotification("turn/completed", (p) =>
       Effect.gen(function* () {
-        yield* planC.flushTurn(p.turnId);
-        yield* agentC.flushTurn(p.turnId);
-        yield* reasoningC.flushTurn(p.turnId);
+        // production reads the nested turn object (CodexAdapterV2.ts:8159)
+        yield* planC.flushTurn(p.turn.id);
+        yield* agentC.flushTurn(p.turn.id);
+        yield* reasoningC.flushTurn(p.turn.id);
       }),
     );
     yield* svc.awaitTermination.pipe(
@@ -735,7 +760,13 @@ function mirrorTrace(batchLines) {
         try {
           frame = JSON.parse(splice);
         } catch {}
-        if (frame && frame.method === "item/completed" && frame.params && frame.params.item) {
+        if (
+          frame &&
+          frame.method === "item/completed" &&
+          frame.params &&
+          frame.params.item &&
+          validatesAsProduction("item/completed", frame.params)
+        ) {
           const item = frame.params.item;
           const turnId = frame.params.turnId;
           if (item.type === "plan") {
@@ -758,8 +789,13 @@ function mirrorTrace(batchLines) {
             for (let i = 0; i < item.content.length; i++)
               mirrorComplete("reasoningContent", turnId, item.id, i, item.content[i]);
           }
-        } else if (frame && frame.method === "turn/completed" && frame.params) {
-          mirrorFlushTurn(frame.params.turnId);
+        } else if (
+          frame &&
+          frame.method === "turn/completed" &&
+          frame.params &&
+          validatesAsProduction("turn/completed", frame.params)
+        ) {
+          mirrorFlushTurn(frame.params.turn ? frame.params.turn.id : frame.params.turnId);
         }
       } else if (event.kind === "textInc") {
         const key = keyOf(event.stream, event.turnId, event.itemId, event.index);
@@ -892,6 +928,12 @@ for (const scenario of scenarios) {
       runDaemon(scenario, chunking),
     ]);
     const mirror = mirrorTrace(daemon.batchLines);
+    if (process.env.PARITY_DEBUG) {
+      fs.writeFileSync(
+        `debug-${scenario.name.replace(/[^a-z0-9]/gi, "_")}-${chunking}.json`,
+        JSON.stringify({ oracle: canonicalize(oracle), mirror: canonicalize(mirror) }, null, 1),
+      );
+    }
     const diffs = diffCanonical(canonicalize(oracle), canonicalize(mirror));
     if (oracle.harnessError) diffs.push(`oracle harness error: ${oracle.harnessError}`);
     if (diffs.length) {

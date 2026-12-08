@@ -99,3 +99,31 @@ routing, termination), client.ts schema validation drops, and
   covered by provcore unit tests instead of the shadow harness.
 - End-of-stream teardown in both worlds runs `flushTurn` for every active turn
   (adapter teardown semantics) so lifecycle segments close deterministically.
+
+## Harness divergence resolutions (full-suite audit)
+
+All four initial full-suite divergences were harness bugs, not implementation bugs;
+the Rust core was correct in every case:
+
+1. `fixture:thread_fork_native_prior_turn` — the fixture's `item/completed` frames
+   are schema-stale (missing required `completedAtMs`), so production validation
+   drops them and no completion ever fires in the oracle; the completed text there
+   is accumulated deltas (which in this fixture legitimately differ from the
+   authoritative `item.text` — finalText-override semantics). The mirror was driving
+   completion logic off any passthrough frame WITHOUT replicating validation. Fixed:
+   the mirror now validates `item/completed`/`turn/completed` params with the
+   production schemas (`Schema.decodeUnknownExit` against
+   `SERVER_NOTIFICATION_PARAMS`) before acting on them — exactly the drop authority
+   the S3 TypeScript consumer will exercise. The daemon's raw passthrough of these
+   frames was correct all along.
+2. `adverse-invalid-delta-shapes` — oracle correlation bug: the original sequential
+   per-method claim marked invalid frames as coalesced when a later valid frame of
+   the same method fired its handler (handlers fire only for valid frames). Fixed:
+   content-based correlation on the schema identity fields (turnId/itemId/delta).
+3. Incidental find: production derives the turn id for `turn/completed` from the
+   nested `turn.id` (CodexAdapterV2.ts:8159), not a top-level `turnId` — the oracle
+   now mirrors that.
+
+Mutation check record: removing the `threadId` requirement from hot-delta
+validation (invalid frames wrongly coalesced) made `adverse-invalid-delta-shapes`
+FAIL in both chunkings, as required. Reverted.
