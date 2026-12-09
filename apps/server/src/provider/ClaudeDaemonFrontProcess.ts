@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as PooldClient from "../pool/PooldClient.ts";
 
@@ -309,6 +310,20 @@ const writeProxy = (state: SessionState, bytes: Buffer) =>
 export const layer = Layer.effect(
   ClaudeDaemonFrontProcess,
   Effect.gen(function* () {
+    // Opt-in process-plane cutover. The gate precedes the daemon client so an
+    // unset mode never even spawns the daemon: zero sessions, zero transport.
+    // `STEGO_PROVCORE_CLAUDE_MODE` is single-valued, so daemon-front cannot
+    // combine with shadow or mirror; the adapter documents why that is wanted.
+    const layerEnvironment = yield* HostProcess.Environment;
+    if (layerEnvironment.STEGO_PROVCORE_CLAUDE_MODE !== "daemon-front") {
+      return ClaudeDaemonFrontProcess.of({
+        daemonPid: Effect.succeedNone,
+        openClaudeSession: Effect.fn("ClaudeDaemonFrontProcess.openClaudeSession.disabled")(
+          () => Effect.succeedNone,
+        ),
+      });
+    }
+
     const sessions = new Map<string, SessionState>();
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());

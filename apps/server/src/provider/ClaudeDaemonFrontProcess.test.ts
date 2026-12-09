@@ -35,6 +35,7 @@ const layerService = ClaudeDaemonFrontProcess.layer.pipe(
   Layer.provideMerge(
     Layer.succeed(HostProcess.Environment, {
       ...process.env,
+      STEGO_PROVCORE_CLAUDE_MODE: "daemon-front",
       ...(pooldPath === undefined ? {} : { STEGO_POOLD_PATH: pooldPath }),
     }),
   ),
