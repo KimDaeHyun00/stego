@@ -184,6 +184,7 @@ import {
   resolveClaudeSdkExecutablePath,
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import * as ClaudeDaemonFrontProcess from "../../provider/ClaudeDaemonFrontProcess.ts";
 import * as ClaudeIngestionMirror from "../../provider/ClaudeIngestionMirror.ts";
 import * as ClaudeIngestionShadow from "../../provider/ClaudeIngestionShadow.ts";
 import {
@@ -1734,6 +1735,9 @@ export const layerQueryRunner: Layer.Layer<
     const ingestionMirror = yield* Effect.serviceOption(
       ClaudeIngestionMirror.ClaudeIngestionMirror,
     );
+    const daemonFrontProcess = yield* Effect.serviceOption(
+      ClaudeDaemonFrontProcess.ClaudeDaemonFrontProcess,
+    );
     const processRunner = yield* ProcessRunner.make();
     const psProcessTable = processRunner
       .run({
@@ -1865,6 +1869,15 @@ export const layerQueryRunner: Layer.Layer<
             providerSessionId: input.providerSessionId,
           })
         : Option.none();
+      // A custom spawner is the escape hatch: it replaces the whole process plane, so the
+      // daemon never interposes on it. `STEGO_PROVCORE_CLAUDE_MODE` is single-valued; when it
+      // is daemon-front, shadow and mirror self-disable, so no mode arbitration is needed here.
+      const daemonFront =
+        Option.isSome(daemonFrontProcess) && input.options.spawnClaudeCodeProcess === undefined
+          ? yield* daemonFrontProcess.value.openClaudeSession({
+              providerSessionId: input.providerSessionId,
+            })
+          : Option.none<ClaudeDaemonFrontProcess.ClaudeDaemonFrontSession>();
       // A failed open shuts down its queue before retrying, so the old CLI cannot take the prompt.
       const promptQueue = yield* Queue.unbounded<SDKUserMessage>();
       const prompt = Stream.fromQueue(promptQueue).pipe(
@@ -1952,52 +1965,114 @@ export const layerQueryRunner: Layer.Layer<
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
+      // The legacy local-spawn fallback in both modes: unchanged whether daemon-front
+      // is off, unavailable for this query, or invalidated before the spawn hook ran.
+      const spawnLocalProcess = (spawnOptions: ClaudeSpawnOptions) => {
+        if (platform !== "win32") {
+          // Node can report "exit" before it has read the stderr the CLI wrote.
+          let stderrDone = () => {};
+          stderrClosed = new Promise((resolve) => (stderrDone = resolve));
+          const cliId = NodeCrypto.randomUUID();
+          const child = spawnClaudeProcessGroup(
+            unit === undefined
+              ? { ...spawnOptions, env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId } }
+              : spawnOptions,
+            stopScope,
+            appendStderr,
+            stderrDone,
+            providerProcesses.register,
+            launchChild,
+          );
+          if (unit === undefined) {
+            const track = (pid: number) => {
+              const tracker = trackDescendants(pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
+              child.once("exit", () => runFork(tracker.stop));
+              descendants = tracker;
+            };
+            if (child.pid !== undefined) track(child.pid);
+            else child.once("spawn", () => child.pid !== undefined && track(child.pid));
+          }
+          return child;
+        }
+        const child = SpawnWorker.spawnPiped(spawnOptions.command, spawnOptions.args, {
+          cwd: spawnOptions.cwd,
+          env: spawnOptions.env,
+          signal: spawnOptions.signal,
+          windowsHide: true,
+        });
+        child.stderr.setEncoding("utf8").on("data", (chunk: string) => options.stderr?.(chunk));
+        return child;
+      };
+      let spawnedOnDaemonFront = false;
+      // Daemon-front: the pool daemon owns the CLI. The SDK's spawn options already carry
+      // the fully wrapped argv (agentScope rewriting happens through the executable path
+      // before the SDK builds them) and the final environment, which the daemon applies
+      // with spawn replacement semantics — exactly what a local spawn would receive.
+      const spawnDaemonFrontProcess = (
+        spawnOptions: ClaudeSpawnOptions,
+      ): ClaudeSpawnedProcess | undefined => {
+        if (Option.isNone(daemonFront)) return undefined;
+        // Parity with the posix local spawn: without an agent scope the CLI's marker
+        // names every process it starts, so a detached job is found by it. The daemon
+        // never injects the marker itself, so it is part of the final environment here.
+        const trackTree = platform !== "win32" && unit === undefined;
+        const cliId = NodeCrypto.randomUUID();
+        // Node can report "exit" before it has read the stderr the CLI wrote; the
+        // daemon's ordered stderr EOF stands in for the local pipe's close.
+        let stderrDone = () => {};
+        stderrClosed = new Promise((resolve) => (stderrDone = resolve));
+        let forgetRegistration: (() => void) | undefined;
+        const child = daemonFront.value.spawn(
+          trackTree
+            ? { ...spawnOptions, env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId } }
+            : spawnOptions,
+          {
+            // The pid never exists synchronously: registration and descendant tracking
+            // start at the spawn ack instead. Unlike the local fd-gated launch the CLI
+            // may run briefly first, but the daemon's own tree protection covers the gap.
+            onSpawned: (ack) => {
+              forgetRegistration = providerProcesses.register?.(ack.pid);
+              if (trackTree) {
+                descendants = trackDescendants(ack.pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
+              }
+            },
+            onStderrText: (text) => {
+              appendStderr(text);
+              options.stderr?.(text);
+            },
+            onStderrClose: () => stderrDone(),
+          },
+        );
+        // Undefined means the daemon path was invalidated before this spawn — the one
+        // recoverable case, handled by the local-spawn fallback. After a successful
+        // hook return the query is committed: spawn failure, daemon death, or a
+        // protocol failure reaches the SDK through the proxy's error channel instead.
+        if (child === undefined) return undefined;
+        spawnedOnDaemonFront = true;
+        child.once("exit", () => {
+          stopScope?.();
+          forgetRegistration?.();
+          if (descendants !== undefined) runFork(descendants.stop);
+        });
+        return child;
+      };
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
-        ((spawnOptions: ClaudeSpawnOptions) => {
-          if (platform !== "win32") {
-            // Node can report "exit" before it has read the stderr the CLI wrote.
-            let stderrDone = () => {};
-            stderrClosed = new Promise((resolve) => (stderrDone = resolve));
-            const cliId = NodeCrypto.randomUUID();
-            const child = spawnClaudeProcessGroup(
-              unit === undefined
-                ? { ...spawnOptions, env: { ...spawnOptions.env, [CLAUDE_CLI_MARKER_ENV]: cliId } }
-                : spawnOptions,
-              stopScope,
-              appendStderr,
-              stderrDone,
-              providerProcesses.register,
-              launchChild,
-            );
-            if (unit === undefined) {
-              const track = (pid: number) => {
-                const tracker = trackDescendants(pid, `${CLAUDE_CLI_MARKER_ENV}=${cliId}`);
-                child.once("exit", () => runFork(tracker.stop));
-                descendants = tracker;
-              };
-              if (child.pid !== undefined) track(child.pid);
-              else child.once("spawn", () => child.pid !== undefined && track(child.pid));
-            }
-            return child;
-          }
-          const child = SpawnWorker.spawnPiped(spawnOptions.command, spawnOptions.args, {
-            cwd: spawnOptions.cwd,
-            env: spawnOptions.env,
-            signal: spawnOptions.signal,
-            windowsHide: true,
-          });
-          child.stderr.setEncoding("utf8").on("data", (chunk: string) => options.stderr?.(chunk));
-          return child;
-        });
+        ((spawnOptions: ClaudeSpawnOptions) =>
+          spawnDaemonFrontProcess(spawnOptions) ?? spawnLocalProcess(spawnOptions));
       let spawnedProcess: ClaudeSpawnedProcess | undefined;
       let processExited = false;
       let processExit: Promise<void> | undefined;
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const realChild = spawnProcess(spawnOptions);
-        const child = Option.isSome(mirror)
-          ? mirror.value.wrapSpawnedProcess(realChild)
-          : realChild;
+        // Mirror reduces bytes read back out of a locally spawned child; a daemon-front
+        // child has no raw bytes in this process to mirror (its proxy stdout is already
+        // the reduced stream), so daemon-front wins if both were ever active. The
+        // single-valued mode variable keeps that combination unreachable in production.
+        const child =
+          Option.isSome(mirror) && !spawnedOnDaemonFront
+            ? mirror.value.wrapSpawnedProcess(realChild)
+            : realChild;
         spawnedProcess = child;
         if (Option.isSome(shadow) && Option.isNone(mirror)) {
           // Shadow mode observes production emissions only. It must not attach a
@@ -2123,7 +2198,14 @@ export const layerQueryRunner: Layer.Layer<
         ),
       ).pipe(
         Effect.onError(() =>
-          Option.isSome(mirror) ? mirror.value.close.pipe(Effect.orDie) : Effect.void,
+          Effect.all(
+            [
+              Option.isSome(mirror) ? mirror.value.close.pipe(Effect.orDie) : Effect.void,
+              // The daemon child outlives a failed open only until its session closes.
+              Option.isSome(daemonFront) ? daemonFront.value.close.pipe(Effect.orDie) : Effect.void,
+            ],
+            { discard: true },
+          ),
         ),
       );
 
@@ -2431,6 +2513,10 @@ export const layerQueryRunner: Layer.Layer<
               }
               if (Option.isSome(mirror)) {
                 yield* mirror.value.close;
+              }
+              if (Option.isSome(daemonFront)) {
+                // Terminates any daemon child the query's close did not already reap.
+                yield* daemonFront.value.close;
               }
             }),
           ),
@@ -10603,7 +10689,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
-          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror"
+          // Mirror semantics fit daemon-front equally: the daemon's reducer already
+          // coalesced what reaches the SDK, so rare unmarked passthrough frames must
+          // flush at their wire position rather than on a local timer.
+          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror" ||
+          adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "daemon-front"
             ? { mode: "mirror" as const }
             : {}),
           emit:
@@ -10700,7 +10790,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
         const assistantDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
-          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror"
+          // Mirror semantics fit daemon-front equally: the daemon's reducer already
+          // coalesced what reaches the SDK, so rare unmarked passthrough frames must
+          // flush at their wire position rather than on a local timer.
+          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror" ||
+          adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "daemon-front"
             ? { mode: "mirror" as const }
             : {}),
           emit:

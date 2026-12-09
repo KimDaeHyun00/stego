@@ -7,6 +7,7 @@ import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.t
 import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as PooldBinary from "../pool/PooldBinary.ts";
+import * as ClaudeDaemonFrontProcess from "./ClaudeDaemonFrontProcess.ts";
 import * as ClaudeIngestionMirror from "./ClaudeIngestionMirror.ts";
 import * as ClaudeIngestionShadow from "./ClaudeIngestionShadow.ts";
 import * as ProviderIngestionMirror from "./ProviderIngestionMirror.ts";
@@ -68,6 +69,7 @@ export const layer = Layer.mergeAll(
   ClaudeAdapterV2.layerQueryRunner.pipe(
     Layer.provideMerge(ClaudeIngestionShadow.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
     Layer.provideMerge(ClaudeIngestionMirror.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
+    Layer.provideMerge(ClaudeDaemonFrontProcess.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
   ),
   CodexAdapterV2.layerAppServerClientFactory.pipe(
     Layer.provideMerge(ProviderIngestionShadow.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
