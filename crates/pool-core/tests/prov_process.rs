@@ -901,3 +901,192 @@ fn daemon_death_kills_entire_child_tree() {
         "grandchild must die with the daemon (job object)"
     );
 }
+
+// ---------------------------------------------------------------------------
+// M6-S6: credit-based output backpressure
+// ---------------------------------------------------------------------------
+
+fn spawn_command_with_credit(
+    id: u64,
+    session_id: &str,
+    fixture_args: &[&str],
+    initial_output_credit_bytes: u64,
+) -> Value {
+    let mut command = spawn_command(id, session_id, fixture_args);
+    command["initialOutputCreditBytes"] = json!(initial_output_credit_bytes);
+    command
+}
+
+fn send_credit(daemon: &mut Daemon, session_id: &str, bytes: u64) {
+    daemon.send_json(&json!({
+        "type": "provCredit",
+        "sessionId": session_id,
+        "bytes": bytes,
+    }));
+}
+
+fn prov_event_frames<'a>(frames: &'a [Value], session_id: &str) -> Vec<&'a Value> {
+    frames
+        .iter()
+        .filter(|frame| frame_type(frame) == "provEvents" && is_session(frame, session_id))
+        .collect()
+}
+
+/// batchSeq values in wire order must be contiguous from 1 with no gaps,
+/// duplicates, or reordering — the per-lane FIFO ordering proof.
+fn assert_contiguous_batch_seqs(frames: &[Value], session_id: &str) {
+    let seqs: Vec<u64> = prov_event_frames(frames, session_id)
+        .iter()
+        .map(|frame| frame["batchSeq"].as_u64().expect("batchSeq"))
+        .collect();
+    assert!(
+        !seqs.is_empty(),
+        "expected at least one provEvents batch for {session_id}"
+    );
+    for (index, seq) in seqs.iter().enumerate() {
+        assert_eq!(
+            *seq,
+            (index as u64) + 1,
+            "batchSeq sequence must be contiguous from 1 in wire order: {seqs:?}"
+        );
+    }
+}
+
+/// Pause proof: a zero-credit session never emits provEvents or provExit, even
+/// after the child produced its entire output and keeps running. The stderr
+/// marker arrival is the positive synchronization proof that output bytes were
+/// already in the daemon while nothing could leave — and that stderr/control
+/// planes are independent of stdout credit.
+#[test]
+fn credit_exhaustion_pauses_output_but_not_stderr() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-zero-credit";
+    daemon.send_json(&spawn_command_with_credit(
+        1,
+        session,
+        &["emit-then-sleep", "20"],
+        0,
+    ));
+    let (_, _) = daemon.wait_for("provSpawned", |frame| {
+        frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
+    });
+    // Once the fixture's stderr synchronization marker is observed, all 20
+    // delta lines are guaranteed to sit inside the daemon (pipe + reducer),
+    // credit-blocked.
+    let (_, marker_frames) = daemon.wait_for("stderr marker", |frame| {
+        frame_type(frame) == "provStderr" && is_session(frame, session)
+    });
+    assert!(
+        prov_event_frames(&marker_frames, session).is_empty(),
+        "no output may be emitted without credit"
+    );
+    // Kernel-EOF shutdown: drain every remaining frame — even at shutdown no
+    // output may ever have escaped.
+    daemon.close_stdin();
+    let rest = daemon.drain_to_eof();
+    assert!(
+        prov_event_frames(&rest, session).is_empty(),
+        "zero-credit session emitted provEvents: {rest:?}"
+    );
+    assert!(
+        !rest
+            .iter()
+            .any(|frame| frame_type(frame) == "provExit" && is_session(frame, session)),
+        "zero-credit session emitted provExit: {rest:?}"
+    );
+    daemon.shutdown();
+}
+
+/// Resume + churn proof: a zero-credit session that receives its credit in
+/// many small grants (racing the producer) still delivers every byte, in
+/// order, with contiguous batchSeqs, terminated before exit.
+#[test]
+fn credit_replenish_resumes_and_preserves_order_under_churn() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-churn";
+    daemon.send_json(&spawn_command_with_credit(
+        1,
+        session,
+        &["emit-stream", "30"],
+        0,
+    ));
+    let (_, _) = daemon.wait_for("provSpawned", |frame| {
+        frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
+    });
+    // Credit churn: many small grants, each smaller than the total output, so
+    // the session actor repeatedly stalls and resumes. The child has long
+    // exited by the time later grants arrive — the drain must still complete.
+    for _ in 0..12 {
+        send_credit(&mut daemon, session, 700);
+    }
+    send_credit(&mut daemon, session, 1_000_000);
+    let frames = daemon.collect_session_to_end(session);
+    assert_contiguous_batch_seqs(&frames, session);
+    let (bytes, terminated) = collect_wire_bytes(&frames, session);
+    assert!(terminated, "terminated event must survive credit churn");
+    // The reducer merges deltas, so exact line counts are reducer semantics
+    // (covered elsewhere); the credit proof is losslessness: a non-trivial
+    // reduced stream plus the terminated marker, contiguously sequenced.
+    assert!(
+        bytes.len() > 200,
+        "reduced output must survive credit churn losslessly, got {} bytes",
+        bytes.len()
+    );
+    // Exit must follow the last provEvents frame of the session in wire order.
+    let last_events = frames
+        .iter()
+        .rposition(|frame| frame_type(frame) == "provEvents" && is_session(frame, session))
+        .expect("events present");
+    let exit_pos = frames
+        .iter()
+        .position(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit present");
+    assert!(
+        exit_pos > last_events,
+        "provExit must follow the final stdout batch"
+    );
+    daemon.shutdown();
+}
+
+/// Fairness proof: a credit-stalled session never blocks an independent
+/// session's events or the control plane. B (default credit) completes in
+/// full while A (zero credit) stays silent; the control plane answers a
+/// correlated terminate in between.
+#[test]
+fn credit_stalled_session_does_not_block_other_sessions() {
+    let mut daemon = Daemon::spawn();
+    let stalled = "s-stalled";
+    let flowing = "s-flowing";
+    daemon.send_json(&spawn_command_with_credit(
+        1,
+        stalled,
+        &["emit-then-sleep", "20"],
+        0,
+    ));
+    let (_, _) = daemon.wait_for("stalled spawned", |frame| {
+        frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
+    });
+    let _flowing_ack = spawn_and_ack(&mut daemon, 2, flowing, &["emit-stream", "25"]);
+    let frames = daemon.collect_session_to_end(flowing);
+    assert_contiguous_batch_seqs(&frames, flowing);
+    let (bytes, terminated) = collect_wire_bytes(&frames, flowing);
+    assert!(terminated);
+    assert!(
+        bytes.len() > 200,
+        "flowing session output must be complete, got {} bytes",
+        bytes.len()
+    );
+    assert!(
+        prov_event_frames(&frames, stalled).is_empty(),
+        "stalled session leaked output"
+    );
+    daemon.send_json(&json!({
+        "type": "provTerminate",
+        "sessionId": stalled,
+        "id": 3,
+    }));
+    let (_, _) = daemon.wait_for("provTerminated", |frame| {
+        frame["type"] == json!("provTerminated") && frame["id"] == json!(3)
+    });
+    daemon.shutdown();
+}
