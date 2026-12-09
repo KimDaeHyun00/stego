@@ -20,6 +20,7 @@
 //! - the usage actor is the only owner of scan-cache state and SQLite writes;
 //! - the stdout writer is the only stdout writer, and each response is one complete NDJSON line.
 
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -74,6 +75,63 @@ impl From<ScanWireProvider> for Provider {
             ScanWireProvider::Claude => Provider::Claude,
             ScanWireProvider::Codex => Provider::Codex,
         }
+    }
+}
+
+/// Process-plane output lanes. stdout carries reduced bytes and lifecycle
+/// events that must stay behind those bytes; stderr is a separate lane because
+/// its ordering contract is independent and it must not be credit-blocked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum WriteLane {
+    ProvStdout,
+    ProvStderr,
+}
+
+/// One frame handed to the single stdout writer. Control frames keep their
+/// global FIFO order. Session lanes keep FIFO order only within one lane; the
+/// writer round-robins lanes so one hot or stalled session cannot monopolize
+/// the wire for other sessions.
+#[derive(Debug)]
+pub(crate) enum WriteMessage {
+    Control(String),
+    Session {
+        session_id: String,
+        lane: WriteLane,
+        line: String,
+    },
+}
+
+/// Small cloneable façade over the writer channel. `send` is deliberately the
+/// control-plane spelling so the pre-existing producers keep their FIFO
+/// behavior; session data planes opt into lane scheduling explicitly.
+#[derive(Clone)]
+pub(crate) struct WriteSink {
+    tx: crossbeam_channel::Sender<WriteMessage>,
+}
+
+impl WriteSink {
+    pub(crate) fn new(tx: crossbeam_channel::Sender<WriteMessage>) -> Self {
+        Self { tx }
+    }
+
+    pub(crate) fn send(
+        &self,
+        line: String,
+    ) -> Result<(), crossbeam_channel::SendError<WriteMessage>> {
+        self.tx.send(WriteMessage::Control(line))
+    }
+
+    pub(crate) fn send_lane(
+        &self,
+        lane: WriteLane,
+        session_id: &str,
+        line: String,
+    ) -> Result<(), crossbeam_channel::SendError<WriteMessage>> {
+        self.tx.send(WriteMessage::Session {
+            session_id: session_id.to_owned(),
+            lane,
+            line,
+        })
     }
 }
 
@@ -274,6 +332,11 @@ pub(crate) enum Command {
         cwd: Option<String>,
         #[serde(default)]
         config: ProvConfigWire,
+        /// Initial decoded wire-byte output window for this process session.
+        /// Absent uses the daemon default; zero is valid only for tests or
+        /// clients that explicitly grant credit before output can arrive.
+        #[serde(default)]
+        initial_output_credit_bytes: Option<u64>,
     },
     ProvStdin {
         session_id: String,
@@ -297,6 +360,13 @@ pub(crate) enum Command {
         /// confirms the teardown.
         #[serde(default)]
         id: Option<u64>,
+    },
+    /// Additional decoded wire-byte output credit for a process-plane session.
+    /// Fire-and-forget; late credits for an already removed session are ignored
+    /// because teardown races consumer drain by design.
+    ProvCredit {
+        session_id: String,
+        bytes: u64,
     },
 }
 
@@ -637,7 +707,10 @@ fn command_id(command: &Command) -> u64 {
         Command::ProvInBytes { .. } | Command::ProvInEof { .. } => 0,
         Command::ProvSpawn { id, .. } => *id,
         Command::ProvTerminate { id, .. } => id.unwrap_or(0),
-        Command::ProvStdin { .. } | Command::ProvStdinClose { .. } | Command::ProvKill { .. } => 0,
+        Command::ProvStdin { .. }
+        | Command::ProvStdinClose { .. }
+        | Command::ProvKill { .. }
+        | Command::ProvCredit { .. } => 0,
     }
 }
 
@@ -1968,11 +2041,7 @@ impl UsageActor {
         }
     }
 
-    fn handle_watch_message(
-        &mut self,
-        message: WatchMessage,
-        write_tx: &crossbeam_channel::Sender<String>,
-    ) {
+    fn handle_watch_message(&mut self, message: WatchMessage, write_tx: &WriteSink) {
         match message {
             WatchMessage::Event(source_key) => {
                 if self
@@ -2008,7 +2077,7 @@ impl UsageActor {
         }
     }
 
-    fn process_timers(&mut self, write_tx: &crossbeam_channel::Sender<String>) {
+    fn process_timers(&mut self, write_tx: &WriteSink) {
         let now = Instant::now();
         if self.watch_deadline.is_some_and(|deadline| deadline <= now) {
             self.watch_deadline = None;
@@ -2065,7 +2134,7 @@ impl UsageActor {
         }
     }
 
-    fn emit_event(&self, write_tx: &crossbeam_channel::Sender<String>, event: Value) {
+    fn emit_event(&self, write_tx: &WriteSink, event: Value) {
         for subscription in &self.subscriptions {
             if !subscription.topics.iter().any(|topic| topic == "ingestion") {
                 continue;
@@ -2181,14 +2250,12 @@ fn prov_event_json(event: &provcore::ProvEvent) -> String {
     }
 }
 
-/// Shared batch serializer for every session type that emits provcore batches:
-/// the ingestion plane (provOpen) and the process plane (provSpawn). Batches
-/// are monotonically sequenced per session by the caller-owned `batch_seq`.
-pub(crate) fn write_prov_batches(
+fn write_prov_batches_inner(
     session_id: &str,
     batch_seq: &mut u64,
     batches: Vec<provcore::Batch>,
-    write_tx: &crossbeam_channel::Sender<String>,
+    write_tx: &WriteSink,
+    process_lane: bool,
 ) {
     for batch in batches {
         if batch.events.is_empty() {
@@ -2206,24 +2273,48 @@ pub(crate) fn write_prov_batches(
             "{{\"type\":\"provEvents\",\"sessionId\":{session},\"batchSeq\":{},\"events\":[{events}]}}",
             *batch_seq
         );
-        let _ = write_tx.send(line);
+        if process_lane {
+            let _ = write_tx.send_lane(WriteLane::ProvStdout, session_id, line);
+        } else {
+            let _ = write_tx.send(line);
+        }
     }
+}
+
+/// Shared batch serializer for the ingestion plane (provOpen). Batches are
+/// monotonically sequenced per session by the caller-owned `batch_seq`.
+pub(crate) fn write_prov_batches(
+    session_id: &str,
+    batch_seq: &mut u64,
+    batches: Vec<provcore::Batch>,
+    write_tx: &WriteSink,
+) {
+    write_prov_batches_inner(session_id, batch_seq, batches, write_tx, false);
+}
+
+/// Process-plane batches use the writer's per-session stdout lane. The wire
+/// frame is identical; only the writer scheduling class differs so independent
+/// sessions can be interleaved fairly.
+pub(crate) fn write_prov_process_batches(
+    session_id: &str,
+    batch_seq: &mut u64,
+    batches: Vec<provcore::Batch>,
+    write_tx: &WriteSink,
+) {
+    write_prov_batches_inner(session_id, batch_seq, batches, write_tx, true);
 }
 
 fn emit_prov_batches(
     session_id: &str,
     state: &mut ProvSessionState,
     batches: Vec<provcore::Batch>,
-    write_tx: &crossbeam_channel::Sender<String>,
+    write_tx: &WriteSink,
 ) {
     write_prov_batches(session_id, &mut state.batch_seq, batches, write_tx);
 }
 
 #[allow(clippy::map_entry)] // duplicate-open rejection must distinguish the error branch
-fn run_prov_actor(
-    prov_rx: crossbeam_channel::Receiver<Command>,
-    write_tx: crossbeam_channel::Sender<String>,
-) {
+fn run_prov_actor(prov_rx: crossbeam_channel::Receiver<Command>, write_tx: WriteSink) {
     let mut sessions: std::collections::HashMap<String, ProvSessionState> =
         std::collections::HashMap::new();
     let epoch = Instant::now();
@@ -2424,10 +2515,7 @@ fn run_prov_actor(
     }
 }
 
-fn run_usage_actor(
-    usage_rx: crossbeam_channel::Receiver<Command>,
-    write_tx: crossbeam_channel::Sender<String>,
-) {
+fn run_usage_actor(usage_rx: crossbeam_channel::Receiver<Command>, write_tx: WriteSink) {
     let mut actor = UsageActor::new();
     let watch_rx = actor.watch_rx.clone();
     loop {
@@ -2509,7 +2597,8 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::ProvStdin { .. }
         | Command::ProvStdinClose { .. }
         | Command::ProvKill { .. }
-        | Command::ProvTerminate { .. } => Dispatch::ProvProcess(command),
+        | Command::ProvTerminate { .. }
+        | Command::ProvCredit { .. } => Dispatch::ProvProcess(command),
     }
 }
 
@@ -2527,6 +2616,126 @@ pub(crate) fn serialize_response(response: &Response) -> Option<String> {
     }
 }
 
+// A bounded drain per written frame keeps the writer itself making progress even
+// when producers continuously refill the channel.
+const WRITER_CHANNEL_DRAIN_BUDGET: usize = 256;
+
+type LaneKey = (String, WriteLane);
+
+fn push_writer_message(
+    message: WriteMessage,
+    control_queue: &mut VecDeque<String>,
+    lanes: &mut HashMap<LaneKey, VecDeque<String>>,
+    lane_order: &mut VecDeque<LaneKey>,
+) {
+    match message {
+        WriteMessage::Control(line) => control_queue.push_back(line),
+        WriteMessage::Session {
+            session_id,
+            lane,
+            line,
+        } => {
+            let key = (session_id, lane);
+            let queue = lanes.entry(key.clone()).or_default();
+            if queue.is_empty() {
+                lane_order.push_back(key);
+            }
+            queue.push_back(line);
+        }
+    }
+}
+
+fn pop_lane_line(
+    lanes: &mut HashMap<LaneKey, VecDeque<String>>,
+    lane_order: &mut VecDeque<LaneKey>,
+) -> Option<String> {
+    while let Some(key) = lane_order.pop_front() {
+        let Some(queue) = lanes.get_mut(&key) else {
+            continue;
+        };
+        let line = queue.pop_front();
+        let empty = queue.is_empty();
+        if empty {
+            lanes.remove(&key);
+        }
+        if let Some(line) = line {
+            if !empty {
+                lane_order.push_back(key);
+            }
+            return Some(line);
+        }
+    }
+    None
+}
+
+/// Single stdout writer. Control frames are small and latency-sensitive, so they
+/// go first; high-volume process-plane frames are queued per lane and written
+/// round-robin. Reordering happens only across lanes — never within a lane —
+/// which preserves batch ordering and the reduced-bytes-before-exit contract.
+fn run_output_writer<W: Write>(
+    output: W,
+    write_rx: crossbeam_channel::Receiver<WriteMessage>,
+    stdout_failed: Arc<AtomicBool>,
+) {
+    let mut output = output;
+    let mut open = true;
+    let mut control_queue: VecDeque<String> = VecDeque::new();
+    let mut lanes: HashMap<LaneKey, VecDeque<String>> = HashMap::new();
+    let mut lane_order: VecDeque<LaneKey> = VecDeque::new();
+
+    loop {
+        if control_queue.is_empty() && lanes.is_empty() {
+            if !open {
+                break;
+            }
+            match write_rx.recv() {
+                Ok(message) => {
+                    push_writer_message(message, &mut control_queue, &mut lanes, &mut lane_order)
+                }
+                Err(_) => {
+                    open = false;
+                    continue;
+                }
+            }
+        }
+
+        if open {
+            for _ in 0..WRITER_CHANNEL_DRAIN_BUDGET {
+                match write_rx.try_recv() {
+                    Ok(message) => push_writer_message(
+                        message,
+                        &mut control_queue,
+                        &mut lanes,
+                        &mut lane_order,
+                    ),
+                    Err(crossbeam_channel::TryRecvError::Empty) => break,
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                        open = false;
+                        break;
+                    }
+                }
+            }
+        }
+
+        let line = control_queue
+            .pop_front()
+            .or_else(|| pop_lane_line(&mut lanes, &mut lane_order));
+        let Some(line) = line else {
+            continue;
+        };
+        let failed = output
+            .write_all(line.as_bytes())
+            .and_then(|()| output.write_all(b"\n"))
+            .and_then(|()| output.flush())
+            .is_err();
+        if failed {
+            stdout_failed.store(true, Ordering::SeqCst);
+            // Keep draining so senders can finish their current command and observe EOF
+            // shutdown; nobody is reading the output either way.
+        }
+    }
+}
+
 /// Run the concurrent kernel until stdin closes (EOF) or stdout fails. Returns the number of
 /// command lines read. All threads are joined before returning; no thread outlives this call.
 pub fn run_kernel<R, W>(input: R, output: W) -> std::io::Result<u64>
@@ -2539,7 +2748,8 @@ where
     let (usage_tx, usage_rx) = crossbeam_channel::unbounded::<Command>();
     let (prov_tx, prov_rx) = crossbeam_channel::unbounded::<Command>();
     let (prov_process_tx, prov_process_rx) = crossbeam_channel::unbounded::<Command>();
-    let (write_tx, write_rx) = crossbeam_channel::unbounded::<String>();
+    let (write_tx_raw, write_rx) = crossbeam_channel::unbounded::<WriteMessage>();
+    let write_tx = WriteSink::new(write_tx_raw);
     let stdout_failed = Arc::new(AtomicBool::new(false));
 
     let mut lines_read = 0u64;
@@ -2547,21 +2757,7 @@ where
         // stdout writer: the only writer. Responses arrive pre-serialized so slow JSON encoding
         // never serializes actors behind the writer thread.
         let writer_flag = Arc::clone(&stdout_failed);
-        let writer = scope.spawn(move || {
-            let mut output = output;
-            for line in write_rx.iter() {
-                let failed = output
-                    .write_all(line.as_bytes())
-                    .and_then(|()| output.write_all(b"\n"))
-                    .and_then(|()| output.flush())
-                    .is_err();
-                if failed {
-                    writer_flag.store(true, Ordering::SeqCst);
-                    // Keep draining so senders can finish their current command and observe EOF
-                    // shutdown; nobody is reading the output either way.
-                }
-            }
-        });
+        let writer = scope.spawn(move || run_output_writer(output, write_rx, writer_flag));
 
         // Pool actor: FIFO order preserved for pool state.
         let pool_write = write_tx.clone();
@@ -2708,6 +2904,67 @@ mod tests {
     fn existing_ok_response_shape_is_unchanged() {
         let value = serde_json::to_value(Response::Ok { id: 3 }).expect("response serializes");
         assert_eq!(value, json!({"type":"ok","id":3}));
+    }
+
+    /// Writer fairness: session lanes round-robin so no session monopolizes
+    /// the wire, control frames keep priority, and order inside one lane is
+    /// never disturbed. Deterministic — exercises push/pop scheduling directly.
+    #[test]
+    fn writer_lanes_round_robin_without_disturbing_intra_lane_order() {
+        let mut control_queue: VecDeque<String> = VecDeque::new();
+        let mut lanes: HashMap<LaneKey, VecDeque<String>> = HashMap::new();
+        let mut lane_order: VecDeque<LaneKey> = VecDeque::new();
+        let mut push = |message: WriteMessage| {
+            push_writer_message(message, &mut control_queue, &mut lanes, &mut lane_order);
+        };
+        // Three frames of hot session A arrive before session B even starts:
+        // without fair scheduling B would starve behind them.
+        for index in 1..=3u8 {
+            push(WriteMessage::Session {
+                session_id: "a".to_owned(),
+                lane: WriteLane::ProvStdout,
+                line: format!("a{index}"),
+            });
+        }
+        push(WriteMessage::Session {
+            session_id: "b".to_owned(),
+            lane: WriteLane::ProvStdout,
+            line: "b1".to_owned(),
+        });
+        let mut pops = Vec::new();
+        while let Some(line) = pop_lane_line(&mut lanes, &mut lane_order) {
+            pops.push(line);
+        }
+        assert_eq!(pops, vec!["a1", "b1", "a2", "a3"]);
+    }
+
+    #[test]
+    fn writer_control_frames_precede_lane_frames_but_lanes_stay_fifo() {
+        let mut control_queue: VecDeque<String> = VecDeque::new();
+        let mut lanes: HashMap<LaneKey, VecDeque<String>> = HashMap::new();
+        let mut lane_order: VecDeque<LaneKey> = VecDeque::new();
+        push_writer_message(
+            WriteMessage::Session {
+                session_id: "a".to_owned(),
+                lane: WriteLane::ProvStdout,
+                line: "a1".to_owned(),
+            },
+            &mut control_queue,
+            &mut lanes,
+            &mut lane_order,
+        );
+        push_writer_message(
+            WriteMessage::Control("ctrl".to_owned()),
+            &mut control_queue,
+            &mut lanes,
+            &mut lane_order,
+        );
+        // The writer loop pops control first, then lanes.
+        assert_eq!(control_queue.pop_front().as_deref(), Some("ctrl"));
+        assert_eq!(
+            pop_lane_line(&mut lanes, &mut lane_order).as_deref(),
+            Some("a1")
+        );
     }
 
     #[test]

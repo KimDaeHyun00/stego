@@ -469,6 +469,12 @@ export interface ProvSpawnInput {
     readonly batchByteCap?: number;
     readonly batchEventCap?: number;
   };
+  /**
+   * Initial decoded-wire-byte output window for credit-based backpressure.
+   * Absent uses the daemon default; the client replenishes with provCredit as
+   * its own consumer drains.
+   */
+  readonly initialOutputCreditBytes?: number;
 }
 
 export interface ProvSpawnedResult {
@@ -945,6 +951,15 @@ export interface PooldCommandSurface {
   }) => Effect.Effect<void, PooldClientError>;
   /** Correlated session teardown. The daemon intentionally emits no provExit for a terminated session. */
   readonly provTerminate: (sessionId: string) => Effect.Effect<void, PooldClientError>;
+  /**
+   * Fire-and-forget output-credit grant in decoded wire bytes. Credits for an
+   * already removed session are ignored by the daemon because teardown
+   * legitimately races consumer drain.
+   */
+  readonly provCredit: (input: {
+    readonly sessionId: string;
+    readonly bytes: number;
+  }) => Effect.Effect<void, PooldClientError>;
 }
 
 export interface PooldClientService extends PooldCommandSurface {
@@ -1043,6 +1058,7 @@ type PooldOperation =
   | "provStdinClose"
   | "provKill"
   | "provTerminate"
+  | "provCredit"
   | "waitForExit";
 
 interface PendingRequest {
@@ -1585,6 +1601,9 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
                 ),
               }),
           config: input.config ?? {},
+          ...(input.initialOutputCreditBytes === undefined
+            ? {}
+            : { initialOutputCreditBytes: input.initialOutputCreditBytes }),
         }),
         "provSpawn",
       ).pipe(
@@ -1630,6 +1649,12 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
             : unexpectedResponse("provTerminate", "provTerminated", response),
         ),
       ),
+    provCredit: (input) =>
+      writeFrame(session, "provCredit", {
+        type: "provCredit",
+        sessionId: input.sessionId,
+        bytes: input.bytes,
+      }),
   };
 }
 
@@ -2098,6 +2123,10 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     const session = yield* acquireSession;
     return yield* session.commands.provTerminate(sessionId);
   });
+  const provCredit: PooldClient["Service"]["provCredit"] = Effect.fnUntraced(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.provCredit(input);
+  });
 
   const capabilities: PooldClient["Service"]["capabilities"] = Effect.map(
     acquireSession,
@@ -2140,6 +2169,7 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     provStdinClose,
     provKill,
     provTerminate,
+    provCredit,
     capabilities,
     daemonPid: Effect.sync(() => Option.fromUndefinedOr(state.session?.handle.pid)),
     stop,

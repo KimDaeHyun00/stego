@@ -73,19 +73,28 @@
 //!   not lost (grandchild-inherited stderr can delay this — bounded grace is
 //!   documented P2/P3 work, same as Node's close semantics).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use crate::kernel::{Command, ProvConfigWire, Response, serialize_response, write_prov_batches};
+use crate::kernel::{
+    Command, ProvConfigWire, Response, WriteLane, WriteSink, serialize_response,
+    write_prov_process_batches,
+};
 use crate::procctl;
 
-/// Messages on the session data plane: IO-thread observations, bounded channel.
-pub(crate) enum SessionData {
-    StdoutChunk(Vec<u8>),
-    StdoutEof,
-    StdoutError(String),
+/// stdout observations. This channel is deliberately separate from stderr/exit
+/// observations so credit-exhausted output can stop reducer input without
+/// stopping process lifecycle or stderr forwarding.
+pub(crate) enum StdoutData {
+    Chunk(Vec<u8>),
+    Eof,
+    Error(String),
+}
+
+/// Non-stdout session observations: stderr, stdin failure, and child exit.
+pub(crate) enum SessionEvent {
     StderrChunk(Vec<u8>),
     StderrEof,
     StderrError(String),
@@ -98,6 +107,7 @@ pub(crate) enum SessionData {
 
 /// Control-plane messages into a session actor: never blocked behind data.
 pub(crate) enum SessionControl {
+    GrantOutputCredit(u64),
     Terminate,
 }
 
@@ -121,44 +131,45 @@ fn json_str(value: &str) -> String {
     serde_json::to_string(value).expect("string serialization")
 }
 
-fn write_fatal(write_tx: &crossbeam_channel::Sender<String>, session_id: &str, reason: &str) {
-    let line = format!(
+fn fatal_line(session_id: &str, reason: &str) -> String {
+    format!(
         "{{\"type\":\"provFatal\",\"sessionId\":{},\"reason\":{}}}",
         json_str(session_id),
         json_str(reason),
-    );
-    let _ = write_tx.send(line);
+    )
 }
 
-fn write_stderr_chunk(
-    write_tx: &crossbeam_channel::Sender<String>,
-    session_id: &str,
-    seq: u64,
-    bytes: &[u8],
-) {
+fn write_fatal(write_tx: &WriteSink, session_id: &str, reason: &str) {
+    let _ = write_tx.send(fatal_line(session_id, reason));
+}
+
+fn write_fatal_lane(write_tx: &WriteSink, session_id: &str, reason: &str) {
+    let _ = write_tx.send_lane(
+        WriteLane::ProvStdout,
+        session_id,
+        fatal_line(session_id, reason),
+    );
+}
+
+fn write_stderr_chunk(write_tx: &WriteSink, session_id: &str, seq: u64, bytes: &[u8]) {
     use base64::Engine;
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     let line = format!(
         "{{\"type\":\"provStderr\",\"sessionId\":{},\"seq\":{seq},\"bytes\":\"{encoded}\"}}",
         json_str(session_id),
     );
-    let _ = write_tx.send(line);
+    let _ = write_tx.send_lane(WriteLane::ProvStderr, session_id, line);
 }
 
-fn write_stderr_eof(write_tx: &crossbeam_channel::Sender<String>, session_id: &str) {
+fn write_stderr_eof(write_tx: &WriteSink, session_id: &str) {
     let line = format!(
         "{{\"type\":\"provStderrEof\",\"sessionId\":{}}}",
         json_str(session_id),
     );
-    let _ = write_tx.send(line);
+    let _ = write_tx.send_lane(WriteLane::ProvStderr, session_id, line);
 }
 
-fn write_exit(
-    write_tx: &crossbeam_channel::Sender<String>,
-    session_id: &str,
-    code: Option<i32>,
-    signal: Option<&str>,
-) {
+fn write_exit(write_tx: &WriteSink, session_id: &str, code: Option<i32>, signal: Option<&str>) {
     let code_part = match code {
         Some(code) => format!("{code}"),
         None => "null".to_owned(),
@@ -171,10 +182,10 @@ fn write_exit(
         "{{\"type\":\"provExit\",\"sessionId\":{},\"exitCode\":{code_part},\"signalCode\":{signal_part}}}",
         json_str(session_id),
     );
-    let _ = write_tx.send(line);
+    let _ = write_tx.send_lane(WriteLane::ProvStdout, session_id, line);
 }
 
-fn write_error_frame(write_tx: &crossbeam_channel::Sender<String>, message: &str) {
+fn write_error_frame(write_tx: &WriteSink, message: &str) {
     if let Some(line) = serialize_response(&Response::Error {
         id: 0,
         message: message.to_owned(),
@@ -190,7 +201,7 @@ fn write_error_frame(write_tx: &crossbeam_channel::Sender<String>, message: &str
 fn spawn_stdin_writer(
     mut stdin: std::process::ChildStdin,
     rx: crossbeam_channel::Receiver<StdinMsg>,
-    data_tx: crossbeam_channel::Sender<SessionData>,
+    data_tx: crossbeam_channel::Sender<SessionEvent>,
 ) -> std::thread::JoinHandle<()> {
     use std::io::Write;
     std::thread::spawn(move || {
@@ -204,7 +215,7 @@ fn spawn_stdin_writer(
                         // still drain. Report once, then stop writing. The send
                         // cannot block forever: the session actor dropping the
                         // receiver wakes blocked senders with a disconnect.
-                        let _ = data_tx.send(SessionData::StdinError(
+                        let _ = data_tx.send(SessionEvent::StdinError(
                             "child stdin write failed".to_owned(),
                         ));
                         return;
@@ -218,26 +229,23 @@ fn spawn_stdin_writer(
 
 fn spawn_stdout_reader(
     mut stdout: std::process::ChildStdout,
-    data_tx: crossbeam_channel::Sender<SessionData>,
+    data_tx: crossbeam_channel::Sender<StdoutData>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             match stdout.read(&mut buf) {
                 Ok(0) => {
-                    let _ = data_tx.send(SessionData::StdoutEof);
+                    let _ = data_tx.send(StdoutData::Eof);
                     return;
                 }
                 Ok(n) => {
-                    if data_tx
-                        .send(SessionData::StdoutChunk(buf[..n].to_vec()))
-                        .is_err()
-                    {
+                    if data_tx.send(StdoutData::Chunk(buf[..n].to_vec())).is_err() {
                         return;
                     }
                 }
                 Err(error) => {
-                    let _ = data_tx.send(SessionData::StdoutError(format!(
+                    let _ = data_tx.send(StdoutData::Error(format!(
                         "child stdout read failed: {error}"
                     )));
                     return;
@@ -249,26 +257,26 @@ fn spawn_stdout_reader(
 
 fn spawn_stderr_reader(
     mut stderr: std::process::ChildStderr,
-    data_tx: crossbeam_channel::Sender<SessionData>,
+    data_tx: crossbeam_channel::Sender<SessionEvent>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let mut buf = vec![0u8; 16 * 1024];
         loop {
             match stderr.read(&mut buf) {
                 Ok(0) => {
-                    let _ = data_tx.send(SessionData::StderrEof);
+                    let _ = data_tx.send(SessionEvent::StderrEof);
                     return;
                 }
                 Ok(n) => {
                     if data_tx
-                        .send(SessionData::StderrChunk(buf[..n].to_vec()))
+                        .send(SessionEvent::StderrChunk(buf[..n].to_vec()))
                         .is_err()
                     {
                         return;
                     }
                 }
                 Err(error) => {
-                    let _ = data_tx.send(SessionData::StderrError(format!(
+                    let _ = data_tx.send(SessionEvent::StderrError(format!(
                         "child stderr read failed: {error}"
                     )));
                     return;
@@ -280,7 +288,7 @@ fn spawn_stderr_reader(
 
 fn spawn_waiter(
     mut child: std::process::Child,
-    data_tx: crossbeam_channel::Sender<SessionData>,
+    data_tx: crossbeam_channel::Sender<SessionEvent>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let waited = child.wait();
@@ -298,7 +306,7 @@ fn spawn_waiter(
             }
             Err(_) => (None, None),
         };
-        let _ = data_tx.send(SessionData::ChildExit { code, signal });
+        let _ = data_tx.send(SessionEvent::ChildExit { code, signal });
     })
 }
 
@@ -335,8 +343,68 @@ fn signal_name(signal: i32) -> String {
 // session actor — sole owner of the reducer for one session
 // ---------------------------------------------------------------------------
 
+pub(crate) const DEFAULT_INITIAL_OUTPUT_CREDIT_BYTES: u64 = 2 * 1024 * 1024;
+
+fn batch_wire_bytes(batch: &provcore::Batch) -> u64 {
+    batch
+        .events
+        .iter()
+        .map(|event| match event {
+            provcore::ProvEvent::WireBytes { bytes } => bytes.len() as u64,
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Byte-credit output gate for one process session. Batches stay atomic and in
+/// order: a partially affordable batch waits whole rather than splitting the
+/// reducer's batch framing. Zero-byte lifecycle batches can pass only when no
+/// byte-carrying batch ahead of them is waiting.
+struct OutputCredit {
+    available: u64,
+    pending: VecDeque<provcore::Batch>,
+}
+
+impl OutputCredit {
+    fn new(initial: u64) -> Self {
+        Self {
+            available: initial,
+            pending: VecDeque::new(),
+        }
+    }
+
+    fn grant(&mut self, bytes: u64) {
+        self.available = self.available.saturating_add(bytes);
+    }
+
+    fn enqueue(&mut self, batches: Vec<provcore::Batch>) {
+        self.pending.extend(batches);
+    }
+
+    fn blocked(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    fn drain(&mut self, session_id: &str, batch_seq: &mut u64, write_tx: &WriteSink) {
+        while let Some(batch) = self.pending.front() {
+            if batch.events.is_empty() {
+                self.pending.pop_front();
+                continue;
+            }
+            let wire_bytes = batch_wire_bytes(batch);
+            if wire_bytes > self.available {
+                break;
+            }
+            let batch = self.pending.pop_front().expect("front checked");
+            self.available -= wire_bytes;
+            write_prov_process_batches(session_id, batch_seq, vec![batch], write_tx);
+        }
+    }
+}
+
 struct SessionState {
     core: provcore::ProviderMode,
+    output: OutputCredit,
     batch_seq: u64,
     stderr_seq: u64,
     stdout_eof: bool,
@@ -346,16 +414,29 @@ struct SessionState {
 }
 
 impl SessionState {
-    /// Emit exit once the reducer drained stdout EOF AND the wait status
-    /// arrived; report full completion (exit emitted + stderr EOF seen) so the
-    /// actor loop can end. Teardown waits for stderr EOF so trailing stderr is
-    /// forwarded losslessly.
-    fn maybe_finish(
+    fn enqueue_output(
         &mut self,
         session_id: &str,
-        write_tx: &crossbeam_channel::Sender<String>,
-    ) -> bool {
-        if !self.exit_emitted && self.stdout_eof && self.child_exit.is_some() {
+        batches: Vec<provcore::Batch>,
+        write_tx: &WriteSink,
+    ) {
+        self.output.enqueue(batches);
+        self.output.drain(session_id, &mut self.batch_seq, write_tx);
+    }
+
+    fn drain_output(&mut self, session_id: &str, write_tx: &WriteSink) {
+        self.output.drain(session_id, &mut self.batch_seq, write_tx);
+    }
+
+    /// Exit is queued only after every reduced stdout batch for EOF has been
+    /// credit-admitted into the stdout lane. That keeps reduced bytes before
+    /// exit without letting credit reorder or drop either frame.
+    fn maybe_finish(&mut self, session_id: &str, write_tx: &WriteSink) -> bool {
+        if !self.exit_emitted
+            && self.stdout_eof
+            && self.child_exit.is_some()
+            && !self.output.blocked()
+        {
             let (code, signal) = self.child_exit.clone().expect("checked above");
             self.exit_emitted = true;
             write_exit(write_tx, session_id, code, signal.as_deref());
@@ -364,18 +445,22 @@ impl SessionState {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // channel endpoints are independent planes; grouping would obscure ownership
 fn run_session_actor(
     session_id: String,
     core: provcore::ProviderMode,
-    data_rx: crossbeam_channel::Receiver<SessionData>,
+    initial_output_credit: u64,
+    stdout_rx: crossbeam_channel::Receiver<StdoutData>,
+    event_rx: crossbeam_channel::Receiver<SessionEvent>,
     control_rx: crossbeam_channel::Receiver<SessionControl>,
-    write_tx: crossbeam_channel::Sender<String>,
+    write_tx: WriteSink,
     done_tx: crossbeam_channel::Sender<String>,
 ) {
     let epoch = Instant::now();
     let now_ms = |epoch: Instant| epoch.elapsed().as_secs_f64() * 1000.0;
     let mut state = SessionState {
         core,
+        output: OutputCredit::new(initial_output_credit),
         batch_seq: 0,
         stderr_seq: 0,
         stdout_eof: false,
@@ -383,6 +468,15 @@ fn run_session_actor(
         child_exit: None,
         exit_emitted: false,
     };
+
+    // Channel disconnect is not a termination signal for the two data planes:
+    // every IO thread sends its terminal message before exiting, so once a
+    // disconnect is observed all buffered messages — including the terminal
+    // one — have already been consumed. The stdout drain in particular may
+    // outlive every event-plane thread (large credit-blocked output with a
+    // long-exited child), so breaking on disconnect would truncate output.
+    let mut stdout_open = true;
+    let mut event_open = true;
 
     'outer: loop {
         let now = now_ms(epoch);
@@ -393,9 +487,29 @@ fn run_session_actor(
             }
             _ => crossbeam_channel::never(),
         };
+        // Once even one batch is waiting for credit the reducer must stop
+        // consuming stdout. The bounded stdout channel then fills, after which
+        // the OS pipe throttles the child; stderr/exit/control remain live.
+        let stdout_select_rx = if !stdout_open || state.stdout_eof || state.output.blocked() {
+            crossbeam_channel::never()
+        } else {
+            stdout_rx.clone()
+        };
+        let event_select_rx = if event_open {
+            event_rx.clone()
+        } else {
+            crossbeam_channel::never()
+        };
         crossbeam_channel::select! {
             recv(control_rx) -> control => {
                 match control {
+                    Ok(SessionControl::GrantOutputCredit(bytes)) => {
+                        state.output.grant(bytes);
+                        state.drain_output(&session_id, &write_tx);
+                        if state.maybe_finish(&session_id, &write_tx) {
+                            break 'outer;
+                        }
+                    }
                     // Teardown: no further reduction, no further events. A
                     // disconnect means the process actor is gone — same exit.
                     Ok(SessionControl::Terminate) | Err(_) => {
@@ -404,56 +518,67 @@ fn run_session_actor(
                     }
                 }
             }
-            recv(data_rx) -> message => {
-                let Ok(message) = message else { break 'outer };
+            recv(stdout_select_rx) -> message => {
+                let Ok(message) = message else {
+                    stdout_open = false;
+                    continue 'outer;
+                };
                 let now = now_ms(epoch);
                 match message {
-                    SessionData::StdoutChunk(bytes) => {
+                    StdoutData::Chunk(bytes) => {
                         let batches = state.core.feed(&bytes, now);
-                        write_prov_batches(&session_id, &mut state.batch_seq, batches, &write_tx);
+                        state.enqueue_output(&session_id, batches, &write_tx);
                     }
-                    SessionData::StdoutEof => {
+                    StdoutData::Eof => {
                         // EOF drain: trailing partial line + pending increments
                         // are flushed and the terminal event emitted before any
                         // exit event can follow.
                         let batches = state.core.eof(now);
-                        write_prov_batches(&session_id, &mut state.batch_seq, batches, &write_tx);
+                        state.enqueue_output(&session_id, batches, &write_tx);
                         state.stdout_eof = true;
                         if state.maybe_finish(&session_id, &write_tx) {
                             break 'outer;
                         }
                     }
-                    SessionData::StdoutError(message) => {
+                    StdoutData::Error(message) => {
                         state.core.close();
                         state.stdout_eof = true;
-                        write_fatal(&write_tx, &session_id, &message);
+                        write_fatal_lane(&write_tx, &session_id, &message);
                         if state.maybe_finish(&session_id, &write_tx) {
                             break 'outer;
                         }
                     }
-                    SessionData::StderrChunk(bytes) => {
+                }
+            }
+            recv(event_select_rx) -> message => {
+                let Ok(message) = message else {
+                    event_open = false;
+                    continue 'outer;
+                };
+                match message {
+                    SessionEvent::StderrChunk(bytes) => {
                         state.stderr_seq += 1;
                         write_stderr_chunk(&write_tx, &session_id, state.stderr_seq, &bytes);
                     }
-                    SessionData::StderrEof => {
+                    SessionEvent::StderrEof => {
                         state.stderr_eof = true;
                         write_stderr_eof(&write_tx, &session_id);
                         if state.maybe_finish(&session_id, &write_tx) {
                             break 'outer;
                         }
                     }
-                    SessionData::StderrError(message) => {
+                    SessionEvent::StderrError(message) => {
                         state.stderr_eof = true;
-                        write_fatal(&write_tx, &session_id, &message);
+                        write_fatal_lane(&write_tx, &session_id, &message);
                         write_stderr_eof(&write_tx, &session_id);
                         if state.maybe_finish(&session_id, &write_tx) {
                             break 'outer;
                         }
                     }
-                    SessionData::StdinError(message) => {
-                        write_fatal(&write_tx, &session_id, &message);
+                    SessionEvent::StdinError(message) => {
+                        write_fatal_lane(&write_tx, &session_id, &message);
                     }
-                    SessionData::ChildExit { code, signal } => {
+                    SessionEvent::ChildExit { code, signal } => {
                         state.child_exit = Some((code, signal));
                         if state.maybe_finish(&session_id, &write_tx) {
                             break 'outer;
@@ -469,16 +594,20 @@ fn run_session_actor(
                     .is_some_and(|deadline| deadline <= now)
                 {
                     let batches = state.core.flush_tick(now);
-                    write_prov_batches(&session_id, &mut state.batch_seq, batches, &write_tx);
+                    state.enqueue_output(&session_id, batches, &write_tx);
+                    if state.maybe_finish(&session_id, &write_tx) {
+                        break 'outer;
+                    }
                 }
             }
         }
     }
 
-    // Dropping the receiver disconnects the data channel: any IO thread blocked
+    // Dropping the receivers disconnects the data channels: any IO thread blocked
     // on a full bounded channel wakes with a send error and exits. Completion
     // then goes to the process actor, which joins this thread.
-    drop(data_rx);
+    drop(stdout_rx);
+    drop(event_rx);
     let _ = done_tx.send(session_id);
 }
 
@@ -508,8 +637,10 @@ struct PreparedSession {
     stdin_rx: crossbeam_channel::Receiver<StdinMsg>,
     control_tx: crossbeam_channel::Sender<SessionControl>,
     control_rx: crossbeam_channel::Receiver<SessionControl>,
-    data_tx: crossbeam_channel::Sender<SessionData>,
-    data_rx: crossbeam_channel::Receiver<SessionData>,
+    stdout_tx: crossbeam_channel::Sender<StdoutData>,
+    stdout_rx: crossbeam_channel::Receiver<StdoutData>,
+    event_tx: crossbeam_channel::Sender<SessionEvent>,
+    event_rx: crossbeam_channel::Receiver<SessionEvent>,
 }
 
 fn build_reducer(config: &ProvConfigWire) -> provcore::ProviderMode {
@@ -564,9 +695,12 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
     let stdout = child.stdout.take().ok_or("child stdout unavailable")?;
     let stderr = child.stderr.take().ok_or("child stderr unavailable")?;
 
-    // Bounded data plane: reducer backpressure reaches the child through pipe
-    // flow control instead of daemon memory growth.
-    let (data_tx, data_rx) = crossbeam_channel::bounded::<SessionData>(64);
+    // Bounded stdout plane: credit-exhausted output stops the reducer input,
+    // this channel fills, and pipe flow control throttles the child instead of
+    // growing daemon memory. stderr/exit use a separate bounded channel so a
+    // stalled consumer never silences lifecycle or stderr frames.
+    let (stdout_tx, stdout_rx) = crossbeam_channel::bounded::<StdoutData>(64);
+    let (event_tx, event_rx) = crossbeam_channel::bounded::<SessionEvent>(64);
     let (control_tx, control_rx) = crossbeam_channel::unbounded::<SessionControl>();
     let (stdin_tx, stdin_rx) = crossbeam_channel::unbounded::<StdinMsg>();
 
@@ -582,8 +716,10 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
         stdin_rx,
         control_tx,
         control_rx,
-        data_tx,
-        data_rx,
+        stdout_tx,
+        stdout_rx,
+        event_tx,
+        event_rx,
     })
 }
 
@@ -591,16 +727,18 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
 /// queued on the wire, so events can never precede it.
 fn start_session(
     prepared: PreparedSession,
-    write_tx: &crossbeam_channel::Sender<String>,
+    write_tx: &WriteSink,
     done_tx: &crossbeam_channel::Sender<String>,
     session_id: &str,
+    initial_output_credit: u64,
 ) -> SessionHandle {
     let stdin_writer =
-        spawn_stdin_writer(prepared.stdin, prepared.stdin_rx, prepared.data_tx.clone());
-    let stdout_reader = spawn_stdout_reader(prepared.stdout, prepared.data_tx.clone());
-    let stderr_reader = spawn_stderr_reader(prepared.stderr, prepared.data_tx.clone());
-    let waiter = spawn_waiter(prepared.child, prepared.data_tx.clone());
-    drop(prepared.data_tx);
+        spawn_stdin_writer(prepared.stdin, prepared.stdin_rx, prepared.event_tx.clone());
+    let stdout_reader = spawn_stdout_reader(prepared.stdout, prepared.stdout_tx.clone());
+    let stderr_reader = spawn_stderr_reader(prepared.stderr, prepared.event_tx.clone());
+    let waiter = spawn_waiter(prepared.child, prepared.event_tx.clone());
+    drop(prepared.stdout_tx);
+    drop(prepared.event_tx);
     // IO helper threads are detached by design (module comment): their join
     // handles are intentionally dropped. They self-terminate on pipe EOF or
     // data-channel disconnect and hold no shared resources.
@@ -616,7 +754,9 @@ fn start_session(
         run_session_actor(
             session_id_owned,
             prepared.core,
-            prepared.data_rx,
+            initial_output_credit,
+            prepared.stdout_rx,
+            prepared.event_rx,
             prepared.control_rx,
             session_write_tx,
             session_done_tx,
@@ -640,7 +780,7 @@ fn start_session(
 fn poison_stdin(
     sessions: &mut HashMap<String, SessionHandle>,
     session_id: &str,
-    write_tx: &crossbeam_channel::Sender<String>,
+    write_tx: &WriteSink,
     reason: String,
 ) {
     // Control-plane corruption is session-fatal: kill the child so the SDK
@@ -671,7 +811,7 @@ fn teardown_session(mut handle: SessionHandle) {
 fn handle_command(
     command: Command,
     sessions: &mut HashMap<String, SessionHandle>,
-    write_tx: &crossbeam_channel::Sender<String>,
+    write_tx: &WriteSink,
     done_tx: &crossbeam_channel::Sender<String>,
 ) {
     match command {
@@ -683,6 +823,7 @@ fn handle_command(
             env,
             cwd,
             config,
+            initial_output_credit_bytes,
         } => {
             if let Some(mode) = mode.as_deref()
                 && mode != "reducer"
@@ -704,6 +845,8 @@ fn handle_command(
                 }
                 return;
             }
+            let initial_output_credit =
+                initial_output_credit_bytes.unwrap_or(DEFAULT_INITIAL_OUTPUT_CREDIT_BYTES);
             let spec = SpawnSpec {
                 argv,
                 env: env.map(|env| env.into_iter().collect()),
@@ -730,7 +873,13 @@ fn handle_command(
                     }) {
                         let _ = write_tx.send(line);
                     }
-                    let handle = start_session(prepared, write_tx, done_tx, &session_id);
+                    let handle = start_session(
+                        prepared,
+                        write_tx,
+                        done_tx,
+                        &session_id,
+                        initial_output_credit,
+                    );
                     sessions.insert(session_id, handle);
                 }
             }
@@ -788,6 +937,15 @@ fn handle_command(
                 }
             }
         }
+        Command::ProvCredit { session_id, bytes } => {
+            // Fire-and-forget: credits for a removed session are dropped because
+            // teardown legitimately races the consumer's drain loop.
+            if let Some(handle) = sessions.get(&session_id) {
+                let _ = handle
+                    .control_tx
+                    .send(SessionControl::GrantOutputCredit(bytes));
+            }
+        }
         Command::ProvTerminate { session_id, id } => {
             // Session-scoped teardown: kill the child, stop the reducer, drop
             // the stdin control channel. Idempotent — tearing down an absent
@@ -815,7 +973,7 @@ fn handle_command(
 /// then kill every surviving child tree and join session threads.
 pub(crate) fn run_prov_process_actor(
     prov_rx: crossbeam_channel::Receiver<Command>,
-    write_tx: crossbeam_channel::Sender<String>,
+    write_tx: WriteSink,
 ) {
     // Job/process-group arming is deliberately lazy (first provSpawn, inside
     // prepare_session): an in-memory kernel that never uses the process plane
@@ -849,5 +1007,127 @@ pub(crate) fn run_prov_process_actor(
     // session actors and join everything before returning to the kernel.
     for (_, handle) in sessions.drain() {
         teardown_session(handle);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// credit-gate unit tests — deterministic pause/resume/ordering proofs
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kernel::WriteMessage;
+
+    fn wire_batch(bytes: usize) -> provcore::Batch {
+        provcore::Batch {
+            events: vec![provcore::ProvEvent::WireBytes {
+                bytes: vec![b'x'; bytes],
+            }],
+        }
+    }
+
+    fn zero_byte_batch() -> provcore::Batch {
+        provcore::Batch {
+            events: vec![provcore::ProvEvent::WireBytes { bytes: Vec::new() }],
+        }
+    }
+
+    fn sink() -> (WriteSink, crossbeam_channel::Receiver<WriteMessage>) {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        (WriteSink::new(tx), rx)
+    }
+
+    fn emitted_batch_seqs(rx: &crossbeam_channel::Receiver<WriteMessage>) -> Vec<u64> {
+        let mut seqs = Vec::new();
+        while let Ok(message) = rx.try_recv() {
+            let WriteMessage::Session { line, .. } = message else {
+                panic!("credit-gated output must use the session lane");
+            };
+            let value: serde_json::Value = serde_json::from_str(&line).expect("frame json");
+            seqs.push(value["batchSeq"].as_u64().expect("batchSeq"));
+        }
+        seqs
+    }
+
+    #[test]
+    fn zero_credit_blocks_every_byte_carrying_batch() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(0);
+        let mut seq = 0u64;
+        credit.enqueue(vec![wire_batch(100), wire_batch(50)]);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(credit.blocked());
+        assert!(emitted_batch_seqs(&rx).is_empty(), "no credit, no output");
+    }
+
+    #[test]
+    fn partial_credit_releases_only_fully_affordable_batches_in_order() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(0);
+        let mut seq = 0u64;
+        credit.enqueue(vec![wire_batch(100), wire_batch(50), wire_batch(10)]);
+        credit.grant(100);
+        credit.drain("s", &mut seq, &write_tx);
+        // Batch atomicity: the second batch (50) does not partially emit, and
+        // the third may not overtake it even though 10 <= remaining credit(0)
+        // is irrelevant — ordering is never sacrificed for utilization.
+        assert_eq!(emitted_batch_seqs(&rx), vec![1]);
+        assert!(credit.blocked());
+        credit.grant(50);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![2]);
+        credit.grant(10);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![3]);
+        assert!(!credit.blocked());
+    }
+
+    #[test]
+    fn batch_never_splits_even_when_larger_than_total_credit() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(0);
+        let mut seq = 0u64;
+        credit.enqueue(vec![wire_batch(1000)]);
+        credit.grant(999);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(emitted_batch_seqs(&rx).is_empty());
+        credit.grant(1);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1]);
+    }
+
+    #[test]
+    fn zero_byte_lifecycle_batches_pass_without_credit() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(0);
+        let mut seq = 0u64;
+        credit.enqueue(vec![zero_byte_batch()]);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1]);
+        assert!(!credit.blocked());
+    }
+
+    #[test]
+    fn byte_batches_do_not_overtake_a_blocked_batch_even_zero_byte_ones() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(0);
+        let mut seq = 0u64;
+        credit.enqueue(vec![wire_batch(100), zero_byte_batch()]);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(
+            emitted_batch_seqs(&rx).is_empty(),
+            "nothing may overtake the blocked head batch"
+        );
+        credit.grant(100);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1, 2]);
+    }
+
+    #[test]
+    fn credit_grants_accumulate_and_saturate() {
+        let mut credit = OutputCredit::new(10);
+        credit.grant(u64::MAX);
+        assert_eq!(credit.available, u64::MAX);
     }
 }
