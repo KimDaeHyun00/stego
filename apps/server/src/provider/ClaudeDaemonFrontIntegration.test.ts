@@ -91,6 +91,12 @@ const daemonFrontEnvironment = (overrides: NodeJS.ProcessEnv = {}) => ({
   ...overrides,
 });
 
+const defaultModeEnvironment = (overrides: NodeJS.ProcessEnv = {}) => {
+  const environment: NodeJS.ProcessEnv = daemonFrontEnvironment(overrides);
+  delete environment.STEGO_PROVCORE_CLAUDE_MODE;
+  return environment;
+};
+
 const layerDaemonFront = (environment: NodeJS.ProcessEnv) =>
   ClaudeDaemonFrontProcess.layer.pipe(
     Layer.provideMerge(PooldBinary.layer),
@@ -294,7 +300,7 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
       Effect.gen(function* () {
         const fixture = makeAsciiFixture();
         const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
-          Effect.provide(runnerLayer(daemonFrontEnvironment())),
+          Effect.provide(runnerLayer(defaultModeEnvironment())),
         );
         const session = yield* runner.open(openInput({ cli: fixture.cli }));
         yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
@@ -564,35 +570,38 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
     );
 
-    it.live("creates nothing when the mode is off and runs the query on the legacy path", () =>
+    it.live("honors off and legacy as complete local-spawn bypasses", () =>
       Effect.gen(function* () {
         const fixture = makeAsciiFixture();
-        yield* withRunnerAndDaemonFront(
-          daemonFrontEnvironment({ STEGO_PROVCORE_CLAUDE_MODE: "" }),
-          (runner, daemonFront) =>
-            Effect.gen(function* () {
-              // Disabled sessions never materialize, even when asked directly.
-              const opened = yield* daemonFront.openClaudeSession({
-                providerSessionId: "mode-off-probe",
-              });
-              expect(Option.isNone(opened)).toBe(true);
-              const session = yield* runner.open(openInput({ cli: fixture.cli }));
-              yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
-              const { resultSeen, collecting } = yield* collectUntilResult(session.messages);
-              yield* session.offer(userMessage as never);
-              yield* Deferred.await(resultSeen).pipe(Effect.timeout("10 seconds"), Effect.orDie);
-              yield* session.close;
-              const messages = Array.from(yield* Fiber.join(collecting)) as Array<
-                Record<string, unknown>
-              >;
-              expect(messages.at(-1)?.type).toBe("result");
-              expect(messages.some((message) => Reflect.has(message, "stego_provcore"))).toBe(
-                false,
-              );
-              // Zero overhead: the daemon was never even spawned.
-              expect(Option.isNone(yield* daemonFront.daemonPid)).toBe(true);
-            }),
-        );
+        for (const mode of ["off", "legacy"] as const) {
+          yield* withRunnerAndDaemonFront(
+            daemonFrontEnvironment({ STEGO_PROVCORE_CLAUDE_MODE: mode }),
+            (runner, daemonFront) =>
+              Effect.gen(function* () {
+                // Disabled sessions never materialize, even when asked directly.
+                const opened = yield* daemonFront.openClaudeSession({
+                  providerSessionId: `mode-${mode}-probe`,
+                });
+                expect(Option.isNone(opened)).toBe(true);
+                const session = yield* runner.open(openInput({ cli: fixture.cli }));
+                yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
+                const { resultSeen, collecting } = yield* collectUntilResult(session.messages);
+                yield* session.offer(userMessage as never);
+                yield* Deferred.await(resultSeen).pipe(Effect.timeout("10 seconds"), Effect.orDie);
+                yield* session.close;
+                const messages = Array.from(yield* Fiber.join(collecting)) as Array<
+                  Record<string, unknown>
+                >;
+                expect(messages.at(-1)?.type).toBe("result");
+                expect(session.reducedOutput).not.toBe(true);
+                expect(messages.some((message) => Reflect.has(message, "stego_provcore"))).toBe(
+                  false,
+                );
+                // Zero overhead: the daemon was never even spawned.
+                expect(Option.isNone(yield* daemonFront.daemonPid)).toBe(true);
+              }),
+          );
+        }
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
     );
 
