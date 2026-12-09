@@ -2250,6 +2250,53 @@ fn prov_event_json(event: &provcore::ProvEvent) -> String {
     }
 }
 
+/// Serialize one batch, coalescing adjacent wire-byte fragments. Their chunking is
+/// explicitly meaningless in the provcore contract, and reducer output otherwise turns
+/// every provider line into a separate base64 event even when no semantic event intervenes.
+fn serialized_prov_events(events: &[provcore::ProvEvent]) -> Vec<String> {
+    let mut serialized = Vec::with_capacity(events.len());
+    let mut index = 0usize;
+    while index < events.len() {
+        if !matches!(&events[index], provcore::ProvEvent::WireBytes { .. }) {
+            serialized.push(prov_event_json(&events[index]));
+            index += 1;
+            continue;
+        }
+
+        let mut end = index + 1;
+        let provcore::ProvEvent::WireBytes { bytes: first } = &events[index] else {
+            unreachable!()
+        };
+        let mut combined_len = first.len();
+        while end < events.len() {
+            match &events[end] {
+                provcore::ProvEvent::WireBytes { bytes } => {
+                    combined_len += bytes.len();
+                    end += 1;
+                }
+                _ => break,
+            }
+        }
+
+        if end == index + 1 {
+            serialized.push(prov_event_json(&events[index]));
+        } else {
+            let mut combined = Vec::with_capacity(combined_len);
+            for event in &events[index..end] {
+                match event {
+                    provcore::ProvEvent::WireBytes { bytes } => combined.extend_from_slice(bytes),
+                    _ => unreachable!(),
+                }
+            }
+            serialized.push(prov_event_json(&provcore::ProvEvent::WireBytes {
+                bytes: combined,
+            }));
+        }
+        index = end;
+    }
+    serialized
+}
+
 fn write_prov_batches_inner(
     session_id: &str,
     batch_seq: &mut u64,
@@ -2262,12 +2309,7 @@ fn write_prov_batches_inner(
             continue;
         }
         *batch_seq += 1;
-        let events = batch
-            .events
-            .iter()
-            .map(prov_event_json)
-            .collect::<Vec<_>>()
-            .join(",");
+        let events = serialized_prov_events(&batch.events).join(",");
         let session = serde_json::to_string(session_id).expect("string serialization");
         let line = format!(
             "{{\"type\":\"provEvents\",\"sessionId\":{session},\"batchSeq\":{},\"events\":[{events}]}}",
@@ -2965,6 +3007,45 @@ mod tests {
             pop_lane_line(&mut lanes, &mut lane_order).as_deref(),
             Some("a1")
         );
+    }
+
+    #[test]
+    fn prov_batch_events_coalesce_adjacent_wire_bytes_only() {
+        use base64::Engine;
+
+        let events = vec![
+            provcore::ProvEvent::WireBytes {
+                bytes: b"first\n".to_vec(),
+            },
+            provcore::ProvEvent::WireBytes {
+                bytes: b"second\n".to_vec(),
+            },
+            provcore::ProvEvent::Raw {
+                line: r#"{"type":"x"}"#.to_owned(),
+            },
+            provcore::ProvEvent::WireBytes {
+                bytes: b"third\n".to_vec(),
+            },
+            provcore::ProvEvent::WireBytes {
+                bytes: b"fourth\n".to_vec(),
+            },
+        ];
+        let serialized = serialized_prov_events(&events);
+        assert_eq!(serialized.len(), 3);
+
+        let decode_wire = |index: usize| {
+            let value: Value = serde_json::from_str(&serialized[index]).expect("wire event json");
+            assert_eq!(value["kind"], "wireBytes");
+            base64::engine::general_purpose::STANDARD
+                .decode(value["bytesBase64"].as_str().expect("base64 payload"))
+                .expect("valid base64")
+        };
+        assert_eq!(decode_wire(0), b"first\nsecond\n");
+        assert_eq!(
+            serialized[1], r#"{"kind":"raw","json":{"type":"x"}}"#,
+            "non-wire events still interrupt coalescing without re-serialization"
+        );
+        assert_eq!(decode_wire(2), b"third\nfourth\n");
     }
 
     #[test]

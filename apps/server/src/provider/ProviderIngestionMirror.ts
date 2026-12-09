@@ -201,6 +201,7 @@ export const layer = Layer.effect(
       });
 
     const poold = yield* PooldClient.make({
+      captureProvEventRawLines: true,
       onProvEvents: (sessionId, batchSeq, events, rawLine) => {
         const state = sessions.get(sessionId);
         if (state === undefined || state.failed || state.terminated) return Effect.void;
