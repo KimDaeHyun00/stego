@@ -298,6 +298,7 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
         );
         const session = yield* runner.open(openInput({ cli: fixture.cli }));
         yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
+        expect(session.reducedOutput).toBe(true);
         const { resultSeen, collecting } = yield* collectUntilResult(session.messages);
         yield* session.offer(userMessage as never);
         yield* Deferred.await(resultSeen).pipe(Effect.timeout("10 seconds"), Effect.orDie);
@@ -472,6 +473,7 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
           Record<string, unknown>
         >;
         expect(spawnerCalls).toBe(1);
+        expect(session.reducedOutput).not.toBe(true);
         expect(messages.at(-1)?.type).toBe("result");
         expect(yield* daemonfrontSessionCount("legacy_fallback_custom_spawner")).toBe(
           fallbackBefore + 1,

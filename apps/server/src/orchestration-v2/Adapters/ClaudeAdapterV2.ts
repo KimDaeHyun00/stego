@@ -865,6 +865,8 @@ export interface ClaudeAgentSdkQueryOpenInput {
 
 export interface ClaudeAgentSdkQuerySession {
   readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
+  /** True when stdout already passed through the reducer/mirror plane. */
+  readonly reducedOutput?: boolean;
   readonly offer: (
     message: SDKUserMessage,
     onQueued?: () => void,
@@ -2026,6 +2028,7 @@ export const layerQueryRunner: Layer.Layer<
         return child;
       };
       let spawnedOnDaemonFront = false;
+      let reducedOutputProcess = false;
       // Daemon-front: the pool daemon owns the CLI. The SDK's spawn options already carry
       // the fully wrapped argv (agentScope rewriting happens through the executable path
       // before the SDK builds them) and the final environment, which the daemon applies
@@ -2099,10 +2102,9 @@ export const layerQueryRunner: Layer.Layer<
         // child has no raw bytes in this process to mirror (its proxy stdout is already
         // the reduced stream), so daemon-front wins if both were ever active. The
         // single-valued mode variable keeps that combination unreachable in production.
-        const child =
-          Option.isSome(mirror) && !spawnedOnDaemonFront
-            ? mirror.value.wrapSpawnedProcess(realChild)
-            : realChild;
+        const mirrored = Option.isSome(mirror) && !spawnedOnDaemonFront;
+        reducedOutputProcess = spawnedOnDaemonFront || mirrored;
+        const child = mirrored ? mirror.value.wrapSpawnedProcess(realChild) : realChild;
         spawnedProcess = child;
         if (Option.isSome(shadow) && Option.isNone(mirror)) {
           // Shadow mode observes production emissions only. It must not attach a
@@ -2321,6 +2323,7 @@ export const layerQueryRunner: Layer.Layer<
         : productionMessages;
       return {
         messages,
+        reducedOutput: reducedOutputProcess,
         offer: (message, onQueued) =>
           Effect.uninterruptibleMask((restore) =>
             restore(Queue.offer(promptQueue, message)).pipe(
@@ -6184,6 +6187,10 @@ interface ClaudeLiveQueryContext {
   readonly settingsCwd: string | null;
   readonly launchArgSettings: ClaudeSdkSettings | undefined;
   readonly query: ClaudeAgentSdkQuerySession;
+  // Whether this process's stdout passed through the daemon/reduced mirror plane.
+  // Raw unmarked passthrough deltas on that plane retain wire-position flushing;
+  // fallback local output uses the legacy timer coalescer instead.
+  readonly reducedOutput: boolean;
   readonly queryPolicyKey: string;
   readonly queryPolicyKeyWithoutWorkspace: string;
   selection: CompiledClaudeModelSelection;
@@ -10719,13 +10726,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
         const reasoningDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
-          // Mirror semantics fit daemon-front equally: the daemon's reducer already
-          // coalesced what reaches the SDK, so rare unmarked passthrough frames must
-          // flush at their wire position rather than on a local timer.
-          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror" ||
-          adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "daemon-front"
-            ? { mode: "mirror" as const }
-            : {}),
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -10820,13 +10820,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
         const assistantDeltas = yield* makeProviderTextDeltaCoalescer({
           flushIntervalMs: 50,
-          // Mirror semantics fit daemon-front equally: the daemon's reducer already
-          // coalesced what reaches the SDK, so rare unmarked passthrough frames must
-          // flush at their wire position rather than on a local timer.
-          ...(adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "mirror" ||
-          adapterOptions.environment.STEGO_PROVCORE_CLAUDE_MODE === "daemon-front"
-            ? { mode: "mirror" as const }
-            : {}),
           emit:
             /* Provider events include streaming deltas; avoid a span for each update. */
             Effect.fnUntraced(function* (update) {
@@ -12680,13 +12673,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ) {
               const itemId = reasoning.streamBlocks.get(event.index);
               if (itemId !== undefined) {
-                yield* (daemonIncrement ? reasoningDeltas.ingestIncrement : reasoningDeltas.append)(
-                  {
-                    turnId: context.nativeTurnId,
-                    itemId,
-                    delta: event.delta.thinking,
-                  },
-                );
+                yield* (
+                  daemonIncrement || liveQuery.reducedOutput
+                    ? reasoningDeltas.ingestIncrement
+                    : reasoningDeltas.append
+                )({
+                  turnId: context.nativeTurnId,
+                  itemId,
+                  delta: event.delta.thinking,
+                });
               }
             } else if (
               event.type === "content_block_start" &&
@@ -12713,13 +12708,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
               const itemId = context.assistant.streamBlocks.get(event.index);
               if (itemId !== undefined) {
-                yield* (daemonIncrement ? assistantDeltas.ingestIncrement : assistantDeltas.append)(
-                  {
-                    turnId: context.nativeTurnId,
-                    itemId,
-                    delta: event.delta.text,
-                  },
-                );
+                yield* (
+                  daemonIncrement || liveQuery.reducedOutput
+                    ? assistantDeltas.ingestIncrement
+                    : assistantDeltas.append
+                )({
+                  turnId: context.nativeTurnId,
+                  itemId,
+                  delta: event.delta.text,
+                });
               }
             } else if (event.type === "content_block_stop") {
               const itemId = reasoning.streamBlocks.get(event.index);
@@ -15300,6 +15297,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             settingsCwd: turnInput.runtimePolicy.cwd,
             launchArgSettings,
             query: querySession,
+            reducedOutput: querySession.reducedOutput === true,
             queryPolicyKey: openedQueryPolicyKey,
             queryPolicyKeyWithoutWorkspace,
             selection: compiledSelection,
