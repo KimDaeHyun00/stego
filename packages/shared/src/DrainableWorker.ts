@@ -12,6 +12,17 @@ export interface DrainableWorker<A> {
   readonly drain: Effect.Effect<void>;
 }
 
+// The worker's context is stable across items, and Context is immutable, so repeated
+// omission of ParentSpan can reuse the exact result instead of copying every service per item.
+const withoutParentSpanCache = new WeakMap<Context.Context<never>, Context.Context<never>>();
+const omitParentSpanCached = <R>(context: Context.Context<R>): Context.Context<R> => {
+  const cached = withoutParentSpanCache.get(context as Context.Context<never>);
+  if (cached !== undefined) return cached as Context.Context<R>;
+  const omitted = Context.omit(Tracer.ParentSpan)(context) as Context.Context<R>;
+  withoutParentSpanCache.set(context as Context.Context<never>, omitted as Context.Context<never>);
+  return omitted;
+};
+
 /**
  * A finalizer shuts down the queue and drops queued items, so `drain` resolves after the scope
  * closes instead of waiting on them. An item that fails or dies is logged and skipped; the worker
@@ -41,10 +52,7 @@ export const makeDrainableWorker = Effect.fn("DrainableWorker.makeDrainableWorke
       // into this item's defect instead of the loop's.
       Effect.suspend(() => process(a)).pipe(
         // The worker outlives the span it was made under; each item starts its own trace.
-        Effect.updateContext(
-          (context: Context.Context<R>) =>
-            Context.omit(Tracer.ParentSpan)(context) as Context.Context<R>,
-        ),
+        Effect.updateContext((context: Context.Context<R>) => omitParentSpanCached(context)),
         // Only the item's own failure, defect, or interruption lands here and
         // the loop continues; interrupting the worker fiber still stops it.
         Effect.catchCause((cause) =>
