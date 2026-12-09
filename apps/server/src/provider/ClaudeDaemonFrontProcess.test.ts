@@ -316,7 +316,9 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
         assert.isDefined(processProxy);
         if (processProxy === undefined) return;
         yield* Effect.promise(() => spawned.promise);
+        const stdout = collectStdout(processProxy.stdout);
         yield* session.close;
+        yield* Effect.promise(() => stdout);
         const diagnostics = yield* session.diagnostics;
         expect(diagnostics.processes[0]?.finished).toBe(true);
         expect(diagnostics.processes[0]?.failed).toBe(false);
