@@ -374,6 +374,14 @@ class DaemonFrontSpawnedProcess implements ClaudeSpawnedProcess {
     queueMicrotask(() => this.events.emit("exit", code, signal));
   }
 
+  /** `provTerminate` intentionally has no daemon exit frame; the host still owes
+   * the SDK child-process contract an exit event for the child it asked the
+   * daemon to kill. */
+  noteTerminated(signal: NodeJS.Signals): void {
+    this.killed = true;
+    this.noteExit(null, signal);
+  }
+
   fail(error: Error): void {
     if (!this.stdout.destroyed) this.stdout.destroy(error);
     if (!this.stdin.destroyed) this.stdin.destroy();
@@ -929,13 +937,22 @@ export const layer = Layer.effect(
                   }
                 });
                 let terminateStats: PooldClient.ProvProcessStats | undefined;
+                // Correlated teardown suppresses the daemon's exit frame by design, but the
+                // SDK transport waits for the child-process `exit` event after stdout EOF.
+                // Synthesize the teardown exit in every outcome (including interruption or a
+                // lost terminate reply) so that wait cannot pin the final readMessages frame.
+                const noteTerminated = Effect.sync(() => {
+                  if (!state.exitReceived) state.process.noteTerminated("SIGKILL");
+                });
                 if (transportUsable) {
                   terminateStats = yield* Effect.promise(() =>
                     enqueueControl(state, poold.provTerminate(state.daemonSessionId)).then(
                       (stats) => stats,
                       () => undefined,
                     ),
-                  );
+                  ).pipe(Effect.ensuring(noteTerminated));
+                } else {
+                  yield* noteTerminated;
                 }
                 yield* recordSessionTerminal(state, "terminated", terminateStats);
                 if (state.queue !== undefined) yield* Queue.shutdown(state.queue);

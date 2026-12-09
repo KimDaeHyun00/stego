@@ -317,8 +317,12 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
         if (processProxy === undefined) return;
         yield* Effect.promise(() => spawned.promise);
         const stdout = collectStdout(processProxy.stdout);
+        const exit = exitPromise(processProxy);
         yield* session.close;
         yield* Effect.promise(() => stdout);
+        // The daemon intentionally omits provExit for correlated terminate, but the
+        // SDK child-process contract still requires the proxy itself to finish.
+        expect(yield* Effect.promise(() => exit)).toEqual({ code: null, signal: "SIGKILL" });
         const diagnostics = yield* session.diagnostics;
         expect(diagnostics.processes[0]?.finished).toBe(true);
         expect(diagnostics.processes[0]?.failed).toBe(false);

@@ -57,6 +57,7 @@ import * as PortScanner from "../src/preview/PortScanner.ts";
 import * as ClaudeDaemonFrontProcess from "../src/provider/ClaudeDaemonFrontProcess.ts";
 
 type WorkloadKind = "light" | "medium" | "heavy" | "burst";
+type ProcessMode = "daemon-front" | "legacy";
 type TurnTerminalEvent = Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "turn.terminal" }>;
 
 interface Cli {
@@ -65,6 +66,7 @@ interface Cli {
   readonly maxConcurrency: number;
   readonly seed: number;
   readonly sampleIntervalMs: number;
+  readonly processMode: ProcessMode;
   readonly chaosDaemonKill: boolean;
   readonly chaosAtFraction: number;
   readonly interruptRate: number;
@@ -87,6 +89,7 @@ options:
   --max-concurrency N        worker/session ceiling, 1-4 (default 4)
   --seed N                   deterministic workload seed (default 20261210)
   --sample-interval-ms N     process/metric sample cadence (default 5000)
+  --process-mode MODE        daemon-front or legacy (default daemon-front)
   --chaos-at-fraction X      daemon kill point in [0.05,0.95] (default 0.82)
   --no-chaos                 disable the one intentional daemon kill
   --interrupt-rate X         probability a medium/heavy turn is interrupted (default 0.04)
@@ -138,6 +141,8 @@ function parseCli(argv: readonly string[]): Cli {
   const slowConsumerMs = numberOption(values.get("--slow-consumer-ms"), 20);
   const cooldownMs = numberOption(values.get("--cooldown-ms"), 10_000);
   const minReductionPct = numberOption(values.get("--min-reduction-pct"), 30);
+  const processMode = values.get("--process-mode") ?? "daemon-front";
+  if (processMode !== "daemon-front" && processMode !== "legacy") usage();
   if (!(durationMinutes >= 1)) usage();
   if (!Number.isInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 4) usage();
   if (!Number.isInteger(seed)) usage();
@@ -155,6 +160,7 @@ function parseCli(argv: readonly string[]): Cli {
     maxConcurrency,
     seed,
     sampleIntervalMs,
+    processMode,
     chaosDaemonKill: !flags.has("--no-chaos"),
     chaosAtFraction,
     interruptRate,
@@ -352,9 +358,9 @@ const counterCount = (
     Effect.orElseSucceed(() => 0),
   );
 
-const daemonFrontEnvironment = (pooldPath: string) => ({
+const claudeProcessEnvironment = (pooldPath: string, processMode: ProcessMode) => ({
   ...process.env,
-  STEGO_PROVCORE_CLAUDE_MODE: "daemon-front",
+  STEGO_PROVCORE_CLAUDE_MODE: processMode === "daemon-front" ? "daemon-front" : "off",
   STEGO_POOLD_PATH: pooldPath,
   STEGO_SCRIPTED_CLAUDE_SCENARIO: "soak",
 });
@@ -460,7 +466,7 @@ async function runSoak(cli: Cli): Promise<void> {
   const workRoot = NodeFS.mkdtempSync(
     NodePath.join(NodeOS.tmpdir(), "stego-daemon-front-soak-work-"),
   );
-  const environment = daemonFrontEnvironment(pooldPath);
+  const environment = claudeProcessEnvironment(pooldPath, cli.processMode);
   const startedAt = new Date();
   const startedPerf = performance.now();
   const durationMs = cli.durationMinutes * 60_000;
