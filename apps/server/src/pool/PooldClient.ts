@@ -991,7 +991,8 @@ export interface PooldClientOptions {
   readonly onUsageEvent?: (subscriptionId: number, event: unknown) => void;
   /**
    * Asynchronous provcore batches are not request responses. `rawLine` is the daemon
-   * output line before JSON parsing; raw passthrough events are spliced into it verbatim.
+   * output line before JSON parsing when `captureProvEventRawLines` is enabled; raw
+   * passthrough events are spliced into it verbatim. It is empty otherwise.
    */
   readonly onProvEvents?: (
     sessionId: string,
@@ -999,6 +1000,11 @@ export interface PooldClientOptions {
     events: ReadonlyArray<unknown>,
     rawLine: string,
   ) => Effect.Effect<void, never>;
+  /**
+   * Keep a second raw-text copy of daemon stdout only when the consumer splices raw
+   * ingestion frames. Process-plane consumers use parsed wireBytes and leave this off.
+   */
+  readonly captureProvEventRawLines?: boolean;
   /** Process-plane stderr frames are lossless and ordered by seq within each session. */
   readonly onProvStderr?: (
     sessionId: string,
@@ -1824,7 +1830,10 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
       scope: sessionScope,
     };
 
-    const lineCapture = input.onProvEvents === undefined ? undefined : makePooldLineCapture();
+    const lineCapture =
+      input.onProvEvents === undefined || input.captureProvEventRawLines !== true
+        ? undefined
+        : makePooldLineCapture();
     const stdout =
       lineCapture === undefined
         ? handle.stdout

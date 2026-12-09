@@ -713,6 +713,7 @@ export const layer = Layer.effect(
     };
 
     const poold = yield* PooldClient.make({
+      captureProvEventRawLines: true,
       onProvEvents: (sessionId, batchSeq, events, rawLine) =>
         Effect.sync(() => {
           const state = sessions.get(sessionId);
