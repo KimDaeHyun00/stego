@@ -55,12 +55,6 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
   function* (input: {
     readonly flushIntervalMs: number;
     readonly emit: (update: ProviderTextDeltaUpdate) => Effect.Effect<void>;
-    /**
-     * Mirror mode receives daemon increments. A schema-valid hot frame that still
-     * passed through (notably lone-surrogate text) uses `append`; there is no local
-     * timer in this mode, so that rare append is flushed immediately at its wire position.
-     */
-    readonly mode?: "legacy" | "mirror";
   }): Effect.fn.Return<ProviderTextDeltaCoalescer, never, Scope.Scope> {
     const buffered = yield* Ref.make(new Map<string, BufferedProviderText>());
     const flushScheduled = yield* Ref.make(false);
@@ -179,7 +173,7 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
           );
 
     return {
-      append: input.mode === "mirror" ? ingestIncrement : appendLegacy,
+      append: appendLegacy,
       ingestIncrement,
       complete: ({ turnId, itemId, finalText, emitEmpty = true }) =>
         flushLock.withPermit(
