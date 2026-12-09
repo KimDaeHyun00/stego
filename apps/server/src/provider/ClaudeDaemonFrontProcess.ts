@@ -921,7 +921,12 @@ export const layer = Layer.effect(
                 sessions.delete(state.daemonSessionId);
                 yield* Effect.sync(() => {
                   if (!state.process.stdin.destroyed) state.process.stdin.destroy();
-                  if (!state.process.stdout.destroyed) state.process.stdout.destroy();
+                  // EOF, not close-without-error: readline's async iterator never finishes when
+                  // a clean destroy is the only signal, which pins the SDK readMessages generator.
+                  if (!state.process.stdout.destroyed) {
+                    state.process.stdout.push(null);
+                    if (!state.process.stdout.writableEnded) state.process.stdout.end();
+                  }
                 });
                 let terminateStats: PooldClient.ProvProcessStats | undefined;
                 if (transportUsable) {

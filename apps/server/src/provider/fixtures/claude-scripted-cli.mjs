@@ -167,6 +167,293 @@ const emitTurnStart = () => {
   // No further output: the turn never completes on its own.
 };
 
+// The integration scenario is intentionally tiny. Soak workloads retain the
+// final assistant/result duplication of real stream-json turns, so their honest
+// end-to-end reduction ratio is lower than hot-delta-only benchmark fixtures.
+
+const SOAK_WORKLOADS = new Set(["light", "medium", "heavy", "burst"]);
+
+const soakPiece = (tag, index, size) => {
+  const prefix = `${tag}-${index.toString(16).padStart(4, "0")}:`;
+  if (prefix.length >= size) return prefix.slice(0, size);
+  // A non-compressible-looking but deterministic payload. Repetition inside one
+  // piece is intentional: the reducer must move real payload bytes, while the
+  // frame overhead remains the dominant reducible cost for small deltas.
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let piece = prefix;
+  let offset = index + tag.length;
+  while (piece.length < size) {
+    piece += alphabet[offset % alphabet.length];
+    offset = (offset * 33 + 17) % 997;
+  }
+  return piece;
+};
+
+const soakSpec = (kind, turnIndex) => {
+  const variant = (turnIndex * 37 + kind.length * 11) % 100;
+  if (kind === "heavy") {
+    return {
+      textBlocks: 4,
+      textDeltasPerBlock: 1250 + (variant % 500),
+      textPieceBytes: 100 + (variant % 60),
+      thinkingDeltas: 180 + (variant % 140),
+      thinkingPieceBytes: 60 + (variant % 80),
+      inputJsonDeltas: 240 + (variant % 240),
+      chunkBytes: 16 * 1024,
+      chunkDelayMs: 8 + (variant % 12),
+    };
+  }
+  if (kind === "burst") {
+    return {
+      textBlocks: 4,
+      textDeltasPerBlock: 1400 + (variant % 500),
+      textPieceBytes: 130 + (variant % 60),
+      thinkingDeltas: 80 + (variant % 80),
+      thinkingPieceBytes: 60 + (variant % 80),
+      inputJsonDeltas: 140 + (variant % 140),
+      chunkBytes: 128 * 1024,
+      chunkDelayMs: 0,
+    };
+  }
+  if (kind === "medium") {
+    return {
+      textBlocks: 2,
+      textDeltasPerBlock: 450 + (variant % 300),
+      textPieceBytes: 80 + (variant % 60),
+      thinkingDeltas: 60 + (variant % 80),
+      thinkingPieceBytes: 50 + (variant % 60),
+      inputJsonDeltas: 100 + (variant % 100),
+      chunkBytes: 16 * 1024,
+      chunkDelayMs: 4 + (variant % 9),
+    };
+  }
+  return {
+    textBlocks: 1 + (variant % 2),
+    textDeltasPerBlock: 150 + (variant % 200),
+    textPieceBytes: 40 + (variant % 50),
+    thinkingDeltas: 8 + (variant % 24),
+    thinkingPieceBytes: 35 + (variant % 50),
+    inputJsonDeltas: variant % 3 === 0 ? 30 + (variant % 30) : 0,
+    chunkBytes: 16 * 1024,
+    chunkDelayMs: 4 + (variant % 10),
+  };
+};
+
+function* soakTurnFrames(kind, turnIndex) {
+  const spec = soakSpec(kind, turnIndex);
+  const apiId = `msg_soak_${turnIndex.toString(16).padStart(6, "0")}`;
+  yield {
+    type: "system",
+    subtype: "init",
+    session_id: session,
+    uuid: syntheticUuid(),
+    claude_code_version: "2.1.321",
+    permissionMode: "bypassPermissions",
+    capabilities: [],
+    mcp_servers: [],
+  };
+  yield envelope({
+    type: "message_start",
+    message: {
+      id: apiId,
+      type: "message",
+      role: "assistant",
+      model: "claude-sonnet-4-6",
+      content: [],
+      stop_reason: null,
+      stop_sequence: null,
+      usage: { input_tokens: 1000, output_tokens: 1 },
+    },
+  });
+
+  let blockIndex = 0;
+  let outputTokens = 1;
+  if (spec.thinkingDeltas > 0) {
+    yield envelope({
+      type: "content_block_start",
+      index: blockIndex,
+      content_block: { type: "thinking", thinking: "", signature: "" },
+    });
+    for (let index = 0; index < spec.thinkingDeltas; index += 1) {
+      outputTokens += 1;
+      yield envelope({
+        type: "content_block_delta",
+        index: blockIndex,
+        delta: {
+          type: "thinking_delta",
+          thinking: soakPiece(`think-${kind}`, index, spec.thinkingPieceBytes),
+          estimated_tokens: null,
+        },
+      });
+    }
+    yield envelope({
+      type: "content_block_delta",
+      index: blockIndex,
+      delta: { type: "signature_delta", signature: "S".repeat(560) },
+    });
+    yield envelope({ type: "content_block_stop", index: blockIndex });
+    blockIndex += 1;
+  }
+
+  const textBlocks = [];
+  for (let block = 0; block < spec.textBlocks; block += 1) {
+    let blockText = "";
+    yield envelope({
+      type: "content_block_start",
+      index: blockIndex,
+      content_block: { type: "text", text: "" },
+    });
+    for (let index = 0; index < spec.textDeltasPerBlock; index += 1) {
+      outputTokens += 1;
+      const piece = soakPiece(`txt-${kind}-${block}`, index, spec.textPieceBytes);
+      blockText += piece;
+      yield envelope({
+        type: "content_block_delta",
+        index: blockIndex,
+        delta: { type: "text_delta", text: piece },
+      });
+    }
+    yield envelope({ type: "content_block_stop", index: blockIndex });
+    textBlocks.push({ type: "text", text: blockText });
+    blockIndex += 1;
+  }
+
+  if (spec.inputJsonDeltas > 0) {
+    const toolUseId = `toolu_soak_${turnIndex.toString(16).padStart(6, "0")}`;
+    yield envelope({
+      type: "content_block_start",
+      index: blockIndex,
+      content_block: {
+        type: "tool_use",
+        id: toolUseId,
+        name: "Write",
+        input: {},
+        caller: { type: "direct" },
+      },
+    });
+    for (let index = 0; index < spec.inputJsonDeltas; index += 1) {
+      outputTokens += 1;
+      yield envelope({
+        type: "content_block_delta",
+        index: blockIndex,
+        delta: {
+          type: "input_json_delta",
+          partial_json: soakPiece(`json-${kind}`, index, 180 + (index % 90)),
+        },
+      });
+    }
+    yield envelope({ type: "content_block_stop", index: blockIndex });
+    textBlocks.push({
+      type: "tool_use",
+      id: toolUseId,
+      name: "Write",
+      input: { path: `/tmp/soak-${turnIndex}.txt`, content: "synthetic tool input" },
+    });
+    blockIndex += 1;
+  }
+
+  const fullText = textBlocks
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n\n");
+  yield envelope({
+    type: "message_delta",
+    delta: { stop_reason: "end_turn", stop_sequence: null },
+    usage: { input_tokens: 1000, output_tokens: outputTokens },
+  });
+  yield envelope({ type: "message_stop" });
+  yield {
+    type: "assistant",
+    message: {
+      id: apiId,
+      type: "message",
+      role: "assistant",
+      model: "claude-sonnet-4-6",
+      content: textBlocks,
+      stop_reason: "end_turn",
+      usage: { input_tokens: 1000, output_tokens: outputTokens },
+    },
+    parent_tool_use_id: null,
+    uuid: syntheticUuid(),
+    session_id: session,
+  };
+  yield {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    duration_ms: 1000,
+    duration_api_ms: 900,
+    num_turns: 1,
+    result: fullText,
+    session_id: session,
+    uuid: syntheticUuid(),
+    total_cost_usd: 0,
+    usage: {},
+    modelUsage: {},
+    permission_denials: [],
+  };
+}
+
+const extractSoakWorkload = (frame) => {
+  const text = JSON.stringify(frame.message?.content ?? "");
+  const match = /soak-workload=(light|medium|heavy|burst)/.exec(text);
+  return match !== null && SOAK_WORKLOADS.has(match[1]) ? match[1] : "light";
+};
+
+let soakTurnCounter = 0;
+let soakEmissionActive = false;
+let soakCancelCurrentTurn = false;
+const pendingSoakTurns = [];
+
+const startQueuedSoakTurns = () => {
+  if (soakEmissionActive || pendingSoakTurns.length === 0) return;
+  const kind = pendingSoakTurns.shift();
+  soakTurnCounter += 1;
+  soakEmissionActive = true;
+  soakCancelCurrentTurn = false;
+  const spec = soakSpec(kind, soakTurnCounter);
+  const frames = soakTurnFrames(kind, soakTurnCounter);
+  const finishTurn = () => {
+    soakEmissionActive = false;
+    setImmediate(startQueuedSoakTurns);
+  };
+  const writeNext = () => {
+    if (soakCancelCurrentTurn) {
+      // Interrupt means no result frame. The adapter closes the query after the
+      // successful control response, so the process should simply stop producing.
+      finishTurn();
+      return;
+    }
+    let chunk = "";
+    let chunkBytes = 0;
+    let done = false;
+    while (chunkBytes < spec.chunkBytes) {
+      const next = frames.next();
+      if (next.done) {
+        done = true;
+        break;
+      }
+      const line = `${JSON.stringify(next.value)}\n`;
+      chunk += line;
+      chunkBytes += Buffer.byteLength(line);
+    }
+    if (chunkBytes === 0) {
+      finishTurn();
+      return;
+    }
+    process.stdout.write(chunk, () => {
+      if (done) {
+        finishTurn();
+      } else if (spec.chunkDelayMs > 0) {
+        setTimeout(writeNext, spec.chunkDelayMs);
+      } else {
+        setImmediate(writeNext);
+      }
+    });
+  };
+  writeNext();
+};
+
 if (scenario === "stderr-exit") {
   process.stderr.write("scripted startup failure: EPERM opening scripted workspace\n");
   process.exit(1);
@@ -190,6 +477,10 @@ process.stdin.on("data", (chunk) => {
       continue;
     }
     if (frame.type === "control_request") {
+      if (frame.request?.subtype === "interrupt") {
+        soakCancelCurrentTurn = true;
+        pendingSoakTurns.length = 0;
+      }
       write({
         type: "control_response",
         response: {
@@ -206,6 +497,11 @@ process.stdin.on("data", (chunk) => {
               : {},
         },
       });
+      continue;
+    }
+    if (frame.type === "user" && scenario === "soak") {
+      pendingSoakTurns.push(extractSoakWorkload(frame));
+      startQueuedSoakTurns();
       continue;
     }
     if (frame.type === "user" && !emitted) {

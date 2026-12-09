@@ -486,11 +486,12 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
     it.live("falls back to the legacy local spawn when the daemon is unavailable", () =>
       Effect.gen(function* () {
         const fixture = makeAsciiFixture();
-        const missingDaemon = NodePath.join(
-          NodeOS.tmpdir(),
-          "stego-poold-definitely-missing-binary",
-        );
-        const environment = daemonFrontEnvironment({ STEGO_POOLD_PATH: missingDaemon });
+        // A missing override falls through to the bundled/source candidates by design.
+        // Use an existing non-daemon file so resolution really selects an unavailable
+        // binary instead of accidentally finding this worktree's compiled poold.
+        const unavailableDaemon = NodePath.join(fixture.directory, "stego-poold-not-a-binary");
+        NodeFS.writeFileSync(unavailableDaemon, "not a pool daemon executable\n");
+        const environment = daemonFrontEnvironment({ STEGO_POOLD_PATH: unavailableDaemon });
         const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
           Effect.provide(runnerLayer(environment)),
         );
