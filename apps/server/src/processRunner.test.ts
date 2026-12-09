@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests kill the server or its helper and watch commands through a FIFO.
+// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off - Tests kill the server or its helper and watch commands through a FIFO.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
@@ -217,6 +217,42 @@ const expectHelperPid = (stdout: string) => {
 };
 
 describe("ProcessRunner.layer", () => {
+  it.live("tracks host and override mutations in memoized extended environments", () =>
+    Effect.gen(function* () {
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const overrideName = "STEGO_PROCESS_RUNNER_OVERRIDE_CACHE_TEST";
+      const hostName = "STEGO_PROCESS_RUNNER_HOST_CACHE_TEST";
+      const previousHost = process.env[hostName];
+      const overrides = { [overrideName]: "override-one" };
+      const run = () =>
+        runner.run({
+          command: process.execPath,
+          args: [
+            "-e",
+            `process.stdout.write((process.env.${overrideName} ?? "") + "|" + (process.env.${hostName} ?? ""))`,
+          ],
+          env: overrides,
+        });
+      try {
+        expect((yield* run()).stdout).toBe("override-one|");
+        expect((yield* run()).stdout).toBe("override-one|");
+
+        overrides[overrideName] = "override-two";
+        expect((yield* run()).stdout).toBe("override-two|");
+
+        process.env[hostName] = "host-one";
+        expect((yield* run()).stdout).toBe("override-two|host-one");
+        process.env[hostName] = "host-two";
+        expect((yield* run()).stdout).toBe("override-two|host-two");
+        delete process.env[hostName];
+        expect((yield* run()).stdout).toBe("override-two|");
+      } finally {
+        if (previousHost === undefined) delete process.env[hostName];
+        else process.env[hostName] = previousHost;
+      }
+    }).pipe(Effect.provide(layerLaunched.pipe(Layer.provide(NodeServices.layer)))),
+  );
+
   // Forking the server for every git call stalls its event loop in proportion to its RSS.
   it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "launches commands from a helper process instead of forking the server",

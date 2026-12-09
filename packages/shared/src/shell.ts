@@ -17,6 +17,7 @@ import * as HostProcess from "./HostProcess.ts";
 import * as Context from "effect/Context";
 import { routineSpan } from "./observability.ts";
 const SHELL_ENV_NAME_PATTERN = /^[A-Z0-9_]+$/;
+
 const WINDOWS_PATH_DELIMITER = ";";
 const POSIX_PATH_DELIMITER = ":";
 const WINDOWS_SHELL_CANDIDATES = ["pwsh.exe", "powershell.exe"] as const;
@@ -1334,31 +1335,42 @@ export const resolveSpawnCommand = Effect.fnUntraced(function* (
   }
 
   const hostEnvironment = yield* HostProcess.Environment;
-  const env =
-    options.env === undefined
-      ? hostEnvironment
-      : options.extendEnv
-        ? { ...hostEnvironment, ...options.env }
-        : options.env;
+  let mergedEnvironment: NodeJS.ProcessEnv | undefined;
+  const env = () => {
+    if (options.env === undefined) return hostEnvironment;
+    if (!options.extendEnv) return options.env;
+    mergedEnvironment ??= { ...hostEnvironment, ...options.env };
+    return mergedEnvironment;
+  };
   const resolveExecutable = yield* SpawnExecutableResolution;
   if (isMacosGit) {
     return {
-      command: yield* resolveMacosGit(env, resolveExecutable),
+      command: yield* resolveMacosGit(env(), resolveExecutable),
       args: [...args],
       shell: false,
     };
   }
   // Cache successful PATH lookups. Explicit paths and misses stay uncached so
-  // newly installed executables are discoverable immediately.
+  // newly installed executables are discoverable immediately. Command resolution only reads PATH,
+  // PATHEXT and MSYSTEM, so an unrelated override does not need a copy of the whole host environment
+  // on every cache hit. Misses still receive the exact merged environment.
   const explicitPath = isExplicitCommandPath(command, platform);
   const cache = yield* CommandResolutionCache;
+  const overridesAffectResolution =
+    options.extendEnv === true &&
+    options.env !== undefined &&
+    Object.keys(options.env).some((name) => {
+      const upper = name.toUpperCase();
+      return upper === "PATH" || upper === "PATHEXT" || name === "MSYSTEM";
+    });
+  const cacheKeyEnvironment = overridesAffectResolution ? env() : hostEnvironment;
   const cacheKey = [
     "spawn",
     String(spawnResolverCacheId(resolveExecutable)),
     platform,
-    resolvePathEnvironmentVariable(env),
-    resolveWindowsPathExtensions(env).join(";"),
-    env.MSYSTEM ? "msystem" : "",
+    resolvePathEnvironmentVariable(cacheKeyEnvironment),
+    resolveWindowsPathExtensions(cacheKeyEnvironment).join(";"),
+    cacheKeyEnvironment.MSYSTEM ? "msystem" : "",
     command,
   ].join(COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR);
   const nowNanos = yield* Clock.currentTimeNanos;
@@ -1367,8 +1379,12 @@ export const resolveSpawnCommand = Effect.fnUntraced(function* (
   if (cached !== undefined && cached.expiresAtNanos > nowNanos) {
     resolvedExecutable = cached.resolvedPath;
   } else {
-    const found = yield* Effect.promise(async () => resolveExecutable(command, platform, env));
-    resolvedExecutable = found === undefined ? null : preferGitForWindowsBinary(found, env);
+    const resolvedEnvironment = env();
+    const found = yield* Effect.promise(async () =>
+      resolveExecutable(command, platform, resolvedEnvironment),
+    );
+    resolvedExecutable =
+      found === undefined ? null : preferGitForWindowsBinary(found, resolvedEnvironment);
     if (!explicitPath && resolvedExecutable !== null) {
       cacheCommandResolution(cache, cacheKey, resolvedExecutable, nowNanos);
     }

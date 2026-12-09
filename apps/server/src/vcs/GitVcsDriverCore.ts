@@ -1206,6 +1206,31 @@ const windowsLongPathConfigEnv = (
 ): NodeJS.ProcessEnv =>
   platform === "win32" ? gitConfigEnv(env, "core.longpaths", "true", platform) : {};
 
+const environmentSnapshotEquals = (
+  live: NodeJS.ProcessEnv,
+  snapshot: NodeJS.ProcessEnv,
+): boolean => {
+  const liveKeys = Object.keys(live);
+  const snapshotKeys = Object.keys(snapshot);
+  if (liveKeys.length !== snapshotKeys.length) return false;
+  for (const [index, key] of liveKeys.entries()) {
+    if (key !== snapshotKeys[index] || live[key] !== snapshot[key]) return false;
+  }
+  return true;
+};
+
+const environmentFingerprint = (env: NodeJS.ProcessEnv | undefined): string => {
+  if (env === undefined) return "";
+  let fingerprint = "";
+  for (const [key, value] of Object.entries(env)) {
+    fingerprint += `${key.length}:${key}=${value === undefined ? "undefined" : `string${value.length}:${value}`};`;
+  }
+  return fingerprint;
+};
+
+const MAX_PREPARED_GIT_ENVIRONMENTS = 32;
+const MAX_GIT_ENVIRONMENT_FINGERPRINT = 4096;
+
 export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1235,6 +1260,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   const remoteHeadRefreshedAt = new Map<string, number>();
   const fetchedObjectsRepackNotBefore = new Map<string, number>();
   const fetchedObjectsRepacks = yield* Semaphore.make(1);
+  let hostEnvironmentSnapshot:
+    | {
+        readonly source: NodeJS.ProcessEnv;
+        readonly snapshot: NodeJS.ProcessEnv;
+      }
+    | undefined;
+  const preparedGitEnvironments = new Map<
+    string,
+    {
+      readonly hostSnapshot: NodeJS.ProcessEnv;
+      readonly env: Readonly<NodeJS.ProcessEnv>;
+    }
+  >();
 
   // Git runs these around a push: `pre-push`, and `reference-transaction` as it records the
   // pushed ref. Server-side hooks run in the remote, and automatic maintenance is off here.
@@ -1533,27 +1571,70 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           ),
         );
         const hostEnv = yield* HostProcess.Environment;
-        const baseEnv = {
-          ...hostEnv,
-          ...unsetInheritedRepositoryEnv(hostEnv, hostPlatform),
-          // Concurrent status polls must not take index.lock to save refreshed indexes.
-          GIT_OPTIONAL_LOCKS: "0",
-          ...input.env,
-          ...trace2Monitor.env,
-        };
-        const serverEnv = { ...baseEnv, ...serverGitConfigEnv(baseEnv, hostPlatform) };
+        if (
+          hostEnvironmentSnapshot?.source !== hostEnv ||
+          !environmentSnapshotEquals(hostEnv, hostEnvironmentSnapshot.snapshot)
+        ) {
+          hostEnvironmentSnapshot = {
+            source: hostEnv,
+            snapshot: Object.freeze({ ...hostEnv }) as NodeJS.ProcessEnv,
+          };
+        }
+        const hostSnapshot = hostEnvironmentSnapshot.snapshot;
         const limits = yield* hookLimits(input);
-        // Git reads these from the environment since 2.31, well before it had configured hooks.
-        const env = { ...serverEnv };
-        for (const name of limits?.off ?? []) {
-          Object.assign(env, gitConfigEnv(env, `hook.${name}.enabled`, "false", hostPlatform));
+        const inputFingerprint = environmentFingerprint(input.env);
+        const traceFingerprint = environmentFingerprint(trace2Monitor.env);
+        const limitsFingerprint =
+          limits === undefined
+            ? "none"
+            : `${limits.hooksPath.length}:${limits.hooksPath}${limits.off
+                .map((name) => `${name.length}:${name};`)
+                .join("")}`;
+        const environmentKey = `${inputFingerprint.length}:${inputFingerprint}\u001f${traceFingerprint.length}:${traceFingerprint}\u001f${limitsFingerprint}`;
+        const cacheKey =
+          environmentKey.length <= MAX_GIT_ENVIRONMENT_FINGERPRINT ? environmentKey : undefined;
+        const prepareEnvironment = () => {
+          const baseEnv = {
+            ...hostSnapshot,
+            ...unsetInheritedRepositoryEnv(hostSnapshot, hostPlatform),
+            // Concurrent status polls must not take index.lock to save refreshed indexes.
+            GIT_OPTIONAL_LOCKS: "0",
+            ...input.env,
+            ...trace2Monitor.env,
+          };
+          const serverEnv = { ...baseEnv, ...serverGitConfigEnv(baseEnv, hostPlatform) };
+          // Git reads these from the environment since 2.31, well before it had configured hooks.
+          const env = { ...serverEnv };
+          for (const name of limits?.off ?? []) {
+            Object.assign(env, gitConfigEnv(env, `hook.${name}.enabled`, "false", hostPlatform));
+          }
+          return Object.freeze({
+            ...env,
+            ...windowsLongPathConfigEnv(hostPlatform, env),
+          }) as NodeJS.ProcessEnv;
+        };
+        let spawnEnv: NodeJS.ProcessEnv;
+        const cachedEnvironment =
+          cacheKey === undefined ? undefined : preparedGitEnvironments.get(cacheKey);
+        if (cacheKey !== undefined && cachedEnvironment?.hostSnapshot === hostSnapshot) {
+          spawnEnv = cachedEnvironment.env as NodeJS.ProcessEnv;
+          preparedGitEnvironments.delete(cacheKey);
+          preparedGitEnvironments.set(cacheKey, cachedEnvironment);
+        } else {
+          spawnEnv = prepareEnvironment();
+          if (cacheKey !== undefined) {
+            preparedGitEnvironments.set(cacheKey, { hostSnapshot, env: spawnEnv });
+            if (preparedGitEnvironments.size > MAX_PREPARED_GIT_ENVIRONMENTS) {
+              const oldest = preparedGitEnvironments.keys().next().value;
+              if (oldest !== undefined) preparedGitEnvironments.delete(oldest);
+            }
+          }
         }
         // On the command line, which every Git reads and which wins over all other configuration.
         const spawnArgs =
           limits === undefined
             ? commandInput.args
             : ["-c", `core.hooksPath=${limits.hooksPath}`, ...commandInput.args];
-        const spawnEnv = { ...env, ...windowsLongPathConfigEnv(hostPlatform, env) };
         const resolved = yield* resolveSpawnCommand("git", [], { env: spawnEnv });
         const spawnError = (cause: unknown) =>
           new GitCommandError({
