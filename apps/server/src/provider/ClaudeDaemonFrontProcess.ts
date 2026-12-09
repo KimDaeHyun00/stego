@@ -11,12 +11,15 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 
+import * as Metrics from "../observability/Metrics.ts";
 import * as PooldClient from "../pool/PooldClient.ts";
 
 const STDOUT_HIGH_WATERMARK_BYTES = 64 * 1024;
@@ -138,6 +141,29 @@ const daemonFrontError = (reason: string) =>
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+type DaemonfrontFatalReason =
+  | "daemon_death"
+  | "protocol_error"
+  | "spawn_failure"
+  | "output_overflow"
+  | "stdin_gap";
+
+/** Collapse detailed invariant strings into the low-cardinality rollout label set. */
+const fatalMetricReason = (reason: string): DaemonfrontFatalReason => {
+  const lower = reason.toLowerCase();
+  if (lower.startsWith("daemon-exited")) return "daemon_death";
+  if (lower.startsWith("spawn failed")) return "spawn_failure";
+  if (lower.includes("credit-window sanity bound")) return "output_overflow";
+  if (lower.includes("stdin")) return "stdin_gap";
+  return "protocol_error";
+};
+
+const updateDaemonfrontDuration = (elapsedMs: number) =>
+  Metric.update(
+    Metrics.provcoreDaemonfrontSessionDurationMs,
+    Duration.millis(Math.max(0, elapsedMs)),
+  );
+
 const decodeBase64Fresh = (bytesBase64: string): Buffer => Buffer.from(bytesBase64, "base64");
 
 interface SessionState {
@@ -169,6 +195,11 @@ interface SessionState {
   terminating: boolean;
   failed: boolean;
   failureReason: string | undefined;
+  readonly startedAtMs: number;
+  terminalMetricsRecorded: boolean;
+  daemonStats: PooldClient.ProvProcessStats | undefined;
+  daemonStatsReported: boolean;
+  evidenceLogged: boolean;
 }
 
 interface FactoryState {
@@ -186,6 +217,80 @@ interface DaemonFrontControl {
   readonly kill: (signal: NodeJS.Signals) => Promise<unknown>;
   readonly markFailed: (reason: string) => void;
 }
+
+const recordDaemonStats = (state: SessionState, stats: PooldClient.ProvProcessStats) =>
+  Effect.suspend(() => {
+    if (state.daemonStatsReported) return Effect.void;
+    state.daemonStatsReported = true;
+    state.daemonStats = stats;
+    return Effect.andThen(
+      Metrics.increment(
+        Metrics.provcoreDaemonfrontBytesTotal,
+        { direction: "raw_in" },
+        stats.reducerInputBytes,
+      ),
+      Effect.andThen(
+        Metrics.increment(
+          Metrics.provcoreDaemonfrontBytesTotal,
+          { direction: "reduced_out" },
+          stats.reducerOutputBytes,
+        ),
+        Metrics.increment(Metrics.provcoreDaemonfrontCreditStallTotal, {}, stats.creditStallCount),
+      ),
+    );
+  });
+
+/** Terminal evidence is one structured log per process, carrying IDs in log fields (never metric labels). */
+const logSessionEvidence = (
+  state: SessionState,
+  outcome: "exited" | "terminated" | "fatal",
+  extra: Readonly<Record<string, unknown>> = {},
+) =>
+  Effect.suspend(() => {
+    if (state.evidenceLogged) return Effect.void;
+    state.evidenceLogged = true;
+    return Effect.logInfo("Provcore Claude daemon-front session evidence", {
+      outcome,
+      providerSessionId: state.providerSessionId,
+      daemonSessionId: state.daemonSessionId,
+      pid: state.process.pid,
+      exitCode: state.process.exitCode,
+      signalCode: state.process.signalCode,
+      stdinFramesSent: state.stdinFramesSent,
+      stdinBytesSent: state.stdinBytesSent,
+      outputBatchesObserved: state.outputBatchesObserved,
+      outputBytesWritten: state.outputBytesWritten,
+      outputOverflows: state.outputOverflows,
+      stderrBytesObserved: state.stderrBytesObserved,
+      reducerInputBytes: state.daemonStats?.reducerInputBytes,
+      reducerOutputBytes: state.daemonStats?.reducerOutputBytes,
+      creditStallCount: state.daemonStats?.creditStallCount,
+      creditStallMs: state.daemonStats?.creditStallMs,
+      failureReason: state.failureReason,
+      ...extra,
+    });
+  });
+
+const recordSessionTerminal = (
+  state: SessionState,
+  outcome: "exited" | "terminated" | "fatal",
+  stats?: PooldClient.ProvProcessStats,
+  extra: Readonly<Record<string, unknown>> = {},
+) =>
+  Effect.suspend(() => {
+    const durationEffect = state.terminalMetricsRecorded
+      ? Effect.void
+      : Effect.andThen(
+          Effect.sync(() => {
+            state.terminalMetricsRecorded = true;
+          }),
+          updateDaemonfrontDuration(performance.now() - state.startedAtMs),
+        );
+    return Effect.andThen(
+      stats === undefined ? Effect.void : recordDaemonStats(state, stats),
+      Effect.andThen(durationEffect, logSessionEvidence(state, outcome, extra)),
+    );
+  });
 
 class DaemonFrontSpawnedProcess implements ClaudeSpawnedProcess {
   readonly daemonSessionId: string;
@@ -382,7 +487,10 @@ export const layer = Layer.effect(
         }
         state.finished = true;
         sessions.delete(state.daemonSessionId);
-        return state.queue === undefined ? Effect.void : Queue.shutdown(state.queue);
+        return Effect.andThen(
+          recordSessionTerminal(state, "exited"),
+          state.queue === undefined ? Effect.void : Queue.shutdown(state.queue),
+        );
       });
     }
 
@@ -394,11 +502,15 @@ export const layer = Layer.effect(
       state.failed = true;
       state.failureReason = reason;
       sessions.delete(state.daemonSessionId);
+      yield* Metrics.increment(Metrics.provcoreDaemonfrontFatalTotal, {
+        reason: fatalMetricReason(reason),
+      });
       yield* Effect.logWarning("Provcore Claude daemon-front session failed; session is fatal", {
         providerSessionId: state.providerSessionId,
         daemonSessionId: state.daemonSessionId,
         reason,
       });
+      yield* recordSessionTerminal(state, "fatal");
       if (state.queue !== undefined) yield* Queue.shutdown(state.queue);
       yield* Effect.sync(() => {
         if (transportUsable && !state.exitReceived) {
@@ -551,12 +663,14 @@ export const layer = Layer.effect(
       state: SessionState,
       exitCode: number | null,
       signalCode: string | null,
+      stats: PooldClient.ProvProcessStats | undefined,
     ) {
       if (state.exitReceived) {
         return yield* failSession(state, "daemon emitted a duplicate process exit");
       }
       state.exitReceived = true;
       state.process.noteExit(exitCode, signalCode as NodeJS.Signals | null);
+      if (stats !== undefined) yield* recordDaemonStats(state, stats);
       yield* finishSessionIfReady(state);
     });
 
@@ -589,10 +703,10 @@ export const layer = Layer.effect(
         if (state === undefined || state.failed || state.terminating) return Effect.void;
         return handleStderrEof(state);
       },
-      onProvExit: (sessionId, exitCode, signalCode) => {
+      onProvExit: (sessionId, exitCode, signalCode, stats) => {
         const state = sessions.get(sessionId);
         if (state === undefined || state.failed || state.terminating) return Effect.void;
-        return handleExit(state, exitCode, signalCode);
+        return handleExit(state, exitCode, signalCode, stats);
       },
       onProvFatal: (sessionId, reason) => {
         const state = sessions.get(sessionId);
@@ -623,7 +737,13 @@ export const layer = Layer.effect(
       function* (input: { readonly providerSessionId: string }) {
         if (daemonDegraded) return Option.none<ClaudeDaemonFrontSession>();
         const available = yield* poold.capabilities.pipe(
-          Effect.map((capabilities) => capabilities.includes("prov-process")),
+          // `prov-process-stats` is part of the rollout gate: an older daemon can
+          // run the process plane but cannot supply the byte/credit evidence this
+          // canary is meant to measure, so it falls back instead of flying blind.
+          Effect.map(
+            (capabilities) =>
+              capabilities.includes("prov-process") && capabilities.includes("prov-process-stats"),
+          ),
           Effect.catch((error) =>
             Effect.logWarning("Provcore Claude daemon-front process plane unavailable", {
               providerSessionId: input.providerSessionId,
@@ -721,6 +841,11 @@ export const layer = Layer.effect(
             terminating: false,
             failed: false,
             failureReason: undefined,
+            startedAtMs: performance.now(),
+            terminalMetricsRecorded: false,
+            daemonStats: undefined,
+            daemonStatsReported: false,
+            evidenceLogged: false,
           };
           state.controlChain = initializeState(state);
           state.controlChain.catch((error) => {
@@ -744,11 +869,29 @@ export const layer = Layer.effect(
           });
           void enqueueControl(state, spawnEffect).then(
             (ack) => {
+              runFork(
+                Effect.andThen(
+                  Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                    outcome: "opened",
+                  }),
+                  Effect.logInfo("Provcore Claude daemon-front process opened", {
+                    providerSessionId: state.providerSessionId,
+                    daemonSessionId,
+                    pid: ack.pid,
+                    jobProtected: ack.jobProtected,
+                  }),
+                ),
+              );
               if (state.failed || state.terminating) return;
               processProxy.noteSpawned(ack);
               hooks.onSpawned?.(ack);
             },
             (error) => {
+              runFork(
+                Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                  outcome: "spawn_failed",
+                }),
+              );
               failSessionAsync(state, `spawn failed: ${errorText(error)}`);
             },
           );
@@ -780,14 +923,16 @@ export const layer = Layer.effect(
                   if (!state.process.stdin.destroyed) state.process.stdin.destroy();
                   if (!state.process.stdout.destroyed) state.process.stdout.destroy();
                 });
+                let terminateStats: PooldClient.ProvProcessStats | undefined;
                 if (transportUsable) {
-                  yield* Effect.promise(() =>
+                  terminateStats = yield* Effect.promise(() =>
                     enqueueControl(state, poold.provTerminate(state.daemonSessionId)).then(
-                      () => undefined,
+                      (stats) => stats,
                       () => undefined,
                     ),
                   );
                 }
+                yield* recordSessionTerminal(state, "terminated", terminateStats);
                 if (state.queue !== undefined) yield* Queue.shutdown(state.queue);
                 state.finished = true;
               }),

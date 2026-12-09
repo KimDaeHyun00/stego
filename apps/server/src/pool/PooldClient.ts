@@ -483,6 +483,48 @@ export interface ProvSpawnedResult {
   readonly jobProtected: boolean;
 }
 
+/** Decoded-byte reducer and output-credit statistics for one daemon-side process session. */
+export interface ProvProcessStats {
+  readonly reducerInputBytes: number;
+  readonly reducerOutputBytes: number;
+  readonly creditStallCount: number;
+  readonly creditStallMs: number;
+  readonly creditStalled: boolean;
+}
+
+export interface ProvProcessSessionStats {
+  readonly sessionId: string;
+  readonly pid: number;
+  readonly stats: ProvProcessStats;
+}
+
+/** Daemon-lifetime totals; byte/stall fields fold in active sessions at query time. */
+export interface ProvProcessAggregateStats {
+  readonly sessionsSpawned: number;
+  readonly sessionsSpawnFailed: number;
+  readonly sessionsCompleted: number;
+  readonly sessionsTerminated: number;
+  readonly sessionsKillRequested: number;
+  readonly sessionsActive: number;
+  readonly reducerInputBytes: number;
+  readonly reducerOutputBytes: number;
+  readonly creditStallCount: number;
+  readonly creditStallMs: number;
+}
+
+export interface ProvStatsResult {
+  readonly aggregate: ProvProcessAggregateStats;
+  readonly sessions: ReadonlyArray<ProvProcessSessionStats>;
+}
+
+const ProvProcessStatsResponse = Schema.Struct({
+  reducerInputBytes: Schema.Number,
+  reducerOutputBytes: Schema.Number,
+  creditStallCount: Schema.Number,
+  creditStallMs: Schema.Number,
+  creditStalled: Schema.Boolean,
+});
+
 const HelloResponse = Schema.Struct({
   type: Schema.Literal("hello"),
   id: Schema.Number,
@@ -643,6 +685,31 @@ const ProvTerminatedResponse = Schema.Struct({
   type: Schema.Literal("provTerminated"),
   id: Schema.Number,
   sessionId: Schema.String,
+  stats: Schema.optional(ProvProcessStatsResponse),
+});
+
+const ProvStatsResponse = Schema.Struct({
+  type: Schema.Literal("provStats"),
+  id: Schema.Number,
+  aggregate: Schema.Struct({
+    sessionsSpawned: Schema.Number,
+    sessionsSpawnFailed: Schema.Number,
+    sessionsCompleted: Schema.Number,
+    sessionsTerminated: Schema.Number,
+    sessionsKillRequested: Schema.Number,
+    sessionsActive: Schema.Number,
+    reducerInputBytes: Schema.Number,
+    reducerOutputBytes: Schema.Number,
+    creditStallCount: Schema.Number,
+    creditStallMs: Schema.Number,
+  }),
+  sessions: Schema.Array(
+    Schema.Struct({
+      sessionId: Schema.String,
+      pid: Schema.Number,
+      stats: ProvProcessStatsResponse,
+    }),
+  ),
 });
 
 const ProvEventsResponse = Schema.Struct({
@@ -669,6 +736,7 @@ const ProvExitResponse = Schema.Struct({
   sessionId: Schema.String,
   exitCode: Schema.NullOr(Schema.Number),
   signalCode: Schema.NullOr(Schema.String),
+  stats: Schema.optional(ProvProcessStatsResponse),
 });
 
 const ProvFatalResponse = Schema.Struct({
@@ -714,6 +782,7 @@ const PooldWireResponse = Schema.Union([
   ProvClosedResponse,
   ProvSpawnedResponse,
   ProvTerminatedResponse,
+  ProvStatsResponse,
   ProvEventsResponse,
   ProvStderrResponse,
   ProvStderrEofResponse,
@@ -949,8 +1018,17 @@ export interface PooldCommandSurface {
     readonly sessionId: string;
     readonly signal?: NodeJS.Signals | string;
   }) => Effect.Effect<void, PooldClientError>;
-  /** Correlated session teardown. The daemon intentionally emits no provExit for a terminated session. */
-  readonly provTerminate: (sessionId: string) => Effect.Effect<void, PooldClientError>;
+  /**
+   * Correlated session teardown. The daemon intentionally emits no provExit for
+   * a terminated session and returns final reducer/backpressure statistics here.
+   */
+  readonly provTerminate: (
+    sessionId: string,
+  ) => Effect.Effect<ProvProcessStats | undefined, PooldClientError>;
+  /** Daemon-lifetime process-plane totals plus active-session rows. */
+  readonly provStats: (input?: {
+    readonly sessionId?: string;
+  }) => Effect.Effect<ProvStatsResult, PooldClientError>;
   /**
    * Fire-and-forget output-credit grant in decoded wire bytes. Credits for an
    * already removed session are ignored by the daemon because teardown
@@ -1017,6 +1095,7 @@ export interface PooldClientOptions {
     sessionId: string,
     exitCode: number | null,
     signalCode: string | null,
+    stats: ProvProcessStats | undefined,
   ) => Effect.Effect<void, never>;
   /** Session-fatal process-plane error (for example a stdin sequence gap or pipe failure). */
   readonly onProvFatal?: (sessionId: string, reason: string) => Effect.Effect<void, never>;
@@ -1064,6 +1143,7 @@ type PooldOperation =
   | "provStdinClose"
   | "provKill"
   | "provTerminate"
+  | "provStats"
   | "provCredit"
   | "waitForExit";
 
@@ -1651,8 +1731,25 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
       ).pipe(
         Effect.flatMap((response) =>
           response.type === "provTerminated"
-            ? Effect.void
+            ? Effect.succeed(response.stats)
             : unexpectedResponse("provTerminate", "provTerminated", response),
+        ),
+      ),
+    provStats: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "provStats", {
+          type: "provStats",
+          ...(input?.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+        }),
+        "provStats",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "provStats"
+            ? Effect.succeed({
+                aggregate: response.aggregate,
+                sessions: response.sessions,
+              })
+            : unexpectedResponse("provStats", "provStats", response),
         ),
       ),
     provCredit: (input) =>
@@ -1712,7 +1809,12 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     }
     if (response.type === "provExit") {
       if (input.onProvExit !== undefined) {
-        yield* input.onProvExit(response.sessionId, response.exitCode, response.signalCode);
+        yield* input.onProvExit(
+          response.sessionId,
+          response.exitCode,
+          response.signalCode,
+          response.stats,
+        );
       }
       return;
     }
@@ -2132,6 +2234,12 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     const session = yield* acquireSession;
     return yield* session.commands.provTerminate(sessionId);
   });
+  const provStats: PooldClient["Service"]["provStats"] = Effect.fn("PooldClient.provStats")(
+    function* (input) {
+      const session = yield* acquireSession;
+      return yield* session.commands.provStats(input);
+    },
+  );
   const provCredit: PooldClient["Service"]["provCredit"] = Effect.fnUntraced(function* (input) {
     const session = yield* acquireSession;
     return yield* session.commands.provCredit(input);
@@ -2178,6 +2286,7 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     provStdinClose,
     provKill,
     provTerminate,
+    provStats,
     provCredit,
     capabilities,
     daemonPid: Effect.sync(() => Option.fromUndefinedOr(state.session?.handle.pid)),

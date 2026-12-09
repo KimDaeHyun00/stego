@@ -87,6 +87,7 @@ import {
 } from "@stego-dev/shared/mcpApp";
 import { AgentScope } from "@stego-dev/shared/AgentScope";
 import * as LaunchedChild from "../../process/launchedChild.ts";
+import * as Metrics from "../../observability/Metrics.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -1872,12 +1873,33 @@ export const layerQueryRunner: Layer.Layer<
       // A custom spawner is the escape hatch: it replaces the whole process plane, so the
       // daemon never interposes on it. `STEGO_PROVCORE_CLAUDE_MODE` is single-valued; when it
       // is daemon-front, shadow and mirror self-disable, so no mode arbitration is needed here.
+      const daemonFrontMode = hostEnvironment.STEGO_PROVCORE_CLAUDE_MODE === "daemon-front";
+      const reportDaemonFrontFallback = (
+        outcome: "legacy_fallback_custom_spawner" | "legacy_fallback_unavailable",
+        reason: string,
+      ) =>
+        Effect.andThen(
+          Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, { outcome }),
+          Effect.logWarning("Provcore Claude daemon-front fell back to legacy local spawn", {
+            outcome,
+            reason,
+            providerSessionId: input.providerSessionId,
+            threadId: input.threadId,
+          }),
+        );
+      const hasCustomSpawner = input.options.spawnClaudeCodeProcess !== undefined;
+      if (daemonFrontMode && hasCustomSpawner) {
+        yield* reportDaemonFrontFallback("legacy_fallback_custom_spawner", "custom-spawner");
+      }
       const daemonFront =
-        Option.isSome(daemonFrontProcess) && input.options.spawnClaudeCodeProcess === undefined
+        Option.isSome(daemonFrontProcess) && !hasCustomSpawner
           ? yield* daemonFrontProcess.value.openClaudeSession({
               providerSessionId: input.providerSessionId,
             })
           : Option.none<ClaudeDaemonFrontProcess.ClaudeDaemonFrontSession>();
+      if (daemonFrontMode && !hasCustomSpawner && Option.isNone(daemonFront)) {
+        yield* reportDaemonFrontFallback("legacy_fallback_unavailable", "daemon-unavailable");
+      }
       // A failed open shuts down its queue before retrying, so the old CLI cannot take the prompt.
       const promptQueue = yield* Queue.unbounded<SDKUserMessage>();
       const prompt = Stream.fromQueue(promptQueue).pipe(
@@ -2047,7 +2069,15 @@ export const layerQueryRunner: Layer.Layer<
         // recoverable case, handled by the local-spawn fallback. After a successful
         // hook return the query is committed: spawn failure, daemon death, or a
         // protocol failure reaches the SDK through the proxy's error channel instead.
-        if (child === undefined) return undefined;
+        if (child === undefined) {
+          runFork(
+            reportDaemonFrontFallback(
+              "legacy_fallback_unavailable",
+              "daemon-invalidated-before-spawn",
+            ),
+          );
+          return undefined;
+        }
         spawnedOnDaemonFront = true;
         child.once("exit", () => {
           stopScope?.();

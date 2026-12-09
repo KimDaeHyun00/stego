@@ -47,6 +47,28 @@ vp run dev
 - **Trace tuning:** `STEGO_TRACE_FILE`, `STEGO_TRACE_MAX_BYTES`, `STEGO_TRACE_MAX_FILES`, `STEGO_TRACE_MIN_LEVEL`, `STEGO_TRACE_TIMING_ENABLED`.
 - **Instrumentation rules:** Trace operation boundaries via `Effect.fn("Service.operation")` (see [Effect services](../internals/02_effect-services.md)). Put high-cardinality IDs/paths on span attributes, never on metric labels.
 
+## Claude daemon-front canary
+
+The daemon-front Claude process plane is opt-in and intended for a canary server, not yet as the default. Enable it in the server environment before startup, normally together with metrics/log export:
+
+```sh
+export STEGO_PROVCORE_CLAUDE_MODE=daemon-front
+export STEGO_OTLP_METRICS_URL=http://localhost:4318/v1/metrics
+export STEGO_OTLP_LOGS_URL=http://localhost:4318/v1/logs
+```
+
+Canary review uses low-cardinality metrics only:
+
+- `t3_provcore_daemonfront_sessions_total{outcome}`: `opened` versus `legacy_fallback_custom_spawner`, `legacy_fallback_unavailable`, and `spawn_failed`.
+- `t3_provcore_daemonfront_fatal_total{reason}`: should stay at zero in a healthy canary; `daemon_death` and `protocol_error` are rollback-class signals.
+- `t3_provcore_daemonfront_session_duration_ms`: lifetime distribution of daemon-front child sessions.
+- `t3_provcore_daemonfront_bytes_total{direction}`: `raw_in` is child stdout fed to the reducer and `reduced_out` is the admitted reduced stream, so their ratio is the real-world reduction measurement.
+- `t3_provcore_daemonfront_credit_stall_total`: output-credit stall intervals. Occasional stalls are expected because the initial window is intentionally smaller than large bursts; correlate persistent non-completion with the per-session stall fields in evidence logs.
+
+Per-query evidence is in structured logs, not metric labels: `Provcore Claude daemon-front process opened`, `Provcore Claude daemon-front session evidence` (terminal bytes, credit stalls, exit/terminate/fatal outcome), `Provcore Claude daemon-front fell back to legacy local spawn`, and fatal warnings. These records carry provider/daemon session IDs for incident reconstruction.
+
+Rollback is to restart the server without `STEGO_PROVCORE_CLAUDE_MODE=daemon-front`. Already-open daemon-front queries cannot be converted mid-flight; close or restart affected threads. Do not make daemon-front the default until a canary shows an explained fallback rate, no sustained fatal rate, expected byte reduction, and no credit-stall-driven stuck sessions.
+
 ## Heap snapshots
 
 On macOS and Linux (not Windows), send `SIGUSR2` to the server PID from `server-runtime.json` (in the server's state dir beside `logs/`) to write `<logsDir>/server-<pid>-<timestamp>.heapsnapshot` for Chrome DevTools Memory tab:

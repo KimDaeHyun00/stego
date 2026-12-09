@@ -32,6 +32,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -44,6 +45,7 @@ import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapte
 import * as ProviderEventLoggers from "@stego-dev/provider-core/server/ProviderEventLoggers";
 
 import * as ServerConfig from "../config.ts";
+import * as Metrics from "../observability/Metrics.ts";
 import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import * as PooldBinary from "../pool/PooldBinary.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
@@ -202,6 +204,14 @@ const isAlive = (pid: number) => {
     return (error as { code?: string }).code === "EPERM";
   }
 };
+
+const daemonfrontSessionCount = (outcome: string) =>
+  Metric.value(
+    Metric.withAttributes(
+      Metrics.provcoreDaemonfrontSessionsTotal,
+      Metrics.metricAttributes({ outcome }),
+    ),
+  ).pipe(Effect.map((state) => state.count));
 
 // oxlint-disable stego/no-wall-clock-in-tests, stego/no-polling-loop-in-tests, stego/no-real-time-wait-in-tests -- Process death is an OS event no Deferred or TestClock can observe; bounded polling is the only possible check.
 const waitFor = async (predicate: () => boolean, timeoutMs = 10_000) => {
@@ -414,6 +424,7 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
         );
         const child = new TestMemoryClaudeChild();
         let spawnerCalls = 0;
+        const fallbackBefore = yield* daemonfrontSessionCount("legacy_fallback_custom_spawner");
         const session = yield* runner.open({
           ...openInput({ cli: fixture.cli }),
           options: {
@@ -462,6 +473,9 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
         >;
         expect(spawnerCalls).toBe(1);
         expect(messages.at(-1)?.type).toBe("result");
+        expect(yield* daemonfrontSessionCount("legacy_fallback_custom_spawner")).toBe(
+          fallbackBefore + 1,
+        );
         // Bytes never crossed the daemon: nothing is reduced and nothing is marked.
         expect(messages.some((message) => Reflect.has(message, "stego_provcore"))).toBe(false);
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
@@ -478,6 +492,7 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
         const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
           Effect.provide(runnerLayer(environment)),
         );
+        const fallbackBefore = yield* daemonfrontSessionCount("legacy_fallback_unavailable");
         const session = yield* runner.open(openInput({ cli: fixture.cli }));
         yield* Effect.addFinalizer(() => session.close.pipe(Effect.orDie));
         const { resultSeen, collecting } = yield* collectUntilResult(session.messages);
@@ -500,6 +515,9 @@ describe.skipIf(pooldPath === undefined || !NodeFS.existsSync(fixtureSource))(
           .map((message) => (message.event as { delta: { text?: string } }).delta.text ?? "")
           .join("");
         expect(reassembled).toBe(REPLY_TEXT);
+        expect(yield* daemonfrontSessionCount("legacy_fallback_unavailable")).toBe(
+          fallbackBefore + 1,
+        );
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)), Effect.scoped),
     );
 

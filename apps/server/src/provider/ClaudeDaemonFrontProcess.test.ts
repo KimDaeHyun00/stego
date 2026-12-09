@@ -8,10 +8,12 @@ import { it } from "@effect/vitest";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import { assert, describe, expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as Metrics from "../observability/Metrics.ts";
 import * as PooldBinary from "../pool/PooldBinary.ts";
 import * as ClaudeDaemonFrontProcess from "./ClaudeDaemonFrontProcess.ts";
 
@@ -97,11 +99,28 @@ const deferred = <T>() => {
   return { promise, resolve, reject };
 };
 
+const counterCount = (
+  metric: typeof Metrics.provcoreDaemonfrontBytesTotal,
+  attributes: Readonly<Record<string, unknown>>,
+) =>
+  Metric.value(Metric.withAttributes(metric, Metrics.metricAttributes(attributes))).pipe(
+    Effect.map((state) => state.count),
+  );
+
+const daemonfrontSessionCount = (outcome: string) =>
+  counterCount(Metrics.provcoreDaemonfrontSessionsTotal, { outcome });
+const daemonfrontFatalCount = (reason: string) =>
+  counterCount(Metrics.provcoreDaemonfrontFatalTotal, { reason });
+const daemonfrontByteCount = (direction: "raw_in" | "reduced_out") =>
+  counterCount(Metrics.provcoreDaemonfrontBytesTotal, { direction });
+const daemonfrontCreditStallCount = counterCount(Metrics.provcoreDaemonfrontCreditStallTotal, {});
+
 describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
   "ClaudeDaemonFrontProcess",
   () => {
     it.live("spawns a fixture child, exposes pid, reduces stdout, and propagates exit", () =>
       Effect.gen(function* () {
+        const openedBefore = yield* daemonfrontSessionCount("opened");
         const { session } = yield* openSession;
         const spawned = deferred<ClaudeDaemonFrontProcess.ClaudeDaemonFrontSpawnedAck>();
         const stderrClosed = deferred<void>();
@@ -128,6 +147,7 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
         expect(diagnostics.processes[0]?.reducerTerminated).toBe(true);
         expect(diagnostics.processes[0]?.finished).toBe(true);
         yield* session.close;
+        expect(yield* daemonfrontSessionCount("opened")).toBe(openedBefore + 1);
       }).pipe(Effect.provide(layerService)),
     );
 
@@ -219,6 +239,9 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
 
     it.live("a slow stdout consumer triggers credit backpressure, not a session fatal", () =>
       Effect.gen(function* () {
+        const rawBefore = yield* daemonfrontByteCount("raw_in");
+        const reducedBefore = yield* daemonfrontByteCount("reduced_out");
+        const stallsBefore = yield* daemonfrontCreditStallCount;
         const { session } = yield* openSession;
         const processProxy = session.spawn(fixtureSpawn(["echo"]));
         assert.isDefined(processProxy);
@@ -252,11 +275,15 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
         expect(processDiagnostics?.outputBytesWritten).toBe(payload.length);
         expect(processDiagnostics?.finished).toBe(true);
         yield* session.close;
+        expect(yield* daemonfrontByteCount("raw_in")).toBe(rawBefore + payload.length);
+        expect(yield* daemonfrontByteCount("reduced_out")).toBe(reducedBefore + payload.length);
+        expect(yield* daemonfrontCreditStallCount).toBeGreaterThan(stallsBefore);
       }).pipe(Effect.provide(layerService)),
     );
 
     it.live("makes daemon death session-fatal and refuses later daemon-front sessions", () =>
       Effect.gen(function* () {
+        const daemonDeathsBefore = yield* daemonfrontFatalCount("daemon_death");
         const { service, session } = yield* openSession;
         const spawned = deferred<ClaudeDaemonFrontProcess.ClaudeDaemonFrontSpawnedAck>();
         const processProxy = session.spawn(fixtureSpawn(["sleep"]), { onSpawned: spawned.resolve });
@@ -276,6 +303,7 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
           providerSessionId: "after-daemon-death",
         });
         expect(Option.isNone(reopened)).toBe(true);
+        expect(yield* daemonfrontFatalCount("daemon_death")).toBe(daemonDeathsBefore + 1);
         yield* session.close;
       }).pipe(Effect.provide(layerService)),
     );
@@ -298,6 +326,8 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
 
     it.live("turns daemon spawn failure into a process error with no pid", () =>
       Effect.gen(function* () {
+        const spawnFailuresBefore = yield* daemonfrontSessionCount("spawn_failed");
+        const fatalSpawnFailuresBefore = yield* daemonfrontFatalCount("spawn_failure");
         const { session } = yield* openSession;
         const processProxy = session.spawn({
           command: NodePath.join(repoRoot, "definitely-not-a-provider-binary"),
@@ -313,6 +343,8 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
         const diagnostics = yield* session.diagnostics;
         expect(diagnostics.processes[0]?.failed).toBe(true);
         expect(diagnostics.processes[0]?.failureReason).toContain("spawn failed");
+        expect(yield* daemonfrontSessionCount("spawn_failed")).toBe(spawnFailuresBefore + 1);
+        expect(yield* daemonfrontFatalCount("spawn_failure")).toBe(fatalSpawnFailuresBefore + 1);
         yield* session.close;
       }).pipe(Effect.provide(layerService)),
     );
