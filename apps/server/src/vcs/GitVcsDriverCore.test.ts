@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
+// @effect-diagnostics nodeBuiltinImport:off processEnvInEffect:off - realpathSync.native resolves Windows 8.3 short names, which the Effect realPath does not.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -9486,6 +9486,64 @@ it.layer(layerTest)("branch change totals after a failed read", (it) => {
       const status = yield* read;
       assert.strictEqual(listings, 3);
       assert.deepStrictEqual(status.branchChanges, { baseRef: null, insertions: 2, deletions: 0 });
+    }),
+  );
+
+  it.effect("reuses a prepared git environment only while its inputs are unchanged", () =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTmpDir("git-env-cache-test-");
+      yield* initRepoWithCommit(cwd);
+      const seen: Array<Record<string, string | undefined> | undefined> = [];
+      const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.suspend(() => {
+          if (ChildProcess.isStandardCommand(command)) {
+            seen.push(command.options.env as Record<string, string | undefined> | undefined);
+          }
+          return delegate.spawn(command);
+        }),
+      );
+      const driver = yield* makeGitVcsDriverCore().pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provide(layerServerConfig),
+      );
+      const input = {
+        operation: "GitVcsDriverTest.environmentCache",
+        cwd,
+        args: ["--version"],
+      } as const;
+
+      yield* driver.execute(input);
+      yield* driver.execute(input);
+      assert.strictEqual(seen.length, 2);
+      assert.strictEqual(seen[0], seen[1], "an unchanged command reuses the frozen environment");
+
+      const override = { STEGO_GIT_ENV_CACHE_TEST: "one" };
+      yield* driver.execute({ ...input, env: override });
+      const firstOverrideEnv = seen.at(-1);
+      override.STEGO_GIT_ENV_CACHE_TEST = "two";
+      yield* driver.execute({ ...input, env: override });
+      assert.notStrictEqual(
+        firstOverrideEnv,
+        seen.at(-1),
+        "editing an override invalidates the prepared environment",
+      );
+      assert.strictEqual(seen.at(-1)?.STEGO_GIT_ENV_CACHE_TEST, "two");
+
+      const hostName = "STEGO_GIT_ENV_CACHE_HOST_TEST";
+      process.env[hostName] = "host-one";
+      yield* driver.execute(input);
+      const firstHostEnv = seen.at(-1);
+      process.env[hostName] = "host-two";
+      yield* driver
+        .execute(input)
+        .pipe(Effect.ensuring(Effect.sync(() => delete process.env[hostName])));
+      assert.notStrictEqual(
+        firstHostEnv,
+        seen.at(-1),
+        "editing the host environment invalidates the prepared environment",
+      );
+      assert.strictEqual(seen.at(-1)?.[hostName], "host-two");
     }),
   );
 });

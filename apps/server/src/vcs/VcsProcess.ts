@@ -158,12 +158,68 @@ const SERVER_GIT_CONFIG = [
   ["gc.auto", "0"],
 ] as const;
 
-export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
-  const added: NodeJS.ProcessEnv = {};
-  for (const [key, value] of SERVER_GIT_CONFIG) {
-    Object.assign(added, gitConfigEnv({ ...env, ...added }, key, value, platform));
+const gitConfigCountMatches = (name: string, platform: NodeJS.Platform) =>
+  platform === "win32" ? name.toUpperCase() === "GIT_CONFIG_COUNT" : name === "GIT_CONFIG_COUNT";
+
+const serverGitConfigFromCount = (
+  countKeys: ReadonlyArray<string>,
+  inherited: string | undefined,
+) => {
+  const countKey = countKeys.at(-1) ?? "GIT_CONFIG_COUNT";
+  if (
+    inherited !== undefined &&
+    inherited !== "" &&
+    /^[ \t\r\n\v\f]*(?:\+?\d+|-0+)/.exec(inherited)?.[0] !== inherited
+  ) {
+    return {};
+  }
+  const count = inherited === undefined || inherited === "" ? 0 : Number.parseInt(inherited, 10);
+  const added: NodeJS.ProcessEnv = Object.fromEntries(
+    [...new Set([...countKeys, countKey])].map((name) => [
+      name,
+      String(count + SERVER_GIT_CONFIG.length),
+    ]),
+  );
+  for (const [index, [key, value]] of SERVER_GIT_CONFIG.entries()) {
+    added[`GIT_CONFIG_KEY_${count + index}`] = key;
+    added[`GIT_CONFIG_VALUE_${count + index}`] = value;
   }
   return added;
+};
+
+export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
+  const countKeys = Object.keys(env).filter((name) => gitConfigCountMatches(name, platform));
+  return serverGitConfigFromCount(countKeys, env[countKeys.at(-1) ?? "GIT_CONFIG_COUNT"]);
+};
+
+/**
+ * Computes the same result as `serverGitConfigEnv({ ...host, ...overrides })` without copying the
+ * host environment. Override insertion order matters for duplicate Windows key spellings, so count
+ * keys are collected in spread order rather than canonicalized.
+ */
+const serverGitConfigEnvMerged = (
+  host: NodeJS.ProcessEnv,
+  overrides: NodeJS.ProcessEnv | undefined,
+  platform: NodeJS.Platform,
+) => {
+  const countKeys: Array<string> = [];
+  const hostKeys = new Set<string>();
+  for (const name of Object.keys(host)) {
+    if (!gitConfigCountMatches(name, platform)) continue;
+    countKeys.push(name);
+    hostKeys.add(name);
+  }
+  if (overrides !== undefined) {
+    for (const name of Object.keys(overrides)) {
+      if (gitConfigCountMatches(name, platform) && !hostKeys.has(name)) countKeys.push(name);
+    }
+  }
+  const countKey = countKeys.at(-1) ?? "GIT_CONFIG_COUNT";
+  const inherited =
+    overrides !== undefined && Object.prototype.hasOwnProperty.call(overrides, countKey)
+      ? overrides[countKey]
+      : host[countKey];
+  return serverGitConfigFromCount(countKeys, inherited);
 };
 
 const REPOSITORY_SELECTORS = new Set([
@@ -274,7 +330,7 @@ export const make = Effect.gen(function* () {
           // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.
           ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
           ...input.env,
-          ...serverGitConfigEnv({ ...process.env, ...input.env }, hostPlatform),
+          ...serverGitConfigEnvMerged(process.env, input.env, hostPlatform),
         },
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
