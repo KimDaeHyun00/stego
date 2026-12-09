@@ -456,6 +456,27 @@ export interface UsageSubscribeResult {
   readonly subscriptionId: number;
 }
 
+export interface ProvSpawnInput {
+  readonly sessionId: string;
+  /** argv[0] is the executable; the daemon applies Node-spawn-like argv, cwd, and env replacement semantics. */
+  readonly argv: ReadonlyArray<string>;
+  readonly mode?: "reducer";
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly config?: {
+    readonly flushIntervalMs?: number;
+    readonly maxMessageBytes?: number;
+    readonly batchByteCap?: number;
+    readonly batchEventCap?: number;
+  };
+}
+
+export interface ProvSpawnedResult {
+  readonly sessionId: string;
+  readonly pid: number;
+  readonly jobProtected: boolean;
+}
+
 const HelloResponse = Schema.Struct({
   type: Schema.Literal("hello"),
   id: Schema.Number,
@@ -604,11 +625,50 @@ const ProvClosedResponse = Schema.Struct({
   id: Schema.Number,
 });
 
+const ProvSpawnedResponse = Schema.Struct({
+  type: Schema.Literal("provSpawned"),
+  id: Schema.Number,
+  sessionId: Schema.String,
+  pid: Schema.Number,
+  jobProtected: Schema.Boolean,
+});
+
+const ProvTerminatedResponse = Schema.Struct({
+  type: Schema.Literal("provTerminated"),
+  id: Schema.Number,
+  sessionId: Schema.String,
+});
+
 const ProvEventsResponse = Schema.Struct({
   type: Schema.Literal("provEvents"),
   sessionId: Schema.String,
   batchSeq: Schema.Number,
   events: Schema.Array(Schema.Unknown),
+});
+
+const ProvStderrResponse = Schema.Struct({
+  type: Schema.Literal("provStderr"),
+  sessionId: Schema.String,
+  seq: Schema.Number,
+  bytes: Schema.String,
+});
+
+const ProvStderrEofResponse = Schema.Struct({
+  type: Schema.Literal("provStderrEof"),
+  sessionId: Schema.String,
+});
+
+const ProvExitResponse = Schema.Struct({
+  type: Schema.Literal("provExit"),
+  sessionId: Schema.String,
+  exitCode: Schema.NullOr(Schema.Number),
+  signalCode: Schema.NullOr(Schema.String),
+});
+
+const ProvFatalResponse = Schema.Struct({
+  type: Schema.Literal("provFatal"),
+  sessionId: Schema.String,
+  reason: Schema.String,
 });
 
 const UsageIngestionFingerprintResponse = Schema.Struct({
@@ -646,7 +706,13 @@ const PooldWireResponse = Schema.Union([
   UsageEventResponse,
   ProvOpenedResponse,
   ProvClosedResponse,
+  ProvSpawnedResponse,
+  ProvTerminatedResponse,
   ProvEventsResponse,
+  ProvStderrResponse,
+  ProvStderrEofResponse,
+  ProvExitResponse,
+  ProvFatalResponse,
   UsageIngestionFingerprintResponse,
   ErrorResponse,
 ]);
@@ -862,6 +928,23 @@ export interface PooldCommandSurface {
   /** Fire-and-forget EOF marker. */
   readonly provInEof: (sessionId: string) => Effect.Effect<void, PooldClientError>;
   readonly provClose: (sessionId: string) => Effect.Effect<void, PooldClientError>;
+  /** Correlated process-plane spawn. Session events cannot precede the successful acknowledgement. */
+  readonly provSpawn: (input: ProvSpawnInput) => Effect.Effect<ProvSpawnedResult, PooldClientError>;
+  /** Fire-and-forget child stdin write. The daemon makes a skipped or duplicated seq session-fatal. */
+  readonly provStdin: (input: {
+    readonly sessionId: string;
+    readonly seq: number;
+    readonly bytesBase64: string;
+  }) => Effect.Effect<void, PooldClientError>;
+  /** Fire-and-forget child stdin close. */
+  readonly provStdinClose: (sessionId: string) => Effect.Effect<void, PooldClientError>;
+  /** Fire-and-forget best-effort child kill; provExit remains the source of truth. */
+  readonly provKill: (input: {
+    readonly sessionId: string;
+    readonly signal?: NodeJS.Signals | string;
+  }) => Effect.Effect<void, PooldClientError>;
+  /** Correlated session teardown. The daemon intentionally emits no provExit for a terminated session. */
+  readonly provTerminate: (sessionId: string) => Effect.Effect<void, PooldClientError>;
 }
 
 export interface PooldClientService extends PooldCommandSurface {
@@ -901,6 +984,21 @@ export interface PooldClientOptions {
     events: ReadonlyArray<unknown>,
     rawLine: string,
   ) => Effect.Effect<void, never>;
+  /** Process-plane stderr frames are lossless and ordered by seq within each session. */
+  readonly onProvStderr?: (
+    sessionId: string,
+    seq: number,
+    bytesBase64: string,
+  ) => Effect.Effect<void, never>;
+  readonly onProvStderrEof?: (sessionId: string) => Effect.Effect<void, never>;
+  /** Process-plane exit is emitted only after reduced stdout drained to EOF. */
+  readonly onProvExit?: (
+    sessionId: string,
+    exitCode: number | null,
+    signalCode: string | null,
+  ) => Effect.Effect<void, never>;
+  /** Session-fatal process-plane error (for example a stdin sequence gap or pipe failure). */
+  readonly onProvFatal?: (sessionId: string, reason: string) => Effect.Effect<void, never>;
   /**
    * The daemon transport was invalidated (exit, stream close, or decode failure).
    * Mirror-mode sessions are session-fatal at this point; shadow mode ignores it.
@@ -940,6 +1038,11 @@ type PooldOperation =
   | "provInBytes"
   | "provInEof"
   | "provClose"
+  | "provSpawn"
+  | "provStdin"
+  | "provStdinClose"
+  | "provKill"
+  | "provTerminate"
   | "waitForExit";
 
 interface PendingRequest {
@@ -1464,6 +1567,69 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
             : unexpectedResponse("provClose", "provClosed", response),
         ),
       ),
+    provSpawn: (input) =>
+      withRequestTimeout(
+        requestOnSession(session, "provSpawn", {
+          type: "provSpawn",
+          sessionId: input.sessionId,
+          mode: input.mode,
+          argv: input.argv,
+          ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+          ...(input.env === undefined
+            ? {}
+            : {
+                env: Object.fromEntries(
+                  Object.entries(input.env).filter(
+                    (entry): entry is [string, string] => typeof entry[1] === "string",
+                  ),
+                ),
+              }),
+          config: input.config ?? {},
+        }),
+        "provSpawn",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "provSpawned"
+            ? Effect.succeed({
+                sessionId: response.sessionId,
+                pid: response.pid,
+                jobProtected: response.jobProtected,
+              })
+            : unexpectedResponse("provSpawn", "provSpawned", response),
+        ),
+      ),
+    provStdin: (input) =>
+      writeFrame(session, "provStdin", {
+        type: "provStdin",
+        sessionId: input.sessionId,
+        seq: input.seq,
+        bytes: input.bytesBase64,
+      }),
+    provStdinClose: (sessionId) =>
+      writeFrame(session, "provStdinClose", {
+        type: "provStdinClose",
+        sessionId,
+      }),
+    provKill: (input) =>
+      writeFrame(session, "provKill", {
+        type: "provKill",
+        sessionId: input.sessionId,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      }),
+    provTerminate: (sessionId) =>
+      withRequestTimeout(
+        requestOnSession(session, "provTerminate", {
+          type: "provTerminate",
+          sessionId,
+        }),
+        "provTerminate",
+      ).pipe(
+        Effect.flatMap((response) =>
+          response.type === "provTerminated"
+            ? Effect.void
+            : unexpectedResponse("provTerminate", "provTerminated", response),
+        ),
+      ),
   };
 }
 
@@ -1501,6 +1667,27 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
       if (input.onProvEvents !== undefined) {
         yield* input.onProvEvents(response.sessionId, response.batchSeq, response.events, rawLine);
       }
+      return;
+    }
+    if (response.type === "provStderr") {
+      if (input.onProvStderr !== undefined) {
+        yield* input.onProvStderr(response.sessionId, response.seq, response.bytes);
+      }
+      return;
+    }
+    if (response.type === "provStderrEof") {
+      if (input.onProvStderrEof !== undefined) yield* input.onProvStderrEof(response.sessionId);
+      return;
+    }
+    if (response.type === "provExit") {
+      if (input.onProvExit !== undefined) {
+        yield* input.onProvExit(response.sessionId, response.exitCode, response.signalCode);
+      }
+      return;
+    }
+    if (response.type === "provFatal") {
+      if (input.onProvFatal !== undefined)
+        yield* input.onProvFatal(response.sessionId, response.reason);
       return;
     }
     if (response.id === 0) {
@@ -1885,6 +2072,32 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
       return yield* session.commands.provClose(sessionId);
     },
   );
+  const provSpawn: PooldClient["Service"]["provSpawn"] = Effect.fn("PooldClient.provSpawn")(
+    function* (input) {
+      const session = yield* acquireSession;
+      return yield* session.commands.provSpawn(input);
+    },
+  );
+  const provStdin: PooldClient["Service"]["provStdin"] = Effect.fnUntraced(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.provStdin(input);
+  });
+  const provStdinClose: PooldClient["Service"]["provStdinClose"] = Effect.fnUntraced(
+    function* (sessionId) {
+      const session = yield* acquireSession;
+      return yield* session.commands.provStdinClose(sessionId);
+    },
+  );
+  const provKill: PooldClient["Service"]["provKill"] = Effect.fnUntraced(function* (input) {
+    const session = yield* acquireSession;
+    return yield* session.commands.provKill(input);
+  });
+  const provTerminate: PooldClient["Service"]["provTerminate"] = Effect.fn(
+    "PooldClient.provTerminate",
+  )(function* (sessionId) {
+    const session = yield* acquireSession;
+    return yield* session.commands.provTerminate(sessionId);
+  });
 
   const capabilities: PooldClient["Service"]["capabilities"] = Effect.map(
     acquireSession,
@@ -1922,6 +2135,11 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     provInBytes,
     provInEof,
     provClose,
+    provSpawn,
+    provStdin,
+    provStdinClose,
+    provKill,
+    provTerminate,
     capabilities,
     daemonPid: Effect.sync(() => Option.fromUndefinedOr(state.session?.handle.pid)),
     stop,
