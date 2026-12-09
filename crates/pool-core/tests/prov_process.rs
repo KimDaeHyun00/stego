@@ -925,6 +925,38 @@ fn send_credit(daemon: &mut Daemon, session_id: &str, bytes: u64) {
     }));
 }
 
+/// Query active-session stats until the session actor reaches the state under
+/// test. The control-plane round trip is the synchronization point; output
+/// remains credit-blocked throughout, so no data frame can be missed.
+fn wait_for_stats(
+    daemon: &mut Daemon,
+    session_id: &str,
+    next_id: &mut u64,
+    predicate: impl Fn(&Value) -> bool,
+) -> Value {
+    let started = Instant::now();
+    loop {
+        assert!(
+            started.elapsed() < FRAME_TIMEOUT,
+            "timed out waiting for provStats predicate on {session_id}"
+        );
+        let id = *next_id;
+        *next_id += 1;
+        daemon.send_json(&json!({
+            "type": "provStats",
+            "id": id,
+            "sessionId": session_id,
+        }));
+        let (stats, _) = daemon.wait_for("provStats", |frame| {
+            frame["type"] == json!("provStats") && frame["id"] == json!(id)
+        });
+        if predicate(&stats) {
+            return stats;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn prov_event_frames<'a>(frames: &'a [Value], session_id: &str) -> Vec<&'a Value> {
     frames
         .iter()
@@ -961,12 +993,11 @@ fn assert_contiguous_batch_seqs(frames: &[Value], session_id: &str) {
 fn credit_exhaustion_pauses_output_but_not_stderr() {
     let mut daemon = Daemon::spawn();
     let session = "s-zero-credit";
-    daemon.send_json(&spawn_command_with_credit(
-        1,
-        session,
-        &["emit-then-sleep", "20"],
-        0,
-    ));
+    let mut spawn = spawn_command_with_credit(1, session, &["emit-then-sleep", "20"], 0);
+    // A one-byte cap makes reduction emit during feed rather than after the
+    // flush timer, so the credit-stall assertion does not depend on scheduling.
+    spawn["config"] = json!({ "batchByteCap": 1 });
+    daemon.send_json(&spawn);
     let (_, _) = daemon.wait_for("provSpawned", |frame| {
         frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
     });
@@ -980,6 +1011,32 @@ fn credit_exhaustion_pauses_output_but_not_stderr() {
         prov_event_frames(&marker_frames, session).is_empty(),
         "no output may be emitted without credit"
     );
+    // Active-session observability uses the same control plane and must not wait
+    // behind the credit-blocked stdout plane.
+    let mut next_query_id = 9u64;
+    let stats = wait_for_stats(&mut daemon, session, &mut next_query_id, |stats| {
+        stats["sessions"]
+            .as_array()
+            .and_then(|rows| rows.first())
+            .is_some_and(|row| row["stats"]["creditStalled"] == json!(true))
+    });
+    assert_eq!(stats["aggregate"]["sessionsSpawned"], json!(1));
+    assert_eq!(stats["aggregate"]["sessionsActive"], json!(1));
+    let row = stats["sessions"]
+        .as_array()
+        .expect("sessions array")
+        .iter()
+        .find(|row| row["sessionId"] == json!(session))
+        .expect("active session stats row");
+    assert!(row["pid"].as_u64().expect("pid") > 0);
+    assert!(
+        row["stats"]["creditStallCount"]
+            .as_u64()
+            .expect("stall count")
+            >= 1,
+        "zero-credit session must report an output-credit stall: {row}"
+    );
+    assert_eq!(row["stats"]["creditStalled"], json!(true));
     // Kernel-EOF shutdown: drain every remaining frame — even at shutdown no
     // output may ever have escaped.
     daemon.close_stdin();
@@ -1004,14 +1061,18 @@ fn credit_exhaustion_pauses_output_but_not_stderr() {
 fn credit_replenish_resumes_and_preserves_order_under_churn() {
     let mut daemon = Daemon::spawn();
     let session = "s-churn";
-    daemon.send_json(&spawn_command_with_credit(
-        1,
-        session,
-        &["emit-stream", "30"],
-        0,
-    ));
+    let mut spawn = spawn_command_with_credit(1, session, &["emit-stream", "30"], 0);
+    spawn["config"] = json!({ "batchByteCap": 1 });
+    daemon.send_json(&spawn);
     let (_, _) = daemon.wait_for("provSpawned", |frame| {
         frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
+    });
+    let mut next_query_id = 20u64;
+    let _ = wait_for_stats(&mut daemon, session, &mut next_query_id, |stats| {
+        stats["sessions"]
+            .as_array()
+            .and_then(|rows| rows.first())
+            .is_some_and(|row| row["stats"]["creditStalled"] == json!(true))
     });
     // Credit churn: many small grants, each smaller than the total output, so
     // the session actor repeatedly stalls and resumes. The child has long
@@ -1044,6 +1105,30 @@ fn credit_replenish_resumes_and_preserves_order_under_churn() {
     assert!(
         exit_pos > last_events,
         "provExit must follow the final stdout batch"
+    );
+    let exit = &frames[exit_pos];
+    let stats = &exit["stats"];
+    assert!(
+        stats["reducerInputBytes"]
+            .as_u64()
+            .expect("raw input bytes")
+            > 0,
+        "reducer input byte accounting must be non-zero: {stats}"
+    );
+    assert_eq!(
+        stats["reducerOutputBytes"]
+            .as_u64()
+            .expect("reduced output bytes"),
+        bytes.len() as u64,
+        "reducer output byte accounting must exactly match emitted wireBytes"
+    );
+    assert!(
+        stats["creditStallCount"].as_u64().expect("stall count") >= 1,
+        "credit churn must record at least one stall: {stats}"
+    );
+    assert!(
+        stats["creditStallMs"].as_f64().expect("stall milliseconds") >= 0.0,
+        "stall time must be non-negative: {stats}"
     );
     daemon.shutdown();
 }
@@ -1085,8 +1170,12 @@ fn credit_stalled_session_does_not_block_other_sessions() {
         "sessionId": stalled,
         "id": 3,
     }));
-    let (_, _) = daemon.wait_for("provTerminated", |frame| {
+    let (terminated, _) = daemon.wait_for("provTerminated", |frame| {
         frame["type"] == json!("provTerminated") && frame["id"] == json!(3)
     });
+    assert!(
+        terminated["stats"].is_object(),
+        "correlated teardown must carry final reducer stats: {terminated}"
+    );
     daemon.shutdown();
 }
