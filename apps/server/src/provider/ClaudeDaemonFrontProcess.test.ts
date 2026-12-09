@@ -217,43 +217,42 @@ describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
       }).pipe(Effect.provide(layerService)),
     );
 
-    it.live(
-      "overflowing the bounded stdout queue is session-fatal rather than unbounded buffering",
-      () =>
-        Effect.gen(function* () {
-          const { session } = yield* openSession;
-          const processProxy = session.spawn(fixtureSpawn(["echo"]));
-          assert.isDefined(processProxy);
-          if (processProxy === undefined) return;
-          const failed = errorPromise(processProxy);
-          const padding = "x".repeat(4096);
-          const payload = Array.from(
-            { length: 900 },
-            (_, index) =>
-              `${JSON.stringify({ type: "system", subtype: "status", status: "noop", uuid: `u-${index}`, padding })}
+    it.live("a slow stdout consumer triggers credit backpressure, not a session fatal", () =>
+      Effect.gen(function* () {
+        const { session } = yield* openSession;
+        const processProxy = session.spawn(fixtureSpawn(["echo"]));
+        assert.isDefined(processProxy);
+        if (processProxy === undefined) return;
+        const padding = "x".repeat(4096);
+        const payload = Array.from(
+          { length: 900 },
+          (_, index) =>
+            `${JSON.stringify({ type: "system", subtype: "status", status: "noop", uuid: `u-${index}`, padding })}
 `,
-          ).join("");
-          const writeAll = (async () => {
-            for (let offset = 0; offset < payload.length; offset += 64 * 1024) {
-              await writeStdin(processProxy.stdin, payload.slice(offset, offset + 64 * 1024));
-            }
-            await endStdin(processProxy.stdin);
-          })().catch(() => {});
-          // Intentionally never read stdout. Roughly 4 MiB of raw passthrough output exceeds the
-          // eight 256 KiB reducer batches that may queue for one slow consumer.
-          const error = yield* Effect.promise(() => failed);
-          yield* Effect.promise(() => writeAll);
-          expect(error.message).toContain("output queue");
-          const diagnostics = yield* session.diagnostics;
-          const processDiagnostics = diagnostics.processes[0];
-          expect(processDiagnostics?.failed).toBe(true);
-          expect(processDiagnostics?.outputOverflows).toBeGreaterThanOrEqual(1);
-          expect(processDiagnostics?.outputQueueSize).toBeLessThanOrEqual(
-            processDiagnostics?.outputQueueCapacity ?? 0,
+        ).join("");
+        // Roughly 3.7 MiB of raw passthrough output — nearly twice the 2 MiB
+        // initial credit window, so completion is impossible unless credit
+        // replenishment flows end to end. Under the pre-credit design this
+        // exact input was a guaranteed 8-batch-overflow session fatal.
+        const stdout = collectStdout(processProxy.stdout);
+        const exited = exitPromise(processProxy);
+        for (let offset = 0; offset < payload.length; offset += 64 * 1024) {
+          yield* Effect.promise(() =>
+            writeStdin(processProxy.stdin, payload.slice(offset, offset + 64 * 1024)),
           );
-          expect(processDiagnostics?.failureReason).toContain("output queue");
-          yield* session.close;
-        }).pipe(Effect.provide(layerService)),
+        }
+        yield* Effect.promise(() => endStdin(processProxy.stdin));
+        const output = yield* Effect.promise(() => stdout);
+        expect(output.toString("utf8")).toBe(payload);
+        expect(yield* Effect.promise(() => exited)).toEqual({ code: 0, signal: null });
+        const diagnostics = yield* session.diagnostics;
+        const processDiagnostics = diagnostics.processes[0];
+        expect(processDiagnostics?.failed).toBe(false);
+        expect(processDiagnostics?.outputOverflows).toBe(0);
+        expect(processDiagnostics?.outputBytesWritten).toBe(payload.length);
+        expect(processDiagnostics?.finished).toBe(true);
+        yield* session.close;
+      }).pipe(Effect.provide(layerService)),
     );
 
     it.live("makes daemon death session-fatal and refuses later daemon-front sessions", () =>

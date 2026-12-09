@@ -23,15 +23,35 @@ const STDOUT_HIGH_WATERMARK_BYTES = 64 * 1024;
 const REDUCER_BATCH_BYTE_CAP = 256 * 1024;
 const REDUCER_BATCH_EVENT_CAP = 256;
 const REDUCER_FLUSH_INTERVAL_MS = 50;
-// Eight reducer batches bound queued stdout at roughly 2 MiB per child. The wire has no
-// output credit frame, so a full queue is fatal instead of silently building daemon memory.
-// There is intentionally no low-watermark resume: overflow drops a sequenced batch, and the
-// session can never validly resume after that gap.
-const OUTPUT_BATCH_QUEUE_CAPACITY = 8;
+// Initial output window in decoded wire bytes. 2 MiB is deliberately smaller than the
+// worst observed burst (5.3 MiB) so credit replenishment is always exercised, large
+// enough to keep several 256 KiB reducer batches in flight per session, and small
+// enough to bound per-child queued memory even if the consumer stops entirely.
+const OUTPUT_CREDIT_INITIAL_BYTES = 2 * 1024 * 1024;
+// Defense-in-depth bound in wire-cost bytes (not batch count: credit bounds in-flight
+// bytes strictly, but a trickling producer legitimately emits many small batches inside
+// the byte window). Triple the credit window is unreachable with a conforming daemon;
+// crossing it stays session-fatal because a dropped sequenced batch can never resume.
+const OUTPUT_QUEUE_SANITY_BYTE_COST = 3 * OUTPUT_CREDIT_INITIAL_BYTES;
 
 type OutputBatch = {
   readonly batchSeq: number;
   readonly events: ReadonlyArray<unknown>;
+  /** Sum of wireBytes base64 payload lengths — the queue occupancy cost metric. */
+  readonly byteCost: number;
+};
+
+/** Occupancy cost of one batch in base64 wire characters; consistent in/out so the
+ * sanity accounting cannot drift even though it is not the decoded-byte exact count. */
+const batchByteCost = (events: ReadonlyArray<unknown>): number => {
+  let cost = 0;
+  for (const event of events) {
+    if (typeof event !== "object" || event === null) continue;
+    if (Reflect.get(event, "kind") !== "wireBytes") continue;
+    const bytesBase64 = Reflect.get(event, "bytesBase64");
+    if (typeof bytesBase64 === "string") cost += bytesBase64.length;
+  }
+  return cost;
 };
 
 export interface ClaudeDaemonFrontSpawnedAck {
@@ -67,6 +87,7 @@ export interface ClaudeDaemonFrontProcessDiagnostics {
   readonly outputWireEventsObserved: number;
   readonly outputBytesWritten: number;
   readonly outputQueueSize: number;
+  readonly outputQueueByteCost: number;
   readonly outputQueueCapacity: number;
   readonly outputOverflows: number;
   readonly stderrFramesObserved: number;
@@ -136,6 +157,7 @@ interface SessionState {
   outputBatchesObserved: number;
   outputWireEventsObserved: number;
   outputBytesWritten: number;
+  outputQueueByteCost: number;
   outputOverflows: number;
   stderrFramesObserved: number;
   stderrBytesObserved: number;
@@ -405,8 +427,13 @@ export const layer = Layer.effect(
           `daemon batch sequence gap: expected ${state.expectedBatchSeq}, got ${batch.batchSeq}`,
         );
       }
+      state.outputQueueByteCost = Math.max(0, state.outputQueueByteCost - batch.byteCost);
       state.expectedBatchSeq += 1;
       state.outputBatchesObserved += 1;
+      // Decoded wire bytes written downstream by this batch. Credit is replenished
+      // only after writeProxy backpressure clears, which is what makes the daemon's
+      // output window track the real consumer speed end to end.
+      let creditBytes = 0;
       for (const [eventIndex, event] of batch.events.entries()) {
         if (typeof event !== "object" || event === null) {
           return yield* failSession(
@@ -429,9 +456,11 @@ export const layer = Layer.effect(
           state.outputWireEventsObserved += 1;
           state.outputBytesWritten += bytes.byteLength;
           yield* writeProxy(state, bytes);
+          creditBytes += bytes.byteLength;
           continue;
         }
         if (kind === "terminated") {
+          yield* replenishCredit(state, creditBytes);
           state.reducerTerminated = true;
           state.outputDrained = true;
           yield* Effect.sync(() => {
@@ -447,7 +476,24 @@ export const layer = Layer.effect(
           `unknown daemon event kind ${String(kind)} at batch ${batch.batchSeq}.${eventIndex}`,
         );
       }
+      yield* replenishCredit(state, creditBytes);
     });
+
+    // Fire-and-forget credit grant. A failed send means the transport is broken,
+    // which independently invalidates every session; a lost credit would only stall
+    // output, never corrupt it, so this logs rather than failing the session.
+    const replenishCredit = (state: SessionState, bytes: number) =>
+      bytes === 0 || state.failed || state.terminating
+        ? Effect.void
+        : poold.provCredit({ sessionId: state.daemonSessionId, bytes }).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("daemon-front credit grant failed", {
+                daemonSessionId: state.daemonSessionId,
+                bytes,
+                cause: error,
+              }),
+            ),
+          );
 
     const outputWorker = (
       state: SessionState,
@@ -521,13 +567,17 @@ export const layer = Layer.effect(
         if (state.queue === undefined) {
           return failSession(state, "daemon output arrived before output pump initialization");
         }
-        const accepted = Queue.offerUnsafe(state.queue, { batchSeq, events });
-        if (accepted) return Effect.void;
-        state.outputOverflows += 1;
-        return failSession(
-          state,
-          `slow stdout consumer exhausted the ${OUTPUT_BATCH_QUEUE_CAPACITY}-batch output queue`,
-        );
+        const byteCost = batchByteCost(events);
+        if (state.outputQueueByteCost + byteCost > OUTPUT_QUEUE_SANITY_BYTE_COST) {
+          state.outputOverflows += 1;
+          return failSession(
+            state,
+            "daemon output exceeded the credit-window sanity bound (non-conforming daemon?)",
+          );
+        }
+        state.outputQueueByteCost += byteCost;
+        Queue.offerUnsafe(state.queue, { batchSeq, events, byteCost });
+        return Effect.void;
       },
       onProvStderr: (sessionId, seq, bytesBase64) => {
         const state = sessions.get(sessionId);
@@ -563,7 +613,7 @@ export const layer = Layer.effect(
     const initializeState = (state: SessionState): Promise<void> =>
       runPromise(
         Effect.gen(function* () {
-          const queue = yield* Queue.bounded<OutputBatch>(OUTPUT_BATCH_QUEUE_CAPACITY);
+          const queue = yield* Queue.unbounded<OutputBatch>();
           state.queue = queue;
           yield* outputWorker(state, queue).pipe(Effect.forkDetach);
         }),
@@ -659,6 +709,7 @@ export const layer = Layer.effect(
             outputBatchesObserved: 0,
             outputWireEventsObserved: 0,
             outputBytesWritten: 0,
+            outputQueueByteCost: 0,
             outputOverflows: 0,
             stderrFramesObserved: 0,
             stderrBytesObserved: 0,
@@ -689,6 +740,7 @@ export const layer = Layer.effect(
               batchByteCap: REDUCER_BATCH_BYTE_CAP,
               batchEventCap: REDUCER_BATCH_EVENT_CAP,
             },
+            initialOutputCreditBytes: OUTPUT_CREDIT_INITIAL_BYTES,
           });
           void enqueueControl(state, spawnEffect).then(
             (ack) => {
@@ -766,7 +818,8 @@ export const layer = Layer.effect(
                     outputWireEventsObserved: state.outputWireEventsObserved,
                     outputBytesWritten: state.outputBytesWritten,
                     outputQueueSize,
-                    outputQueueCapacity: OUTPUT_BATCH_QUEUE_CAPACITY,
+                    outputQueueByteCost: state.outputQueueByteCost,
+                    outputQueueCapacity: OUTPUT_QUEUE_SANITY_BYTE_COST,
                     outputOverflows: state.outputOverflows,
                     stderrFramesObserved: state.stderrFramesObserved,
                     stderrBytesObserved: state.stderrBytesObserved,

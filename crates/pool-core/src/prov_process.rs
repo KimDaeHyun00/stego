@@ -469,6 +469,15 @@ fn run_session_actor(
         exit_emitted: false,
     };
 
+    // Channel disconnect is not a termination signal for the two data planes:
+    // every IO thread sends its terminal message before exiting, so once a
+    // disconnect is observed all buffered messages — including the terminal
+    // one — have already been consumed. The stdout drain in particular may
+    // outlive every event-plane thread (large credit-blocked output with a
+    // long-exited child), so breaking on disconnect would truncate output.
+    let mut stdout_open = true;
+    let mut event_open = true;
+
     'outer: loop {
         let now = now_ms(epoch);
         let timer_rx = match state.core.next_flush_deadline() {
@@ -481,10 +490,15 @@ fn run_session_actor(
         // Once even one batch is waiting for credit the reducer must stop
         // consuming stdout. The bounded stdout channel then fills, after which
         // the OS pipe throttles the child; stderr/exit/control remain live.
-        let stdout_select_rx = if state.stdout_eof || state.output.blocked() {
+        let stdout_select_rx = if !stdout_open || state.stdout_eof || state.output.blocked() {
             crossbeam_channel::never()
         } else {
             stdout_rx.clone()
+        };
+        let event_select_rx = if event_open {
+            event_rx.clone()
+        } else {
+            crossbeam_channel::never()
         };
         crossbeam_channel::select! {
             recv(control_rx) -> control => {
@@ -505,7 +519,10 @@ fn run_session_actor(
                 }
             }
             recv(stdout_select_rx) -> message => {
-                let Ok(message) = message else { break 'outer };
+                let Ok(message) = message else {
+                    stdout_open = false;
+                    continue 'outer;
+                };
                 let now = now_ms(epoch);
                 match message {
                     StdoutData::Chunk(bytes) => {
@@ -533,8 +550,11 @@ fn run_session_actor(
                     }
                 }
             }
-            recv(event_rx) -> message => {
-                let Ok(message) = message else { break 'outer };
+            recv(event_select_rx) -> message => {
+                let Ok(message) = message else {
+                    event_open = false;
+                    continue 'outer;
+                };
                 match message {
                     SessionEvent::StderrChunk(bytes) => {
                         state.stderr_seq += 1;
