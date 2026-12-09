@@ -151,6 +151,34 @@ const CurrentWorker = Context.Reference<number | undefined>(
   },
 );
 
+// Deferred provider effects merge the same stream and transaction contexts repeatedly.
+// Contexts are immutable, so the exact merge result can be shared without changing precedence.
+const contextMergeCache = new WeakMap<
+  Context.Context<never>,
+  WeakMap<Context.Context<never>, Context.Context<never>>
+>();
+const mergeContextCached = <Services, R2>(
+  current: Context.Context<Services>,
+  overrides: Context.Context<R2>,
+): Context.Context<Services | R2> => {
+  let cache = contextMergeCache.get(current as Context.Context<never>);
+  if (cache === undefined) {
+    cache = new WeakMap();
+    contextMergeCache.set(current as Context.Context<never>, cache);
+  }
+  const cached = cache.get(overrides as Context.Context<never>);
+  if (cached !== undefined) return cached as Context.Context<Services | R2>;
+  const merged = Context.merge(current, overrides);
+  cache.set(overrides as Context.Context<never>, merged as Context.Context<never>);
+  return merged;
+};
+const provideContextCached =
+  <XR>(context: Context.Context<XR>) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, Exclude<R, XR>> =>
+    Effect.updateContext<Exclude<R, XR>, R>(
+      (current) => mergeContextCached(current, context) as Context.Context<R>,
+    )(self);
+
 export const make = Effect.fn("ProviderCommitBatch.make")(function* (
   commit: (work: Effect.Effect<void, CommitBatchError>) => Effect.Effect<void, CommitBatchError>,
   enabled: boolean,
@@ -204,7 +232,7 @@ export const make = Effect.fn("ProviderCommitBatch.make")(function* (
           }),
         ),
         Effect.mapError((cause) => new CommitBatchError({ cause })),
-        Effect.provideContext(caller),
+        provideContextCached(caller),
         Effect.tap((value) =>
           Effect.sync(() => {
             result = value;

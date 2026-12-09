@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import { MessageId, ProviderDriverKind, ProviderTurnId, ThreadId } from "@stego-dev/contracts";
 import * as KeyedLock from "@stego-dev/shared/KeyedLock";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -11,6 +12,10 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
+
+class CapturedValue extends Context.Service<CapturedValue, { readonly value: string }>()(
+  "stego/orchestration-v2/ProviderCommitBatch.test/CapturedValue",
+) {}
 
 const driver = ProviderDriverKind.make("codex");
 function event(index: number, text = `delta:${index}`): ProviderAdapter.ProviderAdapterV2Event {
@@ -92,6 +97,24 @@ it.effect("publishes preceding snapshots before a control", () =>
     assert.deepEqual(yield* Queue.take(recorder.output), [event(2)]);
     assert.deepEqual(yield* Queue.take(recorder.output), [control]);
     yield* Fiber.join(consumer);
+  }),
+);
+
+it.effect("provides the enqueue caller's services to deferred snapshot work", () =>
+  Effect.gen(function* () {
+    const recorder = yield* recordBatches();
+    const seen: Array<string> = [];
+    const input = snapshot("context", "write");
+    const process = (raw: ProviderAdapter.ProviderAdapterV2Event) =>
+      Effect.gen(function* () {
+        seen.push((yield* CapturedValue).value);
+        yield* recorder.process(raw);
+      });
+    yield* recorder
+      .consume(Stream.make(input), process, Effect.succeed(true))
+      .pipe(Effect.provideService(CapturedValue, { value: "caller" }));
+    assert.deepEqual(seen, ["caller"]);
+    assert.deepEqual(yield* Queue.take(recorder.output), [input]);
   }),
 );
 
