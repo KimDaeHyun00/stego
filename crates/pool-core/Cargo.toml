@@ -20,7 +20,15 @@ transcript-scan = { path = "../transcript-scan" }
 zstd = "0.13"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Storage_FileSystem",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [[bin]]
 name = "stego-poold"
@@ -29,6 +37,10 @@ path = "src/main.rs"
 [[bin]]
 name = "usage_cache_oracle"
 path = "src/bin/usage_cache_oracle.rs"
+
+[[bin]]
+name = "prov-fixture-cli"
+path = "src/bin/prov_fixture.rs"
 
 [dev-dependencies]
 criterion = { version = "0.5", features = ["html_reports"] }

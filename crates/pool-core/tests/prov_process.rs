@@ -1,0 +1,903 @@
+//! End-to-end tests for the kernel process plane (M6-S5 P0+P1), driving the
+//! real `stego-poold` binary over stdio with the `prov-fixture-cli` helper as
+//! the child workload.
+//!
+//! Covered wire semantics: spawn acknowledgement ordering, stdin write
+//! ordering, seq-gap session fatality, kill drain correctness, stderr lossless
+//! forwarding, EOF drain of the final partial line, exit propagation,
+//! terminate teardown, Node env replacement semantics, multi-session control
+//! fairness, graceful-shutdown cleanup — and on Windows, the job-object orphan
+//! proof: killing the daemon mid-session kills the whole child tree.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn fixture_exe() -> &'static str {
+    env!("CARGO_BIN_EXE_prov-fixture-cli")
+}
+
+struct Daemon {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    frames: Receiver<Option<Value>>,
+    reader: Option<JoinHandle<()>>,
+}
+
+impl Daemon {
+    fn spawn() -> Self {
+        Self::spawn_with_env(&[])
+    }
+
+    fn spawn_with_env(extra_env: &[(&str, &str)]) -> Self {
+        let binary = env!("CARGO_BIN_EXE_stego-poold");
+        let mut command = Command::new(binary);
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        for (key, value) in extra_env {
+            command.env(key, value);
+        }
+        let mut child = command.spawn().expect("spawn stego-poold");
+        let stdin = child.stdin.take().expect("stdin pipe");
+        let stdout = child.stdout.take().expect("stdout pipe");
+        let (tx, rx) = channel::<Option<Value>>();
+        let reader = std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        let trimmed = line.trim_end();
+                        if trimmed.is_empty() {
+                            continue;
+                        }
+                        let value = serde_json::from_str::<Value>(trimmed)
+                            .expect("daemon frame is valid JSON");
+                        if tx.send(Some(value)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let _ = tx.send(None);
+        });
+        Daemon {
+            child,
+            stdin: Some(stdin),
+            frames: rx,
+            reader: Some(reader),
+        }
+    }
+
+    fn send(&mut self, command: &str) {
+        let stdin = self.stdin.as_mut().expect("stdin open");
+        stdin
+            .write_all(command.as_bytes())
+            .and_then(|()| stdin.write_all(b"\n"))
+            .and_then(|()| stdin.flush())
+            .expect("write command");
+    }
+
+    fn send_json(&mut self, command: &Value) {
+        self.send(&serde_json::to_string(command).expect("command json"));
+    }
+
+    /// Next frame from the daemon, or None at daemon stdout EOF.
+    fn next_frame(&self, timeout: Duration) -> Option<Value> {
+        match self.frames.recv_timeout(timeout) {
+            Ok(frame) => frame,
+            Err(RecvTimeoutError::Timeout) => {
+                panic!("timed out waiting for daemon frame after {timeout:?}")
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                panic!("daemon frame reader disappeared")
+            }
+        }
+    }
+
+    /// Collect frames until `pred` matches one; returns (matching frame, all
+    /// frames seen in order including the match). Panics on timeout or EOF.
+    fn wait_for(&self, label: &str, pred: impl Fn(&Value) -> bool) -> (Value, Vec<Value>) {
+        let mut seen = Vec::new();
+        loop {
+            let frame = self.next_frame(FRAME_TIMEOUT).unwrap_or_else(|| {
+                panic!("daemon stdout EOF while waiting for {label}; seen: {seen:?}")
+            });
+            let matched = pred(&frame);
+            seen.push(frame);
+            if matched {
+                let hit = seen.last().expect("just pushed").clone();
+                return (hit, seen);
+            }
+        }
+    }
+
+    /// Collect frames until BOTH the exit event and stderr EOF of one session
+    /// were observed. Their relative order is intentionally unspecified (the
+    /// stderr pipe drain races the waiter thread), so tests asserting on stderr
+    /// content must use this rather than stopping at exit.
+    fn collect_session_to_end(&self, session_id: &str) -> Vec<Value> {
+        let mut frames = Vec::new();
+        let mut saw_exit = false;
+        let mut saw_stderr_eof = false;
+        while !(saw_exit && saw_stderr_eof) {
+            let frame = self
+                .next_frame(FRAME_TIMEOUT)
+                .expect("daemon stdout EOF before session end");
+            if is_session(&frame, session_id) {
+                match frame_type(&frame) {
+                    "provExit" => saw_exit = true,
+                    "provStderrEof" => saw_stderr_eof = true,
+                    _ => {}
+                }
+            }
+            frames.push(frame);
+        }
+        frames
+    }
+
+    /// Drain frames until daemon stdout EOF (after close_stdin). Bounded.
+    fn drain_to_eof(&self) -> Vec<Value> {
+        let mut frames = Vec::new();
+        loop {
+            match self.next_frame(FRAME_TIMEOUT) {
+                Some(frame) => frames.push(frame),
+                None => return frames,
+            }
+        }
+    }
+
+    fn close_stdin(&mut self) {
+        drop(self.stdin.take());
+    }
+
+    fn shutdown(mut self) {
+        self.close_stdin();
+        let _ = self.child.wait();
+        if let Some(reader) = self.reader.take() {
+            let _ = reader.join();
+        }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn spawn_command(id: u64, session_id: &str, fixture_args: &[&str]) -> Value {
+    let mut argv = vec![fixture_exe().to_owned()];
+    for arg in fixture_args {
+        argv.push((*arg).to_owned());
+    }
+    json!({
+        "type": "provSpawn",
+        "id": id,
+        "sessionId": session_id,
+        "argv": argv,
+    })
+}
+
+fn spawn_and_ack(daemon: &mut Daemon, id: u64, session_id: &str, fixture_args: &[&str]) -> Value {
+    daemon.send_json(&spawn_command(id, session_id, fixture_args));
+    // Ordering contract proof: no event of this session may arrive before the
+    // spawn acknowledgement — the daemon starts session threads only after
+    // queueing provSpawned.
+    let mut ack = None;
+    while ack.is_none() {
+        let frame = daemon
+            .next_frame(FRAME_TIMEOUT)
+            .expect("daemon EOF before provSpawned");
+        if frame["type"] == json!("provSpawned") && frame["id"] == json!(id) {
+            ack = Some(frame);
+        } else {
+            assert!(
+                !is_session(&frame, session_id),
+                "session event arrived before provSpawned: {frame}"
+            );
+        }
+    }
+    let ack = ack.expect("ack");
+    assert_eq!(ack["sessionId"], json!(session_id));
+    assert!(ack["pid"].as_u64().expect("pid") > 0);
+    ack
+}
+
+fn send_stdin(daemon: &mut Daemon, session_id: &str, seq: u64, bytes: &[u8]) {
+    use base64::Engine;
+    daemon.send_json(&json!({
+        "type": "provStdin",
+        "sessionId": session_id,
+        "seq": seq,
+        "bytes": base64::engine::general_purpose::STANDARD.encode(bytes),
+    }));
+}
+
+fn close_stdin_session(daemon: &mut Daemon, session_id: &str) {
+    daemon.send_json(&json!({
+        "type": "provStdinClose",
+        "sessionId": session_id,
+    }));
+}
+
+fn frame_type(frame: &Value) -> &str {
+    frame["type"].as_str().expect("frame type")
+}
+
+fn is_session(frame: &Value, session_id: &str) -> bool {
+    frame["sessionId"] == json!(session_id)
+}
+
+/// Concatenate all wireBytes payloads of one session from provEvents frames,
+/// in batch order. Returns (bytes, saw-terminated).
+fn collect_wire_bytes(frames: &[Value], session_id: &str) -> (Vec<u8>, bool) {
+    use base64::Engine;
+    let mut bytes = Vec::new();
+    let mut terminated = false;
+    let mut sorted: Vec<&Value> = frames
+        .iter()
+        .filter(|frame| frame_type(frame) == "provEvents" && is_session(frame, session_id))
+        .collect();
+    sorted.sort_by_key(|frame| frame["batchSeq"].as_u64().expect("batchSeq"));
+    for frame in sorted {
+        for event in frame["events"].as_array().expect("events array") {
+            match event["kind"].as_str().expect("event kind") {
+                "wireBytes" => {
+                    let decoded = base64::engine::general_purpose::STANDARD
+                        .decode(event["bytesBase64"].as_str().expect("bytesBase64"))
+                        .expect("wire bytes base64");
+                    bytes.extend_from_slice(&decoded);
+                }
+                "terminated" => terminated = true,
+                other => panic!("unexpected claude event kind: {other}"),
+            }
+        }
+    }
+    (bytes, terminated)
+}
+
+fn stderr_bytes(frames: &[Value], session_id: &str) -> Vec<u8> {
+    use base64::Engine;
+    let mut chunks: Vec<(u64, Vec<u8>)> = Vec::new();
+    for frame in frames {
+        if frame_type(frame) == "provStderr" && is_session(frame, session_id) {
+            let decoded = base64::engine::general_purpose::STANDARD
+                .decode(frame["bytes"].as_str().expect("stderr bytes"))
+                .expect("stderr base64");
+            chunks.push((frame["seq"].as_u64().expect("stderr seq"), decoded));
+        }
+    }
+    chunks.sort_by_key(|(seq, _)| *seq);
+    let mut bytes = Vec::new();
+    for (_, chunk) in chunks {
+        bytes.extend_from_slice(&chunk);
+    }
+    bytes
+}
+
+// ---------------------------------------------------------------------------
+// lifecycle: spawn, echo roundtrip, exit
+// ---------------------------------------------------------------------------
+
+#[test]
+fn spawn_echo_roundtrip_ack_precedes_events() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-echo";
+    let ack = spawn_and_ack(&mut daemon, 1, session, &["echo"]);
+    #[cfg(windows)]
+    assert_eq!(
+        ack["jobProtected"],
+        json!(true),
+        "windows children must be inside the daemon job object"
+    );
+    let _ = ack;
+
+    for index in 0..3u64 {
+        let line = format!("{{\"seq\":{index}}}\n");
+        send_stdin(&mut daemon, session, index, line.as_bytes());
+    }
+    close_stdin_session(&mut daemon, session);
+
+    let mut frames = Vec::new();
+    let exit = loop {
+        let frame = daemon
+            .next_frame(FRAME_TIMEOUT)
+            .expect("echo session EOF before exit");
+        let is_exit = frame_type(&frame) == "provExit" && is_session(&frame, session);
+        frames.push(frame);
+        if is_exit {
+            break frames.last().expect("just pushed").clone();
+        }
+    };
+    assert_eq!(exit["exitCode"], json!(0));
+
+    // Acknowledgement ordering: no session event may precede provSpawned.
+    // (The ack was already consumed above; its position was enforced by the
+    // spawn_and_ack wait — any earlier event would have been captured there.)
+    let (wire, terminated) = collect_wire_bytes(&frames, session);
+    assert!(terminated, "reducer terminal event must be emitted");
+    let text = String::from_utf8(wire).expect("wire utf8");
+    let lines: Vec<&str> = text.lines().collect();
+    let seqs: Vec<u64> = lines
+        .iter()
+        .map(|line| {
+            serde_json::from_str::<Value>(line).expect("echo line json")["seq"]
+                .as_u64()
+                .expect("seq")
+        })
+        .collect();
+    assert_eq!(seqs, vec![0, 1, 2], "echo order preserved: {text}");
+
+    // stderr EOF must arrive for a clean session teardown.
+    assert!(
+        frames
+            .iter()
+            .any(|frame| frame_type(frame) == "provStderrEof" && is_session(frame, session)),
+        "stderr eof expected: {frames:?}"
+    );
+    daemon.shutdown();
+}
+
+#[test]
+fn exit_code_propagates() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-exit42";
+    spawn_and_ack(&mut daemon, 1, session, &["exit", "42"]);
+    let (exit, _) = daemon.wait_for("provExit", |frame| {
+        frame_type(frame) == "provExit" && is_session(frame, session)
+    });
+    assert_eq!(exit["exitCode"], json!(42));
+    assert_eq!(exit["signalCode"], Value::Null);
+    daemon.shutdown();
+}
+
+#[test]
+fn spawn_failure_is_error_response() {
+    let mut daemon = Daemon::spawn();
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 9,
+        "sessionId": "s-missing",
+        "argv": ["/definitely/missing/binary-that-does-not-exist-anywhere"],
+    }));
+    let (response, _) = daemon.wait_for("error response", |frame| {
+        frame_type(frame) == "error" && frame["id"] == json!(9)
+    });
+    assert!(
+        response["message"]
+            .as_str()
+            .expect("error message")
+            .contains("spawn"),
+        "spawn error expected: {response}"
+    );
+    daemon.shutdown();
+}
+
+#[test]
+fn unsupported_mode_is_error_response() {
+    let mut daemon = Daemon::spawn();
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 10,
+        "sessionId": "s-mode",
+        "mode": "semantic",
+        "argv": [fixture_exe(), "echo"],
+    }));
+    let (response, _) = daemon.wait_for("error response", |frame| {
+        frame_type(frame) == "error" && frame["id"] == json!(10)
+    });
+    assert!(
+        response["message"]
+            .as_str()
+            .expect("error message")
+            .contains("unsupported provSpawn mode"),
+        "mode error expected: {response}"
+    );
+    daemon.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// stdin control plane
+// ---------------------------------------------------------------------------
+
+#[test]
+fn stdin_writes_are_ordered() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-order";
+    spawn_and_ack(&mut daemon, 1, session, &["verify-stdin-order"]);
+    let writes = 40u64;
+    for index in 0..writes {
+        send_stdin(&mut daemon, session, index, format!("w{index} ").as_bytes());
+    }
+    close_stdin_session(&mut daemon, session);
+
+    let frames = daemon.collect_session_to_end(session);
+    let exit = frames
+        .iter()
+        .find(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit frame");
+    assert_eq!(exit["exitCode"], json!(3), "fixture exits 3: {exit}");
+    let stderr = stderr_bytes(&frames, session);
+    let text = String::from_utf8(stderr).expect("stderr utf8");
+    let expected = format!(
+        "stdin-order {}",
+        (0..writes)
+            .map(|index| format!("w{index}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    assert!(
+        text.contains(&expected),
+        "stdin order must be exact\nexpected: {expected}\nactual: {text}"
+    );
+    daemon.shutdown();
+}
+
+#[test]
+fn stdin_seq_gap_is_session_fatal_and_kills_child() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-gap";
+    spawn_and_ack(&mut daemon, 1, session, &["echo"]);
+    send_stdin(&mut daemon, session, 0, b"first\n");
+    // Gap: expected seq 1, sending 2.
+    send_stdin(&mut daemon, session, 2, b"third\n");
+
+    let (fatal, _) = daemon.wait_for("provFatal", |frame| {
+        frame_type(frame) == "provFatal" && is_session(frame, session)
+    });
+    assert!(
+        fatal["reason"]
+            .as_str()
+            .expect("fatal reason")
+            .contains("seq gap"),
+        "seq gap fatal expected: {fatal}"
+    );
+
+    // The child is killed so the corrupt prompt stream cannot continue: an
+    // exit event must follow even though stdin was never closed.
+    let (exit, _) = daemon.wait_for("provExit", |frame| {
+        frame_type(frame) == "provExit" && is_session(frame, session)
+    });
+    assert!(
+        exit["exitCode"].as_i64().unwrap_or(-1) != 0 || cfg!(windows),
+        "killed child exit observed: {exit}"
+    );
+    daemon.shutdown();
+}
+
+#[test]
+fn stdin_to_unknown_session_is_error_frame() {
+    let mut daemon = Daemon::spawn();
+    use base64::Engine;
+    daemon.send_json(&json!({
+        "type": "provStdin",
+        "sessionId": "s-never-existed",
+        "seq": 0,
+        "bytes": base64::engine::general_purpose::STANDARD.encode(b"x"),
+    }));
+    let (response, _) = daemon.wait_for("error frame", |frame| {
+        frame_type(frame) == "error"
+            && frame["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("unknown prov process session"))
+    });
+    let _ = response;
+    daemon.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// data plane: stderr, EOF drain, kill drain
+// ---------------------------------------------------------------------------
+
+#[test]
+fn stderr_is_forwarded_losslessly() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-stderr";
+    let payload = "stderr-payload-한글-✓-no-trailing-newline";
+    spawn_and_ack(&mut daemon, 1, session, &["stderr", payload]);
+    let frames = daemon.collect_session_to_end(session);
+    let exit = frames
+        .iter()
+        .find(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit frame");
+    assert_eq!(exit["exitCode"], json!(0));
+    let bytes = stderr_bytes(&frames, session);
+    assert_eq!(
+        bytes,
+        payload.as_bytes(),
+        "stderr must be byte-exact lossless: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|frame| frame_type(frame) == "provStderrEof" && is_session(frame, session)),
+        "stderr eof expected"
+    );
+    daemon.shutdown();
+}
+
+#[test]
+fn eof_drain_flushes_final_partial_line() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-eof";
+    spawn_and_ack(&mut daemon, 1, session, &["emit-eof-tail"]);
+    let (exit, frames) = daemon.wait_for("provExit", |frame| {
+        frame_type(frame) == "provExit" && is_session(frame, session)
+    });
+    assert_eq!(exit["exitCode"], json!(0));
+    let (wire, terminated) = collect_wire_bytes(&frames, session);
+    assert!(terminated);
+    let text = String::from_utf8(wire).expect("wire utf8");
+    assert!(
+        text.contains("alpha-omega"),
+        "EOF-drained partial-line delta must survive: {text}"
+    );
+    assert!(
+        text.contains("\"stego_provcore\""),
+        "synthetic coalesced delta expected: {text}"
+    );
+    // The final batch (with the terminated event) must precede the exit event.
+    let term_position = frames
+        .iter()
+        .position(|frame| {
+            frame_type(frame) == "provEvents"
+                && is_session(frame, session)
+                && frame["events"].as_array().is_some_and(|events| {
+                    events
+                        .iter()
+                        .any(|event| event["kind"] == json!("terminated"))
+                })
+        })
+        .expect("terminated batch position");
+    let exit_position = frames
+        .iter()
+        .position(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit position");
+    assert!(
+        term_position < exit_position,
+        "terminated batch must precede exit: positions {term_position} vs {exit_position}"
+    );
+    daemon.shutdown();
+}
+
+#[test]
+fn kill_drains_pending_deltas_before_exit() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-kill";
+    // Huge flush interval: the pending increments can ONLY surface through the
+    // EOF drain, never through the flush timer.
+    let mut spawn = spawn_command(1, session, &["emit-then-sleep", "5"]);
+    spawn["config"] = json!({ "flushIntervalMs": 1_000_000_000.0 });
+    daemon.send_json(&spawn);
+    let (ack, _) = daemon.wait_for("provSpawned", |frame| {
+        frame_type(frame) == "provSpawned" && frame["id"] == json!(1)
+    });
+    assert_eq!(ack["sessionId"], json!(session));
+
+    // Wait for the fixture's stderr marker: at that point the delta bytes are
+    // guaranteed to sit in the stdout pipe already (program-order writes).
+    let (_, _) = daemon.wait_for("stderr emit-done", |frame| {
+        frame_type(frame) == "provStderr" && is_session(frame, session)
+    });
+
+    daemon.send_json(&json!({
+        "type": "provKill",
+        "sessionId": session,
+        "signal": "SIGKILL",
+    }));
+
+    let (exit, frames) = daemon.wait_for("provExit", |frame| {
+        frame_type(frame) == "provExit" && is_session(frame, session)
+    });
+    let _ = exit;
+    let (wire, terminated) = collect_wire_bytes(&frames, session);
+    assert!(terminated, "EOF drain must still emit the terminal event");
+    let text = String::from_utf8(wire).expect("wire utf8");
+    assert!(
+        text.contains("pending"),
+        "kill must not lose pending deltas — EOF drain flushes them: {text}"
+    );
+    let exit_position = frames
+        .iter()
+        .position(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit position");
+    let last_batch_position = frames
+        .iter()
+        .rposition(|frame| frame_type(frame) == "provEvents" && is_session(frame, session))
+        .expect("last batch position");
+    assert!(
+        last_batch_position < exit_position,
+        "final reduced bytes must precede the exit event"
+    );
+    daemon.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// terminate + shutdown teardown
+// ---------------------------------------------------------------------------
+
+#[test]
+fn terminate_tears_down_session_without_exit_event() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-term";
+    spawn_and_ack(&mut daemon, 1, session, &["sleep"]);
+    // Wait until the init line is observed in reduced wire bytes.
+    let (_, _) = daemon.wait_for("init wire bytes", |frame| {
+        frame_type(frame) == "provEvents" && is_session(frame, session)
+    });
+
+    daemon.send_json(&json!({
+        "type": "provTerminate",
+        "sessionId": session,
+        "id": 77,
+    }));
+    let (terminated, _) = daemon.wait_for("provTerminated", |frame| {
+        frame_type(frame) == "provTerminated" && frame["id"] == json!(77)
+    });
+    assert_eq!(terminated["sessionId"], json!(session));
+
+    // After the teardown ack no further session events may arrive. Close the
+    // kernel; everything still in flight drains to EOF.
+    daemon.close_stdin();
+    let rest = daemon.drain_to_eof();
+    for frame in &rest {
+        assert_ne!(
+            frame_type(frame),
+            "provExit",
+            "no exit event after terminate: {frame:?}"
+        );
+        assert!(
+            !(frame_type(frame) == "provEvents" && is_session(frame, session)),
+            "no wire events after terminate: {frame:?}"
+        );
+    }
+    let _ = daemon.child.wait();
+}
+
+#[test]
+fn kernel_eof_shutdown_kills_children() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-shutdown";
+    let ack = spawn_and_ack(&mut daemon, 1, session, &["sleep"]);
+    let child_pid = ack["pid"].as_u64().expect("pid") as u32;
+    let (_, _) = daemon.wait_for("init wire bytes", |frame| {
+        frame_type(frame) == "provEvents" && is_session(frame, session)
+    });
+    // Graceful kernel EOF: the process actor tears down every session.
+    daemon.close_stdin();
+    let status = daemon.child.wait().expect("daemon exits");
+    assert!(status.success(), "daemon exits cleanly: {status}");
+    #[cfg(windows)]
+    assert!(
+        windows_process_dead(child_pid, Duration::from_secs(5)),
+        "graceful shutdown must kill the child"
+    );
+    let _ = child_pid;
+}
+
+// ---------------------------------------------------------------------------
+// env semantics (Node spawn parity)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn env_replacement_matches_node_spawn() {
+    let mut daemon = Daemon::spawn_with_env(&[("PROV_DAEMON_MARKER", "present")]);
+
+    // (a) No env key: the child inherits the daemon environment.
+    let session_a = "s-env-inherit";
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 1,
+        "sessionId": session_a,
+        "argv": [fixture_exe(), "printenv", "PROV_DAEMON_MARKER"],
+    }));
+    let (_, _) = daemon.wait_for("spawned a", |frame| {
+        frame_type(frame) == "provSpawned" && frame["id"] == json!(1)
+    });
+    let frames_a = daemon.collect_session_to_end(session_a);
+    let stderr_a = String::from_utf8(stderr_bytes(&frames_a, session_a)).expect("utf8");
+    assert!(
+        stderr_a.contains("present"),
+        "inherited env expected, got: {stderr_a}"
+    );
+
+    // (b) Explicit env: complete replacement — the daemon marker disappears.
+    let session_b = "s-env-replace";
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 2,
+        "sessionId": session_b,
+        "argv": [fixture_exe(), "printenv", "PROV_DAEMON_MARKER"],
+        "env": { "SOME_OTHER": "1" },
+    }));
+    let (_, _) = daemon.wait_for("spawned b", |frame| {
+        frame_type(frame) == "provSpawned" && frame["id"] == json!(2)
+    });
+    let frames_b = daemon.collect_session_to_end(session_b);
+    let stderr_b = String::from_utf8(stderr_bytes(&frames_b, session_b)).expect("utf8");
+    assert!(
+        stderr_b.contains("<unset>"),
+        "replacement env must drop inherited variables, got: {stderr_b}"
+    );
+    daemon.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// multi-session fairness
+// ---------------------------------------------------------------------------
+
+#[test]
+fn heavy_session_does_not_block_control_plane() {
+    let mut daemon = Daemon::spawn();
+    let heavy = "s-heavy";
+    // ~40 bursts of 100 reducible deltas each with 25ms gaps: continuous
+    // reducer work for roughly a second or more.
+    spawn_and_ack(&mut daemon, 1, heavy, &["stream-loop", "40", "100", "25"]);
+
+    // Wait until the reducer is demonstrably busy for the heavy session.
+    let (_, _) = daemon.wait_for("heavy first batch", |frame| {
+        frame_type(frame) == "provEvents" && is_session(frame, heavy)
+    });
+
+    // While the heavy session streams, run a complete second lifecycle:
+    // spawn + stdin roundtrip + exit. Every one of these control-plane steps
+    // would serialize behind reducer work in the single-actor prototype.
+    let light = "s-light";
+    let started = Instant::now();
+    let ack = spawn_and_ack(&mut daemon, 2, light, &["echo"]);
+    assert!(ack["pid"].as_u64().expect("pid") > 0);
+    for index in 0..5u64 {
+        let line = format!("{{\"seq\":{index}}}\n");
+        send_stdin(&mut daemon, light, index, line.as_bytes());
+    }
+    close_stdin_session(&mut daemon, light);
+
+    let mut heavy_batches_before_light_exit = 0usize;
+    let mut light_exit = None;
+    let mut heavy_exit = None;
+    let mut light_wire = Vec::new();
+    while light_exit.is_none() || heavy_exit.is_none() {
+        let frame = daemon
+            .next_frame(FRAME_TIMEOUT)
+            .expect("stream EOF before exits");
+        let kind = frame_type(&frame).to_owned();
+        if kind == "provEvents" && is_session(&frame, heavy) && light_exit.is_none() {
+            heavy_batches_before_light_exit += 1;
+        }
+        if kind == "provEvents" && is_session(&frame, light) {
+            light_wire.push(frame.clone());
+        }
+        if kind == "provExit" && is_session(&frame, light) {
+            light_exit = Some(frame.clone());
+        }
+        if kind == "provExit" && is_session(&frame, heavy) {
+            heavy_exit = Some(frame.clone());
+        }
+    }
+    let light_roundtrip = started.elapsed();
+
+    assert_eq!(light_exit.expect("light exit")["exitCode"], json!(0));
+    assert!(
+        light_roundtrip < Duration::from_secs(10),
+        "light control-plane roundtrip must stay fast under heavy reducer load: {light_roundtrip:?}"
+    );
+    assert!(
+        heavy_batches_before_light_exit > 0,
+        "heavy session batches must interleave with the light lifecycle"
+    );
+    // Echo correctness under contention.
+    let (wire, _) = collect_wire_bytes(&light_wire, light);
+    let text = String::from_utf8(wire).expect("light wire utf8");
+    for index in 0..5u64 {
+        assert!(
+            text.contains(&format!("\"seq\":{index}")),
+            "light echo payload intact: {text}"
+        );
+    }
+    daemon.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// P1: daemon-death orphan cleanup (Windows job object proof)
+// ---------------------------------------------------------------------------
+
+#[cfg(windows)]
+fn windows_process_dead(pid: u32, timeout: Duration) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    unsafe {
+        let handle = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+            0,
+            pid,
+        );
+        if handle.is_null() {
+            // No such process (or no access): treat as gone.
+            return true;
+        }
+        let result = WaitForSingleObject(handle, timeout.as_millis() as u32);
+        CloseHandle(handle);
+        result == WAIT_OBJECT_0
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn daemon_death_kills_entire_child_tree() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-orphan";
+    let ack = spawn_and_ack(&mut daemon, 1, session, &["tree"]);
+    assert_eq!(
+        ack["jobProtected"],
+        json!(true),
+        "test requires job protection"
+    );
+
+    // The fixture reports "tree <childPid> <grandchildPid>" on stderr once the
+    // grandchild exists. Parse the pids from the forwarded stderr.
+    let mut child_pid = 0u32;
+    let mut grandchild_pid = 0u32;
+    let mut collected = String::new();
+    while grandchild_pid == 0 {
+        let frame = daemon
+            .next_frame(FRAME_TIMEOUT)
+            .expect("daemon EOF before tree report");
+        if frame_type(&frame) == "provStderr" && is_session(&frame, session) {
+            use base64::Engine;
+            let chunk = base64::engine::general_purpose::STANDARD
+                .decode(frame["bytes"].as_str().expect("bytes"))
+                .expect("base64");
+            collected.push_str(&String::from_utf8_lossy(&chunk));
+            // Parse only a newline-terminated complete line: stderr chunks can
+            // split the report arbitrarily (e.g. "tree " before the pids).
+            if let Some(end) = collected.find('\n') {
+                let line = collected[..end].trim_end_matches('\r');
+                if let Some(report) = line.strip_prefix("tree ") {
+                    let parts: Vec<&str> = report.split_whitespace().collect();
+                    assert_eq!(parts.len(), 2, "tree report shape: {line}");
+                    child_pid = parts[0].parse().expect("child pid");
+                    grandchild_pid = parts[1].parse().expect("grandchild pid");
+                }
+            }
+        }
+    }
+    assert_ne!(child_pid, grandchild_pid);
+    assert!(
+        !windows_process_dead(child_pid, Duration::from_millis(0)),
+        "child alive before daemon death"
+    );
+    assert!(
+        !windows_process_dead(grandchild_pid, Duration::from_millis(0)),
+        "grandchild alive before daemon death"
+    );
+
+    // Abrupt daemon death: TerminateProcess, no cleanup path runs. Only the
+    // job object's KILL_ON_JOB_CLOSE can reap the tree.
+    daemon.child.kill().expect("kill daemon");
+    let _ = daemon.child.wait();
+
+    assert!(
+        windows_process_dead(child_pid, Duration::from_secs(10)),
+        "child must die with the daemon (job object)"
+    );
+    assert!(
+        windows_process_dead(grandchild_pid, Duration::from_secs(10)),
+        "grandchild must die with the daemon (job object)"
+    );
+}
