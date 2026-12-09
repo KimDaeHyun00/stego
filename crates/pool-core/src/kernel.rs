@@ -368,6 +368,13 @@ pub(crate) enum Command {
         session_id: String,
         bytes: u64,
     },
+    /// Process-plane reducer/backpressure statistics. `sessionId` filters the
+    /// active-session rows; the aggregate always covers the daemon lifetime.
+    ProvStats {
+        id: u64,
+        #[serde(default)]
+        session_id: Option<String>,
+    },
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -396,6 +403,45 @@ pub struct AffinityWireEntry {
     pub account_id: AccountId,
     #[serde(default)]
     pub last_used_at_ms: u64,
+}
+
+/// Counters measured by one process-plane session. Byte counters are decoded
+/// wire bytes: input is raw child stdout fed to the reducer, output is the
+/// reduced byte stream admitted through the credit gate.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProvProcessStatsWire {
+    pub reducer_input_bytes: u64,
+    pub reducer_output_bytes: u64,
+    pub credit_stall_count: u64,
+    pub credit_stall_ms: f64,
+    pub credit_stalled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProvProcessSessionStatsWire {
+    pub session_id: String,
+    pub pid: u32,
+    pub stats: ProvProcessStatsWire,
+}
+
+/// Daemon-lifetime process-plane totals. Byte/stall fields include completed
+/// sessions plus currently active sessions at query time. Kill/terminate counts
+/// are request counts, not proof of the child's final exit status.
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProvProcessAggregateStatsWire {
+    pub sessions_spawned: u64,
+    pub sessions_spawn_failed: u64,
+    pub sessions_completed: u64,
+    pub sessions_terminated: u64,
+    pub sessions_kill_requested: u64,
+    pub sessions_active: u64,
+    pub reducer_input_bytes: u64,
+    pub reducer_output_bytes: u64,
+    pub credit_stall_count: u64,
+    pub credit_stall_ms: f64,
 }
 
 // Responses are serialized immediately after construction; enum size is not a hot-path cost here.
@@ -538,6 +584,13 @@ pub(crate) enum Response {
     ProvTerminated {
         id: u64,
         session_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stats: Option<ProvProcessStatsWire>,
+    },
+    ProvStats {
+        id: u64,
+        aggregate: ProvProcessAggregateStatsWire,
+        sessions: Vec<ProvProcessSessionStatsWire>,
     },
     Error {
         id: u64,
@@ -705,7 +758,7 @@ fn command_id(command: &Command) -> u64 {
         Command::UsageUnsubscribe { .. } => unreachable!("usageUnsubscribe handled above"),
         Command::ProvOpen { id, .. } | Command::ProvClose { id, .. } => *id,
         Command::ProvInBytes { .. } | Command::ProvInEof { .. } => 0,
-        Command::ProvSpawn { id, .. } => *id,
+        Command::ProvSpawn { id, .. } | Command::ProvStats { id, .. } => *id,
         Command::ProvTerminate { id, .. } => id.unwrap_or(0),
         Command::ProvStdin { .. }
         | Command::ProvStdinClose { .. }
@@ -2640,7 +2693,8 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::ProvStdinClose { .. }
         | Command::ProvKill { .. }
         | Command::ProvTerminate { .. }
-        | Command::ProvCredit { .. } => Dispatch::ProvProcess(command),
+        | Command::ProvCredit { .. }
+        | Command::ProvStats { .. } => Dispatch::ProvProcess(command),
     }
 }
 
@@ -2871,6 +2925,7 @@ where
                                 "usage-summary",
                                 "provcore",
                                 "prov-process",
+                                "prov-process-stats",
                             ],
                         };
                         if let Some(line) = serialize_response(&response)
@@ -3062,6 +3117,7 @@ mod tests {
                 "usage-summary",
                 "provcore",
                 "prov-process",
+                "prov-process-stats",
             ],
         })
         .expect("response serializes");
@@ -3071,7 +3127,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process","prov-process-stats"]
             })
         );
     }

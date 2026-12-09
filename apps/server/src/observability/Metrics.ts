@@ -88,6 +88,39 @@ export const provcoreShadowClaudeDegradedTotal = Metric.counter(
   },
 );
 
+export const provcoreDaemonfrontSessionsTotal = Metric.counter(
+  "t3_provcore_daemonfront_sessions_total",
+  {
+    description: "Claude daemon-front process session open outcomes.",
+    incremental: true,
+  },
+);
+
+export const provcoreDaemonfrontFatalTotal = Metric.counter("t3_provcore_daemonfront_fatal_total", {
+  description: "Fatal Claude daemon-front process sessions by invariant class.",
+  incremental: true,
+});
+
+export const provcoreDaemonfrontSessionDurationMs = Metric.timer(
+  "t3_provcore_daemonfront_session_duration_ms",
+  {
+    description: "Claude daemon-front process session lifetime.",
+  },
+);
+
+export const provcoreDaemonfrontBytesTotal = Metric.counter("t3_provcore_daemonfront_bytes_total", {
+  description: "Decoded reducer input/output bytes observed for Claude daemon-front sessions.",
+  incremental: true,
+});
+
+export const provcoreDaemonfrontCreditStallTotal = Metric.counter(
+  "t3_provcore_daemonfront_credit_stall_total",
+  {
+    description: "Output-credit stall intervals observed by Claude daemon-front sessions.",
+    incremental: true,
+  },
+);
+
 export const providerTurnDuration = Metric.timer("t3_provider_turn_duration", {
   description: "Time for the provider adapter to start a turn, not how long the turn runs.",
 });

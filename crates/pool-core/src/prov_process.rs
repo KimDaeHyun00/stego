@@ -76,10 +76,12 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::process::Stdio;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::kernel::{
-    Command, ProvConfigWire, Response, WriteLane, WriteSink, serialize_response,
+    Command, ProvConfigWire, ProvProcessAggregateStatsWire, ProvProcessSessionStatsWire,
+    ProvProcessStatsWire, Response, WriteLane, WriteSink, serialize_response,
     write_prov_process_batches,
 };
 use crate::procctl;
@@ -125,6 +127,82 @@ struct SessionHandle {
     control_tx: crossbeam_channel::Sender<SessionControl>,
     stdin_poisoned: bool,
     join: Option<std::thread::JoinHandle<()>>,
+    stats: SharedSessionStats,
+}
+
+#[derive(Debug, Default)]
+struct SessionStats {
+    reducer_input_bytes: u64,
+    reducer_output_bytes: u64,
+    credit_stall_count: u64,
+    credit_stall: Duration,
+    credit_stall_started: Option<Instant>,
+    closed: bool,
+}
+
+type SharedSessionStats = Arc<Mutex<SessionStats>>;
+
+impl SessionStats {
+    fn note_input(&mut self, bytes: usize) {
+        self.reducer_input_bytes = self.reducer_input_bytes.saturating_add(bytes as u64);
+    }
+
+    fn note_output(&mut self, bytes: u64) {
+        self.reducer_output_bytes = self.reducer_output_bytes.saturating_add(bytes);
+    }
+
+    fn sync_credit_stall(&mut self, blocked: bool, now: Instant) {
+        if self.closed {
+            return;
+        }
+        match (blocked, self.credit_stall_started) {
+            (true, None) => {
+                self.credit_stall_count = self.credit_stall_count.saturating_add(1);
+                self.credit_stall_started = Some(now);
+            }
+            (false, Some(started)) => {
+                self.credit_stall = self
+                    .credit_stall
+                    .saturating_add(now.duration_since(started));
+                self.credit_stall_started = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn close(&mut self, now: Instant) {
+        if let Some(started) = self.credit_stall_started.take() {
+            self.credit_stall = self
+                .credit_stall
+                .saturating_add(now.duration_since(started));
+        }
+        self.closed = true;
+    }
+
+    fn snapshot(&self, now: Instant) -> ProvProcessStatsWire {
+        let active_stall = if self.closed {
+            Duration::ZERO
+        } else {
+            self.credit_stall_started
+                .map(|started| now.duration_since(started))
+                .unwrap_or_default()
+        };
+        ProvProcessStatsWire {
+            reducer_input_bytes: self.reducer_input_bytes,
+            reducer_output_bytes: self.reducer_output_bytes,
+            credit_stall_count: self.credit_stall_count,
+            credit_stall_ms: (self.credit_stall + active_stall).as_secs_f64() * 1_000.0,
+            credit_stalled: !self.closed && self.credit_stall_started.is_some(),
+        }
+    }
+}
+
+fn shared_stats_snapshot(stats: &SharedSessionStats, now: Instant) -> ProvProcessStatsWire {
+    stats.lock().expect("session stats poisoned").snapshot(now)
+}
+
+fn close_shared_stats(stats: &SharedSessionStats, now: Instant) {
+    stats.lock().expect("session stats poisoned").close(now);
 }
 
 fn json_str(value: &str) -> String {
@@ -169,7 +247,13 @@ fn write_stderr_eof(write_tx: &WriteSink, session_id: &str) {
     let _ = write_tx.send_lane(WriteLane::ProvStderr, session_id, line);
 }
 
-fn write_exit(write_tx: &WriteSink, session_id: &str, code: Option<i32>, signal: Option<&str>) {
+fn write_exit(
+    write_tx: &WriteSink,
+    session_id: &str,
+    code: Option<i32>,
+    signal: Option<&str>,
+    stats: &ProvProcessStatsWire,
+) {
     let code_part = match code {
         Some(code) => format!("{code}"),
         None => "null".to_owned(),
@@ -178,8 +262,9 @@ fn write_exit(write_tx: &WriteSink, session_id: &str, code: Option<i32>, signal:
         Some(signal) => json_str(signal),
         None => "null".to_owned(),
     };
+    let stats_part = serde_json::to_string(stats).expect("prov session stats serialize");
     let line = format!(
-        "{{\"type\":\"provExit\",\"sessionId\":{},\"exitCode\":{code_part},\"signalCode\":{signal_part}}}",
+        "{{\"type\":\"provExit\",\"sessionId\":{},\"exitCode\":{code_part},\"signalCode\":{signal_part},\"stats\":{stats_part}}}",
         json_str(session_id),
     );
     let _ = write_tx.send_lane(WriteLane::ProvStdout, session_id, line);
@@ -385,7 +470,10 @@ impl OutputCredit {
         !self.pending.is_empty()
     }
 
-    fn drain(&mut self, session_id: &str, batch_seq: &mut u64, write_tx: &WriteSink) {
+    /// Emits all affordable queued batches and returns their decoded wire-byte
+    /// total. Zero-byte lifecycle batches pass through without consuming credit.
+    fn drain(&mut self, session_id: &str, batch_seq: &mut u64, write_tx: &WriteSink) -> u64 {
+        let mut emitted_bytes = 0u64;
         while let Some(batch) = self.pending.front() {
             if batch.events.is_empty() {
                 self.pending.pop_front();
@@ -397,8 +485,10 @@ impl OutputCredit {
             }
             let batch = self.pending.pop_front().expect("front checked");
             self.available -= wire_bytes;
+            emitted_bytes = emitted_bytes.saturating_add(wire_bytes);
             write_prov_process_batches(session_id, batch_seq, vec![batch], write_tx);
         }
+        emitted_bytes
     }
 }
 
@@ -411,9 +501,35 @@ struct SessionState {
     stderr_eof: bool,
     child_exit: Option<(Option<i32>, Option<String>)>,
     exit_emitted: bool,
+    stats: SharedSessionStats,
 }
 
 impl SessionState {
+    fn sync_credit_stall(&self) {
+        self.stats
+            .lock()
+            .expect("session stats poisoned")
+            .sync_credit_stall(self.output.blocked(), Instant::now());
+    }
+
+    fn note_output(&self, bytes: u64) {
+        if bytes > 0 {
+            self.stats
+                .lock()
+                .expect("session stats poisoned")
+                .note_output(bytes);
+        }
+    }
+
+    fn note_input(&self, bytes: usize) {
+        if bytes > 0 {
+            self.stats
+                .lock()
+                .expect("session stats poisoned")
+                .note_input(bytes);
+        }
+    }
+
     fn enqueue_output(
         &mut self,
         session_id: &str,
@@ -421,17 +537,22 @@ impl SessionState {
         write_tx: &WriteSink,
     ) {
         self.output.enqueue(batches);
-        self.output.drain(session_id, &mut self.batch_seq, write_tx);
+        let emitted = self.output.drain(session_id, &mut self.batch_seq, write_tx);
+        self.note_output(emitted);
+        self.sync_credit_stall();
     }
 
     fn drain_output(&mut self, session_id: &str, write_tx: &WriteSink) {
-        self.output.drain(session_id, &mut self.batch_seq, write_tx);
+        let emitted = self.output.drain(session_id, &mut self.batch_seq, write_tx);
+        self.note_output(emitted);
+        self.sync_credit_stall();
     }
 
     /// Exit is queued only after every reduced stdout batch for EOF has been
     /// credit-admitted into the stdout lane. That keeps reduced bytes before
     /// exit without letting credit reorder or drop either frame.
     fn maybe_finish(&mut self, session_id: &str, write_tx: &WriteSink) -> bool {
+        self.sync_credit_stall();
         if !self.exit_emitted
             && self.stdout_eof
             && self.child_exit.is_some()
@@ -439,7 +560,8 @@ impl SessionState {
         {
             let (code, signal) = self.child_exit.clone().expect("checked above");
             self.exit_emitted = true;
-            write_exit(write_tx, session_id, code, signal.as_deref());
+            let stats = shared_stats_snapshot(&self.stats, Instant::now());
+            write_exit(write_tx, session_id, code, signal.as_deref(), &stats);
         }
         self.exit_emitted && self.stderr_eof
     }
@@ -455,6 +577,7 @@ fn run_session_actor(
     control_rx: crossbeam_channel::Receiver<SessionControl>,
     write_tx: WriteSink,
     done_tx: crossbeam_channel::Sender<String>,
+    stats: SharedSessionStats,
 ) {
     let epoch = Instant::now();
     let now_ms = |epoch: Instant| epoch.elapsed().as_secs_f64() * 1000.0;
@@ -467,6 +590,7 @@ fn run_session_actor(
         stderr_eof: false,
         child_exit: None,
         exit_emitted: false,
+        stats,
     };
 
     // Channel disconnect is not a termination signal for the two data planes:
@@ -526,6 +650,7 @@ fn run_session_actor(
                 let now = now_ms(epoch);
                 match message {
                     StdoutData::Chunk(bytes) => {
+                        state.note_input(bytes.len());
                         let batches = state.core.feed(&bytes, now);
                         state.enqueue_output(&session_id, batches, &write_tx);
                     }
@@ -608,6 +733,7 @@ fn run_session_actor(
     // then goes to the process actor, which joins this thread.
     drop(stdout_rx);
     drop(event_rx);
+    close_shared_stats(&state.stats, Instant::now());
     let _ = done_tx.send(session_id);
 }
 
@@ -641,6 +767,7 @@ struct PreparedSession {
     stdout_rx: crossbeam_channel::Receiver<StdoutData>,
     event_tx: crossbeam_channel::Sender<SessionEvent>,
     event_rx: crossbeam_channel::Receiver<SessionEvent>,
+    stats: SharedSessionStats,
 }
 
 fn build_reducer(config: &ProvConfigWire) -> provcore::ProviderMode {
@@ -703,6 +830,7 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
     let (event_tx, event_rx) = crossbeam_channel::bounded::<SessionEvent>(64);
     let (control_tx, control_rx) = crossbeam_channel::unbounded::<SessionControl>();
     let (stdin_tx, stdin_rx) = crossbeam_channel::unbounded::<StdinMsg>();
+    let stats = Arc::new(Mutex::new(SessionStats::default()));
 
     Ok(PreparedSession {
         pid,
@@ -720,6 +848,7 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
         stdout_rx,
         event_tx,
         event_rx,
+        stats,
     })
 }
 
@@ -750,6 +879,8 @@ fn start_session(
     let session_id_owned = session_id.to_owned();
     let session_write_tx = write_tx.clone();
     let session_done_tx = done_tx.clone();
+    let actor_stats = prepared.stats.clone();
+    let handle_stats = prepared.stats.clone();
     let join = std::thread::spawn(move || {
         run_session_actor(
             session_id_owned,
@@ -760,6 +891,7 @@ fn start_session(
             prepared.control_rx,
             session_write_tx,
             session_done_tx,
+            actor_stats,
         );
     });
 
@@ -770,12 +902,43 @@ fn start_session(
         control_tx: prepared.control_tx,
         stdin_poisoned: false,
         join: Some(join),
+        stats: handle_stats,
     }
 }
 
 // ---------------------------------------------------------------------------
 // process actor — control plane
 // ---------------------------------------------------------------------------
+
+/// Daemon-lifetime totals for sessions that already left the active map. Active
+/// session counters are folded into query responses at read time.
+#[derive(Debug, Default, Clone, Copy)]
+struct ProcessPlaneTotals {
+    sessions_spawned: u64,
+    sessions_spawn_failed: u64,
+    sessions_completed: u64,
+    sessions_terminated: u64,
+    sessions_kill_requested: u64,
+    reducer_input_bytes: u64,
+    reducer_output_bytes: u64,
+    credit_stall_count: u64,
+    credit_stall_ms: f64,
+}
+
+impl ProcessPlaneTotals {
+    fn add_final_stats(&mut self, stats: ProvProcessStatsWire) {
+        self.reducer_input_bytes = self
+            .reducer_input_bytes
+            .saturating_add(stats.reducer_input_bytes);
+        self.reducer_output_bytes = self
+            .reducer_output_bytes
+            .saturating_add(stats.reducer_output_bytes);
+        self.credit_stall_count = self
+            .credit_stall_count
+            .saturating_add(stats.credit_stall_count);
+        self.credit_stall_ms += stats.credit_stall_ms;
+    }
+}
 
 fn poison_stdin(
     sessions: &mut HashMap<String, SessionHandle>,
@@ -795,7 +958,7 @@ fn poison_stdin(
     write_fatal(write_tx, session_id, &reason);
 }
 
-fn teardown_session(mut handle: SessionHandle) {
+fn teardown_session(mut handle: SessionHandle) -> ProvProcessStatsWire {
     let _ = procctl::kill_session_child(handle.pid, "SIGKILL");
     let _ = handle.control_tx.send(SessionControl::Terminate);
     // Dropping the stdin sender unblocks the writer thread; the session actor
@@ -806,11 +969,13 @@ fn teardown_session(mut handle: SessionHandle) {
         // non-blocking sends only — so this join is prompt and deadlock-free.
         let _ = join.join();
     }
+    shared_stats_snapshot(&handle.stats, Instant::now())
 }
 
 fn handle_command(
     command: Command,
     sessions: &mut HashMap<String, SessionHandle>,
+    totals: &mut ProcessPlaneTotals,
     write_tx: &WriteSink,
     done_tx: &crossbeam_channel::Sender<String>,
 ) {
@@ -855,11 +1020,13 @@ fn handle_command(
             };
             match prepare_session(&spec) {
                 Err(message) => {
+                    totals.sessions_spawn_failed = totals.sessions_spawn_failed.saturating_add(1);
                     if let Some(line) = serialize_response(&Response::Error { id, message }) {
                         let _ = write_tx.send(line);
                     }
                 }
                 Ok(prepared) => {
+                    totals.sessions_spawned = totals.sessions_spawned.saturating_add(1);
                     let pid = prepared.pid;
                     let job_protected = prepared.job_protected;
                     // Ordering contract: the acknowledgement MUST be queued
@@ -904,6 +1071,7 @@ fn handle_command(
                     "provStdin seq gap on {session_id}: expected {}, got {seq}",
                     handle.next_stdin_seq
                 );
+                totals.sessions_kill_requested = totals.sessions_kill_requested.saturating_add(1);
                 poison_stdin(sessions, &session_id, write_tx, reason);
                 return;
             }
@@ -928,6 +1096,7 @@ fn handle_command(
         }
         Command::ProvKill { session_id, signal } => {
             if let Some(handle) = sessions.get(&session_id) {
+                totals.sessions_kill_requested = totals.sessions_kill_requested.saturating_add(1);
                 let signal = signal.as_deref().unwrap_or("SIGTERM");
                 // Best effort: the exit event is the source of truth. A failure
                 // here usually means the child is already gone, which is the
@@ -950,15 +1119,67 @@ fn handle_command(
             // Session-scoped teardown: kill the child, stop the reducer, drop
             // the stdin control channel. Idempotent — tearing down an absent
             // session is success because the end state is identical.
+            let mut final_stats = None;
             if let Some(handle) = sessions.remove(&session_id) {
-                teardown_session(handle);
+                let stats = teardown_session(handle);
+                totals.sessions_terminated = totals.sessions_terminated.saturating_add(1);
+                totals.add_final_stats(stats);
+                final_stats = Some(stats);
             }
             if let Some(id) = id
                 && let Some(line) = serialize_response(&Response::ProvTerminated {
                     id,
                     session_id: session_id.clone(),
+                    stats: final_stats,
                 })
             {
+                let _ = write_tx.send(line);
+            }
+        }
+        Command::ProvStats { id, session_id } => {
+            let now = Instant::now();
+            let mut rows = Vec::new();
+            let mut aggregate = ProvProcessAggregateStatsWire {
+                sessions_spawned: totals.sessions_spawned,
+                sessions_spawn_failed: totals.sessions_spawn_failed,
+                sessions_completed: totals.sessions_completed,
+                sessions_terminated: totals.sessions_terminated,
+                sessions_kill_requested: totals.sessions_kill_requested,
+                sessions_active: sessions.len() as u64,
+                reducer_input_bytes: totals.reducer_input_bytes,
+                reducer_output_bytes: totals.reducer_output_bytes,
+                credit_stall_count: totals.credit_stall_count,
+                credit_stall_ms: totals.credit_stall_ms,
+            };
+            for (active_session_id, handle) in sessions.iter() {
+                let stats = shared_stats_snapshot(&handle.stats, now);
+                aggregate.reducer_input_bytes = aggregate
+                    .reducer_input_bytes
+                    .saturating_add(stats.reducer_input_bytes);
+                aggregate.reducer_output_bytes = aggregate
+                    .reducer_output_bytes
+                    .saturating_add(stats.reducer_output_bytes);
+                aggregate.credit_stall_count = aggregate
+                    .credit_stall_count
+                    .saturating_add(stats.credit_stall_count);
+                aggregate.credit_stall_ms += stats.credit_stall_ms;
+                if session_id
+                    .as_ref()
+                    .is_none_or(|wanted| wanted == active_session_id)
+                {
+                    rows.push(ProvProcessSessionStatsWire {
+                        session_id: active_session_id.clone(),
+                        pid: handle.pid,
+                        stats,
+                    });
+                }
+            }
+            rows.sort_by(|left, right| left.session_id.cmp(&right.session_id));
+            if let Some(line) = serialize_response(&Response::ProvStats {
+                id,
+                aggregate,
+                sessions: rows,
+            }) {
                 let _ = write_tx.send(line);
             }
         }
@@ -980,11 +1201,12 @@ pub(crate) fn run_prov_process_actor(
     // must not self-assign its host process into a job object as a side effect.
     let (done_tx, done_rx) = crossbeam_channel::unbounded::<String>();
     let mut sessions: HashMap<String, SessionHandle> = HashMap::new();
+    let mut totals = ProcessPlaneTotals::default();
     loop {
         crossbeam_channel::select! {
             recv(prov_rx) -> command => {
                 let Ok(command) = command else { break };
-                handle_command(command, &mut sessions, &write_tx, &done_tx);
+                handle_command(command, &mut sessions, &mut totals, &write_tx, &done_tx);
             }
             recv(done_rx) -> done => {
                 let Ok(session_id) = done else { continue };
@@ -996,6 +1218,9 @@ pub(crate) fn run_prov_process_actor(
                     if let Some(join) = handle.join.take() {
                         let _ = join.join();
                     }
+                    let stats = shared_stats_snapshot(&handle.stats, Instant::now());
+                    totals.sessions_completed = totals.sessions_completed.saturating_add(1);
+                    totals.add_final_stats(stats);
                 }
             }
         }
