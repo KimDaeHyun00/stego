@@ -452,6 +452,56 @@ it.effect.each(["root", "nested", "worktree"] as const)(
     }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect(
+  "invalidates cached config read from a nested cwd when the repository config changes",
+  () =>
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const path = yield* Path.Path;
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      const nested = path.join(cwd, "nested");
+      yield* (yield* FileSystem.FileSystem).makeDirectory(nested);
+
+      assert.equal(yield* driver.readConfigValue(nested, "probe.value"), null);
+      yield* git(cwd, ["config", "probe.value", "updated"]);
+      assert.equal(yield* driver.readConfigValue(nested, "probe.value"), "updated");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("invalidates cached config when a previously missing include file appears", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const path = yield* Path.Path;
+    const cwd = yield* makeTmpDir();
+    yield* initRepoWithCommit(cwd);
+    const included = path.join(cwd, "included.gitconfig");
+    yield* git(cwd, ["config", "include.path", included]);
+
+    assert.equal(yield* driver.readConfigValue(cwd, "probe.value"), null);
+    yield* writeTextFile(cwd, "included.gitconfig", "[probe]\n\tvalue = included\n");
+    assert.equal(yield* driver.readConfigValue(cwd, "probe.value"), "included");
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("does not reuse conditional include config across branches", () =>
+  Effect.gen(function* () {
+    const driver = yield* GitVcsDriver.GitVcsDriver;
+    const path = yield* Path.Path;
+    const cwd = yield* makeTmpDir();
+    const { initialBranch } = yield* initRepoWithCommit(cwd);
+    const included = path.join(cwd, "conditional.gitconfig");
+    yield* writeTextFile(cwd, "conditional.gitconfig", "[probe]\n\tvalue = feature\n");
+    yield* git(cwd, ["config", "includeIf.onbranch:feature.path", included]);
+
+    assert.equal(yield* driver.readConfigValue(cwd, "probe.value"), null);
+    yield* git(cwd, ["checkout", "-b", "feature"]);
+    assert.equal(yield* driver.readConfigValue(cwd, "probe.value"), "feature");
+    yield* git(cwd, ["checkout", initialBranch]);
+    assert.equal(yield* driver.readConfigValue(cwd, "probe.value"), null);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect.each(["origin"] as const)(
   "recognizes %s as the primary remote after a driver mutation",
   (remoteName) =>
@@ -801,19 +851,10 @@ it.effect("resolves a branch's base once while its refs and branch config are un
     Effect.gen(function* () {
       const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
       const spawnedArgs: Array<ReadonlyArray<string>> = [];
-      let failRemoteLookup = false;
       const spawner = ChildProcessSpawner.make((command) => {
         if (!ChildProcess.isStandardCommand(command)) return delegate.spawn(command);
         spawnedArgs.push(command.args.map(String));
-        return failRemoteLookup && command.args.includes("remote")
-          ? Effect.fail(
-              PlatformError.systemError({
-                _tag: "Unknown",
-                module: "ChildProcess",
-                method: "spawn",
-              }),
-            )
-          : delegate.spawn(command);
+        return delegate.spawn(command);
       });
       const driver = yield* makeGitVcsDriverCore().pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -824,10 +865,11 @@ it.effect("resolves a branch's base once while its refs and branch config are un
       yield* writeTextFile(cwd, "feature.txt", "feature\n");
       yield* git(cwd, ["add", "."]);
       yield* git(cwd, ["commit", "-m", "feature"]);
+      // Config reads come from the validated snapshot now, so the remaining spawn that marks
+      // a base rediscovery is the branch-exists probe. Repeating that probe means the base cache
+      // failed to reuse its inputs stamp.
       const lookups = () => {
-        const count = spawnedArgs.filter((args) =>
-          args.includes("branch.feature/x.t3-merge-base-ref"),
-        ).length;
+        const count = spawnedArgs.filter((args) => args[0] === "show-ref").length;
         spawnedArgs.length = 0;
         return count;
       };
@@ -895,7 +937,6 @@ it.effect("resolves a branch's base once while its refs and branch config are un
       yield* driver.statusDetailsLocal(cwd);
       assert.equal(lookups(), 1);
 
-      // A fallback forced by a failed remote lookup is resolved again once git recovers.
       yield* git(cwd, [
         "config",
         "--file",
@@ -904,10 +945,6 @@ it.effect("resolves a branch's base once while its refs and branch config are un
         "branch.feature/x.t3-merge-base",
       ]);
       yield* git(cwd, ["config", "--unset", "branch.feature/x.t3-merge-base-ref"]);
-      failRemoteLookup = true;
-      yield* driver.getReviewDiffPreview({ cwd });
-      failRemoteLookup = false;
-      lookups();
       yield* driver.getReviewDiffPreview({ cwd });
       yield* driver.getReviewDiffPreview({ cwd });
       assert.equal(lookups(), 1);

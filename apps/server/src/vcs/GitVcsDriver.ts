@@ -51,6 +51,7 @@ import {
 } from "./GitVcsDriverCore.ts";
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
+import { gitConfigSnapshotGetRegexpStdout, readGitConfigSnapshot } from "./gitConfigSnapshot.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -1335,19 +1336,50 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     "core.ignorestat=false",
   ];
 
-  // One read for sparse checkout and the config deciding the blobs of unchanged files.
-  const readCaptureConfig = (cwd: string) =>
-    execute({
-      operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
+  const captureConfigPattern =
+    /^(core\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|precomposeunicode|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\..*)$/;
+  // One read for sparse checkout and the config deciding the blobs of unchanged files. Effective
+  // config is stable across captures, so a snapshot validated by every origin file replaces the
+  // repeated probe; includes with branch-dependent activation deliberately disable that cache.
+  const readCaptureConfig = (cwd: string, dependencyBase?: string) =>
+    readGitConfigSnapshot({
+      lane: "GitConfigSnapshot",
       cwd,
-      args: [
-        "config",
-        "--null",
-        "--get-regexp",
-        "^(core\\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|precomposeunicode|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\\..*)$",
-      ],
-      allowNonZeroExit: true,
-    });
+      ...(dependencyBase === undefined ? {} : { dependencyBase }),
+      fileSystem,
+      path,
+      read: (configCwd, args) =>
+        execute({
+          operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
+          cwd: configCwd,
+          args,
+          allowNonZeroExit: true,
+        }).pipe(Effect.orElseSucceed(() => null)),
+    }).pipe(
+      Effect.flatMap((snapshot) => {
+        if (snapshot !== null) {
+          const stdout = gitConfigSnapshotGetRegexpStdout(snapshot, captureConfigPattern);
+          return Effect.succeed({
+            exitCode: stdout.length === 0 ? 1 : 0,
+            stdout,
+            stderr: "",
+            stdoutTruncated: false,
+            stderrTruncated: false,
+          });
+        }
+        return execute({
+          operation: VcsProcess.CHECKPOINT_CAPTURE_OPERATION,
+          cwd,
+          args: [
+            "config",
+            "--null",
+            "--get-regexp",
+            "^(core\\.(sparsecheckout|autocrlf|eol|filemode|symlinks|ignorecase|precomposeunicode|checkstat|trustctime|ignorestat|attributesfile|checkroundtripencoding)|filter\\..*)$",
+          ],
+          allowNonZeroExit: true,
+        });
+      }),
+    );
 
   // The working-tree root is never ignored. Probe a subdirectory without the trailing slash
   // Git adds to ".", which a blank or whitespace-only ignore line matches as an empty pattern.
@@ -1383,7 +1415,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       const { headMoves, config, workspaceIgnored } = yield* Effect.all(
         {
           headMoves: head === undefined ? Effect.succeed([]) : readHeadMoves(input.cwd),
-          config: readCaptureConfig(input.cwd),
+          config: readCaptureConfig(input.cwd, topLevel ?? (prefix === "" ? input.cwd : undefined)),
           workspaceIgnored: isWorkspaceIgnored(input.cwd, prefix),
         },
         { concurrency: "unbounded" },
@@ -2367,7 +2399,10 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
         }),
         fingerprint: Effect.gen(function* () {
-          const config = yield* readCaptureConfig(input.cwd);
+          const config = yield* readCaptureConfig(
+            input.cwd,
+            topLevel ?? (prefix === "" ? input.cwd : undefined),
+          );
           return yield* captureIndexes.fingerprint({
             cwd: input.cwd,
             config: `${config.exitCode}\0${config.stdout}`,
