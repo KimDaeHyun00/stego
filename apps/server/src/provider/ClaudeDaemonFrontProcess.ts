@@ -139,6 +139,11 @@ export class ClaudeDaemonFrontProcess extends Context.Service<
 const daemonFrontError = (reason: string) =>
   new Error(`Provcore Claude daemon-front process failed: ${reason}`);
 
+/** Daemon-front is the default Claude process plane. `off` and `legacy` are the
+ * rollout escape hatches; `shadow` and `mirror` remain exclusive experimental modes. */
+export const claudeDaemonFrontModeEnabled = (mode: string | undefined): boolean =>
+  mode === undefined || mode === "daemon-front";
+
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 type DaemonfrontFatalReason =
@@ -302,6 +307,7 @@ class DaemonFrontSpawnedProcess implements ClaudeSpawnedProcess {
   signalCode: NodeJS.Signals | null = null;
   jobProtectedValue: boolean | undefined;
   pidValue: number | undefined;
+  private exitNotified = false;
   private pendingError: Error | undefined;
   private deliveringPendingError = false;
   private readonly control: DaemonFrontControl;
@@ -368,6 +374,8 @@ class DaemonFrontSpawnedProcess implements ClaudeSpawnedProcess {
   }
 
   noteExit(code: number | null, signal: NodeJS.Signals | null): void {
+    if (this.exitNotified) return;
+    this.exitNotified = true;
     this.exitCode = code;
     this.signalCode = signal;
     if (!this.stdin.destroyed) this.stdin.destroy();
@@ -382,11 +390,20 @@ class DaemonFrontSpawnedProcess implements ClaudeSpawnedProcess {
     this.noteExit(null, signal);
   }
 
+  /** A daemon-front fatal ends the process-plane session without a child exit
+   * frame. Emit the unknown-status exit after the error so the SDK transport can
+   * finish even when readline observes the stream error first. */
+  noteFatalExit(): void {
+    this.killed = true;
+    this.noteExit(null, null);
+  }
+
   fail(error: Error): void {
     if (!this.stdout.destroyed) this.stdout.destroy(error);
     if (!this.stdin.destroyed) this.stdin.destroy();
     this.pendingError ??= error;
     this.deliverPendingError();
+    this.noteFatalExit();
   }
 
   private deliverPendingError(): void {
@@ -445,12 +462,12 @@ const writeProxy = (state: SessionState, bytes: Buffer) =>
 export const layer = Layer.effect(
   ClaudeDaemonFrontProcess,
   Effect.gen(function* () {
-    // Opt-in process-plane cutover. The gate precedes the daemon client so an
-    // unset mode never even spawns the daemon: zero sessions, zero transport.
+    // Default-on process plane. The gate still precedes the daemon client, so
+    // explicit off/legacy/shadow/mirror modes never spawn the daemon from here.
     // `STEGO_PROVCORE_CLAUDE_MODE` is single-valued, so daemon-front cannot
     // combine with shadow or mirror; the adapter documents why that is wanted.
     const layerEnvironment = yield* HostProcess.Environment;
-    if (layerEnvironment.STEGO_PROVCORE_CLAUDE_MODE !== "daemon-front") {
+    if (!claudeDaemonFrontModeEnabled(layerEnvironment.STEGO_PROVCORE_CLAUDE_MODE)) {
       return ClaudeDaemonFrontProcess.of({
         daemonPid: Effect.succeedNone,
         openClaudeSession: Effect.fn("ClaudeDaemonFrontProcess.openClaudeSession.disabled")(
@@ -741,25 +758,30 @@ export const layer = Layer.effect(
         }),
       );
 
+    // Daemon capabilities are transport-static. Cache both yes and no answers:
+    // a missing/old daemon must fall back once, not pay a spawn/handshake failure
+    // in the first turn of every query.
+    const processPlaneAvailable = yield* Effect.cached(
+      poold.capabilities.pipe(
+        // `prov-process-stats` is part of the rollout gate: an older daemon can
+        // run the process plane but cannot supply the byte/credit evidence this
+        // rollout is meant to measure, so it falls back instead of flying blind.
+        Effect.map(
+          (capabilities) =>
+            capabilities.includes("prov-process") && capabilities.includes("prov-process-stats"),
+        ),
+        Effect.catch((error) =>
+          Effect.logWarning("Provcore Claude daemon-front process plane unavailable", {
+            cause: error,
+          }).pipe(Effect.as(false)),
+        ),
+      ),
+    );
+
     const openClaudeSession = Effect.fn("ClaudeDaemonFrontProcess.openClaudeSession")(
       function* (input: { readonly providerSessionId: string }) {
         if (daemonDegraded) return Option.none<ClaudeDaemonFrontSession>();
-        const available = yield* poold.capabilities.pipe(
-          // `prov-process-stats` is part of the rollout gate: an older daemon can
-          // run the process plane but cannot supply the byte/credit evidence this
-          // canary is meant to measure, so it falls back instead of flying blind.
-          Effect.map(
-            (capabilities) =>
-              capabilities.includes("prov-process") && capabilities.includes("prov-process-stats"),
-          ),
-          Effect.catch((error) =>
-            Effect.logWarning("Provcore Claude daemon-front process plane unavailable", {
-              providerSessionId: input.providerSessionId,
-              cause: error,
-            }).pipe(Effect.as(false)),
-          ),
-        );
-        if (!available) return Option.none<ClaudeDaemonFrontSession>();
+        if (!(yield* processPlaneAvailable)) return Option.none<ClaudeDaemonFrontSession>();
 
         const factory: FactoryState = {
           providerSessionId: input.providerSessionId,

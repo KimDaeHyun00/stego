@@ -47,27 +47,31 @@ vp run dev
 - **Trace tuning:** `STEGO_TRACE_FILE`, `STEGO_TRACE_MAX_BYTES`, `STEGO_TRACE_MAX_FILES`, `STEGO_TRACE_MIN_LEVEL`, `STEGO_TRACE_TIMING_ENABLED`.
 - **Instrumentation rules:** Trace operation boundaries via `Effect.fn("Service.operation")` (see [Effect services](../internals/02_effect-services.md)). Put high-cardinality IDs/paths on span attributes, never on metric labels.
 
-## Claude daemon-front canary
+## Claude daemon-front process plane
 
-The daemon-front Claude process plane is opt-in and intended for a canary server, not yet as the default. Enable it in the server environment before startup, normally together with metrics/log export:
+The daemon-front Claude process plane is on by default: an unset `STEGO_PROVCORE_CLAUDE_MODE` and the explicit value `daemon-front` are equivalent. `shadow` and `mirror` remain exclusive experimental modes. The rollout escape hatches are evaluated at server startup:
 
 ```sh
-export STEGO_PROVCORE_CLAUDE_MODE=daemon-front
-export STEGO_OTLP_METRICS_URL=http://localhost:4318/v1/metrics
-export STEGO_OTLP_LOGS_URL=http://localhost:4318/v1/logs
+# Strong kill switch: do not spawn or probe the Claude daemon-front plane.
+export STEGO_PROVCORE_CLAUDE_MODE=off
+
+# Explicitly stay on the legacy local process plane.
+export STEGO_PROVCORE_CLAUDE_MODE=legacy
 ```
 
-Canary review uses low-cardinality metrics only:
+A custom process spawner still replaces the whole process plane; the daemon never interposes on it. When the daemon binary or required capabilities are unavailable, the first probe falls back to the legacy local spawn and the negative result is cached for the server process, so later queries do not pay repeated spawn/handshake failures. Restarting the server is also the way to re-probe a daemon that was installed or fixed after startup.
 
-- `t3_provcore_daemonfront_sessions_total{outcome}`: `opened` versus `legacy_fallback_custom_spawner`, `legacy_fallback_unavailable`, and `spawn_failed`.
-- `t3_provcore_daemonfront_fatal_total{reason}`: should stay at zero in a healthy canary; `daemon_death` and `protocol_error` are rollback-class signals.
+Review uses low-cardinality metrics only:
+
+- `t3_provcore_daemonfront_sessions_total{outcome}`: `opened` versus `legacy_fallback_custom_spawner`, `legacy_fallback_unavailable`, and `spawn_failed`. A one-time `legacy_fallback_unavailable` on a host without a usable daemon is expected; a growing or repeated fallback rate needs explanation.
+- `t3_provcore_daemonfront_fatal_total{reason}`: should stay at zero in a healthy rollout; `daemon_death` and `protocol_error` are rollback-class signals.
 - `t3_provcore_daemonfront_session_duration_ms`: lifetime distribution of daemon-front child sessions.
 - `t3_provcore_daemonfront_bytes_total{direction}`: `raw_in` is child stdout fed to the reducer and `reduced_out` is the admitted reduced stream, so their ratio is the real-world reduction measurement.
 - `t3_provcore_daemonfront_credit_stall_total`: output-credit stall intervals. Occasional stalls are expected because the initial window is intentionally smaller than large bursts; correlate persistent non-completion with the per-session stall fields in evidence logs.
 
 Per-query evidence is in structured logs, not metric labels: `Provcore Claude daemon-front process opened`, `Provcore Claude daemon-front session evidence` (terminal bytes, credit stalls, exit/terminate/fatal outcome), `Provcore Claude daemon-front fell back to legacy local spawn`, and fatal warnings. These records carry provider/daemon session IDs for incident reconstruction.
 
-Rollback is to restart the server without `STEGO_PROVCORE_CLAUDE_MODE=daemon-front`. Already-open daemon-front queries cannot be converted mid-flight; close or restart affected threads. Do not make daemon-front the default until a canary shows an explained fallback rate, no sustained fatal rate, expected byte reduction, and no credit-stall-driven stuck sessions.
+Rollback is to restart the server with `STEGO_PROVCORE_CLAUDE_MODE=legacy` (or `off` for a complete bypass). Already-open daemon-front queries cannot be converted mid-flight; close or restart affected threads. Roll back if fallback behavior is unexplained, fatal sessions recur, byte reduction disappears, or credit stalls produce stuck sessions.
 
 ## Heap snapshots
 

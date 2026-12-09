@@ -1875,7 +1875,9 @@ export const layerQueryRunner: Layer.Layer<
       // A custom spawner is the escape hatch: it replaces the whole process plane, so the
       // daemon never interposes on it. `STEGO_PROVCORE_CLAUDE_MODE` is single-valued; when it
       // is daemon-front, shadow and mirror self-disable, so no mode arbitration is needed here.
-      const daemonFrontMode = hostEnvironment.STEGO_PROVCORE_CLAUDE_MODE === "daemon-front";
+      const daemonFrontMode = ClaudeDaemonFrontProcess.claudeDaemonFrontModeEnabled(
+        hostEnvironment.STEGO_PROVCORE_CLAUDE_MODE,
+      );
       const reportDaemonFrontFallback = (
         outcome: "legacy_fallback_custom_spawner" | "legacy_fallback_unavailable",
         reason: string,
@@ -15488,6 +15490,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 } else {
                   yield* endSubagentsOfReplacedQuery(context);
                 }
+                // Clean close keeps lastTurn for the post-close handoff paths. A
+                // transport failure has already finalized that turn above; dropping
+                // the reference here keeps fatal daemon teardown from rooting the
+                // whole last-turn graph through the SDK query hooks.
+                if (exit._tag === "Failure") context.lastTurn = null;
               }),
             ),
             Effect.ensuring(Deferred.succeed(closed, undefined)),
