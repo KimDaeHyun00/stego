@@ -63,7 +63,7 @@ fn now_ms() -> u64 {
 // cannot accidentally widen the production daemon contract.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum ScanWireProvider {
+pub(crate) enum ScanWireProvider {
     Claude,
     Codex,
 }
@@ -83,7 +83,7 @@ impl From<ScanWireProvider> for Provider {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum Command {
+pub(crate) enum Command {
     Hello {
         id: u64,
     },
@@ -252,6 +252,52 @@ enum Command {
         id: u64,
         session_id: String,
     },
+    // -----------------------------------------------------------------------
+    // Process plane (M6-S5): the daemon owns spawned provider children.
+    // provSpawn is id-correlated; the byte/control plane below is
+    // fire-and-forget exactly like provInBytes/provInEof.
+    // -----------------------------------------------------------------------
+    ProvSpawn {
+        id: u64,
+        session_id: String,
+        /// Data-plane mode. Only "reducer" (or absent) is currently supported.
+        #[serde(default)]
+        mode: Option<String>,
+        /// argv[0] is the program; the rest are arguments. Rust std quoting
+        /// rules apply on Windows, matching what Node would have spawned.
+        argv: Vec<String>,
+        /// Node spawn parity: a supplied environment fully REPLACES the
+        /// inherited one; absent inherits the daemon environment.
+        #[serde(default)]
+        env: Option<std::collections::BTreeMap<String, String>>,
+        #[serde(default)]
+        cwd: Option<String>,
+        #[serde(default)]
+        config: ProvConfigWire,
+    },
+    ProvStdin {
+        session_id: String,
+        seq: u64,
+        /// base64-encoded stdin bytes for the child.
+        bytes: String,
+    },
+    ProvStdinClose {
+        session_id: String,
+    },
+    ProvKill {
+        session_id: String,
+        /// Node-style signal name ("SIGTERM", "SIGKILL", ...). Windows treats
+        /// every signal as terminate. Default: SIGTERM.
+        #[serde(default)]
+        signal: Option<String>,
+    },
+    ProvTerminate {
+        session_id: String,
+        /// Optional correlation id; when present a provTerminated response
+        /// confirms the teardown.
+        #[serde(default)]
+        id: Option<u64>,
+    },
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -290,7 +336,7 @@ pub struct AffinityWireEntry {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum Response {
+pub(crate) enum Response {
     Hello {
         id: u64,
         protocol_version: u32,
@@ -410,6 +456,18 @@ enum Response {
     },
     ProvClosed {
         id: u64,
+    },
+    ProvSpawned {
+        id: u64,
+        session_id: String,
+        pid: u32,
+        /// Whether the child is inside the daemon's process-tree protection
+        /// (Windows job object). False means daemon death can orphan the tree.
+        job_protected: bool,
+    },
+    ProvTerminated {
+        id: u64,
+        session_id: String,
     },
     Error {
         id: u64,
@@ -577,6 +635,9 @@ fn command_id(command: &Command) -> u64 {
         Command::UsageUnsubscribe { .. } => unreachable!("usageUnsubscribe handled above"),
         Command::ProvOpen { id, .. } | Command::ProvClose { id, .. } => *id,
         Command::ProvInBytes { .. } | Command::ProvInEof { .. } => 0,
+        Command::ProvSpawn { id, .. } => *id,
+        Command::ProvTerminate { id, .. } => id.unwrap_or(0),
+        Command::ProvStdin { .. } | Command::ProvStdinClose { .. } | Command::ProvKill { .. } => 0,
     }
 }
 
@@ -2120,9 +2181,12 @@ fn prov_event_json(event: &provcore::ProvEvent) -> String {
     }
 }
 
-fn emit_prov_batches(
+/// Shared batch serializer for every session type that emits provcore batches:
+/// the ingestion plane (provOpen) and the process plane (provSpawn). Batches
+/// are monotonically sequenced per session by the caller-owned `batch_seq`.
+pub(crate) fn write_prov_batches(
     session_id: &str,
-    state: &mut ProvSessionState,
+    batch_seq: &mut u64,
     batches: Vec<provcore::Batch>,
     write_tx: &crossbeam_channel::Sender<String>,
 ) {
@@ -2130,7 +2194,7 @@ fn emit_prov_batches(
         if batch.events.is_empty() {
             continue;
         }
-        state.batch_seq += 1;
+        *batch_seq += 1;
         let events = batch
             .events
             .iter()
@@ -2140,10 +2204,19 @@ fn emit_prov_batches(
         let session = serde_json::to_string(session_id).expect("string serialization");
         let line = format!(
             "{{\"type\":\"provEvents\",\"sessionId\":{session},\"batchSeq\":{},\"events\":[{events}]}}",
-            state.batch_seq
+            *batch_seq
         );
         let _ = write_tx.send(line);
     }
+}
+
+fn emit_prov_batches(
+    session_id: &str,
+    state: &mut ProvSessionState,
+    batches: Vec<provcore::Batch>,
+    write_tx: &crossbeam_channel::Sender<String>,
+) {
+    write_prov_batches(session_id, &mut state.batch_seq, batches, write_tx);
 }
 
 #[allow(clippy::map_entry)] // duplicate-open rejection must distinguish the error branch
@@ -2399,6 +2472,7 @@ enum Dispatch {
     Scan(Command),
     Usage(Command),
     Prov(Command),
+    ProvProcess(Command),
     Hello(u64),
 }
 
@@ -2431,10 +2505,15 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::ProvInBytes { .. }
         | Command::ProvInEof { .. }
         | Command::ProvClose { .. } => Dispatch::Prov(command),
+        Command::ProvSpawn { .. }
+        | Command::ProvStdin { .. }
+        | Command::ProvStdinClose { .. }
+        | Command::ProvKill { .. }
+        | Command::ProvTerminate { .. } => Dispatch::ProvProcess(command),
     }
 }
 
-fn serialize_response(response: &Response) -> Option<String> {
+pub(crate) fn serialize_response(response: &Response) -> Option<String> {
     match serde_json::to_string(response) {
         Ok(line) => Some(line),
         Err(error) => {
@@ -2459,6 +2538,7 @@ where
     let (scan_tx, scan_rx) = crossbeam_channel::unbounded::<Command>();
     let (usage_tx, usage_rx) = crossbeam_channel::unbounded::<Command>();
     let (prov_tx, prov_rx) = crossbeam_channel::unbounded::<Command>();
+    let (prov_process_tx, prov_process_rx) = crossbeam_channel::unbounded::<Command>();
     let (write_tx, write_rx) = crossbeam_channel::unbounded::<String>();
     let stdout_failed = Arc::new(AtomicBool::new(false));
 
@@ -2519,6 +2599,13 @@ where
         let prov_write = write_tx.clone();
         let prov = scope.spawn(move || run_prov_actor(prov_rx, prov_write));
 
+        // Process-plane actor (M6-S5): daemon-owned provider child processes.
+        // Reducer work lives on per-session threads; this actor is control-plane only.
+        let prov_process_write = write_tx.clone();
+        let prov_process = scope.spawn(move || {
+            crate::prov_process::run_prov_process_actor(prov_process_rx, prov_process_write)
+        });
+
         // stdin reader loop (this thread): parse and dispatch.
         for line in input.lines() {
             let Ok(line) = line else {
@@ -2545,6 +2632,7 @@ where
                                 "usage-incremental",
                                 "usage-summary",
                                 "provcore",
+                                "prov-process",
                             ],
                         };
                         if let Some(line) = serialize_response(&response)
@@ -2573,6 +2661,11 @@ where
                             break;
                         }
                     }
+                    Dispatch::ProvProcess(command) => {
+                        if prov_process_tx.send(command).is_err() {
+                            break;
+                        }
+                    }
                 },
                 Err(error) => {
                     let response = Response::Error {
@@ -2594,10 +2687,12 @@ where
         drop(scan_tx);
         drop(usage_tx);
         drop(prov_tx);
+        drop(prov_process_tx);
         let _ = pool.join();
         let _ = scan.join();
         let _ = usage.join();
         let _ = prov.join();
+        let _ = prov_process.join();
         drop(write_tx);
         let _ = writer.join();
     });
@@ -2628,6 +2723,7 @@ mod tests {
                 "usage-incremental",
                 "usage-summary",
                 "provcore",
+                "prov-process",
             ],
         })
         .expect("response serializes");
@@ -2637,7 +2733,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process"]
             })
         );
     }

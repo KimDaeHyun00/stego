@@ -864,6 +864,7 @@ dependencies = [
  "chrono-tz",
  "criterion",
  "crossbeam-channel",
+ "libc",
  "notify",
  "provcore",
  "rayon",

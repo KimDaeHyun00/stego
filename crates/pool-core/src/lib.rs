@@ -1,6 +1,8 @@
 pub mod engine;
 pub mod kernel;
 pub mod legacy_import;
+pub mod procctl;
+pub mod prov_process;
 pub mod scan;
 pub mod types;
 pub mod usage_aggregate;
