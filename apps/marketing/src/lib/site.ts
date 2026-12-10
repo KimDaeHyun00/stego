@@ -6,3 +6,6 @@ export const GITHUB_TRADEMARK_URL = `${GITHUB_REPOSITORY_URL}/blob/main/TRADEMAR
 export const GITHUB_ARCHITECTURE_URL = `${GITHUB_REPOSITORY_URL}/blob/main/docs/ARCHITECTURE.md`;
 export const GITHUB_BRAND_URL = `${GITHUB_REPOSITORY_URL}/blob/main/docs/BRAND.md`;
 export const GITHUB_BENCHMARK_URL = `${GITHUB_REPOSITORY_URL}/blob/main/crates/transcript-scan/RESULTS.md`;
+export const GITHUB_SCAN_BENCHMARK_URL = GITHUB_BENCHMARK_URL;
+export const GITHUB_INGESTION_BENCHMARK_URL = `${GITHUB_REPOSITORY_URL}/blob/main/crates/provcore/RESULTS.md`;
+export const GITHUB_USAGE_BENCHMARK_URL = `${GITHUB_REPOSITORY_URL}/blob/main/crates/pool-core/RESULTS.md`;

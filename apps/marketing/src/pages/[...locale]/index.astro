@@ -2,16 +2,17 @@
 import Layout from "../../layouts/Layout.astro";
 import { messagesFor } from "../../i18n";
 import { localeStaticPaths } from "../../i18n/locales";
-import { withBase } from "../../lib/paths";
 import { RELEASES_URL, type DownloadTargetId } from "../../lib/releases";
 import { softwareJsonLd } from "../../lib/seo";
 import {
   GITHUB_ARCHITECTURE_URL,
-  GITHUB_BENCHMARK_URL,
   GITHUB_LICENSE_URL,
   GITHUB_NOTICE_URL,
   GITHUB_RELEASES_URL,
   GITHUB_REPOSITORY_URL,
+  GITHUB_SCAN_BENCHMARK_URL,
+  GITHUB_INGESTION_BENCHMARK_URL,
+  GITHUB_USAGE_BENCHMARK_URL,
 } from "../../lib/site";
 
 export const getStaticPaths = localeStaticPaths;
@@ -19,7 +20,6 @@ export const getStaticPaths = localeStaticPaths;
 const { locale } = Astro.props;
 const t = messagesFor(locale).home;
 const homeDescription = messagesFor(locale).layout.defaultDescription;
-const logoMark = withBase("/brand/logo-mark.svg");
 
 const downloadRows = [
   { id: "windows-x64", os: "Windows", label: "x64", detail: ".exe / .msi" },
@@ -28,167 +28,84 @@ const downloadRows = [
   { id: "macos-x64", os: "macOS", label: "Intel (x64)", detail: ".dmg / .pkg" },
   { id: "linux-x64", os: "Linux", label: "x86_64", detail: "AppImage / .deb / .rpm" },
   { id: "linux-arm64", os: "Linux", label: "arm64", detail: "AppImage / .deb / .rpm" },
-] satisfies ReadonlyArray<{
-  id: DownloadTargetId;
-  os: string;
-  label: string;
-  detail: string;
-}>;
+] satisfies ReadonlyArray<{ id: DownloadTargetId; os: string; label: string; detail: string }>;
 
-const scanBars = [
-  { label: t.performanceScanBarLabels.typescriptBaseline, value: "1×", width: "17%" },
-  { label: t.performanceScanBarLabels.claudeScanCache, value: "5.68×", width: "98%" },
-  { label: t.performanceScanBarLabels.codexScanCache, value: "5.82×", width: "100%" },
-];
+const maxMs = Math.max(...t.performanceChart.bars.map((bar) => Number.parseFloat(bar.ms)));
+const pairKeys = ["scanClaude", "scanCodex", "terminal", "usage"] as const;
+const chartPairs = pairKeys.map((key, index) => ({
+  label: t.performanceChart.pairLabels[key],
+  bars: t.performanceChart.bars.slice(index * 2, index * 2 + 2),
+}));
+const pillars = [...new Set(t.measurement.cases.map((entry) => entry.pillar))];
+const providers = [...new Set(t.measurement.cases.map((entry) => entry.provider))];
+const labelFor = (kind: "pillar" | "provider", id: string) =>
+  t.measurement.cases.find((entry) => entry[kind] === id)?.[kind === "pillar" ? "pillarLabel" : "providerLabel"] ?? id;
+const commandsText = t.installCommands.join("\n");
 ---
 
-<Layout
-  title={t.title}
-  description={t.description}
-  jsonLd={[softwareJsonLd(homeDescription)]}
-  locale={locale}
-  localizedPath="/"
->
+<Layout title={t.title} description={t.description} jsonLd={[softwareJsonLd(homeDescription)]} locale={locale} localizedPath="/">
   <section class="hero">
-    <div class="hero-dots" aria-hidden="true"></div>
-    <div class="container hero-inner">
+    <div class="container hero-grid">
       <div class="hero-copy">
-        <p class="hero-eyebrow eyebrow" data-rise>
-          <span class="eyebrow-pixel" aria-hidden="true"></span>{t.heroEyebrow}
-        </p>
-        <h1 class="hero-title display">
-          {t.heroTitle.map((line, index) => (
-            <span
-              class:list={["hero-line", index === 1 && "is-accent"]}
-              data-rise
-              style={`--d:${90 + index * 90}ms`}
-            >
-              {line}
-            </span>
-          ))}
+        <h1 class="hero-title">
+          {t.heroTitle.map((line, index) => <span data-rise style={`--d:${80 + index * 90}ms`}>{line}</span>)}
         </h1>
-        <p class="hero-sub" data-rise style="--d:290ms">{t.heroSub}</p>
-
-        <ul class="hero-proof" data-rise style="--d:360ms" aria-label="Stego highlights">
-          {t.heroProof.map((proof) => <li>{proof}</li>)}
+        <p class="hero-sub" data-rise style="--d:270ms">{t.heroSub}</p>
+        <ul class="hero-facts" data-rise style="--d:340ms">
+          {t.heroFacts.map((fact) => <li>{fact}</li>)}
         </ul>
-
-        <div
-          class="download-widget"
-          data-download-widget
-          data-rise
-          style="--d:440ms"
-          data-label-generic={t.download.generic}
-          data-label-windows={t.download.windows}
-          data-label-windows-arch={t.download.windowsArch}
-          data-label-macos={t.download.macos}
-          data-label-macos-arch={t.download.macosArch}
-          data-label-linux={t.download.linux}
-          data-label-linux-arch={t.download.linuxArch}
-          data-label-view-releases={t.download.viewReleases}
-          data-note-pending={t.download.notePending}
-          data-note-direct={t.download.noteDirect}
-          data-note-fallback={t.download.noteFallback}
-          data-note-error={t.download.noteError}
-          data-status-direct={t.download.directDownload}
-          data-status-releases={t.download.releasesPage}
-          data-status-unavailable={t.download.unavailable}
-        >
-          <div class="hero-actions">
-            <a
-              class="btn btn-primary btn-lg download-primary"
-              href={RELEASES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-primary-download
-            >
-              <svg class="download-arrow" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5"/><path d="M4 20h16"/></svg>
-              <span data-primary-label>{t.download.generic}</span>
-            </a>
-            <a class="btn btn-ghost btn-lg" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.3l2.9 5.88 6.49.94-4.7 4.58 1.11 6.47L12 17.12l-5.8 3.05 1.11-6.47-4.7-4.58 6.49-.94L12 2.3z"/></svg>
-              <span>{t.download.github}</span>
-            </a>
-          </div>
-          <p class="release-note" data-release-note>{t.download.notePending}</p>
-
-          <details class="platform-expander">
-            <summary>
-              <span>{t.download.allPlatforms}</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-            </summary>
-            <div class="platform-list">
-              {downloadRows.map((row) => (
-                <a
-                  class="platform-row"
-                  href={RELEASES_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-download-target={row.id}
-                >
-                  <span class="platform-os">{row.os}</span>
-                  <span class="platform-copy">
-                    <strong>{row.label}</strong>
-                    <small>{row.detail}</small>
-                  </span>
-                  <span class="platform-status" data-target-status>{t.download.releasesPage}</span>
-                </a>
-              ))}
-            </div>
-          </details>
+        <div class="hero-actions" data-rise style="--d:410ms">
+          <a class="btn btn-primary" href="#install">{t.heroPrimary}</a>
+          <a class="btn btn-quiet" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{t.heroSecondary}</a>
         </div>
+        <p class="release-hint" data-rise style="--d:470ms">{t.heroReleaseNote}</p>
       </div>
 
-      <div class="hero-visual" data-rise style="--d:560ms">
-        <div class="visual-frame" aria-label="Stego multi-account pool illustration">
-          <div class="visual-grid" aria-hidden="true"></div>
-          <div class="visual-mark-wrap" aria-hidden="true">
-            <img class="visual-mark" src={logoMark} alt="" width="128" height="128" />
-          </div>
-
-          <div class="pool-card visual-card">
-            <div class="visual-card-head">
-              <span class="status-dot status-dot--ok" aria-hidden="true"></span>
-              <div>
-                <h2>{t.visual.poolTitle}</h2>
-                <p>{t.visual.poolCaption}</p>
-              </div>
+      <div class="hero-stage" data-rise style="--d:520ms">
+        <div class="stage-ledger" aria-hidden="true">
+          {t.performancePillars.map((pillar) => (
+            <div>
+              <strong>{pillar.value}</strong>
+              <span>{pillar.label}</span>
             </div>
-            <div class="account-list">
-              <div class="account-row">
-                <span class="account-light is-ok" aria-hidden="true"></span>
-                <span>{t.visual.accountOne}</span>
-                <span class="usage-bar" aria-hidden="true"><span style="width:42%"></span></span>
-              </div>
-              <div class="account-row">
-                <span class="account-light is-warn" aria-hidden="true"></span>
-                <span>{t.visual.accountTwo}</span>
-                <span class="usage-bar" aria-hidden="true"><span style="width:78%"></span></span>
-              </div>
-              <div class="account-row">
-                <span class="account-light is-ok" aria-hidden="true"></span>
-                <span>{t.visual.accountThree}</span>
-                <span class="usage-bar" aria-hidden="true"><span style="width:12%"></span></span>
-              </div>
+          ))}
+        </div>
+        <div
+          class="pool-lab"
+          data-ui
+          data-pool-lab
+          data-initial-log={t.heroVisual.logInitial}
+          data-fail-log={t.heroVisual.logFailover}
+          data-active-text={t.heroVisual.activeText}
+          data-waiting-text={t.heroVisual.waitingText}
+          data-exhausted-text={t.heroVisual.exhaustedText}
+        >
+          <div class="lab-head">
+            <div><strong>{t.heroVisual.panelTitle}</strong><span>{t.heroVisual.panelCaption}</span></div>
+            <i aria-hidden="true"></i>
+          </div>
+          <div class="lab-grid">
+            <div class="lab-panel">
+              <small>{t.heroVisual.accountsLabel}</small>
+              <p>{t.heroVisual.accountOne}</p>
+              <p>{t.heroVisual.accountTwo}</p>
+              <p>{t.heroVisual.accountThree}</p>
+            </div>
+            <div class="lab-panel chain-panel">
+              <small>{t.heroVisual.chainLabel}</small>
+              <p class="hop hop-claude is-active"><b>{t.heroVisual.stepClaude}</b><em data-claude-state>{t.heroVisual.activeText}</em></p>
+              <p class="hop hop-codex"><b>{t.heroVisual.stepCodex}</b><em data-codex-state>{t.heroVisual.waitingText}</em></p>
+              <p class="hop"><b>{t.heroVisual.stepGemini}</b><em>{t.heroVisual.waitingText}</em></p>
             </div>
           </div>
-
-          <div class="chain-card visual-card">
-            <div class="visual-card-head">
-              <span class="status-dot status-dot--cobalt" aria-hidden="true"></span>
-              <h2>{t.visual.chainTitle}</h2>
+          <div class="lab-log" data-pool-log>{t.heroVisual.logInitial}</div>
+          <div class="lab-bottom">
+            <button class="lab-action" type="button" data-exhaust-pool data-label-exhaust={t.heroVisual.exhaustAction} data-label-reset={t.heroVisual.resetAction}>{t.heroVisual.exhaustAction}</button>
+            <div class="latency">
+              <span>{t.heroVisual.latencyLabel}</span>
+              <strong><s>{t.heroVisual.latencyBefore}</s> → {t.heroVisual.latencyAfter}</strong>
+              <small>{t.heroVisual.latencyCaption}</small>
             </div>
-            <ol class="chain-list">
-              <li class="is-exhausted"><span>1</span>{t.visual.chainStepOne}</li>
-              <li class="is-active"><span>2</span>{t.visual.chainStepTwo}</li>
-              <li><span>3</span>{t.visual.chainStepThree}</li>
-            </ol>
-          </div>
-
-          <div class="rust-chip" aria-hidden="true">
-            <span>{t.visual.rustLabel}</span>
-            <strong>{t.visual.rustValue}</strong>
-            <small>{t.visual.rustCaption}</small>
           </div>
         </div>
       </div>
@@ -198,169 +115,203 @@ const scanBars = [
   <section id="features" class="section features-section">
     <div class="container">
       <div class="section-head" data-reveal>
-        <p class="eyebrow">{t.featuresEyebrow}</p>
-        <h2 class="display">{t.featuresTitle}</h2>
+        <h2>{t.featuresTitle}</h2>
         <p>{t.featuresSub}</p>
       </div>
-
-      <div class="feature-grid">
-        {t.features.map((feature, index) => (
-          <article class="feature-card" data-reveal>
-            <div class="feature-card-top">
-              <span class="feature-index">{String(index + 1).padStart(2, "0")}</span>
-              <span class="feature-pixel" aria-hidden="true"></span>
-            </div>
-            <h3>{feature.title}</h3>
-            <p>{feature.body}</p>
-          </article>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <section id="performance" class="section performance-section">
-    <div class="container performance-inner">
-      <div class="section-head" data-reveal>
-        <p class="eyebrow">{t.performanceEyebrow}</p>
-        <h2 class="display">{t.performanceTitle}</h2>
-        <p>{t.performanceSub}</p>
-      </div>
-
-      <div class="metrics-grid">
-        {t.performanceMetrics.map((metric) => (
-          <div class="metric-card" data-reveal>
-            <strong data-count>{metric.value}</strong>
-            <span>{metric.label}</span>
-            <p>{metric.detail}</p>
-          </div>
-        ))}
-      </div>
-
-      <div class="benchmark-panel tile" data-reveal>
-        <div class="benchmark-chart" aria-hidden="true">
-          {scanBars.map((bar, index) => (
-            <div class="scan-row">
-              <span class="scan-label">{bar.label}</span>
-              <span class="scan-track"><span class="scan-fill" data-scan-fill style={`width:${bar.width};--rd:${160 + index * 110}ms`}></span></span>
-              <span class="scan-value">{bar.value}</span>
-            </div>
+      <div class="command-menu" data-ui data-command-menu data-reveal>
+        <input data-command-filter type="search" placeholder={t.featureSearchPlaceholder} aria-label={t.featureSearchPlaceholder} />
+        <div class="command-list" role="listbox" aria-label={t.featuresTitle}>
+          {t.features.map((feature, index) => (
+            <button class:list={["command-row", index === 0 && "is-selected"]} type="button" role="option" aria-selected={index === 0 ? "true" : "false"} data-command-row>
+              <span class="command-name">{feature.name}</span>
+              <span class="command-detail">{feature.detail}</span>
+              <span class="command-body">{feature.body}</span>
+            </button>
           ))}
         </div>
-        <div class="benchmark-note">
-          <p>{t.performanceNote}</p>
-          <a href={GITHUB_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">
-            {t.performanceLink}
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M8 7h9v9"/></svg>
-          </a>
-        </div>
       </div>
     </div>
   </section>
 
-  <section id="how" class="section how-section">
-    <div class="container how-inner">
-      <div class="how-copy">
-        <p class="eyebrow" data-reveal>{t.howEyebrow}</p>
-        <h2 class="display" data-reveal>{t.howTitle}</h2>
-        <div class="how-steps">
-          {t.howSteps.map((step, index) => (
-            <article class="how-step" data-reveal>
-              <span class="how-step-number">{index + 1}</span>
-              <div>
-                <h3>{step.title}</h3>
-                <p>{step.body}</p>
-              </div>
+  <section id="performance" class="performance-section">
+    <div class="container">
+      <div class="perf-top" data-reveal>
+        <div class="section-head">
+          <h2>{t.performanceTitle}</h2>
+          <p>{t.performanceSub}</p>
+        </div>
+        <div class="pillar-grid" data-ui>
+          {t.performancePillars.map((pillar) => (
+            <article class="pillar">
+              <strong>{pillar.value}</strong>
+              <span>{pillar.label}</span>
+              <p>{pillar.detail}</p>
             </article>
           ))}
         </div>
       </div>
 
-      <div class="chain-diagram" data-reveal aria-hidden="true">
-        <div class="chain-node chain-node--active">
-          <span>Claude pool</span>
-          <small>least-used · 3 accounts</small>
+      <div class="benchmark-field" data-ui data-reveal>
+        <div class="benchmark-headline">
+          <strong>{t.performanceChart.headlineValue}</strong>
+          <span>{t.performanceChart.headlineLabel}</span>
+          <p>{t.performanceChart.note}</p>
         </div>
-        <div class="chain-connector"><span></span></div>
-        <div class="chain-node">
-          <span>Codex pool</span>
-          <small>full-context handoff</small>
+        <div class="benchmark-bars" aria-label={t.performanceChart.note}>
+          {chartPairs.map((pair) => (
+            <section class="bench-pair">
+              <h3>{pair.label}</h3>
+              <div class="bench-pair-track">
+                {pair.bars.map((bar) => {
+                  const size = Math.max(1.5, (Number.parseFloat(bar.ms) / maxMs) * 100);
+                  return (
+                    <div class="bench-item" style={`--size:${size.toFixed(2)}%`}>
+                      <div class="bench-bar-space">
+                        <button type="button" class:list={["bench-bar", `is-${bar.kind}`]} aria-label={`${bar.label}: ${bar.value}`}>
+                          <span class="bench-tip"><b>{bar.value}</b>{bar.label}</span>
+                        </button>
+                      </div>
+                      <div class="bench-readout">
+                        <strong>{bar.value}</strong>
+                        <span>{bar.kind === "before" ? t.measurement.beforeLabel : t.measurement.afterLabel}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
-        <div class="chain-connector"><span></span></div>
-        <div class="chain-node">
-          <span>Gemini pool</span>
-          <small>fallback ready</small>
-        </div>
-        <div class="chain-caption">
-          <span class="caption-pixel"></span>
-          portable handoff · explicit timeline · no loops
+        <div class="benchmark-notes">
+          <p>{t.performanceNote}</p>
+          <nav aria-label="Benchmark notes">
+            <a href={GITHUB_SCAN_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.scan}</a>
+            <a href={GITHUB_INGESTION_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.ingestion}</a>
+            <a href={GITHUB_USAGE_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.usage}</a>
+          </nav>
         </div>
       </div>
     </div>
   </section>
 
-  <section id="install" class="section install-section">
-    <div class="container">
-      <div class="install-panel tile">
-        <div class="install-copy" data-reveal>
-          <p class="eyebrow">{t.installEyebrow}</p>
-          <h2 class="display">{t.installTitle}</h2>
-          <p class="install-body">{t.installBody}</p>
-          <p class="install-note">{t.installNote}</p>
-          <div class="install-actions">
-            <a class="btn btn-primary" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.installReleases}</a>
-            <a class="btn btn-ghost" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.installArchitecture}</a>
-          </div>
+  <section id="how" class="how-section">
+    <h2 class="sr-only">{t.howTitle}</h2>
+    {t.howSteps.map((step, index) => (
+      <article class:list={["how-field", `field-${index}`]} data-reveal>
+        <div class="how-copy">
+          {index === 0 && <h2>{t.howTitle}</h2>}
+          <h3>{step.clause}</h3>
         </div>
-        <div class="terminal" data-reveal aria-label="Stego source install commands">
-          <div class="terminal-head">
-            <span></span><span></span><span></span>
-            <small>stego / source</small>
-          </div>
-          <div class="terminal-body">
-            {t.installCommands.map((command) => (
-              <div class="terminal-line"><span class="terminal-prompt">$</span><code>{command}</code></div>
-            ))}
-            <div class="terminal-line terminal-line--end"><span class="terminal-prompt">$</span><span class="terminal-caret"></span></div>
-          </div>
+        <div class="how-card" data-ui>
+          <small>{step.title}</small>
+          <strong>{step.body}</strong>
+          <ul>{step.rows.map((row) => <li>{row}</li>)}</ul>
+        </div>
+      </article>
+    ))}
+  </section>
+
+  <section class="section measurement-section">
+    <div class="container">
+      <div class="section-head compact" data-reveal>
+        <h2>{t.measurement.title}</h2>
+        <p>{t.measurement.sub}</p>
+      </div>
+      <div class="measure-console" data-ui data-measure-console data-reveal>
+        <div class="measure-output">
+          <small>measurement ledger</small>
+          <dl>
+            <div><dt>{t.measurement.beforeLabel}</dt><dd data-out-before></dd></div>
+            <div><dt>{t.measurement.afterLabel}</dt><dd data-out-after></dd></div>
+            <div><dt>{t.measurement.resultLabel}</dt><dd data-out-result></dd></div>
+            <div><dt>{t.measurement.methodLabel}</dt><dd data-out-method></dd></div>
+            <div><dt>{t.measurement.caveatLabel}</dt><dd data-out-caveat></dd></div>
+          </dl>
+        </div>
+        <div class="measure-controls">
+          <small>{t.measurement.measureLabel}</small>
+          {pillars.map((pillar) => <button type="button" data-pillar={pillar} class:list={[pillar === "scan" && "is-on"]}>{labelFor("pillar", pillar)}</button>)}
+          <small>{t.measurement.providerLabel}</small>
+          {providers.map((provider) => <button type="button" data-provider={provider} class:list={[provider === "claude" && "is-on"]}>{labelFor("provider", provider)}</button>)}
+        </div>
+      </div>
+      <script type="application/json" data-measurement-data set:html={JSON.stringify(t.measurement.cases)}></script>
+    </div>
+  </section>
+
+  <section id="install" class="section install-section">
+    <div class="container install-grid">
+      <div class="install-copy" data-reveal>
+        <h2>{t.installTitle}</h2>
+        <p>{t.installBody}</p>
+        <div class="terminal" data-ui>
+          <small>stego / source</small>
+          {t.installCommands.map((command) => <div><span>$</span><code>{command}</code></div>)}
+        </div>
+        <p class="install-note">{t.installNote}</p>
+        <div class="hero-actions">
+          <a class="btn btn-quiet" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.installArchitecture}</a>
+        </div>
+      </div>
+
+      <div class="release-checker" data-reveal
+        data-download-widget
+        data-label-generic={t.download.generic}
+        data-label-windows={t.download.windows}
+        data-label-windows-arch={t.download.windowsArch}
+        data-label-macos={t.download.macos}
+        data-label-macos-arch={t.download.macosArch}
+        data-label-linux={t.download.linux}
+        data-label-linux-arch={t.download.linuxArch}
+        data-label-view-releases={t.download.viewReleases}
+        data-note-pending={t.download.notePending}
+        data-note-direct={t.download.noteDirect}
+        data-note-fallback={t.download.noteFallback}
+        data-note-error={t.download.noteError}
+        data-status-direct={t.download.directDownload}
+        data-status-releases={t.download.releasesPage}
+        data-status-unavailable={t.download.unavailable}
+      >
+        <h2>{t.releaseTitle}</h2>
+        <p>{t.releaseBody}</p>
+        <a class="btn btn-primary release-primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-primary-download><span data-primary-label>{t.download.viewReleases}</span></a>
+        <p class="release-note" data-release-note>{t.download.notePending}</p>
+        <div class="platform-list" data-ui>
+          {downloadRows.map((row) => (
+            <a class="platform-row" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-download-target={row.id}>
+              <span>{row.os}</span><strong>{row.label}</strong><small>{row.detail}</small><em data-target-status>{t.download.releasesPage}</em>
+            </a>
+          ))}
         </div>
       </div>
     </div>
   </section>
 
   <section id="license" class="section license-section">
-    <div class="container">
-      <div class="license-panel tile" data-reveal>
-        <div class="license-copy">
-          <p class="eyebrow">{t.licenseEyebrow}</p>
-          <h2 class="display">{t.licenseTitle}</h2>
-          <p>{t.licenseBody}</p>
-        </div>
-        <div class="license-side">
-          <ul class="license-list">
-            {t.licensePoints.map((point) => (
-              <li>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>
-                <span>{point}</span>
-              </li>
-            ))}
-          </ul>
-          <div class="license-actions">
-            <a class="btn btn-primary" href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">{t.licenseCta}</a>
-            <a class="btn btn-ghost" href={GITHUB_LICENSE_URL} target="_blank" rel="noopener noreferrer">{t.licenseLicenseCta}</a>
-          </div>
-        </div>
+    <div class="license-letter" data-reveal>
+      <h2>{t.licenseTitle}</h2>
+      {t.licenseParagraphs.map((paragraph) => <p>{paragraph}</p>)}
+      <div class="signoff"><strong>{t.licenseSignoff}</strong><span>{t.licenseSignoffRole}</span></div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">{t.licenseCta}</a>
+        <a class="btn btn-quiet" href={GITHUB_LICENSE_URL} target="_blank" rel="noopener noreferrer">{t.licenseLicenseCta}</a>
       </div>
     </div>
   </section>
 
   <section class="final-cta">
-    <div class="container final-cta-inner">
-      <div class="final-cta-mark" data-reveal aria-hidden="true"><img src={logoMark} alt="" width="72" height="72" /></div>
-      <h2 class="display" data-reveal>{t.ctaTitle}</h2>
-      <p data-reveal>{t.ctaSub}</p>
-      <div class="hero-actions" data-reveal>
-        <a class="btn btn-primary btn-lg" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.ctaPrimary}</a>
-        <a class="btn btn-ghost btn-lg" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{t.ctaSecondary}</a>
+    <div class="container cta-grid">
+      <div class="cta-copy" data-reveal>
+        <h2>{t.ctaTitle}</h2>
+        <p>{t.ctaSub}</p>
+        <div class="hero-actions">
+          <a class="btn btn-dark" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{t.ctaPrimary}</a>
+          <a class="btn btn-outline-dark" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.ctaSecondary}</a>
+        </div>
+      </div>
+      <div class="cta-terminal" data-ui data-reveal>
+        <div class="cta-terminal-head"><strong>{t.ctaPanelTitle}</strong><button type="button" data-copy-commands data-copy-label={t.copyCommands} data-copied-label={t.copiedCommands}>{t.copyCommands}</button></div>
+        {t.installCommands.map((command) => <div class="cta-command"><span>$</span><code>{command}</code></div>)}
       </div>
     </div>
   </section>
@@ -368,22 +319,108 @@ const scanBars = [
 
 <script>
   import { detectPlatform, isDesktopPlatform, type Platform } from "../../lib/platform";
-  import {
-    fetchLatestRelease,
-    findAssetForTarget,
-    type DownloadTargetId,
-  } from "../../lib/releases";
+  import { fetchLatestRelease, findAssetForTarget, type DownloadTargetId } from "../../lib/releases";
 
-  interface NavigatorUadata {
-    readonly platform?: string;
-    readonly architecture?: string;
-    readonly bitness?: string;
-    readonly mobile?: boolean;
-    getHighEntropyValues?: (hints: string[]) => Promise<NavigatorUadata>;
+  // Hero failover proof.
+  const poolLab = document.querySelector<HTMLElement>("[data-pool-lab]");
+  const exhaustButton = document.querySelector<HTMLButtonElement>("[data-exhaust-pool]");
+  exhaustButton?.addEventListener("click", () => {
+    if (!poolLab || !exhaustButton) return;
+    const exhausted = !poolLab.classList.contains("is-exhausted");
+    poolLab.classList.toggle("is-exhausted", exhausted);
+    const log = poolLab.querySelector("[data-pool-log]");
+    const claude = poolLab.querySelector("[data-claude-state]");
+    const codex = poolLab.querySelector("[data-codex-state]");
+    if (log) log.textContent = exhausted ? poolLab.dataset.failLog ?? log.textContent : poolLab.dataset.initialLog ?? log.textContent;
+    if (claude) claude.textContent = exhausted ? poolLab.dataset.exhaustedText ?? claude.textContent : poolLab.dataset.activeText ?? claude.textContent;
+    if (codex) codex.textContent = exhausted ? poolLab.dataset.activeText ?? codex.textContent : poolLab.dataset.waitingText ?? codex.textContent;
+    exhaustButton.textContent = exhausted ? exhaustButton.dataset.labelReset : exhaustButton.dataset.labelExhaust;
+    poolLab.querySelector(".hop-claude")?.classList.toggle("is-active", !exhausted);
+    poolLab.querySelector(".hop-claude")?.classList.toggle("is-out", exhausted);
+    poolLab.querySelector(".hop-codex")?.classList.toggle("is-active", exhausted);
+  });
+
+  // Giant command menu: filtering plus arrow-key selection.
+  const commandMenu = document.querySelector<HTMLElement>("[data-command-menu]");
+  if (commandMenu) {
+    const filter = commandMenu.querySelector<HTMLInputElement>("[data-command-filter]");
+    const rows = [...commandMenu.querySelectorAll<HTMLButtonElement>("[data-command-row]")];
+    const select = (row: HTMLButtonElement) => {
+      for (const item of rows) {
+        const on = item === row;
+        item.classList.toggle("is-selected", on);
+        item.setAttribute("aria-selected", String(on));
+      }
+    };
+    rows.forEach((row) => {
+      row.addEventListener("click", () => select(row));
+      row.addEventListener("mouseenter", () => select(row));
+    });
+    filter?.addEventListener("input", () => {
+      const query = (filter.value ?? "").toLowerCase().trim();
+      let first: HTMLButtonElement | undefined;
+      for (const row of rows) {
+        const visible = !query || row.textContent?.toLowerCase().includes(query);
+        row.hidden = !visible;
+        if (visible && !first) first = row;
+      }
+      if (first) select(first);
+    });
+    filter?.addEventListener("keydown", (event) => {
+      if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+      const visible = rows.filter((row) => !row.hidden);
+      if (!visible.length) return;
+      event.preventDefault();
+      const current = visible.findIndex((row) => row.classList.contains("is-selected"));
+      const next = event.key === "ArrowDown" ? (current + 1) % visible.length : event.key === "ArrowUp" ? (current - 1 + visible.length) % visible.length : current;
+      if (visible[next]) select(visible[next]);
+    });
   }
 
-  const widget = document.querySelector<HTMLElement>("[data-download-widget]");
+  // Measurement explorer.
+  const measureRoot = document.querySelector<HTMLElement>("[data-measure-console]");
+  const measureDataNode = document.querySelector<HTMLElement>("[data-measurement-data]");
+  if (measureRoot && measureDataNode?.textContent) {
+    const cases = JSON.parse(measureDataNode.textContent) as Array<Record<string, string>>;
+    let pillar = "scan";
+    let provider = "claude";
+    const write = () => {
+      const item = cases.find((entry) => entry.pillar === pillar && entry.provider === provider) ?? cases[0];
+      if (!item) return;
+      for (const key of ["before", "after", "result", "method", "caveat"]) {
+        const out = measureRoot.querySelector(`[data-out-${key}]`);
+        if (out) out.textContent = item[key] ?? "";
+      }
+      measureRoot.querySelectorAll("[data-pillar]").forEach((button) => button.classList.toggle("is-on", button.getAttribute("data-pillar") === pillar));
+      measureRoot.querySelectorAll("[data-provider]").forEach((button) => button.classList.toggle("is-on", button.getAttribute("data-provider") === provider));
+    };
+    measureRoot.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target.closest("button") : null;
+      if (!target) return;
+      pillar = target.getAttribute("data-pillar") ?? pillar;
+      provider = target.getAttribute("data-provider") ?? provider;
+      write();
+    });
+    write();
+  }
 
+  // Copy the real first step.
+  const copyButton = document.querySelector<HTMLButtonElement>("[data-copy-commands]");
+  copyButton?.addEventListener("click", async () => {
+    const text = [...document.querySelectorAll(".cta-terminal .cta-command code")].map((node) => node.textContent).join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      copyButton.textContent = copyButton.dataset.copiedLabel ?? copyButton.textContent;
+      window.setTimeout(() => { copyButton.textContent = copyButton.dataset.copyLabel ?? copyButton.textContent; }, 1400);
+    } catch {}
+  });
+
+  // Honest release checker: direct labels appear only after a matching real asset exists.
+  interface NavigatorUadata {
+    readonly platform?: string; readonly architecture?: string; readonly bitness?: string; readonly mobile?: boolean;
+    getHighEntropyValues?: (hints: string[]) => Promise<NavigatorUadata>;
+  }
+  const widget = document.querySelector<HTMLElement>("[data-download-widget]");
   if (widget) {
     const primary = widget.querySelector<HTMLAnchorElement>("[data-primary-download]");
     const primaryLabel = widget.querySelector<HTMLElement>("[data-primary-label]");
@@ -391,63 +428,31 @@ const scanBars = [
     const rows = [...widget.querySelectorAll<HTMLAnchorElement>("[data-download-target]")];
     const data = widget.dataset;
     let platform: Platform | null = null;
-
-    const fill = (template: string, values: Record<string, string>) =>
-      template.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
-
+    const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
     const targetForPlatform = (): DownloadTargetId | null => {
       if (!isDesktopPlatform(platform) || platform.arch === undefined) return null;
       return `${platform.os}-${platform.arch}` as DownloadTargetId;
     };
-
-    const labelForPlatform = (): string => {
-      if (!platform) return data.labelGeneric ?? "Download Stego";
-      if (!isDesktopPlatform(platform)) return data.labelViewReleases ?? "View releases";
-      const base =
-        platform.os === "windows"
-          ? data.labelWindows
-          : platform.os === "macos"
-            ? data.labelMacos
-            : data.labelLinux;
-      const withArch =
-        platform.os === "windows"
-          ? data.labelWindowsArch
-          : platform.os === "macos"
-            ? data.labelMacosArch
-            : data.labelLinuxArch;
-      if (platform.arch && withArch) return fill(withArch, { arch: platform.arch });
-      return base ?? data.labelGeneric ?? "Download Stego";
+    const downloadLabel = () => {
+      if (!platform || !isDesktopPlatform(platform)) return data.labelGeneric ?? "Download Stego";
+      const base = platform.os === "windows" ? data.labelWindows : platform.os === "macos" ? data.labelMacos : data.labelLinux;
+      const archTemplate = platform.os === "windows" ? data.labelWindowsArch : platform.os === "macos" ? data.labelMacosArch : data.labelLinuxArch;
+      return platform.arch && archTemplate ? fill(archTemplate, { arch: platform.arch }) : base ?? data.labelGeneric ?? "Download Stego";
     };
-
-    const applyPlatform = (next: Platform | null) => {
-      platform = next;
-      widget.dataset.detectedOs = next?.os ?? "unknown";
-      if (next && "arch" in next && next.arch) widget.dataset.detectedArch = next.arch;
-      else delete widget.dataset.detectedArch;
-      if (primaryLabel) primaryLabel.textContent = labelForPlatform();
-    };
-
     const uaData = (navigator as Navigator & { userAgentData?: NavigatorUadata }).userAgentData;
-    const detect = (hints: NavigatorUadata = {}) =>
-      detectPlatform(navigator.userAgent, navigator.maxTouchPoints, {
-        platform: hints.platform ?? uaData?.platform,
-        architecture: hints.architecture ?? uaData?.architecture,
-        bitness: hints.bitness ?? uaData?.bitness,
-        mobile: hints.mobile ?? uaData?.mobile,
-      });
-
-    applyPlatform(detect());
-    uaData
-      ?.getHighEntropyValues?.(["architecture", "bitness", "platform", "mobile"])
-      .then((hints) => applyPlatform(detect(hints)))
-      .catch(() => {});
-
-    const hydrateReleaseAssets = async () => {
+    const detect = (hints: NavigatorUadata = {}) => detectPlatform(navigator.userAgent, navigator.maxTouchPoints, {
+      platform: hints.platform ?? uaData?.platform,
+      architecture: hints.architecture ?? uaData?.architecture,
+      bitness: hints.bitness ?? uaData?.bitness,
+      mobile: hints.mobile ?? uaData?.mobile,
+    });
+    platform = detect();
+    uaData?.getHighEntropyValues?.(["architecture", "bitness", "platform", "mobile"]).then((hints) => { platform = detect(hints); }).catch(() => {});
+    (async () => {
       try {
         const release = await fetchLatestRelease();
         const target = targetForPlatform();
         let primaryAssetUrl: string | undefined;
-
         for (const row of rows) {
           const targetId = row.dataset.downloadTarget as DownloadTargetId | undefined;
           const status = row.querySelector<HTMLElement>("[data-target-status]");
@@ -458,1178 +463,72 @@ const scanBars = [
             row.classList.add("is-direct");
             if (status) status.textContent = data.statusDirect ?? "Direct asset";
             if (targetId === target) primaryAssetUrl = asset.browser_download_url;
-          } else if (status) {
-            status.textContent = data.statusUnavailable ?? "Not in latest release";
-          }
+          } else if (status) status.textContent = data.statusUnavailable ?? "Not in latest release";
         }
-
         if (primaryAssetUrl && primary) {
           primary.href = primaryAssetUrl;
-          if (note) {
-            note.textContent = fill(data.noteDirect ?? "{version} · direct download", {
-              version: release.tag_name,
-            });
-          }
-        } else if (note) {
-          note.textContent = data.noteFallback ?? data.notePending ?? "";
-        }
+          if (primaryLabel) primaryLabel.textContent = downloadLabel();
+          if (note) note.textContent = fill(data.noteDirect ?? "{version} · direct download", { version: release.tag_name });
+        } else if (note) note.textContent = data.noteFallback ?? data.notePending ?? "";
       } catch (error) {
-        if (!note) return;
-        // GitHub answers 404 while a repository has no stable release yet; that is the honest
-        // "first release pending" state rather than a network or parsing failure.
-        note.textContent =
-          error instanceof Error && error.message.includes("404")
-            ? (data.notePending ?? "")
-            : (data.noteError ?? data.notePending ?? "");
+        if (note) note.textContent = error instanceof Error && error.message.includes("404") ? (data.notePending ?? "") : (data.noteError ?? data.notePending ?? "");
       }
-    };
-
-    hydrateReleaseAssets();
+    })();
   }
 </script>
 
 <style>
-  .hero {
-    position: relative;
-    overflow: clip;
-    padding: clamp(72px, 9vw, 124px) 0 clamp(64px, 8vw, 108px);
-  }
-
-  .hero::before {
-    content: "";
-    position: absolute;
-    inset: -20% -10% auto;
-    height: 620px;
-    background: radial-gradient(circle at 72% 28%, rgba(52, 107, 241, 0.22), transparent 28rem);
-    pointer-events: none;
-  }
-
-  .hero-dots {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, rgba(107, 148, 255, 0.2) 1px, transparent 1.4px);
-    background-size: 17px 17px;
-    mask-image: linear-gradient(100deg, transparent 0%, #000 26%, #000 68%, transparent 100%);
-    opacity: 0.36;
-    pointer-events: none;
-  }
-
-  .hero-inner {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(0, 1.02fr) minmax(380px, 0.82fr);
-    gap: clamp(44px, 6vw, 86px);
-    align-items: center;
-  }
-
-  .hero-copy {
-    max-width: 740px;
-  }
-
-  .hero-eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    padding: 7px 10px;
-    border: 1px solid rgba(107, 148, 255, 0.23);
-    border-radius: 999px;
-    background: rgba(52, 107, 241, 0.08);
-  }
-
-  .eyebrow-pixel {
-    width: 7px;
-    height: 7px;
-    background: var(--cobalt-highlight);
-    box-shadow:
-      2px 0 0 rgba(255, 46, 99, 0.45),
-      -2px 0 0 rgba(34, 229, 138, 0.35);
-  }
-
-  .hero-title {
-    margin-top: 24px;
-    font-size: clamp(3.35rem, 7vw, 6.65rem);
-  }
-
-  .hero-line {
-    display: block;
-  }
-
-  .hero-line.is-accent {
-    color: var(--cobalt-highlight);
-    text-shadow:
-      -2px 0 0 rgba(255, 46, 99, 0.12),
-      2px 0 0 rgba(34, 229, 138, 0.1);
-  }
-
-  .hero-sub {
-    max-width: 680px;
-    margin-top: 24px;
-    color: var(--fg-muted);
-    font-size: clamp(1.04rem, 1.5vw, 1.23rem);
-    line-height: 1.68;
-    letter-spacing: -0.012em;
-  }
-
-  .hero-proof {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 24px;
-    list-style: none;
-  }
-
-  .hero-proof li {
-    display: inline-flex;
-    align-items: center;
-    min-height: 30px;
-    padding: 5px 10px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.025);
-    color: var(--fg-muted);
-    font-size: 12px;
-    font-weight: 560;
-    letter-spacing: -0.01em;
-  }
-
-  .hero-proof li::before {
-    content: "";
-    width: 5px;
-    height: 5px;
-    margin-right: 8px;
-    background: var(--cobalt-bright);
-  }
-
-  .download-widget {
-    margin-top: 32px;
-  }
-
-  .hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-  }
-
-  .download-primary {
-    min-width: 228px;
-  }
-
-  .download-arrow {
-    flex: none;
-  }
-
-  .release-note {
-    max-width: 620px;
-    min-height: 1.4em;
-    margin-top: 10px;
-    color: var(--fg-dim);
-    font-size: 12.5px;
-    line-height: 1.55;
-  }
-
-  .platform-expander {
-    max-width: 640px;
-    margin-top: 12px;
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: rgba(255, 255, 255, 0.018);
-  }
-
-  .platform-expander summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 13px;
-    color: var(--fg-muted);
-    font-size: 13px;
-    font-weight: 560;
-    cursor: pointer;
-    list-style: none;
-    transition: color 0.18s ease;
-  }
-
-  .platform-expander summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .platform-expander summary:hover,
-  .platform-expander[open] summary {
-    color: var(--fg);
-  }
-
-  .platform-expander summary svg {
-    transition: transform 0.18s ease;
-  }
-
-  .platform-expander[open] summary svg {
-    transform: rotate(180deg);
-  }
-
-  .platform-list {
-    display: grid;
-    gap: 1px;
-    padding: 0 7px 7px;
-  }
-
-  .platform-row {
-    display: grid;
-    grid-template-columns: 74px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-    padding: 9px 8px;
-    border-radius: 8px;
-    color: var(--fg-muted);
-    transition: background 0.18s ease, color 0.18s ease;
-  }
-
-  .platform-row:hover {
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--fg);
-  }
-
-  .platform-os {
-    color: var(--fg-dim);
-    font-family: var(--font-mono);
-    font-size: 11px;
-  }
-
-  .platform-copy {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .platform-copy strong {
-    font-size: 13px;
-    font-weight: 590;
-    white-space: nowrap;
-  }
-
-  .platform-copy small {
-    overflow: hidden;
-    color: var(--fg-dim);
-    font-size: 11px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .platform-status {
-    color: var(--fg-dim);
-    font-size: 11.5px;
-    white-space: nowrap;
-  }
-
-  .platform-row.is-direct .platform-status {
-    color: var(--ok);
-  }
-
-  .hero-visual {
-    min-width: 0;
-  }
-
-  .visual-frame {
-    position: relative;
-    min-height: 610px;
-    border: 1px solid rgba(107, 148, 255, 0.19);
-    border-radius: 24px;
-    background:
-      radial-gradient(circle at 50% 18%, rgba(52, 107, 241, 0.2), transparent 15rem),
-      linear-gradient(180deg, rgba(255, 255, 255, 0.028), rgba(255, 255, 255, 0.006)),
-      #10131a;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.04),
-      0 40px 100px -54px rgba(0, 0, 0, 0.95);
-    overflow: hidden;
-  }
-
-  .visual-grid {
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, rgba(107, 148, 255, 0.18) 1px, transparent 1.2px);
-    background-size: 15px 15px;
-    mask-image: linear-gradient(to bottom, #000 0%, transparent 68%);
-    opacity: 0.5;
-  }
-
-  .visual-mark-wrap {
-    position: absolute;
-    top: 32px;
-    left: 50%;
-    width: 154px;
-    height: 154px;
-    display: grid;
-    place-items: center;
-    transform: translateX(-50%);
-  }
-
-  .visual-mark-wrap::before {
-    content: "";
-    position: absolute;
-    inset: 8px;
-    border-radius: 24px;
-    background: rgba(52, 107, 241, 0.12);
-    filter: blur(22px);
-  }
-
-  .visual-mark {
-    position: relative;
-    width: 128px;
-    height: 128px;
-    image-rendering: pixelated;
-    filter:
-      drop-shadow(-4px 0 0 rgba(255, 46, 99, 0.28))
-      drop-shadow(4px 0 0 rgba(34, 229, 138, 0.22))
-      drop-shadow(0 18px 30px rgba(52, 107, 241, 0.24));
-  }
-
-  .visual-card {
-    position: absolute;
-    right: 26px;
-    left: 26px;
-    border: 1px solid rgba(169, 185, 225, 0.16);
-    border-radius: 16px;
-    background: rgba(13, 14, 17, 0.74);
-    box-shadow: 0 22px 60px -34px rgba(0, 0, 0, 0.9);
-    backdrop-filter: blur(12px);
-  }
-
-  .pool-card {
-    top: 212px;
-    padding: 17px;
-  }
-
-  .chain-card {
-    top: 402px;
-    padding: 16px 17px;
-  }
-
-  .visual-card-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-  }
-
-  .visual-card-head h2 {
-    color: var(--fg);
-    font-size: 13px;
-    font-weight: 650;
-    letter-spacing: -0.01em;
-  }
-
-  .visual-card-head p {
-    margin-top: 3px;
-    color: var(--fg-dim);
-    font-size: 11px;
-  }
-
-  .status-dot {
-    width: 8px;
-    height: 8px;
-    margin-top: 4px;
-    flex: none;
-  }
-
-  .status-dot--ok {
-    background: var(--ok);
-    box-shadow: 0 0 16px rgba(34, 229, 138, 0.5);
-  }
-
-  .status-dot--cobalt {
-    background: var(--cobalt-highlight);
-    box-shadow: 0 0 16px rgba(79, 124, 255, 0.5);
-  }
-
-  .account-list {
-    display: grid;
-    gap: 8px;
-    margin-top: 15px;
-  }
-
-  .account-row {
-    display: grid;
-    grid-template-columns: 8px minmax(0, 1fr) 54px;
-    align-items: center;
-    gap: 9px;
-    color: var(--fg-muted);
-    font-size: 11.5px;
-  }
-
-  .account-light {
-    width: 6px;
-    height: 6px;
-  }
-
-  .account-light.is-ok {
-    background: var(--ok);
-  }
-
-  .account-light.is-warn {
-    background: var(--warn);
-  }
-
-  .usage-bar {
-    height: 4px;
-    overflow: hidden;
-    border-radius: 99px;
-    background: rgba(255, 255, 255, 0.08);
-  }
-
-  .usage-bar span {
-    display: block;
-    height: 100%;
-    background: var(--cobalt-highlight);
-  }
-
-  .chain-list {
-    display: grid;
-    gap: 7px;
-    margin-top: 13px;
-    list-style: none;
-  }
-
-  .chain-list li {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    color: var(--fg-dim);
-    font-size: 11.5px;
-  }
-
-  .chain-list li span {
-    display: grid;
-    width: 18px;
-    height: 18px;
-    place-items: center;
-    border: 1px solid var(--border);
-    color: var(--fg-dim);
-    font-family: var(--font-mono);
-    font-size: 9px;
-  }
-
-  .chain-list li.is-exhausted span {
-    border-color: rgba(255, 46, 99, 0.45);
-    color: var(--fringe-red);
-  }
-
-  .chain-list li.is-active {
-    color: var(--fg);
-  }
-
-  .chain-list li.is-active span {
-    border-color: rgba(34, 229, 138, 0.45);
-    color: var(--ok);
-  }
-
-  .rust-chip {
-    position: absolute;
-    right: 24px;
-    bottom: 22px;
-    left: 24px;
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 2px 12px;
-    padding: 13px 15px;
-    border: 1px solid rgba(107, 148, 255, 0.22);
-    border-radius: 13px;
-    background: rgba(52, 107, 241, 0.1);
-  }
-
-  .rust-chip span {
-    color: var(--fg-dim);
-    font-family: var(--font-mono);
-    font-size: 10px;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-  }
-
-  .rust-chip strong {
-    grid-row: span 2;
-    align-self: center;
-    color: var(--cobalt-highlight);
-    font-size: 24px;
-    font-weight: 720;
-    letter-spacing: -0.04em;
-  }
-
-  .rust-chip small {
-    color: var(--fg-muted);
-    font-size: 11px;
-  }
-
-  .section {
-    padding: clamp(76px, 9vw, 128px) 0;
-  }
-
-  .section-head {
-    max-width: 790px;
-    margin-bottom: clamp(34px, 5vw, 56px);
-  }
-
-  .section-head h2,
-  .how-copy > h2,
-  .install-copy h2,
-  .license-copy h2,
-  .final-cta h2 {
-    margin-top: 13px;
-    font-size: clamp(2.25rem, 4.7vw, 4.15rem);
-  }
-
-  .section-head > p:last-child,
-  .install-body,
-  .license-copy > p,
-  .final-cta p {
-    margin-top: 17px;
-    color: var(--fg-muted);
-    font-size: 1.02rem;
-    line-height: 1.72;
-  }
-
-  .feature-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-  }
-
-  .feature-card {
-    position: relative;
-    min-height: 285px;
-    padding: 22px;
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.024), rgba(255, 255, 255, 0.006)),
-      var(--bg-card);
-    overflow: hidden;
-    transition: border-color 0.2s ease, transform 0.2s ease, background 0.2s ease;
-  }
-
-  .feature-card::after {
-    content: "";
-    position: absolute;
-    right: 16px;
-    bottom: 16px;
-    width: 42px;
-    height: 42px;
-    background-image: radial-gradient(circle, rgba(107, 148, 255, 0.22) 1px, transparent 1.2px);
-    background-size: 7px 7px;
-    opacity: 0.55;
-  }
-
-  .feature-card:hover {
-    transform: translateY(-2px);
-    border-color: rgba(107, 148, 255, 0.3);
-    background:
-      linear-gradient(180deg, rgba(79, 124, 255, 0.055), rgba(255, 255, 255, 0.008)),
-      var(--bg-card);
-  }
-
-  .feature-card-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 34px;
-  }
-
-  .feature-index {
-    color: var(--cobalt-highlight);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.12em;
-  }
-
-  .feature-pixel {
-    width: 9px;
-    height: 9px;
-    background: var(--cobalt);
-    box-shadow:
-      9px 0 0 rgba(52, 107, 241, 0.42),
-      0 9px 0 rgba(52, 107, 241, 0.24);
-  }
-
-  .feature-card h3 {
-    max-width: 92%;
-    color: var(--fg);
-    font-size: 1.17rem;
-    font-weight: 640;
-    letter-spacing: -0.025em;
-  }
-
-  .feature-card p {
-    margin-top: 13px;
-    color: var(--fg-muted);
-    font-size: 0.91rem;
-    line-height: 1.68;
-  }
-
-  .performance-section {
-    background:
-      linear-gradient(180deg, transparent, rgba(52, 107, 241, 0.045) 22%, rgba(52, 107, 241, 0.025) 76%, transparent),
-      rgba(255, 255, 255, 0.008);
-    border-block: 1px solid rgba(169, 185, 225, 0.08);
-  }
-
-  .metrics-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .metric-card {
-    padding: 20px;
-    border: 1px solid var(--border);
-    border-radius: 15px;
-    background: rgba(13, 14, 17, 0.6);
-  }
-
-  .metric-card strong {
-    display: block;
-    color: var(--cobalt-highlight);
-    font-size: clamp(1.65rem, 3vw, 2.35rem);
-    font-weight: 720;
-    letter-spacing: -0.045em;
-    line-height: 1;
-  }
-
-  .metric-card > span {
-    display: block;
-    margin-top: 9px;
-    color: var(--fg);
-    font-size: 13px;
-    font-weight: 620;
-    letter-spacing: -0.01em;
-  }
-
-  .metric-card p {
-    margin-top: 8px;
-    color: var(--fg-dim);
-    font-size: 11.5px;
-    line-height: 1.55;
-  }
-
-  .benchmark-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
-    gap: 28px;
-    margin-top: 14px;
-    padding: 24px;
-  }
-
-  .benchmark-chart {
-    display: grid;
-    align-content: center;
-    gap: 18px;
-  }
-
-  .scan-row {
-    display: grid;
-    grid-template-columns: 150px minmax(90px, 1fr) 88px;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .scan-label {
-    color: var(--fg-muted);
-    font-family: var(--font-mono);
-    font-size: 11px;
-  }
-
-  .scan-track {
-    height: 10px;
-    overflow: hidden;
-    border-radius: 99px;
-    background: rgba(255, 255, 255, 0.07);
-  }
-
-  .scan-fill {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, var(--cobalt), var(--cobalt-highlight));
-    box-shadow: 0 0 22px rgba(79, 124, 255, 0.3);
-  }
-
-  .scan-row:first-child .scan-fill {
-    background: var(--fg-faint);
-    box-shadow: none;
-  }
-
-  .scan-value {
-    color: var(--fg-muted);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    text-align: right;
-  }
-
-  .benchmark-note {
-    align-self: center;
-    border-left: 1px solid var(--border);
-    padding-left: 24px;
-  }
-
-  .benchmark-note p {
-    color: var(--fg-dim);
-    font-size: 12.5px;
-    line-height: 1.7;
-  }
-
-  .benchmark-note a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 16px;
-    color: var(--cobalt-highlight);
-    font-size: 13px;
-    font-weight: 590;
-  }
-
-  .benchmark-note a:hover {
-    color: var(--fg);
-  }
-
-  .how-inner {
-    display: grid;
-    grid-template-columns: minmax(0, 0.95fr) minmax(320px, 0.75fr);
-    gap: clamp(44px, 7vw, 100px);
-    align-items: center;
-  }
-
-  .how-steps {
-    display: grid;
-    gap: 22px;
-    margin-top: 38px;
-  }
-
-  .how-step {
-    display: grid;
-    grid-template-columns: 34px minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  .how-step-number {
-    display: grid;
-    width: 30px;
-    height: 30px;
-    place-items: center;
-    border: 1px solid rgba(107, 148, 255, 0.3);
-    background: rgba(52, 107, 241, 0.09);
-    color: var(--cobalt-highlight);
-    font-family: var(--font-mono);
-    font-size: 12px;
-  }
-
-  .how-step h3 {
-    color: var(--fg);
-    font-size: 1.04rem;
-    font-weight: 640;
-    letter-spacing: -0.02em;
-  }
-
-  .how-step p {
-    margin-top: 7px;
-    color: var(--fg-muted);
-    font-size: 0.94rem;
-    line-height: 1.67;
-  }
-
-  .chain-diagram {
-    position: relative;
-    padding: 30px;
-    border: 1px solid rgba(107, 148, 255, 0.18);
-    border-radius: 22px;
-    background:
-      radial-gradient(circle at 50% 0%, rgba(52, 107, 241, 0.14), transparent 18rem),
-      var(--bg-card);
-    overflow: hidden;
-  }
-
-  .chain-diagram::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, rgba(107, 148, 255, 0.17) 1px, transparent 1.2px);
-    background-size: 14px 14px;
-    mask-image: linear-gradient(to bottom, #000, transparent 72%);
-    opacity: 0.35;
-  }
-
-  .chain-node {
-    position: relative;
-    z-index: 1;
-    padding: 17px 18px;
-    border: 1px solid var(--border-strong);
-    border-radius: 14px;
-    background: rgba(13, 14, 17, 0.84);
-    box-shadow: 0 20px 50px -34px rgba(0, 0, 0, 0.9);
-  }
-
-  .chain-node span {
-    display: block;
-    color: var(--fg);
-    font-size: 14px;
-    font-weight: 650;
-  }
-
-  .chain-node small {
-    display: block;
-    margin-top: 5px;
-    color: var(--fg-dim);
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-  }
-
-  .chain-node--active {
-    border-color: rgba(79, 124, 255, 0.48);
-    box-shadow: 0 0 0 1px rgba(79, 124, 255, 0.13), 0 22px 58px -32px rgba(52, 107, 241, 0.6);
-  }
-
-  .chain-connector {
-    position: relative;
-    z-index: 1;
-    height: 46px;
-    display: grid;
-    place-items: center;
-  }
-
-  .chain-connector span {
-    width: 2px;
-    height: 100%;
-    background: repeating-linear-gradient(to bottom, var(--cobalt-highlight) 0 5px, transparent 5px 10px);
-  }
-
-  .chain-caption {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    margin-top: 24px;
-    color: var(--fg-dim);
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-  }
-
-  .caption-pixel {
-    width: 7px;
-    height: 7px;
-    background: var(--fringe-mint);
-    box-shadow: 2px 0 0 rgba(255, 46, 99, 0.38);
-  }
-
-  .install-section {
-    padding-top: 0;
-  }
-
-  .install-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 0.86fr) minmax(360px, 1fr);
-    gap: clamp(28px, 5vw, 58px);
-    padding: clamp(24px, 4vw, 42px);
-    align-items: center;
-  }
-
-  .install-note {
-    margin-top: 15px;
-    color: var(--fg-dim);
-    font-size: 12.5px;
-    line-height: 1.65;
-  }
-
-  .install-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 26px;
-  }
-
-  .terminal {
-    overflow: hidden;
-    border: 1px solid rgba(169, 185, 225, 0.16);
-    border-radius: 14px;
-    background: #090a0d;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  }
-
-  .terminal-head {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.025);
-  }
-
-  .terminal-head span {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--fg-faint);
-  }
-
-  .terminal-head span:first-child {
-    background: var(--fringe-red);
-  }
-
-  .terminal-head span:nth-child(2) {
-    background: var(--warn);
-  }
-
-  .terminal-head span:nth-child(3) {
-    background: var(--ok);
-  }
-
-  .terminal-head small {
-    margin-left: auto;
-    color: var(--fg-dim);
-    font-family: var(--font-mono);
-    font-size: 10px;
-  }
-
-  .terminal-body {
-    padding: 18px;
-    overflow-x: auto;
-  }
-
-  .terminal-line {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    min-width: max-content;
-    color: #d7e0f5;
-    font-family: var(--font-mono);
-    font-size: 12.5px;
-    line-height: 2.05;
-  }
-
-  .terminal-prompt {
-    color: var(--cobalt-highlight);
-    user-select: none;
-  }
-
-  .terminal-caret {
-    width: 8px;
-    height: 15px;
-    background: var(--cobalt-highlight);
-  }
-
-  @keyframes caret-blink {
-    0%,
-    45% {
-      opacity: 1;
-    }
-    50%,
-    100% {
-      opacity: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .terminal-caret {
-      animation: caret-blink 1.1s linear infinite;
-    }
-  }
-
-  .license-section {
-    padding-top: 0;
-  }
-
-  .license-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 0.72fr);
-    gap: clamp(28px, 5vw, 58px);
-    padding: clamp(24px, 4vw, 42px);
-  }
-
-  .license-list {
-    display: grid;
-    gap: 13px;
-    list-style: none;
-  }
-
-  .license-list li {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    color: var(--fg-muted);
-    font-size: 0.93rem;
-    line-height: 1.55;
-  }
-
-  .license-list svg {
-    margin-top: 3px;
-    color: var(--ok);
-    flex: none;
-  }
-
-  .license-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 26px;
-  }
-
-  .final-cta {
-    position: relative;
-    overflow: clip;
-    padding: clamp(88px, 11vw, 150px) 0;
-    border-top: 1px solid rgba(169, 185, 225, 0.1);
-    background:
-      radial-gradient(circle at 50% 0%, rgba(52, 107, 241, 0.16), transparent 30rem),
-      linear-gradient(180deg, rgba(52, 107, 241, 0.035), transparent);
-    text-align: center;
-  }
-
-  .final-cta::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: radial-gradient(circle, rgba(107, 148, 255, 0.16) 1px, transparent 1.2px);
-    background-size: 15px 15px;
-    mask-image: radial-gradient(circle at 50% 42%, #000, transparent 58%);
-    opacity: 0.42;
-  }
-
-  .final-cta-inner {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-  }
-
-  .final-cta-mark img {
-    width: 72px;
-    height: 72px;
-    margin-bottom: 22px;
-    image-rendering: pixelated;
-    filter: drop-shadow(-3px 0 0 rgba(255, 46, 99, 0.25)) drop-shadow(3px 0 0 rgba(34, 229, 138, 0.2));
-  }
-
-  .final-cta p {
-    max-width: 620px;
-  }
-
-  .final-cta .hero-actions {
-    justify-content: center;
-    margin-top: 30px;
-  }
-
-  @media (max-width: 1060px) {
-    .hero-inner {
-      grid-template-columns: 1fr;
-    }
-
-    .hero-copy {
-      max-width: none;
-    }
-
-    .hero-visual {
-      max-width: 640px;
-      margin: 0 auto;
-      width: 100%;
-    }
-
-    .feature-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .metrics-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .benchmark-panel,
-    .how-inner,
-    .install-panel,
-    .license-panel {
-      grid-template-columns: 1fr;
-    }
-
-    .benchmark-note {
-      border-left: 0;
-      border-top: 1px solid var(--border);
-      padding: 22px 0 0;
-    }
-
-    .chain-diagram {
-      max-width: 560px;
-    }
-  }
-
-  @media (max-width: 680px) {
-    .hero {
-      padding-top: 54px;
-    }
-
-    .hero-title {
-      font-size: clamp(2.65rem, 15vw, 4rem);
-    }
-
-    .hero-actions,
-    .install-actions,
-    .license-actions {
-      align-items: stretch;
-      flex-direction: column;
-    }
-
-    .hero-actions .btn,
-    .install-actions .btn,
-    .license-actions .btn {
-      width: 100%;
-    }
-
-    .download-primary {
-      min-width: 0;
-    }
-
-    .platform-row {
-      grid-template-columns: 1fr auto;
-      gap: 5px 10px;
-    }
-
-    .platform-os {
-      grid-column: 1 / -1;
-    }
-
-    .visual-frame {
-      min-height: 590px;
-      border-radius: 18px;
-    }
-
-    .visual-card {
-      right: 14px;
-      left: 14px;
-    }
-
-    .rust-chip {
-      right: 14px;
-      left: 14px;
-    }
-
-    .feature-grid,
-    .metrics-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .feature-card {
-      min-height: 0;
-    }
-
-    .scan-row {
-      grid-template-columns: 1fr;
-      gap: 7px;
-    }
-
-    .scan-value {
-      text-align: left;
-    }
-
-    .terminal-body {
-      padding: 15px;
-    }
-
-    .terminal-line {
-      font-size: 11px;
-    }
-  }
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .container{width:min(1220px,100%);margin:auto;padding:0 clamp(20px,3vw,40px)}
+  .hero{min-height:92svh;display:grid;align-items:end;padding:72px 0 0;overflow:clip}
+  .hero-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(430px,1fr);gap:clamp(32px,5vw,80px);align-items:end}
+  .hero-copy{padding-bottom:clamp(56px,9vw,120px)}
+  .hero-title{font-size:clamp(3.8rem,7.4vw,8.5rem);line-height:.88;letter-spacing:-.065em;font-weight:720}
+  .hero-title span{display:block}
+  h1:lang(ko),h2:lang(ko),h3:lang(ko),.command-name:lang(ko){word-break:keep-all;line-break:strict;overflow-wrap:normal}
+  .hero-title:lang(ko){font-size:clamp(3.4rem,5.8vw,5.3rem);line-height:.94;letter-spacing:-.055em}
+  .stage-ledger{position:absolute;z-index:0;top:clamp(34px,7vh,74px);left:clamp(48px,7vw,100px);right:clamp(24px,4vw,54px);display:grid;grid-template-columns:repeat(3,1fr);gap:16px;color:rgba(255,255,255,.82)}
+  .stage-ledger div{border-top:1px solid rgba(255,255,255,.34);padding-top:10px}
+  .stage-ledger strong{display:block;font-family:var(--font-mono);font-size:clamp(1rem,1.45vw,1.45rem);font-weight:620;white-space:nowrap}
+  .stage-ledger span{display:block;margin-top:5px;font-size:11.5px;line-height:1.35;color:rgba(255,255,255,.68)}
+  .hero-sub{max-width:640px;margin-top:28px;color:var(--fg);font-size:clamp(1.05rem,1.4vw,1.28rem);line-height:1.55;letter-spacing:-.012em}
+  .hero-facts{display:grid;grid-template-columns:repeat(2,max-content);gap:8px 22px;margin-top:26px;color:var(--fg-muted);font-size:14px;list-style:none}
+  .hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}.release-hint{max-width:580px;margin-top:14px;color:var(--fg-muted);font-size:13px;line-height:1.55}
+  .hero-stage{position:relative;align-self:end;min-height:68svh;display:flex;align-items:flex-end;background:#346bf1;clip-path:polygon(10% 0,100% 0,100% 100%,0 100%,0 14%);padding:clamp(20px,4vw,54px) 0 0 clamp(18px,3vw,50px)}
+  .pool-lab{position:relative;z-index:1;width:min(650px,100%);min-height:470px;background:#090b10;color:#f4f7ff;padding:18px;border-radius:8px 0 0 0;font-size:14px}
+  .lab-head,.lab-bottom{display:flex;justify-content:space-between;gap:18px;align-items:flex-start}.lab-head strong{display:block;font-size:15px}.lab-head span,.lab-panel small,.latency small,.latency span{color:#8a8c92;font-size:12px}.lab-head i{width:9px;height:9px;background:var(--ok);margin-top:5px}
+  .lab-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.lab-panel{background:#11141b;padding:14px;min-height:172px}.lab-panel p{margin-top:11px;color:#c7ccd8;font-size:13px}.chain-panel .hop{display:flex;justify-content:space-between;gap:12px;padding-left:9px;border-left:1px solid #333947}.hop.is-active{color:#fff;border-left-color:var(--accent)}.hop.is-out{color:#7b6370;border-left-color:#80334d}.hop em{font-style:normal;color:#8a8c92;font-size:11px}.hop.is-active em{color:var(--accent-ink)}
+  .lab-log{min-height:40px;margin-top:12px;padding:10px 12px;background:#11141b;color:#dbe2ef;font-family:var(--font-mono);font-size:12px}.lab-bottom{margin-top:12px;align-items:end}.lab-action{border:1px solid #3c4352;background:#151923;color:#fff;padding:10px 12px;font-size:13px}.lab-action:hover{border-color:var(--accent);cursor:pointer}.latency{text-align:right}.latency strong{display:block;margin-top:3px;font-family:var(--font-mono);font-size:20px;font-weight:600}.latency s{color:#737a89;text-decoration-thickness:1px}
+  .section{padding:clamp(90px,11vw,160px) 0}.features-section{padding-bottom:clamp(32px,4vw,56px)}.section-head{max-width:790px;margin-bottom:clamp(34px,5vw,58px)}.section-head h2,.install-copy h2,.license-letter h2,.cta-copy h2{font-size:clamp(2.5rem,5vw,5rem);line-height:.98;letter-spacing:-.052em;font-weight:700}.section-head p,.install-copy>p,.cta-copy p{margin-top:18px;color:var(--fg-muted);font-size:17px;line-height:1.65}.section-head.compact{margin-bottom:28px}
+  .command-menu input{width:100%;height:82px;padding:0 24px;border:0;background:#171a21;color:var(--fg);font:inherit;font-size:clamp(1.5rem,3vw,2.6rem);outline:none}.command-menu input:focus{background:#1b1f28}.command-list{margin-top:8px}.command-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;padding:17px 18px;background:transparent;color:var(--fg);text-align:left;border:0;cursor:pointer}.command-row+.command-row{margin-top:3px}.command-name{font-size:clamp(2rem,4.7vw,4.9rem);line-height:1.05;letter-spacing:-.052em;font-weight:680}.command-detail{align-self:start;margin-top:8px;color:var(--fg-muted);font-size:12px;white-space:nowrap}.command-body{display:none;grid-column:1/-1;max-width:760px;margin-top:10px;color:#10151f;font-size:16px;line-height:1.5}.command-row.is-selected{background:var(--accent);color:#07110b}.command-row.is-selected .command-detail{color:#213224}.command-row.is-selected .command-body{display:block}.command-row[hidden]{display:none}
+  .performance-section{padding:clamp(48px,5vw,80px) 0 0;background:#0f1116}.perf-top{display:block}.pillar-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:clamp(28px,4vw,44px)}.pillar{min-height:190px;background:#171a21;padding:18px}.pillar strong{display:block;font-family:var(--font-mono);font-size:clamp(1.8rem,3vw,3rem);font-weight:650;letter-spacing:-.05em;white-space:nowrap;font-variant-numeric:tabular-nums}.pillar span{display:block;margin-top:12px;color:var(--fg);font-size:14px;font-weight:600}.pillar p{margin-top:8px;color:#9aa2b1;font-size:12.5px;line-height:1.55}
+  .benchmark-field{min-height:92svh;margin-top:70px;padding:clamp(20px,3vw,36px) 0 0;background:#08090c}
+  .benchmark-headline strong{display:block;font-family:var(--font-mono);font-size:clamp(4rem,10vw,10rem);line-height:.9;font-weight:600;letter-spacing:-.08em}
+  .benchmark-headline span{display:block;margin-top:12px;font-size:clamp(1.3rem,2.3vw,2rem)}
+  .benchmark-headline p{max-width:580px;margin-top:8px;color:#8f96a5;font-size:13px}
+  .benchmark-bars{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;height:43vh;min-height:300px;margin-top:44px}
+  .bench-pair{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;padding-left:10px;border-left:1px solid #242a35}
+  .bench-pair h3{margin:0 0 12px;color:#dce4f2;font-size:12px;font-weight:650;letter-spacing:.02em;white-space:nowrap}
+  .bench-pair-track{display:grid;grid-template-columns:1fr 1fr;gap:7px;min-height:0}
+  .bench-item{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
+  .bench-bar-space{display:flex;align-items:flex-end;min-height:0}
+  .bench-bar{position:relative;width:100%;height:var(--size);min-height:5px;border:0;background:#343a45;cursor:pointer}
+  .bench-bar.is-after{background:var(--accent)}
+  .bench-readout{display:grid;gap:2px;min-height:42px;padding-top:8px}
+  .bench-readout strong{font-family:var(--font-mono);font-size:11px;font-weight:600;color:#e4eaf4;white-space:nowrap}
+  .bench-readout span{color:#7f8796;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
+  .bench-tip{position:absolute;left:0;bottom:calc(100% + 10px);z-index:2;display:none;width:150px;padding:8px;background:#dfe7f5;color:#090b10;text-align:left;font-size:11px;line-height:1.35}
+  .bench-tip b{display:block;font-family:var(--font-mono);font-size:13px}
+  .bench-bar:hover .bench-tip,.bench-bar:focus-visible .bench-tip{display:block}
+  .benchmark-notes{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;margin-top:22px;padding-bottom:28px;color:#8f96a5;font-size:12.5px;line-height:1.65}
+  .benchmark-notes nav{display:flex;gap:16px;align-items:start;white-space:nowrap}
+  .benchmark-notes a{color:#dce4f2;text-decoration:underline;text-underline-offset:4px}
+  .how-section{display:grid;grid-template-columns:repeat(4,1fr);min-height:86svh}.how-field{display:flex;flex-direction:column;justify-content:space-between;padding:clamp(22px,3vw,38px);min-height:86svh}.field-0{background:#101318}.field-1{background:#151a23}.field-2{background:#1a202b}.field-3{background:#10231d}.how-copy h2{max-width:330px;margin-bottom:28px;font-size:clamp(2rem,3vw,3.5rem);line-height:1;letter-spacing:-.05em}.how-copy h3{max-width:350px;font-size:clamp(1.5rem,2.2vw,2.3rem);line-height:1.15;letter-spacing:-.035em}.how-card{margin-top:44px;background:#080a0e;padding:15px;transition:transform .16s ease}.how-field:hover .how-card{transform:translateY(-6px)}.how-card small{color:#8a8c92;font-size:11px}.how-card strong{display:block;margin-top:10px;font-size:14px;line-height:1.45}.how-card ul{margin-top:14px;list-style:none}.how-card li{padding:8px 0;border-top:1px solid #242a35;color:#c5cbd7;font-family:var(--font-mono);font-size:11px}
+  .measure-console{display:grid;grid-template-columns:1.55fr .75fr;min-height:430px;background:#11141b}.measure-output{padding:clamp(20px,4vw,42px)}.measure-output small,.measure-controls small{display:block;margin:0 0 10px;color:#858c9a;font-size:12px}.measure-output dl{display:grid;gap:1px;background:#272d38}.measure-output dl div{display:grid;grid-template-columns:150px 1fr;gap:18px;padding:15px;background:#0b0d12}.measure-output dt{color:#89909e;font-size:12px}.measure-output dd{margin:0;color:#edf2fb;font-family:var(--font-mono);font-size:13px;line-height:1.5}.measure-controls{display:grid;align-content:start;padding:22px;background:#171b23}.measure-controls button{height:43px;margin-bottom:6px;border:0;background:#242a35;color:#dbe1ec;text-align:left;padding:0 12px;cursor:pointer}.measure-controls button.is-on{background:var(--accent);color:#07110b}.measure-controls small{margin-top:18px}.measure-controls small:first-child{margin-top:0}
+  .install-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(360px,.8fr);gap:clamp(30px,6vw,88px);align-items:start}.terminal{margin-top:26px;background:#07090d;padding:16px;overflow:auto}.terminal small{display:block;color:#828a98;margin-bottom:10px}.terminal div{display:flex;gap:10px;min-width:max-content;color:#dbe3ef;font-family:var(--font-mono);font-size:12px;line-height:2}.terminal span,.cta-command span{color:var(--accent)}.install-note{margin-top:14px;color:var(--fg-muted);font-size:13px;line-height:1.6}.release-checker{background:#151922;padding:clamp(20px,3vw,32px)}.release-checker h2{font-size:clamp(1.8rem,3vw,3rem);letter-spacing:-.04em}.release-checker>p{margin-top:12px;color:var(--fg-muted);font-size:14px;line-height:1.6}.release-primary{margin-top:20px}.release-note{min-height:2.8em;margin-top:10px;color:#9ca4b3;font-size:12px}.platform-list{display:grid;margin-top:12px}.platform-row{display:grid;grid-template-columns:70px 1fr auto;gap:5px 12px;padding:10px 0;border-top:1px solid #282f3c;color:#c5ccd8;font-size:12px}.platform-row:hover{background:#1c222e}.platform-row small{color:#828a98}.platform-row em{font-style:normal;color:#828a98}.platform-row.is-direct em{color:var(--accent-ink)}
+  .license-section{display:grid;place-items:center}.license-letter{width:min(680px,calc(100% - 40px));padding:clamp(34px,6vw,64px);background:#e9edf3;color:#11151d}.license-letter h2{color:#11151d}.license-letter p{margin-top:20px;font-size:16.5px;line-height:1.62;color:#232a35}.signoff{margin-top:30px}.signoff strong{display:block;font-size:20px}.signoff span{color:#566070;font-size:13px}.license-letter .hero-actions{margin-top:26px}.license-letter .btn-quiet{border-color:#aeb6c2;color:#28303c}
+  .final-cta{padding:clamp(80px,10vw,140px) 0;background:var(--accent);color:#07110b}.cta-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(360px,.9fr);gap:clamp(30px,6vw,90px);align-items:center}.cta-copy h2,.cta-copy p{color:#07110b}.cta-copy p{font-size:18px}.btn-dark{background:#07110b;color:#e9fff3}.btn-outline-dark{border:1px solid #07110b;color:#07110b}.cta-terminal{background:#07110b;color:#e6edf5;padding:18px}.cta-terminal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.cta-terminal-head button{border:1px solid #3a4350;background:transparent;color:#fff;padding:7px 9px;font-size:12px;cursor:pointer}.cta-command{display:flex;gap:10px;overflow:auto;font-family:var(--font-mono);font-size:11.5px;line-height:2.1;white-space:nowrap}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 15px;font-weight:650;font-size:14px}.btn-primary{background:var(--accent);color:#07110b}.btn-primary:hover{background:var(--accent-ink)}.btn-quiet{border:1px solid var(--border-strong);color:var(--fg)}.btn-quiet:hover{border-color:var(--fg)}
+  @media(max-width:980px){.hero-grid,.perf-top,.install-grid,.cta-grid{grid-template-columns:1fr}.hero-copy{padding-bottom:44px}.hero-stage{min-height:560px;margin:0 -20px}.perf-top{align-items:start}.how-section{grid-template-columns:1fr 1fr}.how-field{min-height:54svh}.measure-console{grid-template-columns:1fr}.pillar-grid{grid-template-columns:1fr 1fr}}
+  @media(max-width:640px){.stage-ledger{display:none}.hero{min-height:auto;padding-top:48px}.hero-title{font-size:clamp(3rem,15vw,4.8rem)}.hero-facts{grid-template-columns:1fr}.hero-actions,.license-letter .hero-actions{flex-direction:column;align-items:stretch}.hero-stage{min-height:560px;clip-path:polygon(18% 0,100% 0,100% 100%,0 100%,0 8%);padding-left:14px}.pool-lab{min-height:500px}.lab-grid{grid-template-columns:1fr}.lab-bottom{display:block}.latency{text-align:left;margin-top:14px}.command-row{display:block;padding:14px}.command-detail{display:block;margin-top:5px;white-space:normal}.performance-section{padding-top:80px}.pillar-grid{grid-template-columns:1fr}.benchmark-bars{grid-template-columns:repeat(2,1fr);gap:8px;height:auto;min-height:0}.bench-pair{min-height:260px}.hero-title:lang(ko){font-size:clamp(2.8rem,12vw,4rem)}.benchmark-headline strong{font-size:4.2rem}.benchmark-notes{display:block}.benchmark-notes nav{display:grid;gap:8px;margin-top:12px;white-space:normal}.how-section{grid-template-columns:1fr}.how-field{min-height:500px}.measure-output{padding:14px}.measure-output dl div{display:block}.measure-output dt{margin-bottom:6px}.release-checker{margin:0 -4px}.cta-terminal{min-width:0}.container{padding:0 20px}}
 </style>
