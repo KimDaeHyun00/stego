@@ -24,8 +24,10 @@ import {
   RunId,
   ThreadId,
   ClaudeSettings,
+  CodexSettings,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ProviderTurn,
 } from "@stego-dev/contracts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
@@ -46,21 +48,27 @@ import * as Option from "effect/Option";
 import * as EffectPath from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import koffi from "koffi";
 
 import * as ServerConfig from "../src/config.ts";
 import * as Metrics from "../src/observability/Metrics.ts";
 import * as ClaudeAdapterV2 from "../src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import * as CodexAdapterV2 from "../src/orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as PooldBinary from "../src/pool/PooldBinary.ts";
 import * as PortScanner from "../src/preview/PortScanner.ts";
 import * as ClaudeDaemonFrontProcess from "../src/provider/ClaudeDaemonFrontProcess.ts";
+import * as CodexDaemonFrontProcess from "../src/provider/CodexDaemonFrontProcess.ts";
+import * as ProviderIngestionMirror from "../src/provider/ProviderIngestionMirror.ts";
 
 type WorkloadKind = "light" | "medium" | "heavy" | "burst";
 type ProcessMode = "daemon-front" | "legacy";
+type ProviderKind = "claude" | "codex";
 type TurnTerminalEvent = Extract<ProviderAdapter.ProviderAdapterV2Event, { type: "turn.terminal" }>;
 
 interface Cli {
+  readonly provider: ProviderKind;
   readonly durationMinutes: number;
   readonly outDir: string;
   readonly maxConcurrency: number;
@@ -84,6 +92,7 @@ function usage(): never {
   console.error(`usage: node apps/server/scripts/soak-daemon-front.ts [options]
 
 options:
+  --provider PROVIDER         claude or codex (default claude)
   --duration-minutes N       soak duration (default 120)
   --out-dir PATH             artifact directory (default: a temp directory)
   --max-concurrency N        worker/session ceiling, 1-4 (default 4)
@@ -132,6 +141,8 @@ function parseCli(argv: readonly string[]): Cli {
     values.set(arg, value);
     index += 1;
   }
+  const provider = values.get("--provider") ?? "claude";
+  if (provider !== "claude" && provider !== "codex") usage();
   const durationMinutes = numberOption(values.get("--duration-minutes"), 120);
   const maxConcurrency = numberOption(values.get("--max-concurrency"), 4);
   const seed = numberOption(values.get("--seed"), 20261210);
@@ -153,6 +164,7 @@ function parseCli(argv: readonly string[]): Cli {
   if (!(cooldownMs >= 0 && cooldownMs <= 120_000)) usage();
   if (!(minReductionPct >= 0 && minReductionPct < 100)) usage();
   return {
+    provider,
     durationMinutes,
     outDir:
       values.get("--out-dir") ??
@@ -314,29 +326,49 @@ const scriptPath = NodeURL.fileURLToPath(import.meta.url);
 const serverDir = NodePath.dirname(scriptPath).replace(/[\\/]scripts$/, "");
 const repoRoot = NodePath.resolve(serverDir, "../..");
 const reportScript = NodePath.join(serverDir, "scripts", "report-daemon-front-soak.ts");
-const fixtureSource = NodePath.join(
-  repoRoot,
-  "apps",
-  "server",
-  "src",
-  "provider",
-  "fixtures",
-  "claude-scripted-cli.mjs",
-);
+const fixtureSourceFor = (provider: ProviderKind) =>
+  NodePath.join(
+    repoRoot,
+    "apps",
+    "server",
+    "src",
+    "provider",
+    "fixtures",
+    provider === "codex" ? "codex-scripted-app-server.mjs" : "claude-scripted-cli.mjs",
+  );
 
-const makeAsciiFixture = () => {
+const makeAsciiFixture = (provider: ProviderKind) => {
   const directory = NodeFS.mkdtempSync(
     NodePath.join(NodeOS.tmpdir(), "stego-daemon-front-soak-fixture-"),
   );
-  const cli = NodePath.join(directory, "claude-scripted.mjs");
-  NodeFS.copyFileSync(fixtureSource, cli);
+  if (provider === "claude") {
+    const cli = NodePath.join(directory, "claude-scripted.mjs");
+    NodeFS.copyFileSync(fixtureSourceFor(provider), cli);
+    return { directory, cli };
+  }
+  const peerPath = NodePath.join(directory, "scripted-peer.mjs");
+  NodeFS.copyFileSync(fixtureSourceFor(provider), peerPath);
+  const cli = NodePath.join(directory, process.platform === "win32" ? "codex.cmd" : "codex");
+  NodeFS.writeFileSync(
+    cli,
+    process.platform === "win32"
+      ? `@echo off
+"${process.execPath}" "${peerPath}" %*
+`
+      : `#!/bin/sh
+exec "${process.execPath}" "${peerPath}" "$@"
+`,
+    { mode: 0o755 },
+  );
   return { directory, cli };
 };
 
 const decodeClaudeSettings = Schema.decodeEffect(ClaudeSettings);
+const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 const SESSION_OUTCOMES = [
   "opened",
   "legacy_fallback_custom_spawner",
+  "legacy_fallback_nonportable_command",
   "legacy_fallback_unavailable",
   "spawn_failed",
 ] as const;
@@ -346,6 +378,13 @@ const FATAL_REASONS = [
   "spawn_failure",
   "output_overflow",
   "stdin_gap",
+  "missing_frame",
+  "oversized_frame",
+  "sequence_gap",
+  "credit_window_exceeded",
+  "ingress_before_attach",
+  "duplicate_exit",
+  "other",
 ] as const;
 const BYTE_DIRECTIONS = ["raw_in", "reduced_out"] as const;
 
@@ -358,11 +397,22 @@ const counterCount = (
     Effect.orElseSucceed(() => 0),
   );
 
-const claudeProcessEnvironment = (pooldPath: string, processMode: ProcessMode) => ({
+const providerProcessEnvironment = (
+  provider: ProviderKind,
+  pooldPath: string,
+  processMode: ProcessMode,
+) => ({
   ...process.env,
-  STEGO_PROVCORE_CLAUDE_MODE: processMode === "daemon-front" ? "daemon-front" : "off",
   STEGO_POOLD_PATH: pooldPath,
-  STEGO_SCRIPTED_CLAUDE_SCENARIO: "soak",
+  ...(provider === "claude"
+    ? {
+        STEGO_PROVCORE_CLAUDE_MODE: processMode === "daemon-front" ? "daemon-front" : "off",
+        STEGO_SCRIPTED_CLAUDE_SCENARIO: "soak",
+      }
+    : {
+        STEGO_PROVCORE_MODE: processMode === "daemon-front" ? "daemon-front" : "off",
+        STEGO_SCRIPTED_PEER_SCENARIO: "soak",
+      }),
 });
 
 const layerDaemonFront = (environment: NodeJS.ProcessEnv) =>
@@ -386,6 +436,29 @@ const runnerLayer = (environment: NodeJS.ProcessEnv) =>
       ),
     ),
     Layer.provide(Layer.mergeAll(NodeServices.layer, PlatformNodeCrypto.layer)),
+  );
+
+const codexMirrorStack = (environment: NodeJS.ProcessEnv) =>
+  Layer.mergeAll(ProviderIngestionMirror.layer, CodexDaemonFrontProcess.layer).pipe(
+    Layer.provideMerge(PooldBinary.layer),
+    Layer.provideMerge(
+      ServerConfig.layerTest(process.cwd(), { prefix: "codex-daemon-front-soak-" }),
+    ),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.succeed(HostProcess.Environment, environment)),
+  );
+
+const codexRunnerLayer = (environment: NodeJS.ProcessEnv) =>
+  CodexAdapterV2.layerAppServerClientFactory.pipe(
+    Layer.provideMerge(codexMirrorStack(environment)),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(PortScanner.layerTest),
+    Layer.provideMerge(
+      Layer.succeed(
+        ProviderEventLoggers.ProviderEventLoggers,
+        ProviderEventLoggers.NoOpProviderEventLoggers,
+      ),
+    ),
   );
 
 const chooseWorkload = (rng: SoakRandom, localTurnIndex: number): WorkloadKind => {
@@ -454,19 +527,20 @@ async function runSoak(cli: Cli): Promise<void> {
   if (pooldPath === undefined || !NodeFS.existsSync(pooldPath)) {
     throw new Error(`missing stego-poold binary; build crates or pass --poold`);
   }
+  const fixtureSource = fixtureSourceFor(cli.provider);
   if (!NodeFS.existsSync(fixtureSource))
     throw new Error(`missing scripted fixture: ${fixtureSource}`);
   if (!NodeFS.existsSync(reportScript))
     throw new Error(`missing report generator: ${reportScript}`);
 
-  const fixture = makeAsciiFixture();
+  const fixture = makeAsciiFixture(cli.provider);
   const attachmentsDir = NodeFS.mkdtempSync(
     NodePath.join(NodeOS.tmpdir(), "stego-daemon-front-soak-attachments-"),
   );
   const workRoot = NodeFS.mkdtempSync(
     NodePath.join(NodeOS.tmpdir(), "stego-daemon-front-soak-work-"),
   );
-  const environment = claudeProcessEnvironment(pooldPath, cli.processMode);
+  const environment = providerProcessEnvironment(cli.provider, pooldPath, cli.processMode);
   const startedAt = new Date();
   const startedPerf = performance.now();
   const durationMs = cli.durationMinutes * 60_000;
@@ -515,49 +589,85 @@ async function runSoak(cli: Cli): Promise<void> {
     startedAt: startedAt.toISOString(),
     workloadModel: {
       kinds: ["light", "medium", "heavy", "burst"],
-      note: "Realistic stream-json shapes include final assistant/result duplication, hot text/thinking deltas, dropped input_json/signature deltas, paced output, idle gaps, 1-4 concurrent workers, random interrupts, one slow event consumer, and one exact-PID daemon kill.",
+      note: "Realistic provider stream shapes include final completion duplication, hot text/reasoning/output deltas, paced output, idle gaps, 1-4 concurrent workers, bidirectional control roundtrips, random interrupts, one slow event consumer, and one exact-PID daemon kill.",
     },
   });
   recordHarnessEvent("run-start", { pid: process.pid, pooldPath });
 
   const outerLayer = Layer.mergeAll(
-    NodeServices.layer,
     PlatformNodeCrypto.layer,
     IdAllocator.layer,
     McpProviderSessions.layer,
-  );
+    ServerConfig.layerTest(process.cwd(), { prefix: "daemon-front-soak-outer-" }),
+  ).pipe(Layer.provideMerge(NodeServices.layer));
 
   const program = Effect.gen(function* () {
-    const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
-    const daemonFront = yield* ClaudeDaemonFrontProcess.ClaudeDaemonFrontProcess;
     const fileSystem = yield* FileSystem.FileSystem;
     const pathService = yield* EffectPath.Path;
     const secureRandom = yield* SecureRandom.SecureRandom;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    let daemonPidEffect: Effect.Effect<Option.Option<number>, never, never>;
+    if (cli.provider === "codex") {
+      const service = yield* Effect.serviceOption(CodexDaemonFrontProcess.CodexDaemonFrontProcess);
+      if (Option.isNone(service))
+        return yield* Effect.die(new Error("missing codex daemon-front service"));
+      daemonPidEffect = service.value.daemonPid;
+    } else {
+      const service = yield* Effect.serviceOption(
+        ClaudeDaemonFrontProcess.ClaudeDaemonFrontProcess,
+      );
+      if (Option.isNone(service))
+        return yield* Effect.die(new Error("missing claude daemon-front service"));
+      daemonPidEffect = service.value.daemonPid;
+    }
 
     const readMetricsSnapshot = Effect.gen(function* () {
       const sessions: Record<string, number> = {};
       for (const outcome of SESSION_OUTCOMES) {
         sessions[outcome] = yield* counterCount(Metrics.provcoreDaemonfrontSessionsTotal, {
+          provider: cli.provider,
           outcome,
         });
       }
       const fatal: Record<string, number> = {};
       for (const reason of FATAL_REASONS) {
-        fatal[reason] = yield* counterCount(Metrics.provcoreDaemonfrontFatalTotal, { reason });
+        fatal[reason] = yield* counterCount(Metrics.provcoreDaemonfrontFatalTotal, {
+          provider: cli.provider,
+          reason,
+        });
       }
       const bytes: Record<string, number> = {};
       for (const direction of BYTE_DIRECTIONS) {
         bytes[direction] = yield* counterCount(Metrics.provcoreDaemonfrontBytesTotal, {
+          provider: cli.provider,
           direction,
         });
       }
+      const daemonAggregate =
+        cli.provider === "codex"
+          ? yield* Effect.serviceOption(CodexDaemonFrontProcess.CodexDaemonFrontProcess).pipe(
+              Effect.flatMap((service) =>
+                Option.isSome(service)
+                  ? service.value.provStats().pipe(Effect.map((stats) => stats.aggregate))
+                  : Effect.undefined,
+              ),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
       return {
         sessions,
         fatal,
         bytes,
-        creditStalls: yield* counterCount(Metrics.provcoreDaemonfrontCreditStallTotal, {}),
-        duration: yield* Metric.value(Metrics.provcoreDaemonfrontSessionDurationMs),
+        daemonAggregate,
+        creditStalls: yield* counterCount(Metrics.provcoreDaemonfrontCreditStallTotal, {
+          provider: cli.provider,
+        }),
+        duration: yield* Metric.value(
+          Metric.withAttributes(
+            Metrics.provcoreDaemonfrontSessionDurationMs,
+            Metrics.metricAttributes({ provider: cli.provider }),
+          ),
+        ),
       };
     });
 
@@ -578,7 +688,7 @@ async function runSoak(cli: Cli): Promise<void> {
       kind: string,
     ) {
       if (cli.forceGcSamples) (globalThis as { gc?: () => void }).gc?.();
-      const daemonPidOption = yield* daemonFront.daemonPid;
+      const daemonPidOption = yield* daemonPidEffect;
       const daemonPid = Option.isSome(daemonPidOption) ? daemonPidOption.value : undefined;
       const daemon = daemonPid === undefined ? null : probeProcess(daemonPid);
       const memory = process.memoryUsage();
@@ -641,7 +751,7 @@ async function runSoak(cli: Cli): Promise<void> {
             while (activeTurns === 0 && performance.now() - waitStart < 30_000) {
               yield* Effect.sleep(250);
             }
-            const pidOption = yield* daemonFront.daemonPid;
+            const pidOption = yield* daemonPidEffect;
             if (Option.isNone(pidOption)) {
               recordHarnessEvent("chaos-daemon-kill-skipped", {
                 reason: "daemon-pid-unavailable",
@@ -672,18 +782,59 @@ async function runSoak(cli: Cli): Promise<void> {
       );
     }
 
-    const settings = yield* decodeClaudeSettings({ binaryPath: fixture.cli }).pipe(Effect.orDie);
-    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
-      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-      settings,
-      environment,
-      attachmentsDir,
-      fileSystem,
-      path: pathService,
-      random: secureRandom,
-      idAllocator,
-      queryRunner: runner,
-    });
+    type SoakAdapter = {
+      readonly openSession: (
+        input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
+      ) => Effect.Effect<
+        ProviderAdapter.ProviderAdapterV2SessionRuntime,
+        ProviderAdapter.ProviderAdapterV2Error
+      >;
+    };
+    let adapter: SoakAdapter;
+    if (cli.provider === "codex") {
+      const settings = yield* decodeCodexSettings({ binaryPath: fixture.cli }).pipe(Effect.orDie);
+      adapter = (yield* CodexAdapterV2.makeCodexAdapterV2({
+        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        settings,
+        environment,
+        clientFactory: yield* Effect.serviceOption(CodexAdapterV2.CodexAppServerClientFactory).pipe(
+          Effect.flatMap((service) =>
+            Option.isSome(service)
+              ? Effect.succeed(service.value)
+              : Effect.die(new Error("missing codex app-server client factory")),
+          ),
+        ),
+        digest: yield* Digest.Digest,
+        fileSystem,
+        idAllocator,
+        serverConfig: yield* ServerConfig.ServerConfig,
+      })) as unknown as SoakAdapter;
+    } else {
+      const settings = yield* decodeClaudeSettings({ binaryPath: fixture.cli }).pipe(Effect.orDie);
+      adapter = (yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        settings,
+        environment,
+        attachmentsDir,
+        fileSystem,
+        path: pathService,
+        random: secureRandom,
+        idAllocator,
+        queryRunner: yield* Effect.serviceOption(ClaudeAdapterV2.ClaudeAgentSdkQueryRunner).pipe(
+          Effect.flatMap((service) =>
+            Option.isSome(service)
+              ? Effect.succeed(service.value)
+              : Effect.die(new Error("missing claude query runner")),
+          ),
+        ),
+      })) as unknown as SoakAdapter;
+    }
+    const providerDriver =
+      cli.provider === "codex" ? CodexAdapterV2.CODEX_DRIVER_KIND : ClaudeAdapterV2.CLAUDE_PROVIDER;
+    const providerInstanceId =
+      cli.provider === "codex"
+        ? CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID
+        : ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID;
 
     const runSessionGeneration = (
       workerIndex: number,
@@ -706,8 +857,8 @@ async function runSoak(cli: Cli): Promise<void> {
           );
           const cwd = NodeFS.mkdtempSync(NodePath.join(workRoot, `${generationId}-`));
           const modelSelection = {
-            instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-            model: "claude-sonnet-4-6",
+            instanceId: providerInstanceId,
+            model: cli.provider === "codex" ? "gpt-5.4" : "claude-sonnet-4-6",
           } satisfies ModelSelection;
           const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
             runtimeMode: "full-access",
@@ -731,17 +882,80 @@ async function runSoak(cli: Cli): Promise<void> {
             modelSelection,
             runtimePolicy,
           });
-          const terminalWaiters = new Map<string, Deferred.Deferred<TurnTerminalEvent, unknown>>();
+          const terminalWaiters = new Map<number, Deferred.Deferred<TurnTerminalEvent, unknown>>();
+          const providerTurnIdWaiters = new Map<
+            number,
+            Deferred.Deferred<OrchestrationV2ProviderTurn["id"], never>
+          >();
+          const answeredControlRequests = new Set<string>();
+          let controlRequestsObserved = 0;
+          let controlResponsesObserved = 0;
           let eventsObserved = 0;
           let streamFailure: string | undefined;
           yield* runtime.events.pipe(
             Stream.runForEach((event) =>
               Effect.gen(function* () {
                 eventsObserved += 1;
-                if (event.type === "turn.terminal") {
-                  const waiter = terminalWaiters.get(event.providerTurnId);
+                if (
+                  cli.provider === "codex" &&
+                  event.type === "runtime_request.updated" &&
+                  event.runtimeRequest.kind === "user_input" &&
+                  event.runtimeRequest.status === "pending"
+                ) {
+                  const requestId = String(event.runtimeRequest.id);
+                  if (!answeredControlRequests.has(requestId)) {
+                    answeredControlRequests.add(requestId);
+                    controlRequestsObserved += 1;
+                    const responseStartedPerf = performance.now();
+                    recordHarnessEvent("control-roundtrip-request", {
+                      workerId,
+                      generation,
+                      providerSessionId,
+                      requestId,
+                    });
+                    yield* runtime
+                      .respondToRuntimeRequest({
+                        requestId: event.runtimeRequest.id,
+                        answers: { "soak-control": ["yes"] },
+                      })
+                      .pipe(
+                        Effect.tap(() =>
+                          Effect.sync(() => {
+                            controlResponsesObserved += 1;
+                            recordHarnessEvent("control-roundtrip-response", {
+                              workerId,
+                              generation,
+                              providerSessionId,
+                              requestId,
+                              responseMs: performance.now() - responseStartedPerf,
+                            });
+                          }),
+                        ),
+                        Effect.catch((error) =>
+                          Effect.sync(() => {
+                            recordHarnessEvent("control-roundtrip-error", {
+                              workerId,
+                              generation,
+                              providerSessionId,
+                              requestId,
+                              error: String(error),
+                            });
+                          }),
+                        ),
+                      );
+                  }
+                }
+                if (event.type === "provider_turn.updated") {
+                  const waiter = providerTurnIdWaiters.get(event.providerTurn.ordinal);
                   if (waiter !== undefined) {
-                    terminalWaiters.delete(event.providerTurnId);
+                    providerTurnIdWaiters.delete(event.providerTurn.ordinal);
+                    yield* Deferred.succeed(waiter, event.providerTurn.id);
+                  }
+                }
+                if (event.type === "turn.terminal") {
+                  const waiter = terminalWaiters.get(event.runOrdinal);
+                  if (waiter !== undefined) {
+                    terminalWaiters.delete(event.runOrdinal);
                     yield* Deferred.succeed(waiter, event);
                   }
                 }
@@ -763,7 +977,9 @@ async function runSoak(cli: Cli): Promise<void> {
             Effect.forkScoped,
           );
 
-          const generationTurnTarget = rng.int(4, 8);
+          // Codex provider sessions are long-lived across many turns; claude spawns query-scoped
+          // processes, so its shorter generation target already exercises process churn.
+          const generationTurnTarget = cli.provider === "codex" ? rng.int(18, 32) : rng.int(4, 8);
           let providerTurnOrdinal = 0;
           for (let localTurn = 1; localTurn <= generationTurnTarget; localTurn += 1) {
             const remainingMs = workerDeadlinePerf - performance.now();
@@ -786,12 +1002,20 @@ async function runSoak(cli: Cli): Promise<void> {
             const runId = RunId.make(`run-${turnTag}`);
             const rootNodeId = NodeId.make(`node-${turnTag}`);
             const messageId = MessageId.make(`message-${turnTag}`);
+            // Claude reveals its native id deterministically before start; codex assigns one in
+            // turn/start. The harness therefore waits by runOrdinal and learns the canonical
+            // providerTurnId from provider_turn.updated before sending an interrupt.
             const providerTurnId = idAllocator.derive.providerTurn({
-              driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+              driver: providerDriver,
               nativeTurnId: `turn:${attemptId}`,
             });
             const terminalWaiter = yield* Deferred.make<TurnTerminalEvent, unknown>();
-            terminalWaiters.set(providerTurnId, terminalWaiter);
+            terminalWaiters.set(providerTurnOrdinal, terminalWaiter);
+            const providerTurnIdWaiter = yield* Deferred.make<
+              OrchestrationV2ProviderTurn["id"],
+              never
+            >();
+            providerTurnIdWaiters.set(providerTurnOrdinal, providerTurnIdWaiter);
             const now = yield* DateTime.now;
             const appThread: OrchestrationV2AppThread = {
               createdBy: "user",
@@ -799,7 +1023,7 @@ async function runSoak(cli: Cli): Promise<void> {
               id: threadId,
               projectId: ProjectId.make(`project-${generationId}`),
               title: `daemon-front soak ${generationId}`,
-              providerInstanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+              providerInstanceId,
               modelSelection,
               runtimeMode: "full-access",
               interactionMode: "default",
@@ -823,6 +1047,8 @@ async function runSoak(cli: Cli): Promise<void> {
               (cli.interruptRate > 0 && workerIndex === 0 && generation === 1 && localTurn === 4) ||
               (workload === "heavy" && rng.next() < cli.interruptRate);
             const eventsAtStart = eventsObserved;
+            const controlRequestsAtStart = controlRequestsObserved;
+            const controlRoundtrip = cli.provider === "codex" && localTurn % 5 === 3;
             const turnStartedPerf = performance.now();
             recordHarnessEvent("turn-start", {
               workerId,
@@ -830,8 +1056,9 @@ async function runSoak(cli: Cli): Promise<void> {
               turnOrdinal: providerTurnOrdinal,
               workload,
               providerSessionId,
-              providerTurnId,
+              providerTurnIdHint: providerTurnId,
               interruptRequested,
+              controlRoundtrip,
               slowConsumer,
             });
             yield* runtime.startTurn({
@@ -847,7 +1074,7 @@ async function runSoak(cli: Cli): Promise<void> {
                 createdBy: "user",
                 creationSource: "web",
                 messageId,
-                text: `daemon-front soak workload token: soak-workload=${workload}; turn ${turnTag}`,
+                text: `daemon-front soak workload token: soak-workload=${workload}; soak-control=${controlRoundtrip ? 1 : 0}; turn ${turnTag}`,
                 attachments: [],
               },
               modelSelection,
@@ -870,19 +1097,36 @@ async function runSoak(cli: Cli): Promise<void> {
                   }),
                 ),
                 Effect.andThen(
-                  runtime.interruptTurn({ providerThread, providerTurnId }).pipe(
-                    Effect.catch((error) =>
-                      Effect.sync(() => {
-                        recordHarnessEvent("turn-interrupt-error", {
-                          workerId,
-                          generation,
-                          turnOrdinal: providerTurnOrdinal,
-                          providerTurnId,
-                          error: String(error),
-                        });
-                      }),
-                    ),
-                  ),
+                  Effect.gen(function* () {
+                    const resolved = yield* Deferred.await(providerTurnIdWaiter).pipe(
+                      Effect.timeoutOption(2_000),
+                    );
+                    if (Option.isNone(resolved)) {
+                      recordHarnessEvent("turn-interrupt-error", {
+                        workerId,
+                        generation,
+                        turnOrdinal: providerTurnOrdinal,
+                        providerTurnId,
+                        error: "providerTurnId was not observed before interrupt",
+                      });
+                      return;
+                    }
+                    yield* runtime
+                      .interruptTurn({ providerThread, providerTurnId: resolved.value })
+                      .pipe(
+                        Effect.catch((error) =>
+                          Effect.sync(() => {
+                            recordHarnessEvent("turn-interrupt-error", {
+                              workerId,
+                              generation,
+                              turnOrdinal: providerTurnOrdinal,
+                              providerTurnId,
+                              error: String(error),
+                            });
+                          }),
+                        ),
+                      );
+                  }),
                 ),
                 Effect.forkScoped,
               );
@@ -893,7 +1137,8 @@ async function runSoak(cli: Cli): Promise<void> {
             );
             if (interruptFiber !== undefined) yield* Fiber.interrupt(interruptFiber);
             activeTurns = Math.max(0, activeTurns - 1);
-            terminalWaiters.delete(providerTurnId);
+            terminalWaiters.delete(providerTurnOrdinal);
+            providerTurnIdWaiters.delete(providerTurnOrdinal);
             const turnDurationMs = performance.now() - turnStartedPerf;
             const terminal =
               Exit.isSuccess(terminalExit) && Option.isSome(terminalExit.value)
@@ -916,12 +1161,15 @@ async function runSoak(cli: Cli): Promise<void> {
               turnOrdinal: providerTurnOrdinal,
               workload,
               providerSessionId,
-              providerTurnId,
+              providerTurnIdHint: providerTurnId,
+              ...(terminal === undefined ? {} : { providerTurnId: terminal.providerTurnId }),
               status,
               interruptRequested,
               slowConsumer,
               durationMs: turnDurationMs,
               eventsObserved: Math.max(0, eventsObserved - eventsAtStart),
+              controlRoundtrips: Math.max(0, controlRequestsObserved - controlRequestsAtStart),
+              controlResponses: controlResponsesObserved,
               ...(terminal?.failure == null ? {} : { failure: terminal.failure }),
               ...(streamError === undefined ? {} : { streamError }),
               chaosPhase: daemonKillInjectedAt !== undefined,
@@ -943,6 +1191,8 @@ async function runSoak(cli: Cli): Promise<void> {
             generation,
             providerSessionId,
             eventsObserved,
+            controlRequestsObserved,
+            controlResponsesObserved,
             streamFailure,
           });
         }),
@@ -996,14 +1246,22 @@ async function runSoak(cli: Cli): Promise<void> {
     yield* captureMetricsSample("final");
     yield* captureProcessSample("final");
     yield* Effect.sync(() => captureHeapSnapshot("final"));
-  }).pipe(Effect.provide(runnerLayer(environment)));
+  });
 
   let runError: string | undefined;
   try {
     // The whole soak is one Effect scope: scoped runtime/event/sampler/chaos
     // fibers are interrupted in reverse order when the workers finish.
+    const providerProgram =
+      cli.provider === "codex"
+        ? program.pipe(Effect.provide(codexRunnerLayer(environment)))
+        : program.pipe(Effect.provide(runnerLayer(environment)));
     await Effect.runPromise(
-      program.pipe(Effect.provide(outerLayer), Effect.provide(evidenceLoggerLayer), Effect.scoped),
+      providerProgram.pipe(
+        Effect.provide(outerLayer),
+        Effect.provide(evidenceLoggerLayer),
+        Effect.scoped,
+      ),
     );
   } catch (error) {
     runError = error instanceof Error ? (error.stack ?? error.message) : String(error);

@@ -165,7 +165,10 @@ const fatalMetricReason = (reason: string): DaemonfrontFatalReason => {
 
 const updateDaemonfrontDuration = (elapsedMs: number) =>
   Metric.update(
-    Metrics.provcoreDaemonfrontSessionDurationMs,
+    Metric.withAttributes(
+      Metrics.provcoreDaemonfrontSessionDurationMs,
+      Metrics.metricAttributes({ provider: "claude" }),
+    ),
     Duration.millis(Math.max(0, elapsedMs)),
   );
 
@@ -231,16 +234,20 @@ const recordDaemonStats = (state: SessionState, stats: PooldClient.ProvProcessSt
     return Effect.andThen(
       Metrics.increment(
         Metrics.provcoreDaemonfrontBytesTotal,
-        { direction: "raw_in" },
+        { provider: "claude", direction: "raw_in" },
         stats.reducerInputBytes,
       ),
       Effect.andThen(
         Metrics.increment(
           Metrics.provcoreDaemonfrontBytesTotal,
-          { direction: "reduced_out" },
+          { provider: "claude", direction: "reduced_out" },
           stats.reducerOutputBytes,
         ),
-        Metrics.increment(Metrics.provcoreDaemonfrontCreditStallTotal, {}, stats.creditStallCount),
+        Metrics.increment(
+          Metrics.provcoreDaemonfrontCreditStallTotal,
+          { provider: "claude" },
+          stats.creditStallCount,
+        ),
       ),
     );
   });
@@ -528,6 +535,7 @@ export const layer = Layer.effect(
       state.failureReason = reason;
       sessions.delete(state.daemonSessionId);
       yield* Metrics.increment(Metrics.provcoreDaemonfrontFatalTotal, {
+        provider: "claude",
         reason: fatalMetricReason(reason),
       });
       yield* Effect.logWarning("Provcore Claude daemon-front session failed; session is fatal", {
@@ -902,6 +910,7 @@ export const layer = Layer.effect(
               runFork(
                 Effect.andThen(
                   Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                    provider: "claude",
                     outcome: "opened",
                   }),
                   Effect.logInfo("Provcore Claude daemon-front process opened", {
@@ -919,6 +928,7 @@ export const layer = Layer.effect(
             (error) => {
               runFork(
                 Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                  provider: "claude",
                   outcome: "spawn_failed",
                 }),
               );

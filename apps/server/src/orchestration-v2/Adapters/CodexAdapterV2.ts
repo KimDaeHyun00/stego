@@ -1,6 +1,7 @@
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import * as CodexDaemonFrontProcess from "../../provider/CodexDaemonFrontProcess.ts";
+import * as Metrics from "../../observability/Metrics.ts";
 import * as ProviderIngestionMirror from "../../provider/ProviderIngestionMirror.ts";
 import * as ProviderIngestionShadow from "../../provider/ProviderIngestionShadow.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -2149,35 +2150,74 @@ export const layerAppServerClientFactory: Layer.Layer<
         // non-standard command, shell override, extendEnv merge, or Redacted env
         // stays on the legacy spawner because the daemon wire cannot reproduce it faithfully.
         let daemonFront = Option.none<CodexDaemonFrontProcess.CodexDaemonFrontSession>();
-        if (Option.isSome(daemonFrontProcess) && ChildProcess.isStandardCommand(command)) {
-          const env = command.options.env;
-          const envValues = env === undefined ? [] : Object.values(env);
-          const portable =
-            command.options.extendEnv !== true &&
-            command.options.shell !== undefined &&
-            envValues.every((value) => value === undefined || typeof value === "string");
-          if (portable) {
-            daemonFront = yield* daemonFrontProcess.value
-              .openCodexSession({
+        let nonPortableReason: string | undefined;
+        let daemonFrontUnavailable = false;
+        if (Option.isSome(daemonFrontProcess) && daemonFrontProcess.value.modeEnabled) {
+          if (!ChildProcess.isStandardCommand(command)) {
+            nonPortableReason = "nonstandard-command";
+          } else {
+            const env = command.options.env;
+            const envValues = env === undefined ? [] : Object.values(env);
+            const portable =
+              command.options.extendEnv !== true &&
+              command.options.shell !== undefined &&
+              envValues.every((value) => value === undefined || typeof value === "string");
+            if (!portable) {
+              nonPortableReason =
+                command.options.extendEnv === true
+                  ? "extend-env"
+                  : command.options.shell === undefined
+                    ? "shell-override"
+                    : "nonportable-env";
+            } else {
+              daemonFront = yield* daemonFrontProcess.value
+                .openCodexSession({
+                  providerSessionId: input.providerSessionId,
+                  argv: [command.command, ...command.args.map(String)],
+                  ...(command.options.cwd === undefined ? {} : { cwd: command.options.cwd }),
+                  ...(env === undefined
+                    ? {}
+                    : { env: env as Readonly<Record<string, string | undefined>> }),
+                  ...(command.options.shell === true ? { shell: true } : {}),
+                })
+                .pipe(
+                  Effect.provideService(Scope.Scope, scope),
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderAdapter.ProviderAdapterOpenSessionError({
+                        driver: CODEX_PROVIDER,
+                        providerSessionId: input.providerSessionId,
+                        cause,
+                      }),
+                  ),
+                );
+              daemonFrontUnavailable = Option.isNone(daemonFront);
+            }
+          }
+          if (nonPortableReason !== undefined) {
+            yield* Effect.andThen(
+              Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                provider: "codex",
+                outcome: "legacy_fallback_nonportable_command",
+              }),
+              Effect.logWarning("Provcore codex daemon-front fell back to legacy local spawn", {
+                outcome: "legacy_fallback_nonportable_command",
+                reason: nonPortableReason,
                 providerSessionId: input.providerSessionId,
-                argv: [command.command, ...command.args.map(String)],
-                ...(command.options.cwd === undefined ? {} : { cwd: command.options.cwd }),
-                ...(env === undefined
-                  ? {}
-                  : { env: env as Readonly<Record<string, string | undefined>> }),
-                ...(command.options.shell === true ? { shell: true } : {}),
-              })
-              .pipe(
-                Effect.provideService(Scope.Scope, scope),
-                Effect.mapError(
-                  (cause) =>
-                    new ProviderAdapter.ProviderAdapterOpenSessionError({
-                      driver: CODEX_PROVIDER,
-                      providerSessionId: input.providerSessionId,
-                      cause,
-                    }),
-                ),
-              );
+              }),
+            );
+          } else if (daemonFrontUnavailable) {
+            yield* Effect.andThen(
+              Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                provider: "codex",
+                outcome: "legacy_fallback_unavailable",
+              }),
+              Effect.logWarning("Provcore codex daemon-front fell back to legacy local spawn", {
+                outcome: "legacy_fallback_unavailable",
+                reason: "daemon process plane unavailable or degraded",
+                providerSessionId: input.providerSessionId,
+              }),
+            );
           }
         }
         const handle = Option.isSome(daemonFront)

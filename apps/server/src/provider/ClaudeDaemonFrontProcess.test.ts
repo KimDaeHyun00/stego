@@ -108,12 +108,14 @@ const counterCount = (
   );
 
 const daemonfrontSessionCount = (outcome: string) =>
-  counterCount(Metrics.provcoreDaemonfrontSessionsTotal, { outcome });
+  counterCount(Metrics.provcoreDaemonfrontSessionsTotal, { provider: "claude", outcome });
 const daemonfrontFatalCount = (reason: string) =>
-  counterCount(Metrics.provcoreDaemonfrontFatalTotal, { reason });
+  counterCount(Metrics.provcoreDaemonfrontFatalTotal, { provider: "claude", reason });
 const daemonfrontByteCount = (direction: "raw_in" | "reduced_out") =>
-  counterCount(Metrics.provcoreDaemonfrontBytesTotal, { direction });
-const daemonfrontCreditStallCount = counterCount(Metrics.provcoreDaemonfrontCreditStallTotal, {});
+  counterCount(Metrics.provcoreDaemonfrontBytesTotal, { provider: "claude", direction });
+const daemonfrontCreditStallCount = counterCount(Metrics.provcoreDaemonfrontCreditStallTotal, {
+  provider: "claude",
+});
 
 describe.skipIf(pooldPath === undefined || fixturePath === undefined)(
   "ClaudeDaemonFrontProcess",

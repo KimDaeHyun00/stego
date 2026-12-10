@@ -1883,7 +1883,10 @@ export const layerQueryRunner: Layer.Layer<
         reason: string,
       ) =>
         Effect.andThen(
-          Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, { outcome }),
+          Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+            provider: "claude",
+            outcome,
+          }),
           Effect.logWarning("Provcore Claude daemon-front fell back to legacy local spawn", {
             outcome,
             reason,
