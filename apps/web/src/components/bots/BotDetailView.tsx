@@ -1,0 +1,358 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+  type AtomCommandResult,
+} from "@stego-dev/client-runtime/state/runtime";
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
+import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { Link } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CircleXIcon,
+  MoreHorizontalIcon,
+  SendIcon,
+} from "lucide-react";
+import { useState } from "react";
+
+import { buildThreadRouteParams } from "~/threadRoutes";
+import { cn } from "~/lib/utils";
+import { groupBotTasks } from "~/state/bots";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { toastManager } from "../ui/toast";
+import { Button } from "../ui/button";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { Spinner } from "../ui/spinner";
+import { Textarea } from "../ui/textarea";
+import { BotAvatar } from "./BotAvatar";
+
+function reportBotActionFailure(result: AtomCommandResult<unknown, unknown>, fallback: string) {
+  if (isAtomCommandInterrupted(result)) return;
+  if (result._tag !== "Failure") return;
+  const failure = squashAtomCommandFailure(result);
+  toastManager.add({
+    type: "error",
+    title: failure instanceof Error ? failure.message : fallback,
+  });
+}
+
+function taskThreadLink(bot: Bot, environmentId: EnvironmentId, task: BotTask) {
+  if (task.threadId === null) return null;
+  return {
+    to: "/$environmentId/$threadId" as const,
+    params: buildThreadRouteParams(scopeThreadRef(environmentId, task.threadId)),
+  };
+}
+
+function QueuedTaskRow({
+  bot,
+  environmentId,
+  task,
+  onCancel,
+  cancelling,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly task: BotTask;
+  readonly onCancel: (task: BotTask) => void;
+  readonly cancelling: boolean;
+}) {
+  const gt = useGT();
+  const link = taskThreadLink(bot, environmentId, task);
+  return (
+    <li className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2">
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">{task.prompt}</span>
+      {link !== null ? (
+        <Link
+          {...link}
+          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+        >
+          <T>Open thread</T>
+        </Link>
+      ) : null}
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={gt`Cancel queued task`}
+        disabled={cancelling}
+        onClick={() => onCancel(task)}
+      >
+        <CircleXIcon className="size-3.5" />
+      </Button>
+    </li>
+  );
+}
+
+function ActiveTaskRow({
+  bot,
+  environmentId,
+  task,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly task: BotTask;
+}) {
+  const gt = useGT();
+  const link = taskThreadLink(bot, environmentId, task);
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-stego-cobalt/30 bg-stego-cobalt/5 px-3 py-2">
+      <Spinner size="sm" tone="muted" />
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+        {gt`Working on ${{ prompt: task.prompt }}`}
+      </span>
+      {link !== null ? (
+        <Link
+          {...link}
+          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+        >
+          <T>Open thread</T>
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+function FinishedTaskRow({
+  bot,
+  environmentId,
+  task,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly task: BotTask;
+}) {
+  const gt = useGT();
+  const link = taskThreadLink(bot, environmentId, task);
+  const statusLabel =
+    task.status === "done"
+      ? gt({ context: "bot task status" })`Done`
+      : task.status === "failed"
+        ? gt({ context: "bot task status" })`Failed`
+        : gt({ context: "bot task status" })`Cancelled`;
+  return (
+    <li className="flex items-center gap-2 px-3 py-1.5">
+      <span
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          task.status === "done" && "bg-stego-fringe-mint",
+          task.status === "failed" && "bg-destructive",
+          task.status === "cancelled" && "bg-muted-foreground/40",
+        )}
+      />
+      <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{task.prompt}</span>
+      <span className="shrink-0 text-2xs text-muted-foreground/80">{statusLabel}</span>
+      {link !== null ? (
+        <Link
+          {...link}
+          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+        >
+          <T>Open thread</T>
+        </Link>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * The chat metaphor: the composer is the only way to hand work over, what waits for the bot is a
+ * FIFO strip right above it, and what the bot already finished collapses into history.
+ */
+export function BotDetailView({
+  bot,
+  environmentId,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const enqueueTask = useAtomCommand(serverEnvironment.enqueueBotTask, {
+    label: "bot task enqueue",
+    reportFailure: false,
+  });
+  const cancelTask = useAtomCommand(serverEnvironment.cancelBotTask, {
+    label: "bot task cancel",
+    reportFailure: false,
+  });
+  const updateBot = useAtomCommand(serverEnvironment.updateBot, {
+    label: "bot update",
+    reportFailure: false,
+  });
+  const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
+  const tasksQuery = useEnvironmentQuery(
+    serverEnvironment.botTasks({ environmentId, input: { botId: bot.id } }),
+  );
+  const archived = bot.archivedAt !== null;
+  const { actives, queued, finished } = groupBotTasks(tasksQuery.data?.tasks ?? []);
+
+  const send = async () => {
+    const prompt = draft.trim();
+    if (prompt.length === 0 || sending || archived) return;
+    setSending(true);
+    const result = await enqueueTask({ environmentId, input: { botId: bot.id, prompt } });
+    setSending(false);
+    if (result._tag === "Success") {
+      setDraft("");
+      return;
+    }
+    reportBotActionFailure(result, gt`Could not hand the task to ${{ bot: bot.name }}.`);
+  };
+
+  const cancel = async (task: BotTask) => {
+    if (cancellingId !== null) return;
+    setCancellingId(task.id);
+    const result = await cancelTask({ environmentId, input: { id: task.id } });
+    setCancellingId(null);
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not cancel the task.`);
+    }
+  };
+
+  const setArchived = async (next: boolean) => {
+    const result = await updateBot({ environmentId, input: { id: bot.id, archived: next } });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(
+        result,
+        next ? gt`Could not archive the bot.` : gt`Could not unarchive the bot.`,
+      );
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-3 px-5 pt-5 pb-3 sm:px-6">
+        <BotAvatar bot={bot} className="size-9" textClassName="text-base" />
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+          <p className="truncate text-xs text-muted-foreground">{bot.purpose}</p>
+        </div>
+        <Menu>
+          <MenuTrigger
+            render={<Button variant="ghost" size="icon-sm" aria-label={gt`Bot actions`} />}
+          >
+            <MoreHorizontalIcon className="size-4" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            {archived ? (
+              <MenuItem onClick={() => void setArchived(false)}>
+                <ArchiveRestoreIcon aria-hidden />
+                <T>Unarchive bot</T>
+              </MenuItem>
+            ) : (
+              <MenuItem onClick={() => void setArchived(true)}>
+                <ArchiveIcon aria-hidden />
+                <T>Archive bot</T>
+              </MenuItem>
+            )}
+          </MenuPopup>
+        </Menu>
+      </div>
+
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pb-4">
+          {finished.length > 0 ? (
+            <div>
+              <CollapsibleSectionHeader
+                variant="panel"
+                expanded={historyExpanded}
+                onClick={() => setHistoryExpanded((value) => !value)}
+                accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
+              >
+                {gt({ context: "bot detail section" })`History`}
+              </CollapsibleSectionHeader>
+              {historyExpanded ? (
+                <ul className="flex flex-col divide-y divide-border/50">
+                  {finished.map((task) => (
+                    <FinishedTaskRow
+                      key={task.id}
+                      bot={bot}
+                      environmentId={environmentId}
+                      task={task}
+                    />
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+          {actives.length === 0 && queued.length === 0 && finished.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              {archived ? (
+                <T>This bot is archived. Unarchive it to hand it work.</T>
+              ) : (
+                gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
+              )}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="shrink-0 px-5 pb-5 sm:px-6">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {actives.map((task) => (
+            <ActiveTaskRow key={task.id} bot={bot} environmentId={environmentId} task={task} />
+          ))}
+          {queued.length > 0 ? (
+            <ul className="flex flex-col gap-1.5">
+              {queued.map((task) => (
+                <QueuedTaskRow
+                  key={task.id}
+                  bot={bot}
+                  environmentId={environmentId}
+                  task={task}
+                  cancelling={cancellingId === task.id}
+                  onCancel={(next) => void cancel(next)}
+                />
+              ))}
+            </ul>
+          ) : null}
+          <form
+            className="flex items-end gap-2 rounded-xl border border-input bg-background shadow-xs/5 has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/24 dark:bg-input/32"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+          >
+            <Textarea
+              unstyled
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder={gt`Message ${{ bot: bot.name }}`}
+              aria-label={gt`Message ${{ bot: bot.name }}`}
+              rows={1}
+              disabled={archived || !canOperate}
+              className="max-h-40 flex-1"
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing &&
+                  event.keyCode !== 229
+                ) {
+                  event.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <Button
+              type="submit"
+              size="icon-sm"
+              className="m-1.5 shrink-0"
+              disabled={draft.trim().length === 0 || sending || archived || !canOperate}
+              aria-label={gt`Send task`}
+            >
+              {sending ? <Spinner size="sm" /> : <SendIcon className="size-4" />}
+            </Button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
