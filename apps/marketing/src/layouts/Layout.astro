@@ -357,6 +357,8 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     --fringe-red: #ff2e63;
     --fringe-mint: #22e58a;
     --ok: #22e58a;
+    --accent: #22e58a;
+    --accent-ink: #8dffca;
     --warn: #ffd166;
     --font-sans:
       "Inter Variable", "Pretendard Variable", "Pretendard", "Noto Sans KR", "Noto Sans JP",
@@ -380,10 +382,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
   }
 
   body {
-    background:
-      radial-gradient(circle at 20% -10%, rgba(52, 107, 241, 0.16), transparent 32rem),
-      radial-gradient(circle at 88% 8%, rgba(34, 229, 138, 0.05), transparent 24rem),
-      var(--bg);
+    background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
@@ -447,7 +446,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     font-weight: 560;
     font-size: 14px;
     padding: 10px 17px;
-    border-radius: 10px;
+    border-radius: 0;
     transition:
       transform 0.18s ease,
       background 0.18s ease,
@@ -489,7 +488,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
   .btn-lg {
     padding: 14px 21px;
     font-size: 15px;
-    border-radius: 12px;
+    border-radius: 0;
   }
 
   .tile {
@@ -601,9 +600,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     position: sticky;
     top: 0;
     z-index: 50;
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    background: var(--bg);
     border-bottom: 1px solid transparent;
     transition: border-color 0.3s ease;
   }
