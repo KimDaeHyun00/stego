@@ -460,7 +460,11 @@ export interface ProvSpawnInput {
   readonly sessionId: string;
   /** argv[0] is the executable; the daemon applies Node-spawn-like argv, cwd, and env replacement semantics. */
   readonly argv: ReadonlyArray<string>;
-  readonly mode?: "reducer";
+  /** Provider protocol reducer. Absent is the legacy Claude reducer; codex callers must send it explicitly. */
+  readonly provider?: "codex-app-server" | "claude-stream-json";
+  readonly mode?: "reducer" | "semantic";
+  /** Node shell:true parity. In shell mode argv is exactly one already-composed command line. */
+  readonly shell?: boolean;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly config?: {
@@ -1674,7 +1678,9 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
         requestOnSession(session, "provSpawn", {
           type: "provSpawn",
           sessionId: input.sessionId,
-          mode: input.mode,
+          ...(input.provider === undefined ? {} : { provider: input.provider }),
+          ...(input.mode === undefined ? {} : { mode: input.mode }),
+          ...(input.shell === undefined ? {} : { shell: input.shell }),
           argv: input.argv,
           ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
           ...(input.env === undefined

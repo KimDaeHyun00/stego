@@ -27,6 +27,13 @@ struct Daemon {
     child: Child,
     stdin: Option<ChildStdin>,
     frames: Receiver<Option<Value>>,
+    /// Frames consumed by `wait_for` while looking for an unrelated frame.
+    /// Session traffic is never test harness noise: a lane-independent frame
+    /// (stderr EOF arrives with child exit regardless of output credit) can
+    /// legitimately race past any `wait_for`, and discarding it would leave
+    /// later collectors waiting for a frame that already arrived. Non-matching
+    /// frames therefore go back in order and are replayed before new reads.
+    pushback: std::cell::RefCell<Vec<Value>>,
     reader: Option<JoinHandle<()>>,
 }
 
@@ -76,6 +83,7 @@ impl Daemon {
             child,
             stdin: Some(stdin),
             frames: rx,
+            pushback: std::cell::RefCell::new(Vec::new()),
             reader: Some(reader),
         }
     }
@@ -93,8 +101,14 @@ impl Daemon {
         self.send(&serde_json::to_string(command).expect("command json"));
     }
 
-    /// Next frame from the daemon, or None at daemon stdout EOF.
+    /// Next frame from the daemon, or None at daemon stdout EOF. Frames
+    /// previously pushed back by `wait_for` are replayed in wire order first.
     fn next_frame(&self, timeout: Duration) -> Option<Value> {
+        let front = self.pushback.borrow().first().cloned();
+        if let Some(frame) = front {
+            self.pushback.borrow_mut().remove(0);
+            return Some(frame);
+        }
         match self.frames.recv_timeout(timeout) {
             Ok(frame) => frame,
             Err(RecvTimeoutError::Timeout) => {
@@ -118,6 +132,13 @@ impl Daemon {
             seen.push(frame);
             if matched {
                 let hit = seen.last().expect("just pushed").clone();
+                // Every non-matching frame is unconsumed traffic: replay it
+                // before future reads so no session frame is ever lost.
+                let mut pushback = self.pushback.borrow_mut();
+                for skipped in seen.iter().take(seen.len() - 1) {
+                    pushback.push(skipped.clone());
+                }
+                drop(pushback);
                 return (hit, seen);
             }
         }
@@ -732,6 +753,193 @@ fn env_replacement_matches_node_spawn() {
     assert!(
         stderr_b.contains("<unset>"),
         "replacement env must drop inherited variables, got: {stderr_b}"
+    );
+    daemon.shutdown();
+}
+
+// ---------------------------------------------------------------------------
+// Windows shell:true parity (M14): .cmd batch roundtrip + libuv env injection
+// ---------------------------------------------------------------------------
+
+/// Port of the TypeScript resolver's escapeWindowsShellArg: quote the argument
+/// for CommandLineToArgvW, then caret-escape cmd.exe metacharacters including
+/// the wrapping quotes themselves. Production composes shell lines exactly this
+/// way; the regression test must exercise the same byte shape.
+#[cfg(windows)]
+fn escape_windows_shell_arg(arg: &str) -> String {
+    // Step 1 (TS `(\*)"` doubling + quote escape): backslashes preceding a
+    // quote double, then the quote is backslash-escaped. Step 2: trailing
+    // backslashes double so the wrapping quote is not escaped away.
+    let mut inner = String::new();
+    let mut pending_backslashes = 0usize;
+    for c in arg.chars() {
+        match c {
+            '\\' => pending_backslashes += 1,
+            '"' => {
+                for _ in 0..pending_backslashes * 2 {
+                    inner.push('\\');
+                }
+                pending_backslashes = 0;
+                inner.push('\\');
+                inner.push('"');
+            }
+            _ => {
+                for _ in 0..pending_backslashes {
+                    inner.push('\\');
+                }
+                pending_backslashes = 0;
+                inner.push(c);
+            }
+        }
+    }
+    for _ in 0..pending_backslashes * 2 {
+        inner.push('\\');
+    }
+    let quoted = format!("\"{inner}\"");
+    // Step 3: caret-escape cmd.exe metacharacters — including the wrapping
+    // quotes themselves, exactly like the TypeScript resolver.
+    quoted
+        .chars()
+        .map(|c| match c {
+            '(' | ')' | ']' | '[' | '%' | '!' | '^' | '"' | '`' | '<' | '>' | '&' | '|' | ';'
+            | ',' | ' ' | '*' | '?' => format!("^{c}"),
+            _ => c.to_string(),
+        })
+        .collect()
+}
+
+/// Positive roundtrip: a `.cmd` launcher composed exactly like the TypeScript
+/// resolver composes it must execute through the daemon's Node-parity shell
+/// spawn, pass arguments through %*, and flow output back through the reducer.
+#[cfg(windows)]
+#[test]
+fn shell_cmd_roundtrip_executes_batch_with_args() {
+    use std::io::Write as _;
+    let directory = std::env::temp_dir().join(format!("prov-shell-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).expect("temp dir");
+    // cmd.exe batch files are read in the OEM/ANSI codepage, so a fixture path
+    // containing non-ASCII characters cannot survive batch parsing — exactly why
+    // the TypeScript harness copies its peer into an ASCII-only temp path. The
+    // regression test copies the fixture the same way.
+    let fixture_copy = directory.join("fixture-copy.exe");
+    std::fs::copy(fixture_exe(), &fixture_copy).expect("copy fixture into ascii path");
+    let launcher = directory.join("fixture.cmd");
+    // The batch forwards to the fixture executable exactly like the scripted
+    // codex launcher forwards to node: quoted binary, pass-through args.
+    let mut batch = std::fs::File::create(&launcher).expect("write batch");
+    writeln!(batch, "@echo off").expect("write");
+    writeln!(batch, "\"{}\" %*", fixture_copy.to_str().expect("ascii")).expect("write");
+    drop(batch);
+
+    let composed = [
+        escape_windows_shell_arg(launcher.to_str().expect("ascii path")),
+        escape_windows_shell_arg("emit-stream"),
+        escape_windows_shell_arg("2"),
+    ]
+    .join(" ");
+
+    let mut daemon = Daemon::spawn();
+    let session = "s-shell-cmd";
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 1,
+        "sessionId": session,
+        "shell": true,
+        "argv": [composed],
+    }));
+    let (_, _) = daemon.wait_for("spawned shell", |frame| {
+        frame_type(frame) == "provSpawned" && frame["id"] == json!(1)
+    });
+    let frames = daemon.collect_session_to_end(session);
+    let stderr = String::from_utf8(stderr_bytes(&frames, session)).unwrap_or_default();
+    let (bytes, terminated) = collect_wire_bytes(&frames, session);
+    assert!(
+        terminated,
+        "shell session must terminate cleanly; stderr so far: {stderr}"
+    );
+    assert!(
+        bytes.len() > 100,
+        "fixture output must roundtrip through the reducer ({} bytes); stderr: {stderr}",
+        bytes.len()
+    );
+    let exit = frames
+        .iter()
+        .find(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit frame");
+    assert_eq!(exit["exitCode"], json!(0), "batch must exit zero: {exit}");
+    daemon.shutdown();
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+/// Negative control: shell:true with more than one argv element is a wire
+/// error, not a silent misparse — quoting composition is the client's job.
+#[test]
+fn shell_spawn_rejects_multiple_argv() {
+    let mut daemon = Daemon::spawn();
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 1,
+        "sessionId": "s-shell-bad",
+        "shell": true,
+        "argv": ["echo", "hi"],
+    }));
+    let (frame, _) = daemon.wait_for("error frame", |frame| {
+        frame_type(frame) == "error" && frame["id"] == json!(1)
+    });
+    assert!(
+        frame["message"]
+            .as_str()
+            .expect("message")
+            .contains("one composed command line"),
+        "error must explain the shell argv contract: {frame}"
+    );
+    daemon.shutdown();
+}
+
+/// Windows env parity: a custom replacement environment must still carry the
+/// libuv-required system variables, because Node-injected children (node.exe
+/// in particular) cannot even initialize without them. This is the regression
+/// test for the M14 shell-spawn early-EOF root cause.
+#[cfg(windows)]
+#[test]
+fn replacement_env_injects_libuv_required_variables() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-env-libuv";
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 1,
+        "sessionId": session,
+        "argv": [fixture_exe(), "printenv", "SYSTEMROOT"],
+        "env": { "SOME_OTHER": "1" },
+    }));
+    let (_, _) = daemon.wait_for("spawned", |frame| {
+        frame_type(frame) == "provSpawned" && frame["id"] == json!(1)
+    });
+    let frames = daemon.collect_session_to_end(session);
+    let stderr = String::from_utf8(stderr_bytes(&frames, session)).expect("utf8");
+    assert!(
+        !stderr.contains("<unset>"),
+        "SYSTEMROOT must survive replacement envs (libuv parity), got: {stderr}"
+    );
+
+    // An explicit user value for a required variable wins over the injection.
+    let session_b = "s-env-libuv-override";
+    daemon.send_json(&json!({
+        "type": "provSpawn",
+        "id": 2,
+        "sessionId": session_b,
+        "argv": [fixture_exe(), "printenv", "SYSTEMROOT"],
+        "env": { "systemroot": "X:\\custom-override" },
+    }));
+    let (_, _) = daemon.wait_for("spawned b", |frame| {
+        frame_type(frame) == "provSpawned" && frame["id"] == json!(2)
+    });
+    let frames_b = daemon.collect_session_to_end(session_b);
+    let stderr_b = String::from_utf8(stderr_bytes(&frames_b, session_b)).expect("utf8");
+    assert!(
+        stderr_b.contains("X:\\custom-override"),
+        "user-supplied required variable must win case-insensitively, got: {stderr_b}"
     );
     daemon.shutdown();
 }

@@ -135,6 +135,26 @@ describe("ProviderIngestionMirror full adapter integration", () => {
     }).pipe(Effect.provide(integrationHarnessLayer), Effect.scoped),
   );
 
+  it.live("matches legacy user-visible semantics in explicit daemon-front mode", () =>
+    Effect.gen(function* () {
+      const legacy = yield* runScriptedAdapterTurn({ mode: "legacy", scenario: "integration" });
+      const daemonFront = yield* runScriptedAdapterTurn({
+        mode: "daemon-front",
+        scenario: "integration",
+      });
+      const legacyProjection = semanticProjection(legacy.events);
+      const daemonProjection = semanticProjection(daemonFront.events);
+      assert.deepEqual(daemonProjection.finalStreaming, legacyProjection.finalStreaming);
+      assert.deepEqual(daemonProjection.outputByItem, legacyProjection.outputByItem);
+      assert.deepEqual(daemonProjection.ordered, legacyProjection.ordered);
+      assert.isTrue(
+        daemonFront.events.some(
+          (event) => event.type === "turn.terminal" && event.status === "completed",
+        ),
+      );
+    }).pipe(Effect.provide(integrationHarnessLayer), Effect.scoped),
+  );
+
   it.live("fails the active session when the real daemon dies mid-stream", () =>
     Effect.gen(function* () {
       let daemonPid: number | undefined;

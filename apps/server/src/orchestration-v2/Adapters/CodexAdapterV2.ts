@@ -1,5 +1,6 @@
 import { pipe } from "effect/Function";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as CodexDaemonFrontProcess from "../../provider/CodexDaemonFrontProcess.ts";
 import * as ProviderIngestionMirror from "../../provider/ProviderIngestionMirror.ts";
 import * as ProviderIngestionShadow from "../../provider/ProviderIngestionShadow.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";
@@ -2118,6 +2119,9 @@ export const layerAppServerClientFactory: Layer.Layer<
     const ingestionMirror = yield* Effect.serviceOption(
       ProviderIngestionMirror.ProviderIngestionMirror,
     );
+    const daemonFrontProcess = yield* Effect.serviceOption(
+      CodexDaemonFrontProcess.CodexDaemonFrontProcess,
+    );
 
     return CodexAppServerClientFactory.of({
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
@@ -2141,33 +2145,72 @@ export const layerAppServerClientFactory: Layer.Layer<
         }).pipe(Effect.provideService(AgentScope, agentScope));
         // Finalizers run in reverse order: reap detached work after terminating the app-server.
         if (unit !== undefined) yield* Scope.addFinalizer(scope, agentScope.stop(unit));
-        const handle = yield* spawner.spawn(command).pipe(
-          Effect.provideService(Scope.Scope, scope),
-          Effect.mapError(
-            (cause) =>
-              new ProviderAdapter.ProviderAdapterOpenSessionError({
-                driver: CODEX_PROVIDER,
+        // Daemon-front replaces both the local child and the byte mirror. A
+        // non-standard command, shell override, extendEnv merge, or Redacted env
+        // stays on the legacy spawner because the daemon wire cannot reproduce it faithfully.
+        let daemonFront = Option.none<CodexDaemonFrontProcess.CodexDaemonFrontSession>();
+        if (Option.isSome(daemonFrontProcess) && ChildProcess.isStandardCommand(command)) {
+          const env = command.options.env;
+          const envValues = env === undefined ? [] : Object.values(env);
+          const portable =
+            command.options.extendEnv !== true &&
+            command.options.shell !== undefined &&
+            envValues.every((value) => value === undefined || typeof value === "string");
+          if (portable) {
+            daemonFront = yield* daemonFrontProcess.value
+              .openCodexSession({
                 providerSessionId: input.providerSessionId,
-                cause,
-              }),
-          ),
-        );
+                argv: [command.command, ...command.args.map(String)],
+                ...(command.options.cwd === undefined ? {} : { cwd: command.options.cwd }),
+                ...(env === undefined
+                  ? {}
+                  : { env: env as Readonly<Record<string, string | undefined>> }),
+                ...(command.options.shell === true ? { shell: true } : {}),
+              })
+              .pipe(
+                Effect.provideService(Scope.Scope, scope),
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterOpenSessionError({
+                      driver: CODEX_PROVIDER,
+                      providerSessionId: input.providerSessionId,
+                      cause,
+                    }),
+                ),
+              );
+          }
+        }
+        const handle = Option.isSome(daemonFront)
+          ? undefined
+          : yield* spawner.spawn(command).pipe(
+              Effect.provideService(Scope.Scope, scope),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterOpenSessionError({
+                    driver: CODEX_PROVIDER,
+                    providerSessionId: input.providerSessionId,
+                    cause,
+                  }),
+              ),
+            );
         // Its shells carry each thread's STEGO_THREAD_ID, so port discovery reads listeners' threads.
         yield* Effect.acquireRelease(Effect.sync(portDiscovery.trackAgent), (release) =>
           Effect.sync(release),
         );
-        const mirror = Option.isSome(ingestionMirror)
-          ? yield* ingestionMirror.value.openCodexSession({
-              providerSessionId: input.providerSessionId,
-            })
-          : Option.none();
-        const shadow = Option.isSome(mirror)
-          ? Option.none()
-          : Option.isSome(ingestionShadow)
-            ? yield* ingestionShadow.value.openCodexSession({
+        const mirror =
+          Option.isSome(daemonFront) || Option.isNone(ingestionMirror)
+            ? Option.none()
+            : yield* ingestionMirror.value.openCodexSession({
                 providerSessionId: input.providerSessionId,
-              })
-            : Option.none();
+              });
+        const shadow =
+          Option.isSome(daemonFront) || Option.isSome(mirror)
+            ? Option.none()
+            : Option.isSome(ingestionShadow)
+              ? yield* ingestionShadow.value.openCodexSession({
+                  providerSessionId: input.providerSessionId,
+                })
+              : Option.none();
         const protocolLogger = makeCodexAppServerProtocolLogger({
           nativeEventLogger,
           providerSessionId: input.providerSessionId,
@@ -2177,7 +2220,9 @@ export const layerAppServerClientFactory: Layer.Layer<
           ...(Option.isSome(shadow) ? [shadow.value.protocolLogger] : []),
         ];
         const clientOptions: CodexClient.CodexAppServerClientOptions = {
-          ...(Option.isSome(mirror) ? { incoming: "external" as const } : {}),
+          ...(Option.isSome(daemonFront) || Option.isSome(mirror)
+            ? { incoming: "external" as const }
+            : {}),
           ...(loggers.length === 0
             ? {}
             : {
@@ -2193,12 +2238,26 @@ export const layerAppServerClientFactory: Layer.Layer<
               }
             : {}),
         };
-        const context = yield* Layer.build(CodexClient.layerChildProcess(handle, clientOptions));
-        const baseClient = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
-          Effect.provide(context),
-        );
+        const baseClient = Option.isSome(daemonFront)
+          ? yield* CodexClient.make(
+              daemonFront.value.stdio,
+              clientOptions,
+              daemonFront.value.terminationError,
+            )
+          : yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+              Effect.provide(
+                yield* Layer.build(CodexClient.layerChildProcess(handle!, clientOptions)),
+              ),
+            );
+        if (Option.isSome(daemonFront)) {
+          yield* daemonFront.value.attach(baseClient);
+          return {
+            ...baseClient,
+            provcoreMirror: daemonFront.value.mirror,
+          } satisfies CodexClient.CodexAppServerClient["Service"];
+        }
         if (Option.isSome(mirror)) {
-          yield* mirror.value.attach({ handle, client: baseClient });
+          yield* mirror.value.attach({ handle: handle!, client: baseClient });
           return {
             ...baseClient,
             provcoreMirror: mirror.value.mirror,

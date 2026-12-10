@@ -9,10 +9,9 @@ import { ChildProcessSpawner } from "effect/process";
 
 import * as CodexError from "../errors.ts";
 import * as CodexProtocol from "../protocol.ts";
+import { appendStderrTail, stderrExcerpt } from "../stderr.ts";
 import {
-  appendStderrTail,
   makeTerminationError,
-  stderrExcerpt,
   makeInMemoryStdio,
   makeStderrTail,
   makeChildStdio,

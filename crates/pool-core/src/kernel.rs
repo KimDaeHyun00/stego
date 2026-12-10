@@ -318,9 +318,18 @@ pub(crate) enum Command {
     ProvSpawn {
         id: u64,
         session_id: String,
-        /// Data-plane mode. Only "reducer" (or absent) is currently supported.
+        /// Provider protocol implemented by the child. Absent preserves the M6
+        /// legacy meaning (Claude stream-json reducer) for older clients.
+        #[serde(default)]
+        provider: Option<String>,
+        /// Provider-specific data-plane mode. Claude accepts "reducer"; codex
+        /// accepts "semantic". Absent selects the provider default.
         #[serde(default)]
         mode: Option<String>,
+        /// Node shell:true parity. When true argv must contain exactly one
+        /// already-composed command line (the TypeScript resolver's shell form).
+        #[serde(default)]
+        shell: Option<bool>,
         /// argv[0] is the program; the rest are arguments. Rust std quoting
         /// rules apply on Windows, matching what Node would have spawned.
         argv: Vec<String>,
@@ -2926,6 +2935,7 @@ where
                                 "provcore",
                                 "prov-process",
                                 "prov-process-stats",
+                                "prov-process-codex",
                             ],
                         };
                         if let Some(line) = serialize_response(&response)
@@ -3118,6 +3128,7 @@ mod tests {
                 "provcore",
                 "prov-process",
                 "prov-process-stats",
+                "prov-process-codex",
             ],
         })
         .expect("response serializes");
@@ -3127,7 +3138,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process","prov-process-stats"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process","prov-process-stats","prov-process-codex"]
             })
         );
     }
