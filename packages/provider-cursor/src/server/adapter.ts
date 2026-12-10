@@ -37,6 +37,7 @@ import {
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -45,6 +46,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ProviderContinuationRequests from "@stego-dev/provider-core/server/ProviderContinuationRequests";
@@ -970,6 +972,8 @@ interface CursorProjectionTarget {
 
 // Cursor results can omit output; retain more streamed fallback than the persisted tail.
 const MAX_CURSOR_STREAMED_OUTPUT_CHARS = 256 * 1024;
+// First chunks publish immediately; later snapshots share the other providers' 50 ms cadence.
+const CURSOR_TEXT_FLUSH_INTERVAL: Duration.Input = "50 millis";
 
 function streamedOutputTail(output: string): string {
   const start = Math.max(0, output.length - MAX_CURSOR_STREAMED_OUTPUT_CHARS);
@@ -1015,6 +1019,8 @@ interface ActiveCursorTextSegment {
   readonly startedAt: DateTime.Utc;
   readonly ordinal: number;
   text: string;
+  emitted: boolean;
+  dirty: boolean;
 }
 
 interface ActiveCursorTextStream {
@@ -1137,6 +1143,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           now: createdAt,
         });
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const textEmissionPermit = yield* Semaphore.make(1);
         const liveAgent = yield* Ref.make<CursorLiveAgent | null>(null);
         // What the native conversation was told since it started or was last compacted.
         const told = yield* Ref.make<{
@@ -1576,6 +1583,66 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           });
         });
 
+        const writeTextSegment = Effect.fnUntraced(function* (
+          target: CursorProjectionTarget,
+          kind: "assistant" | "reasoning",
+          segment: ActiveCursorTextSegment,
+          completed: boolean,
+        ) {
+          segment.emitted = true;
+          segment.dirty = false;
+          // Freeze the text with the dirty bit. Deltas can keep arriving while this
+          // emission yields; those chunks belong to the next flush, not this snapshot.
+          const snapshot = { ...segment, text: segment.text };
+          if (kind === "assistant") {
+            yield* emitAssistant(target, snapshot, completed);
+            return;
+          }
+          yield* emitReasoning(target, snapshot, completed);
+        });
+
+        /**
+         * Emits the stream's current segment. A `flushOf` call is a delayed flush:
+         * it emits only while that segment is still current and has unsent text. The
+         * permit keeps a flush from landing after the segment's completed snapshot.
+         */
+        const emitTextSegment = Effect.fnUntraced(function* (input: {
+          readonly target: CursorProjectionTarget;
+          readonly stream: ActiveCursorTextStream;
+          readonly kind: "assistant" | "reasoning";
+          readonly completed: boolean;
+          readonly flushOf?: ActiveCursorTextSegment;
+        }) {
+          const segment = input.stream.current;
+          if (segment === null) return;
+          if (input.flushOf !== undefined && (segment !== input.flushOf || !segment.dirty)) return;
+          yield* writeTextSegment(input.target, input.kind, segment, input.completed);
+        }, textEmissionPermit.withPermit);
+
+        /**
+         * Publishes a text change. A segment's first text emits at once so live
+         * output starts immediately; later changes coalesce into one snapshot per
+         * CURSOR_TEXT_FLUSH_INTERVAL. Closing the segment emits its final text and
+         * makes a pending flush a no-op.
+         */
+        const publishTextSegment = Effect.fnUntraced(function* (input: {
+          readonly target: CursorProjectionTarget;
+          readonly stream: ActiveCursorTextStream;
+          readonly kind: "assistant" | "reasoning";
+        }) {
+          const segment = input.stream.current;
+          if (segment === null || segment.text.length === 0) return;
+          if (!segment.emitted) {
+            return yield* emitTextSegment({ ...input, completed: false });
+          }
+          if (segment.dirty) return;
+          segment.dirty = true;
+          yield* emitTextSegment({ ...input, completed: false, flushOf: segment }).pipe(
+            Effect.delay(CURSOR_TEXT_FLUSH_INTERVAL),
+            Effect.forkIn(sessionScope),
+          );
+        });
+
         const appendTextSegment = Effect.fnUntraced(function* (input: {
           readonly context: ActiveCursorTurn;
           readonly stream: ActiveCursorTextStream;
@@ -1590,6 +1657,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               startedAt: yield* DateTime.now,
               ordinal: yield* resolveItemOrdinal(input.context, nativeItemId),
               text: "",
+              emitted: false,
+              dirty: false,
             };
           }
           input.stream.current.text += input.text;
@@ -1599,7 +1668,12 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (context.assistant.current === null) {
             return;
           }
-          yield* emitAssistant(parentTarget(context), context.assistant.current, true);
+          yield* emitTextSegment({
+            target: parentTarget(context),
+            stream: context.assistant,
+            kind: "assistant",
+            completed: true,
+          });
           context.assistant.current = null;
         });
 
@@ -1607,7 +1681,12 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (context.reasoning.current === null) {
             return;
           }
-          yield* emitReasoning(parentTarget(context), context.reasoning.current, true);
+          yield* emitTextSegment({
+            target: parentTarget(context),
+            stream: context.reasoning,
+            kind: "reasoning",
+            completed: true,
+          });
           context.reasoning.current = null;
         });
 
@@ -2100,6 +2179,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             reasoning: existing?.reasoning ?? { current: null, nextSegment: 0 },
           };
           input.context.subagents.set(input.callId, subagent);
+          if (input.completed) {
+            // A child stream's final text precedes the parent task's terminal artifacts.
+            yield* completeSubagentReasoning(subagent);
+            yield* completeSubagentAssistant(subagent);
+          }
 
           if (existing === undefined) {
             yield* emitProviderEvent({
@@ -2237,8 +2321,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           });
 
           if (input.completed && !subagent.resultProjected) {
-            yield* completeSubagentReasoning(subagent);
-            yield* completeSubagentAssistant(subagent);
             // A tool with neither a live completion nor a saved step has an unknown outcome.
             const unfinishedStatus =
               status === "interrupted" || status === "failed" || status === "cancelled"
@@ -2331,6 +2413,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               startedAt: yield* DateTime.now,
               ordinal: ++input.subagent.nextChildOrdinal,
               text: "",
+              emitted: false,
+              dirty: false,
             };
           }
           input.stream.current.text += input.text;
@@ -2342,7 +2426,12 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (subagent.assistant.current === null) {
             return;
           }
-          yield* emitAssistant(childProjectionTarget(subagent), subagent.assistant.current, true);
+          yield* emitTextSegment({
+            target: childProjectionTarget(subagent),
+            stream: subagent.assistant,
+            kind: "assistant",
+            completed: true,
+          });
           subagent.assistant.current = null;
         });
 
@@ -2352,7 +2441,12 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (subagent.reasoning.current === null) {
             return;
           }
-          yield* emitReasoning(childProjectionTarget(subagent), subagent.reasoning.current, true);
+          yield* emitTextSegment({
+            target: childProjectionTarget(subagent),
+            stream: subagent.reasoning,
+            kind: "reasoning",
+            completed: true,
+          });
           subagent.reasoning.current = null;
         });
 
@@ -2375,11 +2469,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 kind: "assistant",
                 text: taskUpdate.text,
               });
-              yield* emitAssistant(
-                childProjectionTarget(subagent),
-                subagent.assistant.current,
-                false,
-              );
+              yield* publishTextSegment({
+                target: childProjectionTarget(subagent),
+                stream: subagent.assistant,
+                kind: "assistant",
+              });
               return;
             case "thinking-delta":
               yield* completeSubagentAssistant(subagent);
@@ -2389,11 +2483,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 kind: "reasoning",
                 text: taskUpdate.text,
               });
-              yield* emitReasoning(
-                childProjectionTarget(subagent),
-                subagent.reasoning.current,
-                false,
-              );
+              yield* publishTextSegment({
+                target: childProjectionTarget(subagent),
+                stream: subagent.reasoning,
+                kind: "reasoning",
+              });
               return;
             case "thinking-completed":
               yield* completeSubagentReasoning(subagent);
@@ -2536,7 +2630,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 kind: "assistant",
                 text: update.text,
               });
-              yield* emitAssistant(parentTarget(context), context.assistant.current, false);
+              yield* publishTextSegment({
+                target: parentTarget(context),
+                stream: context.assistant,
+                kind: "assistant",
+              });
               return;
             case "thinking-delta":
               yield* completeAssistant(context);
@@ -2546,7 +2644,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                 kind: "reasoning",
                 text: update.text,
               });
-              yield* emitReasoning(parentTarget(context), context.reasoning.current, false);
+              yield* publishTextSegment({
+                target: parentTarget(context),
+                stream: context.reasoning,
+                kind: "reasoning",
+              });
               return;
             case "thinking-completed":
               yield* completeReasoning(context);
@@ -2679,6 +2781,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           }
           input.context.finalized = true;
           const completedAt = yield* DateTime.now;
+          // Text that arrived before terminal tool/subagent reconciliation must be
+          // visible before those non-delta events, even when the stream was cut off.
+          yield* completeReasoning(input.context);
+          yield* completeAssistant(input.context);
           for (const tool of input.context.tools.values()) {
             yield* emitToolArtifacts({
               active: tool,
@@ -2698,8 +2804,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               status: input.status === "completed" ? "idle" : input.status,
             });
           }
-          yield* completeReasoning(input.context);
-          yield* completeAssistant(input.context);
           // The turn's billed totals count every step; only the checkpoint knows the context fill.
           const contextUsage = yield* (
             input.context.session.readContextUsage ?? Effect.undefined

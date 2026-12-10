@@ -2106,6 +2106,55 @@ describe("CursorAdapterV2", () => {
     ),
   );
 
+  it.effect("coalesces Cursor Task text per channel and flushes it before nested tools", () =>
+    Effect.gen(function* () {
+      const read = { type: "read" as const, args: { path: "package.json" } };
+      const { events, childThreadId } = yield* runCursorTaskTurn(
+        [
+          { type: "thinking-delta", text: "rea" },
+          { type: "thinking-delta", text: "soning" },
+          { type: "text-delta", text: "ans" },
+          { type: "text-delta", text: "wer" },
+          {
+            type: "tool-call-started",
+            modelCallId: "nested",
+            callId: "nested-read",
+            toolCall: read,
+          },
+        ],
+        [],
+      );
+      const childItems = events.flatMap((event, index) =>
+        event.type === "turn_item.updated" && event.turnItem.threadId === childThreadId
+          ? [{ index, item: event.turnItem }]
+          : [],
+      );
+      const textRows = childItems.flatMap(({ item }) =>
+        item.type === "reasoning" || item.type === "assistant_message"
+          ? [{ type: item.type, status: item.status, text: item.text }]
+          : [],
+      );
+      assert.deepEqual(textRows, [
+        { type: "reasoning", status: "running", text: "rea" },
+        { type: "reasoning", status: "completed", text: "reasoning" },
+        { type: "assistant_message", status: "running", text: "ans" },
+        { type: "assistant_message", status: "completed", text: "answer" },
+      ]);
+      const finalTextAt = childItems.findIndex(
+        ({ item }) => item.type === "assistant_message" && item.status === "completed",
+      );
+      const nestedToolAt = childItems.findIndex(({ item }) => item.type === "dynamic_tool");
+      assert.isTrue(finalTextAt >= 0);
+      assert.isTrue(nestedToolAt >= 0);
+      assert.isTrue(finalTextAt < nestedToolAt);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(NodeServices.layer, IdAllocator.layer, McpProviderSessions.layer),
+      ),
+    ),
+  );
+
   it.effect("fills a Cursor Task child from its saved steps where live updates fell short", () =>
     Effect.gen(function* () {
       const { events, childThreadId } = yield* runCursorTaskTurn(
