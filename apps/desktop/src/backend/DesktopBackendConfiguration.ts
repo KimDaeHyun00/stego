@@ -175,6 +175,10 @@ function resourceMonitorBinaryName(platform: NodeJS.Platform): string {
   return platform === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
 }
 
+function pooldBinaryName(platform: NodeJS.Platform): string {
+  return platform === "win32" ? "stego-poold.exe" : "stego-poold";
+}
+
 const resolveResourceMonitorPath = Effect.fn(
   "desktop.backendConfiguration.resolveResourceMonitorPath",
 )(function* () {
@@ -199,6 +203,47 @@ const resolveResourceMonitorPath = Effect.fn(
       : environment.resolveResourcePathCandidates(
           environment.path.join("resource-monitor", binaryName),
         );
+
+  for (const candidate of candidates) {
+    if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
+      return Option.some(candidate);
+    }
+  }
+
+  return Option.none<string>();
+});
+
+const resolvePooldPath = Effect.fn("desktop.backendConfiguration.resolvePooldPath")(function* () {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const binaryName = pooldBinaryName(environment.platform);
+  const releaseTarget =
+    environment.platform === "win32"
+      ? environment.processArch === "arm64"
+        ? "aarch64-pc-windows-msvc"
+        : "x86_64-pc-windows-msvc"
+      : environment.platform === "darwin"
+        ? environment.processArch === "arm64"
+          ? "aarch64-apple-darwin"
+          : "x86_64-apple-darwin"
+        : environment.processArch === "arm64"
+          ? "aarch64-unknown-linux-gnu"
+          : "x86_64-unknown-linux-gnu";
+  const candidates = environment.isDevelopment
+    ? [
+        environment.path.join(
+          environment.rootDir,
+          "crates/target",
+          releaseTarget,
+          "release",
+          binaryName,
+        ),
+        environment.path.join(environment.rootDir, "crates/target/release", binaryName),
+        environment.path.join(environment.rootDir, "crates/target/debug", binaryName),
+      ]
+    : environment.isPackaged
+      ? [environment.path.join(environment.resourcesPath, "poold", binaryName)]
+      : environment.resolveResourcePathCandidates(environment.path.join("poold", binaryName));
 
   for (const candidate of candidates) {
     if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
@@ -443,7 +488,7 @@ const runWslPreflight = Effect.fn("desktop.backendConfiguration.wslPreflight")(f
           _tag: "Ready",
           runningDistro,
           windowsEntryPath: environment.backendEntryPath,
-          runtime: { kind: "executable", entryPath: `${runtime.linuxAppRoot}/t3` },
+          runtime: { kind: "executable", entryPath: `${runtime.linuxAppRoot}/stego` },
           resolvedPath: stagedProbe.resolvedPath,
           stegoHome: stagedProbe.stegoHome,
           runtimeId: input.runtimeArchive.runtimeId,
@@ -528,6 +573,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
   function* (
     input: SharedBootstrapInput & {
       readonly resourceMonitorPath: Option.Option<string>;
+      readonly pooldPath: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
@@ -560,6 +606,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...Option.match(input.resourceMonitorPath, {
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
+      }),
+      ...Option.match(input.pooldPath, {
+        onNone: () => ({}),
+        onSome: (pooldPath) => ({ pooldPath }),
       }),
       ...buildObservabilityFragment(input.observabilitySettings),
     };
@@ -877,6 +927,10 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
+    const pooldPath = yield* resolvePooldPath().pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    );
     const cliPath = yield* DesktopCliShim.install.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
@@ -885,6 +939,7 @@ export const make = Effect.gen(function* () {
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
+      pooldPath,
       cliPath,
       shellEnvironmentPrepared,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),

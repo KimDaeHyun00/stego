@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - The archive smoke test drives interactive native executables directly.
+import * as NodeChildProcess from "node:child_process";
+
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Duration from "effect/Duration";
@@ -97,9 +100,17 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   }
   const contentDir = path.join(scratch, root);
   const executable = path.join(contentDir, platform === "win32" ? "stego.exe" : "stego");
+  const arch = yield* HostProcess.Architecture;
+  const pooldExecutable = path.join(
+    contentDir,
+    "poold",
+    `${platform}-${arch}`,
+    platform === "win32" ? "stego-poold.exe" : "stego-poold",
+  );
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [
     executable,
+    pooldExecutable,
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
     ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
@@ -126,6 +137,55 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
         detail: ldd,
       });
     }
+  }
+
+  // Resolution is layout-sensitive, but existence alone does not prove the
+  // daemon is runnable. Speak its real NDJSON handshake from the packaged tree.
+  const pooldHello = yield* Effect.tryPromise({
+    try: () =>
+      new Promise<string>((resolve, reject) => {
+        const child = NodeChildProcess.spawn(pooldExecutable, {
+          cwd: contentDir,
+          env: { PATH: "", HOME: scratch, USERPROFILE: scratch, TMPDIR: scratch, TEMP: scratch },
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        let stdout = "";
+        let stderr = "";
+        const timer = setTimeout(() => {
+          child.kill();
+          reject(new Error("timed out waiting for the stego-poold hello response"));
+        }, 10_000);
+        child.stdout.setEncoding("utf8");
+        child.stderr.setEncoding("utf8");
+        child.stdout.on("data", (chunk) => {
+          stdout += chunk;
+          const end = stdout.indexOf("\n");
+          if (end !== -1) {
+            clearTimeout(timer);
+            child.stdin.end();
+            resolve(stdout.slice(0, end));
+          }
+        });
+        child.stderr.on("data", (chunk) => {
+          stderr += chunk;
+        });
+        child.on("error", reject);
+        child.on("close", (code) => {
+          if (!stdout.includes("\n")) {
+            clearTimeout(timer);
+            reject(new Error(`stego-poold exited ${String(code)} before hello: ${stderr}`));
+          }
+        });
+        child.stdin.write(`${JSON.stringify({ type: "hello", id: 1 })}\n`);
+      }),
+    catch: (cause) =>
+      new CliArchiveSmokeError({ step: "running the packaged stego-poold", detail: String(cause) }),
+  });
+  if (!pooldHello.includes('"prov-process-codex"')) {
+    return yield* new CliArchiveSmokeError({
+      step: "checking the packaged stego-poold capabilities",
+      detail: pooldHello,
+    });
   }
 
   const version = yield* runExecutable(executable, ["--version"], contentDir);

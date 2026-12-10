@@ -78,7 +78,7 @@ async function download(url, file) {
 async function install(dir, key) {
   const archive = `stego-${version}-${key}.${process.platform === "win32" ? "zip" : "tar.gz"}`;
   const base = (
-    process.env.STEGO_RELEASE_BASE_URL || "https://github.com/pingdotgg/t3code/releases/download"
+    process.env.STEGO_RELEASE_BASE_URL || "https://github.com/KimDaeHyun00/stego/releases/download"
   ).replace(/\/+$/, "");
   const sums = await (await get(`${base}/v${version}/SHA256SUMS`)).text();
   const expected = /^([0-9a-f]{64})\s+\*?(.+)$/im;
@@ -179,7 +179,7 @@ async function main() {
   if (!SUPPORTED.includes(key)) {
     throw new Error(
       `no Stego CLI build is available for ${key} (supported: ${SUPPORTED.join(", ")}).\n` +
-        "The desktop app is at https://github.com/pingdotgg/t3code/releases",
+        "The desktop app is at https://github.com/KimDaeHyun00/stego/releases",
     );
   }
   const dir = path.join(stegoHome(), "runtime", "versions", version);
