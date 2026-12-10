@@ -9,6 +9,7 @@
 //! fairness, graceful-shutdown cleanup — and on Windows, the job-object orphan
 //! proof: killing the daemon mid-session kills the whole child tree.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -33,7 +34,7 @@ struct Daemon {
     /// legitimately race past any `wait_for`, and discarding it would leave
     /// later collectors waiting for a frame that already arrived. Non-matching
     /// frames therefore go back in order and are replayed before new reads.
-    pushback: std::cell::RefCell<Vec<Value>>,
+    pushback: std::cell::RefCell<VecDeque<Value>>,
     reader: Option<JoinHandle<()>>,
 }
 
@@ -83,7 +84,7 @@ impl Daemon {
             child,
             stdin: Some(stdin),
             frames: rx,
-            pushback: std::cell::RefCell::new(Vec::new()),
+            pushback: std::cell::RefCell::new(VecDeque::new()),
             reader: Some(reader),
         }
     }
@@ -104,9 +105,7 @@ impl Daemon {
     /// Next frame from the daemon, or None at daemon stdout EOF. Frames
     /// previously pushed back by `wait_for` are replayed in wire order first.
     fn next_frame(&self, timeout: Duration) -> Option<Value> {
-        let front = self.pushback.borrow().first().cloned();
-        if let Some(frame) = front {
-            self.pushback.borrow_mut().remove(0);
+        if let Some(frame) = self.pushback.borrow_mut().pop_front() {
             return Some(frame);
         }
         match self.frames.recv_timeout(timeout) {
@@ -135,8 +134,8 @@ impl Daemon {
                 // Every non-matching frame is unconsumed traffic: replay it
                 // before future reads so no session frame is ever lost.
                 let mut pushback = self.pushback.borrow_mut();
-                for skipped in seen.iter().take(seen.len() - 1) {
-                    pushback.push(skipped.clone());
+                for skipped in seen.iter().take(seen.len() - 1).rev() {
+                    pushback.push_front(skipped.clone());
                 }
                 drop(pushback);
                 return (hit, seen);
@@ -212,29 +211,32 @@ fn spawn_command(id: u64, session_id: &str, fixture_args: &[&str]) -> Value {
     })
 }
 
-fn spawn_and_ack(daemon: &mut Daemon, id: u64, session_id: &str, fixture_args: &[&str]) -> Value {
-    daemon.send_json(&spawn_command(id, session_id, fixture_args));
+fn spawn_and_ack_command(daemon: &mut Daemon, command: Value) -> Value {
+    let id = command["id"].as_u64().expect("spawn id");
+    let session_id = command["sessionId"]
+        .as_str()
+        .expect("spawn session")
+        .to_owned();
+    daemon.send_json(&command);
     // Ordering contract proof: no event of this session may arrive before the
     // spawn acknowledgement — the daemon starts session threads only after
-    // queueing provSpawned.
-    let mut ack = None;
-    while ack.is_none() {
-        let frame = daemon
-            .next_frame(FRAME_TIMEOUT)
-            .expect("daemon EOF before provSpawned");
-        if frame["type"] == json!("provSpawned") && frame["id"] == json!(id) {
-            ack = Some(frame);
-        } else {
-            assert!(
-                !is_session(&frame, session_id),
-                "session event arrived before provSpawned: {frame}"
-            );
-        }
-    }
-    let ack = ack.expect("ack");
+    // queueing provSpawned. Other sessions' frames are not harness noise:
+    // wait_for pushes them back so multi-session tests still observe them.
+    let (ack, _) = daemon.wait_for("provSpawned", |frame| {
+        let is_ack = frame["type"] == json!("provSpawned") && frame["id"] == json!(id);
+        assert!(
+            is_ack || !is_session(frame, &session_id),
+            "session event arrived before provSpawned: {frame}"
+        );
+        is_ack
+    });
     assert_eq!(ack["sessionId"], json!(session_id));
     assert!(ack["pid"].as_u64().expect("pid") > 0);
     ack
+}
+
+fn spawn_and_ack(daemon: &mut Daemon, id: u64, session_id: &str, fixture_args: &[&str]) -> Value {
+    spawn_and_ack_command(daemon, spawn_command(id, session_id, fixture_args))
 }
 
 fn send_stdin(daemon: &mut Daemon, session_id: &str, seq: u64, bytes: &[u8]) {
@@ -332,17 +334,11 @@ fn spawn_echo_roundtrip_ack_precedes_events() {
     }
     close_stdin_session(&mut daemon, session);
 
-    let mut frames = Vec::new();
-    let exit = loop {
-        let frame = daemon
-            .next_frame(FRAME_TIMEOUT)
-            .expect("echo session EOF before exit");
-        let is_exit = frame_type(&frame) == "provExit" && is_session(&frame, session);
-        frames.push(frame);
-        if is_exit {
-            break frames.last().expect("just pushed").clone();
-        }
-    };
+    let frames = daemon.collect_session_to_end(session);
+    let exit = frames
+        .iter()
+        .find(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit frame");
     assert_eq!(exit["exitCode"], json!(0));
 
     // Acknowledgement ordering: no session event may precede provSpawned.
@@ -952,9 +948,13 @@ fn replacement_env_injects_libuv_required_variables() {
 fn heavy_session_does_not_block_control_plane() {
     let mut daemon = Daemon::spawn();
     let heavy = "s-heavy";
-    // ~40 bursts of 100 reducible deltas each with 25ms gaps: continuous
-    // reducer work for roughly a second or more.
-    spawn_and_ack(&mut daemon, 1, heavy, &["stream-loop", "40", "100", "25"]);
+    // Keep the reducer and the heavy stdout lane continuously hot until the
+    // test tears the session down. Burst gaps otherwise let a fast Linux spawn
+    // finish the light lifecycle between two heavy batches, which made the old
+    // interleaving assertion depend on spawn speed rather than fairness.
+    let mut heavy_spawn = spawn_command(1, heavy, &["stream-loop", "1000", "100", "0"]);
+    heavy_spawn["config"] = json!({ "batchByteCap": 1024 });
+    spawn_and_ack_command(&mut daemon, heavy_spawn);
 
     // Wait until the reducer is demonstrably busy for the heavy session.
     let (_, _) = daemon.wait_for("heavy first batch", |frame| {
@@ -976,27 +976,25 @@ fn heavy_session_does_not_block_control_plane() {
 
     let mut heavy_batches_before_light_exit = 0usize;
     let mut light_exit = None;
-    let mut heavy_exit = None;
+    let mut light_roundtrip = None;
     let mut light_wire = Vec::new();
-    while light_exit.is_none() || heavy_exit.is_none() {
+    while light_exit.is_none() {
         let frame = daemon
             .next_frame(FRAME_TIMEOUT)
-            .expect("stream EOF before exits");
+            .expect("stream EOF before light exit");
         let kind = frame_type(&frame).to_owned();
-        if kind == "provEvents" && is_session(&frame, heavy) && light_exit.is_none() {
+        if kind == "provEvents" && is_session(&frame, heavy) {
             heavy_batches_before_light_exit += 1;
         }
         if kind == "provEvents" && is_session(&frame, light) {
             light_wire.push(frame.clone());
         }
         if kind == "provExit" && is_session(&frame, light) {
+            light_roundtrip = Some(started.elapsed());
             light_exit = Some(frame.clone());
         }
-        if kind == "provExit" && is_session(&frame, heavy) {
-            heavy_exit = Some(frame.clone());
-        }
     }
-    let light_roundtrip = started.elapsed();
+    let light_roundtrip = light_roundtrip.expect("light roundtrip");
 
     assert_eq!(light_exit.expect("light exit")["exitCode"], json!(0));
     assert!(
@@ -1007,6 +1005,19 @@ fn heavy_session_does_not_block_control_plane() {
         heavy_batches_before_light_exit > 0,
         "heavy session batches must interleave with the light lifecycle"
     );
+
+    // Teardown is itself control-plane work and must not wait for the hot
+    // session to finish its remaining stream.
+    daemon.send_json(&json!({
+        "type": "provTerminate",
+        "sessionId": heavy,
+        "id": 3,
+    }));
+    let (terminated, _) = daemon.wait_for("provTerminated", |frame| {
+        frame_type(frame) == "provTerminated" && frame["id"] == json!(3)
+    });
+    assert_eq!(terminated["sessionId"], json!(heavy));
+
     // Echo correctness under contention.
     let (wire, _) = collect_wire_bytes(&light_wire, light);
     let text = String::from_utf8(wire).expect("light wire utf8");
