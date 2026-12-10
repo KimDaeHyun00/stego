@@ -373,7 +373,7 @@ it("updates the draft base branch instead of checking out a previous worktree wh
   );
 
   const branchTrigger = page.getByRole("combobox", { name: /^Branch:/ });
-  await expect.element(branchTrigger).toHaveAccessibleName("Branch: From t3/previous");
+  await expect.element(branchTrigger).toHaveAccessibleName("Branch: From stego/previous");
   await branchTrigger.click();
   await page.getByRole("option", { name: "feature", exact: true }).click();
 
