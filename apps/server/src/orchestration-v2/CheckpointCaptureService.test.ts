@@ -1706,7 +1706,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         const snapshot = [
           "rev-parse",
           "log",
-          "config",
+          // The warm config snapshot is memory-only, so no config process appears here.
           "diff-tree",
           "cat-file",
           "add",

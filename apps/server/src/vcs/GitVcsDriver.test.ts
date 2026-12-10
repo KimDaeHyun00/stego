@@ -1557,6 +1557,8 @@ it.effect.each(["committed", "unborn"] as const)(
       assert.deepStrictEqual(commands, [
         "rev-parse",
         ...(head === "committed" ? ["log"] : []),
+        // Proving a cold config snapshot costs one direct reread; the rev-parse bound is unchanged.
+        "config",
         "config",
         ...(head === "committed" ? ["read-tree", "ls-files"] : []),
         "add",
