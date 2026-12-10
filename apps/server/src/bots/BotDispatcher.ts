@@ -13,9 +13,11 @@ import {
   ModelSelection,
   type ProjectId,
   type RunId,
+  resolveProviderInstanceEnabled,
   ThreadId,
 } from "@stego-dev/contracts";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
+import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -335,13 +337,24 @@ const make = Effect.gen(function* () {
     );
     const selection = resolveProjectSettings(settings, bot.projectId, project.value).settings
       .defaultModelSelection;
-    if (selection === null) {
+    if (selection !== null) {
+      return selection;
+    }
+    const fallback = fallbackTextGenerationModelSelection(
+      settings.providerInstances,
+      (instanceId, driver) =>
+        resolveProviderInstanceEnabled(
+          settings.providerInstances[instanceId] ?? { driver, config: {} },
+        ),
+      { defaultModelSelection: settings.defaultModelSelection },
+    );
+    if (fallback === null) {
       return yield* botError(
-        "This bot has no model override and its project has no default model.",
+        "This bot has no model override and no enabled provider has a default model.",
         { botId: bot.id },
       );
     }
-    return selection;
+    return fallback;
   });
 
   const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (botId: BotId) {
