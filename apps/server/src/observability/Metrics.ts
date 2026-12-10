@@ -91,32 +91,32 @@ export const provcoreShadowClaudeDegradedTotal = Metric.counter(
 export const provcoreDaemonfrontSessionsTotal = Metric.counter(
   "t3_provcore_daemonfront_sessions_total",
   {
-    description: "Claude daemon-front process session open outcomes.",
+    description: "Daemon-front process session open outcomes by provider.",
     incremental: true,
   },
 );
 
 export const provcoreDaemonfrontFatalTotal = Metric.counter("t3_provcore_daemonfront_fatal_total", {
-  description: "Fatal Claude daemon-front process sessions by invariant class.",
+  description: "Fatal daemon-front process sessions by provider and invariant class.",
   incremental: true,
 });
 
 export const provcoreDaemonfrontSessionDurationMs = Metric.timer(
   "t3_provcore_daemonfront_session_duration_ms",
   {
-    description: "Claude daemon-front process session lifetime.",
+    description: "Daemon-front process session lifetime by provider.",
   },
 );
 
 export const provcoreDaemonfrontBytesTotal = Metric.counter("t3_provcore_daemonfront_bytes_total", {
-  description: "Decoded reducer input/output bytes observed for Claude daemon-front sessions.",
+  description: "Decoded reducer input/output bytes observed for daemon-front sessions by provider.",
   incremental: true,
 });
 
 export const provcoreDaemonfrontCreditStallTotal = Metric.counter(
   "t3_provcore_daemonfront_credit_stall_total",
   {
-    description: "Output-credit stall intervals observed by Claude daemon-front sessions.",
+    description: "Output-credit stall intervals observed by daemon-front sessions by provider.",
     incremental: true,
   },
 );

@@ -215,7 +215,7 @@ const daemonfrontSessionCount = (outcome: string) =>
   Metric.value(
     Metric.withAttributes(
       Metrics.provcoreDaemonfrontSessionsTotal,
-      Metrics.metricAttributes({ outcome }),
+      Metrics.metricAttributes({ provider: "claude", outcome }),
     ),
   ).pipe(Effect.map((state) => state.count));
 

@@ -159,6 +159,11 @@ function renderReport(outDir: string) {
     .filter(([, path]) => !NodeFS.existsSync(path))
     .map(([name]) => name);
   const runConfig = readJson(paths.runConfig);
+  const provider = (() => {
+    const cliConfig = isRecord(runConfig.cli) ? runConfig.cli : {};
+    return cliConfig.provider === "codex" ? "codex" : "claude";
+  })();
+  const providerLogName = provider === "codex" ? "codex" : "Claude";
   const summary = readJson(paths.summary);
   const harness = readNdjson(paths.harnessEvents);
   const effectLog = readNdjson(paths.effectLog);
@@ -207,8 +212,28 @@ function renderReport(outDir: string) {
   const durationSum = numberOrZero(durationFinal.sum) - numberOrZero(durationBaseline.sum);
   const durationMean = durationCount === 0 ? 0 : durationSum / durationCount;
 
-  const rawIn = bytesDelta.raw_in ?? 0;
-  const reducedOut = bytesDelta.reduced_out ?? 0;
+  const aggregateBytesOf = (metrics: Row) => {
+    const aggregate = isRecord(metrics.daemonAggregate) ? metrics.daemonAggregate : undefined;
+    return aggregate === undefined
+      ? undefined
+      : {
+          raw: numberOrZero(aggregate.reducerInputBytes),
+          reduced: numberOrZero(aggregate.reducerOutputBytes),
+          stalls: numberOrZero(aggregate.creditStallCount),
+        };
+  };
+  const normalAggregateBytes = aggregateBytesOf(normalMetrics);
+  const baselineAggregateBytes = aggregateBytesOf(baselineMetrics);
+  const aggregateBytesDelta =
+    normalAggregateBytes === undefined || baselineAggregateBytes === undefined
+      ? undefined
+      : {
+          raw: Math.max(0, normalAggregateBytes.raw - baselineAggregateBytes.raw),
+          reduced: Math.max(0, normalAggregateBytes.reduced - baselineAggregateBytes.reduced),
+          stalls: Math.max(0, normalAggregateBytes.stalls - baselineAggregateBytes.stalls),
+        };
+  const rawIn = aggregateBytesDelta?.raw ?? bytesDelta.raw_in ?? 0;
+  const reducedOut = aggregateBytesDelta?.reduced ?? bytesDelta.reduced_out ?? 0;
   const reductionBytes = rawIn - reducedOut;
   const reductionPct = rawIn <= 0 ? 0 : (reductionBytes / rawIn) * 100;
   const overallRawIn = overallBytesDelta.raw_in ?? 0;
@@ -221,7 +246,8 @@ function renderReport(outDir: string) {
   const opened = sessionsDelta.opened ?? 0;
   const fallbackCustom = sessionsDelta.legacy_fallback_custom_spawner ?? 0;
   const fallbackUnavailable = sessionsDelta.legacy_fallback_unavailable ?? 0;
-  const fallbackTotal = fallbackCustom + fallbackUnavailable;
+  const fallbackNonPortable = sessionsDelta.legacy_fallback_nonportable_command ?? 0;
+  const fallbackTotal = fallbackCustom + fallbackNonPortable + fallbackUnavailable;
   const fatalTotal = Object.values(fatalDelta).reduce((sum, value) => sum + value, 0);
   const rollbackFatal = (fatalDelta.daemon_death ?? 0) + (fatalDelta.protocol_error ?? 0);
   const overallFatalTotal = Object.values(overallFatalDelta).reduce((sum, value) => sum + value, 0);
@@ -231,6 +257,7 @@ function renderReport(outDir: string) {
   );
   const postChaosFallbackTotal =
     (postChaosSessionsDelta.legacy_fallback_custom_spawner ?? 0) +
+    (postChaosSessionsDelta.legacy_fallback_nonportable_command ?? 0) +
     (postChaosSessionsDelta.legacy_fallback_unavailable ?? 0);
 
   const turnStarts = harness.rows.filter((row) => row.type === "turn-start");
@@ -255,10 +282,48 @@ function renderReport(outDir: string) {
     activeNow += event.delta;
     maxConcurrentTurns = Math.max(maxConcurrentTurns, activeNow);
   }
-  const unmatchedTurnStarts = Math.max(0, turnStarts.length - turnEnds.length);
+  const turnEndKeys = new Set(
+    turnEnds.map(
+      (row) => `${String(row.workerId)}:${String(row.generation)}:${String(row.turnOrdinal)}`,
+    ),
+  );
+  const generationErrorKeys = new Set(
+    harness.rows
+      .filter((row) => row.type === "session-generation-error")
+      .map((row) => `${String(row.workerId)}:${String(row.generation)}`),
+  );
+  const unmatchedTurnStartRows = turnStarts.filter(
+    (row) =>
+      !turnEndKeys.has(
+        `${String(row.workerId)}:${String(row.generation)}:${String(row.turnOrdinal)}`,
+      ),
+  );
+  const unmatchedChaosStartFailures = unmatchedTurnStartRows.filter(
+    (row) =>
+      chaosKillEvent !== undefined &&
+      elapsedOf(row) >= elapsedOf(chaosKillEvent) - 5_000 &&
+      generationErrorKeys.has(`${String(row.workerId)}:${String(row.generation)}`),
+  ).length;
+  const unmatchedTurnStarts = unmatchedTurnStartRows.length - unmatchedChaosStartFailures;
   const interruptsRequested = turnStarts.filter((row) => row.interruptRequested === true).length;
   const interruptsSent = harness.rows.filter((row) => row.type === "turn-interrupt-sent").length;
   const interruptErrors = harness.rows.filter((row) => row.type === "turn-interrupt-error").length;
+  const controlRequests = harness.rows.filter((row) => row.type === "control-roundtrip-request");
+  const controlResponses = harness.rows.filter((row) => row.type === "control-roundtrip-response");
+  const controlErrors = harness.rows.filter((row) => row.type === "control-roundtrip-error").length;
+  const controlResponseLatencies = controlResponses
+    .map((row) => numberOrNull(row.responseMs))
+    .filter((value): value is number => value !== null)
+    .sort((a, b) => a - b);
+  const controlP95Ms =
+    controlResponseLatencies.length === 0
+      ? 0
+      : controlResponseLatencies[
+          Math.min(
+            controlResponseLatencies.length - 1,
+            Math.ceil(controlResponseLatencies.length * 0.95) - 1,
+          )
+        ]!;
   const interrupted = statusCounts.interrupted ?? 0;
   const timeouts = statusCounts.timeout ?? 0;
   const streamErrors = statusCounts["stream-error"] ?? 0;
@@ -283,16 +348,18 @@ function renderReport(outDir: string) {
     annotations: annotationsOf(row),
   }));
   const openedLogs = logRows.filter(
-    ({ message }) => message === "Provcore Claude daemon-front process opened",
+    ({ message }) => message === `Provcore ${providerLogName} daemon-front process opened`,
   );
   const evidenceLogs = logRows.filter(
-    ({ message }) => message === "Provcore Claude daemon-front session evidence",
+    ({ message }) => message === `Provcore ${providerLogName} daemon-front session evidence`,
   );
   const fallbackLogs = logRows.filter(
-    ({ message }) => message === "Provcore Claude daemon-front fell back to legacy local spawn",
+    ({ message }) =>
+      message === `Provcore ${providerLogName} daemon-front fell back to legacy local spawn`,
   );
   const fatalWarningLogs = logRows.filter(
-    ({ message }) => message === "Provcore Claude daemon-front session failed; session is fatal",
+    ({ message }) =>
+      message === `Provcore ${providerLogName} daemon-front session failed; session is fatal`,
   );
   const chaosAtTime = (() => {
     const at = chaosKillEvent === undefined ? null : stringOrNull(chaosKillEvent.at);
@@ -546,7 +613,7 @@ function renderReport(outDir: string) {
     failures.length === 0 ? (warnings.length === 0 ? "PASS" : "PASS WITH WARNINGS") : "FAIL";
   const generatedAt = new Date().toISOString();
   const lines: Array<string> = [];
-  lines.push("# Daemon-front soak evidence report");
+  lines.push(`# ${providerLogName} daemon-front soak evidence report`);
   lines.push("");
   lines.push(`Generated: \`${generatedAt}\``);
   lines.push(`Artifact directory: \`${outDir}\``);
@@ -592,6 +659,10 @@ function renderReport(outDir: string) {
     `| Interrupts requested / sent / terminal interrupted | ${interruptsRequested} / ${interruptsSent} / ${interrupted} |`,
   );
   lines.push(
+    `| Bidirectional control roundtrips requested / answered / errors | ${controlRequests.length} / ${controlResponses.length} / ${controlErrors} |`,
+  );
+  lines.push(`| Control-roundtrip local response p95 | ${fmtMs(controlP95Ms)} |`);
+  lines.push(
     `| Session generations | ${numberOrZero(isRecord(summary.totals) ? summary.totals.sessionGenerations : 0)} |`,
   );
   lines.push(
@@ -613,6 +684,7 @@ function renderReport(outDir: string) {
   for (const outcome of [
     "opened",
     "legacy_fallback_custom_spawner",
+    "legacy_fallback_nonportable_command",
     "legacy_fallback_unavailable",
     "spawn_failed",
   ]) {
@@ -663,7 +735,9 @@ function renderReport(outDir: string) {
   );
   lines.push("");
   lines.push(
-    "This ratio intentionally includes the final assistant/result duplication present in realistic stream-json workloads, so it is lower than the older hot-delta-only benchmark but is the end-to-end ratio relevant to default-on readiness.",
+    provider === "codex"
+      ? "For codex this ratio compares raw app-server JSON frames with semantic increment payloads plus raw passthrough frames. Final item-completion duplication is intentionally included, so this is the end-to-end ratio relevant to default-on readiness rather than a hot-delta-only benchmark."
+      : "This ratio intentionally includes the final assistant/result duplication present in realistic stream-json workloads, so it is lower than the older hot-delta-only benchmark but is the end-to-end ratio relevant to default-on readiness.",
   );
   lines.push("");
   lines.push("### `t3_provcore_daemonfront_session_duration_ms`");
@@ -683,13 +757,13 @@ function renderReport(outDir: string) {
   lines.push("| Exact log message | Count | Notes |");
   lines.push("| --- | ---: | --- |");
   lines.push(
-    `| Provcore Claude daemon-front process opened | ${openedLogs.length} | daemon-front process/query opened |`,
+    `| Provcore ${providerLogName} daemon-front process opened | ${openedLogs.length} | daemon-front process/query opened |`,
   );
   lines.push(
-    `| Provcore Claude daemon-front session evidence | ${evidenceLogs.length} | terminal outcome plus bytes/credit/failure fields |`,
+    `| Provcore ${providerLogName} daemon-front session evidence | ${evidenceLogs.length} | terminal outcome plus bytes/credit/failure fields |`,
   );
   lines.push(
-    `| Provcore Claude daemon-front fell back to legacy local spawn | ${fallbackLogs.length} | ${fallbackLogsWithReason} rows carry a structured reason |`,
+    `| Provcore ${providerLogName} daemon-front fell back to legacy local spawn | ${fallbackLogs.length} | ${fallbackLogsWithReason} rows carry a structured reason |`,
   );
   lines.push("");
   lines.push(
@@ -708,6 +782,9 @@ function renderReport(outDir: string) {
   );
   lines.push(
     `| Abrupt interruptTurn | ${interruptsRequested} requested, ${interruptsSent} sent, ${interrupted} interrupted, ${cancelled} cancelled, ${failed} failed, ${interruptErrors} interrupt-call errors |`,
+  );
+  lines.push(
+    `| Server-initiated control roundtrip | ${controlRequests.length} requests observed while output streamed; ${controlResponses.length} responses written, ${controlErrors} errors, local response p95 ${fmtMs(controlP95Ms)} |`,
   );
   lines.push(
     `| Slow consumer | Last worker delayed adapter events when configured; workload table records per-turn slowConsumer flags |`,
@@ -741,7 +818,7 @@ function renderReport(outDir: string) {
   lines.push("");
   lines.push("```sh");
   lines.push(
-    `node apps/server/scripts/soak-daemon-front.ts --duration-minutes ${numberOrZero(isRecord(runConfig.cli) ? runConfig.cli.durationMinutes : 120)} --out-dir ${outDir}`,
+    `node apps/server/scripts/soak-daemon-front.ts --provider ${provider} --duration-minutes ${numberOrZero(isRecord(runConfig.cli) ? runConfig.cli.durationMinutes : 120)} --out-dir ${outDir}`,
   );
   lines.push("node apps/server/scripts/report-daemon-front-soak.ts --out-dir " + outDir);
   lines.push("```");

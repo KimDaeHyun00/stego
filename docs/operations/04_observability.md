@@ -63,13 +63,13 @@ A custom process spawner still replaces the whole process plane; the daemon neve
 
 Review uses low-cardinality metrics only:
 
-- `t3_provcore_daemonfront_sessions_total{outcome}`: `opened` versus `legacy_fallback_custom_spawner`, `legacy_fallback_unavailable`, and `spawn_failed`. A one-time `legacy_fallback_unavailable` on a host without a usable daemon is expected; a growing or repeated fallback rate needs explanation.
-- `t3_provcore_daemonfront_fatal_total{reason}`: should stay at zero in a healthy rollout; `daemon_death` and `protocol_error` are rollback-class signals.
+- `t3_provcore_daemonfront_sessions_total{provider,outcome}`: `opened` versus `legacy_fallback_custom_spawner`, `legacy_fallback_nonportable_command`, `legacy_fallback_unavailable`, and `spawn_failed`. A one-time `legacy_fallback_unavailable` on a host without a usable daemon is expected; a growing or repeated fallback rate needs explanation.
+- `t3_provcore_daemonfront_fatal_total{provider,reason}`: should stay at zero in a healthy rollout; `daemon_death` and `protocol_error` are rollback-class signals.
 - `t3_provcore_daemonfront_session_duration_ms`: lifetime distribution of daemon-front child sessions.
-- `t3_provcore_daemonfront_bytes_total{direction}`: `raw_in` is child stdout fed to the reducer and `reduced_out` is the admitted reduced stream, so their ratio is the real-world reduction measurement.
+- `t3_provcore_daemonfront_bytes_total{provider,direction}`: `raw_in` is child stdout fed to the reducer and `reduced_out` is the admitted reduced stream, so their ratio is the real-world reduction measurement.
 - `t3_provcore_daemonfront_credit_stall_total`: output-credit stall intervals. Occasional stalls are expected because the initial window is intentionally smaller than large bursts; correlate persistent non-completion with the per-session stall fields in evidence logs.
 
-Per-query evidence is in structured logs, not metric labels: `Provcore Claude daemon-front process opened`, `Provcore Claude daemon-front session evidence` (terminal bytes, credit stalls, exit/terminate/fatal outcome), `Provcore Claude daemon-front fell back to legacy local spawn`, and fatal warnings. These records carry provider/daemon session IDs for incident reconstruction.
+Per-query evidence is in structured logs, not metric labels: `Provcore Claude daemon-front process opened` / `Provcore codex daemon-front process opened`, the matching `... session evidence` records (terminal bytes, credit stalls, exit/terminate/fatal outcome), `... fell back to legacy local spawn`, and fatal warnings. These records carry provider/daemon session IDs for incident reconstruction.
 
 Rollback is to restart the server with `STEGO_PROVCORE_CLAUDE_MODE=legacy` (or `off` for a complete bypass). Already-open daemon-front queries cannot be converted mid-flight; close or restart affected threads. Roll back if fallback behavior is unexplained, fatal sessions recur, byte reduction disappears, or credit stalls produce stuck sessions.
 

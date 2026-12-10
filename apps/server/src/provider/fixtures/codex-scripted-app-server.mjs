@@ -11,10 +11,10 @@ const writeMessage = (message) => {
 const respond = (id, result) => writeMessage({ id, result });
 const notify = (method, params) => writeMessage({ method, params });
 
-const turnObject = (status) => {
+const turnObject = (status, turnId = nativeTurnId) => {
   const terminal = status !== "inProgress";
   return {
-    id: nativeTurnId,
+    id: turnId,
     items: [],
     itemsView: "notLoaded",
     status,
@@ -266,8 +266,239 @@ const emitHeavyTurn = () => {
   notify("turn/completed", { threadId: nativeThreadId, turn: turnObject("completed") });
 };
 
+// Multi-turn deterministic workload used by the codex daemon-front soak. Payload
+// size/pacing emulate app-server turns, and optional user-input requests pause
+// output until the client writes a response back on stdin.
+const SOAK_WORKLOADS = new Set(["light", "medium", "heavy", "burst"]);
+let soakTurnCounter = 0;
+let activeSoakTurn = null;
+const pendingSoakTurns = [];
+const pendingControlResponses = new Map();
+
+const soakPiece = (tag, index, size) => {
+  const prefix = `${tag}-${index.toString(16).padStart(4, "0")}:`;
+  if (prefix.length >= size) return prefix.slice(0, size);
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let piece = prefix;
+  let offset = index + tag.length;
+  while (piece.length < size) {
+    piece += alphabet[offset % alphabet.length];
+    offset = (offset * 33 + 17) % 997;
+  }
+  return piece;
+};
+
+const extractSoakWorkload = (params) => {
+  const text = JSON.stringify(params?.input ?? params ?? "");
+  const match = /soak-workload=(light|medium|heavy|burst)/.exec(text);
+  return {
+    kind: match !== null && SOAK_WORKLOADS.has(match[1]) ? match[1] : "medium",
+    control: /soak-control=1/.test(text),
+  };
+};
+
+const soakSpec = (kind, turnIndex) => {
+  const variant = (turnIndex * 37 + kind.length * 11) % 100;
+  if (kind === "heavy")
+    return {
+      payloadBytes: 500000 + variant * 2000,
+      deltaBytes: 100 + (variant % 60),
+      framePauseMs: 8 + (variant % 12),
+      framesPerPause: 16,
+    };
+  if (kind === "burst")
+    return {
+      payloadBytes: 650000 + variant * 2500,
+      deltaBytes: 130 + (variant % 60),
+      framePauseMs: 0,
+      framesPerPause: 64,
+    };
+  if (kind === "medium")
+    return {
+      payloadBytes: 70000 + variant * 500,
+      deltaBytes: 80 + (variant % 60),
+      framePauseMs: 4 + (variant % 9),
+      framesPerPause: 12,
+    };
+  return {
+    payloadBytes: 8000 + variant * 120,
+    deltaBytes: 40 + (variant % 50),
+    framePauseMs: 4 + (variant % 8),
+    framesPerPause: 8,
+  };
+};
+
+const soakFrameParams = (turnId, params) => ({ threadId: nativeThreadId, turnId, ...params });
+const soakTurnObject = (turnId, status) => turnObject(status, turnId);
+
+const resolvePendingControls = () => {
+  for (const resolve of pendingControlResponses.values()) resolve();
+  pendingControlResponses.clear();
+};
+
+const requestSoakControl = (turn) =>
+  new Promise((resolve) => {
+    const id = `soak-control-${turn.counter}`;
+    pendingControlResponses.set(id, resolve);
+    writeMessage({
+      id,
+      method: "item/tool/requestUserInput",
+      params: {
+        isBlocking: true,
+        itemId: `control-${turn.counter}`,
+        threadId: nativeThreadId,
+        turnId: turn.turnId,
+        questions: [
+          {
+            id: "soak-control",
+            header: "Continue",
+            question: "Continue the scripted soak turn?",
+            options: [{ label: "yes", description: "Continue streaming" }],
+          },
+        ],
+      },
+    });
+  });
+
+const emitSoakTurn = async (turn) => {
+  activeSoakTurn = turn;
+  const frame = (method, params) => notify(method, soakFrameParams(turn.turnId, params));
+  notify("turn/started", {
+    threadId: nativeThreadId,
+    turn: soakTurnObject(turn.turnId, "inProgress"),
+  });
+  frame("item/started", { startedAtMs: Date.now(), item: commandItem("inProgress") });
+  let sent = 0;
+  let index = 0;
+  let controlRequested = false;
+  let agentText = "";
+  while (sent < turn.spec.payloadBytes && !turn.interrupted) {
+    const size = Math.min(turn.spec.deltaBytes, turn.spec.payloadBytes - sent);
+    const delta = soakPiece(`agent-${turn.counter}`, index, size);
+    agentText += delta;
+    frame("item/agentMessage/delta", { itemId: `msg-${turn.counter}`, delta });
+    if (index % 3 === 0)
+      frame("item/reasoning/summaryTextDelta", {
+        itemId: `thought-${turn.counter}`,
+        summaryIndex: 0,
+        delta: soakPiece(`summary-${turn.counter}`, index, Math.max(24, Math.floor(size * 0.45))),
+      });
+    if (index % 5 === 0)
+      frame("item/reasoning/textDelta", {
+        itemId: `thought-${turn.counter}`,
+        contentIndex: 0,
+        delta: soakPiece(`trace-${turn.counter}`, index, Math.max(24, Math.floor(size * 0.4))),
+      });
+    if (index % 7 === 0)
+      frame("item/plan/delta", {
+        itemId: `plan-${turn.counter}`,
+        delta: soakPiece(`plan-${turn.counter}`, index, Math.max(24, Math.floor(size * 0.3))),
+      });
+    if (index % 4 === 0)
+      frame("item/commandExecution/outputDelta", {
+        itemId: `cmd-${turn.counter}`,
+        delta: `chunk-${turn.counter}-${index}\n`,
+      });
+    if (index % 160 === 100) {
+      notify("thread/tokenUsage/updated", {
+        threadId: nativeThreadId,
+        turnId: turn.turnId,
+        tokenUsage: {
+          total: {
+            totalTokens: index * 10,
+            inputTokens: index * 6,
+            cachedInputTokens: 0,
+            outputTokens: index * 4,
+            reasoningOutputTokens: index,
+          },
+          last: {
+            totalTokens: 1000,
+            inputTokens: 600,
+            cachedInputTokens: 0,
+            outputTokens: 400,
+            reasoningOutputTokens: 100,
+          },
+          modelContextWindow: 200000,
+        },
+      });
+    }
+    sent += size;
+    index += 1;
+    if (turn.control && !controlRequested && sent > turn.spec.payloadBytes * 0.25) {
+      controlRequested = true;
+      await requestSoakControl(turn);
+    }
+    if (turn.interrupted) break;
+    if (turn.spec.framePauseMs > 0 && index % turn.spec.framesPerPause === 0)
+      await sleep(turn.spec.framePauseMs);
+    else if (index % 64 === 0) await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  if (!turn.interrupted) {
+    frame("item/completed", {
+      completedAtMs: Date.now(),
+      item: {
+        type: "reasoning",
+        id: `thought-${turn.counter}`,
+        summary: ["soak summary final"],
+        content: ["soak trace final"],
+      },
+    });
+    frame("item/completed", {
+      completedAtMs: Date.now(),
+      item: { type: "plan", id: `plan-${turn.counter}`, text: "soak plan final" },
+    });
+    frame("item/completed", {
+      completedAtMs: Date.now(),
+      item: commandItem("completed", `soak command output ${turn.counter}\n`),
+    });
+    frame("item/completed", {
+      completedAtMs: Date.now(),
+      item: {
+        type: "agentMessage",
+        id: `msg-${turn.counter}`,
+        text: agentText,
+        phase: "final_answer",
+        memoryCitation: null,
+        delivery: null,
+        questions: null,
+      },
+    });
+  }
+  notify("turn/completed", {
+    threadId: nativeThreadId,
+    turn: soakTurnObject(turn.turnId, turn.interrupted ? "interrupted" : "completed"),
+  });
+  activeSoakTurn = null;
+  resolvePendingControls();
+  const next = pendingSoakTurns.shift();
+  if (next !== undefined) void emitSoakTurn(next);
+};
+
+const enqueueSoakTurn = (workload) => {
+  soakTurnCounter += 1;
+  const turn = {
+    counter: soakTurnCounter,
+    turnId: `scripted-soak-turn-${soakTurnCounter}`,
+    interrupted: false,
+    control: workload.control,
+    spec: soakSpec(workload.kind, soakTurnCounter),
+  };
+  if (activeSoakTurn !== null) pendingSoakTurns.push(turn);
+  else void emitSoakTurn(turn);
+  return turn;
+};
+
 const handleMethod = (message) => {
   const method = message.method;
+  if (method === undefined) {
+    const resolve = pendingControlResponses.get(String(message.id));
+    if (resolve !== undefined) {
+      pendingControlResponses.delete(String(message.id));
+      resolve();
+    }
+    return;
+  }
   switch (method) {
     case "initialize":
       respond(message.id, {
@@ -293,12 +524,25 @@ const handleMethod = (message) => {
     case "thread/unsubscribe":
       respond(message.id, {});
       return;
-    case "turn/start":
+    case "turn/start": {
+      if (scenario === "soak") {
+        const workload = extractSoakWorkload(message.params);
+        const turnId = `scripted-soak-turn-${soakTurnCounter + 1}`;
+        respond(message.id, { turn: soakTurnObject(turnId, "inProgress") });
+        enqueueSoakTurn(workload);
+        return;
+      }
       respond(message.id, { turn: turnObject("inProgress") });
       if (scenario === "heavy") emitHeavyTurn();
       else emitIntegrationTurn();
       return;
+    }
     case "turn/interrupt":
+      if (scenario === "soak") {
+        if (activeSoakTurn !== null) activeSoakTurn.interrupted = true;
+        for (const queued of pendingSoakTurns) queued.interrupted = true;
+        resolvePendingControls();
+      }
       respond(message.id, {});
       return;
     default:

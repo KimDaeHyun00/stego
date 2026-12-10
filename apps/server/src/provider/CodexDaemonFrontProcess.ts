@@ -4,8 +4,10 @@ import * as NodeUtil from "node:util";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
@@ -19,6 +21,7 @@ import { appendStderrTail, stderrExcerpt } from "effect-codex-app-server/stderr"
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as PooldClient from "../pool/PooldClient.ts";
+import * as Metrics from "../observability/Metrics.ts";
 
 const OUTPUT_CREDIT_INITIAL_BYTES = 2 * 1024 * 1024;
 const TEXT_STREAMS = new Set(["agent", "plan", "reasoningSummary", "reasoningContent"]);
@@ -75,6 +78,19 @@ interface SessionState {
   failed: boolean;
   failureReason: string | undefined;
   outputQueueByteCost: number;
+  readonly startedAtMs: number;
+  daemonStats: PooldClient.ProvProcessStats | undefined;
+  daemonStatsReported: boolean;
+  terminalMetricsRecorded: boolean;
+  evidenceLogged: boolean;
+  finished: boolean;
+  stdinFramesSent: number;
+  stdinBytesSent: number;
+  outputBatchesObserved: number;
+  outputEventsObserved: number;
+  outputBytesWritten: number;
+  stderrFramesObserved: number;
+  stderrBytesObserved: number;
 }
 
 export interface CodexDaemonFrontSession {
@@ -99,7 +115,9 @@ export interface CodexDaemonFrontOpenInput {
 }
 
 export interface CodexDaemonFrontProcessService {
+  readonly modeEnabled: boolean;
   readonly daemonPid: Effect.Effect<Option.Option<number>, never>;
+  readonly provStats: PooldClient.PooldClientService["provStats"];
   readonly openCodexSession: (
     input: CodexDaemonFrontOpenInput,
   ) => Effect.Effect<
@@ -115,6 +133,126 @@ export class CodexDaemonFrontProcess extends Context.Service<
 >()("stego/provider/CodexDaemonFrontProcess") {}
 
 const byteLength = (text: string) => Buffer.byteLength(text, "utf8");
+
+type DaemonfrontFatalReason =
+  | "missing_frame"
+  | "oversized_frame"
+  | "sequence_gap"
+  | "credit_window_exceeded"
+  | "daemon_death"
+  | "spawn_failure"
+  | "ingress_before_attach"
+  | "duplicate_exit"
+  | "other";
+
+const fatalMetricReason = (reason: string): DaemonfrontFatalReason => {
+  if (reason.includes("sequence gap") || reason.includes("splice count mismatch")) {
+    return "sequence_gap";
+  }
+  if (reason.includes("credit-window")) return "credit_window_exceeded";
+  if (reason.includes("daemon-exited") || reason.includes("daemon session fatal")) {
+    return "daemon_death";
+  }
+  if (reason.includes("before client attachment")) return "ingress_before_attach";
+  if (reason.includes("duplicate process exit")) return "duplicate_exit";
+  return "other";
+};
+
+const updateDaemonfrontDuration = (elapsedMs: number) =>
+  Metric.update(
+    Metric.withAttributes(
+      Metrics.provcoreDaemonfrontSessionDurationMs,
+      Metrics.metricAttributes({ provider: "codex" }),
+    ),
+    Duration.millis(Math.max(0, elapsedMs)),
+  );
+
+const recordSessionTerminal = (
+  state: {
+    readonly startedAtMs: number;
+    daemonStats: PooldClient.ProvProcessStats | undefined;
+    terminalMetricsRecorded: boolean;
+  },
+  _outcome: "exited" | "terminated" | "fatal",
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    if (state.terminalMetricsRecorded) return Effect.void;
+    state.terminalMetricsRecorded = true;
+    const duration = updateDaemonfrontDuration(performance.now() - state.startedAtMs);
+    const stats = state.daemonStats;
+    if (stats === undefined) return duration;
+    return Effect.andThen(
+      duration,
+      Effect.andThen(
+        Metrics.increment(
+          Metrics.provcoreDaemonfrontBytesTotal,
+          { provider: "codex", direction: "raw_in" },
+          stats.reducerInputBytes,
+        ),
+        Effect.andThen(
+          Metrics.increment(
+            Metrics.provcoreDaemonfrontBytesTotal,
+            { provider: "codex", direction: "reduced_out" },
+            stats.reducerOutputBytes,
+          ),
+          Metrics.increment(
+            Metrics.provcoreDaemonfrontCreditStallTotal,
+            { provider: "codex" },
+            stats.creditStallCount,
+          ),
+        ),
+      ),
+    );
+  });
+
+const logSessionEvidence = (
+  state: SessionState,
+  outcome: "exited" | "terminated" | "fatal",
+): Effect.Effect<void> =>
+  Effect.suspend(() => {
+    if (state.evidenceLogged) return Effect.void;
+    state.evidenceLogged = true;
+    return Effect.logInfo("Provcore codex daemon-front session evidence", {
+      providerSessionId: state.providerSessionId,
+      daemonSessionId: state.daemonSessionId,
+      outcome,
+      durationMs: Math.max(0, performance.now() - state.startedAtMs),
+      pid: state.pid,
+      stdinFramesSent: state.stdinFramesSent,
+      stdinBytesSent: state.stdinBytesSent,
+      outputBatchesObserved: state.outputBatchesObserved,
+      outputEventsObserved: state.outputEventsObserved,
+      outputBytesWritten: state.outputBytesWritten,
+      stderrFramesObserved: state.stderrFramesObserved,
+      stderrBytesObserved: state.stderrBytesObserved,
+      reducerInputBytes: state.daemonStats?.reducerInputBytes ?? 0,
+      reducerOutputBytes: state.daemonStats?.reducerOutputBytes ?? 0,
+      creditStallCount: state.daemonStats?.creditStallCount ?? 0,
+      creditStallMs: state.daemonStats?.creditStallMs ?? 0,
+      failureReason: state.failureReason,
+    });
+  });
+
+const recordDaemonStats = (
+  state: SessionState,
+  stats: PooldClient.ProvProcessStats,
+): Effect.Effect<void> =>
+  Effect.sync(() => {
+    state.daemonStats = stats;
+    state.daemonStatsReported = true;
+  }).pipe(
+    Effect.andThen(
+      Effect.logInfo("Provcore codex daemon-front process evidence", {
+        providerSessionId: state.providerSessionId,
+        daemonSessionId: state.daemonSessionId,
+        reducerInputBytes: stats.reducerInputBytes,
+        reducerOutputBytes: stats.reducerOutputBytes,
+        creditStallCount: stats.creditStallCount,
+        creditStallMs: stats.creditStallMs,
+        creditStalled: stats.creditStalled,
+      }),
+    ),
+  );
 
 // Raw passthrough frames are verbatim JSON splices inside the daemon batch line.
 const extractRawSplices = (line: string): Array<string> => {
@@ -194,7 +332,24 @@ export const layer = Layer.effect(
     const environment = yield* HostProcess.Environment;
     if (!codexDaemonFrontModeEnabled(environment.STEGO_PROVCORE_MODE)) {
       return CodexDaemonFrontProcess.of({
+        modeEnabled: false,
         daemonPid: Effect.succeedNone,
+        provStats: () =>
+          Effect.succeed({
+            aggregate: {
+              sessionsSpawned: 0,
+              sessionsSpawnFailed: 0,
+              sessionsCompleted: 0,
+              sessionsTerminated: 0,
+              sessionsKillRequested: 0,
+              sessionsActive: 0,
+              reducerInputBytes: 0,
+              reducerOutputBytes: 0,
+              creditStallCount: 0,
+              creditStallMs: 0,
+            },
+            sessions: [],
+          }),
         openCodexSession: Effect.fn("CodexDaemonFrontProcess.openCodexSession.disabled")(
           () => Effect.succeedNone,
         ),
@@ -212,6 +367,11 @@ export const layer = Layer.effect(
         state.failed = true;
         state.failureReason = reason;
         sessions.delete(state.daemonSessionId);
+        yield* Metrics.increment(Metrics.provcoreDaemonfrontFatalTotal, {
+          provider: "codex",
+          reason: fatalMetricReason(reason),
+        });
+        yield* recordSessionTerminal(state, "fatal");
         yield* Effect.logWarning("Provcore codex daemon-front session failed; session is fatal", {
           providerSessionId: state.providerSessionId,
           daemonSessionId: state.daemonSessionId,
@@ -224,6 +384,7 @@ export const layer = Layer.effect(
             .pipe(Effect.ignore);
         }
         if (state.ingress !== undefined) yield* state.ingress.terminate(transportError(reason));
+        yield* logSessionEvidence(state, "fatal");
       });
     const failAll = (reason: string): Effect.Effect<void, never> =>
       Effect.forEach([...sessions.values()], (state) => failSession(state, reason), {
@@ -239,6 +400,26 @@ export const layer = Layer.effect(
                 Effect.logWarning("codex daemon-front credit grant failed", { cause: error }),
               ),
             );
+
+    const finishSessionIfReady = (state: SessionState): Effect.Effect<void> =>
+      Effect.suspend(() => {
+        if (
+          state.finished ||
+          !state.exitReceived ||
+          !state.stderrEnded ||
+          !state.outputDrained ||
+          state.failed ||
+          state.terminating
+        ) {
+          return Effect.void;
+        }
+        state.finished = true;
+        sessions.delete(state.daemonSessionId);
+        return Effect.andThen(
+          recordSessionTerminal(state, "exited"),
+          Effect.andThen(logSessionEvidence(state, "exited"), Queue.shutdown(state.queue)),
+        );
+      });
 
     const processEvent = Effect.fnUntraced(function* (
       state: SessionState,
@@ -315,7 +496,6 @@ export const layer = Layer.effect(
       if (kind === "terminated") {
         state.terminated = true;
         state.outputDrained = true;
-        sessions.delete(state.daemonSessionId);
         if (state.ingress !== undefined) {
           // Legacy parity: the child-process client waits up to 250ms for stderr
           // to drain before finalizing termination, so the excerpt is complete.
@@ -333,6 +513,7 @@ export const layer = Layer.effect(
             ? state.ingress.terminate()
             : state.ingress.terminate(translatedTermination(error));
         }
+        yield* finishSessionIfReady(state);
         return 0;
       }
       return yield* malformed("unknown daemon event kind");
@@ -346,12 +527,17 @@ export const layer = Layer.effect(
         );
       }
       state.expectedBatchSeq += 1;
+      state.outputBatchesObserved += 1;
       const rawSplices = extractRawSplices(batch.rawLine);
       const rawCursor = { value: 0 };
       let creditBytes = 0;
       for (const [eventIndex, event] of batch.events.entries()) {
         const cost = yield* processEvent(state, batch, event, eventIndex, rawSplices, rawCursor);
-        if (typeof cost === "number") creditBytes += cost;
+        state.outputEventsObserved += 1;
+        if (typeof cost === "number") {
+          creditBytes += cost;
+          state.outputBytesWritten += cost;
+        }
         if (state.failed || state.terminated) break;
       }
       if (!state.failed && rawCursor.value !== rawSplices.length) {
@@ -396,7 +582,10 @@ export const layer = Layer.effect(
           );
         }
         state.expectedStderrSeq += 1;
-        const text = state.stderrDecoder.decode(Buffer.from(bytesBase64, "base64"), {
+        const stderrBytes = Buffer.from(bytesBase64, "base64");
+        state.stderrFramesObserved += 1;
+        state.stderrBytesObserved += stderrBytes.byteLength;
+        const text = state.stderrDecoder.decode(stderrBytes, {
           stream: true,
         });
         state.stderrTail = appendStderrTail(state.stderrTail, text);
@@ -407,15 +596,27 @@ export const layer = Layer.effect(
         if (state === undefined) return Effect.void;
         state.stderrTail = appendStderrTail(state.stderrTail, state.stderrDecoder.decode());
         state.stderrEnded = true;
-        return Effect.asVoid(Deferred.succeed(state.stderrEofDeferred, undefined));
+        return Effect.andThen(
+          Deferred.succeed(state.stderrEofDeferred, undefined),
+          finishSessionIfReady(state),
+        );
       },
-      onProvExit: (sessionId, exitCode, signalCode) => {
+      onProvExit: (sessionId, exitCode, signalCode, stats) => {
         const state = sessions.get(sessionId);
         if (state === undefined) return Effect.void;
+        if (state.exitReceived) {
+          return failSession(state, "daemon emitted a duplicate process exit");
+        }
         state.exitReceived = true;
         state.exitCode = exitCode;
         state.signalCode = signalCode;
-        return Effect.asVoid(Deferred.succeed(state.exitDeferred, undefined));
+        return Effect.andThen(
+          Deferred.succeed(state.exitDeferred, undefined),
+          Effect.andThen(
+            stats === undefined ? Effect.void : recordDaemonStats(state, stats),
+            finishSessionIfReady(state),
+          ),
+        );
       },
       onProvFatal: (sessionId, reason) => {
         const state = sessions.get(sessionId);
@@ -483,6 +684,19 @@ export const layer = Layer.effect(
         failed: false,
         failureReason: undefined,
         outputQueueByteCost: 0,
+        startedAtMs: performance.now(),
+        daemonStats: undefined,
+        daemonStatsReported: false,
+        terminalMetricsRecorded: false,
+        evidenceLogged: false,
+        finished: false,
+        stdinFramesSent: 0,
+        stdinBytesSent: 0,
+        outputBatchesObserved: 0,
+        outputEventsObserved: 0,
+        outputBytesWritten: 0,
+        stderrFramesObserved: 0,
+        stderrBytesObserved: 0,
       };
       sessions.set(daemonSessionId, state);
       const ack = yield* poold
@@ -497,8 +711,27 @@ export const layer = Layer.effect(
           config: { flushIntervalMs: 50, batchByteCap: 256 * 1024, batchEventCap: 256 },
           initialOutputCreditBytes: OUTPUT_CREDIT_INITIAL_BYTES,
         })
-        .pipe(Effect.tapError(() => Effect.sync(() => sessions.delete(daemonSessionId))));
+        .pipe(
+          Effect.tapError(() =>
+            Effect.andThen(
+              Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+                provider: "codex",
+                outcome: "spawn_failed",
+              }),
+              Effect.sync(() => sessions.delete(daemonSessionId)),
+            ),
+          ),
+        );
       state.pid = ack.pid;
+      yield* Metrics.increment(Metrics.provcoreDaemonfrontSessionsTotal, {
+        provider: "codex",
+        outcome: "opened",
+      });
+      yield* Effect.logInfo("Provcore codex daemon-front process opened", {
+        providerSessionId: state.providerSessionId,
+        daemonSessionId,
+        pid: ack.pid,
+      });
 
       const writeStdin = (chunk: string | Uint8Array) => {
         if (!transportUsable || state.failed || state.terminating || state.exitReceived) {
@@ -519,6 +752,12 @@ export const layer = Layer.effect(
             bytesBase64: bytes.toString("base64"),
           })
           .pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                state.stdinFramesSent += 1;
+                state.stdinBytesSent += bytes.byteLength;
+              }),
+            ),
             Effect.mapError((cause) =>
               PlatformError.systemError({
                 _tag: "Unknown",
@@ -535,12 +774,23 @@ export const layer = Layer.effect(
         if (state.terminating || state.failed) return Effect.void;
         state.terminating = true;
         sessions.delete(daemonSessionId);
+        const terminateDaemon = transportUsable
+          ? poold.provTerminate(daemonSessionId).pipe(
+              Effect.flatMap((stats) =>
+                stats === undefined ? Effect.void : recordDaemonStats(state, stats),
+              ),
+              Effect.catch((error) =>
+                Effect.logWarning("codex daemon-front terminate failed", {
+                  daemonSessionId,
+                  cause: error,
+                }),
+              ),
+            )
+          : Effect.void;
         return Queue.shutdown(state.queue).pipe(
-          Effect.andThen(
-            transportUsable
-              ? poold.provTerminate(daemonSessionId).pipe(Effect.ignore)
-              : Effect.void,
-          ),
+          Effect.andThen(terminateDaemon),
+          Effect.andThen(recordSessionTerminal(state, "terminated")),
+          Effect.andThen(logSessionEvidence(state, "terminated")),
         );
       });
       yield* Scope.addFinalizer(scope, close);
@@ -596,6 +846,11 @@ export const layer = Layer.effect(
       });
     });
 
-    return CodexDaemonFrontProcess.of({ daemonPid: poold.daemonPid, openCodexSession });
+    return CodexDaemonFrontProcess.of({
+      modeEnabled: true,
+      daemonPid: poold.daemonPid,
+      provStats: poold.provStats,
+      openCodexSession,
+    });
   }),
 );
