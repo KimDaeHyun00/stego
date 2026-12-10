@@ -1,0 +1,683 @@
+// The dispatcher owns queue progress. A task is claimed and sent in one wake pass; completion is
+// observed from the run projection by a watcher fiber, which marks the task and wakes the bot again.
+import {
+  Bot,
+  BotError,
+  BotId,
+  BotTask,
+  BotTaskId,
+  CommandId,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  DEFAULT_RUNTIME_MODE,
+  MessageId,
+  ModelSelection,
+  type ProjectId,
+  type RunId,
+  ThreadId,
+} from "@stego-dev/contracts";
+import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FiberSet from "effect/FiberSet";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import * as ServerConfig from "../config.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { renderBotPreamble } from "./botPreamble.ts";
+
+const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
+const MEMORY_PREAMBLE_LIMIT = 8_000;
+
+export class BotDispatcher extends Context.Service<
+  BotDispatcher,
+  {
+    /** Claims or resumes at most one active task for this bot, then returns before the turn ends. */
+    readonly wake: (botId: BotId) => Effect.Effect<void, BotError>;
+    /** Test and shutdown hook: wait for every watcher this dispatcher started. */
+    readonly drain: Effect.Effect<void>;
+  }
+>()("stego/bots/BotDispatcher") {}
+
+function botError(message: string, input?: { botId?: BotId; taskId?: BotTaskId; cause?: unknown }) {
+  return new BotError({
+    message,
+    ...(input?.botId === undefined ? {} : { botId: input.botId }),
+    ...(input?.taskId === undefined ? {} : { taskId: input.taskId }),
+    ...(input?.cause === undefined ? {} : { cause: input.cause }),
+  });
+}
+
+interface BotRow {
+  readonly bot_id: string;
+  readonly name: string;
+  readonly purpose: string;
+  readonly avatar_seed: string;
+  readonly avatar_hue: number;
+  readonly project_id: string;
+  readonly model_selection_json: string | null;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly archived_at: string | null;
+}
+
+interface BotTaskRow {
+  readonly task_id: string;
+  readonly bot_id: string;
+  readonly ordinal: number;
+  readonly prompt: string;
+  readonly status: string;
+  readonly thread_id: string | null;
+  readonly created_at: string;
+  readonly completed_at: string | null;
+}
+
+const decodeBot = Schema.decodeUnknownEffect(Bot);
+const decodeBotTask = Schema.decodeUnknownEffect(BotTask);
+const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
+const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const projects = yield* ProjectService.ProjectService;
+  const settingsService = yield* ServerSettings.ServerSettingsService;
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const watcherFibers = yield* FiberSet.make<void>();
+  const watchedTasks = yield* Ref.make(new Set<BotTaskId>());
+
+  const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
+
+  const decodeBotRow = Effect.fnUntraced(
+    function* (row: BotRow) {
+      const modelSelection =
+        row.model_selection_json === null
+          ? null
+          : yield* decodeModelSelectionJson(row.model_selection_json);
+      return yield* decodeBot({
+        id: row.bot_id,
+        name: row.name,
+        purpose: row.purpose,
+        avatarSeed: row.avatar_seed,
+        avatarHue: row.avatar_hue,
+        projectId: row.project_id,
+        modelSelection,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        archivedAt: row.archived_at,
+      });
+    },
+    (effect, row) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not decode bot row.", { botId: BotId.make(row.bot_id), cause }),
+        ),
+      ),
+  );
+
+  const decodeTaskRow = Effect.fnUntraced(
+    function* (row: BotTaskRow) {
+      return yield* decodeBotTask({
+        id: row.task_id,
+        botId: row.bot_id,
+        ordinal: row.ordinal,
+        prompt: row.prompt,
+        status: row.status,
+        threadId: row.thread_id,
+        createdAt: row.created_at,
+        completedAt: row.completed_at,
+      });
+    },
+    (effect, row) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not decode bot task row.", {
+            taskId: BotTaskId.make(row.task_id),
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  const loadBot = Effect.fn("BotDispatcher.loadBot")(function* (botId: BotId) {
+    const rows = yield* sql<BotRow>`
+      SELECT
+        bot_id,
+        name,
+        purpose,
+        avatar_seed,
+        avatar_hue,
+        project_id,
+        model_selection_json,
+        created_at,
+        updated_at,
+        archived_at
+      FROM bots
+      WHERE bot_id = ${botId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load bot.", { botId, cause })),
+    );
+    const row = rows[0];
+    if (row === undefined) return yield* botError("Bot not found.", { botId });
+    return yield* decodeBotRow(row);
+  });
+
+  const findActiveTask = Effect.fn("BotDispatcher.findActiveTask")(function* (botId: BotId) {
+    const rows = yield* sql<BotTaskRow>`
+      SELECT
+        task_id,
+        bot_id,
+        ordinal,
+        prompt,
+        status,
+        thread_id,
+        created_at,
+        completed_at
+      FROM bot_tasks
+      WHERE bot_id = ${botId}
+        AND status = 'active'
+      ORDER BY ordinal ASC
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load active bot task.", { botId, cause })),
+    );
+    const row = rows[0];
+    return row === undefined ? undefined : yield* decodeTaskRow(row);
+  });
+
+  const claimNextQueuedTask = Effect.fn("BotDispatcher.claimNextQueuedTask")(function* (
+    botId: BotId,
+  ) {
+    // The claim, the active-task guard and the ordinal choice are one SQLite statement, so two
+    // wakes cannot both claim a task even when they race before the in-process gate is observed.
+    const rows = yield* sql<BotTaskRow>`
+      UPDATE bot_tasks
+      SET status = 'active'
+      WHERE task_id = (
+        SELECT task_id
+        FROM bot_tasks
+        WHERE bot_id = ${botId}
+          AND status = 'queued'
+        ORDER BY ordinal ASC
+        LIMIT 1
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM bot_tasks
+        WHERE bot_id = ${botId}
+          AND status = 'active'
+      )
+      RETURNING
+        task_id,
+        bot_id,
+        ordinal,
+        prompt,
+        status,
+        thread_id,
+        created_at,
+        completed_at
+    `.pipe(Effect.mapError((cause) => botError("Could not claim bot task.", { botId, cause })));
+    const row = rows[0];
+    return row === undefined ? undefined : yield* decodeTaskRow(row);
+  });
+
+  const completeTask = Effect.fn("BotDispatcher.completeTask")(function* (
+    taskId: BotTaskId,
+    status: "done" | "failed",
+  ) {
+    const now = yield* isoNow;
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = ${status},
+          completed_at = ${now}
+      WHERE task_id = ${taskId}
+        AND status = 'active'
+    `.pipe(Effect.mapError((cause) => botError("Could not finish bot task.", { taskId, cause })));
+  });
+
+  const assignThread = Effect.fn("BotDispatcher.assignThread")(function* (
+    task: BotTask,
+    threadId: ThreadId,
+  ) {
+    const rows = yield* sql<{ readonly task_id: string }>`
+      UPDATE bot_tasks
+      SET thread_id = ${threadId}
+      WHERE task_id = ${task.id}
+        AND status = 'active'
+      RETURNING task_id
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not bind bot task thread.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+    if (rows.length === 0) {
+      return yield* botError("Could not bind bot task thread.", {
+        botId: task.botId,
+        taskId: task.id,
+      });
+    }
+  });
+
+  const botHomeDir = (bot: Bot) =>
+    path.join(serverConfig.baseDir, "bots", bot.id.replaceAll(":", "-"));
+
+  const prepareHome = Effect.fn("BotDispatcher.prepareHome")(function* (bot: Bot) {
+    const homeDir = botHomeDir(bot);
+    const mapHomeError = (cause: unknown) =>
+      botError("Could not prepare bot home.", { botId: bot.id, cause });
+    yield* fileSystem
+      .makeDirectory(homeDir, { recursive: true })
+      .pipe(Effect.mapError(mapHomeError));
+    const soulPath = path.join(homeDir, "SOUL.md");
+    if (!(yield* fileSystem.exists(soulPath).pipe(Effect.mapError(mapHomeError)))) {
+      yield* fileSystem
+        .writeFileString(soulPath, `# ${bot.name}\n\n${bot.purpose}\n`)
+        .pipe(Effect.mapError(mapHomeError));
+    }
+    const memoryPath = path.join(homeDir, "MEMORY.md");
+    if (!(yield* fileSystem.exists(memoryPath).pipe(Effect.mapError(mapHomeError)))) {
+      yield* fileSystem
+        .writeFileString(memoryPath, "# MEMORY.md\n\n")
+        .pipe(Effect.mapError(mapHomeError));
+    }
+    const memory = yield* fileSystem.readFileString(memoryPath).pipe(Effect.mapError(mapHomeError));
+    return {
+      homeDir,
+      memory:
+        memory.length <= MEMORY_PREAMBLE_LIMIT
+          ? memory
+          : `${memory.slice(0, MEMORY_PREAMBLE_LIMIT)}\n\n[memory truncated]`,
+    };
+  });
+
+  const resolveModelSelection = Effect.fn("BotDispatcher.resolveModelSelection")(function* (
+    bot: Bot,
+  ) {
+    if (bot.modelSelection !== null) return bot.modelSelection;
+    const project = yield* projects
+      .getById(bot.projectId)
+      .pipe(
+        Effect.mapError((cause) =>
+          botError("Could not load bot project.", { botId: bot.id, cause }),
+        ),
+      );
+    if (Option.isNone(project)) {
+      return yield* botError("Bot project not found.", { botId: bot.id });
+    }
+    const settings = yield* settingsService.getSettings.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not load server settings.", { botId: bot.id, cause }),
+      ),
+    );
+    const selection = resolveProjectSettings(settings, bot.projectId, project.value).settings
+      .defaultModelSelection;
+    if (selection === null) {
+      return yield* botError(
+        "This bot has no model override and its project has no default model.",
+        { botId: bot.id },
+      );
+    }
+    return selection;
+  });
+
+  const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (botId: BotId) {
+    const rows = yield* sql<{ readonly thread_id: string }>`
+      SELECT thread_id
+      FROM bot_tasks
+      WHERE bot_id = ${botId}
+        AND thread_id IS NOT NULL
+      ORDER BY ordinal DESC
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load bot thread.", { botId, cause })),
+    );
+    const threadId = rows[0]?.thread_id;
+    return threadId === undefined ? undefined : ThreadId.make(threadId);
+  });
+
+  const usableShell = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const shell = yield* threadManagement
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError((cause) => botError("Could not load bot thread.", { cause })));
+    if (
+      shell === null ||
+      shell.deletedAt !== null ||
+      shell.archivedAt !== null ||
+      shell.lineage.sideChat === true
+    ) {
+      return undefined;
+    }
+    return shell;
+  });
+
+  const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
+    const commandId = CommandId.make(`bot-task:${task.id}`);
+    const messageId = MessageId.make(`bot-task-message:${task.id}`);
+    const { homeDir, memory } = yield* prepareHome(bot);
+    const text = renderBotPreamble({ bot, task, homeDir, memory, platform });
+    const candidateThreadId = task.threadId ?? (yield* latestBotThreadId(bot.id));
+
+    if (candidateThreadId !== undefined) {
+      const shell = yield* usableShell(candidateThreadId);
+      if (shell !== undefined) {
+        // Bind before dispatch: if the server exits after accepting the message, recovery can
+        // resume the same thread instead of losing the only durable pointer to it.
+        if (task.threadId === null) yield* assignThread(task, candidateThreadId);
+        const sent = yield* threadManagement
+          .sendToThread({
+            projectId: shell.projectId,
+            commandId,
+            threadId: candidateThreadId,
+            messageId,
+            text,
+            attachments: [],
+            ...(bot.modelSelection === null ? {} : { modelSelection: bot.modelSelection }),
+            // Without an override the bot thread follows its current provider, as a scheduled-task thread does.
+            mode: "queue",
+            createdBy: "user",
+            creationSource: "server",
+          })
+          .pipe(
+            Effect.mapError((cause) =>
+              botError("Could not send bot task to its thread.", {
+                botId: bot.id,
+                taskId: task.id,
+                cause,
+              }),
+            ),
+          );
+        return { threadId: candidateThreadId, runId: sent.run.id };
+      }
+      if (task.threadId !== null) {
+        return yield* botError("The bot task's thread is no longer available.", {
+          botId: bot.id,
+          taskId: task.id,
+        });
+      }
+    }
+
+    const launched = yield* threadLaunch
+      .launch({
+        commandId,
+        projectId: bot.projectId,
+        title: bot.name,
+        titleRenamed: true,
+        modelSelection: yield* resolveModelSelection(bot),
+        runtimeMode: DEFAULT_RUNTIME_MODE,
+        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        workspaceStrategy: { type: "root" },
+        initialMessage: {
+          messageId,
+          text,
+          attachments: [],
+        },
+        createdBy: "user",
+        creationSource: "server",
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          botError("Could not launch bot thread.", {
+            botId: bot.id,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+    const run = launched.projection.runs.find((candidate) => candidate.userMessageId === messageId);
+    if (run === undefined) {
+      return yield* botError("The launched bot run was not visible in the thread projection.", {
+        botId: bot.id,
+        taskId: task.id,
+      });
+    }
+    yield* assignThread(task, launched.threadId);
+    return { threadId: launched.threadId, runId: run.id };
+  });
+
+  const waitForTerminalRun = Effect.fn("BotDispatcher.waitForTerminalRun")(function* (
+    task: BotTask,
+    threadId: ThreadId,
+    runId: RunId,
+    projectId: ProjectId,
+  ) {
+    while (true) {
+      const waited = yield* threadManagement
+        .waitForThread({
+          projectId,
+          threadId,
+          runId,
+          timeoutMs: WATCH_SLICE_MS,
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            botError("Could not watch bot run.", {
+              botId: task.botId,
+              taskId: task.id,
+              cause,
+            }),
+          ),
+        );
+      if (waited.run === null) {
+        return yield* botError("The bot run disappeared before it finished.", {
+          botId: task.botId,
+          taskId: task.id,
+        });
+      }
+      if (ThreadManagementService.isTerminalRunStatus(waited.run.status)) return waited.run;
+    }
+  });
+
+  const logWatcherProblem = (cause: Cause.Cause<unknown>, task: BotTask) =>
+    Effect.logWarning("bot task watcher failed", {
+      botId: task.botId,
+      taskId: task.id,
+      cause,
+    });
+
+  const startWatcher = Effect.fnUntraced(function* (
+    bot: Bot,
+    task: BotTask,
+    threadId: ThreadId,
+    runId: RunId,
+    projectId: ProjectId,
+  ) {
+    const shouldStart = yield* Ref.modify(watchedTasks, (current) => {
+      if (current.has(task.id)) return [false, current] as const;
+      const next = new Set(current);
+      next.add(task.id);
+      return [true, next] as const;
+    });
+    if (!shouldStart) return;
+
+    const program = Effect.gen(function* () {
+      const outcome = yield* Effect.exit(waitForTerminalRun(task, threadId, runId, projectId));
+      // Shutdown interrupts every watcher. That is not a failed turn: leave the task active so
+      // startup recovery resumes it instead of rewriting history while the server exits.
+      if (
+        Exit.isFailure(outcome) &&
+        (Cause.hasInterruptsOnly(outcome.cause) || outcome.cause.reasons.some(Cause.isDieReason))
+      ) {
+        return yield* Effect.failCause(outcome.cause);
+      }
+      // Only a terminal run decides the task. A projection/watch error is unknown, not a failed
+      // turn, so keep the task active and retry; startup recovery covers a shutdown during the wait.
+      const status = Exit.isSuccess(outcome)
+        ? outcome.value.status === "completed"
+          ? ("done" as const)
+          : ("failed" as const)
+        : null;
+      if (Exit.isFailure(outcome)) {
+        yield* logWatcherProblem(outcome.cause, task);
+      } else if (status === "failed") {
+        yield* Effect.logWarning("bot task turn ended unsuccessfully", {
+          botId: task.botId,
+          taskId: task.id,
+          runStatus: outcome.value.status,
+        });
+      }
+      if (status !== null) {
+        const completionWritten = yield* completeTask(task.id, status).pipe(
+          Effect.as(true),
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) => logWatcherProblem(cause, task).pipe(Effect.as(false)),
+          ),
+        );
+        if (!completionWritten) yield* Effect.sleep("5 seconds");
+      } else {
+        yield* Effect.sleep("5 seconds");
+      }
+      // Clear before waking: if the completion write failed, this wake is the retry that can
+      // replay the same deterministic dispatch instead of seeing its own watcher and returning.
+      yield* Ref.update(watchedTasks, (current) => {
+        const next = new Set(current);
+        next.delete(task.id);
+        return next;
+      });
+      yield* wake(bot.id).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => logWatcherProblem(cause, task),
+        ),
+      );
+    }).pipe(
+      Effect.ensuring(
+        Ref.update(watchedTasks, (current) => {
+          const next = new Set(current);
+          next.delete(task.id);
+          return next;
+        }),
+      ),
+      Effect.catchCauseIf(
+        (cause) => !Cause.hasInterruptsOnly(cause),
+        (cause) => logWatcherProblem(cause, task),
+      ),
+    );
+    yield* program.pipe(FiberSet.run(watcherFibers), Effect.asVoid);
+  });
+
+  const processBot = Effect.fn("BotDispatcher.processBot")(function* (botId: BotId) {
+    const bot = yield* loadBot(botId);
+    while (true) {
+      const active = yield* findActiveTask(botId);
+      const task =
+        active ?? (bot.archivedAt === null ? yield* claimNextQueuedTask(botId) : undefined);
+      if (task === undefined) return;
+      if (yield* Ref.get(watchedTasks).pipe(Effect.map((current) => current.has(task.id)))) {
+        return;
+      }
+      const dispatched = yield* Effect.exit(dispatchTask(bot, task));
+      if (Exit.isFailure(dispatched) && Cause.hasInterruptsOnly(dispatched.cause)) {
+        return yield* Effect.failCause(dispatched.cause);
+      }
+      if (Exit.isFailure(dispatched)) {
+        yield* Effect.logWarning("bot task dispatch failed", {
+          botId,
+          taskId: task.id,
+          cause: dispatched.cause,
+        });
+        yield* completeTask(task.id, "failed");
+        if (active !== undefined) continue;
+        continue;
+      }
+      const shell = yield* threadManagement
+        .getThreadShell(dispatched.value.threadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      yield* Effect.uninterruptible(
+        startWatcher(
+          bot,
+          task,
+          dispatched.value.threadId,
+          dispatched.value.runId,
+          shell?.projectId ?? bot.projectId,
+        ),
+      );
+      return;
+    }
+  });
+
+  // One logical queue processor per bot. The map entry is removed only after every queued or
+  // running wake for that bot has finished, which keeps the map bounded without weakening ordering.
+  const botGates = new Map<BotId, { readonly semaphore: Semaphore.Semaphore; pending: number }>();
+  const inBotOrder = <A, E, R>(botId: BotId, effect: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => {
+      let entry = botGates.get(botId);
+      if (entry === undefined) {
+        entry = { semaphore: Semaphore.makeUnsafe(1), pending: 0 };
+        botGates.set(botId, entry);
+      }
+      entry.pending += 1;
+      const current = entry;
+      return current.semaphore
+        .withPermits(1)(effect)
+        .pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              current.pending -= 1;
+              if (current.pending === 0 && botGates.get(botId) === current) botGates.delete(botId);
+            }),
+          ),
+        );
+    });
+
+  const wake: BotDispatcher["Service"]["wake"] = Effect.fn("BotDispatcher.wake")(function* (
+    botId: BotId,
+  ) {
+    return yield* inBotOrder(botId, processBot(botId));
+  });
+
+  // Restart recovery is just another wake: deterministic command and message ids replay already
+  // accepted work, while an unaccepted dispatch sends it now.
+  const recover = Effect.gen(function* () {
+    const rows = yield* sql<{ readonly bot_id: string }>`
+      SELECT DISTINCT bot_id
+      FROM bot_tasks
+      WHERE status IN ('active', 'queued')
+    `.pipe(NodeSqliteClient.readOnly);
+    yield* Effect.forEach(
+      rows,
+      (row) =>
+        wake(BotId.make(row.bot_id)).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("bot queue recovery failed", { botId: row.bot_id, cause }),
+          ),
+        ),
+      { concurrency: 4 },
+    );
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("bot queue recovery scan failed", { cause })),
+  );
+  yield* recover.pipe(FiberSet.run(watcherFibers), Effect.asVoid);
+
+  return BotDispatcher.of({
+    wake,
+    drain: FiberSet.awaitEmpty(watcherFibers),
+  });
+});
+
+export const layer = Layer.effect(BotDispatcher, make);
