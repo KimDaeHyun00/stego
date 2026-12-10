@@ -75,7 +75,9 @@ export function readCodexAuthHandoff(value: string, development: boolean) {
     const url = new URL(value);
     if (
       value.length > 32_768 ||
-      url.protocol !== (development ? "stego-dev:" : "t3code:") ||
+      (development
+        ? url.protocol !== "stego-dev:"
+        : !["stego:", "t3code:"].includes(url.protocol)) ||
       url.host !== "auth" ||
       url.pathname !== "/codex" ||
       url.username ||
