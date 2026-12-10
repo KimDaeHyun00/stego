@@ -125,6 +125,7 @@ const handleMethod = (message: Record<string, unknown>) => {
       if (message.id !== undefined) {
         respond(message.id as number | string, { exiting: true });
       }
+      // @effect-diagnostics-next-line globalTimers:off -- Standalone mock peer process has no Effect runtime; the delay lets the exit response flush through the pipe.
       setTimeout(() => process.exit(0), 25);
       return;
     }
