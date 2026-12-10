@@ -334,7 +334,7 @@ const commandsText = t.installCommands.join("\n");
     if (log) log.textContent = exhausted ? poolLab.dataset.failLog ?? log.textContent : poolLab.dataset.initialLog ?? log.textContent;
     if (claude) claude.textContent = exhausted ? poolLab.dataset.exhaustedText ?? claude.textContent : poolLab.dataset.activeText ?? claude.textContent;
     if (codex) codex.textContent = exhausted ? poolLab.dataset.activeText ?? codex.textContent : poolLab.dataset.waitingText ?? codex.textContent;
-    exhaustButton.textContent = exhausted ? exhaustButton.dataset.labelReset : exhaustButton.dataset.labelExhaust;
+    exhaustButton.textContent = exhausted ? exhaustButton.dataset.labelReset ?? exhaustButton.textContent : exhaustButton.dataset.labelExhaust ?? exhaustButton.textContent;
     poolLab.querySelector(".hop-claude")?.classList.toggle("is-active", !exhausted);
     poolLab.querySelector(".hop-claude")?.classList.toggle("is-out", exhausted);
     poolLab.querySelector(".hop-codex")?.classList.toggle("is-active", exhausted);
