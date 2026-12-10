@@ -41,8 +41,8 @@ import * as CodexDaemonFrontProcess from "./CodexDaemonFrontProcess.ts";
 import * as ProviderIngestionMirror from "./ProviderIngestionMirror.ts";
 
 const isWindows = HostProcess.Platform.defaultValue() === "win32";
-export const repoRoot = NodePath.resolve(import.meta.dirname, "../../../..");
-export const pooldPath = NodePath.join(
+const repoRoot = NodePath.resolve(import.meta.dirname, "../../../..");
+const pooldPath = NodePath.join(
   repoRoot,
   "crates/target/debug",
   isWindows ? "stego-poold.exe" : "stego-poold",
@@ -91,7 +91,7 @@ const productionFactoryLayer = (mode: "legacy" | "mirror" | "daemon-front") =>
   );
 
 /** Copy the peer into an ASCII-only temp path; cmd.exe shims are unreliable with Unicode source paths. */
-export const makeScriptedCodexLauncher = Effect.fnUntraced(function* (scenario: string) {
+const makeScriptedCodexLauncher = Effect.fnUntraced(function* (scenario: string) {
   yield* Effect.void;
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "stego-scripted-codex-"));
   const peerPath = NodePath.join(directory, "scripted-peer.mjs");
