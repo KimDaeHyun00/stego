@@ -65,6 +65,9 @@
         "scripts/update-test-shard-weights.ts",
         "scripts/verify-background-live.ts",
         "src/provider/testFixtures/*.mjs",
+        // Spawned as child processes by path in daemon-front integration tests.
+        "src/provider/fixtures/*.mjs",
+        "scripts/probe-usage-breakdown.ts",
         // graphqlgen reads its config.
         "graphql.config.ts",
       ],

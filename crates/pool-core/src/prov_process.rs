@@ -430,13 +430,20 @@ fn signal_name(signal: i32) -> String {
 
 pub(crate) const DEFAULT_INITIAL_OUTPUT_CREDIT_BYTES: u64 = 2 * 1024 * 1024;
 
-fn batch_wire_bytes(batch: &provcore::Batch) -> u64 {
+/// Consumer-visible payload cost of one batch. Claude's cost is the decoded
+/// reduced wire bytes. Codex emits semantic events instead: passthrough frames
+/// cost their original line bytes and increments cost their carried text bytes.
+/// The exact unit matters less than using the same unit on the client's grant.
+fn batch_output_cost(batch: &provcore::Batch) -> u64 {
     batch
         .events
         .iter()
         .map(|event| match event {
             provcore::ProvEvent::WireBytes { bytes } => bytes.len() as u64,
-            _ => 0,
+            provcore::ProvEvent::Raw { line } => line.len() as u64,
+            provcore::ProvEvent::TextInc { text, .. } => text.len() as u64,
+            provcore::ProvEvent::OutInc { text, .. } => text.len() as u64,
+            provcore::ProvEvent::Terminated { .. } => 0,
         })
         .sum()
 }
@@ -445,21 +452,39 @@ fn batch_wire_bytes(batch: &provcore::Batch) -> u64 {
 /// order: a partially affordable batch waits whole rather than splitting the
 /// reducer's batch framing. Zero-byte lifecycle batches can pass only when no
 /// byte-carrying batch ahead of them is waiting.
+///
+/// One codex passthrough frame is indivisible and may exceed the credit
+/// window. A strict conservation rule deadlocks such a batch forever: the
+/// production consumer replenishes only what it consumed, so available credit
+/// never climbs past the window it started with. The exemption is therefore
+/// window-gated debt: a batch whose cost exceeds the configured initial
+/// window may emit into credit debt — but only while available credit is
+/// positive, so at most one oversized frame is ever in flight beyond repaid
+/// credit and later grants first repay the debt. Within-window batches never
+/// use this escape even when unaffordable: accumulation-friendly consumers
+/// can still assemble them, so ordinary backpressure semantics stay strict.
+/// A zero initial window disables the exemption entirely: the client drives
+/// output entirely by explicit grants and can size them for any frame.
 struct OutputCredit {
-    available: u64,
+    available: i128,
+    window: u64,
     pending: VecDeque<provcore::Batch>,
 }
 
 impl OutputCredit {
     fn new(initial: u64) -> Self {
         Self {
-            available: initial,
+            available: initial as i128,
+            window: initial,
             pending: VecDeque::new(),
         }
     }
 
     fn grant(&mut self, bytes: u64) {
-        self.available = self.available.saturating_add(bytes);
+        self.available = self
+            .available
+            .saturating_add(bytes as i128)
+            .min(u64::MAX as i128);
     }
 
     fn enqueue(&mut self, batches: Vec<provcore::Batch>) {
@@ -479,13 +504,19 @@ impl OutputCredit {
                 self.pending.pop_front();
                 continue;
             }
-            let wire_bytes = batch_wire_bytes(batch);
-            if wire_bytes > self.available {
-                break;
+            let output_cost = batch_output_cost(batch);
+            let cost = output_cost as i128;
+            if cost > self.available {
+                let oversized = self.window > 0 && output_cost > self.window;
+                if !oversized || self.available <= 0 {
+                    break;
+                }
+                // Window-gated debt exemption: emit the indivisible frame now,
+                // repay from later grants. See the type-level comment.
             }
             let batch = self.pending.pop_front().expect("front checked");
-            self.available -= wire_bytes;
-            emitted_bytes = emitted_bytes.saturating_add(wire_bytes);
+            self.available -= cost;
+            emitted_bytes = emitted_bytes.saturating_add(output_cost);
             write_prov_process_batches(session_id, batch_seq, vec![batch], write_tx);
         }
         emitted_bytes
@@ -742,6 +773,9 @@ fn run_session_actor(
 // ---------------------------------------------------------------------------
 
 pub(crate) struct SpawnSpec {
+    pub provider: Option<String>,
+    pub mode: Option<String>,
+    pub shell: bool,
     pub argv: Vec<String>,
     pub env: Option<Vec<(String, String)>>,
     pub cwd: Option<String>,
@@ -770,20 +804,118 @@ struct PreparedSession {
     stats: SharedSessionStats,
 }
 
-fn build_reducer(config: &ProvConfigWire) -> provcore::ProviderMode {
-    let mut reducer_config = provcore::ClaudeReducerConfig::default();
-    if let Some(ms) = config.flush_interval_ms {
-        reducer_config.flush_interval_ms = ms;
+fn build_reducer(
+    config: &ProvConfigWire,
+    provider: Option<&str>,
+    mode: Option<&str>,
+) -> Result<provcore::ProviderMode, String> {
+    // Backward compatibility: M6 clients had no provider field and used either
+    // an absent mode or "reducer" for Claude. New codex clients must name the
+    // provider explicitly so an older daemon cannot silently apply the wrong reducer.
+    let provider = provider.unwrap_or("claude-stream-json");
+    match (provider, mode) {
+        ("claude-stream-json", None | Some("reducer")) => {
+            let mut reducer_config = provcore::ClaudeReducerConfig::default();
+            if let Some(ms) = config.flush_interval_ms {
+                reducer_config.flush_interval_ms = ms;
+            }
+            if let Some(cap) = config.batch_byte_cap {
+                reducer_config.batch_byte_cap = cap;
+            }
+            if let Some(cap) = config.batch_event_cap {
+                reducer_config.batch_event_cap = cap;
+            }
+            // maxMessageBytes is deliberately not applied, matching provOpen: the
+            // Claude SDK has no line cap and malformed/oversized lines pass through.
+            Ok(provcore::ProviderMode::claude(reducer_config))
+        }
+        ("codex-app-server", None | Some("semantic")) => {
+            let mut core_config = provcore::ProvcoreConfig::default();
+            if let Some(ms) = config.flush_interval_ms {
+                core_config.flush_interval_ms = ms;
+            }
+            if let Some(max) = config.max_message_bytes {
+                core_config.max_message_bytes = max;
+            }
+            if let Some(cap) = config.batch_byte_cap {
+                core_config.batch_byte_cap = cap;
+            }
+            if let Some(cap) = config.batch_event_cap {
+                core_config.batch_event_cap = cap;
+            }
+            Ok(provcore::ProviderMode::codex(core_config))
+        }
+        ("claude-stream-json", Some(mode)) | ("codex-app-server", Some(mode)) => {
+            Err(format!("unsupported provSpawn mode: {mode}"))
+        }
+        _ => Err(format!("unsupported provSpawn provider: {provider}")),
     }
-    if let Some(cap) = config.batch_byte_cap {
-        reducer_config.batch_byte_cap = cap;
+}
+
+/// Windows/libuv spawn parity for custom environments (Node on Windows is
+/// libuv). libuv's `make_program_env` copies a fixed set of system variables
+/// from the parent environment into every custom environment block unless the
+/// caller already defines them (case-insensitive): winsock fails to initialize
+/// without SYSTEMROOT, several APIs need TEMP, and Cygwin-derived runtimes
+/// need the rest. Node-spawned children therefore always see these variables;
+/// a Rust `env_clear` replacement block does not — node.exe aborts inside
+/// `InitializeOncePerProcess` at startup, which is invisible to callers unless
+/// stderr is captured. The values come from the daemon's own environment,
+/// exactly like libuv copies them from the immediate parent.
+#[cfg(windows)]
+fn inject_libuv_required_env_vars(
+    command: &mut std::process::Command,
+    user_env: &[(String, String)],
+) {
+    // Keep sorted, mirroring libuv's required_vars table.
+    const REQUIRED: [&str; 11] = [
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "LOGONSERVER",
+        "PATH",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "TEMP",
+        "USERDOMAIN",
+        "USERNAME",
+        "USERPROFILE",
+        "WINDIR",
+    ];
+    for name in REQUIRED {
+        let present = user_env
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case(name));
+        if present {
+            continue;
+        }
+        if let Ok(value) = std::env::var(name) {
+            command.env(name, value);
+        }
     }
-    if let Some(cap) = config.batch_event_cap {
-        reducer_config.batch_event_cap = cap;
+}
+
+/// Construct the platform shell invocation used by Node's `shell: true`. The
+/// input is one already-composed command line; quoting individual arguments is
+/// intentionally the TypeScript resolver's job, exactly as it is for Node.
+fn shell_spawn_command(program: &str) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let shell = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_owned());
+        let mut command = std::process::Command::new(shell);
+        command.args(["/d", "/s", "/c"]);
+        // Node/libuv wraps the composed command line in one pair of quotes and
+        // disables its normal argv requoting for it. raw_arg is the exact std
+        // equivalent; without it cmd.exe's first/last-quote rule can split the line.
+        command.raw_arg(format!("\"{program}\""));
+        command
     }
-    // maxMessageBytes is deliberately not applied, matching provOpen: the
-    // Claude SDK has no line cap and malformed/oversized lines pass through.
-    provcore::ProviderMode::claude(reducer_config)
+    #[cfg(not(windows))]
+    {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.arg("-c").arg(program);
+        command
+    }
 }
 
 fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
@@ -795,9 +927,17 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
         .argv
         .first()
         .ok_or_else(|| "provSpawn argv must not be empty".to_owned())?;
-    let mut command = std::process::Command::new(program);
+    if spec.shell && spec.argv.len() != 1 {
+        return Err("provSpawn shell:true requires one composed command line".to_owned());
+    }
+    let mut command = if spec.shell {
+        shell_spawn_command(program)
+    } else {
+        let mut command = std::process::Command::new(program);
+        command.args(&spec.argv[1..]);
+        command
+    };
     command
-        .args(&spec.argv[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -811,6 +951,8 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
         for (key, value) in env {
             command.env(key, value);
         }
+        #[cfg(windows)]
+        inject_libuv_required_env_vars(&mut command, env);
     }
     procctl::prepare_command(&mut command);
     let mut child = command
@@ -839,7 +981,7 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
         stdin,
         stdout,
         stderr,
-        core: build_reducer(&spec.config),
+        core: build_reducer(&spec.config, spec.provider.as_deref(), spec.mode.as_deref())?,
         stdin_tx,
         stdin_rx,
         control_tx,
@@ -983,24 +1125,17 @@ fn handle_command(
         Command::ProvSpawn {
             id,
             session_id,
+            provider,
             mode,
+            shell,
             argv,
             env,
             cwd,
             config,
             initial_output_credit_bytes,
         } => {
-            if let Some(mode) = mode.as_deref()
-                && mode != "reducer"
-            {
-                if let Some(line) = serialize_response(&Response::Error {
-                    id,
-                    message: format!("unsupported provSpawn mode: {mode}"),
-                }) {
-                    let _ = write_tx.send(line);
-                }
-                return;
-            }
+            // Provider/mode compatibility is validated by build_reducer during
+            // preparation so legacy modeless Claude spawns keep their exact behavior.
             if sessions.contains_key(&session_id) {
                 if let Some(line) = serialize_response(&Response::Error {
                     id,
@@ -1013,6 +1148,9 @@ fn handle_command(
             let initial_output_credit =
                 initial_output_credit_bytes.unwrap_or(DEFAULT_INITIAL_OUTPUT_CREDIT_BYTES);
             let spec = SpawnSpec {
+                provider,
+                mode,
+                shell: shell.unwrap_or(false),
                 argv,
                 env: env.map(|env| env.into_iter().collect()),
                 cwd,
@@ -1353,6 +1491,93 @@ mod tests {
     fn credit_grants_accumulate_and_saturate() {
         let mut credit = OutputCredit::new(10);
         credit.grant(u64::MAX);
-        assert_eq!(credit.available, u64::MAX);
+        assert_eq!(credit.available, u64::MAX as i128);
+    }
+
+    #[test]
+    fn oversized_batch_emits_into_bounded_debt_and_repays() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(100);
+        let mut seq = 0u64;
+        // One indivisible 250-byte batch in a 100-byte window: strict credit
+        // could never emit it, but the exemption must — exactly once.
+        credit.enqueue(vec![wire_batch(250), wire_batch(10)]);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1]);
+        assert_eq!(credit.available, -150, "oversized emission carries debt");
+        // The trailing within-window batch waits behind the debt even though
+        // 10 bytes is small: ordering is never sacrificed.
+        assert!(credit.blocked());
+        // Partial repayment does not release the small batch.
+        credit.grant(100);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(emitted_batch_seqs(&rx).is_empty());
+        assert!(credit.blocked());
+        // Full repayment plus the small batch's cost releases it.
+        credit.grant(60);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![2]);
+        assert!(!credit.blocked());
+        assert_eq!(credit.available, 0);
+    }
+
+    #[test]
+    fn second_oversized_batch_waits_for_debt_repayment() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(100);
+        let mut seq = 0u64;
+        credit.enqueue(vec![wire_batch(250), wire_batch(300)]);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1]);
+        assert!(
+            credit.blocked(),
+            "in-debt: second oversized batch must wait"
+        );
+        // Repaying almost all of the 150 debt still blocks: the exemption
+        // requires positive available credit, not just shrinking debt.
+        credit.grant(149);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(emitted_batch_seqs(&rx).is_empty());
+        // Once repayment crosses into positive credit the next oversized frame
+        // may go out: the consumer demonstrably drained the previous one.
+        credit.grant(2);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![2]);
+    }
+
+    #[test]
+    fn within_window_batches_never_use_the_debt_escape() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(100);
+        let mut seq = 0u64;
+        // 90 <= window(100): strict atomicity applies even though only 10 is available.
+        credit.enqueue(vec![wire_batch(90)]);
+        credit.grant(0);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1], "initial window covers it");
+        credit.enqueue(vec![wire_batch(90)]);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(
+            emitted_batch_seqs(&rx).is_empty(),
+            "within-window batch must not emit into debt at available 10"
+        );
+        assert_eq!(credit.available, 10);
+    }
+
+    #[test]
+    fn zero_window_disables_the_exemption() {
+        let (write_tx, rx) = sink();
+        let mut credit = OutputCredit::new(0);
+        let mut seq = 0u64;
+        credit.enqueue(vec![wire_batch(1000)]);
+        credit.grant(999);
+        credit.drain("s", &mut seq, &write_tx);
+        assert!(
+            emitted_batch_seqs(&rx).is_empty(),
+            "zero window stays strict: explicit grants drive everything"
+        );
+        credit.grant(1);
+        credit.drain("s", &mut seq, &write_tx);
+        assert_eq!(emitted_batch_seqs(&rx), vec![1]);
     }
 }

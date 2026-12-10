@@ -8,6 +8,7 @@ import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts"
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as PooldBinary from "../pool/PooldBinary.ts";
 import * as ClaudeDaemonFrontProcess from "./ClaudeDaemonFrontProcess.ts";
+import * as CodexDaemonFrontProcess from "./CodexDaemonFrontProcess.ts";
 import * as ClaudeIngestionMirror from "./ClaudeIngestionMirror.ts";
 import * as ClaudeIngestionShadow from "./ClaudeIngestionShadow.ts";
 import * as ProviderIngestionMirror from "./ProviderIngestionMirror.ts";
@@ -74,6 +75,7 @@ export const layer = Layer.mergeAll(
   CodexAdapterV2.layerAppServerClientFactory.pipe(
     Layer.provideMerge(ProviderIngestionShadow.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
     Layer.provideMerge(ProviderIngestionMirror.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
+    Layer.provideMerge(CodexDaemonFrontProcess.layer.pipe(Layer.provideMerge(PooldBinary.layer))),
   ),
   Layer.unwrap(
     Effect.gen(function* () {

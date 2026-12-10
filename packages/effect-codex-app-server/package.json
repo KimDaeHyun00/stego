@@ -26,6 +26,10 @@
     "./errors": {
       "types": "./src/errors.ts",
       "import": "./src/errors.ts"
+    },
+    "./stderr": {
+      "types": "./src/stderr.ts",
+      "import": "./src/stderr.ts"
     }
   },
   "scripts": {

@@ -37,6 +37,7 @@ import * as ServerConfig from "../config.ts";
 import * as PooldBinary from "../pool/PooldBinary.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as CodexDaemonFrontProcess from "./CodexDaemonFrontProcess.ts";
 import * as ProviderIngestionMirror from "./ProviderIngestionMirror.ts";
 
 const isWindows = HostProcess.Platform.defaultValue() === "win32";
@@ -58,14 +59,14 @@ const RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   cwd: "/workspace",
 });
 
-const mirrorEnvironment = (mode: "legacy" | "mirror") => ({
+const mirrorEnvironment = (mode: "legacy" | "mirror" | "daemon-front") => ({
   ...process.env,
   STEGO_POOLD_PATH: pooldPath,
-  ...(mode === "mirror" ? { STEGO_PROVCORE_MODE: "mirror" } : { STEGO_PROVCORE_MODE: "" }),
+  ...(mode === "legacy" ? { STEGO_PROVCORE_MODE: "" } : { STEGO_PROVCORE_MODE: mode }),
 });
 
-const mirrorStack = (mode: "legacy" | "mirror") =>
-  ProviderIngestionMirror.layer.pipe(
+const mirrorStack = (mode: "legacy" | "mirror" | "daemon-front") =>
+  Layer.mergeAll(ProviderIngestionMirror.layer, CodexDaemonFrontProcess.layer).pipe(
     Layer.provideMerge(PooldBinary.layer),
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), { prefix: `provcore-${mode}-adapter-test-` }),
@@ -76,7 +77,7 @@ const mirrorStack = (mode: "legacy" | "mirror") =>
 
 const decodeCodexSettings = Schema.decodeEffect(CodexSettings);
 
-const productionFactoryLayer = (mode: "legacy" | "mirror") =>
+const productionFactoryLayer = (mode: "legacy" | "mirror" | "daemon-front") =>
   CodexAdapterV2.layerAppServerClientFactory.pipe(
     Layer.provideMerge(mirrorStack(mode)),
     Layer.provideMerge(NodeServices.layer),
@@ -154,7 +155,7 @@ export interface ScriptedAdapterTurnResult {
  * the real factory, daemon, pump, provEvents consumer, adapter, and completion path.
  */
 export const runScriptedAdapterTurn = Effect.fn("runScriptedAdapterTurn")(function* (input: {
-  readonly mode: "legacy" | "mirror";
+  readonly mode: "legacy" | "mirror" | "daemon-front";
   readonly scenario?: "integration" | "heavy";
   readonly eventLimit?: number;
   readonly onEvent?: (
