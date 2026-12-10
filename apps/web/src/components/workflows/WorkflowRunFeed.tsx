@@ -62,7 +62,6 @@ import {
   workflowAgentSummary,
   isOwnWorkflowAnswer,
   workflowAnswer,
-  workflowChip,
   workflowFlowFocus,
   workflowPausedBeat,
   workflowResultLines,
@@ -81,7 +80,9 @@ import {
   type WorkflowRunTone,
 } from "@stego-dev/client-runtime/workflows";
 import type { WorkflowPaneTab } from "./workflowPane.logic";
+import { WorkflowChip } from "./WorkflowChip";
 import { WorkflowReferenceChip } from "./WorkflowReferences";
+import { WorkflowRunDiagram } from "./WorkflowRunDiagram";
 import { useWorkflowThreadOpen } from "./useWorkflowThreadOpen";
 
 /** An agent's thread, as a step names it: the linked environment it is in, or null for this one. */
@@ -135,30 +136,6 @@ function useRunNowMs(live: boolean): number {
 
 export function RelativeLabel({ value }: { readonly value: string }) {
   return formatRelativeTimeLabel(value, useNowMs());
-}
-
-const CHIP_TONES = [
-  "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-] as const;
-
-/** Which workflow a run is of, at a glance: the same letters and colour wherever it shows. */
-export function WorkflowChip({ name }: { readonly name: string }) {
-  const chip = workflowChip(name);
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-4 shrink-0 place-items-center rounded-sm text-4xs leading-none font-bold",
-        CHIP_TONES[chip.tone],
-      )}
-    >
-      {chip.letters}
-    </span>
-  );
 }
 
 // The thread list's own colours for the same states, so a run reads like a thread does.
@@ -626,6 +603,20 @@ export function WorkflowRunFeed({
             )}
           </div>
         ))}
+        {withoutSteps || feed === null || feed.length === 0 ? null : (
+          <div className="mt-4 border-b border-border/60 pb-4">
+            <WorkflowRunDiagram
+              rows={feed}
+              loose={loose}
+              questions={node.questions.map((question) => question.name)}
+              focus={picked !== null && keys.has(picked) ? picked : null}
+              current={shown}
+              live={!ended}
+              nowMs={nowMs}
+              onPick={pick}
+            />
+          </div>
+        )}
         {withoutSteps ? null : (
           <div className="mt-4 flex flex-col gap-4 @2xl/feed:flex-row @2xl/feed:items-start">
             <WorkflowTimeline

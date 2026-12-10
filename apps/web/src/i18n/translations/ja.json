@@ -21825,6 +21825,16 @@
   "b64bad46b0393fcc": "実行を読む",
   "8779da9f65deb1b4": "絞り込み",
   "115c69de3202f664": "開く",
+  "9b9672d6ded3e4fd": ["×", ["count"]],
+  "73af1f4298469fe3": [["count"], " steps at the same time"],
+  "8b11fbce717c379c": "Step diagram",
+  "3230883c1c63199c": "Show fewer steps",
+  "00c764422bce2dd3": ["Show ", ["count"], " more steps"],
+  "284ea42fc4cdcfb4": "working",
+  "5d1390f5b0984403": "needs you",
+  "c543fae7b322273e": "waiting",
+  "934eb7eff3b1365a": "done",
+  "fc158b2a1a231437": "failed",
   "a7cada74ffde72c4": [
     [
       "count",

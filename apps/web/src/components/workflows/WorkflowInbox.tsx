@@ -63,12 +63,8 @@ import {
   WorkflowReferencePanel,
 } from "./WorkflowReferences";
 import WorkflowThreadPane from "./WorkflowThreadPane";
-import {
-  RelativeLabel,
-  WorkflowChip,
-  WorkflowRunFeed,
-  type WorkflowThreadTarget,
-} from "./WorkflowRunFeed";
+import { WorkflowChip } from "./WorkflowChip";
+import { RelativeLabel, WorkflowRunFeed, type WorkflowThreadTarget } from "./WorkflowRunFeed";
 import { useWorkflowRunPhase, WORKFLOW_TONE_TEXT, WorkflowRunTrack } from "./WorkflowRunProgress";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import {

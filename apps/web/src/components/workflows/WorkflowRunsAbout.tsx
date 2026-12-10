@@ -10,7 +10,8 @@ import { useGT } from "gt-react";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useWorkflowEnvironmentIds } from "./useWorkflowEnvironmentIds";
-import { WorkflowChip, WorkflowStateWord } from "./WorkflowRunFeed";
+import { WorkflowChip } from "./WorkflowChip";
+import { WorkflowStateWord } from "./WorkflowRunFeed";
 
 /** The workflow runs about `item` or that touched it, on that item's own view. */
 export function WorkflowRunsAbout({
