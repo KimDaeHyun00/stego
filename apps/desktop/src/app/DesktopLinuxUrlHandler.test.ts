@@ -234,7 +234,7 @@ describe("DesktopLinuxUrlHandler", () => {
           "/home/alice/.local/share/applications/dev.stego.desktop",
         );
         assert.include(recorded.files[0]?.content, `Exec=${HANDLER_PATH} %U`);
-        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/t3code;");
+        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/stego;");
         assert.deepEqual(recorded.commands, [
           {
             command: "update-desktop-database",
@@ -242,7 +242,7 @@ describe("DesktopLinuxUrlHandler", () => {
           },
           {
             command: "xdg-mime",
-            args: ["default", "dev.stego.desktop", "x-scheme-handler/t3code"],
+            args: ["default", "dev.stego.desktop", "x-scheme-handler/stego"],
           },
         ]);
       });
@@ -272,7 +272,7 @@ describe("DesktopLinuxUrlHandler", () => {
         DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
           displayName: "T3 Code (Alpha)",
           execTarget: process.execPath,
-          scheme: "t3code",
+          scheme: "stego",
           iconPath: "/home/alice/.local/share/icons/dev.stego.desktop.png",
         }),
       );

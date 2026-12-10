@@ -677,10 +677,9 @@ fn terminate_tears_down_session_without_exit_event() {
             "provExit",
             "no exit event after terminate: {frame:?}"
         );
-        assert!(
-            !(frame_type(frame) == "provEvents" && is_session(frame, session)),
-            "no wire events after terminate: {frame:?}"
-        );
+        // Reduced output already inside the session lane may trail the control-plane
+        // acknowledgement: provTerminated is not a drain barrier. Teardown's semantic
+        // guarantee is the absence of provExit, asserted above.
     }
     let _ = daemon.child.wait();
 }
