@@ -225,6 +225,8 @@ export const readGitConfigSnapshot = (input: {
   readonly argsPrefix?: ReadonlyArray<string>;
   /** Base for Git's relative file origins; without one they disable caching conservatively. */
   readonly dependencyBase?: string;
+  /** Config files Git may create later without an origin in the current output. */
+  readonly additionalDependencyPaths?: ReadonlyArray<string>;
   readonly fileSystem: FileSystem.FileSystem;
   readonly path: Path.Path;
   readonly read: (
@@ -250,6 +252,9 @@ export const readGitConfigSnapshot = (input: {
     // Git process's effective config. Track the standard global/system candidates as missing
     // dependencies too; explicit missing includes are added below.
     for (const dependency of standardDependencyPaths(input.path)) dependencyPaths.add(dependency);
+    for (const dependency of input.additionalDependencyPaths ?? []) {
+      dependencyPaths.add(input.path.normalize(dependency));
+    }
     // Active include files with no entries leave no origin in Git's output. Their paths are
     // still inputs because creating the file later must invalidate this snapshot.
     for (const entry of parsed.entries) {

@@ -102,12 +102,12 @@ function filterPrivateCheckpointRefs(stdout: string): string {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** T3's record of the branch, named as on the host, that a branch was cut from. */
+/** Stego's record of the branch, named as on the host, that a branch was cut from. */
 const branchBaseConfigKey = (branch: string) => `branch.${branch}.stego-merge-base`;
-/**
- * Where T3 kept that record before it had a key of its own, for every host alike: the GitHub
- * CLI's key, which branches cut before then still carry instead.
- */
+const branchBaseRefConfigKey = (branch: string) => `branch.${branch}.stego-merge-base-ref`;
+/** Branches cut by T3 and by gh before it still carry these keys; keep reading both. */
+const legacyT3BranchBaseConfigKey = (branch: string) => `branch.${branch}.t3-merge-base`;
+const legacyT3BranchBaseRefConfigKey = (branch: string) => `branch.${branch}.t3-merge-base-ref`;
 const legacyBranchBaseConfigKey = (branch: string) => `branch.${branch}.gh-merge-base`;
 // Differently named upstreams are bases, not publish targets; pushing HEAD there would write features to shared branches.
 const isAliasOfUpstreamHead = (branch: string, upstreamBranch: string, upstreamRef: string) =>
@@ -1888,7 +1888,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       argsPrefix,
       ...(repositoryPaths === null
         ? {}
-        : { dependencyBase: repositoryPaths.worktreeRoot ?? repositoryPaths.gitCommonDir }),
+        : {
+            dependencyBase: repositoryPaths.worktreeRoot ?? repositoryPaths.gitCommonDir,
+            // `git config --worktree` writes beside the worktree index. Until that file exists it
+            // has no origin in `--show-origin`, but creating it must still invalidate the cache.
+            additionalDependencyPaths:
+              repositoryPaths.indexPath === null
+                ? []
+                : [path.join(path.dirname(repositoryPaths.indexPath), "config.worktree")],
+          }),
       fileSystem,
       path,
       read: (configCwd, args) =>
@@ -3274,7 +3282,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     options?: { readonly allowRemoteOfCurrent?: boolean },
     trace?: { dependsOnRemoteOfCurrent: boolean; degraded: boolean },
   ) {
-    const configuredBaseRef = yield* readConfigValue(cwd, `branch.${refName}.stego-merge-base-ref`);
+    const configuredBaseRef = yield* readBranchBaseRef(cwd, refName);
     if (
       configuredBaseRef?.startsWith("refs/heads/") ||
       configuredBaseRef?.startsWith("refs/remotes/")
@@ -3773,9 +3781,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
       const branchConfig = new Map(configRows.filter(([key]) => isCurrentBranchKey(key)));
       const configValue = (key: string) => trimAsciiWhitespace(branchConfig.get(key) ?? "");
-      const configuredBaseRef = configValue(`${branchPrefix}t3-merge-base-ref`);
+      const configuredBaseRef =
+        configValue(branchBaseRefConfigKey(branch ?? "")) ||
+        configValue(legacyT3BranchBaseRefConfigKey(branch ?? ""));
       const configuredBase =
         configValue(branchBaseConfigKey(branch ?? "")) ||
+        configValue(legacyT3BranchBaseConfigKey(branch ?? "")) ||
         configValue(legacyBranchBaseConfigKey(branch ?? ""));
       const explicitBase = configuredBaseRef || configuredBase || null;
       const isBranchRef = (ref: string) =>
@@ -5530,10 +5541,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           key: branchBaseConfigKey(branch),
           value: upstream.branchName,
         });
-        if (!(yield* readConfigValue(cwd, `branch.${branch}.stego-merge-base-ref`))) {
+        if (!(yield* readBranchBaseRef(cwd, branch))) {
           yield* writeConfigValue({
             cwd,
-            key: `branch.${branch}.stego-merge-base-ref`,
+            key: branchBaseRefConfigKey(branch),
             value:
               upstream.remoteName === "."
                 ? `refs/heads/${upstream.branchName}`
@@ -7951,11 +7962,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     yield* createBranchAt("GitVcsDriver.createBranch", input, "git branch create failed");
   });
 
+  const readBranchBaseRef = Effect.fn("GitVcsDriver.readBranchBaseRef")(function* (
+    cwd: string,
+    branch: string,
+  ) {
+    const baseRef = yield* readConfigValue(cwd, branchBaseRefConfigKey(branch));
+    return baseRef ?? (yield* readConfigValue(cwd, legacyT3BranchBaseRefConfigKey(branch)));
+  });
+
   const readBranchBase: GitVcsDriver.GitVcsDriver["Service"]["readBranchBase"] = Effect.fn(
     "GitVcsDriver.readBranchBase",
   )(function* (cwd, branch) {
     const base = yield* readConfigValue(cwd, branchBaseConfigKey(branch));
-    return base ?? (yield* readConfigValue(cwd, legacyBranchBaseConfigKey(branch)));
+    if (base !== null) return base;
+    const t3Base = yield* readConfigValue(cwd, legacyT3BranchBaseConfigKey(branch));
+    return t3Base ?? (yield* readConfigValue(cwd, legacyBranchBaseConfigKey(branch)));
   });
 
   const resolveBranchBase = Effect.fn("GitVcsDriver.resolveBranchBase")(function* (
@@ -9094,7 +9115,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           // The base key names a branch on the host; this one keeps the remote it came from.
           yield* writeConfigValue({
             cwd: input.cwd,
-            key: `branch.${newRefName}.stego-merge-base-ref`,
+            key: branchBaseRefConfigKey(newRefName),
             value: base.baseRef,
           });
         }
