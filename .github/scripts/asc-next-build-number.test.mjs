@@ -134,7 +134,7 @@ NodeTest.test(
         token: "test-jwt",
         fetchImpl: async () => new Response(JSON.stringify({ data: [] }), { status: 200 }),
       }),
-      /No App Store Connect app found for bundleId "com\.t3tools\.missing"/,
+      /No App Store Connect app found for bundleId "dev\.stego\.missing"/,
     );
     await NodeAssert.rejects(
       fetchAscBuildNumbers({
