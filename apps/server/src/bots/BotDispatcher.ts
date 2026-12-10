@@ -7,15 +7,22 @@ import {
   BotTask,
   BotTaskId,
   CommandId,
+  CompletionOutcome,
+  CompletionReceipt,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   MessageId,
   ModelSelection,
   type ProjectId,
+  type OrchestrationV2Run,
   type RunId,
   resolveProviderInstanceEnabled,
   ThreadId,
 } from "@stego-dev/contracts";
+import {
+  SUBAGENT_RESULT_TURN_ITEM_TYPES,
+  subagentResultForRun,
+} from "@stego-dev/provider-core/server/subagentProjection";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -36,6 +43,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as ServerConfig from "../config.ts";
+import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -77,6 +85,11 @@ interface BotRow {
   readonly archived_at: string | null;
 }
 
+interface TaskCompletion {
+  readonly outcome: CompletionOutcome;
+  readonly outcomeDetail: CompletionReceipt | null;
+}
+
 interface BotTaskRow {
   readonly task_id: string;
   readonly bot_id: string;
@@ -84,6 +97,8 @@ interface BotTaskRow {
   readonly prompt: string;
   readonly status: string;
   readonly thread_id: string | null;
+  readonly outcome: string | null;
+  readonly outcome_detail_json: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -91,12 +106,17 @@ interface BotTaskRow {
 const decodeBot = Schema.decodeUnknownEffect(Bot);
 const decodeBotTask = Schema.decodeUnknownEffect(BotTask);
 const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
+const CompletionReceiptJson = Schema.fromJsonString(CompletionReceipt);
+const decodeCompletionReceiptJson = Schema.decodeUnknownEffect(CompletionReceiptJson);
+// Encoding a validated receipt is total; the stringify inside cannot throw for one.
+const encodeCompletionReceiptJson = Schema.encodeSync(CompletionReceiptJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const serverConfig = yield* ServerConfig.ServerConfig;
@@ -137,6 +157,10 @@ const make = Effect.gen(function* () {
 
   const decodeTaskRow = Effect.fnUntraced(
     function* (row: BotTaskRow) {
+      const outcomeDetail =
+        row.outcome_detail_json === null
+          ? null
+          : yield* decodeCompletionReceiptJson(row.outcome_detail_json);
       return yield* decodeBotTask({
         id: row.task_id,
         botId: row.bot_id,
@@ -144,6 +168,8 @@ const make = Effect.gen(function* () {
         prompt: row.prompt,
         status: row.status,
         threadId: row.thread_id,
+        outcome: row.outcome,
+        outcomeDetail,
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -192,6 +218,8 @@ const make = Effect.gen(function* () {
         prompt,
         status,
         thread_id,
+        outcome,
+        outcome_detail_json,
         created_at,
         completed_at
       FROM bot_tasks
@@ -236,6 +264,8 @@ const make = Effect.gen(function* () {
         prompt,
         status,
         thread_id,
+        outcome,
+        outcome_detail_json,
         created_at,
         completed_at
     `.pipe(Effect.mapError((cause) => botError("Could not claim bot task.", { botId, cause })));
@@ -246,11 +276,14 @@ const make = Effect.gen(function* () {
   const completeTask = Effect.fn("BotDispatcher.completeTask")(function* (
     taskId: BotTaskId,
     status: "done" | "failed",
+    completion: TaskCompletion,
   ) {
     const now = yield* isoNow;
     yield* sql`
       UPDATE bot_tasks
       SET status = ${status},
+          outcome = ${completion.outcome},
+          outcome_detail_json = ${completion.outcomeDetail === null ? null : encodeCompletionReceiptJson(completion.outcomeDetail)},
           completed_at = ${now}
       WHERE task_id = ${taskId}
         AND status = 'active'
@@ -505,6 +538,53 @@ const make = Effect.gen(function* () {
     }
   });
 
+  const completionForTerminalRun = Effect.fn("BotDispatcher.completionForTerminalRun")(function* (
+    task: BotTask,
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (run.status !== "completed") {
+      // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work.
+      const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
+      return { outcome, outcomeDetail: null };
+    }
+    const records = yield* threadManagement
+      .getThreadRecords(threadId, ["messages", "turnItems", "providerTurns"], {
+        messageRoles: ["assistant"],
+        messageRunIds: [run.id],
+        turnItemRunId: run.id,
+        turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,
+        providerTurnAttemptIds: run.activeAttemptId === null ? [] : [run.activeAttemptId],
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          botError("Could not read the bot turn's completion receipt.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+    const extraction = completionReceipts.extract(subagentResultForRun(records, run).text);
+    if (extraction.type === "receipt") {
+      return { outcome: extraction.receipt.outcome, outcomeDetail: extraction.receipt };
+    }
+    return extraction.type === "missing"
+      ? { outcome: "completed_unverified" as const, outcomeDetail: null }
+      : { outcome: "malformed_completion" as const, outcomeDetail: null };
+  });
+
+  const waitForTerminalCompletion = Effect.fn("BotDispatcher.waitForTerminalCompletion")(function* (
+    task: BotTask,
+    threadId: ThreadId,
+    runId: RunId,
+    projectId: ProjectId,
+  ) {
+    const run = yield* waitForTerminalRun(task, threadId, runId, projectId);
+    const completion = yield* completionForTerminalRun(task, threadId, run);
+    return { run, completion };
+  });
+
   const logWatcherProblem = (cause: Cause.Cause<unknown>, task: BotTask) =>
     Effect.logWarning("bot task watcher failed", {
       botId: task.botId,
@@ -528,7 +608,9 @@ const make = Effect.gen(function* () {
     if (!shouldStart) return;
 
     const program = Effect.gen(function* () {
-      const outcome = yield* Effect.exit(waitForTerminalRun(task, threadId, runId, projectId));
+      const outcome = yield* Effect.exit(
+        waitForTerminalCompletion(task, threadId, runId, projectId),
+      );
       // Shutdown interrupts every watcher. That is not a failed turn: leave the task active so
       // startup recovery resumes it instead of rewriting history while the server exits.
       if (
@@ -539,22 +621,20 @@ const make = Effect.gen(function* () {
       }
       // Only a terminal run decides the task. A projection/watch error is unknown, not a failed
       // turn, so keep the task active and retry; startup recovery covers a shutdown during the wait.
-      const status = Exit.isSuccess(outcome)
-        ? outcome.value.status === "completed"
-          ? ("done" as const)
-          : ("failed" as const)
-        : null;
+      const terminal = Exit.isSuccess(outcome) ? outcome.value : null;
       if (Exit.isFailure(outcome)) {
         yield* logWatcherProblem(outcome.cause, task);
-      } else if (status === "failed") {
+      } else if (terminal !== null && terminal.run.status !== "completed") {
         yield* Effect.logWarning("bot task turn ended unsuccessfully", {
           botId: task.botId,
           taskId: task.id,
-          runStatus: outcome.value.status,
+          runStatus: terminal.run.status,
         });
       }
-      if (status !== null) {
-        const completionWritten = yield* completeTask(task.id, status).pipe(
+      if (terminal !== null) {
+        const status =
+          terminal.run.status === "completed" ? ("done" as const) : ("failed" as const);
+        const completionWritten = yield* completeTask(task.id, status, terminal.completion).pipe(
           Effect.as(true),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
@@ -614,7 +694,10 @@ const make = Effect.gen(function* () {
           taskId: task.id,
           cause: dispatched.cause,
         });
-        yield* completeTask(task.id, "failed");
+        yield* completeTask(task.id, "failed", {
+          outcome: "failed",
+          outcomeDetail: null,
+        });
         if (active !== undefined) continue;
         continue;
       }

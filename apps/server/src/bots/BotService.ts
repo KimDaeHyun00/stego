@@ -7,6 +7,7 @@ import {
   BotId,
   BotTask,
   BotTaskId,
+  CompletionReceipt,
   DEFAULT_BOT_PURPOSE,
   type BotCreateInput,
   type BotListResult,
@@ -77,6 +78,8 @@ interface BotTaskRow {
   readonly prompt: string;
   readonly status: string;
   readonly thread_id: string | null;
+  readonly outcome: string | null;
+  readonly outcome_detail_json: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -84,6 +87,8 @@ interface BotTaskRow {
 const decodeBot = Schema.decodeUnknownEffect(Bot);
 const decodeBotTask = Schema.decodeUnknownEffect(BotTask);
 const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
+const CompletionReceiptJson = Schema.fromJsonString(CompletionReceipt);
+const decodeCompletionReceiptJson = Schema.decodeUnknownEffect(CompletionReceiptJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
@@ -129,6 +134,10 @@ const make = Effect.gen(function* () {
 
   const decodeTaskRow = Effect.fnUntraced(
     function* (row: BotTaskRow) {
+      const outcomeDetail =
+        row.outcome_detail_json === null
+          ? null
+          : yield* decodeCompletionReceiptJson(row.outcome_detail_json);
       return yield* decodeBotTask({
         id: row.task_id,
         botId: row.bot_id,
@@ -136,6 +145,8 @@ const make = Effect.gen(function* () {
         prompt: row.prompt,
         status: row.status,
         threadId: row.thread_id,
+        outcome: row.outcome,
+        outcomeDetail,
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -304,6 +315,8 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          outcome,
+          outcome_detail_json,
           created_at,
           completed_at
         FROM bot_tasks
@@ -339,6 +352,8 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          outcome,
+          outcome_detail_json,
           created_at,
           completed_at
         )
@@ -348,6 +363,8 @@ const make = Effect.gen(function* () {
           COALESCE(MAX(ordinal), 0) + 1,
           ${input.prompt},
           'queued',
+          NULL,
+          NULL,
           NULL,
           ${now},
           NULL
@@ -360,6 +377,8 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          outcome,
+          outcome_detail_json,
           created_at,
           completed_at
       `.pipe(
@@ -380,6 +399,8 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          outcome,
+          outcome_detail_json,
           created_at,
           completed_at
         FROM bot_tasks
@@ -402,6 +423,7 @@ const make = Effect.gen(function* () {
       const rows = yield* sql<BotTaskRow>`
         UPDATE bot_tasks
         SET status = 'cancelled',
+            outcome = 'cancelled',
             completed_at = ${now}
         WHERE task_id = ${input.id}
           AND status = 'queued'
@@ -412,6 +434,8 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          outcome,
+          outcome_detail_json,
           created_at,
           completed_at
       `.pipe(
@@ -434,6 +458,8 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          outcome,
+          outcome_detail_json,
           created_at,
           completed_at
         FROM bot_tasks

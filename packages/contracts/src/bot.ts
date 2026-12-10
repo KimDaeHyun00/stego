@@ -3,11 +3,13 @@ import * as Schema from "effect/Schema";
 import {
   ForwardCompatibleArray,
   IsoDateTime,
+  OmittedWhenNull,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
+import { CompletionOutcome, CompletionReceipt } from "./harness.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
@@ -52,6 +54,10 @@ export const BotTask = Schema.Struct({
   status: BotTaskStatus,
   /** The thread the task runs in once dispatched; null while it waits in the queue. */
   threadId: Schema.NullOr(ThreadId),
+  /** The server-recorded task outcome; null until the task reaches a terminal queue state. */
+  outcome: OmittedWhenNull(CompletionOutcome),
+  /** The validated completion receipt when the agent produced one. */
+  outcomeDetail: OmittedWhenNull(CompletionReceipt),
   createdAt: IsoDateTime,
   completedAt: Schema.NullOr(IsoDateTime),
 });

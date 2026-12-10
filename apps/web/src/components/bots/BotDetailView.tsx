@@ -5,12 +5,14 @@ import {
   type AtomCommandResult,
 } from "@stego-dev/client-runtime/state/runtime";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
-import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotTask, CompletionOutcome, EnvironmentId } from "@stego-dev/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   CircleXIcon,
   MoreHorizontalIcon,
   SendIcon,
@@ -24,7 +26,9 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { toastManager } from "../ui/toast";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
@@ -117,6 +121,22 @@ function ActiveTaskRow({
   );
 }
 
+function outcomeBadgeVariant(outcome: CompletionOutcome) {
+  switch (outcome) {
+    case "verified":
+      return "success" as const;
+    case "completed_unverified":
+      return "warning" as const;
+    case "failed":
+    case "malformed_completion":
+      return "error" as const;
+    case "cancelled":
+      return "secondary" as const;
+    case "needs_input":
+      return "info" as const;
+  }
+}
+
 function FinishedTaskRow({
   bot,
   environmentId,
@@ -128,32 +148,106 @@ function FinishedTaskRow({
 }) {
   const gt = useGT();
   const link = taskThreadLink(bot, environmentId, task);
+  const [receiptExpanded, setReceiptExpanded] = useState(false);
   const statusLabel =
     task.status === "done"
       ? gt({ context: "bot task status" })`Done`
       : task.status === "failed"
         ? gt({ context: "bot task status" })`Failed`
         : gt({ context: "bot task status" })`Cancelled`;
-  return (
-    <li className="flex items-center gap-2 px-3 py-1.5">
-      <span
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          task.status === "done" && "bg-stego-fringe-mint",
-          task.status === "failed" && "bg-destructive",
-          task.status === "cancelled" && "bg-muted-foreground/40",
-        )}
-      />
-      <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{task.prompt}</span>
-      <span className="shrink-0 text-2xs text-muted-foreground/80">{statusLabel}</span>
-      {link !== null ? (
-        <Link
-          {...link}
-          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-        >
-          <T>Open thread</T>
-        </Link>
+  const outcomeLabel =
+    task.outcome === null
+      ? null
+      : task.outcome === "verified"
+        ? gt({ context: "bot task outcome" })`Verified`
+        : task.outcome === "completed_unverified"
+          ? gt({ context: "bot task outcome" })`Unverified`
+          : task.outcome === "failed"
+            ? gt({ context: "bot task outcome" })`Failed`
+            : task.outcome === "cancelled"
+              ? gt({ context: "bot task outcome" })`Cancelled`
+              : task.outcome === "needs_input"
+                ? gt({ context: "bot task outcome" })`Needs input`
+                : gt({ context: "bot task outcome" })`Malformed receipt`;
+  const receipt = task.outcomeDetail;
+  const receiptSummary =
+    receipt?.summary ??
+    (task.outcome === "completed_unverified"
+      ? gt`Completed without a receipt.`
+      : task.outcome === "malformed_completion"
+        ? gt`The completion receipt was malformed.`
+        : null);
+  const promptAndSummary = (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-sm text-muted-foreground">{task.prompt}</span>
+      {receiptSummary !== null ? (
+        <span className="block truncate text-xs text-muted-foreground/75">{receiptSummary}</span>
       ) : null}
+    </span>
+  );
+  return (
+    <li className="px-3 py-1.5">
+      <Collapsible open={receiptExpanded} onOpenChange={setReceiptExpanded}>
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              task.status === "done" && "bg-stego-fringe-mint",
+              task.status === "failed" && "bg-destructive",
+              task.status === "cancelled" && "bg-muted-foreground/40",
+            )}
+          />
+          {receipt !== null ? (
+            <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              {receiptExpanded ? (
+                <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground/70" />
+              ) : (
+                <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground/70" />
+              )}
+              {promptAndSummary}
+            </CollapsibleTrigger>
+          ) : (
+            promptAndSummary
+          )}
+          {outcomeLabel !== null && task.outcome !== null ? (
+            <Badge size="sm" variant={outcomeBadgeVariant(task.outcome)}>
+              {outcomeLabel}
+            </Badge>
+          ) : null}
+          <span className="shrink-0 text-2xs text-muted-foreground/80">{statusLabel}</span>
+          {link !== null ? (
+            <Link
+              {...link}
+              className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+            >
+              <T>Open thread</T>
+            </Link>
+          ) : null}
+        </div>
+        {receipt !== null ? (
+          <CollapsiblePanel animate={false}>
+            <div className="mt-2 ms-6 flex flex-col gap-2 rounded-md bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+              <p className="whitespace-pre-wrap text-foreground/85">{receipt.summary}</p>
+              {receipt.verification !== null ? (
+                <p className="whitespace-pre-wrap">
+                  <span className="font-medium text-foreground/85">
+                    <T>Verification</T>
+                  </span>{" "}
+                  {receipt.verification}
+                </p>
+              ) : null}
+              {receipt.remainingRisks !== null ? (
+                <p className="whitespace-pre-wrap">
+                  <span className="font-medium text-foreground/85">
+                    <T>Remaining risks</T>
+                  </span>{" "}
+                  {receipt.remainingRisks}
+                </p>
+              ) : null}
+            </div>
+          </CollapsiblePanel>
+        ) : null}
+      </Collapsible>
     </li>
   );
 }

@@ -145,6 +145,97 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("backfills pre-receipt bot task outcomes without inventing receipts", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 134 });
+      const now = "2026-01-01T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO bots ${sql.insert({
+          bot_id: "bot:migration",
+          name: "Migration Ada",
+          purpose: "Test migration backfill",
+          avatar_seed: "seed",
+          avatar_hue: 20,
+          project_id: "project:migration",
+          model_selection_json: null,
+          created_at: now,
+          updated_at: now,
+          archived_at: null,
+        })}
+      `;
+      yield* sql`
+        INSERT INTO bot_tasks ${sql.insert([
+          {
+            task_id: "bot-task:done",
+            bot_id: "bot:migration",
+            ordinal: 1,
+            prompt: "done",
+            status: "done",
+            thread_id: null,
+            created_at: now,
+            completed_at: now,
+          },
+          {
+            task_id: "bot-task:failed",
+            bot_id: "bot:migration",
+            ordinal: 2,
+            prompt: "failed",
+            status: "failed",
+            thread_id: null,
+            created_at: now,
+            completed_at: now,
+          },
+          {
+            task_id: "bot-task:cancelled",
+            bot_id: "bot:migration",
+            ordinal: 3,
+            prompt: "cancelled",
+            status: "cancelled",
+            thread_id: null,
+            created_at: now,
+            completed_at: now,
+          },
+          {
+            task_id: "bot-task:queued",
+            bot_id: "bot:migration",
+            ordinal: 4,
+            prompt: "queued",
+            status: "queued",
+            thread_id: null,
+            created_at: now,
+            completed_at: null,
+          },
+          {
+            task_id: "bot-task:active",
+            bot_id: "bot:migration",
+            ordinal: 5,
+            prompt: "active",
+            status: "active",
+            thread_id: null,
+            created_at: now,
+            completed_at: null,
+          },
+        ])}
+      `;
+
+      yield* runMigrations();
+
+      const rows = yield* sql<{ readonly status: string; readonly outcome: string | null }>`
+        SELECT status, outcome FROM bot_tasks ORDER BY ordinal
+      `;
+      assert.deepStrictEqual(rows, [
+        { status: "done", outcome: "completed_unverified" },
+        { status: "failed", outcome: "failed" },
+        { status: "cancelled", outcome: "cancelled" },
+        { status: "queued", outcome: null },
+        { status: "active", outcome: null },
+      ]);
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(bot_tasks)`;
+      assert.isTrue(columns.some((column) => column.name === "outcome_detail_json"));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

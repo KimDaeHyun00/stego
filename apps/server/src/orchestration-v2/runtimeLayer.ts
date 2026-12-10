@@ -67,6 +67,7 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotDispatcher from "../bots/BotDispatcher.ts";
+import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -356,7 +357,13 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   ),
 );
 const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
-  Layer.provide(Layer.mergeAll(layerThreadLaunchProvided, layerThreadManagementProvided)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      CompletionReceipts.layer,
+    ),
+  ),
 );
 const layerBotServiceProvided = BotService.layer.pipe(
   Layer.provide(Layer.mergeAll(layerManagedProjectFoldersProvided, layerBotDispatcherProvided)),

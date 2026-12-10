@@ -1,4 +1,9 @@
-import type { Bot, BotTask } from "@stego-dev/contracts";
+import {
+  COMPLETION_RECEIPT_DETAIL_MAX_LENGTH,
+  COMPLETION_RECEIPT_SUMMARY_MAX_LENGTH,
+  type Bot,
+  type BotTask,
+} from "@stego-dev/contracts";
 
 function markdownFence(text: string, language: string): string {
   let longestRun = 0;
@@ -60,7 +65,21 @@ The server has marked queued task ${input.task.ordinal} active. Complete it in t
 
 ${markdownFence(input.task.prompt, "text")}
 
-When the turn finishes, the server records the task as done if the turn completed and failed if the turn errored or was interrupted. You do not need to update queue state yourself. If you cannot complete the task, end with a concise explanation of the blocker.
+When this task reaches its terminal state, your final message must end with exactly one structured completion receipt. The receipt is the only terminal artifact: do not add a separate final summary after it. Use this exact fenced format:
+
+\`\`\`receipt json
+{"outcome":"completed_unverified","summary":"State what changed or why the task ended in one to three concise sentences.","verification":null,"remainingRisks":null}
+\`\`\`
+
+Receipt rules:
+- Include exactly the fields "outcome", "summary", "verification", and "remainingRisks".
+- "outcome" must be one of "verified", "completed_unverified", "failed", "cancelled", "needs_input", or "malformed_completion".
+- Use "verified" only when you actually checked the result; use "completed_unverified" when the work finished but meaningful verification was not possible. Use "needs_input" when the owner must answer or act before work can continue.
+- "summary" is required and bounded to ${COMPLETION_RECEIPT_SUMMARY_MAX_LENGTH} characters. "verification" and "remainingRisks" are required fields, each either a bounded string of at most ${COMPLETION_RECEIPT_DETAIL_MAX_LENGTH} characters or null.
+- For "verified", describe what you checked in "verification". For "failed" or "needs_input", make the blocker clear in "summary".
+- Do not wrap the JSON in additional text inside the block, emit more than one receipt block, or invent extra fields.
+
+The server parses and records this receipt. A missing or malformed receipt is never recorded as successful completion. Queue state itself remains server-owned; you do not need to update it yourself.
 
 ## Shell
 ${shellRules(input.platform)}
@@ -70,6 +89,6 @@ ${shellRules(input.platform)}
 - Work only in the project workspace and your bot home unless the task explicitly requires another location.
 - Do not run destructive commands such as deleting branches, resetting repositories, removing user files, or killing processes unless the task explicitly asks for exactly that action.
 - Do not expose secrets or copy secret values into files, logs, or final responses.
-- Keep the final response concise: outcome, verification, and any blocker or follow-up.
-- If there is genuinely nothing useful to report, output exactly <quiet/>.`;
+- Do not narrate routine progress. If you are ever asked for an interim response and there is genuinely nothing useful to report, output exactly <quiet/>.
+- For task completion, never substitute <quiet/> for the required completion receipt.`;
 }
