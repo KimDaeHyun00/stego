@@ -117,6 +117,12 @@ export const en = {
       headlineValue: "91.0 ms",
       headlineLabel: "median terminal visibility",
       note: "Paired before/after measurements. Lower is better; bar length is linear.",
+      pairLabels: {
+        scanClaude: "scan · Claude",
+        scanCodex: "scan · Codex",
+        terminal: "terminal visibility",
+        usage: "usage aggregation",
+      },
       bars: [
         { label: "scan · Claude TS", value: "142.8 ms", ms: "142.8", kind: "before" },
         { label: "scan · Claude Rust", value: "25.1 ms", ms: "25.1", kind: "after" },

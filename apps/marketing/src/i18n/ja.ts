@@ -117,6 +117,12 @@ export const ja: Messages = {
       headlineValue: "91.0 ms",
       headlineLabel: "terminal 可視化遅延の中央値",
       note: "同じ harness で測った before/after。低いほど良く、棒の長さは線形です。",
+      pairLabels: {
+        scanClaude: "scan · Claude",
+        scanCodex: "scan · Codex",
+        terminal: "terminal 可視化",
+        usage: "使用量集計",
+      },
       bars: [
         { label: "scan · Claude TS", value: "142.8 ms", ms: "142.8", kind: "before" },
         { label: "scan · Claude Rust", value: "25.1 ms", ms: "25.1", kind: "after" },
@@ -140,8 +146,8 @@ export const ja: Messages = {
       sub: "ホットパスとプロバイダを選ぶと、測定ペア、変化、主張の限界がコンソールに表示されます。",
       measureLabel: "ホットパス",
       providerLabel: "プロバイダ",
-      beforeLabel: "Before",
-      afterLabel: "After",
+      beforeLabel: "前",
+      afterLabel: "後",
       resultLabel: "測定結果",
       methodLabel: "方法",
       caveatLabel: "注意点",

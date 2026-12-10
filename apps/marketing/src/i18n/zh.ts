@@ -116,6 +116,12 @@ export const zh: Messages = {
       headlineValue: "91.0 ms",
       headlineLabel: "终端可见延迟中位数",
       note: "同一 harness 中的前后测量。越低越好，条形长度为线性。",
+      pairLabels: {
+        scanClaude: "扫描 · Claude",
+        scanCodex: "扫描 · Codex",
+        terminal: "终端可见性",
+        usage: "使用量聚合",
+      },
       bars: [
         { label: "扫描 · Claude TS", value: "142.8 ms", ms: "142.8", kind: "before" },
         { label: "扫描 · Claude Rust", value: "25.1 ms", ms: "25.1", kind: "after" },
@@ -139,8 +145,8 @@ export const zh: Messages = {
       sub: "选择热路径和提供商，控制台会显示测量对、变化以及声明的边界。",
       measureLabel: "热路径",
       providerLabel: "提供商",
-      beforeLabel: "Before",
-      afterLabel: "After",
+      beforeLabel: "之前",
+      afterLabel: "之后",
       resultLabel: "测量结果",
       methodLabel: "方法",
       caveatLabel: "注意事项",

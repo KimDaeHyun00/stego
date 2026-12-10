@@ -21,7 +21,7 @@ export const ko: Messages = {
     title: "Stego | 모든 에이전트 계정. 하나의 빠른 코어.",
     description:
       "Claude Code, Codex, Gemini, 터미널 네이티브 에이전트를 하나의 오픈 컨트롤 플레인에서 실행하세요. 계정 풀, 컨텍스트를 이어 주는 페일오버, 측정으로 검증한 Rust 가속 로컬 핫 패스를 제공합니다.",
-    heroTitle: ["모든 계정.", "하나의 빠른 코어."],
+    heroTitle: ["모든 계정.", "하나의", "빠른 코어."],
     heroSub:
       "Stego는 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인입니다. Claude Code, Codex, Gemini, 터미널 네이티브 계정을 하나의 풀로 묶고, 한도가 끝나면 컨텍스트를 이어 받아 다음 프로바이더로 넘깁니다. 로컬 핫 패스는 Rust가 처리합니다.",
     heroFacts: [
@@ -115,7 +115,13 @@ export const ko: Messages = {
     performanceChart: {
       headlineValue: "91.0 ms",
       headlineLabel: "터미널 표시 지연 중앙값",
-      note: "같은 하니스에서 잰 before/after입니다. 낮을수록 좋고, 막대 길이는 선형입니다.",
+      note: "같은 하니스에서 잰 이전/이후 값입니다. 낮을수록 좋고, 막대 길이는 선형입니다.",
+      pairLabels: {
+        scanClaude: "스캔 · Claude",
+        scanCodex: "스캔 · Codex",
+        terminal: "터미널 표시",
+        usage: "사용량 집계",
+      },
       bars: [
         { label: "스캔 · Claude TS", value: "142.8 ms", ms: "142.8", kind: "before" },
         { label: "스캔 · Claude Rust", value: "25.1 ms", ms: "25.1", kind: "after" },
@@ -139,8 +145,8 @@ export const ko: Messages = {
       sub: "핫 패스와 프로바이더를 고르면 콘솔에 측정 쌍, 변화, 그리고 주장의 한계가 표시됩니다.",
       measureLabel: "핫 패스",
       providerLabel: "프로바이더",
-      beforeLabel: "Before",
-      afterLabel: "After",
+      beforeLabel: "이전",
+      afterLabel: "이후",
       resultLabel: "측정 결과",
       methodLabel: "방법",
       caveatLabel: "유의점",
