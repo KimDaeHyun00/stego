@@ -208,6 +208,34 @@ const jsonReplacer = (_key: string, value: unknown) => {
   return value;
 };
 
+// Tagged adapter errors wrap their cause in an own property that both String()
+// and the generic Error replacer drop; M15 lost the interrupt evidence that way.
+const serializeErrorChain = (error: unknown, depth = 0): unknown => {
+  if (error === null || error === undefined) return error;
+  if (depth > 6) return String(error);
+  if (typeof error !== "object") return String(error);
+  const out: Record<string, unknown> = {};
+  if (error instanceof Error) {
+    out.name = error.name;
+    out.message = error.message;
+    if (typeof error.stack === "string") out.stack = error.stack.split("\n").slice(0, 10);
+  }
+  const keys = new Set(Object.keys(error));
+  // Error.cause is a non-enumerable own property on modern tagged errors, and
+  // adapter error chains live exactly there.
+  if (Reflect.get(error, "cause") !== undefined) keys.add("cause");
+  for (const key of keys) {
+    if (key === "stack") continue;
+    const value = Reflect.get(error, key);
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      out[key] = value;
+    } else if (typeof value === "object" && value !== null) {
+      out[key] = serializeErrorChain(value, depth + 1);
+    }
+  }
+  return out;
+};
+
 const appendJsonl = (path: string, value: unknown) => {
   NodeFS.appendFileSync(path, `${JSON.stringify(value, jsonReplacer)}\n`);
 };
@@ -1111,9 +1139,21 @@ async function runSoak(cli: Cli): Promise<void> {
                       });
                       return;
                     }
+                    const interruptInvokedPerf = performance.now();
                     yield* runtime
                       .interruptTurn({ providerThread, providerTurnId: resolved.value })
                       .pipe(
+                        Effect.tap(() =>
+                          Effect.sync(() => {
+                            recordHarnessEvent("turn-interrupt-settled", {
+                              workerId,
+                              generation,
+                              turnOrdinal: providerTurnOrdinal,
+                              providerTurnId,
+                              settleMs: performance.now() - interruptInvokedPerf,
+                            });
+                          }),
+                        ),
                         Effect.catch((error) =>
                           Effect.sync(() => {
                             recordHarnessEvent("turn-interrupt-error", {
@@ -1121,7 +1161,9 @@ async function runSoak(cli: Cli): Promise<void> {
                               generation,
                               turnOrdinal: providerTurnOrdinal,
                               providerTurnId,
-                              error: String(error),
+                              error: error instanceof Error ? error.message : String(error),
+                              errorDetail: serializeErrorChain(error),
+                              failMs: performance.now() - interruptInvokedPerf,
                             });
                           }),
                         ),

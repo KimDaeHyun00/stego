@@ -36,6 +36,70 @@ fn emit_delta_lines(out: &mut impl Write, count: u64, payload: &str) {
     }
 }
 
+fn codex_notification(method: &str, extra_params: &str) -> String {
+    format!(
+        "{{\"method\":\"{method}\",\"params\":{{\"threadId\":\"th\",\"turnId\":\"t1\"{extra_params}}}}}"
+    )
+}
+
+/// Deterministic codex app-server stream: raw lifecycle frames bracket exactly
+/// `count` rounds of agent text deltas plus command output deltas, with one raw
+/// token-usage notification every eighth round. Semantic-mode reducers turn the
+/// deltas into textInc/outInc increments and forward the rest verbatim.
+fn emit_codex_stream(out: &mut impl Write, count: u64) {
+    writeln!(
+        out,
+        "{}",
+        codex_notification(
+            "turn/started",
+            ",\"turn\":{\"id\":\"t1\",\"status\":\"inProgress\"}"
+        )
+    )
+    .expect("write turn/started");
+    for index in 0..count {
+        let delta = format!("agent-{index:04}-{}", "a".repeat(180));
+        writeln!(
+            out,
+            "{}",
+            codex_notification(
+                "item/agentMessage/delta",
+                &format!(",\"itemId\":\"msg-1\",\"delta\":\"{delta}\""),
+            )
+        )
+        .expect("write agent delta");
+        let output = format!("out-{index:04}-{}", "o".repeat(90));
+        writeln!(
+            out,
+            "{}",
+            codex_notification(
+                "item/commandExecution/outputDelta",
+                &format!(",\"itemId\":\"cmd-1\",\"delta\":\"{output}\""),
+            )
+        )
+        .expect("write output delta");
+        if index % 8 == 3 {
+            writeln!(
+                out,
+                "{}",
+                codex_notification(
+                    "thread/tokenUsage/updated",
+                    ",\"tokenUsage\":{\"total\":{\"totalTokens\":1}}"
+                )
+            )
+            .expect("write token usage");
+        }
+    }
+    writeln!(
+        out,
+        "{}",
+        codex_notification(
+            "turn/completed",
+            ",\"turn\":{\"id\":\"t1\",\"status\":\"completed\"}"
+        )
+    )
+    .expect("write turn/completed");
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str).unwrap_or("echo");
@@ -180,6 +244,31 @@ fn main() {
         "tree-leaf" => loop {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         },
+        // Codex semantic-mode stream: one raw passthrough lifecycle frame, then
+        // `count` iterations of coalescible text/output deltas (with a raw
+        // passthrough notification interleaved every 8th), then the closing
+        // lifecycle frame and exit 0. Exact emission shape is deterministic so
+        // tests can reconstruct expected increment concatenations verbatim.
+        "emit-codex-stream" => {
+            let count: u64 = args.get(2).map(|v| v.parse().expect("count")).unwrap_or(30);
+            let mut out = stdout_lock();
+            emit_codex_stream(&mut out, count);
+            out.flush().expect("flush");
+        }
+        // Same deterministic codex stream, then the stderr synchronization
+        // marker and an endless sleep: the credit pause proof knows every
+        // stdout byte is inside the daemon once the marker is observed.
+        "emit-codex-then-sleep" => {
+            let count: u64 = args.get(2).map(|v| v.parse().expect("count")).unwrap_or(5);
+            let mut out = stdout_lock();
+            emit_codex_stream(&mut out, count);
+            out.flush().expect("flush");
+            eprintln!("emit-done");
+            std::io::stderr().flush().expect("stderr flush");
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            }
+        }
         // Read all of stdin, report the exact byte count and the ordered list
         // of first whitespace-separated tokens on stderr, then exit 3. Used to
         // prove stdin write ordering end to end without reducer passthrough

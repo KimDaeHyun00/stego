@@ -47,19 +47,19 @@ vp run dev
 - **Trace tuning:** `STEGO_TRACE_FILE`, `STEGO_TRACE_MAX_BYTES`, `STEGO_TRACE_MAX_FILES`, `STEGO_TRACE_MIN_LEVEL`, `STEGO_TRACE_TIMING_ENABLED`.
 - **Instrumentation rules:** Trace operation boundaries via `Effect.fn("Service.operation")` (see [Effect services](../internals/02_effect-services.md)). Put high-cardinality IDs/paths on span attributes, never on metric labels.
 
-## Claude daemon-front process plane
+## Daemon-front process planes (Claude and codex)
 
-The daemon-front Claude process plane is on by default: an unset `STEGO_PROVCORE_CLAUDE_MODE` and the explicit value `daemon-front` are equivalent. `shadow` and `mirror` remain exclusive experimental modes. The rollout escape hatches are evaluated at server startup:
+The daemon-front process plane is on by default for both Claude and codex: an unset mode variable and the explicit value `daemon-front` are equivalent. Claude reads `STEGO_PROVCORE_CLAUDE_MODE`; codex reads `STEGO_PROVCORE_MODE`. `shadow` and `mirror` remain exclusive experimental modes. The rollout escape hatches are evaluated at server startup (codex shown; substitute the Claude variable for Claude):
 
 ```sh
-# Strong kill switch: do not spawn or probe the Claude daemon-front plane.
-export STEGO_PROVCORE_CLAUDE_MODE=off
+# Strong kill switch: do not spawn or probe the codex daemon-front plane.
+export STEGO_PROVCORE_MODE=off
 
 # Explicitly stay on the legacy local process plane.
-export STEGO_PROVCORE_CLAUDE_MODE=legacy
+export STEGO_PROVCORE_MODE=legacy
 ```
 
-A custom process spawner still replaces the whole process plane; the daemon never interposes on it. When the daemon binary or required capabilities are unavailable, the first probe falls back to the legacy local spawn and the negative result is cached for the server process, so later queries do not pay repeated spawn/handshake failures. Restarting the server is also the way to re-probe a daemon that was installed or fixed after startup.
+A custom Claude process spawner still replaces the whole Claude process plane; the daemon never interposes on it. Codex has no per-call custom spawner, so its bypass is structural: a non-standard command shape, an `extendEnv` merge, a shell override, or a non-string env value stays on the legacy spawner because the daemon wire cannot reproduce it faithfully. When the daemon binary or required capabilities are unavailable, the first probe falls back to the legacy local spawn and the negative result is cached for the server process, so later queries do not pay repeated spawn/handshake failures. Restarting the server is also the way to re-probe a daemon that was installed or fixed after startup.
 
 Review uses low-cardinality metrics only:
 
@@ -71,7 +71,7 @@ Review uses low-cardinality metrics only:
 
 Per-query evidence is in structured logs, not metric labels: `Provcore Claude daemon-front process opened` / `Provcore codex daemon-front process opened`, the matching `... session evidence` records (terminal bytes, credit stalls, exit/terminate/fatal outcome), `... fell back to legacy local spawn`, and fatal warnings. These records carry provider/daemon session IDs for incident reconstruction.
 
-Rollback is to restart the server with `STEGO_PROVCORE_CLAUDE_MODE=legacy` (or `off` for a complete bypass). Already-open daemon-front queries cannot be converted mid-flight; close or restart affected threads. Roll back if fallback behavior is unexplained, fatal sessions recur, byte reduction disappears, or credit stalls produce stuck sessions.
+Rollback is to restart the server with the provider's mode variable set to `legacy` (or `off` for a complete bypass). Already-open daemon-front queries cannot be converted mid-flight; close or restart affected threads. Roll back if fallback behavior is unexplained, fatal sessions recur, byte reduction disappears, or credit stalls produce stuck sessions.
 
 ## Heap snapshots
 

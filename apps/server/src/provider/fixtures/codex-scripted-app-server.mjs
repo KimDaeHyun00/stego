@@ -545,6 +545,15 @@ const handleMethod = (message) => {
       }
       respond(message.id, {});
       return;
+    // Real codex terminates exec-session terminals on Stop; without these the
+    // scripted peer turns every interrupt settlement into a method-not-found
+    // failure that production never sees (M15 condition-1 artifact).
+    case "thread/backgroundTerminals/terminate":
+      respond(message.id, { terminated: true });
+      return;
+    case "thread/backgroundTerminals/list":
+      respond(message.id, { data: [], nextCursor: null });
+      return;
     default:
       if (message.id !== undefined) {
         writeMessage({

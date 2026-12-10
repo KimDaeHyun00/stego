@@ -1341,6 +1341,275 @@ fn credit_replenish_resumes_and_preserves_order_under_churn() {
     daemon.shutdown();
 }
 
+// ---------------------------------------------------------------------------
+// M16: credit-based output backpressure for the codex semantic event path
+//
+// The claude proofs above charge wireBytes. Codex semantic sessions emit
+// raw/textInc/outInc events instead, whose costs are the original line bytes
+// and the carried increment text bytes. These proofs exist because the M15
+// soak crossed the 2 MiB initial window in 64 sessions without a single
+// measured stall: the gate is payload-agnostic, but only a semantic-input
+// proof shows the codex cost model actually pauses and resumes emission.
+// ---------------------------------------------------------------------------
+
+fn spawn_codex_semantic_command(
+    id: u64,
+    session_id: &str,
+    fixture_args: &[&str],
+    initial_output_credit_bytes: u64,
+) -> Value {
+    let mut command =
+        spawn_command_with_credit(id, session_id, fixture_args, initial_output_credit_bytes);
+    command["provider"] = json!("codex-app-server");
+    command["mode"] = json!("semantic");
+    command
+}
+
+fn codex_notification(method: &str, extra_params: &str) -> String {
+    format!(
+        "{{\"method\":\"{method}\",\"params\":{{\"threadId\":\"th\",\"turnId\":\"t1\"{extra_params}}}}}"
+    )
+}
+
+/// Exact replica of the fixture's deterministic codex stream (no trailing
+/// newlines: reducer lines exclude the LF). Returns (raw_lines_in_order,
+/// concatenated_agent_delta_text, concatenated_output_delta_text).
+fn expected_codex_stream(count: u64) -> (Vec<String>, String, String) {
+    let mut raw_lines = vec![codex_notification(
+        "turn/started",
+        ",\"turn\":{\"id\":\"t1\",\"status\":\"inProgress\"}",
+    )];
+    let mut agent_text = String::new();
+    let mut output_text = String::new();
+    let mut interleaved_raw: Vec<(u64, String)> = Vec::new();
+    for index in 0..count {
+        agent_text.push_str(&format!("agent-{index:04}-{}", "a".repeat(180)));
+        output_text.push_str(&format!("out-{index:04}-{}", "o".repeat(90)));
+        if index % 8 == 3 {
+            interleaved_raw.push((
+                index,
+                codex_notification(
+                    "thread/tokenUsage/updated",
+                    ",\"tokenUsage\":{\"total\":{\"totalTokens\":1}}",
+                ),
+            ));
+        }
+    }
+    // Raw frames arrive in wire order: started, interleaved usages, completed.
+    for (_, line) in interleaved_raw {
+        raw_lines.push(line);
+    }
+    raw_lines.push(codex_notification(
+        "turn/completed",
+        ",\"turn\":{\"id\":\"t1\",\"status\":\"completed\"}",
+    ));
+    (raw_lines, agent_text, output_text)
+}
+
+/// Reconstruct one semantic session's stream from provEvents frames: raw
+/// passthrough lines verbatim, text increments concatenated per key, output
+/// increments concatenated — plus the exact charged byte cost, which must
+/// match the daemon's reducer output accounting unit for unit.
+fn collect_semantic_stream(
+    frames: &[Value],
+    session_id: &str,
+) -> (Vec<String>, String, String, u64, bool) {
+    let mut raw_lines = Vec::new();
+    let mut agent_keys: std::collections::HashMap<String, String> =
+        std::collections::HashMap::new();
+    let mut output_text = String::new();
+    let mut cost = 0u64;
+    let mut terminated = false;
+    let mut sorted: Vec<&Value> = frames
+        .iter()
+        .filter(|frame| frame_type(frame) == "provEvents" && is_session(frame, session_id))
+        .collect();
+    sorted.sort_by_key(|frame| frame["batchSeq"].as_u64().expect("batchSeq"));
+    for frame in sorted {
+        for event in frame["events"].as_array().expect("events array") {
+            match event["kind"].as_str().expect("event kind") {
+                "raw" => {
+                    // The raw splice is embedded verbatim as the json value.
+                    let line = serde_json::to_string(&event["json"]).expect("raw json");
+                    cost += line.len() as u64;
+                    raw_lines.push(line);
+                }
+                "textInc" => {
+                    let text = event["text"].as_str().expect("textInc text");
+                    cost += text.len() as u64;
+                    let key = format!(
+                        "{}\u{0}{}\u{0}{}",
+                        event["stream"].as_str().expect("stream"),
+                        event["turnId"].as_str().expect("turnId"),
+                        event["itemId"].as_str().expect("itemId")
+                    );
+                    agent_keys.entry(key).or_default().push_str(text);
+                }
+                "outInc" => {
+                    let text = event["text"].as_str().expect("outInc text");
+                    cost += text.len() as u64;
+                    output_text.push_str(text);
+                }
+                "terminated" => terminated = true,
+                other => panic!("unexpected codex semantic event kind: {other}"),
+            }
+        }
+    }
+    let agent_text = agent_keys.values().next().cloned().unwrap_or_default();
+    (raw_lines, agent_text, output_text, cost, terminated)
+}
+
+/// Semantic pause proof: a zero-credit codex session never emits provEvents
+/// even though the reducer has semantic increments and raw passthrough frames
+/// queued inside the daemon. The stderr marker synchronizes production, and
+/// the stats plane must report the stall — the exact proof the M15 soak could
+/// not produce because replenishment always outran production.
+#[test]
+fn codex_semantic_credit_exhaustion_pauses_output() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-codex-zero-credit";
+    let mut spawn = spawn_codex_semantic_command(1, session, &["emit-codex-then-sleep", "20"], 0);
+    spawn["config"] = json!({ "batchByteCap": 1 });
+    daemon.send_json(&spawn);
+    let (_, _) = daemon.wait_for("provSpawned", |frame| {
+        frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
+    });
+    let (_, marker_frames) = daemon.wait_for("stderr marker", |frame| {
+        frame_type(frame) == "provStderr" && is_session(frame, session)
+    });
+    assert!(
+        prov_event_frames(&marker_frames, session).is_empty(),
+        "no semantic output may be emitted without credit"
+    );
+    let mut next_query_id = 9u64;
+    let stats = wait_for_stats(&mut daemon, session, &mut next_query_id, |stats| {
+        stats["sessions"]
+            .as_array()
+            .and_then(|rows| rows.first())
+            .is_some_and(|row| row["stats"]["creditStalled"] == json!(true))
+    });
+    let row = stats["sessions"]
+        .as_array()
+        .expect("sessions array")
+        .iter()
+        .find(|row| row["sessionId"] == json!(session))
+        .expect("active session stats row");
+    assert!(
+        row["stats"]["creditStallCount"]
+            .as_u64()
+            .expect("stall count")
+            >= 1,
+        "zero-credit semantic session must report an output-credit stall: {row}"
+    );
+    assert_eq!(row["stats"]["creditStalled"], json!(true));
+    daemon.close_stdin();
+    let rest = daemon.drain_to_eof();
+    assert!(
+        prov_event_frames(&rest, session).is_empty(),
+        "zero-credit semantic session emitted provEvents: {rest:?}"
+    );
+    daemon.shutdown();
+}
+
+/// Semantic resume + losslessness proof: churned credit delivers every
+/// semantic payload byte in order — raw passthrough lines verbatim, increment
+/// concatenations exact — with contiguous batchSeqs, terminated before exit,
+/// and reducer output byte accounting exactly matching the semantic cost sum.
+#[test]
+fn codex_semantic_credit_replenish_resumes_losslessly() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-codex-churn";
+    let count = 30u64;
+    let mut spawn =
+        spawn_codex_semantic_command(1, session, &["emit-codex-stream", &count.to_string()], 0);
+    spawn["config"] = json!({ "batchByteCap": 1 });
+    daemon.send_json(&spawn);
+    let (_, _) = daemon.wait_for("provSpawned", |frame| {
+        frame["type"] == json!("provSpawned") && frame["id"] == json!(1)
+    });
+    let mut next_query_id = 20u64;
+    let _ = wait_for_stats(&mut daemon, session, &mut next_query_id, |stats| {
+        stats["sessions"]
+            .as_array()
+            .and_then(|rows| rows.first())
+            .is_some_and(|row| row["stats"]["creditStalled"] == json!(true))
+    });
+    // Credit churn sized so several grants cover less than one increment:
+    // semantic batches must repeatedly stall and resume, never split.
+    for _ in 0..12 {
+        send_credit(&mut daemon, session, 320);
+    }
+    send_credit(&mut daemon, session, 1_000_000);
+    let frames = daemon.collect_session_to_end(session);
+    assert_contiguous_batch_seqs(&frames, session);
+    let (raw_lines, agent_text, output_text, semantic_cost, terminated) =
+        collect_semantic_stream(&frames, session);
+    assert!(
+        terminated,
+        "terminated event must survive semantic credit churn"
+    );
+    let (expected_raw, expected_agent, expected_output) = expected_codex_stream(count);
+    assert_eq!(
+        raw_lines.len(),
+        expected_raw.len(),
+        "every raw passthrough frame must survive exactly once"
+    );
+    // The token-usage notifications interleave in fixture order; assert the
+    // multiset plus exact bracket frames rather than interleave positions —
+    // the ordering proof that matters is batchSeq contiguity, asserted above.
+    assert_eq!(raw_lines.first(), expected_raw.first());
+    assert_eq!(raw_lines.last(), expected_raw.last());
+    let usage = codex_notification(
+        "thread/tokenUsage/updated",
+        ",\"tokenUsage\":{\"total\":{\"totalTokens\":1}}",
+    );
+    assert_eq!(
+        raw_lines.iter().filter(|line| **line == usage).count() as u64,
+        (0..count).filter(|index| index % 8 == 3).count() as u64,
+        "interleaved raw passthrough frames must survive losslessly"
+    );
+    assert_eq!(
+        agent_text, expected_agent,
+        "coalesced agent increments must reassemble the exact stream text"
+    );
+    assert_eq!(
+        output_text, expected_output,
+        "output increments must reassemble the exact command output"
+    );
+    let exit_pos = frames
+        .iter()
+        .position(|frame| frame_type(frame) == "provExit" && is_session(frame, session))
+        .expect("exit present");
+    let last_events = frames
+        .iter()
+        .rposition(|frame| frame_type(frame) == "provEvents" && is_session(frame, session))
+        .expect("events present");
+    assert!(
+        exit_pos > last_events,
+        "provExit must follow the final stdout batch"
+    );
+    let stats = &frames[exit_pos]["stats"];
+    assert_eq!(
+        stats["reducerOutputBytes"]
+            .as_u64()
+            .expect("reduced output bytes"),
+        semantic_cost,
+        "semantic byte accounting must equal raw line bytes plus increment text bytes"
+    );
+    assert!(
+        stats["creditStallCount"].as_u64().expect("stall count") >= 1,
+        "semantic credit churn must record at least one stall: {stats}"
+    );
+    assert!(
+        stats["reducerInputBytes"]
+            .as_u64()
+            .expect("raw input bytes")
+            > semantic_cost,
+        "semantic reduction must actually reduce: input frames exceed payload bytes"
+    );
+    daemon.shutdown();
+}
+
 /// Fairness proof: a credit-stalled session never blocks an independent
 /// session's events or the control plane. B (default credit) completes in
 /// full while A (zero credit) stays silent; the control plane answers a

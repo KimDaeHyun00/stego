@@ -26,8 +26,10 @@ import * as Metrics from "../observability/Metrics.ts";
 const OUTPUT_CREDIT_INITIAL_BYTES = 2 * 1024 * 1024;
 const TEXT_STREAMS = new Set(["agent", "plan", "reasoningSummary", "reasoningContent"]);
 
-/** Codex daemon-front is evidence-gated: only an explicit mode selects it. */
-const codexDaemonFrontModeEnabled = (mode: string | undefined): boolean => mode === "daemon-front";
+/** Daemon-front is the default codex process plane. `off` and `legacy` are the
+ * rollout escape hatches; `shadow` and `mirror` remain exclusive experimental modes. */
+export const codexDaemonFrontModeEnabled = (mode: string | undefined): boolean =>
+  mode === undefined || mode === "daemon-front";
 
 type TextIncrementHandler =
   NonNullable<CodexClient.CodexAppServerClient["Service"]["provcoreMirror"]> extends infer Mirror
