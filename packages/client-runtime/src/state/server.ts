@@ -1250,6 +1250,17 @@ const usageSummaryPersistence: QueryPersistence<UsageSummary> = {
       : baseUsageSummaryPersistence.save(environmentId, key, value),
 };
 
+/**
+ * Bumped after a bot or task mutation lands, since `bots.list` and `bots.tasks.list` are one-shot
+ * reads with no subscription: the queries that show them read this revision and answer again.
+ */
+const botRevisionAtom = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make(0).pipe(Atom.keepAlive),
+);
+
+const bumpBotRevision = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+  Effect.sync(() => registry.update(botRevisionAtom(environmentId), (count) => count + 1));
+
 export function createServerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry.EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
@@ -2660,6 +2671,37 @@ export function createServerEnvironmentAtoms<R, E>(
         mode: "singleFlight",
         key: ({ environmentId }) => environmentId,
       },
+    }),
+    // Bots read once and read again after a mutation bumps the revision; nothing streams yet.
+    botsList: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:list",
+      tag: WS_METHODS.botsList,
+      refreshTrigger: ({ environmentId }) => botRevisionAtom(environmentId),
+    }),
+    botTasks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bots:tasks",
+      tag: WS_METHODS.botsTasksList,
+      refreshTrigger: ({ environmentId }) => botRevisionAtom(environmentId),
+    }),
+    createBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:create",
+      tag: WS_METHODS.botsCreate,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    updateBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:update",
+      tag: WS_METHODS.botsUpdate,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    enqueueBotTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:enqueue-task",
+      tag: WS_METHODS.botsTasksEnqueue,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    cancelBotTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:cancel-task",
+      tag: WS_METHODS.botsTasksCancel,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
     }),
   };
 }
