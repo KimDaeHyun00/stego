@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotService from "./BotService.ts";
 
 const dependencies = Layer.mergeAll(
@@ -22,6 +23,9 @@ const dependencies = Layer.mergeAll(
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
     namedProjectsRoot: "/projects",
     ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
+  }),
+  Layer.mock(BotDispatcher.BotDispatcher)({
+    wake: () => Effect.void,
   }),
 );
 const serviceLayer = BotService.layer.pipe(Layer.provide(dependencies));

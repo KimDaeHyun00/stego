@@ -1,6 +1,6 @@
-// Bots are durable agents a user names, binds to a project and feeds prompts. The queue only
-// records intent here: dispatching tasks to threads and advancing it is the execution engine's,
-// which the ordinals and statuses already admit.
+// Bots are durable agents a user names, binds to a project and feeds prompts. Enqueueing wakes the
+// dispatcher synchronously so the mutation returns the task's dispatch state, while turn completion
+// and later queue progress stay in the dispatcher.
 import {
   Bot,
   BotError,
@@ -30,6 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as BotDispatcher from "./BotDispatcher.ts";
 
 export class BotService extends Context.Service<
   BotService,
@@ -91,6 +92,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
+  const dispatcher = yield* BotDispatcher.BotDispatcher;
 
   const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
 
@@ -286,6 +288,9 @@ const make = Effect.gen(function* () {
       // The bot was deleted between the read and the write.
       return yield* botError("Bot not found.", { botId: bot.id });
     }
+    if (existing.archivedAt !== null && bot.archivedAt === null) {
+      yield* dispatcher.wake(bot.id);
+    }
     return { bot } satisfies BotMutationResult;
   });
 
@@ -366,7 +371,26 @@ const make = Effect.gen(function* () {
       if (row === undefined) {
         return yield* botError("Could not queue bot task.", { botId: input.botId });
       }
-      const task = yield* decodeTaskRow(row);
+      yield* dispatcher.wake(input.botId);
+      const refreshedRows = yield* sql<BotTaskRow>`
+        SELECT
+          task_id,
+          bot_id,
+          ordinal,
+          prompt,
+          status,
+          thread_id,
+          created_at,
+          completed_at
+        FROM bot_tasks
+        WHERE task_id = ${id}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) =>
+          botError("Could not load bot task.", { botId: input.botId, taskId: id, cause }),
+        ),
+      );
+      const task = yield* decodeTaskRow(refreshedRows[0] ?? row);
       return { task } satisfies BotTaskMutationResult;
     },
   );
@@ -397,7 +421,10 @@ const make = Effect.gen(function* () {
       );
       const row = rows[0];
       if (row !== undefined) {
-        return { task: yield* decodeTaskRow(row) } satisfies BotTaskMutationResult;
+        const task = yield* decodeTaskRow(row);
+        // Cancellation can remove the head of a queue that was not running yet.
+        yield* dispatcher.wake(task.botId);
+        return { task } satisfies BotTaskMutationResult;
       }
       const existing = yield* sql<BotTaskRow>`
         SELECT
