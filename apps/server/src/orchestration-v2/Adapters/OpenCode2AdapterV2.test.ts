@@ -2967,10 +2967,75 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       );
       assert.deepEqual(texts, [
         "Sent before the stream dropped",
-        "Sent before the stream dropped",
         "Sent before the stream dropped and after it came back.",
         "Sent before the stream dropped and after it came back.",
       ]);
+    }),
+  );
+
+  it.effect("flushes coalesced text before tool events and completes it at turn end", () =>
+    Effect.gen(function* () {
+      const assistantMessageID = "msg_assistant_ordered";
+      const tool = { sessionID: SESSION, assistantMessageID, id: "call-ordered" };
+      const delta = (text: string) =>
+        event("session.text.delta", {
+          sessionID: SESSION,
+          assistantMessageID,
+          ordinal: 0,
+          delta: text,
+        });
+      const { runtime, thread } = yield* resumed([
+        out("session.prompt", { sessionID: SESSION, id: PROMPT_ID, text: "<any>" }),
+        promptAccepted,
+        delta("a"),
+        delta("b"),
+        event("session.tool.input.started", { ...tool, name: "read" }),
+        event("session.text.ended", {
+          sessionID: SESSION,
+          assistantMessageID,
+          ordinal: 0,
+          text: "ab",
+        }),
+        event("session.tool.success", {
+          ...tool,
+          content: [{ type: "text", text: "done" }],
+          metadata: {},
+          executed: true,
+        }),
+        event("session.execution.succeeded", { sessionID: SESSION }),
+      ]);
+      const events = yield* runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* runtime.startTurn(turnInput(thread));
+      const collected = yield* Fiber.join(events);
+      const textRows = collected.flatMap((event, index) =>
+        event.type === "turn_item.updated" && event.turnItem.type === "assistant_message"
+          ? [{ index, status: event.turnItem.status, text: event.turnItem.text }]
+          : [],
+      );
+      assert.deepEqual(
+        textRows.map(({ status, text }) => ({ status, text })),
+        [
+          { status: "running", text: "a" },
+          { status: "running", text: "ab" },
+          { status: "completed", text: "ab" },
+        ],
+      );
+      const cumulativeAt = textRows.find(
+        ({ status, text }) => status === "running" && text === "ab",
+      )?.index;
+      const toolAt = collected.findIndex(
+        (event) => event.type === "node.updated" && event.node.kind === "tool_call",
+      );
+      const completedAt = textRows.find(({ status }) => status === "completed")?.index;
+      const terminalAt = collected.findIndex((event) => event.type === "turn.terminal");
+      assert.isDefined(cumulativeAt);
+      assert.isDefined(completedAt);
+      assert.isTrue(cumulativeAt! < toolAt);
+      assert.isTrue(completedAt! < terminalAt);
     }),
   );
 

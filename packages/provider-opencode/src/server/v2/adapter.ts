@@ -232,6 +232,8 @@ const OpenCode2ProviderCapabilities = {
 
 type EventOf<T extends OpenCodeEvent["type"]> = Extract<OpenCodeEvent, { readonly type: T }>;
 type Tokens = EventOf<"session.step.ended">["data"]["tokens"];
+// First chunks publish immediately; later snapshots share the other providers' 50 ms cadence.
+const OPENCODE_TEXT_FLUSH_INTERVAL: Duration.Input = "50 millis";
 
 interface TurnOwner {
   readonly appThread: OrchestrationV2AppThread;
@@ -339,6 +341,8 @@ interface OpenBlock {
   readonly kind: "text" | "reasoning";
   readonly startedAt: DateTime.Utc;
   text: string;
+  emitted: boolean;
+  dirty: boolean;
 }
 
 interface ThreadState {
@@ -948,6 +952,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     const commandStarts = new Map<string, Deferred.Deferred<void>>();
     const pending = new Map<RuntimeRequestId, PendingRequest>();
     const lock = yield* Semaphore.make(1);
+    const textEmissionPermit = yield* Semaphore.make(1);
     const clearing = new Map<string, Deferred.Deferred<void>>();
     const stagedReverts = new Set<string>();
     const sessionGates = yield* KeyedLock.make<string>();
@@ -1253,6 +1258,140 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         },
       });
 
+    const writeTextBlock = Effect.fnUntraced(function* (
+      state: ThreadState,
+      turn: ActiveTurn,
+      nativeId: string,
+      entry: OpenBlock,
+      completed: boolean,
+      phase?: "final_answer",
+    ) {
+      entry.emitted = true;
+      entry.dirty = false;
+      // Freeze the text with the dirty bit. Deltas can keep arriving while this
+      // emission yields; those chunks belong to the next flush, not this snapshot.
+      const text = entry.text;
+      const snapshot = { ...entry, text };
+      const updatedAt = yield* DateTime.now;
+      if (completed && snapshot.kind === "text") {
+        turn.answer = snapshot.text;
+        turn.closingText = snapshot;
+      }
+      const status = completed ? "completed" : "running";
+      const completedAt = completed ? updatedAt : null;
+      const nodeKind = snapshot.kind === "text" ? "assistant_message" : "reasoning";
+      yield* emitNode(state, turn, nativeId, nodeKind, status, snapshot.startedAt, completedAt);
+      const base = itemBase(
+        state,
+        turn,
+        nativeId,
+        status,
+        snapshot.startedAt,
+        completedAt,
+        updatedAt,
+      );
+      if (snapshot.kind === "reasoning") {
+        yield* emit({
+          type: "turn_item.updated",
+          driver,
+          turnItem: { ...base, type: "reasoning", text: snapshot.text, streaming: !completed },
+        });
+        return;
+      }
+      const messageId = idAllocator.derive.messageFromProviderItem({
+        driver,
+        nativeItemId: nativeId,
+      });
+      const message: OrchestrationV2ConversationMessage = {
+        createdBy: "agent",
+        creationSource: "provider",
+        id: messageId,
+        threadId: turn.input.threadId,
+        runId: turn.input.runId,
+        nodeId: base.nodeId,
+        role: "assistant",
+        text: snapshot.text,
+        attachments: [],
+        streaming: !completed,
+        createdAt: snapshot.startedAt,
+        updatedAt,
+      };
+      yield* emit({ type: "message.updated", driver, message });
+      yield* emit({
+        type: "turn_item.updated",
+        driver,
+        turnItem: {
+          ...base,
+          type: "assistant_message",
+          messageId,
+          text: snapshot.text,
+          streaming: !completed,
+          ...(phase === undefined ? {} : { phase }),
+        },
+      });
+    });
+
+    /**
+     * Emits one open block. A `flushOf` call is a delayed flush: it emits only
+     * while that block is still open and has unsent text. The permit keeps a
+     * flush from landing after the block's completed snapshot.
+     */
+    const emitTextBlock = Effect.fnUntraced(function* (input: {
+      readonly state: ThreadState;
+      readonly turn: ActiveTurn;
+      readonly nativeId: string;
+      readonly entry: OpenBlock;
+      readonly completed: boolean;
+      readonly phase?: "final_answer";
+      readonly flushOf?: OpenBlock;
+    }) {
+      if (
+        input.flushOf !== undefined &&
+        (input.turn.texts.get(input.nativeId) !== input.entry || !input.entry.dirty)
+      )
+        return;
+      yield* writeTextBlock(
+        input.state,
+        input.turn,
+        input.nativeId,
+        input.entry,
+        input.completed,
+        input.phase,
+      );
+    }, textEmissionPermit.withPermit);
+
+    /** Synchronously publishes unsent open text before a non-delta event. */
+    const flushOpenText = Effect.fnUntraced(function* (state: ThreadState, turn: ActiveTurn) {
+      for (const [nativeId, entry] of turn.texts) {
+        if (entry.text.length === 0 || (!entry.dirty && entry.emitted)) continue;
+        yield* emitTextBlock({ state, turn, nativeId, entry, completed: false });
+      }
+    });
+
+    /**
+     * Publishes a text change. A block's first text emits at once so live output
+     * starts immediately; later changes coalesce into one snapshot per interval.
+     * Ending the block emits its final text and makes a pending flush a no-op.
+     */
+    const publishTextBlock = Effect.fnUntraced(function* (input: {
+      readonly state: ThreadState;
+      readonly turn: ActiveTurn;
+      readonly nativeId: string;
+      readonly entry: OpenBlock;
+    }) {
+      const { entry } = input;
+      if (entry.text.length === 0) return;
+      if (!entry.emitted) {
+        return yield* emitTextBlock({ ...input, completed: false });
+      }
+      if (entry.dirty) return;
+      entry.dirty = true;
+      yield* emitTextBlock({ ...input, completed: false, flushOf: entry }).pipe(
+        Effect.delay(OPENCODE_TEXT_FLUSH_INTERVAL),
+        Effect.forkIn(sessionScope),
+      );
+    });
+
     const emitText = Effect.fnUntraced(function* (
       state: ThreadState,
       turn: ActiveTurn,
@@ -1273,59 +1412,28 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         kind,
         startedAt: updatedAt,
         text: "",
+        emitted: false,
+        dirty: false,
       };
+      const previousText = entry.text;
       entry.text = update(entry.text);
+      const changed = entry.text !== previousText;
       if (completed) turn.texts.delete(nativeId);
       else turn.texts.set(nativeId, entry);
       if (entry.text.length === 0) return;
-      if (completed && kind === "text") {
-        turn.answer = entry.text;
-        turn.closingText = entry;
-      }
-      const status = completed ? "completed" : "running";
-      const completedAt = completed ? updatedAt : null;
-      const nodeKind = kind === "text" ? "assistant_message" : "reasoning";
-      yield* emitNode(state, turn, nativeId, nodeKind, status, entry.startedAt, completedAt);
-      const base = itemBase(state, turn, nativeId, status, entry.startedAt, completedAt, updatedAt);
-      if (kind === "reasoning") {
-        yield* emit({
-          type: "turn_item.updated",
-          driver,
-          turnItem: { ...base, type: "reasoning", text: entry.text, streaming: !completed },
+      if (completed) {
+        yield* emitTextBlock({
+          state,
+          turn,
+          nativeId,
+          entry,
+          completed,
+          ...(phase === undefined ? {} : { phase }),
         });
         return;
       }
-      const messageId = idAllocator.derive.messageFromProviderItem({
-        driver,
-        nativeItemId: nativeId,
-      });
-      const message: OrchestrationV2ConversationMessage = {
-        createdBy: "agent",
-        creationSource: "provider",
-        id: messageId,
-        threadId: turn.input.threadId,
-        runId: turn.input.runId,
-        nodeId: base.nodeId,
-        role: "assistant",
-        text: entry.text,
-        attachments: [],
-        streaming: !completed,
-        createdAt: entry.startedAt,
-        updatedAt,
-      };
-      yield* emit({ type: "message.updated", driver, message });
-      yield* emit({
-        type: "turn_item.updated",
-        driver,
-        turnItem: {
-          ...base,
-          type: "assistant_message",
-          messageId,
-          text: entry.text,
-          streaming: !completed,
-          ...(phase === undefined ? {} : { phase }),
-        },
-      });
+      if (!changed) return;
+      yield* publishTextBlock({ state, turn, nativeId, entry });
     });
 
     // Background reports delivered into a running turn never reach a wake, so show them here.
@@ -2946,6 +3054,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       turn: ActiveTurn,
       event: OpenCode2Client.OpenCode2StreamEvent,
     ) {
+      const textStreamEvent =
+        event.type === "session.text.started" ||
+        event.type === "session.reasoning.started" ||
+        event.type === "session.text.delta" ||
+        event.type === "session.reasoning.delta" ||
+        event.type === "session.text.ended" ||
+        event.type === "session.reasoning.ended";
+      if (!textStreamEvent) yield* flushOpenText(state, turn);
       // OpenCode sends nothing when a retry goes through; the provider's first output marks it.
       if (
         turn.retry !== undefined &&
@@ -3642,12 +3758,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           external !== undefined &&
           turn !== undefined
         ) {
+          yield* flushOpenText(state, turn);
           yield* emitExternalPrompt(state, turn, event.data.inboxID, external.text);
         } else if (
           event.type === "session.inbox.delivered" &&
           report !== undefined &&
           turn !== undefined
         ) {
+          yield* flushOpenText(state, turn);
           yield* emitDeliveredReport(state, turn, event.data.inboxID, report.report);
         }
         return;
@@ -3782,6 +3900,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 continue;
               }
               if (part.type !== "tool") continue;
+              yield* flushOpenText(state, turn);
               turn.closingText = undefined;
               if (!turn.tools.has(part.id)) {
                 turn.tools.set(part.id, { name: part.name, input: {} });
