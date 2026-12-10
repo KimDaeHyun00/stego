@@ -1,120 +1,122 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ServerNpmReleaseError } from "@stego-dev/contracts";
-import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Fiber from "effect/Fiber";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Result from "effect/Result";
 import * as TestClock from "effect/testing/TestClock";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import * as ProcessRunner from "../processRunner.ts";
 import * as NpmRelease from "./npmRelease.ts";
 
-const version = "0.1.5-nightly.20261030.1";
-const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
-  stdout,
-  stderr: "",
-  code: ChildProcessSpawner.ExitCode(code),
-  timedOut: false,
-  stdoutTruncated: false,
-  stderrTruncated: false,
-  stdoutInvalidUtf8: false,
-  stderrInvalidUtf8: false,
-});
+const nightlyVersion = "0.1.5-nightly.20261030.1";
+const stableVersion = "0.1.4";
 
-const noPublicRegistry = HttpClient.make(() =>
-  Effect.die("a configured npm lookup must not fall back to public npm"),
-);
-// A fake npm on PATH decides whether npm counts as installed.
-const makeService = Effect.fnUntraced(function* (
-  run: ProcessRunner.ProcessRunner["Service"]["run"],
-  publicRegistry: HttpClient.HttpClient = noPublicRegistry,
-  npmInstalled = true,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const npmBin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-npm-release-" });
-  for (const name of ["npm", "npm.cmd"]) {
-    yield* fs.writeFileString(path.join(npmBin, name), "", { mode: 0o755 });
+const releaseJson = (
+  version: string,
+  options?: { readonly draft?: boolean; readonly databaseMigration?: number },
+) =>
+  JSON.stringify({
+    tag_name: `v${version}`,
+    ...(options?.draft === undefined ? {} : { draft: options.draft }),
+    assets:
+      options?.databaseMigration === undefined
+        ? []
+        : [
+            {
+              name: "stego-release.json",
+              browser_download_url: `https://download.example/v${version}/stego-release.json`,
+            },
+          ],
+  });
+
+const makeService = (
+  handler: (url: string) => Response,
+  urls: string[] = [],
+): Effect.Effect<NpmRelease.NpmRelease["Service"], never, never> =>
+  NpmRelease.make().pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make((request) => {
+        urls.push(request.url);
+        return Effect.succeed(HttpClientResponse.fromWeb(request, handler(request.url)));
+      }),
+    ),
+  );
+
+const metadataAwareHandler = (url: string) => {
+  if (url.endsWith("/stego-release.json")) {
+    return new Response(JSON.stringify({ databaseMigration: 42 }));
   }
-  return yield* NpmRelease.make().pipe(
-    Effect.provideService(ProcessRunner.ProcessRunner, { run }),
-    Effect.provideService(HttpClient.HttpClient, publicRegistry),
-    Effect.provideService(HostProcess.Environment, {
-      PATH: npmInstalled ? npmBin : "",
-      PATHEXT: ".CMD",
-    }),
-  );
-}, Effect.provide(NodeServices.layer));
+  if (url.endsWith(`/tags/v${nightlyVersion}`) || url.endsWith("/latest")) {
+    return new Response(releaseJson(nightlyVersion, { databaseMigration: 42 }));
+  }
+  return new Response("not found", { status: 404 });
+};
 
-it.effect.each([
-  {
-    spec: version,
-    stdout: JSON.stringify({ version, t3code: { databaseMigration: 42 } }),
-    migration: 42,
-  },
-  {
-    spec: "nightly",
-    stdout: JSON.stringify([{ version, t3code: { databaseMigration: 42 } }]),
-    migration: 42,
-  },
-  { spec: "latest", stdout: JSON.stringify(version), migration: undefined },
-])("reads $spec through npm and retains migration compatibility metadata", (fixture) =>
+it.effect("reads exact and latest releases from the fork's GitHub release metadata", () =>
   Effect.gen(function* () {
-    const calls: ProcessRunner.ProcessRunInput[] = [];
-    const service = yield* makeService((input) => {
-      calls.push(input);
-      return Effect.succeed(output(fixture.stdout));
-    });
-    const expected = {
-      version,
-      ...(fixture.migration === undefined ? {} : { databaseMigration: fixture.migration }),
-    };
-    expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
-    expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      command: expect.stringMatching(/[/\\]npm(?:\.cmd)?$/i),
-      args: ["view", "--global", "--json", `t3@${fixture.spec}`, "version", "stego"],
-      maxOutputBytes: 256 * 1024,
-    });
+    const urls: string[] = [];
+    const service = yield* makeService(metadataAwareHandler, urls);
+    const expected = { version: nightlyVersion, databaseMigration: 42 };
+
+    expect(yield* service.get({ spec: nightlyVersion })).toEqual(expected);
+    expect(yield* service.get({ spec: nightlyVersion })).toEqual(expected);
+    expect(urls).toEqual([
+      `https://api.github.com/repos/KimDaeHyun00/stego/releases/tags/v${nightlyVersion}`,
+      `https://download.example/v${nightlyVersion}/stego-release.json`,
+    ]);
+
     yield* TestClock.adjust("1 minute");
-    expect(yield* service.get({ spec: fixture.spec })).toEqual(expected);
-    expect(calls).toHaveLength(2);
+    expect(yield* service.get({ spec: nightlyVersion })).toEqual(expected);
+    expect(urls).toHaveLength(4);
   }),
 );
 
-it.effect("treats a registry 404 as unpublished without trying another registry", () =>
+it.effect("finds the newest public nightly without following upstream npm metadata", () =>
   Effect.gen(function* () {
-    const service = yield* makeService(() =>
-      Effect.succeed(output('{"error":{"code":"E404"}}', 1)),
+    const urls: string[] = [];
+    const service = yield* makeService((url) => {
+      if (url.endsWith("/stego-release.json")) {
+        return new Response(JSON.stringify({ databaseMigration: 43 }));
+      }
+      if (url.includes("/releases?per_page=100&page=1")) {
+        return new Response(
+          JSON.stringify([
+            JSON.parse(releaseJson("0.1.6", { databaseMigration: 43 })),
+            JSON.parse(releaseJson(nightlyVersion, { databaseMigration: 43 })),
+            JSON.parse(
+              releaseJson("0.1.5-nightly.20261030.2", { draft: true, databaseMigration: 43 }),
+            ),
+          ]),
+        );
+      }
+      return new Response("not found", { status: 404 });
+    }, urls);
+
+    expect(yield* service.get({ spec: "nightly" })).toEqual({
+      version: nightlyVersion,
+      databaseMigration: 43,
+    });
+    expect(urls[0]).toBe(
+      "https://api.github.com/repos/KimDaeHyun00/stego/releases?per_page=100&page=1",
     );
-    expect(yield* service.get({ spec: version })).toBeNull();
+    expect(urls.some((url) => url.includes("registry.npmjs.org"))).toBe(false);
   }),
 );
 
-const spawnFailure = () =>
-  Effect.fail(
-    new ProcessRunner.ProcessSpawnError({
-      command: "npm",
-      argumentCount: 6,
-      cause: new Error("EACCES"),
-    }),
-  );
-
-it.effect.each([
-  output('{"error":{"code":"E401","detail":"sensitive"}}', 1),
-  "spawn failure",
-] as const)("reports an unavailable lookup rather than an unpublished release: %j", (result) =>
+it.effect("treats a GitHub 404 as unpublished", () =>
   Effect.gen(function* () {
-    const service = yield* makeService(() =>
-      result === "spawn failure" ? spawnFailure() : Effect.succeed(result),
+    const service = yield* makeService(() => new Response("not found", { status: 404 }));
+    expect(yield* service.get({ spec: "9.9.9" })).toBeNull();
+  }),
+);
+
+it.effect("reports an unavailable lookup rather than an unpublished release", () =>
+  Effect.gen(function* () {
+    const service = yield* makeService(
+      () => new Response("sensitive upstream failure", { status: 500 }),
     );
-    const found = yield* service.get({ spec: version }).pipe(Effect.result);
+    const found = yield* service.get({ spec: stableVersion }).pipe(Effect.result);
     expect(Result.isFailure(found)).toBe(true);
     if (Result.isFailure(found)) {
       expect(found.failure).toBeInstanceOf(ServerNpmReleaseError);
@@ -123,40 +125,31 @@ it.effect.each([
   }),
 );
 
-it.effect("falls back to public npm only when npm is not installed", () =>
+it.effect("bounds a stalled GitHub lookup", () =>
   Effect.gen(function* () {
-    const urls: string[] = [];
-    const service = yield* makeService(
-      () => Effect.die("npm is not installed"),
-      HttpClient.make((request) => {
-        urls.push(request.url);
-        const response = request.url.endsWith("/nightly")
-          ? new Response(JSON.stringify({ version, t3code: { databaseMigration: 42 } }))
-          : request.url.endsWith("/latest")
-            ? new Response(new ReadableStream())
-            : new Response("{}", { status: 404 });
-        return Effect.succeed(HttpClientResponse.fromWeb(request, response));
-      }),
-      false,
+    const service = yield* NpmRelease.make().pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(
+            HttpClientResponse.fromWeb(request, new Response(new ReadableStream())),
+          ).pipe(Effect.delay("30 seconds")),
+        ),
+      ),
     );
-    expect(yield* service.get({ spec: "nightly" })).toEqual({ version, databaseMigration: 42 });
-    expect(yield* service.get({ spec: "9.9.9" })).toBeNull();
     const stalled = yield* service.get({ spec: "latest" }).pipe(Effect.result, Effect.forkChild);
     yield* TestClock.adjust("15 seconds");
     expect(Result.isFailure(yield* Fiber.join(stalled))).toBe(true);
-    expect(urls).toEqual([
-      "https://registry.npmjs.org/t3/nightly",
-      "https://registry.npmjs.org/t3/9.9.9",
-      "https://registry.npmjs.org/t3/latest",
-    ]);
   }),
 );
 
 it.effect.each(["--registry=https://example.com"])(
-  "rejects invalid release specs before spawning npm: %s",
+  "rejects invalid release specs before any network lookup: %s",
   (spec) =>
     Effect.gen(function* () {
-      const service = yield* makeService(() => Effect.die("invalid specs must not spawn npm"));
+      const service = yield* makeService(() => {
+        throw new Error("invalid specs must not perform a network lookup");
+      });
       expect(Result.isFailure(yield* service.get({ spec }).pipe(Effect.result))).toBe(true);
     }),
 );

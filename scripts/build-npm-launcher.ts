@@ -13,6 +13,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import { fromJsonStringPretty } from "@stego-dev/shared/schemaJson";
+import { CLI_RELEASE_METADATA_FILE } from "@stego-dev/shared/cliRelease";
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
 import { windowsSystemTar } from "./lib/windows-tar.ts";
@@ -42,7 +43,7 @@ export function npmLauncherPackageManifest(version: string, databaseMigration: n
     bin: { stego: "./bin/stego.mjs" },
     files: ["bin", "dist"],
     engines: { node: ">=20.11" },
-    t3code: { databaseMigration },
+    stego: { databaseMigration },
   };
 }
 
@@ -77,11 +78,18 @@ export const buildNpmLauncher = Effect.fn("buildNpmLauncher")(function* (input: 
   const stageDir = path.join(scratch, "package");
   yield* fs.makeDirectory(path.join(stageDir, "bin"), { recursive: true });
   yield* fs.makeDirectory(path.join(stageDir, "dist"));
+  const databaseMigration = yield* latestServerMigrationId();
   yield* fs.writeFileString(
     path.join(stageDir, "package.json"),
-    `${yield* encodePackageJson(
-      npmLauncherPackageManifest(input.version, yield* latestServerMigrationId()),
-    )}\n`,
+    `${yield* encodePackageJson(npmLauncherPackageManifest(input.version, databaseMigration))}\n`,
+  );
+  // npm publishing is optional in this fork, but the migration head is release
+  // metadata regardless of distribution channel. The release workflow attaches
+  // this JSON beside the CLI archives so update clients can check track-switch
+  // compatibility without ever trusting the upstream npm package.
+  yield* fs.writeFileString(
+    path.join(input.outputDir, CLI_RELEASE_METADATA_FILE),
+    `${yield* encodePackageJson({ schemaVersion: 1, version: input.version, databaseMigration })}\n`,
   );
   yield* fs.copyFile(path.join(sourceDir, "stego.mjs"), path.join(stageDir, "bin/stego.mjs"));
   yield* fs.chmod(path.join(stageDir, "bin/stego.mjs"), 0o755);

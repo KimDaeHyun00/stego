@@ -432,7 +432,8 @@ export const signMacArchiveContents = Effect.fn("signMacArchiveContents")(functi
         entry.endsWith(".node") ||
         entry.endsWith(".dylib") ||
         entry.endsWith("spawn-helper") ||
-        entry.endsWith("stego-resource-monitor"),
+        entry.endsWith("stego-resource-monitor") ||
+        entry.endsWith("stego-poold"),
     )
     .map((entry) => path.join(input.contentDir, entry));
 
@@ -590,6 +591,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly pooldDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -616,6 +618,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const resourceMonitorDir = Option.getOrElse(input.resourceMonitorDir, () =>
     path.join(serverDir, "dist/resource-monitor"),
   );
+  const pooldDir = Option.getOrElse(input.pooldDir, () => path.join(serverDir, "dist/poold"));
 
   yield* requireInput(
     builtExecutable,
@@ -629,6 +632,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     resourceMonitorDir,
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
+  yield* requireInput(pooldDir, "Build stego-poold or pass --poold-dir.");
 
   const stem = cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "stego-cli-archive-" });
@@ -639,6 +643,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  yield* fs.copy(pooldDir, path.join(contentDir, "poold"));
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -668,6 +673,15 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     });
   } else if (input.platform === "win") {
     yield* signWindowsExecutable(executablePath);
+    const pooldExecutable = path.join(
+      contentDir,
+      "poold",
+      cliArchivePlatformKey(input.platform, input.arch),
+      "stego-poold.exe",
+    );
+    if (yield* fs.exists(pooldExecutable)) {
+      yield* signWindowsExecutable(pooldExecutable);
+    }
   }
   if (input.platform !== "win") {
     yield* fs.chmod(executablePath, 0o755);
@@ -725,6 +739,12 @@ const command = Command.make(
     resourceMonitorDir: Flag.String("resource-monitor-dir").pipe(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
+      ),
+      Flag.optional,
+    ),
+    pooldDir: Flag.String("poold-dir").pipe(
+      Flag.withDescription(
+        "Directory laid out like dist/poold (defaults to apps/server/dist/poold).",
       ),
       Flag.optional,
     ),

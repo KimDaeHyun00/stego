@@ -43,7 +43,7 @@ const EXTRA_OWNERS = [
     ["@stego-dev/mobile-nitro"],
   ],
 ];
-const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
+const RUST = /^(native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)|crates\/)/;
 
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
@@ -128,7 +128,10 @@ function ownersOf(file, packages) {
   if (path.posix.basename(file) === "package.json") return null;
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
-  if (RUST.test(file)) return ["@stego-dev/scripts", ...extra];
+  if (RUST.test(file))
+    return file.startsWith("crates/")
+      ? ["t3", "@stego-dev/scripts", ...extra]
+      : ["@stego-dev/scripts", ...extra];
 
   const owner = packages
     .filter((pkg) => file.startsWith(`${pkg.dir}/`))
