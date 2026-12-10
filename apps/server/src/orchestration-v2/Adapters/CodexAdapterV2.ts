@@ -3520,8 +3520,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   CodexAppServerProcessExitedError: () => Effect.succeed({ terminated: true }),
                   CodexAppServerInputStreamEndedError: () => Effect.succeed({ terminated: true }),
                   // Unloading kills terminals, so "thread not found" means nothing remains to stop.
+                  // Method-not-found means the peer has no terminal management at all (older
+                  // Codex builds — the same tolerance settleExitedCommandItems gives the list
+                  // method); there is nothing to terminate with, so Stop must not fail over it.
                   CodexAppServerRequestError: (error) =>
-                    isCodexThreadNotFoundError(error)
+                    isCodexThreadNotFoundError(error) || error.code === -32601
                       ? Effect.succeed({ terminated: true })
                       : Effect.fail(error),
                 }),
