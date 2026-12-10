@@ -220,10 +220,10 @@ describe("Pi MCP tool exposure", () => {
     assert.equal(bridge.servers.length, 0);
     assert.equal(bridge.tools.length, 8);
     const aliases = [
-      "mcp__stego__orchestrator_capabilities",
-      "mcp__stego__delegate_task",
-      "mcp__stego__task_status",
-      "mcp__stego__preview_snapshot",
+      "mcp__stego_code__orchestrator_capabilities",
+      "mcp__stego_code__delegate_task",
+      "mcp__stego_code__task_status",
+      "mcp__stego_code__preview_snapshot",
     ];
     const publicDirect = [
       "mcp__stego__orchestrator_capabilities",
@@ -234,7 +234,7 @@ describe("Pi MCP tool exposure", () => {
       "read",
       "tool_search",
       ...publicDirect,
-      "mcp__stego__preview_snapshot",
+      "mcp__stego_code__preview_snapshot",
     ]);
     assert.deepEqual(bridge.declaredTools(), publicDirect);
     assert.deepEqual(
@@ -250,7 +250,7 @@ describe("Pi MCP tool exposure", () => {
     );
     assert.deepEqual(
       bridge.tools
-        .filter((tool) => tool.name.startsWith("mcp__stego__"))
+        .filter((tool) => tool.name.startsWith("mcp__stego_code__"))
         .map((tool) => [tool.name, tool.exposure]),
       aliases.map((name) => [name, "model-only"]),
     );
@@ -270,7 +270,7 @@ describe("Pi MCP tool exposure", () => {
     });
     const event = { systemPrompt: "" };
     await bridge.handlers.get("session_start")!(event, discoveryContext);
-    assert.notInclude(bridge.getActiveTools(), "mcp__stego__delegate_task");
+    assert.notInclude(bridge.getActiveTools(), "mcp__stego_code__delegate_task");
     const gatewayContext = { model: { api: "openai-completions" }, ui: { notify: assert.fail } };
     await bridge.handlers.get("model_select")!(event, gatewayContext);
     bridge.restoreActiveTools(["read", "mcp__stego__task_status"]);
@@ -297,10 +297,10 @@ describe("Pi MCP tool exposure", () => {
       activatesOnRegistration: true,
     });
     const canonicalNames = [
-      "mcp__stego__orchestrator_capabilities",
-      "mcp__stego__delegate_task",
-      "mcp__stego__task_status",
-      "mcp__stego__preview_snapshot",
+      "mcp__stego_code__orchestrator_capabilities",
+      "mcp__stego_code__delegate_task",
+      "mcp__stego_code__task_status",
+      "mcp__stego_code__preview_snapshot",
     ];
     const unreachableCanonicalNames = async () => {
       const unreachable: string[] = [];
@@ -311,7 +311,7 @@ describe("Pi MCP tool exposure", () => {
       return unreachable;
     };
     const declaredCanonicalNames = () =>
-      bridge.declaredTools().filter((name) => name.startsWith("mcp__stego__"));
+      bridge.declaredTools().filter((name) => name.startsWith("mcp__stego_code__"));
     const event = { systemPrompt: "" };
 
     await bridge.handlers.get("session_start")!(event, discoveryContext);
@@ -337,7 +337,7 @@ describe("Pi MCP tool exposure", () => {
     );
     assert.deepEqual(declaredCanonicalNames(), [], "declared twice after an older tree loadout");
     assert.isFalse(
-      bridge.callableTools().some((name) => name.startsWith("mcp__stego__")),
+      bridge.callableTools().some((name) => name.startsWith("mcp__stego_code__")),
       "aliases duplicate the codemode catalog",
     );
 
@@ -345,7 +345,7 @@ describe("Pi MCP tool exposure", () => {
     bridge.restoreActiveTools(
       bridge.getActiveTools().filter((name) => name !== "mcp__stego__delegate_task"),
     );
-    const late = await bridge.callModelTool("mcp__stego__delegate_task", {});
+    const late = await bridge.callModelTool("mcp__stego_code__delegate_task", {});
     assert.isTrue(late.isError, "an alias runs after its public tool was switched off");
     assert.equal(bridge.requests.length, requestCount);
 
@@ -353,7 +353,7 @@ describe("Pi MCP tool exposure", () => {
     await bridge.handlers.get("session_tree")!(event, discoveryContext);
     assert.deepEqual(
       await unreachableCanonicalNames(),
-      ["mcp__stego__orchestrator_capabilities", "mcp__stego__delegate_task"],
+      ["mcp__stego_code__orchestrator_capabilities", "mcp__stego_code__delegate_task"],
       "an alias stays callable while its direct public tool is off",
     );
   });
@@ -377,7 +377,7 @@ describe("Pi MCP tool exposure", () => {
       );
       assert.deepEqual(
         bridge.tools
-          .filter((tool) => tool.name.startsWith("mcp__stego__"))
+          .filter((tool) => tool.name.startsWith("mcp__stego_code__"))
           .map((tool) => tool.exposure),
         mode === "legacy Pi" ? [] : ["model-only", "model-only", "model-only", "model-only"],
       );
@@ -428,16 +428,16 @@ describe("Pi MCP tool schemas", () => {
       { systemPrompt: "" },
       { model: { api: "openai-completions" }, ui: { notify: assert.fail } },
     );
-    const aliases = bridge.tools.filter((tool) => tool.name.startsWith("mcp__stego__"));
+    const aliases = bridge.tools.filter((tool) => tool.name.startsWith("mcp__stego_code__"));
     assert.isAbove(aliases.length, 0);
     for (const alias of aliases) {
-      const label = alias.name.slice("mcp__stego__".length);
+      const label = alias.name.slice("mcp__stego_code__".length);
       const publicTool = bridge.tools.find((tool) => tool.name === "mcp__stego__" + label)!;
       assert.deepEqual(publicTool.parameters, inputSchema);
       assert.deepEqual(alias.parameters, { type: "object", properties: {} });
       assert.equal(alias.description, "Same as mcp__stego__" + label + ".");
     }
-    await bridge.callModelTool("mcp__stego__preview_snapshot", { depth: 2 });
+    await bridge.callModelTool("mcp__stego_code__preview_snapshot", { depth: 2 });
     assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
       name: "preview_snapshot",
       arguments: { depth: 2 },
@@ -520,7 +520,7 @@ describe("Pi tool discovery permissions", () => {
           },
         },
       };
-      for (const prefix of ["mcp__stego__", "mcp__stego__"]) {
+      for (const prefix of ["mcp__stego__", "mcp__stego_code__"]) {
         assert.isUndefined(
           await hook({ toolName: prefix + "orchestrator_capabilities", input: {} }, ctx),
         );
