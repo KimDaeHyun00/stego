@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Switch } from "../ui/switch";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { BOT_SUGGESTIONS } from "./botSuggestions";
@@ -51,6 +52,7 @@ export function CreateBotDialog({
   const defaultName = nextDefaultBotName(existingNames, gt`New bot`);
   const [name, setName] = useState(defaultName);
   const [purpose, setPurpose] = useState("");
+  const [planGate, setPlanGate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,6 +80,7 @@ export function CreateBotDialog({
       input: {
         name: trimmedName,
         ...(purpose.trim().length > 0 ? { purpose: purpose.trim() } : {}),
+        planGate,
       },
     });
     setCreating(false);
@@ -145,6 +148,24 @@ export function CreateBotDialog({
                 rows={3}
               />
             </div>
+            <label
+              htmlFor={`${formId}-plan-gate`}
+              className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-medium text-foreground">
+                  <T>Require plan approval</T>
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  <T>The bot submits a plan and waits for approval before changing files.</T>
+                </span>
+              </span>
+              <Switch
+                id={`${formId}-plan-gate`}
+                checked={planGate}
+                onCheckedChange={(checked) => setPlanGate(checked === true)}
+              />
+            </label>
             <div className="grid gap-1.5">
               <span className="text-xs font-medium text-muted-foreground">
                 <T>Or start from a suggestion</T>

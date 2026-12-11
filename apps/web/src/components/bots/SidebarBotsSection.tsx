@@ -7,7 +7,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
-import { botIsWorking } from "~/state/bots";
+import { botIsWorking, botNeedsApproval } from "~/state/bots";
 import { useBotsEnvironmentId } from "~/state/bots";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
@@ -34,13 +34,23 @@ function useRouteBotId(): BotId | null {
   });
 }
 
-function BotStatusDot({ working }: { readonly working: boolean }) {
+function BotStatusDot({
+  working,
+  needsApproval,
+}: {
+  readonly working: boolean;
+  readonly needsApproval: boolean;
+}) {
   return (
     <span
       aria-hidden
       className={cn(
         "size-1.5 shrink-0 rounded-full",
-        working ? "bg-stego-cobalt" : "bg-sidebar-muted-foreground/40",
+        needsApproval
+          ? "bg-warning"
+          : working
+            ? "bg-stego-cobalt"
+            : "bg-sidebar-muted-foreground/40",
       )}
     />
   );
@@ -64,11 +74,14 @@ function SidebarBotRow({
     serverEnvironment.botTasks({ environmentId, input: { botId: bot.id } }),
   );
   const working = tasksQuery.data !== null && botIsWorking(tasksQuery.data.tasks);
+  const needsApproval = tasksQuery.data !== null && botNeedsApproval(tasksQuery.data.tasks);
   const label = archived
     ? gt`${{ bot: bot.name }} (archived)`
-    : working
-      ? gt`${{ bot: bot.name }} (working)`
-      : bot.name;
+    : needsApproval
+      ? gt`${{ bot: bot.name }} (needs plan approval)`
+      : working
+        ? gt`${{ bot: bot.name }} (working)`
+        : bot.name;
   return (
     <li className="list-none">
       <button
@@ -85,7 +98,7 @@ function SidebarBotRow({
       >
         <BotAvatar bot={bot} className="size-5" textClassName="text-3xs" />
         <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-        {archived ? null : <BotStatusDot working={working} />}
+        {archived ? null : <BotStatusDot working={working} needsApproval={needsApproval} />}
       </button>
     </li>
   );

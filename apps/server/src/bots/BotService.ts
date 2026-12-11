@@ -12,11 +12,13 @@ import {
   type BotCreateInput,
   type BotListResult,
   type BotMutationResult,
+  type BotTaskApproveInput,
   type BotTaskCancelInput,
   type BotTaskEnqueueInput,
   type BotTaskListInput,
   type BotTaskListResult,
   type BotTaskMutationResult,
+  type BotTaskRejectInput,
   type BotUpdateInput,
   ModelSelection,
 } from "@stego-dev/contracts";
@@ -46,6 +48,12 @@ export class BotService extends Context.Service<
     readonly cancelTask: (
       input: BotTaskCancelInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
+    readonly approveTask: (
+      input: BotTaskApproveInput,
+    ) => Effect.Effect<BotTaskMutationResult, BotError>;
+    readonly rejectTask: (
+      input: BotTaskRejectInput,
+    ) => Effect.Effect<BotTaskMutationResult, BotError>;
   }
 >()("stego/bots/BotService") {}
 
@@ -66,6 +74,7 @@ interface BotRow {
   readonly avatar_hue: number;
   readonly project_id: string;
   readonly model_selection_json: string | null;
+  readonly plan_gate: number;
   readonly created_at: string;
   readonly updated_at: string;
   readonly archived_at: string | null;
@@ -78,6 +87,7 @@ interface BotTaskRow {
   readonly prompt: string;
   readonly status: string;
   readonly thread_id: string | null;
+  readonly plan_text: string | null;
   readonly outcome: string | null;
   readonly outcome_detail_json: string | null;
   readonly created_at: string;
@@ -119,6 +129,7 @@ const make = Effect.gen(function* () {
         avatarHue: row.avatar_hue,
         projectId: row.project_id,
         modelSelection,
+        planGate: row.plan_gate !== 0,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         archivedAt: row.archived_at,
@@ -145,6 +156,7 @@ const make = Effect.gen(function* () {
         prompt: row.prompt,
         status: row.status,
         threadId: row.thread_id,
+        plan: row.plan_text,
         outcome: row.outcome,
         outcomeDetail,
         createdAt: row.created_at,
@@ -172,6 +184,7 @@ const make = Effect.gen(function* () {
         avatar_hue,
         project_id,
         model_selection_json,
+        plan_gate,
         created_at,
         updated_at,
         archived_at
@@ -202,6 +215,7 @@ const make = Effect.gen(function* () {
         avatar_hue,
         project_id,
         model_selection_json,
+        plan_gate,
         created_at,
         updated_at,
         archived_at
@@ -240,6 +254,7 @@ const make = Effect.gen(function* () {
       avatarHue,
       projectId,
       modelSelection: input.modelSelection ?? null,
+      planGate: input.planGate ?? false,
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
@@ -254,6 +269,7 @@ const make = Effect.gen(function* () {
         project_id: bot.projectId,
         model_selection_json:
           bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
+        plan_gate: bot.planGate ? 1 : 0,
         created_at: bot.createdAt,
         updated_at: bot.updatedAt,
         archived_at: null,
@@ -282,6 +298,7 @@ const make = Effect.gen(function* () {
             : DEFAULT_BOT_PURPOSE,
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
+      planGate: input.planGate ?? existing.planGate,
       updatedAt: now,
       archivedAt,
     };
@@ -290,6 +307,7 @@ const make = Effect.gen(function* () {
       SET name = ${bot.name},
           purpose = ${bot.purpose},
           model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
+          plan_gate = ${bot.planGate ? 1 : 0},
           updated_at = ${bot.updatedAt},
           archived_at = ${bot.archivedAt}
       WHERE bot_id = ${bot.id}
@@ -315,6 +333,7 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          plan_text,
           outcome,
           outcome_detail_json,
           created_at,
@@ -332,6 +351,31 @@ const make = Effect.gen(function* () {
       return { tasks } satisfies BotTaskListResult;
     },
   );
+
+  const loadTask = Effect.fn("BotService.loadTask")(function* (id: BotTaskId) {
+    const rows = yield* sql<BotTaskRow>`
+      SELECT
+        task_id,
+        bot_id,
+        ordinal,
+        prompt,
+        status,
+        thread_id,
+        plan_text,
+        outcome,
+        outcome_detail_json,
+        created_at,
+        completed_at
+      FROM bot_tasks
+      WHERE task_id = ${id}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load bot task.", { taskId: id, cause })),
+    );
+    const row = rows[0];
+    if (row === undefined) return yield* botError("Bot task not found.", { taskId: id });
+    return yield* decodeTaskRow(row);
+  });
 
   const enqueueTask: BotService["Service"]["enqueueTask"] = Effect.fn("BotService.enqueueTask")(
     function* (input) {
@@ -352,6 +396,7 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          plan_text,
           outcome,
           outcome_detail_json,
           created_at,
@@ -366,6 +411,7 @@ const make = Effect.gen(function* () {
           NULL,
           NULL,
           NULL,
+          NULL,
           ${now},
           NULL
         FROM bot_tasks
@@ -377,6 +423,7 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          plan_text,
           outcome,
           outcome_detail_json,
           created_at,
@@ -399,6 +446,7 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          plan_text,
           outcome,
           outcome_detail_json,
           created_at,
@@ -434,6 +482,7 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          plan_text,
           outcome,
           outcome_detail_json,
           created_at,
@@ -458,6 +507,7 @@ const make = Effect.gen(function* () {
           prompt,
           status,
           thread_id,
+          plan_text,
           outcome,
           outcome_detail_json,
           created_at,
@@ -486,7 +536,111 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return BotService.of({ list, create, update, listTasks, enqueueTask, cancelTask });
+  const approveTask: BotService["Service"]["approveTask"] = Effect.fn("BotService.approveTask")(
+    function* (input) {
+      // The status guard is the compare-and-swap: racing approvals or a reject cannot both move
+      // the task, and the plan edit lands in the same write as the approval it belongs to.
+      const rows = yield* sql<BotTaskRow>`
+        UPDATE bot_tasks
+        SET status = 'active',
+            plan_text = COALESCE(${input.plan ?? null}, plan_text)
+        WHERE task_id = ${input.id}
+          AND status = 'awaiting_approval'
+        RETURNING
+          task_id,
+          bot_id,
+          ordinal,
+          prompt,
+          status,
+          thread_id,
+          plan_text,
+          outcome,
+          outcome_detail_json,
+          created_at,
+          completed_at
+      `.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not approve bot task plan.", { taskId: input.id, cause }),
+        ),
+      );
+      const row = rows[0];
+      if (row !== undefined) {
+        const approved = yield* decodeTaskRow(row);
+        yield* dispatcher.wake(approved.botId);
+        return { task: yield* loadTask(input.id) } satisfies BotTaskMutationResult;
+      }
+
+      const task = yield* loadTask(input.id);
+      const approvalConsumed =
+        (task.status === "active" || task.status === "done" || task.status === "failed") &&
+        task.plan !== null;
+      if (approvalConsumed && (input.plan === undefined || input.plan === task.plan)) {
+        // Retrying the same approval after its response was lost is safe; a different edit is not.
+        return { task } satisfies BotTaskMutationResult;
+      }
+      return yield* botError("Only a task awaiting approval can be approved.", {
+        botId: task.botId,
+        taskId: task.id,
+      });
+    },
+  );
+
+  const rejectTask: BotService["Service"]["rejectTask"] = Effect.fn("BotService.rejectTask")(
+    function* (input) {
+      const now = yield* isoNow;
+      const rows = yield* sql<BotTaskRow>`
+        UPDATE bot_tasks
+        SET status = 'cancelled',
+            outcome = 'cancelled',
+            completed_at = ${now}
+        WHERE task_id = ${input.id}
+          AND status = 'awaiting_approval'
+        RETURNING
+          task_id,
+          bot_id,
+          ordinal,
+          prompt,
+          status,
+          thread_id,
+          plan_text,
+          outcome,
+          outcome_detail_json,
+          created_at,
+          completed_at
+      `.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not reject bot task plan.", { taskId: input.id, cause }),
+        ),
+      );
+      const row = rows[0];
+      if (row !== undefined) {
+        const task = yield* decodeTaskRow(row);
+        yield* dispatcher.wake(task.botId);
+        return { task } satisfies BotTaskMutationResult;
+      }
+
+      const task = yield* loadTask(input.id);
+      // Rejecting an already rejected plan is a no-op; rejecting started work would rewrite history.
+      if (task.status === "cancelled") {
+        return { task } satisfies BotTaskMutationResult;
+      }
+      return yield* botError("Only a task awaiting approval can be rejected.", {
+        botId: task.botId,
+        taskId: task.id,
+      });
+    },
+  );
+
+  return BotService.of({
+    list,
+    create,
+    update,
+    listTasks,
+    enqueueTask,
+    cancelTask,
+    approveTask,
+    rejectTask,
+  });
 });
 
 export const layer = Layer.effect(BotService, make);

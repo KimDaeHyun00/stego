@@ -18,6 +18,8 @@ export function useBotsEnvironmentId(): EnvironmentId | null {
 
 export interface BotTaskGroups {
   /** One by design, but an array so a server surprise still shows instead of dropping. */
+  readonly awaitingApproval: ReadonlyArray<BotTask>;
+  /** Planning and execution turns both count as active work. */
   readonly actives: ReadonlyArray<BotTask>;
   /** FIFO: lowest ordinal first. */
   readonly queued: ReadonlyArray<BotTask>;
@@ -29,21 +31,28 @@ const byOrdinalDesc = (left: BotTask, right: BotTask) => right.ordinal - left.or
 
 /** `bots.tasks.list` answers in ordinal order; the view needs it cut by status. */
 export function groupBotTasks(tasks: ReadonlyArray<BotTask>): BotTaskGroups {
+  const awaitingApproval: BotTask[] = [];
   const actives: BotTask[] = [];
   const queued: BotTask[] = [];
   const finished: BotTask[] = [];
   for (const task of tasks) {
     if (task.status === "queued") queued.push(task);
-    else if (task.status === "active") actives.push(task);
+    else if (task.status === "awaiting_approval") awaitingApproval.push(task);
+    else if (task.status === "active" || task.status === "planning") actives.push(task);
     else finished.push(task);
   }
   finished.sort(byOrdinalDesc);
-  return { actives, queued, finished };
+  return { awaitingApproval, actives, queued, finished };
 }
 
 /** The sidebar dot: any active task anywhere in the list means the bot is working. */
 export function botIsWorking(tasks: ReadonlyArray<BotTask>): boolean {
-  return tasks.some((task) => task.status === "active");
+  return tasks.some((task) => task.status === "active" || task.status === "planning");
+}
+
+/** The sidebar dot: an approved-plan decision is owner work, not bot work. */
+export function botNeedsApproval(tasks: ReadonlyArray<BotTask>): boolean {
+  return tasks.some((task) => task.status === "awaiting_approval");
 }
 
 /** Fills the creation dialog: "New bot", then "New bot 2" and up past names already taken. */

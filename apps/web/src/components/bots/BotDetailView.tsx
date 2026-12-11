@@ -5,7 +5,13 @@ import {
   type AtomCommandResult,
 } from "@stego-dev/client-runtime/state/runtime";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
-import type { Bot, BotTask, CompletionOutcome, EnvironmentId } from "@stego-dev/contracts";
+import {
+  BOT_PLAN_MAX_LENGTH,
+  type Bot,
+  type BotTask,
+  type CompletionOutcome,
+  type EnvironmentId,
+} from "@stego-dev/contracts";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -20,6 +26,7 @@ import {
 import { useState } from "react";
 
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
 import { groupBotTasks } from "~/state/bots";
 import { useEnvironmentQuery } from "~/state/query";
@@ -30,7 +37,14 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { BotAvatar } from "./BotAvatar";
@@ -107,7 +121,9 @@ function ActiveTaskRow({
     <div className="flex items-center gap-2 rounded-lg border border-stego-cobalt/30 bg-stego-cobalt/5 px-3 py-2">
       <Spinner size="sm" tone="muted" />
       <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-        {gt`Working on ${{ prompt: task.prompt }}`}
+        {task.status === "planning"
+          ? gt`Planning ${{ prompt: task.prompt }}`
+          : gt`Working on ${{ prompt: task.prompt }}`}
       </span>
       {link !== null ? (
         <Link
@@ -118,6 +134,129 @@ function ActiveTaskRow({
         </Link>
       ) : null}
     </div>
+  );
+}
+
+function AwaitingApprovalTaskRow({
+  bot,
+  environmentId,
+  task,
+  approving,
+  rejecting,
+  onApprove,
+  onReject,
+}: {
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly task: BotTask;
+  readonly approving: boolean;
+  readonly rejecting: boolean;
+  readonly onApprove: (task: BotTask, editedPlan: string | undefined) => void;
+  readonly onReject: (task: BotTask) => void;
+}) {
+  const gt = useGT();
+  const link = taskThreadLink(bot, environmentId, task);
+  const plan = task.plan ?? "";
+  const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editedPlan, setEditedPlan] = useState(plan);
+  const busy = approving || rejecting;
+  const trimmedEdit = editedPlan.trim();
+  const planChanged = trimmedEdit !== plan;
+
+  return (
+    <section className="rounded-xl border border-warning/35 bg-warning-surface px-3 py-2.5">
+      <Collapsible open={expanded} onOpenChange={setExpanded}>
+        <div className="flex items-center gap-2">
+          <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            {expanded ? (
+              <ChevronDownIcon className="size-3.5 shrink-0 text-warning-foreground" />
+            ) : (
+              <ChevronRightIcon className="size-3.5 shrink-0 text-warning-foreground" />
+            )}
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-foreground">
+                <T>Plan ready for approval</T>
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">{task.prompt}</span>
+            </span>
+          </CollapsibleTrigger>
+          {link !== null ? (
+            <Link
+              {...link}
+              className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
+            >
+              <T>Open thread</T>
+            </Link>
+          ) : null}
+        </div>
+        <CollapsiblePanel animate={false}>
+          {editing ? (
+            <Textarea
+              value={editedPlan}
+              onChange={(event) => setEditedPlan(event.target.value)}
+              aria-label={gt`Edit plan`}
+              rows={10}
+              maxLength={BOT_PLAN_MAX_LENGTH}
+              className="mt-2"
+            />
+          ) : (
+            <p className="mt-2 max-h-56 overflow-y-auto rounded-md bg-background/55 px-3 py-2 text-xs whitespace-pre-wrap text-foreground/85">
+              {plan}
+            </p>
+          )}
+        </CollapsiblePanel>
+      </Collapsible>
+      {!expanded && plan.length > 0 ? (
+        <p className="mt-1.5 line-clamp-2 text-xs whitespace-pre-wrap text-muted-foreground">
+          {plan}
+        </p>
+      ) : null}
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5">
+        {editing ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={busy}
+            onClick={() => {
+              setEditing(false);
+              setEditedPlan(plan);
+            }}
+          >
+            <T>Discard edits</T>
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={busy || plan.length === 0}
+            onClick={() => {
+              setExpanded(true);
+              setEditing(true);
+            }}
+          >
+            <T>Edit plan</T>
+          </Button>
+        )}
+        <Button
+          variant="destructive-outline"
+          size="xs"
+          disabled={busy}
+          onClick={() => onReject(task)}
+        >
+          {rejecting ? <Spinner size="sm" /> : null}
+          <T>Reject</T>
+        </Button>
+        <Button
+          size="xs"
+          disabled={busy || plan.length === 0 || (editing && trimmedEdit.length === 0)}
+          onClick={() => onApprove(task, editing && planChanged ? trimmedEdit : undefined)}
+        >
+          {approving ? <Spinner size="sm" /> : null}
+          <T>Approve plan</T>
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -267,6 +406,8 @@ export function BotDetailView({
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
   const enqueueTask = useAtomCommand(serverEnvironment.enqueueBotTask, {
     label: "bot task enqueue",
@@ -274,6 +415,14 @@ export function BotDetailView({
   });
   const cancelTask = useAtomCommand(serverEnvironment.cancelBotTask, {
     label: "bot task cancel",
+    reportFailure: false,
+  });
+  const approveTask = useAtomCommand(serverEnvironment.approveBotTask, {
+    label: "bot task approve",
+    reportFailure: false,
+  });
+  const rejectTask = useAtomCommand(serverEnvironment.rejectBotTask, {
+    label: "bot task reject",
     reportFailure: false,
   });
   const updateBot = useAtomCommand(serverEnvironment.updateBot, {
@@ -284,8 +433,16 @@ export function BotDetailView({
   const tasksQuery = useEnvironmentQuery(
     serverEnvironment.botTasks({ environmentId, input: { botId: bot.id } }),
   );
+  useLiveRefresh(
+    () => {
+      if (!tasksQuery.isPending) tasksQuery.refresh();
+    },
+    { key: `bot-detail:${bot.id}`, intervalMs: LIVE_REFRESH_MIN_INTERVAL_MS },
+  );
   const archived = bot.archivedAt !== null;
-  const { actives, queued, finished } = groupBotTasks(tasksQuery.data?.tasks ?? []);
+  const { awaitingApproval, actives, queued, finished } = groupBotTasks(
+    tasksQuery.data?.tasks ?? [],
+  );
 
   const send = async () => {
     const prompt = draft.trim();
@@ -307,6 +464,36 @@ export function BotDetailView({
     setCancellingId(null);
     if (result._tag !== "Success") {
       reportBotActionFailure(result, gt`Could not cancel the task.`);
+    }
+  };
+
+  const approve = async (task: BotTask, editedPlan: string | undefined) => {
+    if (approvingId !== null || rejectingId !== null) return;
+    setApprovingId(task.id);
+    const result = await approveTask({
+      environmentId,
+      input: { id: task.id, ...(editedPlan === undefined ? {} : { plan: editedPlan }) },
+    });
+    setApprovingId(null);
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not approve the plan.`);
+    }
+  };
+
+  const reject = async (task: BotTask) => {
+    if (approvingId !== null || rejectingId !== null) return;
+    setRejectingId(task.id);
+    const result = await rejectTask({ environmentId, input: { id: task.id } });
+    setRejectingId(null);
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not reject the plan.`);
+    }
+  };
+
+  const setPlanGate = async (next: boolean) => {
+    const result = await updateBot({ environmentId, input: { id: bot.id, planGate: next } });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not update plan approval.`);
     }
   };
 
@@ -335,6 +522,14 @@ export function BotDetailView({
             <MoreHorizontalIcon className="size-4" />
           </MenuTrigger>
           <MenuPopup align="end">
+            <MenuCheckboxItem
+              variant="switch"
+              checked={bot.planGate}
+              onCheckedChange={(checked) => void setPlanGate(checked === true)}
+            >
+              <T>Require plan approval</T>
+            </MenuCheckboxItem>
+            <MenuSeparator />
             {archived ? (
               <MenuItem onClick={() => void setArchived(false)}>
                 <ArchiveRestoreIcon aria-hidden />
@@ -376,7 +571,10 @@ export function BotDetailView({
               ) : null}
             </div>
           ) : null}
-          {actives.length === 0 && queued.length === 0 && finished.length === 0 ? (
+          {awaitingApproval.length === 0 &&
+          actives.length === 0 &&
+          queued.length === 0 &&
+          finished.length === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">
               {archived ? (
                 <T>This bot is archived. Unarchive it to hand it work.</T>
@@ -390,6 +588,18 @@ export function BotDetailView({
 
       <div className="shrink-0 px-5 pb-5 sm:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {awaitingApproval.map((task) => (
+            <AwaitingApprovalTaskRow
+              key={task.id}
+              bot={bot}
+              environmentId={environmentId}
+              task={task}
+              approving={approvingId === task.id}
+              rejecting={rejectingId === task.id}
+              onApprove={(next, editedPlan) => void approve(next, editedPlan)}
+              onReject={(next) => void reject(next)}
+            />
+          ))}
           {actives.map((task) => (
             <ActiveTaskRow key={task.id} bot={bot} environmentId={environmentId} task={task} />
           ))}

@@ -11,15 +11,17 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotService from "./BotService.ts";
 
+const persistenceLayer = SqlitePersistence.layerMemory;
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
-  SqlitePersistence.layerMemory,
+  persistenceLayer,
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
     namedProjectsRoot: "/projects",
     ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
@@ -28,7 +30,10 @@ const dependencies = Layer.mergeAll(
     wake: () => Effect.void,
   }),
 );
-const serviceLayer = BotService.layer.pipe(Layer.provide(dependencies));
+const serviceLayer = Layer.mergeAll(
+  BotService.layer.pipe(Layer.provide(dependencies)),
+  persistenceLayer,
+);
 
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
 const decodeUpdate = Schema.decodeUnknownEffect(BotUpdateInput);
@@ -61,6 +66,7 @@ it.effect("a created bot round-trips through list with its stored fields", () =>
     assert.isTrue(bot.avatarSeed.length > 0);
     assert.isTrue(bot.avatarHue >= 0 && bot.avatarHue <= 359);
     assert.strictEqual(bot.modelSelection?.model, "gpt-5");
+    assert.strictEqual(bot.planGate, false);
 
     const listed = yield* service.list();
     assert.deepStrictEqual(listed.bots, [bot]);
@@ -136,6 +142,54 @@ it.effect("cancelling a queued task completes it, and repeating the cancel is a 
 
     const repeated = yield* service.cancelTask({ id: enqueued.task.id });
     assert.deepStrictEqual(repeated.task, cancelled.task);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("approve and reject race safely, and same-decision retries are no-ops", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const bot = (yield* service.create(yield* decodeCreate({ name: "A", projectId }))).bot;
+    const now = "2026-01-01T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO bot_tasks ${sql.insert({
+        task_id: "bot-task:approval-race",
+        bot_id: bot.id,
+        ordinal: 1,
+        prompt: "gated work",
+        status: "awaiting_approval",
+        thread_id: null,
+        plan_text: "1. Inspect\n2. Change\n3. Verify",
+        outcome: null,
+        outcome_detail_json: null,
+        created_at: now,
+        completed_at: null,
+      })}
+    `;
+
+    const exits = yield* Effect.all(
+      [
+        Effect.exit(service.approveTask({ id: "bot-task:approval-race" as never })),
+        Effect.exit(service.rejectTask({ id: "bot-task:approval-race" as never })),
+      ],
+      { concurrency: "unbounded" },
+    );
+    assert.strictEqual(exits.filter(Exit.isSuccess).length, 1);
+    assert.strictEqual(exits.filter(Exit.isFailure).length, 1);
+    const afterRace = (yield* service.listTasks({ botId: bot.id })).tasks[0];
+    assert.isTrue(afterRace?.status === "active" || afterRace?.status === "cancelled");
+
+    if (afterRace?.status === "active") {
+      const retried = yield* service.approveTask({ id: afterRace.id });
+      assert.strictEqual(retried.task.status, "active");
+      const rejectedExit = yield* Effect.exit(service.rejectTask({ id: afterRace.id }));
+      assert.isTrue(Exit.isFailure(rejectedExit));
+    } else {
+      const retried = yield* service.rejectTask({ id: afterRace!.id });
+      assert.strictEqual(retried.task.status, "cancelled");
+      const approvedExit = yield* Effect.exit(service.approveTask({ id: afterRace!.id }));
+      assert.isTrue(Exit.isFailure(approvedExit));
+    }
   }).pipe(Effect.provide(serviceLayer)),
 );
 

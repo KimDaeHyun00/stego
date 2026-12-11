@@ -5,6 +5,7 @@ import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 export const COMPLETION_RECEIPT_SUMMARY_MAX_LENGTH = 600;
 export const COMPLETION_RECEIPT_DETAIL_MAX_LENGTH = 1_200;
 export const COMPLETION_RECEIPT_BLOCK_MAX_LENGTH = 4_000;
+export const BOT_PLAN_MAX_LENGTH = 8_000;
 
 export const CompletionOutcome = Schema.Literals([
   "verified",

@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -9,7 +10,7 @@ import {
   TrimmedNonEmptyString,
   TrimmedString,
 } from "./baseSchemas.ts";
-import { CompletionOutcome, CompletionReceipt } from "./harness.ts";
+import { BOT_PLAN_MAX_LENGTH, CompletionOutcome, CompletionReceipt } from "./harness.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
@@ -36,14 +37,31 @@ export const Bot = Schema.Struct({
    * the selection's own fields. Null rides the project and thread defaults at dispatch.
    */
   modelSelection: Schema.NullOr(ModelSelection),
+  /** Opt-in gate: tasks must win owner approval of their plan before execution. */
+  planGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   archivedAt: Schema.NullOr(IsoDateTime),
 });
 export type Bot = typeof Bot.Type;
 
-export const BotTaskStatus = Schema.Literals(["queued", "active", "done", "failed", "cancelled"]);
+/**
+ * `planning`, `awaiting_approval` and `active` all occupy the bot's one serial slot. Approval has
+ * no timeout: unattended owners may be away, and only an explicit reject cancels the wait.
+ */
+export const BotTaskStatus = Schema.Literals([
+  "queued",
+  "planning",
+  "awaiting_approval",
+  "active",
+  "done",
+  "failed",
+  "cancelled",
+]);
 export type BotTaskStatus = typeof BotTaskStatus.Type;
+
+export const BotPlanText = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_PLAN_MAX_LENGTH));
+export type BotPlanText = typeof BotPlanText.Type;
 
 export const BotTask = Schema.Struct({
   id: BotTaskId,
@@ -54,6 +72,8 @@ export const BotTask = Schema.Struct({
   status: BotTaskStatus,
   /** The thread the task runs in once dispatched; null while it waits in the queue. */
   threadId: Schema.NullOr(ThreadId),
+  /** The owner-visible plan artifact a gated task produces before execution. */
+  plan: OmittedWhenNull(BotPlanText),
   /** The server-recorded task outcome; null until the task reaches a terminal queue state. */
   outcome: OmittedWhenNull(CompletionOutcome),
   /** The validated completion receipt when the agent produced one. */
@@ -79,6 +99,8 @@ export const BotCreateInput = Schema.Struct({
   /** Missing binds the bot to the scratch project. */
   projectId: Schema.optional(ProjectId),
   modelSelection: Schema.optional(ModelSelection),
+  /** Missing keeps the zero-config path: tasks execute without a plan approval gate. */
+  planGate: Schema.optional(Schema.Boolean),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 
@@ -90,6 +112,7 @@ export const BotUpdateInput = Schema.Struct({
   archived: Schema.optional(Schema.Boolean),
   /** Null clears the override; absent keeps it. */
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
+  planGate: Schema.optional(Schema.Boolean),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
 
@@ -119,6 +142,18 @@ export const BotTaskCancelInput = Schema.Struct({
   id: BotTaskId,
 });
 export type BotTaskCancelInput = typeof BotTaskCancelInput.Type;
+
+export const BotTaskApproveInput = Schema.Struct({
+  id: BotTaskId,
+  /** Owner edits replace the stored plan before the execution turn is dispatched. */
+  plan: Schema.optional(BotPlanText),
+});
+export type BotTaskApproveInput = typeof BotTaskApproveInput.Type;
+
+export const BotTaskRejectInput = Schema.Struct({
+  id: BotTaskId,
+});
+export type BotTaskRejectInput = typeof BotTaskRejectInput.Type;
 
 export const BotTaskMutationResult = Schema.Struct({
   task: BotTask,

@@ -44,6 +44,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as ServerConfig from "../config.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
+import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -80,6 +81,7 @@ interface BotRow {
   readonly avatar_hue: number;
   readonly project_id: string;
   readonly model_selection_json: string | null;
+  readonly plan_gate: number;
   readonly created_at: string;
   readonly updated_at: string;
   readonly archived_at: string | null;
@@ -97,6 +99,7 @@ interface BotTaskRow {
   readonly prompt: string;
   readonly status: string;
   readonly thread_id: string | null;
+  readonly plan_text: string | null;
   readonly outcome: string | null;
   readonly outcome_detail_json: string | null;
   readonly created_at: string;
@@ -117,6 +120,7 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
+  const planArtifacts = yield* PlanArtifacts.PlanArtifacts;
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const serverConfig = yield* ServerConfig.ServerConfig;
@@ -142,6 +146,7 @@ const make = Effect.gen(function* () {
         avatarHue: row.avatar_hue,
         projectId: row.project_id,
         modelSelection,
+        planGate: row.plan_gate !== 0,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         archivedAt: row.archived_at,
@@ -168,6 +173,7 @@ const make = Effect.gen(function* () {
         prompt: row.prompt,
         status: row.status,
         threadId: row.thread_id,
+        plan: row.plan_text,
         outcome: row.outcome,
         outcomeDetail,
         createdAt: row.created_at,
@@ -195,6 +201,7 @@ const make = Effect.gen(function* () {
         avatar_hue,
         project_id,
         model_selection_json,
+        plan_gate,
         created_at,
         updated_at,
         archived_at
@@ -209,7 +216,7 @@ const make = Effect.gen(function* () {
     return yield* decodeBotRow(row);
   });
 
-  const findActiveTask = Effect.fn("BotDispatcher.findActiveTask")(function* (botId: BotId) {
+  const findOccupyingTask = Effect.fn("BotDispatcher.findOccupyingTask")(function* (botId: BotId) {
     const rows = yield* sql<BotTaskRow>`
       SELECT
         task_id,
@@ -218,35 +225,34 @@ const make = Effect.gen(function* () {
         prompt,
         status,
         thread_id,
+        plan_text,
         outcome,
         outcome_detail_json,
         created_at,
         completed_at
       FROM bot_tasks
       WHERE bot_id = ${botId}
-        AND status = 'active'
+        AND status IN ('planning', 'active', 'awaiting_approval')
       ORDER BY ordinal ASC
       LIMIT 1
     `.pipe(
       NodeSqliteClient.readOnly,
-      Effect.mapError((cause) => botError("Could not load active bot task.", { botId, cause })),
+      Effect.mapError((cause) => botError("Could not load occupying bot task.", { botId, cause })),
     );
     const row = rows[0];
     return row === undefined ? undefined : yield* decodeTaskRow(row);
   });
 
-  const claimNextQueuedTask = Effect.fn("BotDispatcher.claimNextQueuedTask")(function* (
-    botId: BotId,
-  ) {
+  const claimNextQueuedTask = Effect.fn("BotDispatcher.claimNextQueuedTask")(function* (bot: Bot) {
     // The claim, the active-task guard and the ordinal choice are one SQLite statement, so two
     // wakes cannot both claim a task even when they race before the in-process gate is observed.
     const rows = yield* sql<BotTaskRow>`
       UPDATE bot_tasks
-      SET status = 'active'
+      SET status = ${bot.planGate ? "planning" : "active"}
       WHERE task_id = (
         SELECT task_id
         FROM bot_tasks
-        WHERE bot_id = ${botId}
+        WHERE bot_id = ${bot.id}
           AND status = 'queued'
         ORDER BY ordinal ASC
         LIMIT 1
@@ -254,8 +260,8 @@ const make = Effect.gen(function* () {
       AND NOT EXISTS (
         SELECT 1
         FROM bot_tasks
-        WHERE bot_id = ${botId}
-          AND status = 'active'
+        WHERE bot_id = ${bot.id}
+          AND status IN ('planning', 'active', 'awaiting_approval')
       )
       RETURNING
         task_id,
@@ -264,11 +270,14 @@ const make = Effect.gen(function* () {
         prompt,
         status,
         thread_id,
+        plan_text,
         outcome,
         outcome_detail_json,
         created_at,
         completed_at
-    `.pipe(Effect.mapError((cause) => botError("Could not claim bot task.", { botId, cause })));
+    `.pipe(
+      Effect.mapError((cause) => botError("Could not claim bot task.", { botId: bot.id, cause })),
+    );
     const row = rows[0];
     return row === undefined ? undefined : yield* decodeTaskRow(row);
   });
@@ -286,8 +295,25 @@ const make = Effect.gen(function* () {
           outcome_detail_json = ${completion.outcomeDetail === null ? null : encodeCompletionReceiptJson(completion.outcomeDetail)},
           completed_at = ${now}
       WHERE task_id = ${taskId}
-        AND status = 'active'
+        AND status IN ('planning', 'active')
     `.pipe(Effect.mapError((cause) => botError("Could not finish bot task.", { taskId, cause })));
+  });
+
+  const parkTaskForApproval = Effect.fn("BotDispatcher.parkTaskForApproval")(function* (
+    taskId: BotTaskId,
+    plan: string,
+  ) {
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = 'awaiting_approval',
+          plan_text = ${plan}
+      WHERE task_id = ${taskId}
+        AND status = 'planning'
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not park bot task for approval.", { taskId, cause }),
+      ),
+    );
   });
 
   const assignThread = Effect.fn("BotDispatcher.assignThread")(function* (
@@ -298,7 +324,7 @@ const make = Effect.gen(function* () {
       UPDATE bot_tasks
       SET thread_id = ${threadId}
       WHERE task_id = ${task.id}
-        AND status = 'active'
+        AND status IN ('planning', 'active')
       RETURNING task_id
     `.pipe(
       Effect.mapError((cause) =>
@@ -422,10 +448,22 @@ const make = Effect.gen(function* () {
   });
 
   const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
-    const commandId = CommandId.make(`bot-task:${task.id}`);
-    const messageId = MessageId.make(`bot-task-message:${task.id}`);
+    const mode = task.status === "planning" ? ("plan" as const) : ("execute" as const);
+    // Gated tasks need per-phase deterministic ids: reusing the planning id would replay the
+    // planning turn instead of accepting the owner-approved execution message.
+    const idSuffix = mode === "plan" || task.plan !== null ? `:${mode}` : "";
+    const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
+    const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
     const { homeDir, memory } = yield* prepareHome(bot);
-    const text = renderBotPreamble({ bot, task, homeDir, memory, platform });
+    const text = renderBotPreamble({
+      bot,
+      task,
+      homeDir,
+      memory,
+      platform,
+      mode,
+      approvedPlan: mode === "execute" ? task.plan : null,
+    });
     const candidateThreadId = task.threadId ?? (yield* latestBotThreadId(bot.id));
 
     if (candidateThreadId !== undefined) {
@@ -538,16 +576,11 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const completionForTerminalRun = Effect.fn("BotDispatcher.completionForTerminalRun")(function* (
+  const terminalTextForRun = Effect.fn("BotDispatcher.terminalTextForRun")(function* (
     task: BotTask,
     threadId: ThreadId,
     run: OrchestrationV2Run,
   ) {
-    if (run.status !== "completed") {
-      // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work.
-      const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
-      return { outcome, outcomeDetail: null };
-    }
     const records = yield* threadManagement
       .getThreadRecords(threadId, ["messages", "turnItems", "providerTurns"], {
         messageRoles: ["assistant"],
@@ -558,20 +591,57 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.mapError((cause) =>
-          botError("Could not read the bot turn's completion receipt.", {
+          botError("Could not read the bot turn's final text.", {
             botId: task.botId,
             taskId: task.id,
             cause,
           }),
         ),
       );
-    const extraction = completionReceipts.extract(subagentResultForRun(records, run).text);
-    if (extraction.type === "receipt") {
-      return { outcome: extraction.receipt.outcome, outcomeDetail: extraction.receipt };
+    return subagentResultForRun(records, run).text;
+  });
+
+  const terminalArtifactForRun = Effect.fn("BotDispatcher.terminalArtifactForRun")(function* (
+    task: BotTask,
+    threadId: ThreadId,
+    run: OrchestrationV2Run,
+  ) {
+    if (run.status !== "completed") {
+      // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work.
+      const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
+      return {
+        type: "finish" as const,
+        status: "failed" as const,
+        completion: { outcome, outcomeDetail: null },
+      };
     }
-    return extraction.type === "missing"
-      ? { outcome: "completed_unverified" as const, outcomeDetail: null }
-      : { outcome: "malformed_completion" as const, outcomeDetail: null };
+
+    const text = yield* terminalTextForRun(task, threadId, run);
+    if (task.status === "planning") {
+      const extraction = planArtifacts.extract(text);
+      if (extraction.type === "plan") {
+        return { type: "park" as const, plan: extraction.plan };
+      }
+      yield* Effect.logWarning("bot planning turn produced no usable plan", {
+        botId: task.botId,
+        taskId: task.id,
+        extraction: extraction.type,
+      });
+      return {
+        type: "finish" as const,
+        status: "failed" as const,
+        completion: { outcome: "failed" as const, outcomeDetail: null },
+      };
+    }
+
+    const extraction = completionReceipts.extract(text);
+    const completion =
+      extraction.type === "receipt"
+        ? { outcome: extraction.receipt.outcome, outcomeDetail: extraction.receipt }
+        : extraction.type === "missing"
+          ? { outcome: "completed_unverified" as const, outcomeDetail: null }
+          : { outcome: "malformed_completion" as const, outcomeDetail: null };
+    return { type: "finish" as const, status: "done" as const, completion };
   });
 
   const waitForTerminalCompletion = Effect.fn("BotDispatcher.waitForTerminalCompletion")(function* (
@@ -581,8 +651,8 @@ const make = Effect.gen(function* () {
     projectId: ProjectId,
   ) {
     const run = yield* waitForTerminalRun(task, threadId, runId, projectId);
-    const completion = yield* completionForTerminalRun(task, threadId, run);
-    return { run, completion };
+    const artifact = yield* terminalArtifactForRun(task, threadId, run);
+    return { run, artifact };
   });
 
   const logWatcherProblem = (cause: Cause.Cause<unknown>, task: BotTask) =>
@@ -632,16 +702,18 @@ const make = Effect.gen(function* () {
         });
       }
       if (terminal !== null) {
-        const status =
-          terminal.run.status === "completed" ? ("done" as const) : ("failed" as const);
-        const completionWritten = yield* completeTask(task.id, status, terminal.completion).pipe(
+        const recordTerminal =
+          terminal.artifact.type === "park"
+            ? parkTaskForApproval(task.id, terminal.artifact.plan)
+            : completeTask(task.id, terminal.artifact.status, terminal.artifact.completion);
+        const terminalWritten = yield* recordTerminal.pipe(
           Effect.as(true),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) => logWatcherProblem(cause, task).pipe(Effect.as(false)),
           ),
         );
-        if (!completionWritten) yield* Effect.sleep("5 seconds");
+        if (!terminalWritten) yield* Effect.sleep("5 seconds");
       } else {
         yield* Effect.sleep("5 seconds");
       }
@@ -677,10 +749,13 @@ const make = Effect.gen(function* () {
   const processBot = Effect.fn("BotDispatcher.processBot")(function* (botId: BotId) {
     const bot = yield* loadBot(botId);
     while (true) {
-      const active = yield* findActiveTask(botId);
+      const active = yield* findOccupyingTask(botId);
       const task =
-        active ?? (bot.archivedAt === null ? yield* claimNextQueuedTask(botId) : undefined);
+        active ?? (bot.archivedAt === null ? yield* claimNextQueuedTask(bot) : undefined);
       if (task === undefined) return;
+      // Awaiting approval intentionally occupies the serial slot: the owner asked for a gate, so
+      // later work must not slip around it while they are away. There is no timeout to invent one.
+      if (task.status === "awaiting_approval") return;
       if (yield* Ref.get(watchedTasks).pipe(Effect.map((current) => current.has(task.id)))) {
         return;
       }
@@ -753,7 +828,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<{ readonly bot_id: string }>`
       SELECT DISTINCT bot_id
       FROM bot_tasks
-      WHERE status IN ('active', 'queued')
+      WHERE status IN ('planning', 'active', 'queued')
     `.pipe(NodeSqliteClient.readOnly);
     yield* Effect.forEach(
       rows,

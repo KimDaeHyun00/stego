@@ -236,6 +236,51 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("adds the bot plan gate as opt-in and plans as nullable", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 135 });
+      const now = "2026-01-01T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO bots ${sql.insert({
+          bot_id: "bot:plan-migration",
+          name: "Migration Ada",
+          purpose: "Test plan gate migration",
+          avatar_seed: "seed",
+          avatar_hue: 20,
+          project_id: "project:migration",
+          model_selection_json: null,
+          created_at: now,
+          updated_at: now,
+          archived_at: null,
+        })}
+      `;
+      yield* sql`
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: "bot-task:plan-migration",
+          bot_id: "bot:plan-migration",
+          ordinal: 1,
+          prompt: "existing work",
+          status: "queued",
+          thread_id: null,
+          created_at: now,
+          completed_at: null,
+        })}
+      `;
+
+      yield* runMigrations();
+
+      const [bot] = yield* sql<{ readonly plan_gate: number }>`
+        SELECT plan_gate FROM bots WHERE bot_id = 'bot:plan-migration'
+      `;
+      assert.strictEqual(bot?.plan_gate, 0);
+      const [task] = yield* sql<{ readonly plan_text: string | null }>`
+        SELECT plan_text FROM bot_tasks WHERE task_id = 'bot-task:plan-migration'
+      `;
+      assert.strictEqual(task?.plan_text, null);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

@@ -2703,5 +2703,15 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsTasksCancel,
       onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
     }),
+    approveBotTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:approve-task",
+      tag: WS_METHODS.botsTasksApprove,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    rejectBotTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:reject-task",
+      tag: WS_METHODS.botsTasksReject,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
   };
 }

@@ -3208,6 +3208,14 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
             Effect.andThen(bots.cancelTask(input)),
           ),
+        [WS_METHODS.botsTasksApprove]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
+            Effect.andThen(bots.approveTask(input)),
+          ),
+        [WS_METHODS.botsTasksReject]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
+            Effect.andThen(bots.rejectTask(input)),
+          ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         [WS_METHODS.serverGetConfig]: (_input) =>

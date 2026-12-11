@@ -68,6 +68,7 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotDispatcher from "../bots/BotDispatcher.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
+import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -362,6 +363,7 @@ const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       CompletionReceipts.layer,
+      PlanArtifacts.layer,
     ),
   ),
 );

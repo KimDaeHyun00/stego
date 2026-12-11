@@ -497,11 +497,13 @@ import {
   BotListInput,
   BotListResult,
   BotMutationResult,
+  BotTaskApproveInput,
   BotTaskCancelInput,
   BotTaskEnqueueInput,
   BotTaskListInput,
   BotTaskListResult,
   BotTaskMutationResult,
+  BotTaskRejectInput,
   BotUpdateInput,
 } from "./bot.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
@@ -729,6 +731,8 @@ export const WS_METHODS = {
   botsTasksList: "bots.tasks.list",
   botsTasksEnqueue: "bots.tasks.enqueue",
   botsTasksCancel: "bots.tasks.cancel",
+  botsTasksApprove: "bots.tasks.approve",
+  botsTasksReject: "bots.tasks.reject",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2737,6 +2741,18 @@ const WsBotsTasksCancelRpc = Rpc.make(WS_METHODS.botsTasksCancel, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsTasksApproveRpc = Rpc.make(WS_METHODS.botsTasksApprove, {
+  payload: BotTaskApproveInput,
+  success: BotTaskMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsTasksRejectRpc = Rpc.make(WS_METHODS.botsTasksReject, {
+  payload: BotTaskRejectInput,
+  success: BotTaskMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2872,6 +2888,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsTasksListRpc,
   WsBotsTasksEnqueueRpc,
   WsBotsTasksCancelRpc,
+  WsBotsTasksApproveRpc,
+  WsBotsTasksRejectRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,
