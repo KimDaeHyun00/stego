@@ -23,7 +23,7 @@ export const ko: Messages = {
       "Claude Code, Codex, Gemini, 터미널 네이티브 에이전트를 하나의 오픈 컨트롤 플레인에서 실행하세요. 계정 풀, 컨텍스트를 이어 주는 페일오버, 측정으로 검증한 Rust 가속 로컬 핫 패스를 제공합니다.",
     heroTitle: ["모든 계정.", "하나의", "빠른 코어."],
     heroSub:
-      "Stego는 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인입니다. Claude Code, Codex, Gemini, 터미널 네이티브 계정을 하나의 풀로 묶고, 한도가 끝나면 컨텍스트를 이어 받아 다음 프로바이더로 넘깁니다. 로컬 핫 패스는 Rust가 처리합니다.",
+      "Stego는 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인입니다. Claude Code, Codex, Gemini, 터미널 네이티브 계정을 하나의 풀로 묶고, 한도가 끝나면 컨텍스트를 이어받아 다음 프로바이더로 넘깁니다. 로컬 핫 패스는 Rust가 처리합니다.",
     heroFacts: [
       "T3 Code의 독립 MIT 포크",
       "공식 CLI 홈은 그대로 격리",
@@ -52,7 +52,7 @@ export const ko: Messages = {
       latencyLabel: "측정한 터미널 표시 지연",
       latencyBefore: "398.8 ms",
       latencyAfter: "91.0 ms",
-      latencyCaption: "중앙값 · paragraph-burst 하니스",
+      latencyCaption: "중앙값 · paragraph-burst 하네스",
       exhaustAction: "Claude 풀 소진하기",
       resetAction: "풀 초기화",
     },
@@ -83,7 +83,7 @@ export const ko: Messages = {
       },
       {
         name: "사용량을 빠르게 집계",
-        body: "데몬 롤업은 쿼리당 집계 연산을 20–26 ms에서 0.07–0.10 ms로 줄였습니다. 고정 IPC와 설정 비용은 남아 있으므로, Stego는 엔드투엔드 쿼리가 200배 빨라졌다고 주장하지 않습니다.",
+        body: "데몬 롤업은 쿼리당 집계 연산을 20–26 ms에서 0.07–0.10 ms로 줄였습니다. 고정 IPC와 설정 비용은 남아 있어, 쿼리 전체 기준의 개선폭은 이보다 작습니다.",
         detail: "측정한 데몬 연산",
       },
       {
@@ -92,7 +92,7 @@ export const ko: Messages = {
         detail: "MIT · 호스티드 lock-in 없음",
       },
     ],
-    performanceTitle: "핫 패스가 아픈 곳을 측정했습니다.",
+    performanceTitle: "가장 아팠던 핫 패스부터 측정했습니다.",
     performanceSub:
       "Rust 마이그레이션은 이제 트랜스크립트 스캔, 프로바이더 인제스천, 사용량 집계라는 세 프로덕션 핫 패스를 다룹니다. 아래 수치는 측정 코퍼스와 한계를 함께 적은 before/after 비교이며, 모든 플랫폼에서 같은 결과를 보장한다는 뜻은 아닙니다.",
     performancePillars: [
@@ -115,7 +115,7 @@ export const ko: Messages = {
     performanceChart: {
       headlineValue: "91.0 ms",
       headlineLabel: "터미널 표시 지연 중앙값",
-      note: "같은 하니스에서 잰 이전/이후 값입니다. 낮을수록 좋고, 막대 길이는 선형입니다.",
+      note: "같은 하네스에서 잰 이전/이후 값입니다. 낮을수록 좋고, 막대 길이는 선형입니다.",
       pairLabels: {
         scanClaude: "스캔 · Claude",
         scanCodex: "스캔 · Codex",
@@ -134,7 +134,7 @@ export const ko: Messages = {
       ],
     },
     performanceNote:
-      "벤치마크 노트: 스캔은 프로바이더 형태의 합성 코퍼스 약 52 MiB를 Windows i7-13700 머신에서 워밍업 후 3회 측정한 중앙값이며, 바이트 단위 일치를 통과해야 했습니다. 인제스천 수치는 heavy-turn과 paragraph-burst 하니스에서 나왔고, 절대 시간은 머신과 워크로드에 따라 달라집니다. 사용량 수치는 전체 쿼리가 아니라 데몬 내부 집계 연산입니다. 카오스 soak는 기본 활성 전에 프로바이더별로 약 150분씩 실행했습니다.",
+      "벤치마크 노트: 스캔은 프로바이더 형태의 합성 코퍼스 약 52 MiB를 Windows i7-13700 머신에서 워밍업 후 3회 측정한 중앙값이며, 바이트 단위 일치를 통과해야 했습니다. 인제스천 수치는 heavy-turn과 paragraph-burst 하네스에서 나왔고, 절대 시간은 머신과 워크로드에 따라 달라집니다. 사용량 수치는 전체 쿼리가 아니라 데몬 내부 집계 연산입니다. 카오스 soak는 기본 활성 전에 프로바이더별로 약 150분씩 실행했습니다.",
     performanceLinks: {
       scan: "스캔 벤치마크 노트",
       ingestion: "인제스천 측정 노트",
@@ -142,7 +142,7 @@ export const ko: Messages = {
     },
     measurement: {
       title: "측정값을 직접 살펴보세요.",
-      sub: "핫 패스와 프로바이더를 고르면 콘솔에 측정 쌍, 변화, 그리고 주장의 한계가 표시됩니다.",
+      sub: "핫 패스와 프로바이더를 고르면 측정 쌍, 변화, 측정의 한계가 콘솔에 표시됩니다.",
       measureLabel: "핫 패스",
       providerLabel: "프로바이더",
       beforeLabel: "이전",
@@ -181,7 +181,7 @@ export const ko: Messages = {
           before: "raw stdout가 TypeScript를 통과",
           after: "Rust 데몬이 앞에 위치",
           result: "메인 스레드 CPU 64–79% 감소",
-          method: "heavy-turn burst/paced 하니스 · paired run",
+          method: "heavy-turn burst/paced 하네스 · paired run",
           caveat: "워크로드 형태에 따른 범위 · 절대 CPU는 머신에 따라 다름",
         },
         {
@@ -248,7 +248,7 @@ export const ko: Messages = {
     ],
     installTitle: "지금은 소스. 릴리스는 실제로 생긴 뒤에.",
     installBody:
-      "Stego 데스크톱 릴리스 에셋은 아직 공개되지 않았습니다. 지금 Stego를 실행하는 정직한 방법은 저장소에서 직접 실행하는 것입니다. 릴리스 확인기는 이미 플랫폼별 실제 에셋을 이해하며, 에셋이 생겼을 때만 직접 다운로드로 바뀝니다.",
+      "Stego 데스크톱 릴리스 에셋은 아직 공개되지 않았습니다. 지금 Stego를 실행하려면 저장소에서 직접 실행하세요. 릴리스 확인기는 이미 플랫폼별 실제 에셋을 이해하며, 에셋이 생겼을 때만 직접 다운로드로 바뀝니다.",
     installCommands: [
       "git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git",
       "cd stego",
