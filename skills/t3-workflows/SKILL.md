@@ -187,6 +187,71 @@ Effect.fn(function* () {
 
 - **Linked environments:** Enable Settings → Labs → Linked environments. The run stays on this server; only the thread runs remotely, bounded by the link's paired access. For a machine per run, create and link it in a `step` (`t3 auth pairing create --json` on the remote, `t3 environment link <url> --pairing-code <code> --access <access>` here), return its id, and delete it in `onEnd`.
 
+## Pattern: deep research (fan-out, verify, synthesize)
+
+The multi-angle research pattern: parallel analysts, an independent verifier, then synthesis. It composes three engine strengths—parallel `agent` calls, per-step durability, and typed `agent.try` fallback—so a partial failure never reruns finished research.
+
+```ts
+const { workflow, agent, title, stop } = T3;
+
+export default workflow(
+  "deep-research",
+  { version: 1, payload: Schema.Struct({ question: Schema.String, project: Schema.String }) },
+  Effect.fn(function* (payload) {
+    yield* title(`Research: ${payload.question.slice(0, 60)}`);
+
+    const angles = [
+      ["evidence", "primary evidence and concrete facts"],
+      ["counter", "counterarguments, failure modes, and criticism"],
+      ["landscape", "the current landscape, alternatives, and recent developments"],
+    ] as const;
+
+    // Fan out: one analyst per angle, in parallel. Each is its own durable step,
+    // so a resume after a crash redoes only the analysts that never finished.
+    const findings = yield* Effect.all(
+      angles.map(([key, angle]) =>
+        agent(`research-${key}`, {
+          project: payload.project,
+          timeout: "30 minutes",
+          brief:
+            `You are a research analyst. Investigate this angle: ${angle}.\n` +
+            `Research question: ${payload.question}\n` +
+            `Use primary sources where you can. End with a findings section that lists your sources.`,
+        }),
+      ),
+      { concurrency: 3 },
+    );
+
+    const briefing = findings.map((f, i) => `## Angle ${i + 1}\n${f.value}`).join("\n\n");
+
+    // Verify independently: the verifier sees the claims, not the analysts' confidence.
+    const critique = yield* agent("verify", {
+      project: payload.project,
+      timeout: "20 minutes",
+      brief:
+        `You are a skeptical verifier. These findings answer: ${payload.question}\n\n${briefing}\n\n` +
+        `Identify the weakest claims, missing evidence, and contradictions across angles.`,
+    });
+
+    const report = yield* agent("synthesize", {
+      project: payload.project,
+      timeout: "30 minutes",
+      brief:
+        `Write a tight research brief answering: ${payload.question}\n\n` +
+        `Findings:\n${briefing}\n\nVerifier critique:\n${critique.value}\n` +
+        `Cite sources inline. Hedge or drop the weak claims. Be direct.`,
+    });
+
+    return { report: report.value, critique: critique.value };
+  }),
+);
+```
+
+- Run it: `stego workflow start deep-research --key q1 --input '{"question":"…","project":"<id or path>"}'`
+- The run's page shows the fan-out as a step diagram: the three analysts in one parallel wave, then `verify` and `synthesize` below.
+- Research agents read more than they write; if you point them at a shared checkout they still only read. The moment any step edits code, give it `workspace: { type: "worktree", baseRef: "origin/main" }` so parallel work never shares a working tree.
+- For a flaky provider, wrap a critical analyst in `agent.try` and retry it with a different `model`—the fallback pattern in the agents section.
+
 ## Other workflows
 
 Define caller and callee in the same file and keep the callee in a variable so its payload and return type flow through:
