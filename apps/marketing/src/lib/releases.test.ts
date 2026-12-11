@@ -69,4 +69,17 @@ describe("release asset matching", () => {
     expect(scoreReleaseAsset("Stego-0.1.0-x64.zip", "windows-x64")).toBe(0);
     expect(scoreReleaseAsset("Stego-0.1.0-windows-x64.zip", "windows-x64")).toBeGreaterThan(0);
   });
+
+  it("prefers the desktop installer over CLI archives from the same release", () => {
+    const mixed = [
+      asset("stego-0.2.1-win32-x64.zip"),
+      asset("stego-0.2.1-linux-x64.tar.gz"),
+      asset("Stego-0.2.1-x64.exe"),
+      asset("Stego-0.2.1-amd64.deb"),
+      asset("Stego-x64.AppImage"),
+    ];
+
+    expect(findAssetForTarget(mixed, "windows-x64")?.name).toBe("Stego-0.2.1-x64.exe");
+    expect(findAssetForTarget(mixed, "linux-x64")?.name).toBe("Stego-x64.AppImage");
+  });
 });

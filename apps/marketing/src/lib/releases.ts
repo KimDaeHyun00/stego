@@ -125,6 +125,10 @@ export function scoreReleaseAsset(assetName: string, targetId: DownloadTargetId)
   if (hasOs) score += 20;
   if (hasArch) score += 30;
   if (hasUniversal) score += 18;
+  // Releases also carry `stego-<version>-win32-x64.zip`-style CLI archives, and their explicit OS
+  // token would otherwise outscore the desktop installer. A download button must always prefer the
+  // installer over any portable archive.
+  if (OS_SPECIFIC_EXTENSIONS.has(matched.extension)) score += 40;
   return score;
 }
 
