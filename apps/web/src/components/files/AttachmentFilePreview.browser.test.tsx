@@ -615,8 +615,11 @@ it("toggles a Mermaid attachment between diagram and source through the lazy pre
       file={file}
     />,
   );
-  await vi.waitFor(() =>
-    expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
+  // The first diagram loads Pele's core and flowchart chunks, which can exceed waitFor's
+  // default second while the full browser project runs concurrently on CI.
+  await vi.waitFor(
+    () => expect(screen.container.querySelector("[data-markdown-mermaid] svg path")).not.toBeNull(),
+    10_000,
   );
   await screen.getByRole("button", { name: "Expand diagram" }).click();
   await vi.waitFor(() => {
