@@ -68,12 +68,10 @@ function retryDelayMs(failures: number, random: number): number {
 }
 
 const TelemetryEnvConfig = Config.all({
-  ingestKey: Config.String("STEGO_TELEMETRY_KEY").pipe(
-    Config.withDefault("phc_XOWci4oZP4VvLiEyrFqkFjP4CZn55mjYYBMREK5Wd6m"),
-  ),
-  ingestHost: Config.String("STEGO_TELEMETRY_HOST").pipe(
-    Config.withDefault("https://ingest.t3.codes"),
-  ),
+  // The fork ships no default destination: without operator-configured key and host,
+  // analytics stays inert instead of phoning upstream's ingest.
+  ingestKey: Config.String("STEGO_TELEMETRY_KEY").pipe(Config.withDefault("")),
+  ingestHost: Config.String("STEGO_TELEMETRY_HOST").pipe(Config.withDefault("")),
   enabled: Config.Boolean("STEGO_TELEMETRY_ENABLED").pipe(Config.option),
   flushBatchSize: Config.Number("STEGO_TELEMETRY_FLUSH_BATCH_SIZE").pipe(Config.withDefault(20)),
   maxBufferedEvents: Config.Number("STEGO_TELEMETRY_MAX_BUFFERED_EVENTS").pipe(
@@ -153,7 +151,10 @@ export const make = Effect.gen(function* () {
   const hostEnvironment = yield* HostProcess.Environment;
   const awaitingShellConsent = hostEnvironment.STEGO_DESKTOP_SHELL_DISCOVERY_PENDING === "1";
   const enabledByDefault = !isCiEnvironment(hostEnvironment);
-  const enabledAtStartup = Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
+  const hasIngestDestination =
+    telemetryConfig.ingestKey.trim() !== "" && telemetryConfig.ingestHost.trim() !== "";
+  const enabledAtStartup =
+    hasIngestDestination && Option.getOrElse(telemetryConfig.enabled, () => enabledByDefault);
   // A managed policy can switch analytics off over the environment, never on.
   const policyAllows =
     ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry") === undefined;
