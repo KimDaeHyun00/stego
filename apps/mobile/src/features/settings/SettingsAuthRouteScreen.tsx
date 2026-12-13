@@ -5,20 +5,12 @@ import {
   UserProfileView,
 } from "@clerk/expo/native-components";
 import { useNavigation } from "@react-navigation/native";
+import { msg, useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
 import { StegoConnectProfilePage } from "../cloud/StegoConnectProfilePage";
-
-const USER_PROFILE_CUSTOM_PAGES = [
-  {
-    path: "stego-connect",
-    label: "T3 Connect",
-    icon: "globe",
-    content: <StegoConnectProfilePage />,
-  },
-] satisfies UserProfileCustomPage[];
 
 // Without cloud config the app has no entry point here and appLinking drops the deep link.
 export function SettingsAuthRouteScreen() {
@@ -27,6 +19,15 @@ export function SettingsAuthRouteScreen() {
 
 function ConfiguredSettingsAuthRouteScreen() {
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const m = useMessages();
+  const customPages = [
+    {
+      path: "stego-connect",
+      label: m(msg("Stego Connect")),
+      icon: "globe",
+      content: <StegoConnectProfilePage />,
+    },
+  ] satisfies UserProfileCustomPage[];
   const navigation = useNavigation();
   const handleHostBack = () => navigation.goBack();
   // Once signed in, stay on the profile view so signing out pops back instead of
@@ -48,7 +49,7 @@ function ConfiguredSettingsAuthRouteScreen() {
       {isLoaded ? (
         hasBeenSignedIn ? (
           <UserProfileView
-            customPages={USER_PROFILE_CUSTOM_PAGES}
+            customPages={customPages}
             isDismissible={false}
             onHostBack={handleHostBack}
           />
