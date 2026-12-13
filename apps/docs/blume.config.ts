@@ -33,7 +33,7 @@ export default defineConfig({
   title: "Stego Docs",
   description:
     "How to install, use, and run Stego, the open-source control plane for coding agents.",
-  logo: { image: "/logo.svg", text: "Code", href: "https://t3.codes" },
+  logo: { image: "/logo.svg", text: "Stego", href: "https://t3.codes" },
   github: { owner: "pingdotgg", repo: "stego", dir: "apps/docs" },
   theme: { mode: "dark", toggle: false },
   content: { root: DOCS_ROOT },
