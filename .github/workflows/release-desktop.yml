@@ -303,6 +303,28 @@ jobs:
         with:
           tool: cargo-xwin@0.23.1
 
+      # cc-rs compiling C sources for MSVC targets (libsqlite3-sys in pool-core)
+      # shells out to `llvm-lib`, which cargo-xwin names unversioned. Current
+      # ubuntu-24.04 images only ship versioned LLVM binutils, so link the
+      # newest versioned tools onto PATH before any cargo-xwin build.
+      - name: Provide unversioned LLVM binutils for cargo-xwin
+        if: inputs.platform == 'win' && (steps.resource_monitor_cache.outputs.cache-hit != 'true' || steps.poold_cache.outputs.cache-hit != 'true')
+        shell: bash
+        run: |
+          if ! ls /usr/lib/llvm-*/bin/llvm-lib >/dev/null 2>&1 && ! command -v llvm-lib >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+          for tool in llvm-lib llvm-ar; do
+            if ! command -v "$tool" >/dev/null 2>&1; then
+              versioned="$(ls /usr/lib/llvm-*/bin/"$tool" 2>/dev/null | sort -V | tail -1)"
+              if [ -n "$versioned" ]; then
+                sudo ln -sf "$versioned" /usr/local/bin/"$tool"
+              fi
+            fi
+          done
+          command -v llvm-lib
+
       # Built here rather than inside the desktop build so the CLI archive,
       # which bundles the same binary, can be built and uploaded first.
       - name: Build resource monitor

@@ -389,6 +389,29 @@ jobs:
       - name: Install Chromium for server browser integration tests
         run: node apps/server/node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
 
+      # Usage and orchestration tests spawn the real pool daemon; without the
+      # binary they degrade or time out, so every shard needs it present. The
+      # key matches release-desktop.yml exactly, sharing entries with the
+      # desktop build rather than compiling twice per crates change.
+      - name: Cache stego-poold test binary
+        id: poold_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: crates/target/x86_64-unknown-linux-gnu/release/stego-poold
+          key: stego-poold-x86_64-unknown-linux-gnu-${{ hashFiles('crates/Cargo.toml', 'crates/Cargo.lock', 'crates/pool-core/Cargo.toml', 'crates/pool-core/src/**', 'crates/provcore/Cargo.toml', 'crates/provcore/src/**', 'crates/transcript-scan/Cargo.toml', 'crates/transcript-scan/src/**') }}
+
+      - name: Setup Rust for stego-poold
+        if: steps.poold_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build stego-poold for tests
+        if: steps.poold_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo build --locked --release --manifest-path crates/pool-core/Cargo.toml --target x86_64-unknown-linux-gnu
+
       - name: Test
         run: vp run --filter stego test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
 
