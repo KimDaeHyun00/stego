@@ -1,6 +1,6 @@
 {
   "3857000f74eeb22f": "Stego를 시작하지 못했습니다",
-  "eb7a98801da6a8d7": "이 T3 홈을 사용할 수 없습니다",
+  "17e2e45c862f8710": "이 Stego 홈을 사용할 수 없습니다",
   "0d4569fb5cff90e0": "새 버전을 확인하는 중…",
   "be924a534cb8ecc5": [
     "버전 ",
@@ -41,38 +41,38 @@
   "f39b14bc450764b9": "이번 실행에서는 Stego가 Windows 백엔드를 사용하고, 다음에 앱을 시작할 때 WSL을 다시 시도합니다.",
   "1d2cdba7f33a334f": "WSL 백엔드를 시작할 수 없습니다",
   "4560ec821ca3b814": "Stego를 열 수 있도록 Windows 백엔드로 전환합니다. WSL 배포판을 고친 후 설정 > 공유 및 액세스에서 WSL 백엔드를 다시 켜세요.",
-  "f5a3d1d5866fe044": "Another Stego server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's T3 home to each command. Then reopen Stego. You can also set a separate STEGO_HOME and pair with the running server.",
-  "efe0157100084b0e": [
-    "The Stego background service is using this T3 home (PID ",
+  "3aa85af668471c38": "백그라운드 서비스 같은 다른 Stego 서버가 이 데이터 디렉터리를 사용 중이거나, 이전 백그라운드 서비스가 이 디렉터리용으로 설정되어 있습니다. 해당 서버를 중지하거나 `t3 update`를 실행해 보세요. 이전 런처를 업데이트할 수 없으면 `t3 service uninstall`을 실행하고, 필요하면 최신 CLI의 `t3 service install`로 다시 설치하세요. `t3`이 없거나 오래되었으면 `npx t3@latest`를 사용하고, 각 명령에 서비스의 Stego 홈을 `--base-dir`로 전달하세요. 그런 다음 Stego를 다시 여세요. 별도의 STEGO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다.",
+  "f17b9dc7b6ce04ed": [
+    "Stego 백그라운드 서비스가 이 Stego 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    ", version ",
+    ", 버전 ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "). 이 Stego 홈을 `--base-dir`로 전달해 `t3 service uninstall`로 중지한 다음 Stego를 다시 여세요. 별도의 STEGO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
-  "9f0e4738008fd106": [
-    "The Stego background service is using this T3 home (PID ",
+  "e5dbfbfd987aeafb": [
+    "Stego 백그라운드 서비스가 이 Stego 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "). 이 Stego 홈을 `--base-dir`로 전달해 `t3 service uninstall`로 중지한 다음 Stego를 다시 여세요. 별도의 STEGO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
-  "360d2f11f8e310e4": [
-    "Another Stego server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
+  "8c1f87bb4493f6f5": [
+    "다른 Stego 서버(예: `t3 serve` 또는 SSH로 시작된 서버)가 이 Stego 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    ", version ",
+    ", 버전 ",
     ["version"],
-    "). If a Stego app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "). 다른 컴퓨터의 Stego 앱이 SSH로 서버를 시작했다면 해당 앱이 서버를 다시 시작합니다. 그곳에서 SSH 환경을 제거하거나 연결을 끊거나 앱을 종료하세요. 그런 다음 서버를 중지하고 Stego를 다시 여세요. 별도의 STEGO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
-  "ce916cab8647665e": [
-    "Another Stego server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
+  "310ee3e676877ede": [
+    "다른 Stego 서버(예: `t3 serve` 또는 SSH로 시작된 서버)가 이 Stego 홈을 사용 중입니다(PID ",
     ["pid"],
-    ", port ",
+    ", 포트 ",
     ["port"],
-    "). If a Stego app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "). 다른 컴퓨터의 Stego 앱이 SSH로 서버를 시작했다면 해당 앱이 서버를 다시 시작합니다. 그곳에서 SSH 환경을 제거하거나 연결을 끊거나 앱을 종료하세요. 그런 다음 서버를 중지하고 Stego를 다시 여세요. 별도의 STEGO_HOME을 설정하고 실행 중인 서버와 페어링할 수도 있습니다."
   ],
   "90ccaf218f2b1927": "화면 기록 설정",
   "bec9cd92b8557fb9": "손쉬운 사용 설정",

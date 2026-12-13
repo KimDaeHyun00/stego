@@ -2785,7 +2785,7 @@
   "805d4132c9755233": "버전을 아직 확인하지 않았습니다. 호스트를 다시 연결하고 버전을 확인하세요.",
   "ee8f10f9673d9aa2": "업데이트 대기 중입니다. 필요한 도구는 다음에 사용할 때 자동으로 설치됩니다. 호스트에 네트워크 액세스가 필요하며, 이전 설치는 대체용으로 사용되지 않습니다.",
   "97ecf466ac79272d": "필요한 도구는 필요할 때 자동으로 설치됩니다. 버전 확인은 아무것도 설치하거나 시작하지 않습니다.",
-  "6f99299bcc321604": "이 환경의 T3 서버가 자신과 SSH 호스트에 사용할 기기 도구 버전을 결정합니다. 최신 도구 버전을 받으려면 해당 서버를 업데이트하세요. 브라우저나 모바일 앱만 업데이트해서는 원격 서버가 업데이트되지 않습니다.",
+  "329506e708d9a44f": "이 환경의 Stego 서버는 자체와 SSH 호스트에서 사용할 디바이스 도구 버전을 선택합니다. 새 도구 버전을 받으려면 해당 서버를 업데이트하세요. 브라우저나 모바일 앱만 업데이트해도 원격 서버는 업데이트되지 않습니다.",
   "eb6ece736b73c30b": "환경 요청을 인증할 DPoP 서명자가 없습니다.",
   "1cc3606699b32265": "환경 요청 인증 증명을 만들 수 없습니다.",
   "80f2e896f90df81a": "환경이 연결되어 있지 않습니다.",
@@ -4053,12 +4053,12 @@
       "status",
       "select",
       {
-        "completed": "Created Stego threads",
-        "declined": "Declined to create Stego threads",
-        "failed": "Failed to create Stego threads",
-        "inProgress": "Creating Stego threads",
-        "other": "Creating Stego threads",
-        "stopped": "Stopped creating Stego threads"
+        "completed": "Stego 스레드를 생성했습니다",
+        "declined": "Stego 스레드 생성을 거부했습니다",
+        "failed": "Stego 스레드를 생성하지 못했습니다",
+        "inProgress": "Stego 스레드를 생성하는 중",
+        "other": "Stego 스레드를 생성하는 중",
+        "stopped": "Stego 스레드 생성을 중단했습니다"
       }
     ]
   ],
@@ -4067,12 +4067,12 @@
       "status",
       "select",
       {
-        "completed": "Started a Stego thread",
-        "declined": "Declined to start a Stego thread",
-        "failed": "Failed to start a Stego thread",
-        "inProgress": "Starting a Stego thread",
-        "other": "Starting a Stego thread",
-        "stopped": "Stopped starting a Stego thread"
+        "completed": "Stego 스레드를 시작했습니다",
+        "declined": "Stego 스레드 시작을 거부했습니다",
+        "failed": "Stego 스레드를 시작하지 못했습니다",
+        "inProgress": "Stego 스레드를 시작하는 중",
+        "other": "Stego 스레드를 시작하는 중",
+        "stopped": "Stego 스레드 시작을 중단했습니다"
       }
     ]
   ],
@@ -4081,12 +4081,12 @@
       "status",
       "select",
       {
-        "completed": "Listed Stego threads",
-        "declined": "Declined to list Stego threads",
-        "failed": "Failed to list Stego threads",
-        "inProgress": "Listing Stego threads",
-        "other": "Listing Stego threads",
-        "stopped": "Stopped listing Stego threads"
+        "completed": "Stego 스레드 목록을 확인했습니다",
+        "declined": "Stego 스레드 목록 확인을 거부했습니다",
+        "failed": "Stego 스레드 목록을 확인하지 못했습니다",
+        "inProgress": "Stego 스레드 목록을 확인하는 중",
+        "other": "Stego 스레드 목록을 확인하는 중",
+        "stopped": "Stego 스레드 목록 확인을 중단했습니다"
       }
     ]
   ],
@@ -4095,12 +4095,12 @@
       "status",
       "select",
       {
-        "completed": "Read a Stego thread",
-        "declined": "Declined to read a Stego thread",
-        "failed": "Failed to read a Stego thread",
-        "inProgress": "Reading a Stego thread",
-        "other": "Reading a Stego thread",
-        "stopped": "Stopped reading a Stego thread"
+        "completed": "Stego 스레드를 읽었습니다",
+        "declined": "Stego 스레드 읽기를 거부했습니다",
+        "failed": "Stego 스레드를 읽지 못했습니다",
+        "inProgress": "Stego 스레드를 읽는 중",
+        "other": "Stego 스레드를 읽는 중",
+        "stopped": "Stego 스레드 읽기를 중단했습니다"
       }
     ]
   ],
@@ -4109,12 +4109,12 @@
       "status",
       "select",
       {
-        "completed": "Sent to a Stego thread",
-        "declined": "Declined to send to a Stego thread",
-        "failed": "Failed to send to a Stego thread",
-        "inProgress": "Sending to a Stego thread",
-        "other": "Sending to a Stego thread",
-        "stopped": "Stopped sending to a Stego thread"
+        "completed": "Stego 스레드에 전송했습니다",
+        "declined": "Stego 스레드 전송을 거부했습니다",
+        "failed": "Stego 스레드에 전송하지 못했습니다",
+        "inProgress": "Stego 스레드에 전송하는 중",
+        "other": "Stego 스레드에 전송하는 중",
+        "stopped": "Stego 스레드 전송을 중단했습니다"
       }
     ]
   ],
@@ -4123,12 +4123,12 @@
       "status",
       "select",
       {
-        "completed": "Waited for a Stego thread",
-        "declined": "Declined to wait for a Stego thread",
-        "failed": "Failed to wait for a Stego thread",
-        "inProgress": "Waiting for a Stego thread",
-        "other": "Waiting for a Stego thread",
-        "stopped": "Stopped waiting for a Stego thread"
+        "completed": "Stego 스레드 대기가 완료되었습니다",
+        "declined": "Stego 스레드 대기를 거부했습니다",
+        "failed": "Stego 스레드를 기다리지 못했습니다",
+        "inProgress": "Stego 스레드를 기다리는 중",
+        "other": "Stego 스레드를 기다리는 중",
+        "stopped": "Stego 스레드 대기를 중단했습니다"
       }
     ]
   ],
@@ -4165,12 +4165,12 @@
       "status",
       "select",
       {
-        "completed": "Requested an interrupt of a Stego thread",
-        "declined": "Declined to interrupt a Stego thread",
-        "failed": "Failed to interrupt a Stego thread",
-        "inProgress": "Interrupting a Stego thread",
-        "other": "Interrupting a Stego thread",
-        "stopped": "Stopped interrupting a Stego thread"
+        "completed": "Stego 스레드 실행 중단을 요청했습니다",
+        "declined": "Stego 스레드 실행 중단을 거부했습니다",
+        "failed": "Stego 스레드 실행을 중단하지 못했습니다",
+        "inProgress": "Stego 스레드 실행을 중단하는 중",
+        "other": "Stego 스레드 실행을 중단하는 중",
+        "stopped": "Stego 스레드 실행 중단 작업을 중지했습니다"
       }
     ]
   ],
@@ -4823,12 +4823,12 @@
       "status",
       "select",
       {
-        "completed": "Updated Stego thread metadata",
-        "declined": "Declined to update Stego thread metadata",
-        "failed": "Failed to update Stego thread metadata",
-        "inProgress": "Updating Stego thread metadata",
-        "other": "Updating Stego thread metadata",
-        "stopped": "Stopped updating Stego thread metadata"
+        "completed": "Stego 스레드 메타데이터를 업데이트했습니다",
+        "declined": "Stego 스레드 메타데이터 업데이트를 거부했습니다",
+        "failed": "Stego 스레드 메타데이터를 업데이트하지 못했습니다",
+        "inProgress": "Stego 스레드 메타데이터를 업데이트하는 중",
+        "other": "Stego 스레드 메타데이터를 업데이트하는 중",
+        "stopped": "Stego 스레드 메타데이터 업데이트를 중단했습니다"
       }
     ]
   ],
@@ -5215,7 +5215,7 @@
   "dd4c9171aa1932db": "컨텍스트 넘겨줌",
   "93518930036bf744": "스레드 포크됨",
   "680804065f42e3a9": "스레드 생성됨",
-  "40a7e6fe2f6fce24": "T3 팀에 보내는 피드백",
+  "8e11af46cbbcf253": "Stego 팀에 보내는 피드백",
   "fd895c390f33d87d": "이 스레드 이동",
   "804788512db53b4b": [["target"], " 연결"],
   "3731506899160dae": "도구 호출",
@@ -5324,10 +5324,10 @@
   "fb0a3a731adc2968": "이 링크는 Stego가 읽을 수 없는 풀 리퀘스트를 가리킵니다.",
   "7e2a2a42f64ae9aa": "이 링크에는 프롬프트가 없습니다.",
   "3113aed19dcf3969": "이 링크는 Stego가 읽을 수 없는 저장소를 가리킵니다.",
-  "f6dd82054d2c8b75": [
-    "녹음을 멈추면 ",
+  "741d395b5bd5b7fd": [
+    "중지하면 ",
     ["environment"],
-    "이(가) 녹음을 OpenRouter로 보냅니다. 모델을 실행할 곳은 OpenRouter가 정합니다. T3는 데이터 보존 안 함을 요청하지만, OpenRouter 계정 설정에 따라 안전 목적 보존이 허용될 수 있습니다."
+    " 환경이 녹음을 OpenRouter로 보냅니다. OpenRouter가 모델을 실행할 주체를 선택합니다. Stego는 데이터를 보존하지 않도록 요청하지만, OpenRouter 계정에서는 안전 보존이 허용될 수 있습니다."
   ],
   "3dddfb8a85fbfab9": [
     "녹음을 멈추면 ",
@@ -9349,7 +9349,7 @@
   "65f3b974446a77d7": "링크 복사",
   "46f3ce2313cc1fbf": "스레드에 연결",
   "3891abbe6d922b98": "스레드에서 연결 해제",
-  "4e0710d19dfc2e7e": "이 보고서를 T3 팀에 보낼까요?",
+  "919bfa904a7ae6c0": "이 보고서를 Stego 팀에 보낼까요?",
   "87d0ae0723ba75d1": "이 내용만 이 컴퓨터에서 전송됩니다. 보내기를 누르기 전에는 아무것도 전송되지 않습니다.",
   "bf19826f81484328": "대화 포함",
   "ddb7e6f8ce99e657": "이 컴퓨터에서 에이전트를 실행할 수 있는 사람만 보고서를 보내거나 거절할 수 있습니다.",
@@ -12298,8 +12298,8 @@
   "6241613a3f318352": "Control UI를 연 다음 +와 Plugins를 선택하고 Add MCP server를 선택하세요.",
   "32d4f2bfe10b233d": "URL을 붙여 넣고 Streamable HTTP와 OAuth를 선택하세요.",
   "5788fa069068d1f3": "Settings → MCP에서 해당 항목의 Sign in을 선택하세요.",
-  "0cef19be54345496": "Add stego under mcp_servers in ~/.hermes/config.yaml, with the URL and auth: oauth.",
-  "5bcbe06ec4c24c52": "Run hermes mcp login stego.",
+  "0cef19be54345496": "~/.hermes/config.yaml의 mcp_servers 아래에 URL과 auth: oauth를 포함해 stego를 추가하세요.",
+  "5bcbe06ec4c24c52": "hermes mcp login stego를 실행하세요.",
   "6ab787ab74ebe25a": "원격 호스트에서는 요청할 때 최종 URL을 다시 붙여 넣으세요.",
   "e6f1128f8a926ccc": "OAuth를 사용하는 원격 MCP 서버를 추가하세요.",
   "40c30cb1f107e528": ["URL 복사 후 ", ["app"], " 열기"],
@@ -12895,14 +12895,14 @@
       "plural",
       {
         "one": [
-          "Stego removed ",
+          "Stego가 숨겨진 문자 ",
           ["count"],
-          " hidden character. Read the prompt before you send it."
+          "개를 제거했습니다. 보내기 전에 프롬프트를 확인하세요."
         ],
         "other": [
-          "Stego removed ",
+          "Stego가 숨겨진 문자 ",
           ["count"],
-          " hidden characters. Read the prompt before you send it."
+          "개를 제거했습니다. 보내기 전에 프롬프트를 확인하세요."
         ]
       }
     ]
@@ -15588,7 +15588,7 @@
   "90f46dbf8782cfde": "연결",
   "2c2103f711ffceb5": "브라우저에서 로그인 시도",
   "f2400365e53495c3": "다른 연결 방법",
-  "90ad13e5c4703e22": "자동으로 돌아오려면 T3 데스크톱을 사용하세요",
+  "f47e672720cccb4f": "자동 복귀에 Stego 데스크톱 사용",
   "ee07cdc25d1562d0": "Codex 업데이트",
   "c4e68ca143d1cb28": "계정 변경",
   "d356add77d113720": "연결 끊기",
@@ -16000,7 +16000,7 @@
   "e2ac02a6e1c73828": [["signal"], "을(를) 보내지 못했습니다."],
   "ce6972cd8f367f64": [["signal"], "을(를) 보낼 수 없습니다"],
   "ffdd21efa04271ce": "프로세스가 이미 종료되었습니다",
-  "9dc8e988e685158a": "이 프로세스는 T3 Server의 자식 프로세스가 아닙니다. 이미 종료되었을 수 있습니다.",
+  "2135b59130e85c9b": "이 프로세스는 Stego 서버의 자식이 아닙니다. 이미 종료되었을 수 있습니다.",
   "ed33043f6024489c": "진단을 보려면 환경을 연결하세요.",
   "09dcfad3da6317c4": "진단 액세스 확인 중…",
   "3eb589386105b027": "실행 중인 프로세스",
@@ -16715,9 +16715,9 @@
   "30744965b7824336": "끔",
   "67b629d0f2dcabdb": "내가 요청할 때",
   "7649181bd2173f19": "자동",
-  "a0027242afc82925": "에이전트가 T3 팀에 피드백을 보내지 않습니다.",
-  "75405315f1ae2129": "요청하면 에이전트가 Stego에 관한 짧은 보고서를 보여주고, 승인하면 T3 팀에 보냅니다.",
-  "22d5dfcce55b1dc0": "에이전트가 직접 겪은 Stego 문제도 보고합니다. 예를 들어 T3 도구가 실패한 경우입니다.",
+  "2fb5b964f7208e31": "에이전트는 Stego 팀에 피드백을 보내지 않습니다.",
+  "3c1ac5a5d48fe999": "요청하면 에이전트가 Stego에 대한 짧은 보고서를 보여주고, 승인하면 Stego 팀에 보냅니다.",
+  "fee48c5ea68dbed2": "에이전트는 실패한 Stego 도구처럼 Stego 사용 중 발생한 문제도 스스로 보고합니다.",
   "9d32746c0e493ffb": "베타",
   "305873990baf4738": "사이드바 스레드를 프로젝트 폴더로 묶습니다. 고정된 스레드는 맨 위에, 다시 알림과 정리됨은 폴더 아래에 유지됩니다.",
   "ccc1e5c173b087a2": "단순 사이드바(프로젝트별 그룹화)",
@@ -16726,7 +16726,7 @@
   "2925b54de8a40990": "브라우저에서 실시간으로 지켜보고 승인한 메시지를 보낼 수 있는 게스트와 스레드를 공유합니다. 게스트 링크를 사용하려면 Stego Connect에 로그인하세요.",
   "8d64869059ad6f90": "게스트 링크",
   "1c1929d5704758d3": "연결된 환경",
-  "612cd1682e2c6ea7": "이 서버 T3 홈의 workflows 폴더에 있는 파일로 여러 단계의 워크플로를 실행합니다. 명령 팔레트에서 엽니다. 꺼져 있는 동안에는 그 폴더의 어떤 것도 실행되지 않으며, 실행은 다시 켤 때까지 기다립니다.",
+  "01b229bb67ddf57a": "이 서버의 Stego 홈에 있는 workflows 폴더의 파일에서 여러 단계의 워크플로를 실행합니다. 명령 팔레트에서 열 수 있습니다. 끄면 해당 폴더의 어떤 것도 실행되지 않으며, 실행은 다시 켜질 때까지 기다립니다.",
   "b43641ed4dc3539a": "워크플로",
   "1740c3938dd7faa9": "각 워크플로가 기록에 보관하는 건너뛴 실행 수입니다. 오래된 건너뛴 실행은 삭제되며, 무언가를 수행한 실행은 항상 보관됩니다.",
   "a8db80235fa5f820": "보관할 건너뛴 실행을 기본값으로 재설정",
@@ -16737,7 +16737,7 @@
   "d83b6b95d21df59c": "에이전트가 Stego를 거쳐 HTTP MCP 서버에 연결합니다. Stego가 로그인하고 로그인 정보를 에이전트 설정에 남기지 않습니다. 다른 곳에서 로그인한 서버는 여기서 다시 로그인합니다. 열려 있는 스레드는 에이전트가 다시 시작될 때 전환됩니다.",
   "889c35cc22f62748": "MCP 게이트웨이",
   "a9a30551ce8c448f": "Simlock 기기 호스트",
-  "852caba091be79ab": "Mac에서 모든 파일을 쓰는 대신 T3 홈 폴더에 캐시된 체크아웃에서 새 워크트리를 복제합니다. 불가능하면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시가 삭제됩니다.",
+  "7f0af10f6f085276": "Mac에서는 모든 파일을 새로 쓰는 대신 Stego 홈 폴더에 캐시된 체크아웃에서 새 worktree를 복제합니다. 캐시를 사용할 수 없으면 Git의 일반 체크아웃을 사용합니다. 끄면 캐시를 삭제합니다.",
   "eaa192350a5a77de": "빠른 워크트리 체크아웃",
   "c883c4e2a030429c": "선택한 컴퓨터의 에이전트 피드백 모드가 서로 다릅니다.",
   "81db114dcfa23e26": "에이전트 피드백",
@@ -17902,7 +17902,7 @@
   "400a0f9306c4cf67": "렌더러",
   "c087e1da0dc9378b": "Electron 유틸리티",
   "3cbac41eddac50a5": "모니터",
-  "82d18b1120d49c38": "T3 프로세스",
+  "5df9872201bddf10": "Stego 프로세스",
   "addc78bb457301d6": "스토리지 바이트",
   "dbcb24b060cb8669": "논리 바이트",
   "002cdca641ce0cb6": "모든 I/O 바이트",
@@ -18016,7 +18016,7 @@
   "cd6fd6913adfa373": "횟수",
   "4d05417a58dd4fc2": "아직 기록된 계측 애플리케이션 I/O가 없습니다.",
   "ca04162de1fbce83": "원격 분석 스냅샷 새로 고침",
-  "2b067fba95e3312b": "T3 시스템 사용량",
+  "eb750a7748f079e8": "Stego 시스템 리소스 사용량",
   "68adbf70a881158a": "서버, 제공자, 터미널, 데스크톱 프로세스, 모니터 자체의 실시간 네이티브 카운터입니다.",
   "d8aa38c63052c605": "모니터 다시 시도",
   "1486685f8451aff4": "호스트 상태",
@@ -18033,7 +18033,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "작업별 논리 바이트",
-  "1f9cf5bf4b81c465": "네이티브 카운터는 어떤 프로세스가 읽거나 쓰는지 식별합니다. 이 애플리케이션 수준 카운터는 알려진 T3 작업을 식별하므로 프로세스 급증을 특정 저장 및 로깅 경로와 연관 지을 수 있습니다.",
+  "0a4cf91538a642b4": "네이티브 카운터는 어떤 프로세스가 읽거나 쓰는지 식별합니다. 이러한 애플리케이션 수준 카운터는 알려진 Stego 작업을 식별해 프로세스 급증을 특정 영속화 및 로깅 경로와 연관시킬 수 있습니다.",
   "213b8e592a1733ae": "새 기기 승인이 꺼져 있으므로 Stego Connect 계정에 로그인한 취소된 기기가 스스로 다시 연결할 수 있습니다.",
   "080160002915c666": "새 기기 승인 필요",
   "73dd0f86f5363431": "기기가 다시 연결하려면 여기에서 승인을 받아야 합니다.",
@@ -18058,7 +18058,7 @@
       }
     ]
   ],
-  "356a351409aa54b5": [["label"], " 서버"],
+  "4120a9c129da06b7": [["label"], " server"],
   "7c16da895b8f6c2a": "업데이트",
   "36fe056f9e13d36f": [["label"], " 고정 해제"],
   "b71568956ab7ff02": [["label"], " 고정"],
@@ -19012,7 +19012,7 @@
   "87826b0c9c56666e": "숨기기 도구 호출 명령 편집 검색 작업 로그 활동 조용한 채팅 젠 최종 답변만",
   "c5fe746ec731243f": "접근성 a11y 화면 낭독기 nvda jaws voiceover orca 내레이터 음성 알림 소리 내어 읽기 메시지 활동 단계",
   "6a6e92b79568d715": "접근성 a11y 화면 낭독기 nvda jaws voiceover orca 내레이터 창 제목 탭 제목 alt tab 작업 표시줄 스레드 상태 순서 작업 중 승인",
-  "88a0f175a2ee5030": "베타 공유 게스트 초대 링크 팀원 지켜보기 T3 Connect 터널",
+  "95f1c9bd529e125e": "베타 공유 게스트 초대 링크 팀원 보기 stego connect 터널",
   "5100b41c18d510a4": "베타 다른 머신 연결 vps 피어 에이전트 원격 작업 위임",
   "250a9fc4b7e8bbda": "베타 워크플로 workflow 지속 실행 자동화 단계 일정 webhook 폴더",
   "ad9c3407cab83d7a": "워크플로 기록 보관 삭제 오래된 건너뛴 실행 webhook workflow history retention skipped runs",
@@ -19105,7 +19105,7 @@
   "ae8232a856c7a755": "OpenTelemetry 내보내기",
   "4a235d1b7925d25e": "OTel OTLP 원격 분석 내보내기 엔드포인트 로그 추적 메트릭 Grafana",
   "ed563ada609c0b4a": "로그 추적 프로세스 리소스 기록 실패 스팬 cpu 메모리",
-  "6d39b0ef101b8992": "보고 버그 문제 t3 팀 보내기 피드백 에이전트 도구 자동 내가 요청할 때",
+  "f19241096290c2b4": "버그 신고 문제 stego 팀 피드백 보내기 에이전트 도구 자동 요청",
   "5201b8c26ff58c79": "키보드 단축키 핫키 명령 바인딩 json",
   "fd99201d73f2bd1d": "창 캡처 스크린샷",
   "e3a45cb8f4591ace": "앱 텍스트 포함",
@@ -19177,15 +19177,15 @@
   "8e35418e7d8df684": "관리형 터널 클라우드 다른 기기 원격 터널 한도 T3 Chat",
   "cbd886a9eb4918dc": "MCP URL",
   "7d0153532b939385": "외부 에이전트 chatgpt claude codex 호스팅 봇 oauth 서버 주소 복사",
-  "837fdf5088c8882a": "T3 Connect 기기 승인 거부 신뢰 취소 페어링 코드 보안 계정",
+  "6bbd827b983b1a88": "stego connect 기기 승인 거부 신뢰 해제 페어링 코드 보안 계정",
   "8ff171e5aaff7018": "오프라인 동안 웹후크 보관",
-  "60669bf712200346": "웹후크 자동화 오프라인 대기열 메일함 T3 Connect",
+  "9b73080c1c0bcc43": "웹훅 자동화 오프라인 큐 사서함 stego connect",
   "2871d7ead7da3488": "모바일 푸시 알림 실시간 현황 클라우드 터널",
   "918229b38ab2c831": "미리보기 터널",
   "f3ad6fb1c4a347e5": "localhost 루프백 포트 포워딩 이 기기에서 열기 브라우저 탭 스트리밍 보안 port forwarding",
   "c9830652a255727f": "연결 서버 백엔드 로컬 원격 액세스 관리 권한 범위 페어링 링크 QR 코드 인증된 클라이언트 세션 취소 엔드포인트",
   "7a08bf5ecf7df3eb": "다른 머신 연결 피어 vps 에이전트 원격 작업 넘기기 페어링 코드",
-  "e20f0878193be8ee": "추가 페어링 백엔드 호스트 코드 ssh 구성 에이전트 터널 저장됨 T3 Connect",
+  "5f27d4d4e0ac266d": "추가 페어링 백엔드 호스트 코드 ssh 설정 에이전트 터널 저장됨 stego connect",
   "4bfcc5874edbfbc4": "부하 분산",
   "71d313d6073a3f20": "자동 머신 환경 리소스 cpu 메모리 용량 선호도 가중치 공유 프로젝트",
   "27c0cd860622936f": "풀 리퀘스트 공유",
@@ -19865,7 +19865,7 @@
   "4d6851557ad60082": "커밋되지 않은 변경 사항",
   "768b9a26068535b1": "편집된 추적 파일",
   "80efb3b748eec039": ["모든 머신에서 ", ["counts"]],
-  "a075d846d0c9faef": "새 워크트리가 만들어지는 폴더로, D:\\worktrees 또는 ~/worktrees처럼 어느 드라이브든 지정할 수 있습니다. 기존 워크트리는 그대로 유지됩니다. T3 홈 폴더를 사용하려면 비워 두세요.",
+  "cf0f2a9b5c23e37a": "새 worktree가 생성되는 폴더로, D:\\worktrees나 ~/worktrees처럼 어떤 드라이브든 지정할 수 있습니다. 기존 worktree는 현재 위치에 유지됩니다. 비워 두면 Stego 홈 폴더를 사용합니다.",
   "d8db23c37e3b4683": "워크트리 위치 기본값으로 재설정",
   "95e2dbc011342486": [["label"], " 줄이기"],
   "d3f2820b22c3cd5c": [["label"], "(일)"],
