@@ -361,7 +361,7 @@ jobs:
           STEGO_CLIENT_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/client-wire-benchmark.json
         run: |
           set -o pipefail
-          filters=(--filter '!t3' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web')
+          filters=(--filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web')
           if [[ -n "$TEST_PACKAGES" ]]; then
             filters=()
             for package in $TEST_PACKAGES; do filters+=(--filter "$package"); done

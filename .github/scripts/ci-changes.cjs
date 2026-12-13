@@ -21,14 +21,14 @@ const RUNS_EVERYTHING = [
 // Includes cross-package reads absent from package.json dependencies.
 const EXTRA_OWNERS = [
   // Vite configs and tsconfigs of these apps import scripts/lib directly.
-  [/^scripts\/lib\//, ["@stego-dev/desktop", "@stego-dev/mobile", "@stego-dev/web", "t3"]],
+  [/^scripts\/lib\//, ["@stego-dev/desktop", "@stego-dev/mobile", "@stego-dev/web", "stego"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@stego-dev/scripts"]],
   [/^native\/browser-secret\//, ["@stego-dev/desktop"]],
   [/^native\/kde-snap-shot\//, ["@stego-dev/desktop"]],
   [/^native\/libghostty-vt\//, ["@stego-dev/web", "@stego-dev/mobile-nitro"]],
   // apps/server/src/cloud/ConnectReachability.test.ts checks the guide's headings.
-  [/^docs\/user\/stego-connect-troubleshooting\.md$/, ["t3"]],
+  [/^docs\/user\/stego-connect-troubleshooting\.md$/, ["stego"]],
   // apps/mobile-nitro imports/bundles/symlinks shared catalogs, assets, browser streams, and native sources from apps/mobile.
   [/^apps\/mobile\/gt\.config\.json$/, ["@stego-dev/mobile-nitro"]],
   [/^apps\/mobile\/src\/i18n\/translations\//, ["@stego-dev/mobile-nitro"]],
@@ -48,18 +48,18 @@ const RUST = /^(native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)|crat
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
-  "@stego-dev/evals": ["t3"],
+  "@stego-dev/evals": ["stego"],
   "@stego-dev/provider-pi": ["@stego-dev/client-runtime"],
   "@stego-dev/scripts": [
     "@stego-dev/desktop",
     "@stego-dev/mobile",
     "@stego-dev/web",
-    "t3",
+    "stego",
     "@stego-dev/provider-cursor",
   ],
 };
 // The server bundles the web build without importing it.
-const BUILD_ONLY_DEPS = { t3: ["@stego-dev/web"] };
+const BUILD_ONLY_DEPS = { stego: ["@stego-dev/web"] };
 
 const MOBILE_NATIVE =
   /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
@@ -79,7 +79,7 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
-const OWN_TEST_JOB = new Set(["t3", "@stego-dev/web", "@stego-dev/monorepo"]);
+const OWN_TEST_JOB = new Set(["stego", "@stego-dev/web", "@stego-dev/monorepo"]);
 
 function readWorkspace() {
   const patterns = [];
@@ -130,7 +130,7 @@ function ownersOf(file, packages) {
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
   if (RUST.test(file))
     return file.startsWith("crates/")
-      ? ["t3", "@stego-dev/scripts", ...extra]
+      ? ["stego", "@stego-dev/scripts", ...extra]
       : ["@stego-dev/scripts", ...extra];
 
   const owner = packages
@@ -192,13 +192,13 @@ function decide(files, packages, full) {
     affected: [...affected].sort(),
     outputs: {
       typecheck: affected.size > 0,
-      build: has("@stego-dev/desktop") || has("t3") || has("@stego-dev/web") || desktopLaunch,
+      build: has("@stego-dev/desktop") || has("stego") || has("@stego-dev/web") || desktopLaunch,
       desktop_launch: desktopLaunch,
       test: tested.length > 0,
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
       test_web: has("@stego-dev/web"),
-      test_server: has("t3"),
+      test_server: has("stego"),
       rust: everything || rust,
       release_smoke: scriptsChanged,
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
