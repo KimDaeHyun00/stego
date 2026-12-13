@@ -161,6 +161,11 @@ describe("ProviderIngestionMirror", () => {
     () =>
       Effect.gen(function* () {
         const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "stego-fake-poold-"));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true })).pipe(
+            Effect.ignore,
+          ),
+        );
         const fakePath = NodePath.join(directory, "fake-poold.mjs");
         NodeFS.writeFileSync(
           fakePath,
@@ -175,34 +180,36 @@ describe("ProviderIngestionMirror", () => {
           { mode: 0o755 },
         );
         const environment = mirrorEnvironment({ STEGO_POOLD_PATH: launcher });
-        const service = yield* ProviderIngestionMirror.ProviderIngestionMirror.pipe(
-          Effect.provide(layerMirror(environment)),
-        );
-        const scope = yield* Scope.make();
-        const first = yield* service
-          .openCodexSession({ providerSessionId: "death-session" })
-          .pipe(Effect.provideService(Scope.Scope, scope));
-        assert.equal(Option.isSome(first), true);
-        if (Option.isNone(first)) throw new Error("fake daemon did not open");
-        const handle = yield* makePeer;
-        const context = yield* Layer.buildWithScope(
-          CodexClient.layerChildProcess(handle, { incoming: "external" }),
-          scope,
-        );
-        const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
-          Effect.provide(context),
-        );
-        yield* first.value
-          .attach({ handle, client })
-          .pipe(Effect.provideService(Scope.Scope, scope));
-        yield* initialize(client).pipe(Effect.ignore);
-        const exit = yield* Effect.exit(client.awaitTermination.pipe(Effect.timeout("3 seconds")));
-        assert.equal(Exit.isFailure(exit), true);
-        const second = yield* service
-          .openCodexSession({ providerSessionId: "after-death" })
-          .pipe(Effect.provideService(Scope.Scope, scope));
-        assert.equal(Option.isNone(second), true);
-        yield* Scope.close(scope, Exit.void);
+        yield* Effect.gen(function* () {
+          const service = yield* ProviderIngestionMirror.ProviderIngestionMirror;
+          const scope = yield* Scope.make();
+          const first = yield* service
+            .openCodexSession({ providerSessionId: "death-session" })
+            .pipe(Effect.provideService(Scope.Scope, scope));
+          assert.equal(Option.isSome(first), true);
+          if (Option.isNone(first)) throw new Error("fake daemon did not open");
+          const handle = yield* makePeer;
+          const context = yield* Layer.buildWithScope(
+            CodexClient.layerChildProcess(handle, { incoming: "external" }),
+            scope,
+          );
+          const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+            Effect.provide(context),
+          );
+          yield* first.value
+            .attach({ handle, client })
+            .pipe(Effect.provideService(Scope.Scope, scope));
+          yield* initialize(client).pipe(Effect.ignore);
+          const exit = yield* Effect.exit(
+            client.awaitTermination.pipe(Effect.timeout("3 seconds")),
+          );
+          assert.equal(Exit.isFailure(exit), true);
+          const second = yield* service
+            .openCodexSession({ providerSessionId: "after-death" })
+            .pipe(Effect.provideService(Scope.Scope, scope));
+          assert.equal(Option.isNone(second), true);
+          yield* Scope.close(scope, Exit.void);
+        }).pipe(Effect.scoped, Effect.provide(layerMirror(environment)));
       }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 });
