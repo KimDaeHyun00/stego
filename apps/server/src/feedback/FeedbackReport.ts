@@ -124,8 +124,8 @@ export class FeedbackStorageError extends Schema.TaggedError<FeedbackStorageErro
   }
 }
 
-/** The MCP client label `t3 feedback` signs in with, so its reports count as `cli`. */
-export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
+/** The MCP client label `stego feedback` signs in with, so its reports count as `cli`. */
+export const FEEDBACK_CLI_CLIENT_LABEL = "stego feedback cli";
 
 /** Listed `stego` command paths a report may name. */
 const T3_CLI_COMMANDS: ReadonlyArray<string> = [
@@ -219,8 +219,10 @@ export type FeedbackInput = typeof FeedbackInput.Type;
 export type FeedbackReport = typeof FeedbackReport.Type;
 
 // The shared resolver knows the presented tools; the prefix covers the rest, such as these.
-// Codex also registers `stego-direct` for T3 tools it keeps out of Code Mode.
-const T3_PREFIX = /^(?:mcp__t3[-_]?code(?:[-_]direct)?__|t3[-_]?code(?:[-_]direct)?[.:/])/iu;
+// Codex also registers `stego-direct` for T3 tools it keeps out of Code Mode. Bare tool names
+// keep their `stego_` word: only a wrapped (`mcp__stego__`) or namespaced (`stego.`) form strips.
+const T3_PREFIX =
+  /^(?:mcp__(?:stego|t3[-_]?code)(?:[-_]direct)?__|(?:stego|t3[-_]?code)(?:[-_]direct)?[.:/])/iu;
 
 /** The bare name of a registered T3 tool however a provider prefixed it, else undefined. */
 export const resolveT3ToolName = (name: string, toolNames: ReadonlyArray<string>) => {

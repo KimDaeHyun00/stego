@@ -417,10 +417,14 @@ it.effect("scrubs the caller's private values and sends only the event contract"
         },
         true,
       );
+      // Values under three characters are never redacted (they would redact ordinary words),
+      // so a short username, such as a one-syllable one, stays in the text as it is.
+      const username = NodeOS.userInfo().username;
+      const asUser = username.trim().length >= 3 ? "[redacted]" : username;
       expect(local).toMatchObject({
         kind: "other",
         subject: "stego_thread_read",
-        expected: "Reading [redacted] on [redacted] as [redacted]",
+        expected: `Reading [redacted] on [redacted] as ${asUser}`,
         actual: "[redacted] in [redacted] with [redacted]",
         workaround: "x".repeat(300),
         userRequested: true,
@@ -435,14 +439,14 @@ it.effect("scrubs the caller's private values and sends only the event contract"
       expect(closed.conversationTrace).toBeUndefined();
 
       yield* Ref.set(telemetry, true);
-      const sent = yield* feedback.submit({ ...input, subject: "t3 thread show" }, fromThread);
+      const sent = yield* feedback.submit({ ...input, subject: "stego thread show" }, fromThread);
       expect("sent" in sent && sent.sent).toBe(true);
       expect(yield* Ref.get(events)).toEqual([
         [
           "agent.feedback",
           {
             kind: "bug",
-            subject: "t3 thread show",
+            subject: "stego thread show",
             userRequested: false,
             trace: null,
             source: "mcp",
@@ -483,7 +487,7 @@ it.effect("scrubs the caller's private values and sends only the event contract"
         { subject: "stego_thread_read", userRequested: false, sent: false, threadId: null },
         { subject: "stego_thread_read", userRequested: false, sent: true, threadId },
         { subject: "general", userRequested: false, sent: true, threadId: null },
-        { subject: "t3 thread show", userRequested: false, sent: true, threadId },
+        { subject: "stego thread show", userRequested: false, sent: true, threadId },
         { subject: "stego_thread_read", userRequested: true, sent: false, threadId },
       ]);
     }).pipe(Effect.provide(layer));
@@ -581,7 +585,7 @@ it.effect(
         expect((yield* Effect.flip(feedback.submit(input, fromThread))).message).toBe(
           "This turn already sent 3 agent feedback reports; nothing was sent.",
         );
-        // Outside a turn, such as `t3 feedback`, 10 an hour.
+        // Outside a turn, such as `stego feedback`, 10 an hour.
         const fromCli = { source: "cli" as const };
         yield* Effect.replicateEffect(feedback.submit(input, fromCli), 10, { discard: true });
         expect((yield* Effect.flip(feedback.submit(input, fromCli))).message).toBe(
