@@ -192,7 +192,7 @@ describe("linkableMachines", () => {
       links: [],
       connect: new Map([[box.environmentId, discovered(box.environmentId, "Box")]]),
     });
-    expect(listed?.urls).toEqual(["https://environment-box.t3.example"]);
+    expect(listed?.urls).toEqual(["https://environment-box.stego.example"]);
     // Until discovery has found it, there is no address to offer.
     expect(
       linkableMachines({
@@ -231,7 +231,7 @@ describe("linkableMachines", () => {
       connected: false,
       connectOnly: true,
       linked: false,
-      urls: ["https://environment-mini.t3.example"],
+      urls: ["https://environment-mini.stego.example"],
     });
     expect(listed[2]).toMatchObject({ machine: "server", linked: true });
 

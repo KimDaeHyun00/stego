@@ -160,7 +160,7 @@ describe("findPromptLinkProjects", () => {
         repositoryIdentity: identity("github.com/pingdotgg/t3code", "github.com/me/stego"),
       },
       { id: "none", repositoryIdentity: null },
-      { id: "recent", repositoryIdentity: identity("github.com/PingDotGG/Stego") },
+      { id: "recent", repositoryIdentity: identity("github.com/PingDotGG/T3Code") },
       { id: "older", repositoryIdentity: identity("github.com/pingdotgg/t3code") },
     ];
     const ids = (path: string) =>

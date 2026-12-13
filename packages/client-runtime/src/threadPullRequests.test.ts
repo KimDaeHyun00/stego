@@ -204,7 +204,7 @@ describe("chain selection and badge state", () => {
 describe("threadSearchPullRequests", () => {
   const branchPullRequest = {
     projectId: ProjectId.make("project"),
-    repository: "PingDotGG/Stego",
+    repository: "PingDotGG/T3Code",
     number: 42,
     url: "https://github.com/pingdotgg/t3code/pull/42",
   };

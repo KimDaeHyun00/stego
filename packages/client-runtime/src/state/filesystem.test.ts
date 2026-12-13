@@ -104,7 +104,7 @@ describe("filesystem browse model", () => {
     });
     expect(getFilesystemBrowseTabCompletion([], "x")).toBeNull();
     // The list also shows substring and fuzzy matches; Tab completes only the typed name.
-    expect(getFilesystemBrowseTabCompletion([entry("stego"), entry("my-stego")], "t3")).toEqual({
+    expect(getFilesystemBrowseTabCompletion([entry("stego"), entry("my-stego")], "st")).toEqual({
       name: "stego",
       isComplete: true,
     });
@@ -114,7 +114,7 @@ describe("filesystem browse model", () => {
         "op",
       ),
     ).toEqual({ name: "Open", isComplete: false });
-    expect(getFilesystemBrowseTabCompletion([entry("stego")], "tcd")).toBeNull();
+    expect(getFilesystemBrowseTabCompletion([entry("stego")], "sgo")).toBeNull();
     // A decomposed and a composed name share their composed prefix.
     expect(
       getFilesystemBrowseTabCompletion([entry("e\u0301clair"), entry("\u00e9cole")], "\u00e9"),
@@ -168,9 +168,9 @@ describe("browse entry filtering", () => {
     filterFilesystemBrowseEntries(entries, query).visibleEntries.map((entry) => entry.name);
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["stego", "Stego-old", "my-stego"]);
-    expect(names("t3c")).toEqual(["stego", "Stego-old", "my-stego"]);
-    expect(names("tcd")).toEqual(["stego", "Stego-old", "my-stego"]);
+    expect(names("ego")).toEqual(["stego", "Stego-old", "my-stego"]);
+    expect(names("ste")).toEqual(["stego", "Stego-old", "my-stego"]);
+    expect(names("sgo")).toEqual(["stego", "Stego-old", "my-stego"]);
     expect(names("xyz")).toEqual([]);
   });
 });
