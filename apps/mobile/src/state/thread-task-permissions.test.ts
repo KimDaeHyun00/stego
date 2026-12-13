@@ -24,7 +24,7 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@stego-dev/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@stego-dev/client-runtime/state/thread-requests";
-import { DateTime } from "effect";
+import * as DateTime from "effect/DateTime";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -112,7 +112,7 @@ vi.mock("@stego-dev/client-runtime/state/context-window", async (importOriginal)
 }));
 vi.mock("../lib/clock", () => ({ useNowMinuteMs: () => 0 }));
 vi.mock("../lib/attachmentUpload", async () => {
-  const { Effect } = await import("effect");
+  const Effect = await import("effect/Effect");
   return {
     prepareTurnAttachments: vi.fn(
       (input: { readonly attachments: ReadonlyArray<{ readonly id: string }> }) =>

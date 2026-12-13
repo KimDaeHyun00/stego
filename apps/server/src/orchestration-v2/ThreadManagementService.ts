@@ -360,6 +360,7 @@ export class ThreadManagementWorktreeRestoreError extends Schema.TaggedError<Thr
   },
 ) {
   override get message(): string {
+    // oxlint-disable-next-line stego/no-error-cause-message-copy -- surfaced directly to the client over RPC when recreating a missing worktree fails
     const detail = this.cause instanceof Error ? ` ${this.cause.message}` : "";
     return `Couldn't recreate the missing workspace of thread ${this.threadId}, so the message was not sent.${detail}`;
   }

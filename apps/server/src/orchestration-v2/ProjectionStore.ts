@@ -9374,7 +9374,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : null;
             const full =
               local === null ? yield* readSnapshotTimelineIndex(threadId, withWork) : null;
-            if ((local ?? full)?.records.thread.deletedAt !== null)
+            const timeline = local ?? full;
+            if (timeline === null || timeline.records.thread.deletedAt !== null)
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const revisions = yield* sql<{
               sequence: number;

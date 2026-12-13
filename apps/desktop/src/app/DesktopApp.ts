@@ -391,7 +391,7 @@ const startup = Effect.gen(function* () {
   if (linuxElectronOptions !== null && !hasCommandLinePasswordStore) {
     if (
       linuxElectronOptions.passwordStore !== null ||
-      preReadyElectronOptions.linux?.passwordStore !== null
+      preReadyElectronOptions.linux?.passwordStore != null
     ) {
       yield* electronApp.removeCommandLineSwitch("password-store");
     }

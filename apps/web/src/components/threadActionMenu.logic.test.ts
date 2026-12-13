@@ -77,4 +77,12 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
+
+  it("shows mark unread only for a completed run that is not running", () => {
+    const ids = (overrides: Partial<ThreadActionMenuState>) =>
+      buildThreadActionMenuItems({ ...baseState, ...overrides }).map((item) => item.id);
+    expect(ids({ isRunning: true, hasCompletedRun: true })).not.toContain("mark-unread");
+    expect(ids({ isRunning: false, hasCompletedRun: true })).toContain("mark-unread");
+    expect(ids({ isRunning: false, hasCompletedRun: false })).not.toContain("mark-unread");
+  });
 });

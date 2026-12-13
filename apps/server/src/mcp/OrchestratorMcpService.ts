@@ -1671,7 +1671,8 @@ const make = Effect.gen(function* () {
         .getThreadShell(threadId)
         .pipe(Effect.mapError(threadManagementFailure));
       if (
-        shell?.activeRunId !== null ||
+        shell == null ||
+        shell.activeRunId !== null ||
         shell.latestRunId === null ||
         !isLiveCallerShell(shell, scope.thread?.providerInstanceId)
       ) {

@@ -198,12 +198,15 @@ const HOME_VARIABLES: ReadonlyMap<
   ],
 ]);
 
-const configRecord = (instance: ProviderInstanceConfig | undefined): Record<string, unknown> =>
-  instance?.config !== null &&
-  typeof instance?.config === "object" &&
-  !Array.isArray(instance.config)
-    ? (instance.config as Record<string, unknown>)
+const configRecord = (instance: ProviderInstanceConfig | undefined): Record<string, unknown> => {
+  const config = instance?.config;
+  return config !== undefined &&
+    config !== null &&
+    typeof config === "object" &&
+    !Array.isArray(config)
+    ? (config as Record<string, unknown>)
     : {};
+};
 
 /** Empty strings and empty lists are how clients clear a field, so they count as unset. */
 const configValue = (instance: ProviderInstanceConfig | undefined, field: string) => {

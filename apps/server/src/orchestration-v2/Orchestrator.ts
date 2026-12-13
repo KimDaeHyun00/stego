@@ -18887,10 +18887,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ? projection
                       : yield* projectionStore.getThreadRecords(threadId, ["runs"]);
                   for (const run of refreshed.runs) {
-                    if (
-                      run.delegatedCompletion?.delivery !== null &&
-                      run.delegatedCompletion !== undefined
-                    ) {
+                    if (run.delegatedCompletion?.delivery != null) {
                       yield* offerDelegatedCompletionDelivery(threadId, run.id);
                     }
                   }

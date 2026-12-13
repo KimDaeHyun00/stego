@@ -11,7 +11,7 @@ import {
   type ResolvedKeybindingsConfig,
   type TerminalSummary,
 } from "@stego-dev/contracts";
-import { Cause } from "effect";
+import * as Cause from "effect/Cause";
 import {
   compileResolvedKeybindingsConfig,
   DEFAULT_KEYBINDINGS,

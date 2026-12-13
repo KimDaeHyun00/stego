@@ -10,7 +10,7 @@ import {
   replaceComposerContextReferences,
 } from "@stego-dev/shared/composerContextReferences";
 import { restoreTrailingTokenSpace } from "@stego-dev/shared/composerInlineTokens";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 

@@ -269,7 +269,11 @@ export const make = Effect.gen(function* () {
     } as const;
     // `row` was read before the scan: an update since then may have added or removed a folder.
     yield* commit(command, (current) => {
-      if (current?.deletedAt !== null || current.workspaceRoot !== row.workspaceRoot)
+      if (
+        current === undefined ||
+        current.deletedAt !== null ||
+        current.workspaceRoot !== row.workspaceRoot
+      )
         return Effect.succeed(null);
       const trackedFolders = mergeProjectFolders(discovered, current.trackedFolders);
       return Effect.succeed(

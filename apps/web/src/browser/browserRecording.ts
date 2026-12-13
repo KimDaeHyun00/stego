@@ -92,6 +92,7 @@ export class BrowserRecordingOperationError extends Schema.TaggedError<BrowserRe
 ) {
   override get message(): string {
     if (isPreviewCaptureFailure(this.cause)) {
+      // oxlint-disable-next-line stego/no-error-cause-message-copy -- forwards the structured user-facing PreviewCaptureFailure message across the browser boundary
       return this.cause.message;
     }
     // Stream acquisition stores its primary failure on the aggregate when cleanup also fails.

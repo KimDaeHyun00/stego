@@ -73,6 +73,7 @@ export class ThreadServerUnreachableError extends Schema.TaggedError<ThreadServe
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
+    // oxlint-disable-next-line stego/no-error-cause-message-copy -- CLI error prints only this message (errorReported is false) so the network cause stays visible
     const reason = this.cause instanceof Error ? ` ${this.cause.message}` : "";
     return `Could not reach the Stego server at ${this.origin}.${reason}`;
   }

@@ -1134,7 +1134,7 @@ function CheckoutGitActionsControl({
     !isAwaitingBranchCommitFiles &&
     commitFilesStatus &&
     selectionBranch !== commitFilesStatus.refName &&
-    featureCommitSelection?.createdBranch !== null
+    (featureCommitSelection === null || featureCommitSelection.createdBranch !== null)
   ) {
     setSelectionBranch(commitFilesStatus.refName);
     setFeatureCommitSelection(null);

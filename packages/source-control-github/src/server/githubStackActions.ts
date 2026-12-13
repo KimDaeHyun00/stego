@@ -83,8 +83,10 @@ export class GitHubStackRebaseFailedError extends Schema.TaggedError<GitHubStack
   { ...stackErrorIdentity, completed: Schema.Int, cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return this.cause instanceof Error && this.cause.message !== ""
-      ? this.cause.message
+    // oxlint-disable-next-line stego/no-error-cause-message-copy -- surfaces the failing layer's user-facing rebase cause directly to the client
+    const causeMessage = this.cause instanceof Error ? this.cause.message : "";
+    return causeMessage !== ""
+      ? causeMessage
       : `Stack rebase stopped at PR #${this.number} after ${this.completed} layers. Earlier updates remain on GitHub; resolve the failing layer before retrying.`;
   }
 }

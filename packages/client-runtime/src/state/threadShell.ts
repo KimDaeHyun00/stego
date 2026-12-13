@@ -131,7 +131,8 @@ export function resolveListedAncestorThreadRef(
         threadId: thread.delegatedFrom.threadId,
       };
       // Mirrors delegatedUnderParent: a task whose parent is not listed keeps its own row.
-      if (findThread(parent)?.archivedAt !== null) return current;
+      const parentThread = findThread(parent);
+      if (parentThread === undefined || parentThread.archivedAt !== null) return current;
     } else {
       return current;
     }

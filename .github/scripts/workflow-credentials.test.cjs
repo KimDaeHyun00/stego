@@ -306,3 +306,12 @@ test("a release version bump rewrites only the version of each release manifest"
   );
   assert.throws(() => setReleaseVersion('{\n  "name": "x"\n}\n', "1.2.3"), /exactly one/);
 });
+
+test("root package.json pins engines.node to an exact version", () => {
+  const manifest = JSON.parse(read("../package.json"));
+  assert.match(
+    manifest.engines?.node ?? "",
+    /^\d+\.\d+\.\d+$/,
+    "engines.node must be an exact X.Y.Z version (Node SEA builds reject range specifiers)",
+  );
+});

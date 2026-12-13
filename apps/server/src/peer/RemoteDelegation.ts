@@ -828,7 +828,7 @@ const make = Effect.gen(function* () {
               const { task } = yield* readTask(parentThreadId, taskId);
               const remote = task?.remoteChild;
               // A task with its result keeps it; completing it again would owe another stop there.
-              if (remote === undefined || task?.result !== null) return;
+              if (remote === undefined || task === undefined || task.result !== null) return;
               const result = `Following the thread ${remote.threadId} in ${remote.label} failed repeatedly, so it may still run there (task_cancel stops it).`;
               yield* complete(parentThreadId, taskId, "failed", result, undefined);
             },

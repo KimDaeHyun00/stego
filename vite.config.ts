@@ -45,6 +45,11 @@ const includesTestProject = (project: string) => ownedTestProjects?.has(project)
 
 const RESTRICTED_IMPORT_PATHS = [
   {
+    name: "effect",
+    message:
+      'Import each Effect module as a namespace from its subpath (e.g. `import * as Effect from "effect/Effect"`), never bare `"effect"`.',
+  },
+  {
     name: "react-native",
     importNames: ["FlatList"],
     message:
@@ -103,6 +108,31 @@ const RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS = {
   ],
   message:
     "Pick a glyph by meaning from PullRequestGlyph in apps/web/src/components/pullRequest/pullRequestIcons.tsx so every surface draws the same pull request the same way.",
+};
+
+const RESTRICTED_GT_RENDER_M_IMPORT = {
+  name: "gt-i18n",
+  importNames: ["m"],
+  message:
+    "Never call m() from gt-i18n during render; use useGT(), <T>, or useMessages() so language switches re-render.",
+};
+
+const RESTRICTED_CLIENT_RUNTIME_GT_IMPORTS = [
+  {
+    name: "gt-react",
+    message: "packages/client-runtime uses msg() from gt-i18n, never gt-react or gt-react-native.",
+  },
+  {
+    name: "gt-react-native",
+    message: "packages/client-runtime uses msg() from gt-i18n, never gt-react or gt-react-native.",
+  },
+];
+
+const RESTRICTED_MOBILE_REANIMATED_IMPORTS = {
+  name: "react-native-reanimated",
+  importNames: ["withRepeat"],
+  message:
+    "Do not use withRepeat in mobile animations; infinite loops burn CPU/GPU even off-screen.",
 };
 
 // Vite+ supports remote configuration before its published types include it.
@@ -314,6 +344,7 @@ export default defineConfig({
         "error",
         { paths: [...RESTRICTED_IMPORT_PATHS, RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS] },
       ],
+      "stego/no-error-cause-message-copy": "error",
       "stego/no-global-process-runtime": "error",
       "stego/no-inline-schema-compile": "error",
       "stego/no-low-value-comments": "error",
@@ -342,7 +373,15 @@ export default defineConfig({
           "**/{test,tests,testkit,testing,fixtures,integration}/**",
           "packages/provider-testing/**",
         ],
-        rules: { "stego/prefer-effect-fn": "off" },
+        rules: {
+          "stego/prefer-effect-fn": "off",
+          "stego/no-error-cause-message-copy": "off",
+        },
+      },
+      {
+        files: ["**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],
+        excludeFiles: ["**/*.{test,spec}.*", "**/testkit/**", "**/testing/**"],
+        rules: { "stego/no-unpaired-optional-chain-not-null": "error" },
       },
       {
         files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
@@ -438,8 +477,118 @@ export default defineConfig({
         },
       },
       {
+        files: ["apps/web/src/**/*.tsx"],
+        excludeFiles: ["apps/web/src/components/ui/**", "**/*.{test,spec}.*"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                ...RESTRICTED_IMPORT_PATHS,
+                RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS,
+                RESTRICTED_GT_RENDER_M_IMPORT,
+              ],
+              patterns: RESTRICTED_UI_VARIANT_PATTERNS,
+            },
+          ],
+        },
+      },
+      {
+        files: ["apps/web/src/components/ui/**/*.tsx"],
+        excludeFiles: ["**/*.{test,spec}.*"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                ...RESTRICTED_IMPORT_PATHS,
+                RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS,
+                RESTRICTED_GT_RENDER_M_IMPORT,
+              ],
+            },
+          ],
+        },
+      },
+      {
         files: ["apps/web/src/components/pullRequest/pullRequestIcons.tsx"],
-        rules: { "eslint/no-restricted-imports": ["error", { paths: RESTRICTED_IMPORT_PATHS }] },
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [...RESTRICTED_IMPORT_PATHS, RESTRICTED_GT_RENDER_M_IMPORT],
+              patterns: RESTRICTED_UI_VARIANT_PATTERNS,
+            },
+          ],
+        },
+      },
+      {
+        files: ["apps/mobile/src/**"],
+        excludeFiles: ["**/*.{test,spec}.*"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                ...RESTRICTED_IMPORT_PATHS,
+                RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS,
+                RESTRICTED_MOBILE_REANIMATED_IMPORTS,
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["apps/mobile/src/**/*.tsx"],
+        excludeFiles: ["**/*.{test,spec}.*"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                ...RESTRICTED_IMPORT_PATHS,
+                RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS,
+                RESTRICTED_MOBILE_REANIMATED_IMPORTS,
+                RESTRICTED_GT_RENDER_M_IMPORT,
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["packages/client-runtime/src/**"],
+        rules: {
+          "eslint/no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                ...RESTRICTED_IMPORT_PATHS,
+                RESTRICTED_PULL_REQUEST_GLYPH_IMPORTS,
+                ...RESTRICTED_CLIENT_RUNTIME_GT_IMPORTS,
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: [
+          "apps/web/src/**",
+          "apps/mobile/src/**",
+          "apps/mobile-nitro/src/**",
+          "packages/client-runtime/src/**",
+        ],
+        rules: { "stego/no-gt-reexport": "error" },
+      },
+      {
+        files: ["packages/provider-acp/src/**"],
+        excludeFiles: ["**/*.{test,spec}.*"],
+        rules: { "stego/no-acp-agent-id-literals": "error" },
+      },
+      {
+        // Top-level repository scripts parse CLI args via effect/cli.
+        // Pre-existing plain-Node wrapper scripts/test-cached.ts is exempted.
+        files: ["scripts/*.ts"],
+        excludeFiles: ["**/*.test.ts", "scripts/test-cached.ts"],
+        rules: { "stego/no-raw-process-argv-in-scripts": "error" },
       },
       {
         // The server and every client load a forge's shared definition, so a UI runtime

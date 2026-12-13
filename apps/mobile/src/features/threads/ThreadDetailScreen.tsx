@@ -1020,7 +1020,7 @@ function ThreadDetailBody(
   useEffect(() => {
     if (jumpMessageId === null || jumpMessageLoaded || contentPresentationKind !== "ready") return;
     if (historyForJump?.loading) return;
-    if (!jumpHistoryUnloaded || historyForJump?.error !== null) {
+    if (!jumpHistoryUnloaded || historyForJump?.error != null) {
       finishThreadMessageJump(selectedThreadKey);
       return;
     }

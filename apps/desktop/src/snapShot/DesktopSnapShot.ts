@@ -267,10 +267,9 @@ export class DesktopSnapShotSetupError extends Schema.TaggedError<DesktopSnapSho
         this.action === "preview-config"
           ? "Couldn't prepare your capture shortcut changes."
           : "Couldn't save your capture shortcut.";
-      // Only the message crosses IPC, and the config steps throw the reason the user needs.
-      return this.cause instanceof Error && this.cause.message
-        ? `${summary} ${this.cause.message}`
-        : summary;
+      // oxlint-disable-next-line stego/no-error-cause-message-copy -- only the message crosses IPC, and config steps throw the reason the user needs
+      const causeMessage = this.cause instanceof Error ? this.cause.message : "";
+      return causeMessage ? `${summary} ${causeMessage}` : summary;
     }
     const kde = this.action === "install-kde-helper" || this.action === "remove-kde-helper";
     const hyprland =
