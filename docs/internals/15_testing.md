@@ -16,15 +16,9 @@ Rules for writing tests, and for asking for them in review.
 
 ## Waiting for work
 
-- The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`) or await the specific persisted event or `Deferred` that marks the milestone. Never wait on sleeps or polling. A test that needs a timeout to pass is wrong. Concretely:
-  - `it.effect` runs on a `TestClock`; `Effect.sleep` only advances through `TestClock.adjust`. `it.live` is wall-clock and only for subprocess or network fixtures.
-  - No `yieldNow` or `sleep` polling loops. Await the `Deferred`, take from the `Queue`, or drain the worker.
-  - No per-test timeout argument or `retry`. The project timeout is the ceiling, and flaky tests are fixed, not retried.
-  - No `performance.now()` or `Date.now()` deltas. Assert on events and counts, not elapsed time.
-  - Browser tests assert through `expect.element` or `vi.waitFor`, never `requestAnimationFrame` or `transitionend`.
-  - `vi.mock` factories must not spread a real module that pulls in Shiki or the diff workers.
-  - `it.skip` and friends need a tracking issue on the line above: `// quarantine: #1234 <why>`.
-  - Lint enforces this: `stego/no-test-timeout-or-unreasoned-skip`, `stego/no-frame-waits-in-browser-tests`, `stego/no-wall-clock-in-tests`, `stego/no-real-time-wait-in-tests`, `stego/no-polling-loop-in-tests`.
+- The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`), take from a `Queue`, or await the specific persisted event or `Deferred` that marks the milestone; browser tests assert through `expect.element` or `vi.waitFor`.
+- `it.effect` runs on a `TestClock` (`Effect.sleep` only advances via `TestClock.adjust`); reserve `it.live` for subprocess or network fixtures. `vi.mock` factories must not spread a real module that pulls in Shiki or diff workers. Quarantine skipped tests with `// quarantine: #1234 <why>` on the line above.
+- Sleeps, polling loops, wall-clock deltas, per-test timeouts/unreasoned skips, and browser frame waits are banned by lint (`stego/no-real-time-wait-in-tests`, `stego/no-polling-loop-in-tests`, `stego/no-wall-clock-in-tests`, `stego/no-test-timeout-or-unreasoned-skip`, `stego/no-frame-waits-in-browser-tests`). Flaky tests are fixed, not retried.
 
 ## Web browser tests
 

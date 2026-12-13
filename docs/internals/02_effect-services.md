@@ -66,22 +66,22 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(Foo, make);
 ```
 
-- **Imports.** Import Effect modules as namespaces from their subpaths:
-  `import * as Effect from "effect/Effect"`, never `import { Effect } from "effect"`. Consumers use
-  a service module the same way: `import * as Foo from "./Foo.ts"`, then `yield* Foo.Foo` and
-  `Foo.layer`. Never `import { layer as fooLayer }`. Named imports are fine for packages like
-  `@stego-dev/contracts` and for modules used only for a pure helper, error, schema, config value, or
-  type. A barrel exposes a whole service module as `export * as TokenStore from "./tokenStore.ts"`,
-  not as renamed `make` and `layer` exports.
+- **Imports.** `eslint/no-restricted-imports` bans bare `"effect"`; import Effect modules from
+  subpaths as namespaces. Consumers import local service modules the same way:
+  `import * as Foo from "./Foo.ts"`, then `yield* Foo.Foo` and `Foo.layer` (never
+  `import { layer as fooLayer }`). Named imports are fine for packages like `@stego-dev/contracts`
+  and for modules used only for a pure helper, error, schema, config value, or type. A barrel
+  exposes a whole service module as `export * as TokenStore from "./tokenStore.ts"`, not as renamed
+  `make` and `layer` exports.
 - **Interface.** No standalone `FooShape`; name the type `Foo["Service"]`.
 - **Dependencies** come from the environment (`yield* FileSystem.FileSystem`), never as parameters
   to `make`, so the types of `make` and `layer` show what they need. Never hide one in a module
   global, a closure over a singleton, or a `Layer.succeed` that calls runtime-backed or imperative
   APIs. Tests may pass service instances directly. Configuration, immutable values, and deliberate
   callbacks are fine as parameters; they aren't services.
-- **`make`** exists when the module owns construction and stays private unless another module
-  imports it. Knip fails CI on an unused export. Don't write `make = Effect.succeed(...)` to force
-  `Layer.effect`; use the constructor that fits, like `Layer.succeed` or `Layer.sync`.
+- **`make`** exists when the module owns construction and stays private unless imported elsewhere
+  (`knip:check`). Don't write `make = Effect.succeed(...)` to force `Layer.effect`; use
+  `Layer.succeed` or `Layer.sync` when they fit.
 - **Names.** A module named for its implementation uses plain `make` and `layer`
   ([`NodePtyAdapter.ts`](../../apps/server/src/terminal/NodePtyAdapter.ts)). A port module that also
   holds implementations names them, like `makeCloudflaredRelayClient` and `layerCloudflared`.
@@ -92,22 +92,19 @@ export const layer = Layer.effect(Foo, make);
 
 ## Effect functions and tracing
 
-Reusable functions use `Effect.fn("Service.operation")`, not an arrow or declaration returning
-`Effect.gen`. The named form creates a span; `Effect.fn(function* ...)` only captures stack
-frames. Keep `Effect.gen` for inline programs and layer construction. Use
-`Effect.fnUntraced(function* ...)` for inline handlers that share the enclosing operation's span.
+`stego/prefer-effect-fn` requires `Effect.fn` for reusable generator-based Effect functions (keep
+`Effect.gen` for inline programs and layer construction). Default to named spans
+(`Effect.fn("Service.operation")`) for service operations and I/O; unnamed `Effect.fn(function* ...)`
+only captures stack frames. Use `Effect.fnUntraced` deliberately for per-chunk/per-event work, tight
+loops, or helpers already covered by the enclosing operation's span, with a nearby reason (a loop's
+outer operation can still carry a span without tracing each iteration). Move existing span names and
+options into `Effect.fn` instead of nesting a second span, and annotate argument-dependent attributes
+with `Effect.annotateCurrentSpan`; keep explicit `withSpan` inside an untraced function only when an
+outer tracer override must cover span creation.
 
-Default to named spans for service operations and I/O. Use `Effect.fnUntraced` deliberately for
-per-chunk/per-event work, tight loops, or helpers already covered by the same operation's span.
-Explain the reason beside the function or a group of related functions. A loop is not by itself
-an exemption: its outer operation can still have a useful span without tracing each iteration.
-Move existing span names and options into `Effect.fn` instead of adding a second span for the same
-operation; annotate the current span for attributes that depend on function arguments. Keep an
-explicit `withSpan` inside an untraced function when an outer tracer override must cover span creation.
-
-Pass effect combinators after the generator body. A transform that needs the function's input
-receives it after the effect. Use `Effect.fn.Return<A, E, R>` when the generator needs an explicit
-return type, and preserve generic parameters, laziness, scope, and interruption behavior.
+Pass effect combinators after the generator body (transforms receive the function's arguments after
+the effect). Use `Effect.fn.Return<A, E, R>` for explicit generator return types, and preserve
+generics, laziness, scope, and interruption behavior.
 
 ## Runtime boundaries
 
@@ -123,10 +120,10 @@ optional-service layer. Don't route around the layer with an imperative runtime.
 
 ## Errors
 
-- **Attributes.** Failures are `Schema.TaggedError` classes with structured attributes: the
-  operation or stage, the resource path or entity id, a normalized category or status. The message
-  is fixed or built from those attributes, never from `cause`, `cause.message`, or a stringified
-  defect. No `detail` field that copies `cause.message`.
+- **Attributes.** Failures are `Schema.TaggedError` classes with structured attributes (operation or
+  stage, resource path or entity id, normalized category or status). Build `message` from those
+  attributes only (`stego/no-error-cause-message-copy` bans `this.cause.message`); never copy
+  stringified defects or add a `detail` field that copies `cause.message`.
 - **Cause.** An error that wraps a failure keeps the immediate underlying error as `cause`; make it
   required when every construction wraps one. Validation and domain errors with nothing underneath
   have none.
@@ -149,15 +146,14 @@ optional-service layer. Don't route around the layer with an imperative runtime.
   belongs to the target error is a static factory on that class.
 - **Predicates** are exported directly as `export const isFoo = Schema.is(Foo)`, not a function
   wrapping a private `Schema.is`.
-- **Catching.** Catch known tags with `Effect.catchTags({ ... })`, even for one tag, not `catchTag`
-  or `catchIf` with a schema predicate. `Effect.catch` is for handling the whole channel; `catchIf`
-  is for structural checks like a platform error code.
+- **Catching.** `stego/prefer-catch-tags` enforces `Effect.catchTags({ ... })` for known tags; use
+  `Effect.catch` for the whole channel and `catchIf` only for structural checks (e.g. platform error
+  codes).
 
 ## Before you push
 
 - Does any handler you touched do more than decode, call, and map errors?
 - Could an agent (MCP) or a scheduled task use this capability? If not, is that deliberate?
 - Did you extend the domain's existing service before adding a new one?
-- Did you run knip? A new export with no importer fails it.
-- Does every directive you added that disables a lint, type-checker, or LSP diagnostic say why, in
-  a `-- reason` suffix or a comment above it?
+- Unused exports and unreasoned suppressions are enforced mechanically (`knip:check`,
+  `stego/require-suppression-reason`).

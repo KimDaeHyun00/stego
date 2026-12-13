@@ -2,11 +2,10 @@
 
 ## Primitives
 
-Controls come from [`components/ui`](../../apps/web/src/components/ui), and those exports own
-their look. Pick a `variant` or `size`; do not restyle one with `className`. If none fits and the
-look is a generic concept, add a variant to the component; a look that belongs to one feature stays
-in that feature's own component, not in `components/ui`. Layout classes (width, flex, margin,
-position) belong on the parent. `shadcn/no-restyle` fails lint on violations.
+Controls come from [`components/ui`](../../apps/web/src/components/ui) (`shadcn/no-restyle` and
+`eslint/no-restricted-imports` enforce using exports with `variant`/`size` rather than restyling or
+borrowing variant class recipes; layout classes belong on the parent). Add a variant to the
+primitive when a look is generic; keep feature-specific looks in that feature's component.
 
 Don't style a raw `<button>`, `<input>`, `<select>`, or `<textarea>` to look like a control a
 primitive provides. Raw elements are right when the element isn't that control: semantic rows, tabs,
@@ -57,21 +56,15 @@ those inputs.
 
 ## React Compiler
 
-The compiler memoizes a component or hook only when it can prove the code follows React's rules.
-Anything it can't prove, such as reading a ref during render or calling `setState` from an effect,
-makes it skip the whole function without a build error. Lint reports each skip as a
-`react(...)` warning with the note "React Compiler skipped optimizing this component or hook".
+Every file under `apps/web/src` must compile without bailouts. Enforced by `react/*` errors,
+`stego/no-manual-memo` (bans `useMemo`/`useCallback`/`"use memo"`), `stego/no-hookless-use-function`,
+and [`reactCompilerCoverage.test.ts`](../../apps/web/src/reactCompilerCoverage.test.ts) (catches
+bailouts lint misses, such as `try`/`finally` and `throw` inside `try`).
 
-Every file under `apps/web/src` must compile. Lint makes those rules errors there, and
-`stego/no-manual-memo` rejects `useMemo` and `useCallback`, which the compiler makes redundant;
-no upstream rule bans them outright. It also rejects `"use memo"`. The compiler withholds a cache
-scope when a value reaches plain function calls on both sides of a hook call. A `"use memo"`
-helper forces one, but hides the ordering problem. Fix the order instead: plain uses of a value go
-before the hook, or the helper is inlined. A `use*` helper that calls no hook is compiled as a
-plain function and caches nothing, so a derived-value helper reads its source hook itself instead
-of taking the value as an argument. `stego/no-hookless-use-function` rejects a `use*` function
-that calls no hook. Lint misses some bailouts, notably `try` with `finally` and
-`throw` inside `try`, so [`reactCompilerCoverage.test.ts`](../../apps/web/src/reactCompilerCoverage.test.ts)
-compiles every file and fails on any skip. Async handlers rarely need `try`: an
-atom command settles into a result, so cleanup can follow the `await`. `useStableCallback` still
-marks handlers that leave a large component, as described above.
+- **Hook ordering:** Plain uses of a value on both sides of a hook call prevent a cache scope; put
+  plain uses before the hook or inline the helper rather than hiding it behind `"use memo"`.
+- **Derived helpers:** A `use*` helper that calls no hook caches nothing; read the source hook
+  inside the helper instead of passing the value in.
+- **Async handlers:** Atom commands settle into a result, so cleanup can usually follow `await`
+  without `try`/`finally`. `useStableCallback` still marks handlers that leave a large component,
+  as described above.

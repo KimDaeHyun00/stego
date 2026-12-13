@@ -26,7 +26,6 @@ Review changed TypeScript for the conventions below. They apply when a pull requ
 
 ## Imports and module namespaces
 
-- Import Effect modules from their subpaths as namespaces: `import * as Effect from "effect/Effect"`, `import * as Layer from "effect/Layer"`. Flag named imports from the bare `"effect"` package.
 - At a service boundary, import the local service module as a namespace and use its public shape: `WorkspacePaths.WorkspacePaths`, `WorkspacePaths.make`, `WorkspacePaths.layer`. Flag aliases such as `import { layer as workspacePathsLayer }` that erase the namespace.
 - Named imports stay correct for whole packages such as `@stego-dev/contracts` and for modules used only for a pure helper, error, schema, config value, or type. Do not request `import type * as Contracts`.
 - When a barrel exposes a whole service module, prefer `export * as TokenStore from "./tokenStore.ts"` over individually renamed `make` and `layer` exports.
@@ -46,15 +45,9 @@ Review changed TypeScript for the conventions below. They apply when a pull requ
 
 ## Effect functions and tracing
 
-- Reusable functions use named `Effect.fn("Service.operation")`, not functions wrapping
-  `Effect.gen`. Inline programs, callbacks, and layer construction can keep `Effect.gen`.
-- Named `Effect.fn` creates a span; the unnamed form does not. Default to named spans for service
-  operations and I/O. `Effect.fnUntraced` is deliberate for per-chunk/per-event work, tight loops,
-  or helpers duplicating an existing tracing boundary; require a nearby reason for new uses.
-- Preserve existing span names/options and avoid adding duplicate spans. Pass combinators after
-  the generator body; transforms receive the original function arguments after the effect.
-- Preserve generic signatures, laziness, resource scope, and interruption behavior. An explicit
-  generator return type is `Effect.fn.Return<A, E, R>`.
+- Named `Effect.fn("Service.operation")` creates a span; the unnamed form does not. Default to named spans for service operations and I/O. `Effect.fnUntraced` is deliberate for per-chunk/per-event work, tight loops, or helpers duplicating an existing tracing boundary; require a nearby reason for new uses.
+- Preserve existing span names/options and avoid adding duplicate spans. Pass combinators after the generator body; transforms receive the original function arguments after the effect.
+- Preserve generic signatures, laziness, resource scope, and interruption behavior. An explicit generator return type is `Effect.fn.Return<A, E, R>`.
 
 ## Dependency acquisition and runtime boundaries
 
@@ -66,7 +59,7 @@ Review changed TypeScript for the conventions below. They apply when a pull requ
 
 ## Errors
 
-- Define service failures with `Schema.TaggedError` and structured attributes: operation or stage, resource path or entity identifier, normalized category or status. Derive `message` from those attributes only. Never derive it from `cause`, `cause.message`, or a stringified defect, and do not add a `detail` field that copies `cause.message`.
+- Define service failures with `Schema.TaggedError` and structured attributes: operation or stage, resource path or entity identifier, normalized category or status. Derive `message` from those attributes only—never from a stringified defect, and do not add a `detail` field that copies `cause.message`.
 - When wrapping a real failure, keep the immediate underlying error as `cause` so the chain and stack survive. Make `cause` required if every construction wraps a failure. Pure validation or domain errors created without an underlying failure need no cause.
 - Keep attributes and log annotations safe and bounded: no raw wire payloads, command arguments or output, signed URLs, credentials, query strings, or arbitrary defect text. Preserve the exact value only as `cause`; expose normalized categories, lengths, counts, and safe URL protocol or hostname where useful.
   The documented exception is `DeviceBootError.diagnostics`: device hub launch commands and failure text are intentionally exposed to authorized device users and agents, capped at 2,000 characters and included in the error message. Do not apply this exception to other service errors.
@@ -74,11 +67,9 @@ Review changed TypeScript for the conventions below. They apply when a pull requ
 - Do not encode the same distinction twice with both a specific error tag and a single-value `operation`, `reason`, `kind`, or `phase` literal. Split into separate error classes when a discriminator drives caller control flow or the user-facing message; a discriminator used only for diagnostics may stay a field. Caller-visible messages exposed through HTTP, RPC, persisted state, or UI are behavior and must survive a structural refactor.
 - Do not add a helper whose only behavior is `(...args) => new SomeError({ ...args })`. Construct the error at the failure boundary. Keep a mapper only when it performs real normalization, passes through domain errors, or adds reusable context; when such a mapper belongs to the target error type, prefer a static factory on that class.
 - Export predicates directly as `export const isFoo = Schema.is(Foo)`. Flag a private `Schema.is` constant wrapped by a function with the same signature.
-- Catch statically known tagged failures with `Effect.catchTags({ ... })`, including for a single tag; do not use `catchTag` or `catchIf` with a schema predicate for that. `Effect.catch` is fine when the whole error channel is handled; `catchIf` is fine for structural predicates such as a platform error code.
 
 ## Change discipline
 
-- Every new or broadened directive that disables a lint, type-checker, LSP, or static-analysis diagnostic needs an adjacent comment explaining why. The directive itself is not an explanation; a missing one is a concrete violation.
 - Leave whether a change needs permanent tests to `docs/internals/15_testing.md` and `Test Signal` (do not require new tests for mechanical refactors or import-only changes). When tests are added, use test layers for external services rather than mocking core business logic.
 - Do not require `Layer.effect`, universal namespace imports, generic `make`/`layer` names for abstract-port implementations, or separate error classes for diagnostic-only fields.
 

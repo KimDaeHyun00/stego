@@ -17,17 +17,6 @@ flowchart LR
   Orchestrator --> Providers["Provider CLI instances"]
 ```
 
-The main pieces are:
-
-- `apps/server` — auth, persistence, provider supervision, orchestration, remote access, and client synchronization
-- `packages/contracts` — typed wire boundary shared by clients and server
-- `apps/web` — primary control-plane UI
-- `apps/desktop` — inherited Electron compatibility surface
-- `apps/mobile` and `apps/mobile-nitro` — mobile clients
-- `apps/desktop-tauri` — Tauri v2 development foundation, not yet a production Electron replacement
-- `crates/pool-core` — Rust pool engine and `stego-poold` stdio daemon
-- `crates/transcript-scan` — Rust transcript scanning library used by the daemon
-
 ## Control-plane ownership
 
 The Node server is still the system of record. It owns durable state, provider process lifecycle, auth/session authority, and the orchestration event log. Rust services are sidecars, not a second control plane.

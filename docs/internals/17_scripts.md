@@ -4,9 +4,9 @@ Repository and package scripts are written in TypeScript with Effect and `effect
 
 ## Rules
 
-- **CLI parsing with `effect/cli`.** Define commands, flags, and positional args with `Command.make`, `Flag`, and `Argument` (validating values with `Flag.withSchema`). Do not hand-roll `process.argv` parsers or add third-party CLI parsers.
-- **Platform services over raw Node built-ins.** Use Effect platform services—`FileSystem.FileSystem`, `Path.Path`, `ChildProcess` / `ChildProcessSpawner`, `Config`, `Console`, and `HttpClient`—provided via `@effect/platform-node/NodeServices`. Do not import `node:fs`, `node:child_process`, or read `process.env` directly, and do not suppress `nodeBuiltinImport` unless an external API genuinely requires it (with an explicit `-- <reason>` comment).
-- **Scoped resources and typed errors.** Follow [Effect services](./02_effect-services.md): subpath namespace imports (`import * as Effect from "effect/Effect"`), `Schema.TaggedError` for failures, `Effect.fn("...")` for reusable steps, and `Effect.scoped` (such as `fs.makeTempDirectoryScoped`) so temporary directories and child processes always clean up.
+- **CLI parsing with `effect/cli`.** Use `Command.make`, `Flag`, `Argument`, and `Flag.withSchema`; `stego/no-raw-process-argv-in-scripts` bans raw `process.argv` in top-level `scripts/*.ts` (exceptions live in `vite.config.ts`). Do not add third-party CLI parsers.
+- **Platform services over raw Node built-ins.** Use Effect platform services—`FileSystem.FileSystem`, `Path.Path`, `ChildProcess` / `ChildProcessSpawner`, `Config`, `Console`, and `HttpClient`—provided via `@effect/platform-node/NodeServices`. Do not import `node:fs`, `node:child_process`, or read `process.env` directly, and do not suppress `nodeBuiltinImport` unless an external API genuinely requires it (`stego/require-suppression-reason` requires `-- <reason>`).
+- **Scoped resources and typed errors.** Follow [Effect services](./02_effect-services.md) and `Effect.scoped` (such as `fs.makeTempDirectoryScoped`) so temporary directories and child processes always clean up.
 - **Importable and testable entrypoints.** Export the core Effect functions and guard CLI execution behind `if (import.meta.main)`:
 
   ```ts
@@ -22,4 +22,4 @@ Repository and package scripts are written in TypeScript with Effect and `effect
 
 ## Exceptions
 
-Thin bootstrap shims that run before dependencies exist (such as `scripts/install.sh` / `scripts/install.ps1` and the zero-dependency `scripts/npm-launcher/t3.mjs`) and e2e test files under `scripts/scenarios/` (which run under the `e2e` runner) do not use `effect/cli`.
+Thin bootstrap shims (`scripts/install.sh`, `scripts/install.ps1`, zero-dependency `scripts/npm-launcher/stego.mjs`), e2e files under `scripts/scenarios/`, and any narrow overrides listed in `vite.config.ts` do not use `effect/cli`.
