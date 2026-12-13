@@ -901,7 +901,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       );
 
       expect(remote?.pr ?? null).toBeNull();
-      expect(count("config --get branch.feature/turn-end.remote")).toBe(1);
+      expect(count("config --list --show-origin --null")).toBe(1);
       expect(count("config --get-all remote.origin.url")).toBe(1);
 
       // The thread's PR backfill can reach the lookup before the status refresh does.
@@ -916,10 +916,9 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         { cwd: repoDir },
         { refreshUpstream: false, refreshMissingPullRequest: true },
       );
-      expect(
-        backfillCommands.filter((args) => args === "config --get branch.feature/turn-end.remote")
-          .length,
-      ).toBe(1);
+      // Config reads come from the validated snapshot, which the first manager already
+      // loaded for this cwd, so the backfill never spawns config listing itself.
+      expect(backfillCommands.filter((args) => args.startsWith("config --list")).length).toBe(0);
 
       // A fresh identity check reads git itself, not what local status just read.
       yield* manager.invalidateLocalStatus(repoDir);
@@ -4761,7 +4760,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           "keep me\n",
         );
         expect(
-          (yield* runGit(repoDir, ["config", "branch.feature/pr-safe.t3-pull-request"])).stdout,
+          (yield* runGit(repoDir, ["config", "branch.feature/pr-safe.stego-pull-request"])).stdout,
         ).toBe("https://github.com/pingdotgg/codething-mvp/pull/91\n");
       }),
   );

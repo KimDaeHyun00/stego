@@ -3289,10 +3289,18 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     ) {
       const base = yield* resolveComparisonBaseRef(cwd, configuredBaseRef);
       if (base !== null) {
-        const shortRef = configuredBaseRef.replace(/^refs\/remotes\//, "");
+        // The same-name shadow check only means something for a remote base: for
+        // refs/heads/ the short ref is the base itself, and probing it again as a
+        // branch refs/heads/refs/heads/<base> always missed while costing a spawn.
+        const shortRef = configuredBaseRef.startsWith("refs/remotes/")
+          ? configuredBaseRef.slice("refs/remotes/".length)
+          : null;
         return {
           ...base,
-          baseRef: (yield* branchExists(cwd, shortRef)) ? configuredBaseRef : shortRef,
+          baseRef:
+            shortRef !== null && (yield* branchExists(cwd, shortRef))
+              ? configuredBaseRef
+              : (shortRef ?? configuredBaseRef),
         };
       }
     }

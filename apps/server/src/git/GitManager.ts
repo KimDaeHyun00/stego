@@ -3986,9 +3986,14 @@ export const make = Effect.gen(function* () {
   const checkedOutPullRequest: GitManager["Service"]["checkedOutPullRequest"] = Effect.fn(
     "checkedOutPullRequest",
   )(function* ({ cwd, branch, url }) {
-    const checkedOutUrl = yield* gitCore
-      .readConfigValue(cwd, checkedOutPullRequestKey(branch))
-      .pipe(Effect.orElseSucceed(() => null));
+    const checkedOutUrl =
+      (yield* gitCore
+        .readConfigValue(cwd, checkedOutPullRequestKey(branch))
+        .pipe(Effect.orElseSucceed(() => null))) ??
+      // Pre-rename builds marked PR checkouts under the t3 key; keep recognizing them.
+      (yield* gitCore
+        .readConfigValue(cwd, `branch.${branch}.t3-pull-request`)
+        .pipe(Effect.orElseSucceed(() => null)));
     return checkedOutUrl === url;
   });
 
