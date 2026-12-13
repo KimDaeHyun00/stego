@@ -75,7 +75,7 @@ export class PreviewBrowserRootError extends Schema.TaggedError<PreviewBrowserRo
   {},
 ) {
   override get message(): string {
-    return "T3 server is running as root; Chrome's sandbox cannot start. Run Stego as a nonroot user. Otherwise set `STEGO_SERVER_BROWSER_SANDBOX=0` in the Stego server's environment and restart the server; this disables Chrome's sandbox. Manual: `STEGO_SERVER_BROWSER_SANDBOX=0 t3 serve`. Systemd: add `Environment=STEGO_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `t3 browser setup` cannot fix root sandboxing.";
+    return "Stego server is running as root; Chrome's sandbox cannot start. Run Stego as a nonroot user. Otherwise set `STEGO_SERVER_BROWSER_SANDBOX=0` in the Stego server's environment and restart the server; this disables Chrome's sandbox. Manual: `STEGO_SERVER_BROWSER_SANDBOX=0 t3 serve`. Systemd: add `Environment=STEGO_SERVER_BROWSER_SANDBOX=0` under `[Service]`, reload systemd, then restart the service. `t3 browser setup` cannot fix root sandboxing.";
   }
 }
 

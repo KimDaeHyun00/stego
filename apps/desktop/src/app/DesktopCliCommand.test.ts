@@ -167,7 +167,8 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         const upgradedHome = yield* fs.makeTempDirectoryScoped();
         const leftFile = path.join(upgradedHome, ".stego", left);
         yield* fs.makeDirectory(path.dirname(leftFile), { recursive: true });
-        yield* fs.writeFileString(leftFile, `#!/bin/sh\n# ${DesktopCliShim.MARKER}\n`);
+        const marker = left === "bin/t3" ? DesktopCliShim.LEGACY_MARKER : DesktopCliShim.MARKER;
+        yield* fs.writeFileString(leftFile, `#!/bin/sh\n# ${marker}\n`);
         const upgraded = yield* commandIn({ home: upgradedHome, env });
         yield* upgraded.installOnFirstLaunch;
         const upgradedLink = path.join(upgradedHome, ".local", "bin", "t3");
