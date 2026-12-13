@@ -1092,7 +1092,11 @@ describe("UsageService", () => {
           await NodeFSP.writeFile(
             NodePath.join(child, "session.jsonl"),
             [
-              { ...parent, id: "copied-envelope", stream: { kind: "session", id: "child" } },
+              // Cross-file dedupe keeps the copy scanned first, and scan order is readdir
+              // order — alphabetical on NTFS but hash/insertion order on Linux filesystems.
+              // A copy re-enveloped with the child's stream id would make the surviving
+              // copy's session attribution platform-dependent, so it keeps the original's.
+              { ...parent, id: "copied-envelope" },
               entry("child-inference", "child"),
               review,
             ]
