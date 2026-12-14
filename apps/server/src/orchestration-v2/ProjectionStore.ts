@@ -2505,6 +2505,7 @@ function shellFromState(input: {
     ...(input.state.thread.workflowRun === undefined
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
+    ...(input.state.thread.botId === undefined ? {} : { botId: input.state.thread.botId }),
     ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
@@ -11777,6 +11778,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ...(state.thread.delegatedFrom == null
                 ? {}
                 : { delegatedFrom: state.thread.delegatedFrom }),
+              ...(state.thread.botId === undefined ? {} : { botId: state.thread.botId }),
               modelSelection: state.thread.modelSelection,
               settledOverride: state.thread.settledOverride,
               updatedAt: state.updatedAt,
