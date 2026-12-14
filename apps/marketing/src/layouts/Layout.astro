@@ -11,6 +11,8 @@ import {
   localizedHref,
 } from "../i18n/locales";
 import { withBase } from "../lib/paths";
+import dmSans500Url from "../../../mobile-nitro/src/assets/fonts/DMSans_500Medium.ttf?url";
+import dmSans700Url from "../../../mobile-nitro/src/assets/fonts/DMSans_700Bold.ttf?url";
 import { type JsonLd, jsonLdGraph, organizationJsonLd, websiteJsonLd } from "../lib/seo";
 import {
   GITHUB_ARCHITECTURE_URL,
@@ -56,6 +58,7 @@ const alternates = localizedPath
 const defaultAlternate = alternates.find((entry) => entry.hreflang === DEFAULT_LOCALE);
 const structuredData = jsonLdGraph([organizationJsonLd(), websiteJsonLd(), ...jsonLd]);
 const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
+const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}") format("truetype");font-weight:500;font-style:normal;font-display:swap}@font-face{font-family:"DM Sans";src:url("${dmSans700Url}") format("truetype");font-weight:700;font-style:normal;font-display:swap}`;
 ---
 
 <html lang={locale} data-base={baseUrl}>
@@ -69,7 +72,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content={description} />
-    <meta name="theme-color" content="#0d0e11" />
+    <meta name="theme-color" content="#090e1b" />
     {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonicalUrl} />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Stego" />
@@ -86,6 +89,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     <meta name="twitter:image" content={socialImageUrl} />
     <meta name="twitter:image:alt" content={t.socialImageAlt} />
     <link rel="icon" type="image/svg+xml" href={withBase("/brand/favicon.svg")} />
+    <link rel="preload" as="font" type="font/ttf" href={dmSans700Url} crossorigin />
     <link rel="sitemap" type="application/xml" href={withBase("/sitemap.xml")} />
     {!noindex && defaultAlternate && (
       <>
@@ -94,6 +98,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
       </>
     )}
     <title>{title}</title>
+    <style is:inline set:html={fontFaceCss} />
     <script is:inline>
       (() => {
         // GitHub Pages is static, so browser-language detection happens before first paint here.
@@ -131,14 +136,14 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
       <nav class="nav">
         <div class="nav-inner">
           <a href={homeHref} class="nav-brand" aria-label={t.homeLabel}>
-            <img class="nav-brand-mark" src={withBase("/brand/logo-mark.svg")} alt="" width="24" height="24" />
+            <img class="nav-brand-mark" src={withBase("/brand/logo-mark.svg")} alt="" width="42" height="42" />
             <img class="nav-brand-word" src={withBase("/brand/logo-wordmark.svg")} alt="STEGO" width="92" height="22" />
           </a>
           <div class="nav-links" aria-label="Primary">
+            <a href={sectionHref("how")}>{t.navHow}</a>
             <a href={sectionHref("features")}>{t.navFeatures}</a>
             <a href={sectionHref("performance")}>{t.navPerformance}</a>
             <a href={sectionHref("install")}>{t.navInstall}</a>
-            <a href={sectionHref("license")}>{t.navLicense}</a>
           </div>
           <div class="nav-right">
             {localizedPath && (
@@ -168,12 +173,26 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
                 </ul>
               </details>
             )}
-            <a class="nav-github" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">
+            <a class="nav-github" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer" aria-label={t.github}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 007.86 10.93c.58.1.79-.25.79-.56v-2c-3.2.69-3.88-1.37-3.88-1.37-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.33.96.1-.75.4-1.25.72-1.54-2.55-.29-5.24-1.27-5.24-5.67 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.15 1.18a10.96 10.96 0 015.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.57.23 2.73.11 3.02.74.8 1.18 1.83 1.18 3.08 0 4.41-2.7 5.38-5.27 5.66.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0023.5 12C23.5 5.65 18.35.5 12 .5z"/>
               </svg>
-              <span>{t.github}</span>
+              <span>GitHub</span>
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
             </a>
+            <details class="nav-menu">
+              <summary class="nav-menu-trigger" aria-label={t.navMenu}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+              </summary>
+              <ul class="nav-menu-list">
+                <li><a href={sectionHref("how")}>{t.navHow}</a></li>
+                <li><a href={sectionHref("features")}>{t.navFeatures}</a></li>
+                <li><a href={sectionHref("performance")}>{t.navPerformance}</a></li>
+                <li><a href={sectionHref("install")}>{t.navInstall}</a></li>
+                <li><a href={sectionHref("license")}>{t.navLicense}</a></li>
+                <li><a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a></li>
+              </ul>
+            </details>
           </div>
         </div>
       </nav>
@@ -192,100 +211,44 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
             </div>
           </div>
           <div class="footer-links">
+            <a href={sectionHref("how")}>{t.navHow}</a>
+            <a href={sectionHref("features")}>{t.navFeatures}</a>
+            <a href={sectionHref("install")}>{t.navInstall}</a>
+            <a href={sectionHref("license")}>{t.navLicense}</a>
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">Releases</a>
+            <a href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.footerReleases}</a>
             <a href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">NOTICE</a>
-            <a href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">Architecture</a>
-            <a href={GITHUB_BRAND_URL} target="_blank" rel="noopener noreferrer">Brand</a>
+            <a href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.footerArchitecture}</a>
+            <a href={GITHUB_BRAND_URL} target="_blank" rel="noopener noreferrer">{t.footerBrand}</a>
           </div>
         </div>
       </footer>
     </div>
 
     <script>
-      const nav = document.querySelector(".nav");
-      const onScroll = () => {
-        if (!nav) return;
-        nav.classList.toggle("is-scrolled", window.scrollY > 12);
-      };
-      window.addEventListener("scroll", onScroll, { passive: true });
-      onScroll();
-
       // Scroll-triggered reveals. Every hidden state lives behind `html.js` and the
       // `prefers-reduced-motion: no-preference` media query in CSS, so this observer is the
       // only writer of the visible state: fire once per element, then never again.
       const revealTargets = [...document.querySelectorAll<HTMLElement>("[data-reveal]")];
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-      const countUp = (el: HTMLElement) => {
-        const finalText = el.textContent ?? "";
-        const tokens = [...finalText.matchAll(/\d+(?:\.\d+)?/g)];
-        if (tokens.length === 0) return;
-        const duration = 1100;
-        const started = performance.now();
-        const tick = (now: number) => {
-          const t = Math.min(1, (now - started) / duration);
-          if (t >= 1) {
-            el.textContent = finalText;
-            return;
-          }
-          // easeOutQuart: numbers rush up, then settle into the final value.
-          const eased = 1 - Math.pow(1 - t, 4);
-          let out = "";
-          let cursor = 0;
-          for (const token of tokens) {
-            const tokenIndex = token.index ?? 0;
-            out += finalText.slice(cursor, tokenIndex);
-            const decimals = token[0].includes(".") ? token[0].split(".")[1].length : 0;
-            out += (Number.parseFloat(token[0]) * eased).toFixed(decimals);
-            cursor = tokenIndex + token[0].length;
-          }
-          out += finalText.slice(cursor);
-          el.textContent = out;
-          requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      };
-
       const settle = (el: HTMLElement, delayMs: number) => {
-        // The revealed end state equals the element's natural state, so once the entrance
-        // finishes (stagger delay + 640ms transform) the reveal machinery is stripped.
-        // That hands hover transitions (the feature-card lift) back to their own rules.
         window.setTimeout(
           () => {
             el.classList.remove("is-revealed");
             el.removeAttribute("data-reveal");
             el.style.removeProperty("--rd");
           },
-          delayMs + 700,
+          delayMs + 620,
         );
-      };
-
-      const reveal = (el: HTMLElement, delayMs: number) => {
-        el.classList.add("is-revealed");
-        settle(el, delayMs);
-        for (const fill of el.querySelectorAll("[data-scan-fill]")) {
-          fill.classList.add("is-revealed");
-        }
-        for (const counter of el.querySelectorAll<HTMLElement>("[data-count]")) {
-          countUp(counter);
-        }
       };
 
       if (revealTargets.length > 0) {
         if (reduceMotion.matches || !("IntersectionObserver" in window)) {
-          // No observer, no hidden states: strip the hooks so the CSS can never apply them.
-          // (Reduced motion already keeps every hidden state behind its media query; this
-          // guard is for browsers without IntersectionObserver.)
           for (const el of revealTargets) el.removeAttribute("data-reveal");
-          for (const fill of document.querySelectorAll("[data-scan-fill]")) {
-            fill.removeAttribute("data-scan-fill");
-          }
         } else {
           const io = new IntersectionObserver(
             (entries) => {
-              // Elements entering in the same frame cascade in reading order, 75ms apart,
-              // capped so late items never lag far behind the first.
               const fresh = entries
                 .filter((entry) => entry.isIntersecting)
                 .sort((a, b) =>
@@ -296,12 +259,13 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
               fresh.forEach((entry, index) => {
                 const el = entry.target as HTMLElement;
                 io.unobserve(el);
-                const delayMs = Math.min(index, 4) * 75;
+                const delayMs = Math.min(index, 4) * 65;
                 el.style.setProperty("--rd", `${delayMs}ms`);
-                reveal(el, delayMs);
+                el.classList.add("is-revealed");
+                settle(el, delayMs);
               });
             },
-            { rootMargin: "0px 0px -12% 0px", threshold: 0 },
+            { rootMargin: "0px 0px -10% 0px", threshold: 0 },
           );
           for (const el of revealTargets) io.observe(el);
         }
@@ -318,9 +282,9 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
         } catch {}
       });
 
-      // <details> does not close itself on outside clicks or Escape.
-      const picker = document.querySelector(".nav-lang");
-      if (picker instanceof HTMLDetailsElement) {
+      // <details> does not close itself on outside clicks, focus leaving, or Escape.
+      for (const picker of document.querySelectorAll(".nav-lang, .nav-menu")) {
+        if (!(picker instanceof HTMLDetailsElement)) continue;
         document.addEventListener("click", (event) => {
           const target = event.target;
           if (picker.open && (!(target instanceof Node) || !picker.contains(target))) picker.open = false;
@@ -334,6 +298,10 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
           const next = event.relatedTarget;
           if (!(next instanceof Node) || !picker.contains(next)) picker.open = false;
         });
+        picker.addEventListener("click", (event) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest("a")) picker.open = false;
+        });
       }
     </script>
   </body>
@@ -341,38 +309,36 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
 
 <style is:global>
   :root {
-    --bg: #0d0e11;
-    --bg-elev: #12141a;
-    --bg-card: #14171f;
-    --bg-card-strong: #181c26;
-    --fg: #f4f7ff;
-    --fg-muted: #aab3c7;
-    --fg-dim: #768198;
-    --fg-faint: #4f5a70;
+    --bg: #090e1b;
+    --bg-elev: #0d1322;
+    --fg: #f7faff;
+    --fg-secondary: #c2cce1;
+    --fg-muted: #9aa7c0;
+    --fg-dim: #8b96ac;
     --border: rgba(169, 185, 225, 0.13);
-    --border-strong: rgba(169, 185, 225, 0.23);
+    --border-strong: rgba(169, 185, 225, 0.26);
     --cobalt: #346bf1;
     --cobalt-bright: #4f7cff;
     --cobalt-highlight: #6b94ff;
-    --fringe-red: #ff2e63;
-    --fringe-mint: #22e58a;
-    --ok: #22e58a;
-    --accent: #22e58a;
-    --accent-ink: #8dffca;
-    --warn: #ffd166;
     --font-sans:
-      "Inter Variable", "Pretendard Variable", "Pretendard", "Noto Sans KR", "Noto Sans JP",
-      "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      "DM Sans", "Inter Variable", "Pretendard Variable", "Pretendard", "Noto Sans KR",
+      "Noto Sans JP", "Noto Sans SC", "Malgun Gothic", -apple-system, BlinkMacSystemFont,
+      "Segoe UI", system-ui, sans-serif;
     --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
-    --radius: 14px;
-    --radius-sm: 9px;
-    --radius-lg: 22px;
   }
 
   * {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+  }
+
+  html:not(.js) :is([data-motion-toggle], [data-demo-play], [data-pool-marker], [data-measure-console], [data-copy-commands], [data-feature-filter]) {
+    display: none;
+  }
+
+  html:not(.js) [data-nightscape] * {
+    animation: none;
   }
 
   html {
@@ -385,9 +351,10 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     background: var(--bg);
     color: var(--fg);
     font-family: var(--font-sans);
+    font-weight: 500;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    min-height: 100vh;
+    min-height: 100svh;
     overflow-x: hidden;
     line-height: 1.5;
   }
@@ -395,6 +362,14 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
   html:lang(ko) body {
     word-break: keep-all;
     line-break: strict;
+    letter-spacing: -0.012em;
+  }
+
+  html:lang(ko) h1,
+  html:lang(ko) h2,
+  html:lang(ko) h3,
+  html:lang(ko) strong {
+    font-weight: 700;
   }
 
   a {
@@ -421,89 +396,6 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     color: #fff;
   }
 
-  .eyebrow {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--cobalt-highlight);
-    font-weight: 650;
-  }
-
-  .display {
-    font-weight: 680;
-    letter-spacing: -0.045em;
-    line-height: 1.02;
-  }
-
-  .container {
-    width: 100%;
-    max-width: 1220px;
-    margin: 0 auto;
-    padding: 0 32px;
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    font-weight: 560;
-    font-size: 14px;
-    padding: 10px 17px;
-    border-radius: 0;
-    transition:
-      transform 0.18s ease,
-      background 0.18s ease,
-      border-color 0.18s ease,
-      color 0.18s ease,
-      box-shadow 0.18s ease;
-    white-space: nowrap;
-  }
-
-  .btn-primary {
-    background: var(--cobalt);
-    color: #fff;
-    font-weight: 650;
-    box-shadow: 0 12px 36px -18px rgba(52, 107, 241, 0.8);
-  }
-
-  .btn-primary:hover {
-    transform: translateY(-1px);
-    background: var(--cobalt-bright);
-    box-shadow: 0 16px 42px -18px rgba(79, 124, 255, 0.86);
-  }
-
-  .btn-primary:active {
-    transform: translateY(0);
-  }
-
-  .btn-ghost {
-    color: var(--fg-muted);
-    border: 1px solid var(--border);
-    background: rgba(255, 255, 255, 0.015);
-  }
-
-  .btn-ghost:hover {
-    color: var(--fg);
-    border-color: var(--border-strong);
-    background: rgba(255, 255, 255, 0.04);
-  }
-
-  .btn-lg {
-    padding: 14px 21px;
-    font-size: 15px;
-    border-radius: 0;
-  }
-
-  .tile {
-    position: relative;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.026), rgba(255, 255, 255, 0.008)), var(--bg-card);
-    overflow: hidden;
-  }
-
   :focus-visible {
     outline: 2px solid var(--cobalt-highlight);
     outline-offset: 3px;
@@ -521,37 +413,18 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     }
   }
 
-  /* Page-load sequence: [data-rise] plays once with delay --d. */
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(16px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-
-  [data-rise] {
-    animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-    animation-delay: var(--d, 0ms);
-  }
-
   /*
    * Scroll-triggered reveals. Hidden states exist only inside this media query and only under
    * `html.js` (set by the inline head script before first paint), so content is always visible
-   * without JavaScript and always settled under reduced motion. Transform and opacity only —
-   * the entrance is composite-only. The observer in the body script fires once per element and
-   * strips the hooks again after the entrance, so nothing replays and hover rules return.
+   * without JavaScript and always settled under reduced motion. Transform and opacity only.
    */
   @media (prefers-reduced-motion: no-preference) {
     .js [data-reveal] {
       opacity: 0;
-      transform: translateY(20px);
+      transform: translateY(18px);
       transition:
-        opacity 540ms cubic-bezier(0.2, 0.7, 0.2, 1),
-        transform 640ms cubic-bezier(0.2, 0.7, 0.2, 1);
+        opacity 480ms ease-out,
+        transform 480ms ease-out;
       transition-delay: var(--rd, 0ms);
     }
 
@@ -559,24 +432,10 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
       opacity: 1;
       transform: none;
     }
-
-    /* Benchmark bars grow from their left edge once the panel around them is revealed. */
-    .js [data-scan-fill] {
-      transform: scaleX(0);
-      transform-origin: left center;
-      transition: transform 880ms cubic-bezier(0.2, 0.7, 0.2, 1);
-      transition-delay: var(--rd, 0ms);
-    }
-
-    .js [data-scan-fill].is-revealed {
-      transform: none;
-    }
   }
 
-  /* Print renders the whole page regardless of scroll position. */
   @media print {
-    .js [data-reveal],
-    .js [data-scan-fill] {
+    .js [data-reveal] {
       opacity: 1;
       transform: none;
     }
@@ -586,38 +445,32 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     html {
       scroll-behavior: auto;
     }
-
-    [data-rise] {
-      animation: none;
-    }
   }
 </style>
 
 <style>
   .page {
-    min-height: 100vh;
+    min-height: 100svh;
     display: flex;
     flex-direction: column;
     overflow-x: clip;
   }
 
+  /* The header floats over the hero art only — it is deliberately not sticky, so it never
+     pins itself over reading content. */
   .nav {
-    position: sticky;
+    position: absolute;
     top: 0;
+    left: 0;
+    right: 0;
     z-index: 50;
-    background: var(--bg);
-    border-bottom: 1px solid transparent;
-    transition: border-color 0.3s ease;
-  }
-
-  .nav.is-scrolled {
-    border-bottom-color: var(--border);
   }
 
   .nav-inner {
     max-width: 1220px;
+    min-height: 80px;
     margin: 0 auto;
-    padding: 12px 32px;
+    padding: 0 clamp(20px, 5.5vw, 66px);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -627,21 +480,22 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
   .nav-brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
     min-width: max-content;
+    min-height: 44px;
   }
 
   .nav-brand-mark {
-    width: 25px;
-    height: 25px;
+    width: 42px;
+    height: 42px;
     image-rendering: pixelated;
-    filter: drop-shadow(-1px 0 rgba(255, 46, 99, 0.32)) drop-shadow(1px 0 rgba(34, 229, 138, 0.24));
   }
 
   .nav-brand-word {
-    width: 86px;
+    width: 92px;
     height: auto;
     image-rendering: pixelated;
+    filter: brightness(0) invert(1);
   }
 
   .nav-links {
@@ -653,18 +507,22 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
   }
 
   .nav-links a {
-    padding: 7px 10px;
-    border-radius: 8px;
-    color: var(--fg-muted);
-    font-size: 13px;
-    letter-spacing: -0.01em;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 9px;
+    color: rgba(222, 231, 248, 0.86);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
     white-space: nowrap;
     transition: color 0.18s ease, background 0.18s ease;
   }
 
   .nav-links a:hover {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.035);
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
   }
 
   .nav-right {
@@ -677,55 +535,60 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    height: 36px;
-    padding: 0 11px;
-    border: 1px solid var(--border);
+    min-height: 44px;
+    padding: 0 12px;
     border-radius: 9px;
-    color: var(--fg-muted);
-    font-size: 13px;
-    letter-spacing: -0.01em;
+    color: rgba(222, 231, 248, 0.86);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
     white-space: nowrap;
-    transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+    transition: color 0.18s ease, background 0.18s ease;
   }
 
   .nav-github:hover {
-    color: var(--fg);
-    border-color: var(--border-strong);
-    background: rgba(255, 255, 255, 0.035);
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
   }
 
-  .nav-lang {
+  .nav-lang,
+  .nav-menu {
     position: relative;
   }
 
-  .nav-lang-trigger {
+  .nav-lang-trigger,
+  .nav-menu-trigger {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    height: 36px;
+    min-height: 44px;
     padding: 0 10px;
     border-radius: 9px;
-    color: var(--fg-muted);
-    font-size: 13px;
-    letter-spacing: -0.01em;
+    color: rgba(222, 231, 248, 0.86);
+    font-size: 14px;
+    font-weight: 600;
     white-space: nowrap;
     list-style: none;
     cursor: pointer;
     transition: color 0.18s ease, background 0.18s ease;
   }
 
-  .nav-lang-trigger::-webkit-details-marker {
+  .nav-lang-trigger::-webkit-details-marker,
+  .nav-menu-trigger::-webkit-details-marker {
     display: none;
   }
 
-  .nav-lang-trigger svg {
+  .nav-lang-trigger svg,
+  .nav-menu-trigger svg {
     flex-shrink: 0;
   }
 
   .nav-lang-trigger:hover,
-  .nav-lang[open] .nav-lang-trigger {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.035);
+  .nav-lang[open] .nav-lang-trigger,
+  .nav-menu-trigger:hover,
+  .nav-menu[open] .nav-menu-trigger {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
   }
 
   .nav-lang-chevron {
@@ -737,45 +600,57 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     transform: rotate(180deg);
   }
 
-  .nav-lang-menu {
+  .nav-lang-menu,
+  .nav-menu-list {
     position: absolute;
     top: calc(100% + 7px);
     right: 0;
     min-width: 184px;
     padding: 6px;
     list-style: none;
-    border: 1px solid var(--border-strong);
-    border-radius: 11px;
-    background: rgba(20, 23, 31, 0.96);
-    box-shadow: 0 18px 44px -20px rgba(0, 0, 0, 0.8);
-    animation: fade-in 0.18s ease both;
+    border-radius: 12px;
+    background: #1a2340;
   }
 
-  .nav-lang-menu a {
+  @media (prefers-reduced-motion: no-preference) {
+    .nav-lang-menu,
+    .nav-menu-list {
+      animation: fade-in 0.18s ease both;
+    }
+  }
+
+  .nav-lang-menu a,
+  .nav-menu-list a {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 10px;
-    border-radius: 7px;
-    color: var(--fg-muted);
-    font-size: 13px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--fg-secondary);
+    font-size: 14px;
     white-space: nowrap;
     transition: color 0.18s ease, background 0.18s ease;
   }
 
-  .nav-lang-menu a:hover {
-    color: var(--fg);
-    background: rgba(255, 255, 255, 0.045);
+  .nav-lang-menu a:hover,
+  .nav-menu-list a:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
   }
 
   .nav-lang-menu a[aria-current="true"] {
-    color: var(--fg);
+    color: #fff;
   }
 
   .nav-lang-menu svg {
-    color: var(--ok);
+    color: var(--cobalt-highlight);
     flex-shrink: 0;
+  }
+
+  .nav-menu {
+    display: none;
   }
 
   .main {
@@ -786,15 +661,14 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
 
   .footer {
     margin-top: auto;
-    border-top: 1px solid var(--border);
-    padding: 38px 0 34px;
-    background: rgba(0, 0, 0, 0.12);
+    padding: 40px 0 36px;
+    background: #060a14;
   }
 
   .footer-inner {
     max-width: 1220px;
     margin: 0 auto;
-    padding: 0 32px;
+    padding: 0 clamp(20px, 5.5vw, 66px);
     display: flex;
     flex-wrap: wrap;
     gap: 26px;
@@ -818,12 +692,12 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
 
   .footer-copy {
     font-size: 13px;
-    color: var(--fg-muted);
+    color: var(--fg-secondary);
   }
 
   .footer-note {
     margin-top: 2px;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--fg-dim);
   }
 
@@ -836,7 +710,7 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
 
   .footer-links a {
     font-size: 13px;
-    color: var(--fg-muted);
+    color: var(--fg-secondary);
     transition: color 0.2s ease;
   }
 
@@ -844,44 +718,44 @@ const socialImageUrl = new URL(withBase("/brand/social-card.png"), Astro.site);
     color: var(--fg);
   }
 
-  @media (max-width: 920px) {
+  @media (max-width: 960px) {
     .nav-links {
       display: none;
+    }
+
+    .nav-menu {
+      display: block;
     }
   }
 
   @media (max-width: 720px) {
-    .nav-inner,
-    .footer-inner,
-    .container {
-      padding-left: 20px;
-      padding-right: 20px;
+    .nav-inner {
+      min-height: 68px;
+      gap: 10px;
     }
 
-    .nav-inner {
-      gap: 12px;
+    .nav-brand-mark {
+      width: 34px;
+      height: 34px;
     }
 
     .nav-brand-word {
-      width: 72px;
+      width: 76px;
     }
 
     .nav-github span,
+    .nav-github svg:last-child,
     .nav-lang-current,
     .nav-lang-chevron {
       display: none;
     }
 
     .nav-github,
-    .nav-lang-trigger {
-      width: 36px;
+    .nav-lang-trigger,
+    .nav-menu-trigger {
+      width: 44px;
       justify-content: center;
       padding: 0;
-    }
-
-    .nav-lang-menu {
-      right: auto;
-      left: 0;
     }
 
     .footer-inner {

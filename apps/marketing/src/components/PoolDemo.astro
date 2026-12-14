@@ -1,0 +1,412 @@
+---
+import { withBase } from "../lib/paths";
+import type { Messages } from "../i18n/en";
+
+import claudeIconUrl from "../../../mobile-nitro/src/features/modelPicker/icons/claudeAgent-dark.svg?url";
+import codexIconUrl from "../../../mobile-nitro/src/features/modelPicker/icons/codex-dark.svg?url";
+
+interface Props {
+  copy: Messages["home"]["demo"];
+}
+
+const { copy } = Astro.props;
+
+const rows = [
+  { name: "Claude A", icon: claudeIconUrl },
+  { name: "Claude B", icon: claudeIconUrl },
+  { name: "Codex A", icon: codexIconUrl },
+] as const;
+---
+
+<div
+  class="pool-demo"
+  data-pool-demo
+  data-text-active={copy.activeText}
+  data-text-waiting={copy.waitingText}
+  data-text-exhausted={copy.exhaustedText}
+  data-label-play={copy.playLabel}
+  data-label-pause={copy.pauseLabel}
+>
+  <div class="demo-copy">
+    <h2>{copy.title}</h2>
+    <p class="demo-sub">{copy.sub}</p>
+    <div class="demo-steps" role="group" aria-label={copy.poolLabel}>
+      {copy.steps.map((step, index) => (
+        <button
+          class="demo-step"
+          type="button"
+          data-step={index}
+          data-status={step.status}
+          data-caption={step.caption}
+          aria-pressed={index === 0 ? "true" : "false"}
+          disabled
+        >
+          <span class="step-index">{index + 1}</span>
+          <span class="step-text">
+            <strong>{step.label}</strong>
+            <span>{step.title}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+    <button class="demo-play" type="button" data-demo-play aria-pressed="true">
+      <svg class="icon-pause" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+        <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+      </svg>
+      <svg class="icon-play" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5Z"></path>
+      </svg>
+      <span data-play-label>{copy.pauseLabel}</span>
+    </button>
+    <p class="demo-note">{copy.note}</p>
+  </div>
+
+  <div class="demo-stage">
+    <div class="pool-frame" data-ui aria-label={copy.poolLabel}>
+      <div class="pool-rows">
+        {rows.map((row, index) => (
+          <div class="pool-row" data-row={index} data-state={index === 0 ? "active" : "waiting"}>
+            <img class="row-icon" src={row.icon} alt="" width="20" height="20" loading="lazy" decoding="async" />
+            <span class="row-name">{row.name}</span>
+            <span class="row-state" data-row-state>{index === 0 ? copy.activeText : copy.waitingText}</span>
+          </div>
+        ))}
+        <img class="pool-marker" data-pool-marker src={withBase("/brand/logo-mark.svg")} alt="" width="22" height="22" />
+      </div>
+      <div class="pool-status" data-pool-status>{copy.steps[0].status}</div>
+    </div>
+    <p class="demo-caption" data-demo-caption>{copy.steps[0].caption}</p>
+  </div>
+</div>
+
+<script>
+  const root = document.querySelector<HTMLElement>("[data-pool-demo]");
+  if (root) {
+    const steps = [...root.querySelectorAll<HTMLButtonElement>("[data-step]")];
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-row]")];
+    const marker = root.querySelector<HTMLElement>("[data-pool-marker]");
+    const status = root.querySelector<HTMLElement>("[data-pool-status]");
+    const caption = root.querySelector<HTMLElement>("[data-demo-caption]");
+    const playButton = root.querySelector<HTMLButtonElement>("[data-demo-play]");
+    const playLabel = root.querySelector<HTMLElement>("[data-play-label]");
+    let active = 0;
+    let inView = false;
+    let timer = 0;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let playing = !reduceMotion.matches;
+
+    const select = (index: number) => {
+      active = index;
+      steps.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+      rows.forEach((row, i) => {
+        const state = i === index ? "active" : i < index ? "exhausted" : "waiting";
+        row.dataset.state = state;
+        const stateText = row.querySelector("[data-row-state]");
+        if (stateText) {
+          stateText.textContent =
+            state === "active"
+              ? (root.dataset.textActive ?? "")
+              : state === "exhausted"
+                ? (root.dataset.textExhausted ?? "")
+                : (root.dataset.textWaiting ?? "");
+        }
+      });
+      if (marker && rows[index]) {
+        marker.style.transform = `translateY(${rows[index].offsetTop + rows[index].offsetHeight / 2 - 11}px)`;
+      }
+      if (status) status.textContent = steps[index]?.dataset.status ?? "";
+      if (caption) caption.textContent = steps[index]?.dataset.caption ?? "";
+    };
+
+    const stopTimer = () => {
+      if (timer) window.clearInterval(timer);
+      timer = 0;
+    };
+
+    const updatePlayback = () => {
+      stopTimer();
+      const mayPlay = playing && inView && !document.hidden;
+      if (playButton) {
+        playButton.setAttribute("aria-pressed", String(playing));
+        playButton.classList.toggle("is-playing", playing);
+      }
+      if (playLabel) {
+        playLabel.textContent = playing ? (root.dataset.labelPause ?? "") : (root.dataset.labelPlay ?? "");
+      }
+      if (mayPlay) {
+        timer = window.setInterval(() => select((active + 1) % steps.length), 4500);
+      }
+    };
+
+    steps.forEach((button, index) => {
+      button.disabled = false;
+      button.addEventListener("click", () => {
+        playing = false;
+        select(index);
+        updatePlayback();
+      });
+    });
+
+    playButton?.addEventListener("click", () => {
+      playing = !playing;
+      updatePlayback();
+    });
+
+    document.addEventListener("visibilitychange", updatePlayback);
+    reduceMotion.addEventListener?.("change", () => {
+      if (reduceMotion.matches) playing = false;
+      updatePlayback();
+    });
+
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          inView = entries.some((entry) => entry.isIntersecting);
+          updatePlayback();
+        },
+        { threshold: 0.25 },
+      );
+      io.observe(root);
+    } else {
+      inView = true;
+    }
+
+    select(0);
+    updatePlayback();
+  }
+</script>
+
+<style>
+  .pool-demo {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: clamp(30px, 5vw, 70px);
+    align-items: center;
+  }
+
+  .demo-copy h2 {
+    font-size: clamp(1.7rem, 2.9vw, 2.5rem);
+    line-height: 1.16;
+    letter-spacing: -0.038em;
+    font-weight: 700;
+  }
+
+  .demo-sub {
+    max-width: 58ch;
+    margin-top: 14px;
+    color: var(--fg-secondary);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  .demo-steps {
+    display: grid;
+    gap: 8px;
+    margin-top: 26px;
+  }
+
+  .demo-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    min-height: 44px;
+    padding: 13px 15px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--fg);
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.18s ease, opacity 0.18s ease;
+  }
+
+  .demo-step:hover {
+    background: rgba(255, 255, 255, 0.045);
+  }
+
+  .demo-step[aria-pressed="true"] {
+    background: rgba(52, 107, 241, 0.22);
+  }
+
+  .demo-step[aria-pressed="false"] {
+    opacity: 0.72;
+  }
+
+  .demo-step:disabled {
+    cursor: default;
+    opacity: 1;
+  }
+
+  .step-index {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: rgba(169, 185, 225, 0.14);
+    color: var(--fg-secondary);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .demo-step[aria-pressed="true"] .step-index {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .step-text {
+    display: grid;
+    gap: 3px;
+  }
+
+  .step-text strong {
+    font-size: 16px;
+    font-weight: 650;
+    letter-spacing: -0.012em;
+  }
+
+  .step-text span {
+    color: var(--fg-secondary);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .demo-play {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 20px;
+    padding: 9px 14px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 9px;
+    background: #182743;
+    color: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.18s ease;
+  }
+
+  .demo-play:hover {
+    background: #20325a;
+  }
+
+  .demo-play .icon-play {
+    display: none;
+  }
+
+  .demo-play:not(.is-playing) .icon-play {
+    display: block;
+  }
+
+  .demo-play:not(.is-playing) .icon-pause {
+    display: none;
+  }
+
+  .demo-note {
+    margin-top: 16px;
+    color: var(--fg-dim);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .demo-stage {
+    min-width: 0;
+  }
+
+  .pool-frame {
+    border-radius: 14px;
+    background: #0d1322;
+    overflow: hidden;
+  }
+
+  .pool-rows {
+    position: relative;
+    display: grid;
+    gap: 4px;
+    padding: 14px 14px 14px 52px;
+  }
+
+  .pool-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.025);
+    transition: background 0.3s ease;
+  }
+
+  .pool-row[data-state="active"] {
+    background: rgba(52, 107, 241, 0.2);
+  }
+
+  .pool-row[data-state="exhausted"] {
+    background: rgba(255, 255, 255, 0.008);
+  }
+
+  .row-icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+
+  .row-name {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .row-state {
+    margin-left: auto;
+    font-size: 14px;
+    color: var(--fg-dim);
+  }
+
+  .pool-row[data-state="active"] .row-state {
+    color: #9db8ff;
+    font-weight: 650;
+  }
+
+  .pool-marker {
+    position: absolute;
+    left: 15px;
+    top: 0;
+    width: 22px;
+    height: 22px;
+    image-rendering: pixelated;
+    transition: transform 0.5s cubic-bezier(0.23, 1, 0.32, 1);
+    will-change: transform;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pool-marker {
+      transition: none;
+    }
+  }
+
+  .pool-status {
+    padding: 12px 16px;
+    background: rgba(0, 0, 0, 0.22);
+    color: var(--fg-secondary);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .demo-caption {
+    margin-top: 14px;
+    color: var(--fg-secondary);
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 3.2em;
+  }
+
+  @media (max-width: 880px) {
+    .pool-demo {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

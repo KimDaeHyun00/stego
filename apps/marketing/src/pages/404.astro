@@ -5,25 +5,64 @@ import { withBase } from "../lib/paths";
 ---
 
 <Layout title="Page not found | Stego" description="This page does not exist on the Stego site." noindex>
-  <section class="not-found container">
-    <p class="eyebrow">404</p>
-    <h1 class="display">This page does not exist.</h1>
+  <section class="not-found">
+    <p class="nf-code">404</p>
+    <h1>This page does not exist.</h1>
     <p class="not-found-lede">
       The Stego site is intentionally small: the brand homepage, release links, source repository,
       and attribution notices. The path you followed is not one of them.
     </p>
     <div class="not-found-actions">
-      <a class="btn btn-primary btn-lg" href={withBase("/")}>Back to Stego</a>
-      <a class="btn btn-ghost btn-lg" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">View releases</a>
+      <a class="nf-btn nf-primary" href={withBase("/")}>Back to Stego</a>
+      <a class="nf-btn nf-quiet" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">View releases</a>
     </div>
   </section>
 </Layout>
 
 <style>
   .not-found {
-    max-width: 720px;
-    padding-top: 17vh;
+    width: min(100% - 40px, 720px);
+    margin-inline: auto;
+    padding-top: 20vh;
     padding-bottom: 17vh;
+  }
+
+  .nf-code {
+    color: var(--cobalt-highlight);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+  }
+
+  .nf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 20px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 650;
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+
+  .nf-primary {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .nf-primary:hover {
+    background: var(--cobalt-bright);
+  }
+
+  .nf-quiet {
+    border: 0;
+    background: #182743;
+    color: var(--fg);
+  }
+
+  .nf-quiet:hover {
+    background: #20325a;
   }
 
   .not-found h1 {

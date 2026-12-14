@@ -15,13 +15,13 @@ export const GET: APIRoute = () => {
 
 > ${SITE_TAGLINE}. Stego is an independent, community-maintained MIT fork of the T3 Code source tree, focused on quota-aware multi-account pools, cross-provider failover chains, and Rust-accelerated local performance.
 
-Stego is not affiliated with, sponsored by, or endorsed by T3 Tools, Inc. The first packaged desktop release is pending; until release assets are published, downloads should link to the GitHub releases page rather than invented asset URLs.
+Stego is not affiliated with, sponsored by, or endorsed by T3 Tools, Inc. Download links on the homepage resolve to real release assets when they exist and fall back to the releases page otherwise.
 
 ## Canonical links
 
 - [Stego homepage](${absoluteUrl("/")}): localized in English, Korean, Japanese, and Simplified Chinese
 - [Source code](${GITHUB_REPOSITORY_URL}): MIT-licensed repository
-- [Releases](${GITHUB_RELEASES_URL}): release builds and changelogs when published
+- [Releases](${GITHUB_RELEASES_URL}): release builds and changelogs
 - [Architecture](${GITHUB_ARCHITECTURE_URL}): pool, failover, Rust, and Tauri direction
 - [MIT license](${GITHUB_LICENSE_URL})
 - [Fork attribution notice](${GITHUB_NOTICE_URL})
