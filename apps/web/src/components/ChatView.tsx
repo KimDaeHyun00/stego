@@ -8,6 +8,7 @@ import {
 } from "./chat/runtimeModeConfig";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@stego-dev/client-runtime/source-control-clients";
+import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
 import { resolveNewThreadModelSelection } from "@stego-dev/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@stego-dev/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
@@ -634,7 +635,30 @@ export default function ChatView(props: ChatViewProps) {
     waitForShell: draftThread !== null,
   });
   const serverThreadProjection = useQuietThreadProjection(routeThreadDetailRef);
-  const serverProjection = serverThreadProjection?.projection ?? null;
+  const rawServerProjection = serverThreadProjection?.projection ?? null;
+  const isBotOwnedThread = rawServerProjection?.thread.botId !== undefined;
+  // A bot's reply carries its completion receipt for the server; the conversation shows the prose
+  // around it — or the receipt's summary when prose is absent — and never the protocol block.
+  const botDisplayText = (text: string): string => {
+    const display = completionReceiptDisplay(text);
+    if (display.extraction.type === "missing") return text;
+    return display.text.trim().length > 0
+      ? display.text
+      : display.extraction.type === "receipt"
+        ? display.extraction.receipt.summary
+        : display.text;
+  };
+  const serverProjection =
+    rawServerProjection === null || !isBotOwnedThread
+      ? rawServerProjection
+      : {
+          ...rawServerProjection,
+          messages: rawServerProjection.messages.map((message) =>
+            message.role !== "assistant"
+              ? message
+              : { ...message, text: botDisplayText(message.text) },
+          ),
+        };
   // Only the shell-less fallback needs these; with a shell, the shell carries them.
   const fallbackDetailRef = serverThreadShell === null ? routeThreadDetailRef : null;
   const fallbackUpdatedAt = useThreadUpdatedAt(fallbackDetailRef);
@@ -682,7 +706,16 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     activeProviderThread,
   );
-  const serverVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
+  const rawServerVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
+  const serverVisibleTurnItems = isBotOwnedThread
+    ? rawServerVisibleTurnItems.map((row) => {
+        if (row.item.type !== "assistant_message") return row;
+        // Rows still awaiting their detail fetch carry no inline text; the resolved row returns here.
+        const text = (row.item as { readonly text?: string }).text;
+        if (typeof text !== "string") return row;
+        return { ...row, item: { ...row.item, text: botDisplayText(text) } };
+      })
+    : rawServerVisibleTurnItems;
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
   const hasDeferredTurnWork = serverVisibleTurnItems.some(
     (row) => row.item.deferredWork?.deferredTurn === true,
