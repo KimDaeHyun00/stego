@@ -17728,10 +17728,6 @@
   "0be6b2546df12f66": "Stop",
   "7dbd7e8943e8931f": "Opening microphone…",
   "efa31f38b611e912": "Could not play this recording. Try recording again.",
-  "5e863511e8af63b1": "iPhone and iPad",
-  "9c44d877725e13a7": "Connect to your server from your phone or tablet.",
-  "a70037f5ab490816": [["store"], " link"],
-  "cdcdc54a444a3636": "Scan with your phone camera.",
   "4d8e39af5dac3ee2": "All languages",
   "a08041ce01ad26cd": "Search models",
   "09239b357ef4f844": ["Filter by language: ", ["languagesLabel"]],
@@ -17743,20 +17739,6 @@
   "111dbc8f88feacff": "No languages match.",
   "003aa9115365f752": "Sort by",
   "736406a96ddadcd8": "Downloaded only",
-  "813299ba90d88b06": [
-    "We do not recommend managing multiple ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " accounts in Stego.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "More info"
-    }
-  ],
   "2e9b1f2d46cb1dfc": "System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Stego is open.",
   "8f3543ce0f2efc8f": "Notifications need a supported browser over HTTPS, or the desktop app. Sound only is still available.",
   "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",
@@ -22937,5 +22919,21 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "a4adf78b7f1aa5c3": "Setup guide",
+  "ea0bb9c79b377256": "Connect to your server from your phone or tablet. Official store releases are not published yet; build from source.",
+  "f47202d866a89e62": [
+    "Additional ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " accounts can be grouped into an automatic failover pool in Settings → Provider Pools. Make sure your usage follows each provider's terms.",
+    " ",
+    {
+      "t": "a",
+      "i": 2,
+      "c": "More info"
+    }
+  ]
 }

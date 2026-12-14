@@ -17976,10 +17976,8 @@
   "0be6b2546df12f66": "Parar",
   "7dbd7e8943e8931f": "Abrindo microfone…",
   "efa31f38b611e912": "Não foi possível reproduzir esta gravação. Tente gravar novamente.",
-  "5e863511e8af63b1": "iPhone e iPad",
-  "9c44d877725e13a7": "Conecte-se ao seu servidor pelo celular ou tablet.",
-  "a70037f5ab490816": ["Link da ", ["store"]],
-  "cdcdc54a444a3636": "Escaneie com a câmera do celular.",
+  "ea0bb9c79b377256": "Connect to your server from your phone or tablet. Official store releases are not published yet; build from source.",
+  "a4adf78b7f1aa5c3": "Setup guide",
   "4d8e39af5dac3ee2": "Todos os idiomas",
   "a08041ce01ad26cd": "Pesquisar modelos",
   "09239b357ef4f844": ["Filtrar por idioma: ", ["languagesLabel"]],
@@ -17991,13 +17989,13 @@
   "111dbc8f88feacff": "Nenhum idioma corresponde.",
   "003aa9115365f752": "Ordenar por",
   "736406a96ddadcd8": "Só baixados",
-  "813299ba90d88b06": [
-    "We do not recommend managing multiple ",
+  "f47202d866a89e62": [
+    "Additional ",
     {
       "i": 1,
       "v": "v"
     },
-    " accounts in Stego.",
+    " accounts can be grouped into an automatic failover pool in Settings → Provider Pools. Make sure your usage follows each provider's terms.",
     " ",
     {
       "t": "a",
