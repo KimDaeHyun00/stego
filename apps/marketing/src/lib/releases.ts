@@ -1,7 +1,8 @@
 import { GITHUB_RELEASES_URL } from "./site";
 
 const API_URL = "https://api.github.com/repos/KimDaeHyun00/stego/releases/latest";
-const CACHE_KEY = "stego-latest-release";
+const CACHE_KEY = "stego-latest-release:v2";
+const CACHE_TTL_MS = 60_000;
 
 export const RELEASES_URL = GITHUB_RELEASES_URL;
 
@@ -145,24 +146,54 @@ export function findAssetForTarget(
 async function fetchJson<T>(url: string): Promise<T> {
   const response = await fetch(url, {
     headers: { Accept: "application/vnd.github+json" },
+    cache: "no-cache",
   });
   if (!response.ok) throw new Error(`GitHub API responded ${response.status}`);
   return response.json();
 }
 
-/** Fetches the latest stable release. Prereleases stay on the releases page until Stego has channels. */
-export async function fetchLatestRelease(): Promise<Release> {
-  let cached: string | null = null;
-  try {
-    cached = globalThis.sessionStorage?.getItem(CACHE_KEY) ?? null;
-  } catch {}
-  if (cached) return JSON.parse(cached);
+interface CachedRelease {
+  readonly cachedAt: number;
+  readonly release: Release;
+}
 
-  const data = await fetchJson<Release>(API_URL);
-  if (data?.assets) {
-    try {
-      globalThis.sessionStorage?.setItem(CACHE_KEY, JSON.stringify(data));
-    } catch {}
+function readCachedRelease(): CachedRelease | null {
+  let raw: string | null = null;
+  try {
+    raw = globalThis.sessionStorage?.getItem(CACHE_KEY) ?? null;
+  } catch {
+    return null;
   }
-  return data;
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedRelease> | null;
+    if (typeof parsed?.cachedAt === "number" && Array.isArray(parsed?.release?.assets)) {
+      return parsed as CachedRelease;
+    }
+  } catch {}
+  return null;
+}
+
+/** Fetches the latest stable release. Prereleases stay on the releases page until Stego has channels. */
+export async function fetchLatestRelease(now: number = Date.now()): Promise<Release> {
+  const cached = readCachedRelease();
+  if (cached !== null && now - cached.cachedAt >= 0 && now - cached.cachedAt < CACHE_TTL_MS) {
+    return cached.release;
+  }
+
+  try {
+    const data = await fetchJson<Release>(API_URL);
+    if (data?.assets) {
+      try {
+        globalThis.sessionStorage?.setItem(
+          CACHE_KEY,
+          JSON.stringify({ cachedAt: now, release: data } satisfies CachedRelease),
+        );
+      } catch {}
+    }
+    return data;
+  } catch (error) {
+    if (cached !== null) return cached.release;
+    throw error;
+  }
 }

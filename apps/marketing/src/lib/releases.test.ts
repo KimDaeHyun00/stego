@@ -11,11 +11,88 @@ const asset = (name: string) => ({
   browser_download_url: `https://example.com/${name}`,
 });
 
+const release = (tag: string) => ({
+  tag_name: tag,
+  html_url: `https://example.com/releases/${tag}`,
+  published_at: "2026-01-01T00:00:00Z",
+  assets: [asset(`Stego-${tag}-windows-x64.exe`)],
+});
+
+function stubSessionStorage() {
+  const entries = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      entries.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      entries.delete(key);
+    },
+    clear: () => entries.clear(),
+    key: (index: number) => [...entries.keys()][index] ?? null,
+    get length() {
+      return entries.size;
+    },
+  });
+  return entries;
+}
+
+const seedCache = (entries: Map<string, string>, cachedAt: number, value: unknown) => {
+  entries.set("stego-latest-release:v2", JSON.stringify({ cachedAt, release: value }));
+};
+
 describe("fetchLatestRelease", () => {
   it("rejects a GitHub API error response instead of returning it as a release", async () => {
+    stubSessionStorage();
     vi.stubGlobal("fetch", async () => Response.json({ message: "Not Found" }, { status: 404 }));
 
-    await expect(fetchLatestRelease()).rejects.toThrow("404");
+    await expect(fetchLatestRelease(1_000)).rejects.toThrow("404");
+  });
+
+  it("reuses the cached release within the 60s TTL without fetching again", async () => {
+    const entries = stubSessionStorage();
+    const cachedRelease = release("0.2.3");
+    seedCache(entries, 1_000, cachedRelease);
+    let fetchCount = 0;
+    vi.stubGlobal("fetch", async () => {
+      fetchCount += 1;
+      return Response.json(release("0.2.4"));
+    });
+
+    const result = await fetchLatestRelease(31_000);
+
+    expect(result).toEqual(cachedRelease);
+    expect(fetchCount).toBe(0);
+  });
+
+  it("refetches after the 60s TTL expires and returns the newer release", async () => {
+    const entries = stubSessionStorage();
+    seedCache(entries, 1_000, release("0.2.3"));
+    const newerRelease = release("0.2.4");
+    let fetchCount = 0;
+    vi.stubGlobal("fetch", async () => {
+      fetchCount += 1;
+      return Response.json(newerRelease);
+    });
+
+    const result = await fetchLatestRelease(61_000);
+
+    expect(result).toEqual(newerRelease);
+    expect(fetchCount).toBe(1);
+    expect(JSON.parse(entries.get("stego-latest-release:v2")!).cachedAt).toBe(61_000);
+  });
+
+  it("falls back to the stale cached release when the post-TTL refresh fails", async () => {
+    const entries = stubSessionStorage();
+    const cachedRelease = release("0.2.3");
+    seedCache(entries, 1_000, cachedRelease);
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ message: "API rate limit exceeded" }, { status: 403 }),
+    );
+
+    const result = await fetchLatestRelease(61_000);
+
+    expect(result).toEqual(cachedRelease);
   });
 });
 
