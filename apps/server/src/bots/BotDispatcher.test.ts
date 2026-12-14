@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   BotCreateInput,
   BotId,
+  MessageId,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   RunId,
@@ -22,6 +23,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -66,6 +68,7 @@ function makeTestLayer(input: {
   } as never;
   const executionDependencies = Layer.mergeAll(
     SqlitePersistence.layerMemory,
+    BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
     NodeServices.layer,
     Layer.mock(ServerConfig.ServerConfig)({ baseDir: input.baseDir } as never),
     Layer.mock(ProjectService.ProjectService)({
@@ -169,7 +172,12 @@ function makeTestLayer(input: {
     }),
   );
   const serviceLayer = BotService.layer.pipe(Layer.provide(serviceDependencies));
-  return Layer.mergeAll(dispatcherLayer, serviceLayer, SqlitePersistence.layerMemory);
+  return Layer.mergeAll(
+    dispatcherLayer,
+    serviceLayer,
+    SqlitePersistence.layerMemory,
+    BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+  );
 }
 
 function enqueue(service: BotService.BotService["Service"], input: BotTaskEnqueueInput) {
@@ -220,11 +228,17 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
       assert.strictEqual(launchInputs.length, 1);
       assert.strictEqual(launchInputs[0]?.modelSelection.model, "gpt-5");
       const launchText = launchInputs[0]?.initialMessage?.text ?? "";
-      assert.include(launchText, "You are Ada, a persistent bot running inside Stego.");
-      assert.include(launchText, "Review the repository carefully");
-      assert.include(launchText, "MEMORY.md content follows");
-      assert.include(launchText, "first task");
-      assert.include(launchText, "<quiet/>");
+      assert.strictEqual(launchText, "first task");
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      const firstInput = yield* taskInputs.forMessage(
+        MessageId.make(`bot-task-message:${first.task.id}`),
+      );
+      assert.ok(firstInput !== undefined);
+      assert.include(firstInput, "You are Ada, a persistent bot running inside Stego.");
+      assert.include(firstInput, "Review the repository carefully");
+      assert.include(firstInput, "MEMORY.md content follows");
+      assert.include(firstInput, "first task");
+      assert.include(firstInput, "<quiet/>");
 
       yield* Deferred.succeed(finishRuns, undefined);
       yield* dispatcher.drain;
@@ -248,7 +262,12 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
       const sentInputs = yield* Ref.get(sends);
       assert.strictEqual(sentInputs.length, 1);
       assert.strictEqual(sentInputs[0]?.threadId, threadId);
-      assert.include(sentInputs[0]?.text ?? "", "second task");
+      assert.strictEqual(sentInputs[0]?.text ?? "", "second task");
+      const secondInput = yield* taskInputs.forMessage(
+        MessageId.make(`bot-task-message:${second.task.id}`),
+      );
+      assert.ok(secondInput !== undefined);
+      assert.include(secondInput, "second task");
 
       const path = yield* Path.Path;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -543,9 +562,15 @@ it.effect(
         const second = yield* enqueue(bots, { botId: bot.id, prompt: "second gated task" });
         assert.strictEqual(second.task.status, "queued");
         const launchText = (yield* Ref.get(launches))[0]?.initialMessage?.text ?? "";
-        assert.include(launchText, "planning-only");
-        assert.include(launchText, "Do not implement the request");
-        assert.notInclude(launchText, "```receipt json");
+        assert.strictEqual(launchText, "first gated task");
+        const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+        const planInput = yield* taskInputs.forMessage(
+          MessageId.make(`bot-task-message:${first.task.id}:plan`),
+        );
+        assert.ok(planInput !== undefined);
+        assert.include(planInput, "planning-only");
+        assert.include(planInput, "Do not implement the request");
+        assert.notInclude(planInput, "```receipt json");
         assert.strictEqual((yield* Ref.get(sends)).length, 0);
 
         yield* Deferred.succeed(finishRuns, undefined);
@@ -565,9 +590,14 @@ it.effect(
         const sentAfterApproval = yield* Ref.get(sends);
         assert.strictEqual(sentAfterApproval.length, 1);
         assert.strictEqual(sentAfterApproval[0]?.messageId.endsWith(":execute"), true);
-        assert.include(sentAfterApproval[0]?.text ?? "", "first gated task");
-        assert.include(sentAfterApproval[0]?.text ?? "", editedPlan);
-        assert.include(sentAfterApproval[0]?.text ?? "", "```receipt json");
+        assert.strictEqual(sentAfterApproval[0]?.text ?? "", "first gated task");
+        const executeInput = yield* taskInputs.forMessage(
+          MessageId.make(`bot-task-message:${first.task.id}:execute`),
+        );
+        assert.ok(executeInput !== undefined);
+        assert.include(executeInput, "first gated task");
+        assert.include(executeInput, editedPlan);
+        assert.include(executeInput, "```receipt json");
 
         yield* dispatcher.drain;
         tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;

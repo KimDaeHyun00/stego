@@ -40,6 +40,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -437,6 +438,10 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    // Optional at construction (McpSignIn precedent): production wires the store in runtimeLayer;
+    // test compositions without bot rows legitimately have none. Captured here because a lookup
+    // inside `start` would read the caller's fiber environment, not this layer's dependencies.
+    const botTaskInputStore = yield* Effect.serviceOption(BotTaskInputs.BotTaskInputStore);
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -698,6 +703,21 @@ export const layer: Layer.Layer<
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
+      // Bot-owned messages are never slash commands, whatever their prompt starts with: the
+      // provider receives the rendered operating input around the owner's words, never the bare
+      // text. Load the owned set once for every classification below.
+      const botOwnedMessageIds = yield* Option.match(botTaskInputStore, {
+        onNone: () => Effect.succeed(new Set<string>()),
+        onSome: (store) =>
+          store
+            .ownedMessageIds()
+            .pipe(Effect.mapError((cause) => new ProviderTurnStartError({ runId, cause }))),
+      });
+      const isThreadSlashCommandMessage = (candidate: {
+        readonly id: string;
+        readonly role: string;
+        readonly text: string;
+      }) => !botOwnedMessageIds.has(candidate.id) && isSlashCommandMessage(candidate);
       // Older versions also stored subagent replies as history handoffs. Their
       // queued completion messages carry the results without a history budget.
       const subagentResultTransfers = new Set(
@@ -730,7 +750,7 @@ export const layer: Layer.Layer<
         projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
       );
       const slashCommandMessageIds = new Set(
-        projection.messages.filter(isSlashCommandMessage).map((candidate) => candidate.id),
+        projection.messages.filter(isThreadSlashCommandMessage).map((candidate) => candidate.id),
       );
       const keptAcceptedRunsAfter = (ordinal: number) => {
         const deliveredRunIds = new Set(
@@ -887,6 +907,19 @@ export const layer: Layer.Layer<
           ? projection.messages.find((source) => source.id === resumeSource.userMessageId)
           : undefined;
       const providerMessage = unsentResumeMessage ?? message;
+      // Bot dispatches store the owner's request as the visible message and keep the operating
+      // input server-side. This is the one boundary where text becomes provider input, so the
+      // stored input joins here — for the first start and every retry alike. A lookup failure
+      // fails the start: a bot turn must never run bare, without its identity and rules.
+      const botTaskInputText = yield* Option.match(botTaskInputStore, {
+        onNone: () => Effect.undefined,
+        onSome: (store) =>
+          store
+            .forMessage(providerMessage.id)
+            .pipe(Effect.mapError((cause) => new ProviderTurnStartError({ runId, cause }))),
+      });
+      const hasBotTaskInput = botTaskInputText !== undefined;
+      const effectiveMessageText = botTaskInputText ?? providerMessage.text;
       const settleStartFailure = Effect.fn("ProviderTurnStartService.settleStartFailure")(
         function* (failed: {
           readonly signal: string;
@@ -919,7 +952,7 @@ export const layer: Layer.Layer<
         },
       );
       if (
-        expandAssistantCitationsForProvider(providerMessage.text).length >
+        expandAssistantCitationsForProvider(effectiveMessageText).length >
         PROVIDER_SEND_TURN_MAX_INPUT_CHARS
       ) {
         yield* settleRunBeforeStart({
@@ -945,10 +978,10 @@ export const layer: Layer.Layer<
       }
       if (
         providerMessage.attachments.length === 0 &&
-        providerMessage.text.trimStart().startsWith("/")
+        effectiveMessageText.trimStart().startsWith("/")
       ) {
         const isEmptyCompaction =
-          providerMessage.text.trim().toLowerCase() === "/compact" && !projection.hasConversation;
+          effectiveMessageText.trim().toLowerCase() === "/compact" && !projection.hasConversation;
         // Preparation may select a new provider; account commands still target the last native session.
         const nativeThreads = new Map(
           projection.providerThreads
@@ -1440,19 +1473,22 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const messageText = withMessageSenderNote(
-        providerMessage,
-        projectComposerContextForProvider({
-          text: providerMessage.text,
-          records: providerMessage.context?.records ?? [],
-        }),
-      );
-      const slashCommand = isSlashCommandMessage(providerMessage);
+      const messageText =
+        botTaskInputText ??
+        withMessageSenderNote(
+          providerMessage,
+          projectComposerContextForProvider({
+            text: providerMessage.text,
+            records: providerMessage.context?.records ?? [],
+          }),
+        );
+      const slashCommand = isThreadSlashCommandMessage(providerMessage);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
-      const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
+      const goalCommand =
+        goalDriver && !hasBotTaskInput && parseGoalCommand(providerMessage) !== null;
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
@@ -1468,7 +1504,7 @@ export const layer: Layer.Layer<
       let compactionMessageIdSet: ReadonlySet<string> | undefined;
       const compactionMessageIds = () =>
         (compactionMessageIdSet ??= new Set(
-          projection.messages.filter(isSlashCommandMessage).map((candidate) => candidate.id),
+          projection.messages.filter(isThreadSlashCommandMessage).map((candidate) => candidate.id),
         ));
       const restartCancelledWork = pendingRestartCancelledBackgroundWork({
         runs: projection.runs,
@@ -1708,7 +1744,7 @@ export const layer: Layer.Layer<
             const source = runsById.get(attempt.runId);
             if (source === undefined) continue;
             const message = messagesById.get(source.userMessageId);
-            if (message !== undefined && isSlashCommandMessage(message)) continue;
+            if (message !== undefined && isThreadSlashCommandMessage(message)) continue;
             lastPromptOrdinal = Math.max(lastPromptOrdinal, source.ordinal);
           }
           const attachments = missedHistory.flatMap((item) =>

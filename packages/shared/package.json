@@ -348,6 +348,10 @@
       "types": "./src/composerInlineTokens.ts",
       "import": "./src/composerInlineTokens.ts"
     },
+    "./completionReceipt": {
+      "types": "./src/completionReceipt.ts",
+      "import": "./src/completionReceipt.ts"
+    },
     "./assistantCitations": {
       "types": "./src/assistantCitations.ts",
       "import": "./src/assistantCitations.ts"

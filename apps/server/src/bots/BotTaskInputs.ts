@@ -1,0 +1,81 @@
+import { BotTaskId, MessageId } from "@stego-dev/contracts";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+
+export class BotTaskInputStoreError extends Schema.TaggedError<BotTaskInputStoreError>()(
+  "BotTaskInputStoreError",
+  {
+    message: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
+
+export interface BotTaskInputStoreShape {
+  /**
+   * Records the exact model input for one bot dispatch before the message is sent. The first write
+   * wins: one accepted message must mean one immutable input across every retry and recovery replay.
+   */
+  readonly put: (input: {
+    readonly messageId: MessageId;
+    readonly taskId: BotTaskId;
+    readonly phase: "plan" | "execute";
+    readonly renderedInput: string;
+  }) => Effect.Effect<void, BotTaskInputStoreError>;
+  /** The stored model input for a message the bot dispatcher sent, if this message is one. */
+  readonly forMessage: (
+    messageId: MessageId,
+  ) => Effect.Effect<string | undefined, BotTaskInputStoreError>;
+  /** Every message id a bot dispatch owns, for excluding them from slash-command classification. */
+  readonly ownedMessageIds: () => Effect.Effect<ReadonlySet<string>, BotTaskInputStoreError>;
+}
+
+export class BotTaskInputStore extends Context.Service<BotTaskInputStore, BotTaskInputStoreShape>()(
+  "stego/bots/BotTaskInputs/BotTaskInputStore",
+) {}
+
+export const layer: Layer.Layer<BotTaskInputStore, never, SqlClient.SqlClient> = Layer.effect(
+  BotTaskInputStore,
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
+    const storeError = (message: string) => (cause: unknown) =>
+      new BotTaskInputStoreError({ message, cause });
+
+    const put: BotTaskInputStoreShape["put"] = Effect.fnUntraced(function* (input) {
+      const now = yield* isoNow;
+      yield* sql`
+        INSERT INTO bot_task_inputs (message_id, task_id, phase, rendered_input, created_at)
+        VALUES (${input.messageId}, ${input.taskId}, ${input.phase}, ${input.renderedInput}, ${now})
+        ON CONFLICT (message_id) DO NOTHING
+      `.pipe(Effect.mapError(storeError("Could not store bot task input.")));
+    });
+
+    const forMessage: BotTaskInputStoreShape["forMessage"] = Effect.fnUntraced(
+      function* (messageId) {
+        const rows = yield* sql<{ readonly rendered_input: string }>`
+        SELECT rendered_input
+        FROM bot_task_inputs
+        WHERE message_id = ${messageId}
+        LIMIT 1
+      `.pipe(Effect.mapError(storeError("Could not load bot task input.")));
+        return rows[0]?.rendered_input;
+      },
+    );
+
+    const ownedMessageIds: BotTaskInputStoreShape["ownedMessageIds"] = Effect.fnUntraced(
+      function* () {
+        const rows = yield* sql<{ readonly message_id: string }>`
+          SELECT message_id
+          FROM bot_task_inputs
+        `.pipe(Effect.mapError(storeError("Could not list bot task input messages.")));
+        return new Set(rows.map((row) => row.message_id));
+      },
+    );
+
+    return BotTaskInputStore.of({ put, forMessage, ownedMessageIds });
+  }),
+);

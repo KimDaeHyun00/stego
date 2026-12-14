@@ -50,6 +50,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { renderBotPreamble } from "./botPreamble.ts";
+import * as BotTaskInputs from "./BotTaskInputs.ts";
 
 const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
 const MEMORY_PREAMBLE_LIMIT = 8_000;
@@ -120,6 +121,7 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
+  const botTaskInputs = yield* BotTaskInputs.BotTaskInputStore;
   const planArtifacts = yield* PlanArtifacts.PlanArtifacts;
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
@@ -432,7 +434,7 @@ const make = Effect.gen(function* () {
     return threadId === undefined ? undefined : ThreadId.make(threadId);
   });
 
-  const usableShell = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const usableShell = Effect.fnUntraced(function* (bot: Bot, threadId: ThreadId) {
     const shell = yield* threadManagement
       .getThreadShell(threadId)
       .pipe(Effect.mapError((cause) => botError("Could not load bot thread.", { cause })));
@@ -440,7 +442,8 @@ const make = Effect.gen(function* () {
       shell === null ||
       shell.deletedAt !== null ||
       shell.archivedAt !== null ||
-      shell.lineage.sideChat === true
+      shell.lineage.sideChat === true ||
+      (shell.botId !== undefined && shell.botId !== bot.id)
     ) {
       return undefined;
     }
@@ -455,7 +458,10 @@ const make = Effect.gen(function* () {
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
     const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
     const { homeDir, memory } = yield* prepareHome(bot);
-    const text = renderBotPreamble({
+    // The visible message stays the owner's words; the operating input travels server-side,
+    // keyed by this dispatch's deterministic message id. Written before acceptance so no turn
+    // starts bare; first write wins, so retries replay byte-identical input.
+    const renderedInput = renderBotPreamble({
       bot,
       task,
       homeDir,
@@ -464,10 +470,27 @@ const make = Effect.gen(function* () {
       mode,
       approvedPlan: mode === "execute" ? task.plan : null,
     });
+    yield* botTaskInputs
+      .put({
+        messageId,
+        taskId: task.id,
+        phase: mode,
+        renderedInput,
+      })
+      .pipe(
+        Effect.mapError((cause) =>
+          botError("Could not store bot task input.", {
+            botId: bot.id,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+    const text = task.prompt;
     const candidateThreadId = task.threadId ?? (yield* latestBotThreadId(bot.id));
 
     if (candidateThreadId !== undefined) {
-      const shell = yield* usableShell(candidateThreadId);
+      const shell = yield* usableShell(bot, candidateThreadId);
       if (shell !== undefined) {
         // Bind before dispatch: if the server exits after accepting the message, recovery can
         // resume the same thread instead of losing the only durable pointer to it.
@@ -522,6 +545,7 @@ const make = Effect.gen(function* () {
         },
         createdBy: "user",
         creationSource: "server",
+        botId: bot.id,
       })
       .pipe(
         Effect.mapError((cause) =>

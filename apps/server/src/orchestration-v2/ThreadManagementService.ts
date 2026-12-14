@@ -99,6 +99,7 @@ export function withCreationProvenance(
         delegatedFrom: _delegatedFrom,
         initialMessage: _initialMessage,
         workflowRun: _workflowRun,
+        botId: _botId,
         ...rest
       } = command;
       return { ...rest, ...provenance };

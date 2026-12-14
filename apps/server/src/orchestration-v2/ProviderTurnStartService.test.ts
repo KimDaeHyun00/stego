@@ -53,6 +53,7 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -526,6 +527,11 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  /**
+   * Marks the harness message as bot-owned and serves this string as its stored operating input.
+   * The provider must receive the input, never the bare visible text.
+   */
+  readonly botInput?: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -1422,9 +1428,18 @@ function makeLocalCommandHarness(input: {
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
+  const layerBotTaskInputs =
+    input.botInput === undefined
+      ? Layer.empty
+      : Layer.succeed(BotTaskInputs.BotTaskInputStore, {
+          put: () => Effect.void,
+          forMessage: (id) => Effect.succeed(id === messageId ? input.botInput : undefined),
+          ownedMessageIds: () => Effect.succeed(new Set<string>([messageId])),
+        });
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        layerBotTaskInputs,
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
           prepareProviderHandoff,
         }),
@@ -2226,6 +2241,40 @@ effectIt.effect("sends new steering text when restarting a manual continuation",
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("New steering instruction");
     expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
+  }),
+);
+
+effectIt.effect("sends the stored bot input instead of the visible message text", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Owner words",
+      botInput: "RENDERED_BOT_OPERATING_INPUT",
+      manualContinuation: true,
+      steeringRestart: true,
+      nativeResumeUnsupported: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("RENDERED_BOT_OPERATING_INPUT");
+  }),
+);
+
+effectIt.effect("treats a slash-leading bot prompt as data, not a provider command", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "/compact",
+      botInput: "RENDERED_INPUT_EMBEDDING_SLASH_PROMPT",
+      manualContinuation: true,
+      steeringRestart: true,
+      nativeResumeUnsupported: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
+      "RENDERED_INPUT_EMBEDDING_SLASH_PROMPT",
+    );
+    expect(harness.tryHandlePromptCommand).not.toHaveBeenCalled();
+    expect(harness.settledRuns).toEqual([]);
   }),
 );
 

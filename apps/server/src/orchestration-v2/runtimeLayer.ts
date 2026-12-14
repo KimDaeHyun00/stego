@@ -67,6 +67,7 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotDispatcher from "../bots/BotDispatcher.ts";
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as BotService from "../bots/BotService.ts";
@@ -196,6 +197,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerContextHandoffServiceProvided,
       layerEventSink,
       IdAllocator.layer,
+      BotTaskInputs.layer,
       ProjectionStore.layer,
       layerProviderSessionManagerProvided,
       layerProviderAuthServiceProvided,
@@ -364,6 +366,7 @@ const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
       layerThreadManagementProvided,
       CompletionReceipts.layer,
       PlanArtifacts.layer,
+      BotTaskInputs.layer,
     ),
   ),
 );
