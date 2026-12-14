@@ -41,6 +41,7 @@ import {
   type PendingThreadRequests,
 } from "./threadRequests.ts";
 import { arrayElementsEqual, parseThreadKey, threadKey } from "./entities.ts";
+import { stripBotReceiptRows } from "./botDisplay.ts";
 import { getProjectionArrayReplacementIndex } from "./orchestrationV2Projection.ts";
 
 const EMPTY_VISIBLE_TURN_ITEMS: OrchestrationV2ThreadProjection["visibleTurnItems"] = Object.freeze(
@@ -375,7 +376,9 @@ export function createEnvironmentThreadDetailAtoms<E>(
       if (rows !== previousRows || notice !== previousNotice) {
         previousRows = rows;
         previousNotice = notice;
-        previous = withoutUsageLimitNoticeRows(rows, notice);
+        const displayRows =
+          projection.thread.botId === undefined ? rows : stripBotReceiptRows(rows);
+        previous = withoutUsageLimitNoticeRows(displayRows, notice);
       }
       return previous;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-visible-turn-items:${key}`));
