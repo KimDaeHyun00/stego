@@ -33,17 +33,17 @@ export default defineConfig({
   title: "Stego Docs",
   description:
     "How to install, use, and run Stego, the open-source control plane for coding agents.",
-  logo: { image: "/logo.svg", text: "Stego", href: "https://t3.codes" },
-  github: { owner: "pingdotgg", repo: "stego", dir: "apps/docs" },
+  logo: { image: "/logo.svg", text: "Stego", href: "https://kimdaehyun00.github.io/stego/" },
+  github: { owner: "KimDaeHyun00", repo: "stego", dir: "apps/docs" },
   theme: { mode: "dark", toggle: false },
   content: { root: DOCS_ROOT },
   navigation: {
     sidebar: sidebarFromReadme(),
-    actions: [{ href: "https://t3.codes/download", label: "Download" }],
+    actions: [{ href: "https://kimdaehyun00.github.io/stego/#install", label: "Download" }],
   },
   feedback: false,
   // apps/marketing serves the site-wide robots.txt.
   seo: { robots: false },
-  // Served from apps/marketing's output at t3.codes/docs.
-  deployment: { site: "https://t3.codes", base: "/docs" },
+  // Served from apps/marketing's output at kimdaehyun00.github.io/stego/docs.
+  deployment: { site: "https://kimdaehyun00.github.io/stego", base: "/docs" },
 });

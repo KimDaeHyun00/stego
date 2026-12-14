@@ -347,14 +347,14 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://t3.codes/legal";
-
-// apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
+// apps/mobile's legal-document-url allow list: the fork publishes no marketing-site legal
+// pages, so the repository documents are the legal pages.
+const REPOSITORY_URL = "https://github.com/KimDaeHyun00/stego";
+const LEGAL_URL = REPOSITORY_URL;
 const LEGAL_DOCUMENT_URLS = [
   LEGAL_URL,
-  "https://t3.codes/privacy-policy",
-  "https://t3.codes/terms-of-service",
-  "https://t3.codes/security-policy",
+  `${REPOSITORY_URL}/blob/main/SECURITY.md`,
+  `${REPOSITORY_URL}/blob/main/LICENSE`,
 ];
 
 function isLegalDocumentUrl(value: string): boolean {

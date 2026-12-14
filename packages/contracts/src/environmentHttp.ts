@@ -547,7 +547,7 @@ export type StegoConnectTroubleshootingSection =
 export function stegoConnectTroubleshootingUrl(
   section: StegoConnectTroubleshootingSection,
 ): string {
-  return `https://github.com/pingdotgg/t3code/blob/main/docs/user/stego-connect-troubleshooting.md#${section}`;
+  return `https://github.com/KimDaeHyun00/stego/blob/main/docs/user/stego-connect-troubleshooting.md#${section}`;
 }
 
 const REACHABILITY_SECTION = {

@@ -1,4 +1,4 @@
-import { resolveLocaleSelection } from "@stego-dev/client-runtime/locales";
+import { resolveLocaleSelection, SYSTEM_LANGUAGE } from "@stego-dev/client-runtime/locales";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { getNativeLocales, GTProvider, initializeGT, useLocale } from "gt-react-native";
@@ -34,8 +34,8 @@ initializeGT({
 export function useLanguagePreference(): string {
   const preferences = useAtomValue(mobilePreferencesAtom);
   return AsyncResult.isSuccess(preferences)
-    ? (preferences.value.language ?? DEFAULT_LOCALE)
-    : DEFAULT_LOCALE;
+    ? (preferences.value.language ?? SYSTEM_LANGUAGE)
+    : SYSTEM_LANGUAGE;
 }
 
 /** Translates the app into the saved language; "system" follows the device. Mounted once in App. */

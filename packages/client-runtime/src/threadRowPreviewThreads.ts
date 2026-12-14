@@ -321,9 +321,9 @@ function previewThread(
       ? [
           {
             host: "github.com",
-            repository: "pingdotgg/t3code",
+            repository: "KimDaeHyun00/stego",
             number: spec.pullRequest.number,
-            url: `https://github.com/pingdotgg/t3code/pull/${spec.pullRequest.number}`,
+            url: `https://github.com/KimDaeHyun00/stego/pull/${spec.pullRequest.number}`,
             source: "manual",
             linkedAt: iso(now, spec.minutesAgo),
             snapshot: {
@@ -342,10 +342,10 @@ function previewThread(
     issues: Array.from({ length: spec.issues }, (_, issue) => ({
       tracker: IssueTrackerKind.make("github"),
       host: "github.com",
-      scope: "pingdotgg/t3code",
+      scope: "KimDaeHyun00/stego",
       key: String(41 + issue),
       projectId: project.id,
-      url: `https://github.com/pingdotgg/t3code/issues/${41 + issue}`,
+      url: `https://github.com/KimDaeHyun00/stego/issues/${41 + issue}`,
       source: "manual" as const,
       linkedAt: iso(now, spec.minutesAgo),
       displayKey: `#${41 + issue}`,

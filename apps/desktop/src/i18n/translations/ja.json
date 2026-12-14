@@ -1,6 +1,6 @@
 {
   "3857000f74eeb22f": "Stego の起動に失敗しました",
-  "17e2e45c862f8710": "This Stego home is unavailable",
+  "17e2e45c862f8710": "この Stego ホームは利用できません",
   "0d4569fb5cff90e0": "新しいバージョンを確認しています…",
   "be924a534cb8ecc5": [
     "バージョン ",
@@ -41,38 +41,38 @@
   "f39b14bc450764b9": "今回の起動では Windows バックエンドを使用し、次回アプリの起動時に WSL を再試行します。",
   "1d2cdba7f33a334f": "WSL バックエンドを起動できませんでした",
   "4560ec821ca3b814": "Stego を開けるように Windows バックエンドに切り替えます。WSL ディストリビューションを修正したら、設定 > 共有とアクセスで WSL バックエンドを再度有効にしてください。",
-  "3aa85af668471c38": "Another Stego server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's Stego home to each command. Then reopen Stego. You can also set a separate STEGO_HOME and pair with the running server.",
+  "3aa85af668471c38": "バックグラウンドサービスなどの別の Stego サーバーがこのデータディレクトリを使用しているか、古いバックグラウンドサービスがこのディレクトリ用に設定されています。そのサーバーを停止するか、`t3 update` を試してください。古いランチャーを更新できない場合は `t3 service uninstall` を実行し、必要に応じて最新の CLI で `t3 service install` を再インストールしてください。`t3` がないか古い場合は `npx t3@latest` を使い、各コマンドにサービスの Stego ホームを `--base-dir` で渡してください。その後 Stego を開き直してください。別の STEGO_HOME を設定して、実行中のサーバーとペアリングすることもできます。",
   "f17b9dc7b6ce04ed": [
-    "The Stego background service is using this Stego home (PID ",
+    "Stego バックグラウンドサービスがこの Stego ホームを使用しています（PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    ", version ",
+    "、バージョン ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this Stego home, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "）。この Stego ホームを `--base-dir` で指定して `t3 service uninstall` で停止し、Stego を開き直してください。別の STEGO_HOME を設定して実行中のサーバーとペアリングすることもできます。"
   ],
   "e5dbfbfd987aeafb": [
-    "The Stego background service is using this Stego home (PID ",
+    "Stego バックグラウンドサービスがこの Stego ホームを使用しています（PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this Stego home, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "）。この Stego ホームを `--base-dir` で指定して `t3 service uninstall` で停止し、Stego を開き直してください。別の STEGO_HOME を設定して実行中のサーバーとペアリングすることもできます。"
   ],
   "8c1f87bb4493f6f5": [
-    "Another Stego server (for example `t3 serve`, or one started over SSH) is using this Stego home (PID ",
+    "別の Stego サーバー（例: `t3 serve` や SSH 経由で起動されたもの）がこの Stego ホームを使用しています（PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    ", version ",
+    "、バージョン ",
     ["version"],
-    "). If a Stego app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "）。別のマシンの Stego アプリが SSH 経由で起動した場合、そのアプリがサーバーを再起動します。そちらで SSH 環境を削除または切断するか、そのアプリを終了してください。その後サーバーを停止し、Stego を開き直してください。別の STEGO_HOME を設定して実行中のサーバーとペアリングすることもできます。"
   ],
   "310ee3e676877ede": [
-    "Another Stego server (for example `t3 serve`, or one started over SSH) is using this Stego home (PID ",
+    "別の Stego サーバー（例: `t3 serve` や SSH 経由で起動されたもの）がこの Stego ホームを使用しています（PID ",
     ["pid"],
-    ", port ",
+    "、ポート ",
     ["port"],
-    "). If a Stego app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Stego. You can also set a separate STEGO_HOME and pair with the running server."
+    "）。別のマシンの Stego アプリが SSH 経由で起動した場合、そのアプリがサーバーを再起動します。そちらで SSH 環境を削除または切断するか、そのアプリを終了してください。その後サーバーを停止し、Stego を開き直してください。別の STEGO_HOME を設定して実行中のサーバーとペアリングすることもできます。"
   ],
   "90ccaf218f2b1927": "画面収録を設定",
   "bec9cd92b8557fb9": "アクセシビリティを設定",

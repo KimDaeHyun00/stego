@@ -151,7 +151,7 @@ export const StegoProjectFile = Schema.Struct({
 }).annotate({
   title: "Stego project file",
   description:
-    "Checked-in project configuration for Stego (t3.json at the repository root). See https://t3.codes for documentation.",
+    "Checked-in project configuration for Stego (t3.json at the repository root). See https://github.com/KimDaeHyun00/stego for documentation.",
 });
 export type StegoProjectFile = typeof StegoProjectFile.Type;
 
