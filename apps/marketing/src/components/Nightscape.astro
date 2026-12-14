@@ -1,0 +1,452 @@
+---
+import { withBase } from "../lib/paths";
+
+interface Props {
+  pause: string;
+  play: string;
+}
+
+const { pause, play } = Astro.props;
+
+// Layered hand-authored pixel art, generated offline into public/landscape/.
+// Every layer is a full-canvas transparent PNG, so they scale in lockstep and
+// the dinosaur's feet always meet the bluff.
+const layer = (name: string) => ({
+  desktop: withBase(`/landscape/${name}.png`),
+  phone: withBase(`/landscape/${name}-phone.png`),
+});
+
+const vistaLayers = [
+  { name: "sky", cls: "", priority: "high" as const },
+  { name: "stars-a", cls: "stars-a", priority: null },
+  { name: "stars-b", cls: "stars-b", priority: null },
+  { name: "clouds", cls: "clouds", priority: null },
+  { name: "peaks", cls: "peaks", priority: null },
+];
+
+const foregroundLayers = [
+  { name: "forest", cls: "forest", priority: "high" as const },
+  { name: "stego-a", cls: "stego-frame stego-a", priority: "high" as const },
+  { name: "stego-b", cls: "stego-frame stego-b", priority: null },
+];
+
+const forestLayer = foregroundLayers[0]!;
+const stegoFrames = foregroundLayers.slice(1);
+
+const moon = layer("moon");
+const meteor = withBase("/landscape/meteor.png");
+---
+
+<div class="nightscape" data-nightscape data-paused="false">
+  <div class="vista">
+    {
+      vistaLayers.map(({ name, cls, priority }) => (
+        <picture class={`layer${cls ? ` ${cls}` : ""}`}>
+          <source media="(max-width: 640px)" srcset={layer(name).phone} />
+          <img
+            src={layer(name).desktop}
+            alt=""
+            width="600"
+            height="330"
+            fetchpriority={priority ?? undefined}
+            loading={priority ? undefined : "eager"}
+            decoding="async"
+          />
+        </picture>
+      ))
+    }
+    <div class="meteor-wrap" aria-hidden="true">
+      <img class="meteor" src={meteor} alt="" width="46" height="46" loading="eager" decoding="async" />
+    </div>
+    <picture class="moon">
+      <source media="(max-width: 640px)" srcset={moon.phone} />
+      <img src={moon.desktop} alt="" width="93" height="93" loading="eager" decoding="async" />
+    </picture>
+  </div>
+  <picture class={`layer ${forestLayer.cls}`}>
+    <source media="(max-width: 640px)" srcset={layer(forestLayer.name).phone} />
+    <img src={layer(forestLayer.name).desktop} alt="" width="600" height="330" fetchpriority="high" decoding="async" />
+  </picture>
+  <div class="stego-bob">
+    {
+      stegoFrames.map(({ name, cls, priority }) => (
+        <picture class={`layer ${cls}`}>
+          <source media="(max-width: 640px)" srcset={layer(name).phone} />
+          <img
+            src={layer(name).desktop}
+            alt=""
+            width="600"
+            height="330"
+            fetchpriority={priority ?? undefined}
+            loading={priority ? undefined : "eager"}
+            decoding="async"
+          />
+        </picture>
+      ))
+    }
+  </div>
+  <div class="fireflies" aria-hidden="true">
+    <i style="--fx: 44%; --fy: 81%; --fd: 0ms"></i>
+    <i style="--fx: 52%; --fy: 84%; --fd: 900ms"></i>
+    <i style="--fx: 47%; --fy: 87%; --fd: 1500ms"></i>
+    <i style="--fx: 56%; --fy: 80%; --fd: 2100ms"></i>
+    <i style="--fx: 41%; --fy: 85%; --fd: 1200ms"></i>
+  </div>
+  <button
+    class="motion-toggle"
+    type="button"
+    data-motion-toggle
+    aria-label={pause}
+    aria-pressed="false"
+    data-label-pause={pause}
+    data-label-play={play}
+  >
+    <svg class="icon-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+      <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+    </svg>
+    <svg class="icon-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5Z"></path>
+    </svg>
+  </button>
+</div>
+
+<script>
+  // Motion control: a manual toggle, plus automatic halting while the hero is offscreen or the
+  // tab is hidden. CSS owns all movement; this script only flips one data attribute.
+  const root = document.querySelector<HTMLElement>("[data-nightscape]");
+  const toggle = document.querySelector<HTMLButtonElement>("[data-motion-toggle]");
+  if (root && toggle) {
+    let userPaused = false;
+    let outOfView = false;
+    const apply = () => {
+      const paused = userPaused || outOfView || document.hidden;
+      root.dataset.paused = String(paused);
+      toggle.setAttribute("aria-pressed", String(userPaused));
+      toggle.setAttribute("aria-label", userPaused ? (toggle.dataset.labelPlay ?? "") : (toggle.dataset.labelPause ?? ""));
+      toggle.classList.toggle("is-paused", userPaused);
+    };
+    toggle.addEventListener("click", () => {
+      userPaused = !userPaused;
+      apply();
+    });
+    document.addEventListener("visibilitychange", apply);
+    if ("IntersectionObserver" in window) {
+      const io = new IntersectionObserver(
+        (entries) => {
+          outOfView = !entries.some((entry) => entry.isIntersecting);
+          apply();
+        },
+        { threshold: 0.02 },
+      );
+      io.observe(root);
+    }
+    apply();
+  }
+</script>
+
+<style>
+  .nightscape {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #070c19;
+    container-type: size;
+  }
+
+  .vista,
+  .stego-bob {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .layer,
+  .layer img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center bottom;
+    image-rendering: pixelated;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /*
+   * Wide-canvas fitting: the raster's width follows the container height (600/330 = 181.82%),
+   * centred, so nothing is cropped off the top and the dinosaur never slides under the copy.
+   * On wider aspect ratios object-fit: fill permits a slight horizontal stretch of the scenery.
+   */
+  .layer img {
+    inset: auto;
+    left: 50%;
+    bottom: 0;
+    width: max(100%, 181.82cqh);
+    max-width: none;
+    height: 100%;
+    transform: translateX(-50%);
+    object-fit: fill;
+  }
+
+  /* The mascot keeps square pixels on every canvas instead of stretching with the scenery. */
+  .stego-frame img {
+    width: 181.82cqh;
+    object-fit: fill;
+  }
+
+  @media (max-width: 640px) {
+    .layer img {
+      width: max(100%, 75cqh);
+    }
+
+    .stego-frame img {
+      width: 75cqh;
+    }
+  }
+
+  .moon {
+    position: absolute;
+    left: 82%;
+    top: 20%;
+    width: clamp(52px, 4.6vw, 68px);
+    pointer-events: none;
+  }
+
+  .moon img {
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+  }
+
+  @media (max-width: 640px) {
+    .moon {
+      left: 80%;
+      top: clamp(68px, 10svh, 82px);
+      width: 30px;
+    }
+  }
+
+  .meteor-wrap {
+    position: absolute;
+    left: 16%;
+    top: 20%;
+    width: clamp(30px, 3.4vw, 46px);
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .meteor {
+    width: 100%;
+    height: auto;
+    image-rendering: pixelated;
+  }
+
+  .fireflies {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .fireflies i {
+    position: absolute;
+    left: var(--fx);
+    top: var(--fy);
+    width: 3px;
+    height: 3px;
+    background: #bdeaff;
+    opacity: 0;
+  }
+
+  .motion-toggle {
+    position: absolute;
+    right: clamp(14px, 2.5vw, 30px);
+    bottom: clamp(14px, 2.5vw, 26px);
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(13, 19, 34, 0.72);
+    color: #c2cce1;
+    cursor: pointer;
+    transition: color 0.18s ease, background 0.18s ease;
+  }
+
+  .motion-toggle:hover {
+    color: #fff;
+    background: rgba(24, 39, 67, 0.9);
+  }
+
+  .motion-toggle .icon-play {
+    display: none;
+  }
+
+  .motion-toggle.is-paused .icon-play {
+    display: block;
+  }
+
+  .motion-toggle.is-paused .icon-pause {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .motion-toggle {
+      display: none;
+    }
+  }
+
+  .stego-b {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .stars-a {
+      animation: twinkle 4.6s ease-in-out infinite;
+    }
+
+    .stars-b {
+      animation: twinkle 4.6s ease-in-out 2.3s infinite reverse;
+    }
+
+    .clouds {
+      animation: cloud-drift 90s ease-in-out infinite alternate;
+    }
+
+    .meteor-wrap {
+      animation: meteor-flight 8s linear -5s infinite both;
+    }
+
+    .fireflies i {
+      animation: firefly 3.4s ease-in-out var(--fd) infinite;
+    }
+
+    .stego-bob {
+      animation: stego-bob 3.2s ease-in-out infinite;
+    }
+
+    .stego-b {
+      animation: stego-blink 3.2s steps(1, end) infinite;
+    }
+
+    .moon {
+      animation: moon-breathe 12s ease-in-out infinite;
+    }
+
+    /* Scroll-driven depth: distant layers slide down slightly as the foreground scrolls away.
+       Inactive while manually paused; transform-and-opacity only, no JS scroll handler. */
+    @supports (animation-timeline: scroll()) {
+      .nightscape:not([data-paused="true"]) .vista {
+        animation: drift linear both;
+        animation-timeline: scroll(root);
+        animation-range: 0 88vh;
+      }
+    }
+  }
+
+  .nightscape[data-paused="true"] .stars-a,
+  .nightscape[data-paused="true"] .stars-b,
+  .nightscape[data-paused="true"] .clouds,
+  .nightscape[data-paused="true"] .meteor-wrap,
+  .nightscape[data-paused="true"] .fireflies i,
+  .nightscape[data-paused="true"] .stego-bob,
+  .nightscape[data-paused="true"] .stego-b,
+  .nightscape[data-paused="true"] .moon {
+    animation-play-state: paused;
+  }
+
+  @keyframes twinkle {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.25;
+    }
+  }
+
+  @keyframes cloud-drift {
+    from {
+      transform: translateX(-1.2%);
+    }
+    to {
+      transform: translateX(1.2%);
+    }
+  }
+
+  @keyframes meteor-flight {
+    0%,
+    68% {
+      opacity: 0;
+      transform: translate(0, 0);
+    }
+    72% {
+      opacity: 1;
+    }
+    84% {
+      opacity: 0.9;
+      transform: translate(-58px, 34px);
+    }
+    88%,
+    100% {
+      opacity: 0;
+      transform: translate(-74px, 44px);
+    }
+  }
+
+  @keyframes firefly {
+    0%,
+    100% {
+      opacity: 0;
+      transform: translateY(0);
+    }
+    45% {
+      opacity: 0.9;
+    }
+    70% {
+      opacity: 0.35;
+      transform: translateY(-7px);
+    }
+  }
+
+  @keyframes stego-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-1px);
+    }
+  }
+
+  @keyframes stego-blink {
+    0%,
+    94%,
+    100% {
+      opacity: 0;
+    }
+    95%,
+    99% {
+      opacity: 1;
+    }
+  }
+
+  @keyframes moon-breathe {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.82;
+    }
+  }
+
+  @keyframes drift {
+    to {
+      transform: translateY(6%);
+    }
+  }
+</style>

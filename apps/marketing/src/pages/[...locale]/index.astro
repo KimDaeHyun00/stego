@@ -1,5 +1,7 @@
 ---
 import Layout from "../../layouts/Layout.astro";
+import Nightscape from "../../components/Nightscape.astro";
+import PoolDemo from "../../components/PoolDemo.astro";
 import { messagesFor } from "../../i18n";
 import { localeStaticPaths } from "../../i18n/locales";
 import { RELEASES_URL, type DownloadTargetId } from "../../lib/releases";
@@ -8,12 +10,16 @@ import {
   GITHUB_ARCHITECTURE_URL,
   GITHUB_LICENSE_URL,
   GITHUB_NOTICE_URL,
-  GITHUB_RELEASES_URL,
   GITHUB_REPOSITORY_URL,
   GITHUB_SCAN_BENCHMARK_URL,
   GITHUB_INGESTION_BENCHMARK_URL,
   GITHUB_USAGE_BENCHMARK_URL,
 } from "../../lib/site";
+
+import claudeIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/claudeAgent-dark.svg?url";
+import codexIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/codex-dark.svg?url";
+import cursorIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/cursor-dark.svg?url";
+import opencodeIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/opencode-dark.svg?url";
 
 export const getStaticPaths = localeStaticPaths;
 
@@ -22,13 +28,13 @@ const t = messagesFor(locale).home;
 const homeDescription = messagesFor(locale).layout.defaultDescription;
 
 const downloadRows = [
-  { id: "windows-x64", os: "Windows", label: "x64", detail: ".exe / .msi" },
-  { id: "windows-arm64", os: "Windows", label: "arm64", detail: ".exe / .msi" },
-  { id: "macos-arm64", os: "macOS", label: "Apple Silicon (arm64)", detail: ".dmg / .pkg" },
-  { id: "macos-x64", os: "macOS", label: "Intel (x64)", detail: ".dmg / .pkg" },
-  { id: "linux-x64", os: "Linux", label: "x86_64", detail: "AppImage / .deb / .rpm" },
-  { id: "linux-arm64", os: "Linux", label: "arm64", detail: "AppImage / .deb / .rpm" },
-] satisfies ReadonlyArray<{ id: DownloadTargetId; os: string; label: string; detail: string }>;
+  { id: "windows-x64", os: "Windows", label: "x64" },
+  { id: "windows-arm64", os: "Windows", label: "arm64" },
+  { id: "macos-arm64", os: "macOS", label: "Apple Silicon (arm64)" },
+  { id: "macos-x64", os: "macOS", label: "Intel (x64)" },
+  { id: "linux-x64", os: "Linux", label: "x86_64" },
+  { id: "linux-arm64", os: "Linux", label: "arm64" },
+] satisfies ReadonlyArray<{ id: DownloadTargetId; os: string; label: string }>;
 
 const maxMs = Math.max(...t.performanceChart.bars.map((bar) => Number.parseFloat(bar.ms)));
 const pairKeys = ["scanClaude", "scanCodex", "terminal", "usage"] as const;
@@ -40,75 +46,65 @@ const pillars = [...new Set(t.measurement.cases.map((entry) => entry.pillar))];
 const providers = [...new Set(t.measurement.cases.map((entry) => entry.provider))];
 const labelFor = (kind: "pillar" | "provider", id: string) =>
   t.measurement.cases.find((entry) => entry[kind] === id)?.[kind === "pillar" ? "pillarLabel" : "providerLabel"] ?? id;
-const commandsText = t.installCommands.join("\n");
+
+const agentLockups = [
+  { name: "Claude Code", icon: claudeIconUrl },
+  { name: "Codex", icon: codexIconUrl },
+  { name: "Gemini CLI", icon: null },
+  { name: "Cursor", icon: cursorIconUrl },
+  { name: "OpenCode", icon: opencodeIconUrl },
+];
 ---
 
 <Layout title={t.title} description={t.description} jsonLd={[softwareJsonLd(homeDescription)]} locale={locale} localizedPath="/">
   <section class="hero">
-    <div class="container hero-grid">
-      <div class="hero-copy">
-        <h1 class="hero-title">
-          {t.heroTitle.map((line, index) => <span data-rise style={`--d:${80 + index * 90}ms`}>{line}</span>)}
-        </h1>
-        <p class="hero-sub" data-rise style="--d:270ms">{t.heroSub}</p>
-        <ul class="hero-facts" data-rise style="--d:340ms">
-          {t.heroFacts.map((fact) => <li>{fact}</li>)}
-        </ul>
-        <div class="hero-actions" data-rise style="--d:410ms">
-          <a class="btn btn-primary" href="#install">{t.heroPrimary}</a>
-          <a class="btn btn-quiet" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{t.heroSecondary}</a>
-        </div>
-        <p class="release-hint" data-rise style="--d:470ms">{t.heroReleaseNote}</p>
+    <Nightscape pause={t.pauseMotion} play={t.playMotion} />
+    <div class="hero-copy container">
+      <h1>
+        {t.heroTitle.map((line) => (
+          <span><span>{line}</span></span>
+        ))}
+      </h1>
+      <p class="hero-sub">
+        {t.heroSub.map((line) => <span>{line}</span>)}
+      </p>
+      <div class="hero-actions">
+        <a class="btn-hero btn-hero-primary" href="#install" data-hero-download>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v11" /><path d="m7 10 5 5 5-5" /><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
+          {t.heroPrimary}<span data-hero-version hidden></span>
+        </a>
+        <a class="btn-hero btn-hero-secondary" href="#how">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.5v13a1 1 0 0 0 1.53.85l10.2-6.5a1 1 0 0 0 0-1.7L9.53 4.65A1 1 0 0 0 8 5.5Z" />
+          </svg>
+          {t.heroSecondary}
+        </a>
       </div>
+    </div>
+  </section>
 
-      <div class="hero-stage" data-rise style="--d:520ms">
-        <div class="stage-ledger" aria-hidden="true">
-          {t.performancePillars.map((pillar) => (
-            <div>
-              <strong>{pillar.value}</strong>
-              <span>{pillar.label}</span>
-            </div>
-          ))}
-        </div>
-        <div
-          class="pool-lab"
-          data-ui
-          data-pool-lab
-          data-initial-log={t.heroVisual.logInitial}
-          data-fail-log={t.heroVisual.logFailover}
-          data-active-text={t.heroVisual.activeText}
-          data-waiting-text={t.heroVisual.waitingText}
-          data-exhausted-text={t.heroVisual.exhaustedText}
-        >
-          <div class="lab-head">
-            <div><strong>{t.heroVisual.panelTitle}</strong><span>{t.heroVisual.panelCaption}</span></div>
-            <i aria-hidden="true"></i>
-          </div>
-          <div class="lab-grid">
-            <div class="lab-panel">
-              <small>{t.heroVisual.accountsLabel}</small>
-              <p>{t.heroVisual.accountOne}</p>
-              <p>{t.heroVisual.accountTwo}</p>
-              <p>{t.heroVisual.accountThree}</p>
-            </div>
-            <div class="lab-panel chain-panel">
-              <small>{t.heroVisual.chainLabel}</small>
-              <p class="hop hop-claude is-active"><b>{t.heroVisual.stepClaude}</b><em data-claude-state>{t.heroVisual.activeText}</em></p>
-              <p class="hop hop-codex"><b>{t.heroVisual.stepCodex}</b><em data-codex-state>{t.heroVisual.waitingText}</em></p>
-              <p class="hop"><b>{t.heroVisual.stepGemini}</b><em>{t.heroVisual.waitingText}</em></p>
-            </div>
-          </div>
-          <div class="lab-log" data-pool-log>{t.heroVisual.logInitial}</div>
-          <div class="lab-bottom">
-            <button class="lab-action" type="button" data-exhaust-pool data-label-exhaust={t.heroVisual.exhaustAction} data-label-reset={t.heroVisual.resetAction}>{t.heroVisual.exhaustAction}</button>
-            <div class="latency">
-              <span>{t.heroVisual.latencyLabel}</span>
-              <strong><s>{t.heroVisual.latencyBefore}</s> → {t.heroVisual.latencyAfter}</strong>
-              <small>{t.heroVisual.latencyCaption}</small>
-            </div>
-          </div>
-        </div>
-      </div>
+  <div class="providers" aria-label={t.providersAria}>
+    <div class="providers-inner">
+      {agentLockups.map((agent) => (
+        <span class="provider-lockup">
+          {agent.icon ? (
+            <img src={agent.icon} alt="" width="20" height="20" loading="lazy" decoding="async" />
+          ) : (
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2c.6 4.9 2.5 7.6 7.4 8.6l2.6.5-2.6.6c-4.9 1-6.8 3.7-7.4 8.6l-.4 2.7-.4-2.7c-.6-4.9-2.5-7.6-7.4-8.6l-2.6-.6 2.6-.5c4.9-1 6.8-3.7 7.4-8.6l.4-2.7.4 2.7Z" />
+            </svg>
+          )}
+          <span>{agent.name}</span>
+        </span>
+      ))}
+    </div>
+  </div>
+
+  <section id="how" class="section how-section">
+    <div class="container" data-reveal>
+      <PoolDemo copy={t.demo} />
     </div>
   </section>
 
@@ -118,37 +114,39 @@ const commandsText = t.installCommands.join("\n");
         <h2>{t.featuresTitle}</h2>
         <p>{t.featuresSub}</p>
       </div>
-      <div class="command-menu" data-ui data-command-menu data-reveal>
-        <input data-command-filter type="search" placeholder={t.featureSearchPlaceholder} aria-label={t.featureSearchPlaceholder} />
-        <div class="command-list" role="listbox" aria-label={t.featuresTitle}>
-          {t.features.map((feature, index) => (
-            <button class:list={["command-row", index === 0 && "is-selected"]} type="button" role="option" aria-selected={index === 0 ? "true" : "false"} data-command-row>
-              <span class="command-name">{feature.name}</span>
-              <span class="command-detail">{feature.detail}</span>
-              <span class="command-body">{feature.body}</span>
-            </button>
+      <div class="feature-guide" data-feature-guide data-reveal>
+        <input data-feature-filter type="search" placeholder={t.featureSearchPlaceholder} aria-label={t.featureSearchPlaceholder} />
+        <div class="feature-rows">
+          {t.features.map((feature) => (
+            <details class="feature-row" data-feature-row>
+              <summary>
+                <span class="feature-name">{feature.name}</span>
+                <span class="feature-detail">{feature.detail}</span>
+                <span class="feature-toggle" aria-hidden="true"></span>
+              </summary>
+              <p class="feature-body">{feature.body}</p>
+            </details>
           ))}
         </div>
+        <p class="feature-empty" data-feature-empty hidden>{t.featureEmpty}</p>
       </div>
     </div>
   </section>
 
-  <section id="performance" class="performance-section">
+  <section id="performance" class="section performance-section">
     <div class="container">
-      <div class="perf-top" data-reveal>
-        <div class="section-head">
-          <h2>{t.performanceTitle}</h2>
-          <p>{t.performanceSub}</p>
-        </div>
-        <div class="pillar-grid" data-ui>
-          {t.performancePillars.map((pillar) => (
-            <article class="pillar">
-              <strong>{pillar.value}</strong>
-              <span>{pillar.label}</span>
-              <p>{pillar.detail}</p>
-            </article>
-          ))}
-        </div>
+      <div class="section-head" data-reveal>
+        <h2>{t.performanceTitle}</h2>
+        <p>{t.performanceSub}</p>
+      </div>
+      <div class="pillar-grid" data-reveal>
+        {t.performancePillars.map((pillar) => (
+          <article class="pillar">
+            <strong>{pillar.value}</strong>
+            <span>{pillar.label}</span>
+            <p>{pillar.detail}</p>
+          </article>
+        ))}
       </div>
 
       <div class="benchmark-field" data-ui data-reveal>
@@ -163,13 +161,11 @@ const commandsText = t.installCommands.join("\n");
               <h3>{pair.label}</h3>
               <div class="bench-pair-track">
                 {pair.bars.map((bar) => {
-                  const size = Math.max(1.5, (Number.parseFloat(bar.ms) / maxMs) * 100);
+                  const size = (Number.parseFloat(bar.ms) / maxMs) * 100;
                   return (
                     <div class="bench-item" style={`--size:${size.toFixed(2)}%`}>
                       <div class="bench-bar-space">
-                        <button type="button" class:list={["bench-bar", `is-${bar.kind}`]} aria-label={`${bar.label}: ${bar.value}`}>
-                          <span class="bench-tip"><b>{bar.value}</b>{bar.label}</span>
-                        </button>
+                        <div class:list={["bench-bar", `is-${bar.kind}`]} role="img" aria-label={`${bar.label}: ${bar.value}`}></div>
                       </div>
                       <div class="bench-readout">
                         <strong>{bar.value}</strong>
@@ -182,44 +178,22 @@ const commandsText = t.installCommands.join("\n");
             </section>
           ))}
         </div>
-        <div class="benchmark-notes">
-          <p>{t.performanceNote}</p>
-          <nav aria-label="Benchmark notes">
-            <a href={GITHUB_SCAN_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.scan}</a>
-            <a href={GITHUB_INGESTION_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.ingestion}</a>
-            <a href={GITHUB_USAGE_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.usage}</a>
-          </nav>
-        </div>
+        <details class="benchmark-notes-details">
+          <summary>{t.performanceChart.notesLabel}</summary>
+          <div class="benchmark-notes">
+            <p>{t.performanceNote}</p>
+            <nav aria-label={t.performanceChart.notesLabel}>
+              <a href={GITHUB_SCAN_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.scan}</a>
+              <a href={GITHUB_INGESTION_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.ingestion}</a>
+              <a href={GITHUB_USAGE_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.usage}</a>
+            </nav>
+          </div>
+        </details>
       </div>
-    </div>
-  </section>
 
-  <section id="how" class="how-section">
-    <h2 class="sr-only">{t.howTitle}</h2>
-    {t.howSteps.map((step, index) => (
-      <article class:list={["how-field", `field-${index}`]} data-reveal>
-        <div class="how-copy">
-          {index === 0 && <h2>{t.howTitle}</h2>}
-          <h3>{step.clause}</h3>
-        </div>
-        <div class="how-card" data-ui>
-          <small>{step.title}</small>
-          <strong>{step.body}</strong>
-          <ul>{step.rows.map((row) => <li>{row}</li>)}</ul>
-        </div>
-      </article>
-    ))}
-  </section>
-
-  <section class="section measurement-section">
-    <div class="container">
-      <div class="section-head compact" data-reveal>
-        <h2>{t.measurement.title}</h2>
-        <p>{t.measurement.sub}</p>
-      </div>
       <div class="measure-console" data-ui data-measure-console data-reveal>
         <div class="measure-output">
-          <small>measurement ledger</small>
+          <small>{t.measurement.resultLabel}</small>
           <dl>
             <div><dt>{t.measurement.beforeLabel}</dt><dd data-out-before></dd></div>
             <div><dt>{t.measurement.afterLabel}</dt><dd data-out-after></dd></div>
@@ -230,88 +204,76 @@ const commandsText = t.installCommands.join("\n");
         </div>
         <div class="measure-controls">
           <small>{t.measurement.measureLabel}</small>
-          {pillars.map((pillar) => <button type="button" data-pillar={pillar} class:list={[pillar === "scan" && "is-on"]}>{labelFor("pillar", pillar)}</button>)}
+          {pillars.map((pillar) => <button type="button" data-pillar={pillar} aria-pressed={pillar === "scan" ? "true" : "false"} class:list={[pillar === "scan" && "is-on"]}>{labelFor("pillar", pillar)}</button>)}
           <small>{t.measurement.providerLabel}</small>
-          {providers.map((provider) => <button type="button" data-provider={provider} class:list={[provider === "claude" && "is-on"]}>{labelFor("provider", provider)}</button>)}
+          {providers.map((provider) => <button type="button" data-provider={provider} aria-pressed={provider === "claude" ? "true" : "false"} class:list={[provider === "claude" && "is-on"]}>{labelFor("provider", provider)}</button>)}
         </div>
       </div>
-      <script type="application/json" data-measurement-data set:html={JSON.stringify(t.measurement.cases)}></script>
+      <script type="application/json" data-measurement-data set:html={JSON.stringify(t.measurement.cases)} />
     </div>
   </section>
 
   <section id="install" class="section install-section">
-    <div class="container install-grid">
-      <div class="install-copy" data-reveal>
+    <div class="container">
+      <div class="section-head" data-reveal>
         <h2>{t.installTitle}</h2>
         <p>{t.installBody}</p>
-        <div class="terminal" data-ui>
-          <small>stego / source</small>
-          {t.installCommands.map((command) => <div><span>$</span><code>{command}</code></div>)}
-        </div>
-        <p class="install-note">{t.installNote}</p>
-        <div class="hero-actions">
-          <a class="btn btn-quiet" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.installArchitecture}</a>
-        </div>
       </div>
+      <div class="install-grid">
+        <div class="release-checker" data-reveal
+          data-download-widget
+          data-label-generic={t.download.generic}
+          data-label-windows={t.download.windows}
+          data-label-windows-arch={t.download.windowsArch}
+          data-label-macos={t.download.macos}
+          data-label-macos-arch={t.download.macosArch}
+          data-label-linux={t.download.linux}
+          data-label-linux-arch={t.download.linuxArch}
+          data-note-direct={t.download.noteDirect}
+          data-note-fallback={t.download.noteFallback}
+          data-note-error={t.download.noteError}
+          data-status-direct={t.download.directDownload}
+          data-status-unavailable={t.download.unavailable}
+        >
+          <h3>{t.releaseTitle}</h3>
+          <p>{t.releaseBody}</p>
+          <a class="btn-hero btn-hero-primary release-primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-primary-download><span data-primary-label>{t.download.viewReleases}</span></a>
+          <p class="release-note" data-release-note aria-live="polite">{t.download.notePending}</p>
+          <div class="platform-list">
+            {downloadRows.map((row) => (
+              <a class="platform-row" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-download-target={row.id}>
+                <span>{row.os}</span><strong>{row.label}</strong><small data-format></small><em data-target-status>{t.download.releasesPage}</em>
+              </a>
+            ))}
+          </div>
+        </div>
 
-      <div class="release-checker" data-reveal
-        data-download-widget
-        data-label-generic={t.download.generic}
-        data-label-windows={t.download.windows}
-        data-label-windows-arch={t.download.windowsArch}
-        data-label-macos={t.download.macos}
-        data-label-macos-arch={t.download.macosArch}
-        data-label-linux={t.download.linux}
-        data-label-linux-arch={t.download.linuxArch}
-        data-label-view-releases={t.download.viewReleases}
-        data-note-pending={t.download.notePending}
-        data-note-direct={t.download.noteDirect}
-        data-note-fallback={t.download.noteFallback}
-        data-note-error={t.download.noteError}
-        data-status-direct={t.download.directDownload}
-        data-status-releases={t.download.releasesPage}
-        data-status-unavailable={t.download.unavailable}
-      >
-        <h2>{t.releaseTitle}</h2>
-        <p>{t.releaseBody}</p>
-        <a class="btn btn-primary release-primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-primary-download><span data-primary-label>{t.download.viewReleases}</span></a>
-        <p class="release-note" data-release-note>{t.download.notePending}</p>
-        <div class="platform-list" data-ui>
-          {downloadRows.map((row) => (
-            <a class="platform-row" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-download-target={row.id}>
-              <span>{row.os}</span><strong>{row.label}</strong><small>{row.detail}</small><em data-target-status>{t.download.releasesPage}</em>
-            </a>
-          ))}
+        <div class="install-copy" data-reveal>
+          <div class="terminal" data-install-terminal data-ui>
+            <div class="terminal-head">
+              <small>{t.sourceTitle}</small>
+              <button type="button" data-copy-commands data-copy-label={t.copyCommands} data-copied-label={t.copiedCommands} data-failed-label={t.copyFailedCommands}>{t.copyCommands}</button>
+            </div>
+            {t.installCommands.map((command) => <div class="terminal-line"><span>$</span><code>{command}</code></div>)}
+          </div>
+          <p class="install-note">{t.installNote}</p>
+          <div class="install-links">
+            <a class="btn-quiet" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a class="btn-quiet" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.installArchitecture}</a>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
   <section id="license" class="section license-section">
-    <div class="license-letter" data-reveal>
+    <div class="container license-inner" data-reveal>
       <h2>{t.licenseTitle}</h2>
       {t.licenseParagraphs.map((paragraph) => <p>{paragraph}</p>)}
       <div class="signoff"><strong>{t.licenseSignoff}</strong><span>{t.licenseSignoffRole}</span></div>
-      <div class="hero-actions">
-        <a class="btn btn-primary" href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">{t.licenseCta}</a>
-        <a class="btn btn-quiet" href={GITHUB_LICENSE_URL} target="_blank" rel="noopener noreferrer">{t.licenseLicenseCta}</a>
-      </div>
-    </div>
-  </section>
-
-  <section class="final-cta">
-    <div class="container cta-grid">
-      <div class="cta-copy" data-reveal>
-        <h2>{t.ctaTitle}</h2>
-        <p>{t.ctaSub}</p>
-        <div class="hero-actions">
-          <a class="btn btn-dark" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">{t.ctaPrimary}</a>
-          <a class="btn btn-outline-dark" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.ctaSecondary}</a>
-        </div>
-      </div>
-      <div class="cta-terminal" data-ui data-reveal>
-        <div class="cta-terminal-head"><strong>{t.ctaPanelTitle}</strong><button type="button" data-copy-commands data-copy-label={t.copyCommands} data-copied-label={t.copiedCommands}>{t.copyCommands}</button></div>
-        {t.installCommands.map((command) => <div class="cta-command"><span>$</span><code>{command}</code></div>)}
+      <div class="install-links">
+        <a class="btn-quiet" href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">{t.licenseCta}</a>
+        <a class="btn-quiet" href={GITHUB_LICENSE_URL} target="_blank" rel="noopener noreferrer">{t.licenseLicenseCta}</a>
       </div>
     </div>
   </section>
@@ -321,63 +283,55 @@ const commandsText = t.installCommands.join("\n");
   import { detectPlatform, isDesktopPlatform, type Platform } from "../../lib/platform";
   import { fetchLatestRelease, findAssetForTarget, type DownloadTargetId } from "../../lib/releases";
 
-  // Hero failover proof.
-  const poolLab = document.querySelector<HTMLElement>("[data-pool-lab]");
-  const exhaustButton = document.querySelector<HTMLButtonElement>("[data-exhaust-pool]");
-  exhaustButton?.addEventListener("click", () => {
-    if (!poolLab || !exhaustButton) return;
-    const exhausted = !poolLab.classList.contains("is-exhausted");
-    poolLab.classList.toggle("is-exhausted", exhausted);
-    const log = poolLab.querySelector("[data-pool-log]");
-    const claude = poolLab.querySelector("[data-claude-state]");
-    const codex = poolLab.querySelector("[data-codex-state]");
-    if (log) log.textContent = exhausted ? poolLab.dataset.failLog ?? log.textContent : poolLab.dataset.initialLog ?? log.textContent;
-    if (claude) claude.textContent = exhausted ? poolLab.dataset.exhaustedText ?? claude.textContent : poolLab.dataset.activeText ?? claude.textContent;
-    if (codex) codex.textContent = exhausted ? poolLab.dataset.activeText ?? codex.textContent : poolLab.dataset.waitingText ?? codex.textContent;
-    exhaustButton.textContent = exhausted ? exhaustButton.dataset.labelReset ?? exhaustButton.textContent : exhaustButton.dataset.labelExhaust ?? exhaustButton.textContent;
-    poolLab.querySelector(".hop-claude")?.classList.toggle("is-active", !exhausted);
-    poolLab.querySelector(".hop-claude")?.classList.toggle("is-out", exhausted);
-    poolLab.querySelector(".hop-codex")?.classList.toggle("is-active", exhausted);
-  });
-
-  // Giant command menu: filtering plus arrow-key selection.
-  const commandMenu = document.querySelector<HTMLElement>("[data-command-menu]");
-  if (commandMenu) {
-    const filter = commandMenu.querySelector<HTMLInputElement>("[data-command-filter]");
-    const rows = [...commandMenu.querySelectorAll<HTMLButtonElement>("[data-command-row]")];
-    const select = (row: HTMLButtonElement) => {
-      for (const item of rows) {
-        const on = item === row;
-        item.classList.toggle("is-selected", on);
-        item.setAttribute("aria-selected", String(on));
-      }
-    };
-    rows.forEach((row) => {
-      row.addEventListener("click", () => select(row));
-      row.addEventListener("mouseenter", () => select(row));
-    });
+  const guide = document.querySelector<HTMLElement>("[data-feature-guide]");
+  if (guide) {
+    const filter = guide.querySelector<HTMLInputElement>("[data-feature-filter]");
+    const rows = [...guide.querySelectorAll<HTMLDetailsElement>("[data-feature-row]")];
+    const empty = guide.querySelector<HTMLElement>("[data-feature-empty]");
     filter?.addEventListener("input", () => {
       const query = (filter.value ?? "").toLowerCase().trim();
-      let first: HTMLButtonElement | undefined;
+      let visible = 0;
       for (const row of rows) {
-        const visible = !query || row.textContent?.toLowerCase().includes(query);
-        row.hidden = !visible;
-        if (visible && !first) first = row;
+        const match = !query || row.textContent?.toLowerCase().includes(query);
+        row.hidden = !match;
+        if (match) visible += 1;
       }
-      if (first) select(first);
+      if (empty) empty.hidden = visible !== 0;
     });
-    filter?.addEventListener("keydown", (event) => {
-      if (!["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+    guide.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
       const visible = rows.filter((row) => !row.hidden);
       if (!visible.length) return;
-      event.preventDefault();
-      const current = visible.findIndex((row) => row.classList.contains("is-selected"));
-      const next = event.key === "ArrowDown" ? (current + 1) % visible.length : event.key === "ArrowUp" ? (current - 1 + visible.length) % visible.length : current;
-      if (visible[next]) select(visible[next]);
+      const target = event.target;
+      const inFilter = target === filter;
+      const summary = target instanceof Element ? target.closest("summary") : null;
+      if (inFilter) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          visible[0]?.querySelector("summary")?.focus();
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          visible[visible.length - 1]?.querySelector("summary")?.focus();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          const first = visible[0];
+          if (first) first.open = !first.open;
+        }
+        return;
+      }
+      if (summary && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        const currentIndex = visible.findIndex((row) => row.contains(summary));
+        if (currentIndex === -1) return;
+        const next =
+          event.key === "ArrowDown"
+            ? (currentIndex + 1) % visible.length
+            : (currentIndex - 1 + visible.length) % visible.length;
+        visible[next]?.querySelector("summary")?.focus();
+      }
     });
   }
 
-  // Measurement explorer.
   const measureRoot = document.querySelector<HTMLElement>("[data-measure-console]");
   const measureDataNode = document.querySelector<HTMLElement>("[data-measurement-data]");
   if (measureRoot && measureDataNode?.textContent) {
@@ -391,8 +345,16 @@ const commandsText = t.installCommands.join("\n");
         const out = measureRoot.querySelector(`[data-out-${key}]`);
         if (out) out.textContent = item[key] ?? "";
       }
-      measureRoot.querySelectorAll("[data-pillar]").forEach((button) => button.classList.toggle("is-on", button.getAttribute("data-pillar") === pillar));
-      measureRoot.querySelectorAll("[data-provider]").forEach((button) => button.classList.toggle("is-on", button.getAttribute("data-provider") === provider));
+      measureRoot.querySelectorAll("[data-pillar]").forEach((button) => {
+        const on = button.getAttribute("data-pillar") === pillar;
+        button.classList.toggle("is-on", on);
+        button.setAttribute("aria-pressed", String(on));
+      });
+      measureRoot.querySelectorAll("[data-provider]").forEach((button) => {
+        const on = button.getAttribute("data-provider") === provider;
+        button.classList.toggle("is-on", on);
+        button.setAttribute("aria-pressed", String(on));
+      });
     };
     measureRoot.addEventListener("click", (event) => {
       const target = event.target instanceof Element ? event.target.closest("button") : null;
@@ -404,18 +366,19 @@ const commandsText = t.installCommands.join("\n");
     write();
   }
 
-  // Copy the real first step.
   const copyButton = document.querySelector<HTMLButtonElement>("[data-copy-commands]");
   copyButton?.addEventListener("click", async () => {
-    const text = [...document.querySelectorAll(".cta-terminal .cta-command code")].map((node) => node.textContent).join("\n");
+    const text = [...document.querySelectorAll("[data-install-terminal] .terminal-line code")].map((node) => node.textContent).join("\n");
     try {
       await navigator.clipboard.writeText(text);
       copyButton.textContent = copyButton.dataset.copiedLabel ?? copyButton.textContent;
       window.setTimeout(() => { copyButton.textContent = copyButton.dataset.copyLabel ?? copyButton.textContent; }, 1400);
-    } catch {}
+    } catch {
+      copyButton.textContent = copyButton.dataset.failedLabel ?? copyButton.textContent;
+      window.setTimeout(() => { copyButton.textContent = copyButton.dataset.copyLabel ?? copyButton.textContent; }, 1800);
+    }
   });
 
-  // Honest release checker: direct labels appear only after a matching real asset exists.
   interface NavigatorUadata {
     readonly platform?: string; readonly architecture?: string; readonly bitness?: string; readonly mobile?: boolean;
     getHighEntropyValues?: (hints: string[]) => Promise<NavigatorUadata>;
@@ -447,12 +410,12 @@ const commandsText = t.installCommands.join("\n");
       mobile: hints.mobile ?? uaData?.mobile,
     });
     platform = detect();
-    uaData?.getHighEntropyValues?.(["architecture", "bitness", "platform", "mobile"]).then((hints) => { platform = detect(hints); }).catch(() => {});
+    const hintsReady = (uaData?.getHighEntropyValues?.(["architecture", "bitness", "platform", "mobile"]) ?? Promise.resolve(null))
+      .then((hints) => { if (hints) platform = detect(hints); })
+      .catch(() => {});
     (async () => {
       try {
-        const release = await fetchLatestRelease();
-        const target = targetForPlatform();
-        let primaryAssetUrl: string | undefined;
+        const [release] = await Promise.all([fetchLatestRelease(), hintsReady]);
         for (const row of rows) {
           const targetId = row.dataset.downloadTarget as DownloadTargetId | undefined;
           const status = row.querySelector<HTMLElement>("[data-target-status]");
@@ -462,73 +425,947 @@ const commandsText = t.installCommands.join("\n");
             row.href = asset.browser_download_url;
             row.classList.add("is-direct");
             if (status) status.textContent = data.statusDirect ?? "Direct asset";
-            if (targetId === target) primaryAssetUrl = asset.browser_download_url;
+            const format = row.querySelector("[data-format]");
+            if (format) format.textContent = asset.name.match(/(?:\.tar\.gz|\.[^.]+)$/i)?.[0] ?? "";
           } else if (status) status.textContent = data.statusUnavailable ?? "Not in latest release";
         }
+        const target = targetForPlatform();
+        const primaryAssetUrl = target
+          ? findAssetForTarget(release.assets ?? [], target)?.browser_download_url
+          : undefined;
         if (primaryAssetUrl && primary) {
           primary.href = primaryAssetUrl;
           if (primaryLabel) primaryLabel.textContent = downloadLabel();
-          if (note) note.textContent = fill(data.noteDirect ?? "{version} · direct download", { version: release.tag_name });
-        } else if (note) note.textContent = data.noteFallback ?? data.notePending ?? "";
-      } catch (error) {
-        if (note) note.textContent = error instanceof Error && error.message.includes("404") ? (data.notePending ?? "") : (data.noteError ?? data.notePending ?? "");
+          const hero = document.querySelector<HTMLAnchorElement>("[data-hero-download]");
+          const version = hero?.querySelector<HTMLElement>("[data-hero-version]");
+          if (hero && version) {
+            hero.href = primaryAssetUrl;
+            version.textContent = release.tag_name;
+            version.hidden = false;
+          }
+        }
+        if (note) {
+          const base = primaryAssetUrl ? (data.noteDirect ?? "{version} · direct download") : (data.noteFallback ?? "");
+          const filled = fill(base, { version: release.tag_name });
+          note.textContent = primaryAssetUrl ? filled : `${release.tag_name} · ${filled}`;
+        }
+      } catch {
+        if (note) note.textContent = data.noteError ?? "";
       }
     })();
   }
 </script>
 
 <style>
-  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-  .container{width:min(1220px,100%);margin:auto;padding:0 clamp(20px,3vw,40px)}
-  .hero{min-height:92svh;display:grid;align-items:end;padding:72px 0 0;overflow:clip}
-  .hero-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(430px,1fr);gap:clamp(32px,5vw,80px);align-items:end}
-  .hero-copy{padding-bottom:clamp(56px,9vw,120px)}
-  .hero-title{font-size:clamp(3.8rem,7.4vw,8.5rem);line-height:.88;letter-spacing:-.065em;font-weight:720}
-  .hero-title span{display:block}
-  h1:lang(ko),h2:lang(ko),h3:lang(ko),.command-name:lang(ko){word-break:keep-all;line-break:strict;overflow-wrap:normal}
-  .hero-title:lang(ko){font-size:clamp(3.4rem,5.8vw,5.3rem);line-height:.94;letter-spacing:-.055em}
-  .stage-ledger{position:absolute;z-index:0;top:clamp(34px,7vh,74px);left:clamp(48px,7vw,100px);right:clamp(24px,4vw,54px);display:grid;grid-template-columns:repeat(3,1fr);gap:16px;color:rgba(255,255,255,.82)}
-  .stage-ledger div{border-top:1px solid rgba(255,255,255,.34);padding-top:10px}
-  .stage-ledger strong{display:block;font-family:var(--font-mono);font-size:clamp(1rem,1.45vw,1.45rem);font-weight:620;white-space:nowrap}
-  .stage-ledger span{display:block;margin-top:5px;font-size:11.5px;line-height:1.35;color:rgba(255,255,255,.68)}
-  .hero-sub{max-width:640px;margin-top:28px;color:var(--fg);font-size:clamp(1.05rem,1.4vw,1.28rem);line-height:1.55;letter-spacing:-.012em}
-  .hero-facts{display:grid;grid-template-columns:repeat(2,max-content);gap:8px 22px;margin-top:26px;color:var(--fg-muted);font-size:14px;list-style:none}
-  .hero-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}.release-hint{max-width:580px;margin-top:14px;color:var(--fg-muted);font-size:13px;line-height:1.55}
-  .hero-stage{position:relative;align-self:end;min-height:68svh;display:flex;align-items:flex-end;background:#346bf1;clip-path:polygon(10% 0,100% 0,100% 100%,0 100%,0 14%);padding:clamp(20px,4vw,54px) 0 0 clamp(18px,3vw,50px)}
-  .pool-lab{position:relative;z-index:1;width:min(650px,100%);min-height:470px;background:#090b10;color:#f4f7ff;padding:18px;border-radius:8px 0 0 0;font-size:14px}
-  .lab-head,.lab-bottom{display:flex;justify-content:space-between;gap:18px;align-items:flex-start}.lab-head strong{display:block;font-size:15px}.lab-head span,.lab-panel small,.latency small,.latency span{color:#8a8c92;font-size:12px}.lab-head i{width:9px;height:9px;background:var(--ok);margin-top:5px}
-  .lab-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.lab-panel{background:#11141b;padding:14px;min-height:172px}.lab-panel p{margin-top:11px;color:#c7ccd8;font-size:13px}.chain-panel .hop{display:flex;justify-content:space-between;gap:12px;padding-left:9px;border-left:1px solid #333947}.hop.is-active{color:#fff;border-left-color:var(--accent)}.hop.is-out{color:#7b6370;border-left-color:#80334d}.hop em{font-style:normal;color:#8a8c92;font-size:11px}.hop.is-active em{color:var(--accent-ink)}
-  .lab-log{min-height:40px;margin-top:12px;padding:10px 12px;background:#11141b;color:#dbe2ef;font-family:var(--font-mono);font-size:12px}.lab-bottom{margin-top:12px;align-items:end}.lab-action{border:1px solid #3c4352;background:#151923;color:#fff;padding:10px 12px;font-size:13px}.lab-action:hover{border-color:var(--accent);cursor:pointer}.latency{text-align:right}.latency strong{display:block;margin-top:3px;font-family:var(--font-mono);font-size:20px;font-weight:600}.latency s{color:#737a89;text-decoration-thickness:1px}
-  .section{padding:clamp(90px,11vw,160px) 0}.features-section{padding-bottom:clamp(32px,4vw,56px)}.section-head{max-width:790px;margin-bottom:clamp(34px,5vw,58px)}.section-head h2,.install-copy h2,.license-letter h2,.cta-copy h2{font-size:clamp(2.5rem,5vw,5rem);line-height:.98;letter-spacing:-.052em;font-weight:700}.section-head p,.install-copy>p,.cta-copy p{margin-top:18px;color:var(--fg-muted);font-size:17px;line-height:1.65}.section-head.compact{margin-bottom:28px}
-  .command-menu input{width:100%;height:82px;padding:0 24px;border:0;background:#171a21;color:var(--fg);font:inherit;font-size:clamp(1.5rem,3vw,2.6rem);outline:none}.command-menu input:focus{background:#1b1f28}.command-list{margin-top:8px}.command-row{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;padding:17px 18px;background:transparent;color:var(--fg);text-align:left;border:0;cursor:pointer}.command-row+.command-row{margin-top:3px}.command-name{font-size:clamp(2rem,4.7vw,4.9rem);line-height:1.05;letter-spacing:-.052em;font-weight:680}.command-detail{align-self:start;margin-top:8px;color:var(--fg-muted);font-size:12px;white-space:nowrap}.command-body{display:none;grid-column:1/-1;max-width:760px;margin-top:10px;color:#10151f;font-size:16px;line-height:1.5}.command-row.is-selected{background:var(--accent);color:#07110b}.command-row.is-selected .command-detail{color:#213224}.command-row.is-selected .command-body{display:block}.command-row[hidden]{display:none}
-  .performance-section{padding:clamp(48px,5vw,80px) 0 0;background:#0f1116}.perf-top{display:block}.pillar-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:clamp(28px,4vw,44px)}.pillar{min-height:190px;background:#171a21;padding:18px}.pillar strong{display:block;font-family:var(--font-mono);font-size:clamp(1.8rem,3vw,3rem);font-weight:650;letter-spacing:-.05em;white-space:nowrap;font-variant-numeric:tabular-nums}.pillar span{display:block;margin-top:12px;color:var(--fg);font-size:14px;font-weight:600}.pillar p{margin-top:8px;color:#9aa2b1;font-size:12.5px;line-height:1.55}
-  .benchmark-field{min-height:92svh;margin-top:70px;padding:clamp(20px,3vw,36px) 0 0;background:#08090c}
-  .benchmark-headline strong{display:block;font-family:var(--font-mono);font-size:clamp(4rem,10vw,10rem);line-height:.9;font-weight:600;letter-spacing:-.08em}
-  .benchmark-headline span{display:block;margin-top:12px;font-size:clamp(1.3rem,2.3vw,2rem)}
-  .benchmark-headline p{max-width:580px;margin-top:8px;color:#8f96a5;font-size:13px}
-  .benchmark-bars{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;height:43vh;min-height:300px;margin-top:44px}
-  .bench-pair{display:grid;grid-template-rows:auto minmax(0,1fr);min-width:0;padding-left:10px;border-left:1px solid #242a35}
-  .bench-pair h3{margin:0 0 12px;color:#dce4f2;font-size:12px;font-weight:650;letter-spacing:.02em;white-space:nowrap}
-  .bench-pair-track{display:grid;grid-template-columns:1fr 1fr;gap:7px;min-height:0}
-  .bench-item{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
-  .bench-bar-space{display:flex;align-items:flex-end;min-height:0}
-  .bench-bar{position:relative;width:100%;height:var(--size);min-height:5px;border:0;background:#343a45;cursor:pointer}
-  .bench-bar.is-after{background:var(--accent)}
-  .bench-readout{display:grid;gap:2px;min-height:42px;padding-top:8px}
-  .bench-readout strong{font-family:var(--font-mono);font-size:11px;font-weight:600;color:#e4eaf4;white-space:nowrap}
-  .bench-readout span{color:#7f8796;font-size:10px;text-transform:uppercase;letter-spacing:.04em}
-  .bench-tip{position:absolute;left:0;bottom:calc(100% + 10px);z-index:2;display:none;width:150px;padding:8px;background:#dfe7f5;color:#090b10;text-align:left;font-size:11px;line-height:1.35}
-  .bench-tip b{display:block;font-family:var(--font-mono);font-size:13px}
-  .bench-bar:hover .bench-tip,.bench-bar:focus-visible .bench-tip{display:block}
-  .benchmark-notes{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;margin-top:22px;padding-bottom:28px;color:#8f96a5;font-size:12.5px;line-height:1.65}
-  .benchmark-notes nav{display:flex;gap:16px;align-items:start;white-space:nowrap}
-  .benchmark-notes a{color:#dce4f2;text-decoration:underline;text-underline-offset:4px}
-  .how-section{display:grid;grid-template-columns:repeat(4,1fr);min-height:86svh}.how-field{display:flex;flex-direction:column;justify-content:space-between;padding:clamp(22px,3vw,38px);min-height:86svh}.field-0{background:#101318}.field-1{background:#151a23}.field-2{background:#1a202b}.field-3{background:#10231d}.how-copy h2{max-width:330px;margin-bottom:28px;font-size:clamp(2rem,3vw,3.5rem);line-height:1;letter-spacing:-.05em}.how-copy h3{max-width:350px;font-size:clamp(1.5rem,2.2vw,2.3rem);line-height:1.15;letter-spacing:-.035em}.how-card{margin-top:44px;background:#080a0e;padding:15px;transition:transform .16s ease}.how-field:hover .how-card{transform:translateY(-6px)}.how-card small{color:#8a8c92;font-size:11px}.how-card strong{display:block;margin-top:10px;font-size:14px;line-height:1.45}.how-card ul{margin-top:14px;list-style:none}.how-card li{padding:8px 0;border-top:1px solid #242a35;color:#c5cbd7;font-family:var(--font-mono);font-size:11px}
-  .measure-console{display:grid;grid-template-columns:1.55fr .75fr;min-height:430px;background:#11141b}.measure-output{padding:clamp(20px,4vw,42px)}.measure-output small,.measure-controls small{display:block;margin:0 0 10px;color:#858c9a;font-size:12px}.measure-output dl{display:grid;gap:1px;background:#272d38}.measure-output dl div{display:grid;grid-template-columns:150px 1fr;gap:18px;padding:15px;background:#0b0d12}.measure-output dt{color:#89909e;font-size:12px}.measure-output dd{margin:0;color:#edf2fb;font-family:var(--font-mono);font-size:13px;line-height:1.5}.measure-controls{display:grid;align-content:start;padding:22px;background:#171b23}.measure-controls button{height:43px;margin-bottom:6px;border:0;background:#242a35;color:#dbe1ec;text-align:left;padding:0 12px;cursor:pointer}.measure-controls button.is-on{background:var(--accent);color:#07110b}.measure-controls small{margin-top:18px}.measure-controls small:first-child{margin-top:0}
-  .install-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(360px,.8fr);gap:clamp(30px,6vw,88px);align-items:start}.terminal{margin-top:26px;background:#07090d;padding:16px;overflow:auto}.terminal small{display:block;color:#828a98;margin-bottom:10px}.terminal div{display:flex;gap:10px;min-width:max-content;color:#dbe3ef;font-family:var(--font-mono);font-size:12px;line-height:2}.terminal span,.cta-command span{color:var(--accent)}.install-note{margin-top:14px;color:var(--fg-muted);font-size:13px;line-height:1.6}.release-checker{background:#151922;padding:clamp(20px,3vw,32px)}.release-checker h2{font-size:clamp(1.8rem,3vw,3rem);letter-spacing:-.04em}.release-checker>p{margin-top:12px;color:var(--fg-muted);font-size:14px;line-height:1.6}.release-primary{margin-top:20px}.release-note{min-height:2.8em;margin-top:10px;color:#9ca4b3;font-size:12px}.platform-list{display:grid;margin-top:12px}.platform-row{display:grid;grid-template-columns:70px 1fr auto;gap:5px 12px;padding:10px 0;border-top:1px solid #282f3c;color:#c5ccd8;font-size:12px}.platform-row:hover{background:#1c222e}.platform-row small{color:#828a98}.platform-row em{font-style:normal;color:#828a98}.platform-row.is-direct em{color:var(--accent-ink)}
-  .license-section{display:grid;place-items:center}.license-letter{width:min(680px,calc(100% - 40px));padding:clamp(34px,6vw,64px);background:#e9edf3;color:#11151d}.license-letter h2{color:#11151d}.license-letter p{margin-top:20px;font-size:16.5px;line-height:1.62;color:#232a35}.signoff{margin-top:30px}.signoff strong{display:block;font-size:20px}.signoff span{color:#566070;font-size:13px}.license-letter .hero-actions{margin-top:26px}.license-letter .btn-quiet{border-color:#aeb6c2;color:#28303c}
-  .final-cta{padding:clamp(80px,10vw,140px) 0;background:var(--accent);color:#07110b}.cta-grid{display:grid;grid-template-columns:minmax(0,.85fr) minmax(360px,.9fr);gap:clamp(30px,6vw,90px);align-items:center}.cta-copy h2,.cta-copy p{color:#07110b}.cta-copy p{font-size:18px}.btn-dark{background:#07110b;color:#e9fff3}.btn-outline-dark{border:1px solid #07110b;color:#07110b}.cta-terminal{background:#07110b;color:#e6edf5;padding:18px}.cta-terminal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.cta-terminal-head button{border:1px solid #3a4350;background:transparent;color:#fff;padding:7px 9px;font-size:12px;cursor:pointer}.cta-command{display:flex;gap:10px;overflow:auto;font-family:var(--font-mono);font-size:11.5px;line-height:2.1;white-space:nowrap}
-  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:0 15px;font-weight:650;font-size:14px}.btn-primary{background:var(--accent);color:#07110b}.btn-primary:hover{background:var(--accent-ink)}.btn-quiet{border:1px solid var(--border-strong);color:var(--fg)}.btn-quiet:hover{border-color:var(--fg)}
-  @media(max-width:980px){.hero-grid,.perf-top,.install-grid,.cta-grid{grid-template-columns:1fr}.hero-copy{padding-bottom:44px}.hero-stage{min-height:560px;margin:0 -20px}.perf-top{align-items:start}.how-section{grid-template-columns:1fr 1fr}.how-field{min-height:54svh}.measure-console{grid-template-columns:1fr}.pillar-grid{grid-template-columns:1fr 1fr}}
-  @media(max-width:640px){.stage-ledger{display:none}.hero{min-height:auto;padding-top:48px}.hero-title{font-size:clamp(3rem,15vw,4.8rem)}.hero-facts{grid-template-columns:1fr}.hero-actions,.license-letter .hero-actions{flex-direction:column;align-items:stretch}.hero-stage{min-height:560px;clip-path:polygon(18% 0,100% 0,100% 100%,0 100%,0 8%);padding-left:14px}.pool-lab{min-height:500px}.lab-grid{grid-template-columns:1fr}.lab-bottom{display:block}.latency{text-align:left;margin-top:14px}.command-row{display:block;padding:14px}.command-detail{display:block;margin-top:5px;white-space:normal}.performance-section{padding-top:80px}.pillar-grid{grid-template-columns:1fr}.benchmark-bars{grid-template-columns:repeat(2,1fr);gap:8px;height:auto;min-height:0}.bench-pair{min-height:260px}.hero-title:lang(ko){font-size:clamp(2.8rem,12vw,4rem)}.benchmark-headline strong{font-size:4.2rem}.benchmark-notes{display:block}.benchmark-notes nav{display:grid;gap:8px;margin-top:12px;white-space:normal}.how-section{grid-template-columns:1fr}.how-field{min-height:500px}.measure-output{padding:14px}.measure-output dl div{display:block}.measure-output dt{margin-bottom:6px}.release-checker{margin:0 -4px}.cta-terminal{min-width:0}.container{padding:0 20px}}
+  .container {
+    width: min(1220px, 100%);
+    margin: 0 auto;
+    padding: 0 clamp(20px, 5.5vw, 66px);
+  }
+
+  /* ---------------------------------------------------------------- hero */
+  .hero {
+    position: relative;
+    min-height: clamp(735px, 86svh, 980px);
+    overflow: clip;
+  }
+
+  .hero-copy {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding-top: clamp(125px, 15vh, 165px);
+  }
+
+  .hero h1 {
+    font-size: clamp(2.9rem, 5.85vw, 5.25rem);
+    line-height: 1.12;
+    letter-spacing: -0.058em;
+    font-weight: 700;
+    color: #fff;
+    text-wrap: balance;
+  }
+
+  html:lang(en) .hero h1 {
+    font-size: clamp(3rem, 6.3vw, 5.9rem);
+    letter-spacing: -0.055em;
+  }
+
+  .hero h1:lang(ja),
+  .hero h1:lang(zh) {
+    letter-spacing: -0.02em;
+  }
+
+  .hero h1 > span {
+    display: block;
+    overflow: hidden;
+  }
+
+  .hero h1 > span > span {
+    display: block;
+  }
+
+  .hero-sub {
+    margin-top: clamp(18px, 2.6vh, 26px);
+    font-size: clamp(1.05rem, 1.35vw, 1.25rem);
+    line-height: 1.55;
+    letter-spacing: -0.01em;
+    color: #c2cce1;
+    text-wrap: balance;
+  }
+
+  .hero-sub span {
+    display: block;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    margin-top: clamp(24px, 3.4vh, 34px);
+  }
+
+  .btn-hero {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 52px;
+    max-width: 320px;
+    padding: 0 22px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    transition: transform 0.18s ease, background 0.18s ease;
+  }
+
+  .btn-hero-primary {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  [data-hero-version] {
+    margin-left: 2px;
+    font-size: 13px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.82;
+  }
+
+  @media (min-width: 881px) {
+    [data-hero-download] {
+      min-width: 242px;
+    }
+  }
+
+  @media (max-width: 880px) {
+    [data-hero-version] {
+      display: none;
+    }
+  }
+
+  .btn-hero-primary:hover {
+    background: var(--cobalt-bright);
+    transform: translateY(-1px);
+  }
+
+  .btn-hero-secondary {
+    background: #1d2f52;
+    color: #fff;
+  }
+
+  .btn-hero-secondary:hover {
+    background: #1f3156;
+    transform: translateY(-1px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes appear {
+      from {
+        transform: translateY(100%);
+        opacity: 0;
+      }
+      to {
+        transform: none;
+        opacity: 1;
+      }
+    }
+
+    .hero h1 > span > span {
+      animation: appear 820ms cubic-bezier(0.23, 1, 0.32, 1) both;
+    }
+
+    .hero h1 > span:nth-child(2) > span {
+      animation-delay: 110ms;
+    }
+
+    .hero-sub {
+      animation: appear 820ms cubic-bezier(0.23, 1, 0.32, 1) 220ms both;
+    }
+
+    .hero-actions {
+      animation: appear 820ms cubic-bezier(0.23, 1, 0.32, 1) 320ms both;
+    }
+  }
+
+  /* ------------------------------------------------------------ providers */
+  .providers {
+    background: #090e1b;
+    padding: clamp(30px, 4.5vw, 46px) 0 clamp(36px, 5vw, 56px);
+  }
+
+  .providers-inner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px clamp(28px, 5vw, 64px);
+    width: min(1220px, 100%);
+    margin: 0 auto;
+    padding: 0 clamp(20px, 5.5vw, 66px);
+  }
+
+  .provider-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: #b8c2d8;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .provider-lockup img,
+  .provider-lockup svg {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    filter: grayscale(0.35) brightness(1.06);
+    opacity: 0.88;
+  }
+
+  /* ------------------------------------------------------------ sections */
+  .section {
+    padding: clamp(80px, 10vw, 140px) 0;
+    background: #090e1b;
+  }
+
+  .section-head {
+    max-width: 720px;
+    margin-bottom: clamp(30px, 4.5vw, 52px);
+  }
+
+  .section-head h2,
+  .license-inner h2 {
+    font-size: clamp(2.1rem, 4.2vw, 3.6rem);
+    line-height: 1.05;
+    letter-spacing: -0.048em;
+    font-weight: 700;
+  }
+
+  .section-head p {
+    max-width: 62ch;
+    margin-top: 16px;
+    color: var(--fg-secondary);
+    font-size: 16.5px;
+    line-height: 1.62;
+  }
+
+  h2:lang(ko), h3:lang(ko), .feature-name:lang(ko) {
+    word-break: keep-all;
+    line-break: strict;
+    overflow-wrap: normal;
+  }
+
+  /* ------------------------------------------------------------ features */
+  .feature-guide input {
+    width: 100%;
+    height: 58px;
+    padding: 0 20px;
+    border: 1px solid rgba(169, 185, 225, 0.16);
+    border-radius: 12px;
+    background: #0d1322;
+    color: var(--fg);
+    font: inherit;
+    font-size: 16px;
+    outline: none;
+    transition: border-color 0.18s ease;
+  }
+
+  .feature-guide input:focus {
+    border-color: var(--cobalt-highlight);
+  }
+
+  .feature-rows {
+    margin-top: 20px;
+    display: grid;
+    gap: 6px;
+  }
+
+  .feature-row[hidden] {
+    display: none;
+  }
+
+  .feature-row summary {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    padding: 20px 6px;
+    cursor: pointer;
+    list-style: none;
+    transition: color 0.18s ease;
+  }
+
+  .feature-row summary .feature-detail {
+    margin-left: auto;
+  }
+
+  .feature-toggle {
+    flex: none;
+    align-self: center;
+    position: relative;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: rgba(169, 185, 225, 0.1);
+  }
+
+  .feature-toggle::before,
+  .feature-toggle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 10px;
+    height: 1.6px;
+    background: var(--fg-secondary);
+    transform: translate(-50%, -50%);
+    transition: transform 0.2s ease;
+  }
+
+  .feature-toggle::after {
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+
+  .feature-row[open] .feature-toggle::after {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+
+  .feature-row summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .feature-row summary:hover .feature-name {
+    color: var(--cobalt-highlight);
+  }
+
+  .feature-name {
+    font-size: clamp(1.35rem, 2.4vw, 2rem);
+    font-weight: 650;
+    letter-spacing: -0.04em;
+    line-height: 1.2;
+    transition: color 0.18s ease;
+  }
+
+  .feature-row[open] summary .feature-name {
+    color: var(--cobalt-highlight);
+  }
+
+  .feature-detail {
+    flex: none;
+    color: var(--fg-dim);
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .feature-body {
+    max-width: 62ch;
+    padding: 0 6px 22px;
+    color: var(--fg-secondary);
+    font-size: 16px;
+    line-height: 1.62;
+  }
+
+  .feature-empty {
+    padding: 22px 6px;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  /* ------------------------------------------------------------------ how */
+  .how-section {
+    padding-top: clamp(40px, 6vw, 80px);
+    background: #0a1120;
+  }
+
+  /* ----------------------------------------------------------- performance */
+  .performance-section {
+    background: #090e1b;
+  }
+
+  .pillar-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .pillar {
+    padding: 20px;
+    border-radius: 14px;
+    background: #101728;
+  }
+
+  .pillar strong {
+    display: block;
+    font-size: clamp(1.6rem, 2.4vw, 2.3rem);
+    font-weight: 650;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .pillar span {
+    display: block;
+    margin-top: 10px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .pillar p {
+    margin-top: 7px;
+    color: var(--fg-dim);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .benchmark-field {
+    margin-top: 44px;
+    padding: clamp(18px, 2.6vw, 30px);
+    border-radius: 16px;
+    background: #0d1322;
+  }
+
+  .benchmark-headline strong {
+    font-size: clamp(2.2rem, 4.5vw, 3.8rem);
+    font-weight: 600;
+    letter-spacing: -0.06em;
+  }
+
+  .benchmark-headline span {
+    display: block;
+    margin-top: 8px;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .benchmark-headline p {
+    margin-top: 6px;
+    color: var(--fg-dim);
+    font-size: 13px;
+  }
+
+  .benchmark-bars {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    height: 300px;
+    margin-top: 30px;
+  }
+
+  .bench-pair {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
+    padding-left: 4px;
+  }
+
+  .bench-pair h3 {
+    margin: 0 0 12px;
+    color: #dce4f2;
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .bench-pair-track {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+    min-height: 0;
+  }
+
+  .bench-item {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .bench-bar-space {
+    display: flex;
+    align-items: flex-end;
+    min-height: 0;
+  }
+
+  .bench-bar {
+    width: 100%;
+    height: var(--size);
+    min-height: 1px;
+    border-radius: 3px 3px 0 0;
+    background: #2c3550;
+  }
+
+  .bench-bar.is-after {
+    background: var(--cobalt-bright);
+  }
+
+  .bench-readout {
+    display: grid;
+    gap: 2px;
+    min-height: 42px;
+    padding-top: 8px;
+  }
+
+  .bench-readout strong {
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #e4eaf4;
+    white-space: nowrap;
+  }
+
+  .bench-readout span {
+    color: #97a1b4;
+    font-size: 13px;
+  }
+
+  .benchmark-notes-details {
+    margin-top: 18px;
+  }
+
+  .benchmark-notes-details summary {
+    cursor: pointer;
+    color: var(--fg-secondary);
+    font-size: 13px;
+    padding: 12px 0;
+  }
+
+  .benchmark-notes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 28px;
+    margin-top: 12px;
+    color: var(--fg-dim);
+    font-size: 13px;
+    line-height: 1.65;
+  }
+
+  .benchmark-notes nav {
+    display: flex;
+    gap: 16px;
+    align-items: start;
+    white-space: nowrap;
+  }
+
+  .benchmark-notes a {
+    color: #dce4f2;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+
+  .measure-console {
+    display: grid;
+    grid-template-columns: 1.55fr 0.75fr;
+    margin-top: 14px;
+    border-radius: 16px;
+    background: #101728;
+    overflow: hidden;
+  }
+
+  .measure-output {
+    padding: clamp(18px, 3vw, 34px);
+  }
+
+  .measure-output small,
+  .measure-controls small {
+    display: block;
+    margin: 0 0 10px;
+    color: #97a1b4;
+    font-size: 13px;
+  }
+
+  .measure-output dl {
+    display: grid;
+    gap: 1px;
+    background: rgba(169, 185, 225, 0.1);
+  }
+
+  .measure-output dl div {
+    display: grid;
+    grid-template-columns: 150px 1fr;
+    gap: 18px;
+    padding: 14px;
+    background: #0a0f1d;
+  }
+
+  .measure-output dt {
+    color: #97a1b4;
+    font-size: 13px;
+  }
+
+  .measure-output dd {
+    margin: 0;
+    color: #edf2fb;
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .measure-controls {
+    display: grid;
+    align-content: start;
+    padding: 22px;
+    background: rgba(255, 255, 255, 0.02);
+  }
+
+  .measure-controls button {
+    min-height: 44px;
+    margin-bottom: 6px;
+    border: 0;
+    border-radius: 9px;
+    background: rgba(169, 185, 225, 0.1);
+    color: #dbe1ec;
+    text-align: left;
+    padding: 0 12px;
+    cursor: pointer;
+  }
+
+  .measure-controls button.is-on {
+    background: var(--cobalt);
+    color: #fff;
+  }
+
+  .measure-controls small {
+    margin-top: 18px;
+  }
+
+  .measure-controls small:first-child {
+    margin-top: 0;
+  }
+
+  /* -------------------------------------------------------------- install */
+  .install-section {
+    background: #0a1120;
+  }
+
+  .install-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: clamp(26px, 4vw, 54px);
+    align-items: start;
+  }
+
+  .release-checker {
+    padding: clamp(20px, 2.8vw, 30px);
+    border-radius: 16px;
+    background: #101728;
+  }
+
+  .release-checker h3 {
+    font-size: clamp(1.4rem, 2.2vw, 1.9rem);
+    letter-spacing: -0.035em;
+  }
+
+  .release-checker > p {
+    margin-top: 10px;
+    color: var(--fg-secondary);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .release-primary {
+    margin-top: 18px;
+    min-height: 48px;
+  }
+
+  .release-note {
+    min-height: 2.6em;
+    margin-top: 10px;
+    color: var(--fg-dim);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .platform-list {
+    display: grid;
+    margin-top: 12px;
+  }
+
+  .platform-row {
+    display: grid;
+    grid-template-columns: 88px 1fr auto;
+    gap: 3px 12px;
+    align-items: baseline;
+    padding: 11px 8px;
+    border-radius: 6px;
+    color: #c5ccd8;
+    font-size: 13px;
+    transition: background 0.15s ease;
+  }
+
+  .platform-row em {
+    grid-column: 1 / -1;
+  }
+
+  .platform-row:hover {
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .platform-row small {
+    color: #97a1b4;
+    font-size: inherit;
+  }
+
+  .platform-row em {
+    font-style: normal;
+    color: #97a1b4;
+  }
+
+  .platform-row.is-direct em {
+    color: #9db8ff;
+  }
+
+  .terminal {
+    min-width: 0;
+    border-radius: 14px;
+    background: #060a14;
+    padding: 16px;
+  }
+
+  .terminal-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+
+  .terminal-head small {
+    color: #97a1b4;
+    font-size: 13px;
+  }
+
+  .terminal-head button {
+    min-height: 44px;
+    padding: 6px 11px;
+    border: 0;
+    border-radius: 8px;
+    background: #182743;
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.18s ease;
+  }
+
+  .terminal-head button:hover {
+    background: #20325a;
+  }
+
+  .terminal-line {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 7px;
+    color: #dbe3ef;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .terminal-line code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .terminal-line span {
+    color: var(--cobalt-highlight);
+  }
+
+  .install-note {
+    margin-top: 14px;
+    color: var(--fg-secondary);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .install-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .btn-quiet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 10px;
+    background: #182743;
+    color: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+    transition: background 0.18s ease;
+  }
+
+  .btn-quiet:hover {
+    background: #20325a;
+  }
+
+  /* -------------------------------------------------------------- license */
+  .license-section {
+    background: #090e1b;
+  }
+
+  .license-inner {
+    max-width: 760px;
+  }
+
+  .license-inner p {
+    max-width: 62ch;
+    margin-top: 16px;
+    color: var(--fg-secondary);
+    font-size: 16px;
+    line-height: 1.65;
+  }
+
+  .signoff {
+    margin-top: 26px;
+  }
+
+  .signoff strong {
+    display: block;
+    font-size: 16px;
+  }
+
+  .signoff span {
+    color: var(--fg-dim);
+    font-size: 13px;
+  }
+
+  /* ------------------------------------------------------------- responsive */
+  @media (max-width: 880px) {
+    .install-grid,
+    .measure-console {
+      grid-template-columns: 1fr;
+    }
+
+    .pillar-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .benchmark-bars {
+      grid-template-columns: repeat(2, 1fr);
+      height: auto;
+    }
+
+    .bench-pair {
+      min-height: 240px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .hero {
+      min-height: clamp(640px, 92svh, 765px);
+    }
+
+    .hero-copy {
+      padding-top: clamp(104px, 15vh, 130px);
+    }
+
+    .hero h1,
+    html:lang(en) .hero h1 {
+      font-size: min(10.2vw, 46px);
+    }
+
+    html:lang(ko) .hero h1 {
+      font-size: min(9.6vw, 44px);
+    }
+
+    .hero-sub {
+      font-size: 16px;
+    }
+
+    .hero-actions {
+      width: 100%;
+    }
+
+    .btn-hero {
+      flex: 1 1 auto;
+      min-height: 50px;
+      padding: 0 14px;
+      font-size: 14px;
+    }
+
+    .pillar-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .provider-lockup {
+      font-size: 15px;
+    }
+
+    .feature-toggle {
+      margin-left: auto;
+    }
+
+    .hero-copy {
+      padding-bottom: clamp(255px, 36svh, 320px);
+    }
+
+    .hero-actions {
+      gap: 8px;
+    }
+
+    .hero-actions .btn-hero {
+      padding-inline: 8px;
+      gap: 6px;
+    }
+
+    .provider-lockup img,
+    .provider-lockup svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .feature-detail {
+      display: none;
+    }
+
+    .measure-output dl div {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
+
+    .benchmark-notes {
+      grid-template-columns: 1fr;
+    }
+
+    .benchmark-notes nav {
+      flex-direction: column;
+      gap: 8px;
+      white-space: normal;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .hero-copy {
+      padding-bottom: clamp(275px, 42svh, 330px);
+    }
+  }
 </style>
