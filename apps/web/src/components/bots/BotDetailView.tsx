@@ -26,6 +26,7 @@ import {
 import { useState } from "react";
 
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { BotConversation } from "./BotConversation";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
 import { groupBotTasks } from "~/state/bots";
@@ -443,6 +444,10 @@ export function BotDetailView({
   const { awaitingApproval, actives, queued, finished } = groupBotTasks(
     tasksQuery.data?.tasks ?? [],
   );
+  const latestThreadId =
+    (tasksQuery.data?.tasks ?? []).findLast((task) => task.threadId !== null)?.threadId ?? null;
+  const conversationRef =
+    latestThreadId === null ? null : scopeThreadRef(environmentId, latestThreadId);
 
   const send = async () => {
     const prompt = draft.trim();
@@ -545,46 +550,44 @@ export function BotDetailView({
         </Menu>
       </div>
 
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-5 sm:px-6">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pb-4">
-          {finished.length > 0 ? (
-            <div>
-              <CollapsibleSectionHeader
-                variant="panel"
-                expanded={historyExpanded}
-                onClick={() => setHistoryExpanded((value) => !value)}
-                accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
-              >
-                {gt({ context: "bot detail section" })`History`}
-              </CollapsibleSectionHeader>
-              {historyExpanded ? (
-                <ul className="flex flex-col divide-y divide-border/50">
-                  {finished.map((task) => (
-                    <FinishedTaskRow
-                      key={task.id}
-                      bot={bot}
-                      environmentId={environmentId}
-                      task={task}
-                    />
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          ) : null}
-          {awaitingApproval.length === 0 &&
-          actives.length === 0 &&
-          queued.length === 0 &&
-          finished.length === 0 ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">
-              {archived ? (
-                <T>This bot is archived. Unarchive it to hand it work.</T>
-              ) : (
-                gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
-              )}
-            </p>
+      {finished.length > 0 ? (
+        <div className="shrink-0 px-5 sm:px-6">
+          <CollapsibleSectionHeader
+            variant="panel"
+            expanded={historyExpanded}
+            onClick={() => setHistoryExpanded((value) => !value)}
+            accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
+          >
+            {gt({ context: "bot detail section" })`History`}
+          </CollapsibleSectionHeader>
+          {historyExpanded ? (
+            <ul className="flex max-h-64 flex-col divide-y divide-border/50 overflow-y-auto">
+              {finished.map((task) => (
+                <FinishedTaskRow
+                  key={task.id}
+                  bot={bot}
+                  environmentId={environmentId}
+                  task={task}
+                />
+              ))}
+            </ul>
           ) : null}
         </div>
-      </div>
+      ) : null}
+
+      {conversationRef !== null ? (
+        <BotConversation threadRef={conversationRef} />
+      ) : (
+        <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
+          <p className="text-center text-sm text-muted-foreground">
+            {archived ? (
+              <T>This bot is archived. Unarchive it to hand it work.</T>
+            ) : (
+              gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
+            )}
+          </p>
+        </div>
+      )}
 
       <div className="shrink-0 px-5 pb-5 sm:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
