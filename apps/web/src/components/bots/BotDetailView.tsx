@@ -469,16 +469,12 @@ export function BotDetailView({
   const setModel = async (selection: typeof bot.modelSelection) => {
     // The composer's model pick must not race a send: the lock releases only when the server acks.
     setSavingModel(true);
-    try {
-      const result = await updateBot({
-        environmentId,
-        input: { id: bot.id, modelSelection: selection },
-      });
-      if (result._tag !== "Success") {
-        reportBotActionFailure(result, gt`Could not update the model.`);
-      }
-    } finally {
-      setSavingModel(false);
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, modelSelection: selection },
+    }).finally(() => setSavingModel(false));
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not update the model.`);
     }
   };
   const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
