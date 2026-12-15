@@ -6,6 +6,7 @@ import {
 } from "@stego-dev/client-runtime/state/runtime";
 import {
   BOT_PLAN_MAX_LENGTH,
+  DEFAULT_BOT_PURPOSE,
   type Bot,
   type BotTask,
   type CompletionOutcome,
@@ -484,8 +485,13 @@ ${bot.id}`);
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
           <p className="truncate text-xs text-muted-foreground">
-            {bot.purpose}
-            {" · "}
+            {/* The default purpose is an agent instruction, not owner-written copy — never a subtitle. */}
+            {bot.purpose === DEFAULT_BOT_PURPOSE ? null : (
+              <>
+                {bot.purpose}
+                {" · "}
+              </>
+            )}
             {workspaceProject !== undefined && workspaceProject.isScratch !== true
               ? workspaceProject.title
               : gt`Personal workspace`}
