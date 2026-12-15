@@ -803,6 +803,7 @@ ${bot.id}`);
             >
               <Textarea
                 unstyled
+                id="bot-composer-input"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 placeholder={gt`Message ${{ bot: bot.name }}`}

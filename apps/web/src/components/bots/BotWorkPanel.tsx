@@ -1,8 +1,9 @@
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import type { BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { T, useGT } from "gt-react";
-import { XIcon, FileDiffIcon } from "lucide-react";
+import { XIcon, FileDiffIcon, MessageSquarePlusIcon } from "lucide-react";
 
+import { useBotComposerDraft } from "~/state/bots";
 import { useQuietThreadProjection } from "~/state/entities";
 import { Button } from "../ui/button";
 
@@ -42,6 +43,26 @@ export function BotWorkPanel({
   })();
   const threadRef = task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId);
   const structure = useQuietThreadProjection(threadRef);
+  const [composerDraft, setComposerDraft] = useBotComposerDraft(`${environmentId}
+${task.botId}`);
+
+  // The plan's rule: feedback on a chosen change lands in the bot's composer as a draft and is
+  // never sent automatically. The panel closes because the composer is where the sentence gets
+  // finished — on narrow layouts the sheet would cover it.
+  const startFeedback = (fileName: string) => {
+    const starter = `Regarding ${fileName}: `;
+    const base = composerDraft.trimEnd();
+    setComposerDraft(
+      base === ""
+        ? starter
+        : `${base}
+${starter}`,
+    );
+    onClose();
+    requestAnimationFrame(() => {
+      document.getElementById("bot-composer-input")?.focus();
+    });
+  };
 
   const fileChanges = (() => {
     if (structure === null) return [];
@@ -107,6 +128,14 @@ export function BotWorkPanel({
                 {change.deletions > 0 ? (
                   <span className="shrink-0 text-diff-deletion">-{change.deletions}</span>
                 ) : null}
+                <button
+                  type="button"
+                  onClick={() => startFeedback(change.fileName)}
+                  aria-label={gt`Draft feedback about ${{ file: change.fileName }}`}
+                  className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted-foreground/60 transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-hidden"
+                >
+                  <MessageSquarePlusIcon className="size-3.5" aria-hidden />
+                </button>
               </li>
             ))}
           </ul>
