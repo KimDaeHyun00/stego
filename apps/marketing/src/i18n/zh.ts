@@ -4,14 +4,15 @@ export const zh: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego 是面向编码智能体的开源控制平面:多账户池、明确的故障转移,以及经过实测的 Rust 加速本地热路径。",
-    socialImageAlt: "Stego:面向编码智能体的多账户控制平面的像素剑龙品牌。",
+      "Stego 是在同一个地方使用 Claude Code、Codex 和 Gemini CLI 的本地工作区:账户池与明确的故障转移、经过实测的 Rust 加速性能,以及机器人工作区。",
+    socialImageAlt: "星空下的 Stego 和六个毛毡机器人",
     homeLabel: "Stego 首页",
     language: "语言",
     mitLicensed: "MIT 许可",
     unofficialFork: "T3 Code 的独立分支",
     navFeatures: "功能",
     navHow: "工作原理",
+    navBots: "机器人",
     navPerformance: "性能",
     navInstall: "下载",
     navMenu: "菜单",
@@ -25,14 +26,56 @@ export const zh: Messages = {
   home: {
     title: "Stego | 众多智能体,一个工作台。",
     description:
-      "用 Stego 统一管理 Claude Code、Codex 和 Gemini CLI。开源控制平面,具备账户池、带上下文交接的故障转移,以及经过实测的 Rust 加速本地热路径。",
+      "在同一个地方使用 Claude Code、Codex 和 Gemini CLI 的本地工作区 Stego。具备账户池、带上下文交接的故障转移、经过实测的 Rust 加速性能,以及机器人工作区。",
     heroTitle: ["众多智能体,", "一个工作台。"],
     heroSub: [
-      "在 Stego 中统一管理 Claude Code、Codex 和 Gemini CLI。",
-      "达到上限后,优先切换到同一服务的其他账户。",
+      "在同一个地方使用 Claude Code、Codex 和 Gemini CLI。",
+      "在 Code 中编写代码，或将任务交给 Bots。",
     ],
     heroPrimary: "下载 Stego",
-    heroSecondary: "查看工作原理",
+    heroSecondary: "探索机器人",
+    friends: {
+      hint: "点按机器人打个招呼",
+      mochi: { action: "叫醒莫奇", reply: "莫奇:我没睡着!" },
+      stego: { action: "向 Stego 问好", reply: "Stego:今天做点什么好呢?" },
+      pico: { action: "向 Pico 问好", reply: "Pico:我来看看!" },
+    },
+    bots: {
+      title: "认识 Stego 机器人",
+      intro: "跟随一个搜索问题,从第一个提问到经过测试的修复。选择一个机器人,查看不同的画面。",
+      zoom: "查看原图",
+      note: "在开发版本中截取的真实画面,对话和测试结果均为示例。",
+      plan: {
+        label: "审查计划",
+        caption: "开启计划审批后,可以在机器人开始工作前编辑修复方案或将其退回。",
+        alt: "Stego 正等待批准恢复搜索焦点的三步计划",
+      },
+      chat: {
+        label: "对话",
+        caption: "询问搜索框为什么会失去焦点,无需重新输入即可把同一条消息作为任务发送。",
+        alt: "Pico 用代码示例解释焦点问题",
+      },
+      queue: {
+        label: "任务队列",
+        caption: "在等待审批修复方案时,把移动端检查也排入队列。每个机器人一次处理一个任务。",
+        alt: "在输入框上方排队等待的移动端布局检查",
+      },
+      results: {
+        label: "结果",
+        caption: "在对话中直接查看机器人改了什么、报告运行了哪些测试。",
+        alt: "Nemo 展示键盘和移动端测试结果",
+      },
+      history: {
+        label: "历史记录",
+        caption: "打开已完成的任务,重新查看当时的摘要和验证详情。",
+        alt: "展开移动端布局检查的 Nemo 任务历史",
+      },
+      characters: {
+        label: "角色",
+        caption: "从 21 个毛毡角色中挑选一个。机器人在工作或等待审批时表情会变化。",
+        alt: "角色选择器中的行走恐龙与 21 个选项",
+      },
+    },
     pauseMotion: "暂停动画",
     playMotion: "播放动画",
     providersAria: "Stego 汇集的智能体",
@@ -81,6 +124,11 @@ export const zh: Messages = {
         name: "跨账户继续工作",
         body: "一个账户达到上限时,池中的下一个账户接管工作。如你允许,对话记录还可以转到另一提供商的新会话。",
         detail: "明确的交接 · 链路由你配置",
+      },
+      {
+        name: "把任务交给机器人",
+        body: "在对话中提问后,无需重新输入即可把同一条消息作为任务发送。开启计划审批后,可以在开始工作前编辑计划。",
+        detail: "机器人模式 · 计划审批",
       },
       {
         name: "分析使用记录",

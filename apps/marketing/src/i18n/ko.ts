@@ -4,14 +4,15 @@ export const ko: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego는 코딩 에이전트를 위한 오픈 소스 컨트롤 플레인입니다. 멀티 계정 풀, 명확한 페일오버, 측정으로 검증한 Rust 가속 로컬 핫 패스를 제공합니다.",
-    socialImageAlt: "Stego: 코딩 에이전트용 멀티 계정 컨트롤 플레인의 픽셀 스테고사우루스 브랜드.",
+      "Stego는 Claude Code, Codex, Gemini CLI를 한곳에서 쓰는 로컬 작업 공간입니다. 계정 풀과 명확한 페일오버, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
+    socialImageAlt: "별이 빛나는 밤하늘 아래 Stego와 펠트 봇 여섯 마리",
     homeLabel: "Stego 홈",
     language: "언어",
     mitLicensed: "MIT 라이선스",
     unofficialFork: "T3 Code의 독립 포크",
     navFeatures: "기능",
     navHow: "작동 방식",
+    navBots: "봇 모드",
     navPerformance: "성능",
     navInstall: "다운로드",
     navMenu: "메뉴",
@@ -25,14 +26,60 @@ export const ko: Messages = {
   home: {
     title: "Stego | 여러 코딩 에이전트, 하나의 작업 공간.",
     description:
-      "Claude Code, Codex, Gemini CLI를 Stego 하나로 관리하세요. 계정 풀, 컨텍스트를 이어 주는 페일오버, 측정으로 검증한 Rust 가속 로컬 핫 패스를 갖춘 오픈 컨트롤 플레인입니다.",
+      "Claude Code, Codex, Gemini CLI를 한곳에서 쓰는 로컬 작업 공간 Stego입니다. 계정 풀, 컨텍스트를 이어 주는 페일오버, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
     heroTitle: ["여러 코딩 에이전트,", "하나의 작업 공간."],
     heroSub: [
-      "Claude Code, Codex, Gemini CLI를 한곳에서 관리하세요.",
-      "한도에 도달하면 같은 서비스의 다른 계정을 먼저 씁니다.",
+      "Claude Code, Codex, Gemini CLI를 한곳에서 쓰세요.",
+      "Code에서 직접 코딩하고, Bots에 작업을 맡기세요.",
     ],
     heroPrimary: "Stego 다운로드",
-    heroSecondary: "작동 방식 보기",
+    heroSecondary: "봇 모드 둘러보기",
+    friends: {
+      hint: "봇을 눌러 인사해 보세요",
+      mochi: { action: "모찌 깨우기", reply: "모찌: 나 안 잤어!" },
+      stego: { action: "스테고에게 인사하기", reply: "스테고: 오늘은 뭘 만들까?" },
+      pico: { action: "피코에게 인사하기", reply: "피코: 내가 한번 볼게!" },
+    },
+    bots: {
+      title: "Stego 봇 작업공간",
+      intro:
+        "검색창에서 커서가 사라지는 이유를 묻고, 수정한 결과까지 확인해 보세요. 봇을 누르면 화면이 바뀝니다.",
+      zoom: "원본 보기",
+      note: "개발 버전에서 직접 캡처했습니다. 대화와 테스트 결과는 예시입니다.",
+      plan: {
+        label: "계획 승인",
+        caption: "계획 승인을 켜면 봇이 작업을 시작하기 전에 계획을 수정하거나 거절할 수 있어요.",
+        alt: "검색창 포커스를 복구하는 세 단계 계획과 승인 버튼",
+      },
+      chat: {
+        label: "대화",
+        caption:
+          "검색창에서 커서가 사라지는 이유를 물어보세요. 보낸 메시지를 다시 입력하지 않고 작업으로 맡길 수 있어요.",
+        alt: "피코가 코드 예시와 함께 설명하는 검색창 포커스 문제",
+      },
+      queue: {
+        label: "작업 대기열",
+        caption:
+          "승인을 기다리는 동안 모바일 화면 확인도 맡겨 두세요. 각 봇이 자기 작업을 순서대로 처리해요.",
+        alt: "입력창 위에서 차례를 기다리는 모바일 화면 확인 작업",
+      },
+      results: {
+        label: "검증 결과",
+        caption: "봇이 고친 내용과 실행한 테스트를 대화에서 바로 확인하세요.",
+        alt: "네모가 보고한 키보드와 모바일 테스트 결과",
+      },
+      history: {
+        label: "작업 기록",
+        caption: "끝난 작업을 펼치면 그때의 요약과 검증 내용을 다시 볼 수 있어요.",
+        alt: "모바일 화면 확인 결과를 펼친 네모의 작업 기록",
+      },
+      characters: {
+        label: "캐릭터 선택",
+        caption:
+          "펠트 캐릭터 21종 중 하나를 골라 보세요. 작업할 때와 승인을 기다릴 때 표정이 달라져요.",
+        alt: "걷는 공룡 미리보기와 21종의 캐릭터 선택 화면",
+      },
+    },
     pauseMotion: "모션 일시 정지",
     playMotion: "모션 재생",
     providersAria: "Stego가 한곳에 모으는 에이전트",
@@ -82,6 +129,11 @@ export const ko: Messages = {
         name: "작업 이어받기",
         body: "한 계정이 한도에 닿으면 풀의 다음 계정이 작업을 이어받습니다. 허용한 경우에는 대화 기록이 다른 제공자의 새 세션으로 넘어갈 수 있습니다.",
         detail: "명확한 전환 · 체인은 직접 설정",
+      },
+      {
+        name: "봇에게 작업 맡기기",
+        body: "대화에서 질문한 뒤 같은 메시지를 다시 입력하지 않고 작업으로 보내세요. 계획 승인을 켜면 작업을 시작하기 전에 계획을 수정할 수 있습니다.",
+        detail: "봇 모드 · 계획 승인",
       },
       {
         name: "사용 기록 분석",

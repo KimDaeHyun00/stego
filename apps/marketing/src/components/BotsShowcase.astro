@@ -1,0 +1,311 @@
+---
+import type { Messages } from "../i18n/en";
+import type { Locale } from "../i18n/locales";
+import { withBase } from "../lib/paths";
+import dino from "../../../web/src/assets/bots/dino-thumb.webp?url";
+import round from "../../../web/src/assets/bots/round-walk-thumb.webp?url";
+import nap from "../../../web/src/assets/bots/nap-thumb.webp?url";
+import square from "../../../web/src/assets/bots/square-walk-thumb.webp?url";
+import tall from "../../../web/src/assets/bots/tall-walk-thumb.webp?url";
+import bean from "../../../web/src/assets/bots/bean-walk-thumb.webp?url";
+
+interface Props {
+  locale: Locale;
+  copy: Messages["home"]["bots"];
+}
+
+const { locale, copy } = Astro.props;
+const scenes = [
+  ["plan", dino],
+  ["chat", round],
+  ["queue", nap],
+  ["results", square],
+  ["history", tall],
+  ["characters", bean],
+] as const;
+---
+
+<section id="bots" aria-labelledby="bots-title">
+  <div class="bots-inner">
+    <div class="intro" data-reveal>
+      <h2 id="bots-title">{copy.title}</h2>
+      <p>{copy.intro}</p>
+    </div>
+    <div class="tour" role="group" aria-labelledby="bots-title" data-reveal>
+      {
+        scenes.map(([key, icon], i) => {
+          const scene = copy[key];
+          const src = withBase(`/bots/${locale}/${key}.webp`);
+          return (
+            <>
+              <label>
+                <input type="radio" name="bot-scene" value={key} checked={i === 0} aria-describedby={`caption-${key}`} />
+                <img src={icon} alt="" width="64" height="64" loading="lazy" />
+                <span>{scene.label}</span>
+              </label>
+              <figure>
+                <a href={src} target="_blank" rel="noopener noreferrer">
+                  <img alt={scene.alt} width="2160" height="1440" loading="lazy" src={src} />
+                  <span class="zoom">
+                    {copy.zoom} <span aria-hidden="true">↗</span>
+                  </span>
+                </a>
+                <figcaption id={`caption-${key}`}>{scene.caption}</figcaption>
+              </figure>
+            </>
+          );
+        })
+      }
+    </div>
+    <p class="note">{copy.note}</p>
+  </div>
+</section>
+
+<style>
+  section {
+    background: var(--bg);
+    padding: clamp(56px, 6vw, 88px) 0 clamp(64px, 8vw, 110px);
+  }
+
+  .bots-inner {
+    width: min(1220px, 100%);
+    margin: 0 auto;
+    padding: 0 clamp(20px, 5.5vw, 66px);
+  }
+
+  .intro {
+    max-width: 640px;
+    margin-bottom: clamp(24px, 3.4vw, 44px);
+  }
+
+  .intro h2 {
+    font-size: clamp(1.8rem, 3.6vw, 3.25rem);
+    line-height: 1.15;
+    letter-spacing: -0.045em;
+    font-weight: 700;
+    color: var(--fg);
+    text-align: left;
+    text-wrap: balance;
+  }
+
+  .intro p {
+    margin-top: 12px;
+    color: var(--fg-secondary);
+    font-size: clamp(15px, 1.3vw, 17px);
+    line-height: 1.6;
+    letter-spacing: -0.01em;
+  }
+
+  .tour {
+    display: grid;
+    grid-template-columns: minmax(190px, 22%) minmax(0, 1fr);
+    gap: 0 clamp(24px, 4vw, 60px);
+    align-items: start;
+  }
+
+  label {
+    grid-column: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 14px 10px 10px;
+    margin: 2px 0;
+    border-radius: 14px;
+    color: var(--fg-secondary);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    transition:
+      background 0.18s ease,
+      color 0.18s ease;
+  }
+
+  label:hover {
+    color: var(--fg);
+  }
+
+  label img {
+    width: 58px;
+    height: 58px;
+    flex: 0 0 auto;
+  }
+
+  label input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  label:has(input:focus-visible) {
+    outline: 2px solid var(--cobalt-bright);
+    outline-offset: 3px;
+  }
+
+  label:has(:checked) {
+    background: rgba(52, 107, 241, 0.16);
+    color: var(--fg);
+  }
+
+  label:has(:checked)::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-radius: 2px;
+    background: var(--cobalt);
+    transform: translateY(-50%) rotate(45deg);
+  }
+
+  figure {
+    grid-column: 2;
+    grid-row: 1 / span 6;
+    margin: 0;
+    min-width: 0;
+  }
+
+  label:not(:has(:checked)) + figure {
+    display: none;
+  }
+
+  figure a {
+    display: block;
+    text-decoration: none;
+  }
+
+  figure a img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    border: 1px solid var(--border); /* taste-skill-ignore: separates dark screenshots from the dark page */
+    background: var(--bg-elev);
+  }
+
+  .zoom {
+    display: block;
+    margin-top: 8px;
+    text-align: right;
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  figure a:hover .zoom {
+    color: var(--cobalt-bright);
+  }
+
+  figure a:focus-visible {
+    outline: 2px solid var(--cobalt-bright);
+    outline-offset: 3px;
+    border-radius: 12px;
+  }
+
+  figcaption {
+    margin-top: 4px;
+    min-height: 2.9em;
+    color: var(--fg-secondary);
+    font-size: 14.5px;
+    line-height: 1.45;
+    letter-spacing: -0.01em;
+  }
+
+  .note {
+    margin-top: 16px;
+    color: var(--fg-dim);
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    label {
+      transition:
+        transform 0.18s ease,
+        background 0.18s ease,
+        color 0.18s ease;
+    }
+
+    label img {
+      transition: transform 0.18s ease;
+    }
+
+    label:has(:checked) {
+      transform: translateY(-1px);
+    }
+
+    label:has(:checked) img {
+      transform: translateY(-2px);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      label:not(:has(:checked)):hover img {
+        transform: translateY(-3px) rotate(-4deg);
+      }
+    }
+
+    figure {
+      animation: scene-in 340ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    @keyframes scene-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  }
+
+  @media (max-width: 880px) {
+    .tour {
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px 8px;
+    }
+
+    label {
+      grid-column: auto;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 6px;
+      text-align: center;
+      font-size: 14px;
+    }
+
+    label img {
+      width: 52px;
+      height: 52px;
+    }
+
+    label:has(:checked)::before {
+      left: 50%;
+      top: auto;
+      bottom: 2px;
+      transform: translateX(-50%) rotate(45deg);
+    }
+
+    figure {
+      grid-column: 1 / -1;
+      grid-row: 3;
+      margin-top: 18px;
+    }
+
+  }
+
+  @media (max-width: 480px) {
+    figcaption {
+      min-height: 4.35em;
+    }
+  }
+</style>

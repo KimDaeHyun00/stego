@@ -1,0 +1,248 @@
+---
+import type { Messages } from "../i18n/en";
+import { withBase } from "../lib/paths";
+import nap from "../../../web/src/assets/bots/nap.webp?url";
+import dino from "../../../web/src/assets/bots/dino.webp?url";
+import round from "../../../web/src/assets/bots/round-walk.webp?url";
+
+interface Props {
+  copy: Messages["home"]["friends"];
+}
+
+const { copy } = Astro.props;
+
+// Sprite rows match the app's facial anchors, with greetings in the second column.
+const friends = [
+  { id: "mochi", body: nap, x: 64.99, y: 51.04, w: 47.62, feet: 80.9 },
+  { id: "stego", body: dino, x: 71.88, y: 47.75, w: 43.71, feet: 77.5 },
+  { id: "pico", body: round, x: 64.19, y: 41.44, w: 50.79, feet: 86.5 },
+] as const;
+---
+
+<div class="friends" data-friends style={`--faces:url('${withBase("/bots/hello.webp")}')`}>
+  {
+    friends.map(({ id, body, x, y, w, feet }, i) => (
+      <button
+        type="button"
+        class={id}
+        disabled
+        data-greeting={copy[id].reply}
+        aria-label={copy[id].action}
+        aria-pressed="false"
+        style={`--x:${x}%;--y:${y}%;--w:${w}%;--feet:${100 - feet}%;--row:${i * 50}%`}
+      >
+        <span class="plush">
+          <img alt="" src={body} width="512" height="512" draggable="false" />
+          <span class="eyes" />
+          {id === "mochi" && <img class="zzz" alt="" src={withBase("/bots/sleep.webp")} width="288" height="144" />}
+        </span>
+      </button>
+    ))
+  }
+  <span role="status" class="greeting"></span>
+  <span class="hint">{copy.hint}</span>
+</div>
+
+<script>
+  const cast = document.querySelector<HTMLElement>("[data-friends]");
+  if (cast) {
+    const pals = [...cast.querySelectorAll<HTMLButtonElement>("button")];
+    const greeting = cast.querySelector<HTMLElement>("[role=status]")!;
+    for (const pal of pals) {
+      pal.disabled = false;
+      pal.addEventListener("click", () => {
+        const hello = pal.getAttribute("aria-pressed") !== "true";
+        for (const other of pals) other.setAttribute("aria-pressed", String(hello && pal === other));
+        greeting.textContent = hello ? (pal.dataset.greeting ?? "") : "";
+      });
+    }
+  }
+</script>
+
+<style>
+  .friends {
+    position: absolute;
+    display: flex;
+    align-items: end;
+    justify-content: center;
+    left: 50%;
+    bottom: 11.2%;
+    transform: translateX(-50%);
+    width: min(78vw, 74cqh, 39rem);
+    gap: 1%;
+    pointer-events: none;
+  }
+
+  .friends button {
+    display: block;
+    flex: 0 0 auto;
+    position: relative;
+    aspect-ratio: 1;
+    padding: 0;
+    border: 0;
+    background: none;
+    line-height: 0;
+    cursor: pointer;
+    transform: translateY(var(--feet));
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .friends button:disabled {
+    cursor: default;
+  }
+
+  .friends button:not(:disabled) {
+    pointer-events: auto;
+  }
+
+  .friends .mochi {
+    flex-basis: 29%;
+  }
+
+  .friends .stego {
+    flex-basis: 41%;
+  }
+
+  .friends .pico {
+    flex-basis: 28%;
+  }
+
+  .friends button:focus-visible {
+    outline: none;
+  }
+
+  .friends button:focus-visible::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 calc(var(--feet) - 6px);
+    border-radius: 16%;
+    outline: 2px solid var(--cobalt-highlight);
+    pointer-events: none;
+  }
+
+  .plush {
+    position: relative;
+    display: block;
+    width: 100%;
+    transform-origin: 50% 78%;
+  }
+
+  .plush > img:first-child {
+    width: 100%;
+    height: auto;
+    user-select: none;
+  }
+
+  .eyes {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    width: var(--w);
+    aspect-ratio: 10/9;
+    translate: -50% -50%;
+    background: var(--faces) 0 var(--row) / 200% 300% no-repeat;
+  }
+
+  [aria-pressed="true"] .eyes {
+    background-position-x: 100%;
+  }
+
+  .zzz {
+    position: absolute;
+    left: 79.97%;
+    top: 23.41%;
+    width: 34.2864%;
+    height: auto;
+    transform: translate(-50%, -100%);
+  }
+
+  [aria-pressed="true"] .zzz {
+    display: none;
+  }
+
+  .greeting,
+  .hint {
+    position: absolute;
+    top: calc(100% + 1.25rem);
+    left: 50%;
+    transform: translateX(-50%);
+    color: var(--fg);
+    font-size: clamp(13px, 1.1vw, 15px);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.4;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .hint {
+    color: var(--fg-muted);
+    font-size: clamp(13px, 1vw, 15px);
+    font-weight: 500;
+  }
+
+  .greeting:not(:empty) + .hint {
+    display: none;
+  }
+
+  .friends:has(button:disabled) .hint {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .friends {
+      bottom: 22%;
+      width: min(88vw, 61cqh);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .plush {
+      transition: transform 180ms ease-out;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      :global(.nightscape[data-paused="false"]) .friends button:not(:disabled):hover .plush {
+        transform: translateY(-3px) rotate(-1.2deg);
+      }
+    }
+
+    .friends button[aria-pressed="true"] .plush {
+      animation: friend-hop 440ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    .stego[aria-pressed="false"] .eyes {
+      animation: friend-blink 5.8s ease-in-out infinite;
+    }
+
+    @keyframes friend-hop {
+      0% {
+        transform: translateY(0) rotate(0deg);
+      }
+      38% {
+        transform: translateY(-8px) rotate(-3deg);
+      }
+      100% {
+        transform: translateY(0) rotate(0deg);
+      }
+    }
+
+    @keyframes friend-blink {
+      0%,
+      94%,
+      100% {
+        transform: scaleY(1);
+      }
+      96%,
+      97% {
+        transform: scaleY(0.1);
+      }
+    }
+  }
+
+  :global(.nightscape[data-paused="true"]) .friends button .plush,
+  :global(.nightscape[data-paused="true"]) .friends .eyes {
+    animation: none;
+    transition: none;
+  }
+</style>

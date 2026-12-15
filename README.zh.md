@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego — 面向编程智能体的多账户控制平面" width="100%" />
+  <img src="./assets/brand/bots-banner.webp" alt="星空下的 Stego 和六个毛毡机器人" width="100%" />
 </p>
 
 <p align="center">
@@ -8,19 +8,31 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
   <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-**Stego 是面向编程智能体的多账户控制平面。** 它服务于把 Claude Code、Codex、Gemini CLI 等终端原生代理用到配额上限的开发者。Stego 将相互隔离的提供商账户组成账户池，在账户仍然健康时让线程固定在同一个账户上；当账户触发配额上限时，不会把线程丢在失败状态，而是可以通过完整上下文交接，在下一个可用账户或提供商上继续工作。
+**Stego 是在同一个地方使用 Claude Code、Codex 和 Gemini CLI 的本地工作区。** 在 Code 中直接编码,或把任务交给机器人。配置账户池后,即使账户达到限额,线程也能在另一个可用账户上继续。
+
+## 机器人工作区
+
+向机器人提问"为什么关闭筛选面板后搜索框会失去焦点?",然后把这个问题变成任务。在运行前编辑计划,审查时还可以把移动端检查排入队列。
+
+_截图来自 Stego 的实际界面，对话和测试结果均为示例。[Stego v0.3.0 发布说明](https://github.com/KimDaeHyun00/stego/releases/tag/v0.3.0)_
+
+![Stego 正等待批准恢复搜索焦点的三步计划](./apps/marketing/public/bots/zh/plan.webp)
+
+从 **21 个毛毡角色**中为机器人挑选形象。每个机器人都有自己的对话和任务队列。打开已完成的任务,可以重新查看改动内容和验证结果。
+
+<a href="./apps/marketing/public/bots/zh/characters.webp"><img src="./apps/marketing/public/bots/zh/characters.webp" width="49%" alt="角色选择器中的行走恐龙与 21 个选项" /></a> <a href="./apps/marketing/public/bots/zh/results.webp"><img src="./apps/marketing/public/bots/zh/results.webp" width="49%" alt="Nemo 展示键盘和移动端测试结果" /></a>
+
+[探索机器人](https://kimdaehyun00.github.io/stego/zh/#bots) · [对话](./apps/marketing/public/bots/zh/chat.webp) · [任务队列](./apps/marketing/public/bots/zh/queue.webp) · [历史记录](./apps/marketing/public/bots/zh/history.webp)
 
 Stego 以 MIT 许可的 T3 Code 代码库为起点，现在是由社区维护的独立分叉，专注于配额感知编排、Rust 原生热路径，以及快速的多端控制平面。
 
 > Stego 是非官方分叉，不隶属于 T3 Tools, Inc.，也未获得其认可。请参阅 [NOTICE.md](./NOTICE.md) 和 [TRADEMARK.md](./TRADEMARK.md)。
-
-> **项目状态：** 预发布。多账户池、故障转移链、Rust 池守护进程和转录扫描已经在源码树中实现。Tauri v2 桌面壳仍是开发基础，尚不能替代 Electron。在首个版本发布预构建下载之前，请从源码构建。
 
 ## Stego 的不同之处
 
@@ -86,7 +98,7 @@ TypeScript 服务器仍然是产品控制平面，负责提供商监督、持久
 
 ### 预构建下载
 
-目前还没有预构建的 Stego 版本。预构建下载将随首个版本发布到 [GitHub Releases 页面](https://github.com/KimDaeHyun00/stego/releases)。在此之前，请勿相信重新打包的二进制文件。
+预构建下载请从 [GitHub Releases 页面](https://github.com/KimDaeHyun00/stego/releases) 获取。请勿相信重新打包的二进制文件。
 
 ### 从源码构建
 
@@ -145,7 +157,7 @@ node apps/server/dist/bin.mjs
 - **安全问题：** 遵循[安全政策](./.github/SECURITY.md)；在维护者有合理机会响应之前，不要公开披露漏洞。
 - **Pull request：** 一个 PR 只解决一个问题，附上验证结果，并在提交前运行 `vp run check:changed`。请先阅读[开发运行手册](./docs/operations/00_development.md)。
 
-Stego 处于预发布阶段，因此当前最有价值的贡献是可复现的错误报告、实测性能数据、文档修正，以及尊重架构边界的范围明确的修复。
+当前最有价值的贡献是可复现的错误报告、实测性能数据、文档修正，以及尊重架构边界的范围明确的修复。
 
 ## 许可证与归属
 

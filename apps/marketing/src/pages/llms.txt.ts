@@ -20,6 +20,7 @@ Stego is not affiliated with, sponsored by, or endorsed by T3 Tools, Inc. Downlo
 ## Canonical links
 
 - [Stego homepage](${absoluteUrl("/")}): localized in English, Korean, Japanese, and Simplified Chinese
+- [Bots workspace](${absoluteUrl("/")}#bots): see the character picker, chat, plan approval, queued work, and task results.
 - [Source code](${GITHUB_REPOSITORY_URL}): MIT-licensed repository
 - [Releases](${GITHUB_RELEASES_URL}): release builds and changelogs
 - [Architecture](${GITHUB_ARCHITECTURE_URL}): pool, failover, Rust, and Tauri direction

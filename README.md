@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego — multi-account control plane for coding agents" width="100%" />
+  <img src="./assets/brand/bots-banner.webp" alt="Stego and six felt bots under a starry sky" width="100%" />
 </p>
 
 <p align="center">
@@ -8,19 +8,31 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
   <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-**Stego is the multi-account control plane for coding agents.** It is built for people who run Claude Code, Codex, Gemini CLI, and other terminal-native agents hard enough to hit quota walls. Stego groups isolated provider accounts into pools, keeps a thread on its account while that account stays healthy, and can continue the work on the next eligible account or provider with a full-context handoff instead of leaving the thread dead.
+**Stego is a local workspace for Claude Code, Codex, and Gemini CLI.** Work directly in Code or hand a task to a bot. When an account reaches its limit, a configured pool can continue the thread on another eligible account.
+
+## Bots workspace
+
+Ask why the search field loses focus. Turn the question into a task, edit the plan before it runs, and queue a mobile check while you review.
+
+_Screenshots use sample conversations and test results. [What's new in Stego v0.3.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.3.0)_
+
+![Stego waiting for approval on a three-step plan to restore search focus](./apps/marketing/public/bots/en/plan.webp)
+
+Choose from **21 felt characters**. Each bot has its own conversation and task queue. Open a completed task to see what the bot changed and how it checked the result.
+
+<a href="./apps/marketing/public/bots/en/characters.webp"><img src="./apps/marketing/public/bots/en/characters.webp" width="49%" alt="The walking dinosaur and 21 choices in the character picker" /></a> <a href="./apps/marketing/public/bots/en/results.webp"><img src="./apps/marketing/public/bots/en/results.webp" width="49%" alt="Nemo showing keyboard and mobile test results" /></a>
+
+[Explore Bots](https://kimdaehyun00.github.io/stego/#bots) · [Chat](./apps/marketing/public/bots/en/chat.webp) · [Task queue](./apps/marketing/public/bots/en/queue.webp) · [History](./apps/marketing/public/bots/en/history.webp)
 
 Stego starts from the MIT-licensed T3 Code codebase and is now an independent, community-maintained fork focused on quota-aware orchestration, a Rust-native hot path, and a fast multi-surface control plane.
 
 > Stego is an unofficial fork. It is not affiliated with or endorsed by T3 Tools, Inc. See [NOTICE.md](./NOTICE.md) and [TRADEMARK.md](./TRADEMARK.md).
-
-> **Project status:** pre-release. Multi-account pools, failover chains, the Rust pool daemon, and transcript scanning are implemented in the source tree. The Tauri v2 desktop shell is a development foundation, not yet an Electron replacement. Build from source until the first release publishes prebuilt downloads.
 
 ## What makes Stego different
 
@@ -86,7 +98,7 @@ See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the current architectural
 
 ### Prebuilt downloads
 
-There is no prebuilt Stego release yet. Prebuilt downloads will be published on the [GitHub Releases page](https://github.com/KimDaeHyun00/stego/releases) with the first release. Do not trust repackaged binaries in the meantime.
+Get packaged builds from the [GitHub Releases page](https://github.com/KimDaeHyun00/stego/releases). Do not trust repackaged binaries.
 
 ### Build from source
 
@@ -145,7 +157,7 @@ Runtime state belongs under `~/.stego` in normal use, with `STEGO_HOME` availabl
 - **Security:** follow the [security policy](./.github/SECURITY.md) and do not disclose vulnerabilities publicly before maintainers have a reasonable chance to respond.
 - **Pull requests:** keep one problem per PR, include verification results, and run `vp run check:changed` before handing off. Read the [development runbook](./docs/operations/00_development.md) first.
 
-Stego is pre-release, so the highest-value contributions right now are reproducible bug reports, measured performance data, documentation corrections, and focused fixes that respect the architecture boundaries.
+The highest-value contributions right now are reproducible bug reports, measured performance data, documentation corrections, and focused fixes that respect the architecture boundaries.
 
 ## License and attribution
 

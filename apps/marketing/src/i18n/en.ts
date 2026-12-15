@@ -4,15 +4,15 @@ export const en = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego is the open-source control plane for coding agents: multi-account pools, explicit failover, and measured Rust-accelerated local hot paths.",
-    socialImageAlt:
-      "Stego: a pixel-stegosaurus brand for the multi-account control plane for coding agents.",
+      "Stego brings Claude Code, Codex, and Gemini CLI together in one local workspace: account pools with explicit failover, measured Rust-accelerated performance, and the Bots workspace.",
+    socialImageAlt: "Stego and six felt bots under a starry sky",
     homeLabel: "Stego home",
     language: "Language",
     mitLicensed: "MIT licensed",
     unofficialFork: "Independent fork of T3 Code",
     navFeatures: "Features",
     navHow: "How it works",
+    navBots: "Bots",
     navPerformance: "Performance",
     navInstall: "Download",
     navLicense: "License",
@@ -26,14 +26,62 @@ export const en = {
   home: {
     title: "Stego | Many agents. One workspace.",
     description:
-      "Bring Claude Code, Codex, and Gemini CLI together in Stego, an open control plane with account pools, context-carrying failover, and measured Rust-accelerated local hot paths.",
+      "Use Claude Code, Codex, and Gemini CLI together in Stego, a local workspace with account pools, context-carrying failover, measured Rust-accelerated performance, and the Bots workspace.",
     heroTitle: ["Many agents.", "One workspace."],
     heroSub: [
-      "Bring Claude Code, Codex, and Gemini CLI together in Stego.",
-      "At the limit, Stego tries another account on the same service first.",
+      "Use Claude Code, Codex, and Gemini CLI together.",
+      "Write code in Code or hand off tasks to Bots.",
     ],
     heroPrimary: "Download Stego",
-    heroSecondary: "See how it works",
+    heroSecondary: "Explore Bots",
+    friends: {
+      hint: "Tap a bot to say hello",
+      mochi: { action: "Wake Mochi", reply: "Mochi: I’m awake!" },
+      stego: { action: "Say hello to Stego", reply: "Stego: What shall we build?" },
+      pico: { action: "Say hello to Pico", reply: "Pico: I’ll take a look!" },
+    },
+    bots: {
+      title: "Meet Stego Bots",
+      intro:
+        "Follow a search bug from the first question to a tested fix. Pick a bot to see a different screen.",
+      zoom: "Full size",
+      note: "Captured in the development build with sample conversations and test results.",
+      plan: {
+        label: "Review a plan",
+        caption:
+          "Turn on plan approval to edit the proposed fix or send it back before work starts.",
+        alt: "Stego waiting for approval on a three-step plan to restore search focus",
+      },
+      chat: {
+        label: "Chat",
+        caption:
+          "Ask why the search field loses focus. Send the same message as a task without retyping it.",
+        alt: "Pico explaining the focus bug with a code example",
+      },
+      queue: {
+        label: "Task queue",
+        caption:
+          "Queue a mobile check while the fix waits for approval. Each bot takes one task at a time.",
+        alt: "A mobile layout check waiting in Stego’s queue above the composer",
+      },
+      results: {
+        label: "Results",
+        caption:
+          "See what changed and which tests the bot reports running, right in the conversation.",
+        alt: "Nemo showing keyboard and mobile test results",
+      },
+      history: {
+        label: "History",
+        caption: "Open a completed task to revisit its summary and verification details.",
+        alt: "Nemo’s task history with the mobile layout check expanded",
+      },
+      characters: {
+        label: "Characters",
+        caption:
+          "Pick from 21 felt characters. Their expressions change as they work or wait for your approval.",
+        alt: "The walking dinosaur and 21 choices in the character picker",
+      },
+    },
     pauseMotion: "Pause motion",
     playMotion: "Play motion",
     providersAria: "Agents Stego brings together",
@@ -84,6 +132,11 @@ export const en = {
         name: "Continue work across accounts",
         body: "When one account hits its limit, the next account in the pool takes over. If you allow it, the conversation history can move to a new session on another provider.",
         detail: "explicit handoffs · you choose the chain",
+      },
+      {
+        name: "Hand tasks to bots",
+        body: "Ask a question in chat, then send the same message as a task without retyping. Turn on plan approval to edit the proposed plan before work starts.",
+        detail: "Bots · plan approval",
       },
       {
         name: "Analyze usage history",

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego — コーディングエージェントのためのマルチアカウント・コントロールプレーン" width="100%" />
+  <img src="./assets/brand/bots-banner.webp" alt="星空の下のStegoと6体のフェルトボット" width="100%" />
 </p>
 
 <p align="center">
@@ -8,19 +8,31 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
   <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-**Stegoは、コーディングエージェントのためのマルチアカウント・コントロールプレーンです。** Claude Code、Codex、Gemini CLIなどのターミナルネイティブなエージェントを、クォータの限界まで使い込む人のために作られています。Stegoは分離されたプロバイダーアカウントをプールにまとめ、アカウントが正常な間はスレッドをそのアカウントに固定し、上限に達した場合でもスレッドを放置せず、フルコンテキストハンドオフによって次に利用可能なアカウントまたはプロバイダーで作業を続けられます。
+**Stegoは、Claude Code、Codex、Gemini CLIをひとつの場所で使えるローカルワークスペースです。** Codeで直接コーディングするか、ボットにタスクを任せられます。アカウントプールを設定すれば、上限に達しても利用可能な別のアカウントでスレッドを続けられます。
+
+## ボットワークスペース
+
+「フィルターを閉じると検索欄からフォーカスが外れるのはなぜ?」とボットに尋ね、その質問をタスクに変えます。実行前に計画を編集し、確認している間にモバイル表示のチェックをキューに入れられます。
+
+_Stegoの実際の画面です。会話とテスト結果は例示です。[Stego v0.3.0 リリースノート](https://github.com/KimDaeHyun00/stego/releases/tag/v0.3.0)_
+
+![検索フォーカスを復元する3段階の計画の承認を待つStego](./apps/marketing/public/bots/ja/plan.webp)
+
+**21種類のフェルトキャラクター**からボットの顔を選べます。ボットごとに会話とタスクキューがあります。完了したタスクを開くと、変更内容と検証結果を見直せます。
+
+<a href="./apps/marketing/public/bots/ja/characters.webp"><img src="./apps/marketing/public/bots/ja/characters.webp" width="49%" alt="歩く恐竜と21種類から選べるキャラクターピッカー" /></a> <a href="./apps/marketing/public/bots/ja/results.webp"><img src="./apps/marketing/public/bots/ja/results.webp" width="49%" alt="キーボードとモバイルのテスト結果を見せるネモ" /></a>
+
+[ボットを見る](https://kimdaehyun00.github.io/stego/ja/#bots) · [チャット](./apps/marketing/public/bots/ja/chat.webp) · [タスクキュー](./apps/marketing/public/bots/ja/queue.webp) · [履歴](./apps/marketing/public/bots/ja/history.webp)
 
 StegoはMITライセンスのT3 Codeコードベースを起点とした、コミュニティによってメンテナンスされる独立フォークです。現在はクォータ認識オーケストレーション、Rustネイティブのホットパス、高速なマルチサーフェス・コントロールプレーンに注力しています。
 
 > Stegoは非公式フォークであり、T3 Tools, Inc.と提携しているわけでも、承認されているわけでもありません。[NOTICE.md](./NOTICE.md)と[TRADEMARK.md](./TRADEMARK.md)を参照してください。
-
-> **プロジェクト状態:** プレリリースです。マルチアカウントプール、フェイルオーバーチェーン、Rustプールデーモン、トランスクリプトスキャンはソースツリーに実装済みです。Tauri v2デスクトップシェルは開発基盤であり、まだElectronの代替ではありません。最初のリリースでプリビルド版が公開されるまでは、ソースからビルドしてください。
 
 ## Stegoの特徴
 
@@ -86,7 +98,7 @@ TypeScriptサーバーは、プロバイダー監督、永続化、認証、リ�
 
 ### プリビルド版ダウンロード
 
-まだプリビルドのStegoリリースはありません。プリビルドのダウンロードは、最初のリリースとともに[GitHub Releasesページ](https://github.com/KimDaeHyun00/stego/releases)で公開されます。それまでは再パッケージされたバイナリを信用しないでください。
+プリビルドのダウンロードは[GitHub Releasesページ](https://github.com/KimDaeHyun00/stego/releases)で公開されています。再パッケージされたバイナリは信用しないでください。
 
 ### ソースからビルド
 
@@ -145,7 +157,7 @@ node apps/server/dist/bin.mjs
 - **セキュリティ:** [セキュリティポリシー](./.github/SECURITY.md)に従い、メンテナーが対応する合理的な機会を得るまで脆弱性を公開しないでください。
 - **プルリクエスト:** 1つのPRで1つの問題だけを扱い、検証結果を含め、提出前に`vp run check:changed`を実行してください。先に[開発ランブック](./docs/operations/00_development.md)を読んでください。
 
-Stegoはプレリリースなので、現在最も価値のある貢献は、再現可能なバグ報告、測定済みの性能データ、ドキュメント修正、アーキテクチャ境界を尊重するスコープを絞った修正です。
+現在最も価値のある貢献は、再現可能なバグ報告、測定済みの性能データ、ドキュメント修正、アーキテクチャ境界を尊重するスコープを絞った修正です。
 
 ## ライセンスと帰属
 

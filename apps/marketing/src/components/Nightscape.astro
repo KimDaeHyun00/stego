@@ -1,16 +1,19 @@
 ---
+import type { Messages } from "../i18n/en";
 import { withBase } from "../lib/paths";
+import FeltFriends from "./FeltFriends.astro";
 
 interface Props {
   pause: string;
   play: string;
+  friends: Messages["home"]["friends"];
 }
 
-const { pause, play } = Astro.props;
+const { pause, play, friends } = Astro.props;
 
 // Layered hand-authored pixel art, generated offline into public/landscape/.
 // Every layer is a full-canvas transparent PNG, so they scale in lockstep and
-// the dinosaur's feet always meet the bluff.
+// the felt friends' feet always meet the bluff.
 const layer = (name: string) => ({
   desktop: withBase(`/landscape/${name}.png`),
   phone: withBase(`/landscape/${name}-phone.png`),
@@ -24,14 +27,7 @@ const vistaLayers = [
   { name: "peaks", cls: "peaks", priority: null },
 ];
 
-const foregroundLayers = [
-  { name: "forest", cls: "forest", priority: "high" as const },
-  { name: "stego-a", cls: "stego-frame stego-a", priority: "high" as const },
-  { name: "stego-b", cls: "stego-frame stego-b", priority: null },
-];
-
-const forestLayer = foregroundLayers[0]!;
-const stegoFrames = foregroundLayers.slice(1);
+const forestLayer = { name: "forest", cls: "forest" };
 
 const moon = layer("moon");
 const meteor = withBase("/landscape/meteor.png");
@@ -67,24 +63,7 @@ const meteor = withBase("/landscape/meteor.png");
     <source media="(max-width: 640px)" srcset={layer(forestLayer.name).phone} />
     <img src={layer(forestLayer.name).desktop} alt="" width="600" height="330" fetchpriority="high" decoding="async" />
   </picture>
-  <div class="stego-bob">
-    {
-      stegoFrames.map(({ name, cls, priority }) => (
-        <picture class={`layer ${cls}`}>
-          <source media="(max-width: 640px)" srcset={layer(name).phone} />
-          <img
-            src={layer(name).desktop}
-            alt=""
-            width="600"
-            height="330"
-            fetchpriority={priority ?? undefined}
-            loading={priority ? undefined : "eager"}
-            decoding="async"
-          />
-        </picture>
-      ))
-    }
-  </div>
+  <FeltFriends copy={friends} />
   <div class="fireflies" aria-hidden="true">
     <i style="--fx: 44%; --fy: 81%; --fd: 0ms"></i>
     <i style="--fx: 52%; --fy: 84%; --fd: 900ms"></i>
@@ -154,8 +133,7 @@ const meteor = withBase("/landscape/meteor.png");
     container-type: size;
   }
 
-  .vista,
-  .stego-bob {
+  .vista {
     position: absolute;
     inset: 0;
     pointer-events: none;
@@ -176,7 +154,7 @@ const meteor = withBase("/landscape/meteor.png");
 
   /*
    * Wide-canvas fitting: the raster's width follows the container height (600/330 = 181.82%),
-   * centred, so nothing is cropped off the top and the dinosaur never slides under the copy.
+   * centred, so nothing is cropped off the top and the cast never slides under the copy.
    * On wider aspect ratios object-fit: fill permits a slight horizontal stretch of the scenery.
    */
   .layer img {
@@ -190,19 +168,9 @@ const meteor = withBase("/landscape/meteor.png");
     object-fit: fill;
   }
 
-  /* The mascot keeps square pixels on every canvas instead of stretching with the scenery. */
-  .stego-frame img {
-    width: 181.82cqh;
-    object-fit: fill;
-  }
-
   @media (max-width: 640px) {
     .layer img {
       width: max(100%, 75cqh);
-    }
-
-    .stego-frame img {
-      width: 75cqh;
     }
   }
 
@@ -299,10 +267,6 @@ const meteor = withBase("/landscape/meteor.png");
     }
   }
 
-  .stego-b {
-    opacity: 0;
-  }
-
   @media (prefers-reduced-motion: no-preference) {
     .stars-a {
       animation: twinkle 4.6s ease-in-out infinite;
@@ -322,14 +286,6 @@ const meteor = withBase("/landscape/meteor.png");
 
     .fireflies i {
       animation: firefly 3.4s ease-in-out var(--fd) infinite;
-    }
-
-    .stego-bob {
-      animation: stego-bob 3.2s ease-in-out infinite;
-    }
-
-    .stego-b {
-      animation: stego-blink 3.2s steps(1, end) infinite;
     }
 
     .moon {
@@ -352,8 +308,6 @@ const meteor = withBase("/landscape/meteor.png");
   .nightscape[data-paused="true"] .clouds,
   .nightscape[data-paused="true"] .meteor-wrap,
   .nightscape[data-paused="true"] .fireflies i,
-  .nightscape[data-paused="true"] .stego-bob,
-  .nightscape[data-paused="true"] .stego-b,
   .nightscape[data-paused="true"] .moon {
     animation-play-state: paused;
   }
@@ -409,28 +363,6 @@ const meteor = withBase("/landscape/meteor.png");
     70% {
       opacity: 0.35;
       transform: translateY(-7px);
-    }
-  }
-
-  @keyframes stego-bob {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-1px);
-    }
-  }
-
-  @keyframes stego-blink {
-    0%,
-    94%,
-    100% {
-      opacity: 0;
-    }
-    95%,
-    99% {
-      opacity: 1;
     }
   }
 

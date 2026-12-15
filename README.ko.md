@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/brand/banner-github.svg" alt="Stego — 코딩 에이전트를 위한 멀티계정 컨트롤 플레인" width="100%" />
+  <img src="./assets/brand/bots-banner.webp" alt="별이 빛나는 밤하늘 아래 Stego와 펠트 봇 여섯 마리" width="100%" />
 </p>
 
 <p align="center">
@@ -8,19 +8,31 @@
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg" />
+  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
   <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-**Stego는 코딩 에이전트를 위한 멀티계정 컨트롤 플레인입니다.** Claude Code, Codex, Gemini CLI 같은 터미널 네이티브 에이전트를 쿼터 한도까지 몰아서 사용하는 사람들을 위해 만들어졌습니다. Stego는 격리된 제공자 계정을 풀로 묶고, 계정이 사용 가능한 동안에는 스레드를 그 계정에 유지하며, 한도에 막히면 스레드를 멈춘 채 방치하지 않고 전체 컨텍스트 핸드오프로 다음 사용 가능한 계정이나 제공자에서 작업을 이어갈 수 있습니다.
+**Stego는 Claude Code, Codex, Gemini CLI를 한곳에서 쓰는 로컬 작업 공간입니다.** Code에서 직접 코딩하거나 봇에게 작업을 맡길 수 있습니다. 계정 풀을 설정하면 한도에 도달해도 사용 가능한 다른 계정으로 대화를 이어갑니다.
+
+## 봇 작업공간
+
+"필터를 닫으면 왜 검색창에서 커서가 사라질까?" 봇에게 물어본 뒤 그 질문을 작업으로 보내세요. 실행 전에 계획을 수정하고, 모바일 화면 확인도 대기열에 넣을 수 있습니다.
+
+_실제 Stego 화면이며 대화와 테스트 결과는 예시입니다. [Stego v0.3.0 릴리스 노트](https://github.com/KimDaeHyun00/stego/releases/tag/v0.3.0)_
+
+![검색창 포커스를 복구하는 세 단계 계획과 승인 버튼](./apps/marketing/public/bots/ko/plan.webp)
+
+**펠트 캐릭터 21종** 중에서 봇의 얼굴을 골라 보세요. 봇마다 대화와 작업 대기열이 따로 있습니다. 끝난 작업을 펼치면 변경 내용과 검증 결과를 다시 볼 수 있습니다.
+
+<a href="./apps/marketing/public/bots/ko/characters.webp"><img src="./apps/marketing/public/bots/ko/characters.webp" width="49%" alt="걷는 공룡 미리보기와 21종의 캐릭터 선택 화면" /></a> <a href="./apps/marketing/public/bots/ko/results.webp"><img src="./apps/marketing/public/bots/ko/results.webp" width="49%" alt="네모가 보고한 키보드와 모바일 테스트 결과" /></a>
+
+[봇 모드 둘러보기](https://kimdaehyun00.github.io/stego/ko/#bots) · [대화](./apps/marketing/public/bots/ko/chat.webp) · [작업 대기열](./apps/marketing/public/bots/ko/queue.webp) · [작업 기록](./apps/marketing/public/bots/ko/history.webp)
 
 Stego는 MIT 라이선스의 T3 Code 코드베이스에서 출발한, 커뮤니티가 유지하는 독립 포크입니다. 쿼터 인식 오케스트레이션, Rust 네이티브 핫패스, 빠른 멀티서피스 컨트롤 플레인에 집중합니다.
 
 > Stego는 비공식 포크이며 T3 Tools, Inc.와 제휴하거나 그 승인을 받지 않았습니다. [NOTICE.md](./NOTICE.md)와 [TRADEMARK.md](./TRADEMARK.md)를 참고하세요.
-
-> **프로젝트 상태:** 프리릴리스입니다. 멀티계정 풀, 페일오버 체인, Rust 풀 데몬, 트랜스크립트 스캐닝은 소스 트리에 구현되어 있습니다. Tauri v2 데스크톱 셸은 아직 Electron을 대체하지 않는 개발 기반입니다. 첫 릴리스에서 사전 빌드 다운로드를 제공하기 전까지는 소스에서 빌드하세요.
 
 ## Stego의 차별점
 
@@ -84,9 +96,9 @@ TypeScript 서버는 제품 컨트롤 플레인으로 남아 프로바이더 감
 
 ## 설치 및 다운로드
 
-### 미리 빌드된 다운로드
+### 설치 파일
 
-아직 미리 빌드된 Stego 릴리스는 없습니다. 첫 릴리스부터 [GitHub Releases 페이지](https://github.com/KimDaeHyun00/stego/releases)에 게시됩니다. 그 전까지는 재패키징된 바이너리를 신뢰하지 마세요.
+[GitHub Releases](https://github.com/KimDaeHyun00/stego/releases)에서 운영체제에 맞는 설치 파일을 받으세요. 제삼자가 다시 포장한 설치 파일은 사용하지 마세요.
 
 ### 소스에서 빌드
 
@@ -145,7 +157,7 @@ node apps/server/dist/bin.mjs
 - **보안:** [보안 정책](./.github/SECURITY.md)을 따르고, 유지관리자가 대응할 합리적인 시간을 갖기 전까지 취약점을 공개하지 마세요.
 - **풀 리퀘스트:** PR 하나당 문제 하나만 다루고, 검증 증거를 포함하며, 제출 전에 `vp run check:changed`를 실행하세요. 먼저 [개발 런북](./docs/operations/00_development.md)을 읽어주세요.
 
-Stego는 프리릴리스이므로 지금 가장 가치 있는 기여는 재현 가능한 버그 보고, 측정된 성능 데이터, 문서 수정, 아키텍처 경계를 존중하는 범위가 명확한 수정입니다.
+지금 가장 가치 있는 기여는 재현 가능한 버그 보고, 측정된 성능 데이터, 문서 수정, 아키텍처 경계를 존중하는 범위가 명확한 수정입니다.
 
 ## 라이선스 및 출처 표기
 

@@ -4,15 +4,15 @@ export const ja: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stegoはコーディングエージェントのためのオープンソースコントロールプレーンです。マルチアカウントプール、明示的なフェイルオーバー、計測で検証したRust高速ローカルホットパスを提供します。",
-    socialImageAlt:
-      "Stego: コーディングエージェント向けマルチアカウントコントロールプレーンのピクセルステゴサウルスブランド。",
+      "StegoはClaude Code、Codex、Gemini CLIをひとつの場所で使えるローカルワークスペースです。アカウントプールと明示的なフェイルオーバー、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
+    socialImageAlt: "星空の下のStegoと6体のフェルトボット",
     homeLabel: "Stegoホーム",
     language: "言語",
     mitLicensed: "MITライセンス",
     unofficialFork: "T3 Codeの独立フォーク",
     navFeatures: "機能",
     navHow: "仕組み",
+    navBots: "ボット",
     navPerformance: "パフォーマンス",
     navInstall: "ダウンロード",
     navMenu: "メニュー",
@@ -26,14 +26,60 @@ export const ja: Messages = {
   home: {
     title: "Stego | 複数のAIを、ひとつの場に。",
     description:
-      "Claude Code、Codex、Gemini CLIをStegoひとつで管理。アカウントプール、コンテキストを引き継ぐフェイルオーバー、計測で検証したRust高速ローカルホットパスを備えたオープンコントロールプレーンです。",
+      "Claude Code、Codex、Gemini CLIをひとつの場所で使えるローカルワークスペースStegoです。アカウントプール、コンテキストを引き継ぐフェイルオーバー、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
     heroTitle: ["複数のAIを、", "ひとつの場に。"],
     heroSub: [
-      "Claude Code、Codex、Gemini CLIをひとつにまとめます。",
-      "上限に達したら、まず同じサービスの別アカウントへ。",
+      "Claude Code、Codex、Gemini CLIをまとめて使えます。",
+      "Codeで作業したり、Botsにタスクを任せたりできます。",
     ],
     heroPrimary: "Stegoをダウンロード",
-    heroSecondary: "仕組みを見る",
+    heroSecondary: "ボットを見る",
+    friends: {
+      hint: "ボットをタップして挨拶してみましょう",
+      mochi: { action: "モチを起こす", reply: "モチ: 寝てないよ!" },
+      stego: { action: "ステゴに挨拶する", reply: "ステゴ: 今日は何を作ろう?" },
+      pico: { action: "ピコに挨拶する", reply: "ピコ: 見てみるね!" },
+    },
+    bots: {
+      title: "Stegoのボットに会う",
+      intro:
+        "検索欄のフォーカスが外れる原因を尋ねて、修正の検証結果までたどります。ボットを選ぶと画面が切り替わります。",
+      zoom: "原寸で見る",
+      note: "開発ビルドで撮影した実際の画面です。会話とテスト結果は例示です。",
+      plan: {
+        label: "計画の承認",
+        caption:
+          "計画承認をオンにすると、作業開始前に提案された修正を編集したり差し戻したりできます。",
+        alt: "検索フォーカスを復元する3段階の計画の承認を待つStego",
+      },
+      chat: {
+        label: "チャット",
+        caption:
+          "検索欄からフォーカスが外れる理由を尋ねます。同じメッセージを打ち直さずにタスクとして送れます。",
+        alt: "コード例とともにフォーカスの問題を説明するピコ",
+      },
+      queue: {
+        label: "タスクキュー",
+        caption:
+          "修正が承認を待っている間にモバイル確認をキューに入れます。各ボットは一度にひとつのタスクをこなします。",
+        alt: "入力欄の上で順番を待つモバイルレイアウト確認",
+      },
+      results: {
+        label: "結果",
+        caption: "何を変更し、どのテストを実行したかを会話の中で確認できます。",
+        alt: "キーボードとモバイルのテスト結果を見せるネモ",
+      },
+      history: {
+        label: "履歴",
+        caption: "完了したタスクを開くと、要約と検証内容を見直せます。",
+        alt: "モバイルレイアウト確認を展開したネモのタスク履歴",
+      },
+      characters: {
+        label: "キャラクター",
+        caption: "21種類のフェルトキャラクターから選べます。作業中や承認待ちで表情が変わります。",
+        alt: "歩く恐竜と21種類から選べるキャラクターピッカー",
+      },
+    },
     pauseMotion: "モーションを一時停止",
     playMotion: "モーションを再生",
     providersAria: "Stegoがひとつにまとめるエージェント",
@@ -85,6 +131,11 @@ export const ja: Messages = {
         name: "作業の引き継ぎ",
         body: "1つのアカウントが上限に達すると、プールの次のアカウントが引き継ぎます。許可した場合は会話履歴が別プロバイダーの新しいセッションに移ることもできます。",
         detail: "明示的な引き継ぎ · チェーンは自分で設定",
+      },
+      {
+        name: "ボットにタスクを任せる",
+        body: "チャットで質問したら、同じメッセージを打ち直さずにタスクとして送れます。計画承認をオンにすると、作業開始前に計画を編集できます。",
+        detail: "ボットモード · 計画承認",
       },
       {
         name: "使用履歴の分析",
