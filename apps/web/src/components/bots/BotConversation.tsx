@@ -8,6 +8,7 @@ import type {
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import { derivePendingThreadRequests } from "@stego-dev/client-runtime/state/thread-requests";
 import { useGT } from "gt-react";
+import { ClipboardListIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
@@ -92,16 +93,39 @@ function RuntimeApprovalCards({
   );
 }
 
-function UserBubble({ text }: { readonly text: string }) {
+function UserBubble({
+  text,
+  promotion,
+}: {
+  readonly text: string;
+  readonly promotion?: { readonly label: string; readonly onPromote: () => void } | undefined;
+}) {
   if (text.trim().length === 0) return null;
   return (
-    <div
-      className={cn(
-        "max-w-[85%] self-end rounded-2xl bg-muted px-3.5 py-2",
-        "text-sm leading-relaxed whitespace-pre-wrap text-foreground",
-      )}
-    >
-      {text}
+    <div className="group flex max-w-[85%] items-start gap-1.5 self-end">
+      {promotion !== undefined ? (
+        <button
+          type="button"
+          onClick={promotion.onPromote}
+          aria-label={promotion.label}
+          className={cn(
+            "mt-1.5 shrink-0 cursor-pointer rounded-md p-1 text-muted-foreground/60 outline-hidden",
+            "opacity-0 transition-opacity motion-reduce:transition-none group-hover:opacity-100",
+            "pointer-coarse:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+            "hover:bg-muted hover:text-foreground",
+          )}
+        >
+          <ClipboardListIcon className="size-3.5" aria-hidden />
+        </button>
+      ) : null}
+      <div
+        className={cn(
+          "min-w-0 rounded-2xl bg-muted px-3.5 py-2",
+          "text-sm leading-relaxed whitespace-pre-wrap text-foreground",
+        )}
+      >
+        {text}
+      </div>
     </div>
   );
 }
@@ -166,10 +190,12 @@ export function BotConversation({
   tasks,
   environmentId,
   renderApprovalCard,
+  onPromoteToTask,
 }: {
   readonly tasks: ReadonlyArray<BotTask>;
   readonly environmentId: EnvironmentId;
   readonly renderApprovalCard?: (task: BotTask) => ReactNode;
+  readonly onPromoteToTask?: ((prompt: string) => void) | undefined;
 }) {
   const gt = useGT();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -267,7 +293,17 @@ export function BotConversation({
           })();
           return (
             <div key={task.id} className="contents">
-              <UserBubble text={task.prompt} />
+              <UserBubble
+                text={task.prompt}
+                promotion={
+                  task.kind === "chat" && onPromoteToTask !== undefined
+                    ? {
+                        label: gt`Send this as work`,
+                        onPromote: () => onPromoteToTask(task.prompt),
+                      }
+                    : undefined
+                }
+              />
               {artifact}
             </div>
           );

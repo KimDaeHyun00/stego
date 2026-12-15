@@ -497,6 +497,17 @@ ${bot.id}`);
     reportBotActionFailure(result, gt`Could not hand the task to ${{ bot: bot.name }}.`);
   };
 
+  const promoteToTask = async (prompt: string) => {
+    if (archived) return;
+    const result = await enqueueTask({
+      environmentId,
+      input: { botId: bot.id, prompt, kind: "task" },
+    });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not hand the task to ${{ bot: bot.name }}.`);
+    }
+  };
+
   const cancel = async (task: BotTask) => {
     if (cancellingId !== null) return;
     setCancellingId(task.id);
@@ -659,6 +670,7 @@ ${bot.id}`);
           <BotConversation
             tasks={botTasks}
             environmentId={environmentId}
+            onPromoteToTask={(prompt) => void promoteToTask(prompt)}
             renderApprovalCard={(task) => (
               <div className="self-stretch">
                 <AwaitingApprovalTaskRow
