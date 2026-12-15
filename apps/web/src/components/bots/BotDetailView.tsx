@@ -422,9 +422,8 @@ ${bot.id}`);
   // moment it commits — no polling; mutations republish server-side as well.
   const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const archived = bot.archivedAt !== null;
-  const groups = groupBotTasks(
-    (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === bot.id),
-  );
+  const botTasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === bot.id);
+  const groups = groupBotTasks(botTasks);
   const { actives, queued } = groups;
   const finished = groups.finished.filter((task) => task.kind === "task");
 
@@ -596,9 +595,9 @@ ${bot.id}`);
         <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
           <Spinner size="sm" />
         </div>
-      ) : (tasksQuery.data?.tasks ?? []).length > 0 ? (
+      ) : botTasks.length > 0 ? (
         <BotConversation
-          tasks={tasksQuery.data?.tasks ?? []}
+          tasks={botTasks}
           environmentId={environmentId}
           renderApprovalCard={(task) => (
             <div className="self-stretch">

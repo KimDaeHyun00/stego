@@ -53,7 +53,14 @@ export function botIsWorking(tasks: ReadonlyArray<BotTask>): boolean {
 
 /** The sidebar dot: an approved-plan decision is owner work, not bot work. */
 export function botNeedsApproval(tasks: ReadonlyArray<BotTask>): boolean {
-  return tasks.some((task) => task.status === "awaiting_approval");
+  if (tasks.some((task) => task.status === "awaiting_approval")) return true;
+  // A needs-input ending waits on the owner only until they answer — and since the bot's queue
+  // is serial, any newer task is that answer, so only the latest task can hold the state.
+  const latest = tasks.reduce(
+    (best, task) => (best === null || task.ordinal > best.ordinal ? task : best),
+    null as BotTask | null,
+  );
+  return latest !== null && latest.status === "done" && latest.outcome === "needs_input";
 }
 
 /** Fills the creation dialog: "New bot", then "New bot 2" and up past names already taken. */

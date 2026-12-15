@@ -183,6 +183,9 @@ export function BotConversation({
     if (nearEnd) node.scrollTop = node.scrollHeight;
   });
 
+  // A needs-input wait is a live state, not history: only the latest task may show it, since
+  // any newer message is itself the owner's answer.
+  const latestOrdinal = tasks.reduce((best, task) => Math.max(best, task.ordinal), -1);
   return (
     <div ref={scrollRef} className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-5 py-4 sm:px-6">
@@ -209,10 +212,17 @@ export function BotConversation({
                     <BotMarkdown text={task.replyExcerpt} streaming={false} />
                   ) : null;
                 }
-                return task.outcomeDetail !== null ? (
-                  <BotMarkdown text={task.outcomeDetail.summary} streaming={false} />
-                ) : (
-                  <StatusLine>{gt`Completed without a report.`}</StatusLine>
+                return (
+                  <>
+                    {task.outcomeDetail !== null ? (
+                      <BotMarkdown text={task.outcomeDetail.summary} streaming={false} />
+                    ) : (
+                      <StatusLine>{gt`Completed without a report.`}</StatusLine>
+                    )}
+                    {task.outcome === "needs_input" && task.ordinal === latestOrdinal ? (
+                      <StatusLine>{gt`Waiting for your answer.`}</StatusLine>
+                    ) : null}
+                  </>
                 );
               case "failed":
                 return (
