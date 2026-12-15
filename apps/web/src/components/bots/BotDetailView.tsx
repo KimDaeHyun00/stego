@@ -21,11 +21,15 @@ import {
   CircleStopIcon,
   CircleXIcon,
   MoreHorizontalIcon,
+  PanelRightIcon,
   SendIcon,
 } from "lucide-react";
 import { useState } from "react";
 
 import { BotConversation } from "./BotConversation";
+import { BotWorkPanel } from "./BotWorkPanel";
+import { RightPanelSheet } from "../RightPanelSheet";
+import { usePanelAnimationSettings } from "~/panelAnimations";
 
 import { cn } from "~/lib/utils";
 import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
@@ -430,6 +434,18 @@ ${bot.id}`);
   // The running turn's account and model, read from the thread shell — the server's actual
   // decision, never an assumption about what the bot would use.
   const runningTask = actives.find((task) => task.threadId !== null) ?? null;
+  const [workPanelOpen, setWorkPanelOpen] = useState(false);
+  const { durationMs: workPanelAnimationMs } = usePanelAnimationSettings();
+  // The panel inspects tracked work: the running task when there is one, otherwise the latest
+  // work-item task. Chat-only bots never grow files or diagnostics, so they never show it.
+  const workTasks = botTasks.filter((task) => task.kind !== "chat");
+  const panelTask =
+    runningTask !== null && runningTask.kind !== "chat"
+      ? runningTask
+      : (workTasks.reduce(
+          (best, task) => (best === null || task.ordinal > best.ordinal ? task : best),
+          null as BotTask | null,
+        ) ?? null);
   const runningShell = useThreadShell(
     runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
   );
@@ -516,245 +532,284 @@ ${bot.id}`);
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 px-5 pt-5 pb-3 sm:px-6">
-        <BotAvatar bot={bot} className="size-9" textClassName="text-base" />
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
-          <p className="truncate text-xs text-muted-foreground">
-            {/* The default purpose is an agent instruction, not owner-written copy — never a subtitle. */}
-            {bot.purpose === DEFAULT_BOT_PURPOSE ? null : (
-              <>
-                {bot.purpose}
-                {" · "}
-              </>
-            )}
-            {workspaceProject !== undefined && workspaceProject.isScratch !== true
-              ? workspaceProject.title
-              : gt`Personal workspace`}
-          </p>
-          {runningShell !== null ? (
-            <p className="truncate text-xs text-muted-foreground/80">
-              {gt`Running on ${{
-                instance: runningInstance?.displayName ?? runningShell.providerInstanceId,
-              }} · ${{ model: runningShell.modelSelection.model }}`}
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-3 px-5 pt-5 pb-3 sm:px-6">
+          <BotAvatar bot={bot} className="size-9" textClassName="text-base" />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+            <p className="truncate text-xs text-muted-foreground">
+              {/* The default purpose is an agent instruction, not owner-written copy — never a subtitle. */}
+              {bot.purpose === DEFAULT_BOT_PURPOSE ? null : (
+                <>
+                  {bot.purpose}
+                  {" · "}
+                </>
+              )}
+              {workspaceProject !== undefined && workspaceProject.isScratch !== true
+                ? workspaceProject.title
+                : gt`Personal workspace`}
             </p>
-          ) : null}
-        </div>
-        <Menu>
-          <MenuTrigger
-            render={<Button variant="ghost" size="icon-sm" aria-label={gt`Bot actions`} />}
-          >
-            <MoreHorizontalIcon className="size-4" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuCheckboxItem
-              variant="switch"
-              checked={bot.planGate}
-              onCheckedChange={(checked) => void setPlanGate(checked === true)}
-            >
-              <T>Require plan approval</T>
-            </MenuCheckboxItem>
-            <MenuSeparator />
-            {archived ? (
-              <MenuItem onClick={() => void setArchived(false)}>
-                <ArchiveRestoreIcon aria-hidden />
-                <T>Unarchive bot</T>
-              </MenuItem>
-            ) : (
-              <MenuItem onClick={() => void setArchived(true)}>
-                <ArchiveIcon aria-hidden />
-                <T>Archive bot</T>
-              </MenuItem>
-            )}
-          </MenuPopup>
-        </Menu>
-      </div>
-
-      {finished.length > 0 ? (
-        <div className="shrink-0 px-5 sm:px-6">
-          <CollapsibleSectionHeader
-            variant="panel"
-            expanded={historyExpanded}
-            onClick={() => setHistoryExpanded((value) => !value)}
-            accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
-          >
-            {gt({ context: "bot detail section" })`History`}
-          </CollapsibleSectionHeader>
-          {historyExpanded ? (
-            <ul className="flex max-h-64 flex-col divide-y divide-border/50 overflow-y-auto">
-              {finished.map((task) => (
-                <FinishedTaskRow key={task.id} task={task} />
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      ) : null}
-
-      {tasksQuery.isPending && tasksQuery.data === null ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
-          <Spinner size="sm" />
-        </div>
-      ) : botTasks.length > 0 ? (
-        <BotConversation
-          tasks={botTasks}
-          environmentId={environmentId}
-          renderApprovalCard={(task) => (
-            <div className="self-stretch">
-              <AwaitingApprovalTaskRow
-                task={task}
-                approving={approvingId === task.id}
-                rejecting={rejectingId === task.id}
-                onApprove={(next, editedPlan) => void approve(next, editedPlan)}
-                onReject={(next) => void reject(next)}
-              />
-            </div>
-          )}
-        />
-      ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
-          <p className="text-center text-sm text-muted-foreground">
-            {archived ? (
-              <T>This bot is archived. Unarchive it to hand it work.</T>
-            ) : (
-              gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
-            )}
-          </p>
-        </div>
-      )}
-
-      <div className="shrink-0 px-5 pb-5 sm:px-6">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-          {archived ? (
-            <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              <T>This bot is archived. Unarchive it from the menu to continue the conversation.</T>
-            </p>
-          ) : !canOperate ? (
-            <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              <T>You do not have permission to run bots on this environment.</T>
-            </p>
-          ) : null}
-          {actives.map((task) => (
-            <ActiveTaskRow
-              key={task.id}
-              task={task}
-              onInterrupt={interrupt}
-              interrupting={interruptingId === task.id}
-            />
-          ))}
-          {queued.length > 0 ? (
-            <ul className="flex flex-col gap-1.5">
-              {queued.map((task) => (
-                <QueuedTaskRow
-                  key={task.id}
-                  task={task}
-                  cancelling={cancellingId === task.id}
-                  onCancel={(next) => void cancel(next)}
-                />
-              ))}
-            </ul>
-          ) : null}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div
-              role="group"
-              aria-label={gt({ context: "bot composer mode" })`Message or task`}
-              className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/40 p-0.5"
-            >
-              {(
-                [
-                  ["chat", gt({ context: "bot composer mode" })`Chat`],
-                  ["task", gt({ context: "bot composer mode" })`Task`],
-                ] as const
-              ).map(([kind, label]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  aria-pressed={composerKind === kind}
-                  onClick={() => setComposerKind(kind)}
-                  className={cn(
-                    "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11 pointer-coarse:px-4",
-                    "focus-visible:ring-2 focus-visible:ring-inset",
-                    composerKind === kind
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {activeInstanceId !== null && !archived && canOperate ? (
-              <span className="flex items-center gap-2">
-                <ProviderModelPicker
-                  environmentId={environmentId}
-                  activeInstanceId={activeInstanceId}
-                  model={bot.modelSelection?.model ?? ""}
-                  lockedProvider={null}
-                  instanceEntries={instanceEntries}
-                  modelOptionsByInstance={modelOptionsByInstance}
-                  isComposerOwned={false}
-                  compact
-                  {...(bot.modelSelection === null ? { triggerLabel: gt`Automatic` } : {})}
-                  onInstanceModelChange={(instanceId, model, selection) => {
-                    const next = createModelSelection(instanceId, model);
-                    void setModel(
-                      selection?.poolId === undefined
-                        ? next
-                        : { ...next, poolId: selection.poolId },
-                    );
-                  }}
-                />
-                {bot.modelSelection !== null ? (
-                  <button
-                    type="button"
-                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                    onClick={() => void setModel(null)}
-                  >
-                    <T>Use automatic</T>
-                  </button>
-                ) : null}
-              </span>
+            {runningShell !== null ? (
+              <p className="truncate text-xs text-muted-foreground/80">
+                {gt`Running on ${{
+                  instance: runningInstance?.displayName ?? runningShell.providerInstanceId,
+                }} · ${{ model: runningShell.modelSelection.model }}`}
+              </p>
             ) : null}
           </div>
-          <form
-            className="flex items-end gap-2 rounded-xl border border-input bg-background shadow-xs/5 has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/24 dark:bg-input/32"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
-            }}
-          >
-            <Textarea
-              unstyled
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={gt`Message ${{ bot: bot.name }}`}
-              aria-label={gt`Message ${{ bot: bot.name }}`}
-              rows={1}
-              disabled={archived || !canOperate}
-              className="max-h-40 flex-1"
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing &&
-                  event.keyCode !== 229
-                ) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
-            />
+          {panelTask !== null ? (
             <Button
-              type="submit"
+              variant={workPanelOpen ? "secondary" : "ghost"}
               size="icon-sm"
-              className="m-1.5 shrink-0"
-              disabled={draft.trim().length === 0 || sending || archived || !canOperate}
-              aria-label={composerKind === "chat" ? gt`Send message` : gt`Send task`}
+              aria-label={gt`View work detail`}
+              aria-pressed={workPanelOpen}
+              onClick={() => setWorkPanelOpen((open) => !open)}
             >
-              {sending ? <Spinner size="sm" /> : <SendIcon className="size-4" />}
+              <PanelRightIcon className="size-4" />
             </Button>
-          </form>
+          ) : null}
+          <Menu>
+            <MenuTrigger
+              render={<Button variant="ghost" size="icon-sm" aria-label={gt`Bot actions`} />}
+            >
+              <MoreHorizontalIcon className="size-4" />
+            </MenuTrigger>
+            <MenuPopup align="end">
+              <MenuCheckboxItem
+                variant="switch"
+                checked={bot.planGate}
+                onCheckedChange={(checked) => void setPlanGate(checked === true)}
+              >
+                <T>Require plan approval</T>
+              </MenuCheckboxItem>
+              <MenuSeparator />
+              {archived ? (
+                <MenuItem onClick={() => void setArchived(false)}>
+                  <ArchiveRestoreIcon aria-hidden />
+                  <T>Unarchive bot</T>
+                </MenuItem>
+              ) : (
+                <MenuItem onClick={() => void setArchived(true)}>
+                  <ArchiveIcon aria-hidden />
+                  <T>Archive bot</T>
+                </MenuItem>
+              )}
+            </MenuPopup>
+          </Menu>
         </div>
+
+        {finished.length > 0 ? (
+          <div className="shrink-0 px-5 sm:px-6">
+            <CollapsibleSectionHeader
+              variant="panel"
+              expanded={historyExpanded}
+              onClick={() => setHistoryExpanded((value) => !value)}
+              accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
+            >
+              {gt({ context: "bot detail section" })`History`}
+            </CollapsibleSectionHeader>
+            {historyExpanded ? (
+              <ul className="flex max-h-64 flex-col divide-y divide-border/50 overflow-y-auto">
+                {finished.map((task) => (
+                  <FinishedTaskRow key={task.id} task={task} />
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+
+        {tasksQuery.isPending && tasksQuery.data === null ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
+            <Spinner size="sm" />
+          </div>
+        ) : botTasks.length > 0 ? (
+          <BotConversation
+            tasks={botTasks}
+            environmentId={environmentId}
+            renderApprovalCard={(task) => (
+              <div className="self-stretch">
+                <AwaitingApprovalTaskRow
+                  task={task}
+                  approving={approvingId === task.id}
+                  rejecting={rejectingId === task.id}
+                  onApprove={(next, editedPlan) => void approve(next, editedPlan)}
+                  onReject={(next) => void reject(next)}
+                />
+              </div>
+            )}
+          />
+        ) : (
+          <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
+            <p className="text-center text-sm text-muted-foreground">
+              {archived ? (
+                <T>This bot is archived. Unarchive it to hand it work.</T>
+              ) : (
+                gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
+              )}
+            </p>
+          </div>
+        )}
+
+        <div className="shrink-0 px-5 pb-5 sm:px-6">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+            {archived ? (
+              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <T>
+                  This bot is archived. Unarchive it from the menu to continue the conversation.
+                </T>
+              </p>
+            ) : !canOperate ? (
+              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <T>You do not have permission to run bots on this environment.</T>
+              </p>
+            ) : null}
+            {actives.map((task) => (
+              <ActiveTaskRow
+                key={task.id}
+                task={task}
+                onInterrupt={interrupt}
+                interrupting={interruptingId === task.id}
+              />
+            ))}
+            {queued.length > 0 ? (
+              <ul className="flex flex-col gap-1.5">
+                {queued.map((task) => (
+                  <QueuedTaskRow
+                    key={task.id}
+                    task={task}
+                    cancelling={cancellingId === task.id}
+                    onCancel={(next) => void cancel(next)}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                role="group"
+                aria-label={gt({ context: "bot composer mode" })`Message or task`}
+                className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/40 p-0.5"
+              >
+                {(
+                  [
+                    ["chat", gt({ context: "bot composer mode" })`Chat`],
+                    ["task", gt({ context: "bot composer mode" })`Task`],
+                  ] as const
+                ).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={composerKind === kind}
+                    onClick={() => setComposerKind(kind)}
+                    className={cn(
+                      "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11 pointer-coarse:px-4",
+                      "focus-visible:ring-2 focus-visible:ring-inset",
+                      composerKind === kind
+                        ? "bg-background text-foreground shadow-xs"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {activeInstanceId !== null && !archived && canOperate ? (
+                <span className="flex items-center gap-2">
+                  <ProviderModelPicker
+                    environmentId={environmentId}
+                    activeInstanceId={activeInstanceId}
+                    model={bot.modelSelection?.model ?? ""}
+                    lockedProvider={null}
+                    instanceEntries={instanceEntries}
+                    modelOptionsByInstance={modelOptionsByInstance}
+                    isComposerOwned={false}
+                    compact
+                    {...(bot.modelSelection === null ? { triggerLabel: gt`Automatic` } : {})}
+                    onInstanceModelChange={(instanceId, model, selection) => {
+                      const next = createModelSelection(instanceId, model);
+                      void setModel(
+                        selection?.poolId === undefined
+                          ? next
+                          : { ...next, poolId: selection.poolId },
+                      );
+                    }}
+                  />
+                  {bot.modelSelection !== null ? (
+                    <button
+                      type="button"
+                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                      onClick={() => void setModel(null)}
+                    >
+                      <T>Use automatic</T>
+                    </button>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+            <form
+              className="flex items-end gap-2 rounded-xl border border-input bg-background shadow-xs/5 has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/24 dark:bg-input/32"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send();
+              }}
+            >
+              <Textarea
+                unstyled
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={gt`Message ${{ bot: bot.name }}`}
+                aria-label={gt`Message ${{ bot: bot.name }}`}
+                rows={1}
+                disabled={archived || !canOperate}
+                className="max-h-40 flex-1"
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    event.keyCode !== 229
+                  ) {
+                    event.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <Button
+                type="submit"
+                size="icon-sm"
+                className="m-1.5 shrink-0"
+                disabled={draft.trim().length === 0 || sending || archived || !canOperate}
+                aria-label={composerKind === "chat" ? gt`Send message` : gt`Send task`}
+              >
+                {sending ? <Spinner size="sm" /> : <SendIcon className="size-4" />}
+              </Button>
+            </form>
+          </div>
+        </div>
+        {workPanelOpen && panelTask !== null ? (
+          <aside className="hidden w-80 shrink-0 border-l border-border/60 lg:flex lg:flex-col">
+            <BotWorkPanel
+              task={panelTask}
+              environmentId={environmentId}
+              onClose={() => setWorkPanelOpen(false)}
+            />
+          </aside>
+        ) : null}
+        {workPanelOpen && panelTask !== null ? (
+          <div className="lg:hidden">
+            <RightPanelSheet
+              animationDurationMs={workPanelAnimationMs}
+              open
+              onClose={() => setWorkPanelOpen(false)}
+            >
+              <BotWorkPanel
+                task={panelTask}
+                environmentId={environmentId}
+                onClose={() => setWorkPanelOpen(false)}
+              />
+            </RightPanelSheet>
+          </div>
+        ) : null}
       </div>
     </div>
   );
