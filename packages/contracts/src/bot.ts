@@ -11,6 +11,11 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { BOT_PLAN_MAX_LENGTH, CompletionOutcome, CompletionReceipt } from "./harness.ts";
+import {
+  ChatFileAttachment,
+  ChatImageAttachment,
+  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+} from "./chatAttachment.ts";
 import { OrchestrationV2ProviderFailure } from "./providerFailure.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
@@ -29,7 +34,6 @@ export const Bot = Schema.Struct({
   id: BotId,
   name: TrimmedNonEmptyString,
   purpose: TrimmedNonEmptyString,
-  /** Inputs the client mixes into the generated avatar; the server picks them at creation. */
   avatarSeed: TrimmedNonEmptyString,
   avatarHue: BotAvatarHue,
   projectId: ProjectId,
@@ -65,6 +69,15 @@ export const BotPlanText = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_PL
 export type BotPlanText = typeof BotPlanText.Type;
 
 /**
+ * Newly uploaded images or files a task carries durably once enqueued. Optional so task rows and
+ * requests written before attachments existed keep decoding.
+ */
+export const BotTaskAttachments = Schema.Array(
+  Schema.Union([ChatImageAttachment, ChatFileAttachment]),
+).check(Schema.isMaxLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS));
+export type BotTaskAttachments = typeof BotTaskAttachments.Type;
+
+/**
  * `chat` is a plain exchange with the bot — no plan, no completion receipt. `task` is assigned
  * work the queue tracks end to end. Rows and requests predating the split mean `task`.
  */
@@ -77,6 +90,7 @@ export const BotTask = Schema.Struct({
   /** Per-bot sequence the queue orders by. Never reused: a cancelled task keeps its place in history. */
   ordinal: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   prompt: TrimmedNonEmptyString,
+  attachments: Schema.optionalKey(BotTaskAttachments),
   status: BotTaskStatus,
   /** The thread the task runs in once dispatched; null while it waits in the queue. */
   threadId: Schema.NullOr(ThreadId),
@@ -91,6 +105,14 @@ export const BotTask = Schema.Struct({
   replyExcerpt: OmittedWhenNull(Schema.String),
   /** The provider's structured failure when the turn itself failed; null for every other ending. */
   failureDetail: OmittedWhenNull(OrchestrationV2ProviderFailure),
+  /** Answers the open question of this task; absent for every prompt that is not a reply. */
+  replyToTaskId: Schema.optionalKey(BotTaskId),
+  /**
+   * The bot's model setting frozen at enqueue, so a later settings change never rewrites the
+   * account a queued or waiting task runs on. Absent on rows predating the freeze; those keep
+   * reading the bot's live setting. JSON null means the owner chose Automatic.
+   */
+  modelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   createdAt: IsoDateTime,
   completedAt: Schema.NullOr(IsoDateTime),
 });
@@ -114,6 +136,8 @@ export const BotCreateInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   /** Missing keeps the zero-config path: tasks execute without a plan approval gate. */
   planGate: Schema.optional(Schema.Boolean),
+  /** Omit on creation to let the server pick a hue. */
+  avatarHue: Schema.optional(BotAvatarHue),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 
@@ -126,6 +150,7 @@ export const BotUpdateInput = Schema.Struct({
   /** Null clears the override; absent keeps it. */
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   planGate: Schema.optional(Schema.Boolean),
+  avatarHue: Schema.optional(BotAvatarHue),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
 
@@ -159,6 +184,12 @@ export const BotTaskEnqueueInput = Schema.Struct({
   prompt: TrimmedNonEmptyString,
   /** Absent means `task`, so older clients keep their tracked-work behavior. */
   kind: Schema.optional(BotTaskKind),
+  /** Newly uploaded pending attachments the server claims durably for the task. */
+  attachments: Schema.optionalKey(BotTaskAttachments),
+  /** Promoting one of the bot's own chat messages reuses that task's attachments instead of claiming. */
+  sourceChatTaskId: Schema.optionalKey(BotTaskId),
+  /** Answers the open question of this exact waiting task; the queue keeps it one FIFO row. */
+  replyToTaskId: Schema.optionalKey(BotTaskId),
 });
 export type BotTaskEnqueueInput = typeof BotTaskEnqueueInput.Type;
 

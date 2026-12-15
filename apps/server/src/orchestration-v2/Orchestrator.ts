@@ -12857,6 +12857,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const thread = yield* projectionStore
           .getThread(command.threadId)
           .pipe(mapDispatchError(command));
+        // An async answer dispatches a new turn. Bot follow-ups must go through the bot queue.
+        if (thread.botId !== undefined) {
+          return yield* new OrchestratorCommandRejectedError({
+            commandId: command.commandId,
+            commandType: command.type,
+          });
+        }
         yield* refuseMovedThread(command, thread.handoff);
         const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
         if (

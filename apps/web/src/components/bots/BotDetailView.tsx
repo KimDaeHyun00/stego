@@ -22,26 +22,39 @@ import {
   CircleXIcon,
   MoreHorizontalIcon,
   PanelRightIcon,
-  SendIcon,
 } from "lucide-react";
-import { useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
 import { BotWorkPanel } from "./BotWorkPanel";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { usePanelAnimationSettings } from "~/panelAnimations";
 
+import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
-import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import {
+  botActivity,
+  botRuntimeWaits,
+  botComposerDraftKey,
+  botComposerParentKey,
+  botComposerReplyKey,
+  getBotDraft,
+  getBotKind,
+  groupBotTasks,
+  pendingBotRequests,
+  patchBotDraft,
+} from "~/state/bots";
+import { workspaceRelativeFilePath } from "@stego-dev/shared/path";
+import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { rememberLastBotId, type BotsSearch } from "./BotsPage";
 import { useProjects, useQuietThreadProjection, useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { providerInstanceEntriesFor } from "~/providerInstances";
-import { getCustomModelOptionsByInstance } from "~/modelSelection";
-import { createModelSelection } from "@stego-dev/shared/model";
-import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { poolAvailabilitySummary } from "~/providerPools";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -60,7 +73,15 @@ import {
 } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { BotComposer } from "./BotComposer";
+import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
+import type { BotTaskEnqueueInput } from "@stego-dev/contracts";
 import { BotAvatar } from "./BotAvatar";
+import { BotCharacterPicker } from "./BotCharacterPicker";
+import { CreateBotDialog } from "./CreateBotDialog";
+import { BotModelPicker } from "./BotModelPicker";
+import { botCharacter } from "./botCharacters";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 
 function reportBotActionFailure(result: AtomCommandResult<unknown, unknown>, fallback: string) {
   if (isAtomCommandInterrupted(result)) return;
@@ -163,7 +184,11 @@ function AwaitingApprovalTaskRow({
             )}
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium text-foreground">
-                <T>Plan ready for approval</T>
+                {plan.length === 0 ? (
+                  gt`The bot did not return a usable plan. No execution was started.`
+                ) : (
+                  <T>Plan ready for approval</T>
+                )}
               </span>
               <span className="block truncate text-xs text-muted-foreground">{task.prompt}</span>
             </span>
@@ -365,11 +390,17 @@ export function BotDetailView({
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
-  const [draft, setDraft] = useBotComposerDraft(`${environmentId}
-${bot.id}`);
-  const [composerKind, setComposerKind] = useBotComposerKind(`${environmentId}
-${bot.id}`);
-  const [sending, setSending] = useState(false);
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/_chat/bots" });
+  const selectedTaskId = search.task ?? null;
+  const openPanel = search.panel ?? null;
+  const isDesktopPanel = useMediaQuery("lg");
+  const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const viewWorkButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Feedback moves focus to the composer itself, so closing the panel must not yank it back.
+  const editorRef = useRef<ComposerPromptEditorHandle | null>(null);
+  const [savingModel, setSavingModel] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [interruptingId, setInterruptingId] = useState<string | null>(null);
   const interruptThreadTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
@@ -399,6 +430,9 @@ ${bot.id}`);
     reportFailure: false,
   });
   const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const repliesEnabled = serverConfig?.environment.capabilities.botTaskReplies === true;
+  const canReply = canOperate && repliesEnabled && bot.archivedAt === null;
   const workspaceProject = useProjects().find(
     (project) => project.environmentId === environmentId && project.id === bot.projectId,
   );
@@ -410,29 +444,91 @@ ${bot.id}`);
   const providersLoaded = modelProvidersValue !== undefined;
   const instanceEntries = providerInstanceEntriesFor(modelProviders, modelSettings, bot.projectId);
   const noModelsConnected = providersLoaded && instanceEntries.length === 0;
-  const activeInstanceId = bot.modelSelection?.instanceId ?? instanceEntries[0]?.instanceId ?? null;
-  const modelOptionsByInstance = getCustomModelOptionsByInstance(
-    modelSettings,
-    modelProviders,
-    activeInstanceId,
-    bot.modelSelection?.model ?? null,
+  // A pinned pool can quietly lose every account it had: the warning names the exact state —
+  // disabled, failover off, or an exhausted roster — and the picker is the way out.
+  const poolId = bot.modelSelection?.poolId;
+  const pool = poolId === undefined ? undefined : (modelSettings.providerPools ?? {})[poolId];
+  const poolStatesQuery = useEnvironmentQuery(
+    pool !== undefined ? serverEnvironment.providerPoolStates({ environmentId, input: {} }) : null,
   );
-
+  const poolState = poolStatesQuery.data?.pools.find((row) => row.poolId === poolId);
+  const availability = pool !== undefined ? poolAvailabilitySummary(pool, poolState) : null;
+  const poolWarning =
+    pool === undefined
+      ? null
+      : !pool.enabled
+        ? ("disabled" as const)
+        : pool.autoFailover === false
+          ? ("failover-off" as const)
+          : availability !== null &&
+              availability.total > 0 &&
+              availability.total === pool.memberInstanceIds.length &&
+              availability.eligible === 0
+            ? ("exhausted" as const)
+            : null;
   const setModel = async (selection: typeof bot.modelSelection) => {
-    const result = await updateBot({
-      environmentId,
-      input: { id: bot.id, modelSelection: selection },
-    });
-    if (result._tag !== "Success") {
-      reportBotActionFailure(result, gt`Could not update the model.`);
+    // The composer's model pick must not race a send: the lock releases only when the server acks.
+    setSavingModel(true);
+    try {
+      const result = await updateBot({
+        environmentId,
+        input: { id: bot.id, modelSelection: selection },
+      });
+      if (result._tag !== "Success") {
+        reportBotActionFailure(result, gt`Could not update the model.`);
+      }
+    } finally {
+      setSavingModel(false);
     }
   };
-  // The subscription frame carries dispatcher progress (claims, approvals, completions) the
-  // moment it commits — no polling; mutations republish server-side as well.
-  const navigate = useNavigate();
   const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const archived = bot.archivedAt !== null;
+  const canChangeAvatar =
+    useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId)) && !archived;
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
   const botTasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === bot.id);
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- remembers the last opened bot per environment for bare /bots visits
+  useEffect(() => {
+    rememberLastBotId(environmentId, bot.id);
+  }, [environmentId, bot.id]);
+  // Opening pushes a new address; switching tabs or closing replaces it, so only the initial
+  // open becomes a back stop.
+  const openPanelForTask = (taskId: string, panel: NonNullable<BotsSearch["panel"]>) => {
+    void navigate({
+      to: "/bots",
+      search: { environment: environmentId, bot: bot.id, task: taskId, panel },
+    });
+  };
+  const changePanel = (panel: NonNullable<BotsSearch["panel"]>) => {
+    void navigate({
+      to: "/bots",
+      search: {
+        environment: environmentId,
+        bot: bot.id,
+        ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
+        panel,
+      },
+      replace: true,
+    });
+  };
+  const closePanel = () => {
+    void navigate({
+      to: "/bots",
+      search: {
+        environment: environmentId,
+        bot: bot.id,
+        ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
+      },
+      replace: true,
+    });
+  };
+  // A question answered anywhere — here or on another device — is no longer answerable. The
+  // target is never silently dropped: the draft survives aimed at a visibly closed door until
+  // the owner cancels, because re-targeting it as a normal message would send the wrong words
+  // to the wrong place.
+  const replyTargetOpen =
+    replyTarget !== null && pendingBotRequests(botTasks).some((task) => task.id === replyTarget.id);
   const groups = groupBotTasks(botTasks);
   const { actives, queued } = groups;
   const finished = groups.finished.filter((task) => task.kind === "task");
@@ -440,20 +536,29 @@ ${bot.id}`);
   // The running turn's account and model, read from the thread shell — the server's actual
   // decision, never an assumption about what the bot would use.
   const runningTask = actives.find((task) => task.threadId !== null) ?? null;
-  const [workPanelOpen, setWorkPanelOpen] = useState(false);
   const { durationMs: workPanelAnimationMs } = usePanelAnimationSettings();
-  // The panel inspects tracked work: the running task when there is one, otherwise the latest
-  // work-item task. Chat-only bots never grow files or diagnostics, so they never show it.
+  // The panel inspects tracked work. The URL's selected task wins; without one the header opens
+  // the running task or the latest work item. Chat-only bots never grow files or diagnostics.
   const workTasks = botTasks.filter((task) => task.kind !== "chat");
+  const urlSelectedTask =
+    selectedTaskId !== null ? (workTasks.find((task) => task.id === selectedTaskId) ?? null) : null;
+  const latestWorkTask =
+    workTasks.reduce(
+      (best, task) => (best === null || task.ordinal > best.ordinal ? task : best),
+      null as BotTask | null,
+    ) ?? null;
+  const headerTask =
+    runningTask !== null && runningTask.kind !== "chat" ? runningTask : latestWorkTask;
+  // A URL naming chat or foreign work is not a silent invitation to inspect whatever ran
+  // latest: only a selection that actually resolves opens the panel.
   const panelTask =
-    runningTask !== null && runningTask.kind !== "chat"
-      ? runningTask
-      : (workTasks.reduce(
-          (best, task) => (best === null || task.ordinal > best.ordinal ? task : best),
-          null as BotTask | null,
-        ) ?? null);
+    openPanel !== null ? (selectedTaskId !== null ? urlSelectedTask : headerTask) : null;
   const runningShell = useThreadShell(
     runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
+  );
+  const activity = botActivity(
+    botTasks,
+    botRuntimeWaits(runningShell !== null ? [runningShell] : [], environmentId),
   );
   const runningInstance =
     runningShell !== null
@@ -481,32 +586,84 @@ ${bot.id}`);
     return prior !== undefined && prior.providerInstanceId !== activeRun.providerInstanceId;
   })();
 
-  const send = async () => {
-    const prompt = draft.trim();
-    if (prompt.length === 0 || sending || archived) return;
-    setSending(true);
-    const result = await enqueueTask({
-      environmentId,
-      input: { botId: bot.id, prompt, kind: composerKind },
-    });
-    setSending(false);
-    if (result._tag === "Success") {
-      setDraft("");
-      return;
-    }
+  // True only on the server's accept: the composer clears its draft on true and keeps it on false.
+  const send = async (input: BotTaskEnqueueInput): Promise<boolean> => {
+    const result = await enqueueTask({ environmentId, input });
+    if (result._tag === "Success") return true;
     reportBotActionFailure(result, gt`Could not hand the task to ${{ bot: bot.name }}.`);
+    return false;
   };
 
-  const promoteToTask = async (prompt: string) => {
+  // Promotion of a chat message reuses the server-side attachments of the source chat task, so
+  // nothing is claimed twice or silently dropped.
+  const promoteToTask = async (task: BotTask) => {
     if (archived) return;
     const result = await enqueueTask({
       environmentId,
-      input: { botId: bot.id, prompt, kind: "task" },
+      input: {
+        botId: bot.id,
+        prompt: task.prompt,
+        kind: "task",
+        sourceChatTaskId: task.id,
+      },
     });
     if (result._tag !== "Success") {
       reportBotActionFailure(result, gt`Could not hand the task to ${{ bot: bot.name }}.`);
     }
   };
+
+  // File feedback lands in the active kind's draft and never sends itself; the panel closes
+  // because the composer is where the sentence gets finished.
+  const onFeedback = (fileName: string, selectedLines?: string) => {
+    const parentKey = botComposerParentKey(environmentId, bot.id);
+    const key =
+      replyTarget !== null
+        ? botComposerReplyKey(environmentId, bot.id, replyTarget.id)
+        : botComposerDraftKey(environmentId, bot.id, getBotKind(parentKey));
+    const file = workspaceRelativeFilePath(fileName, workspaceProject?.workspaceRoot) ?? fileName;
+    const starter =
+      selectedLines !== undefined && selectedLines.trim().length > 0
+        ? `${gt`Regarding ${{ file }}: `}
+${selectedLines}
+`
+        : gt`Regarding ${{ file }}: `;
+    const base = getBotDraft(key).text.trimEnd();
+    patchBotDraft(key, {
+      text:
+        base === ""
+          ? starter
+          : `${base}
+${starter}`,
+      cursor: base === "" ? starter.length : base.length + 1 + starter.length,
+    });
+    if (openPanel !== null) closePanel();
+    requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+  };
+
+  const closePanelWithFocusRestore = () => {
+    closePanel();
+    const button = viewWorkButtonRef.current;
+    if (button !== null && button.isConnected) {
+      requestAnimationFrame(() => button.focus());
+    }
+  };
+
+  // Esc closes the desktop panel unless the keystroke belongs to a menu, a modal or an IME.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- subscribes a window key listener while the panel is open
+  useEffect(() => {
+    if (openPanel === null || !isDesktopPanel) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) {
+        return;
+      }
+      // A dialog above the panel — the copy dialog, a confirmation — owns Escape first.
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      closePanelWithFocusRestore();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openPanel, isDesktopPanel, closePanelWithFocusRestore]);
 
   const cancel = async (task: BotTask) => {
     if (cancellingId !== null) return;
@@ -568,11 +725,66 @@ ${bot.id}`);
     }
   };
 
+  const selectAvatar = async (avatarHue: number) => {
+    if (savingAvatar || !canChangeAvatar) return;
+    if (botCharacter(bot.avatarHue).hue === avatarHue) {
+      setPickerOpen(false);
+      return;
+    }
+    setSavingAvatar(true);
+    const result = await updateBot({ environmentId, input: { id: bot.id, avatarHue } });
+    setSavingAvatar(false);
+    if (result._tag === "Success") setPickerOpen(false);
+    else reportBotActionFailure(result, gt`Could not change the bot character.`);
+  };
+
+  const avatar = (
+    <BotAvatar
+      hue={bot.avatarHue}
+      activity={activity}
+      switched={runningSwitchedAccount}
+      still={archived}
+      className="size-10"
+    />
+  );
+
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-3 px-5 pt-5 pb-3 sm:px-6">
-          <BotAvatar bot={bot} className="size-9" textClassName="text-base" />
+        <div
+          className={cn(
+            "flex items-center gap-3 px-5 pt-5 pb-3 sm:px-6",
+            !isElectron && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+          )}
+        >
+          {canChangeAvatar ? (
+            <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+              <PopoverTrigger
+                render={
+                  <Button variant="ghost" size="icon-xl" aria-label={gt`Change bot character`} />
+                }
+              >
+                {avatar}
+              </PopoverTrigger>
+              <PopoverPopup
+                align="start"
+                padding="compact"
+                width="md"
+                initialFocus={false}
+                className="max-h-(--available-height) overflow-y-auto"
+                aria-label={gt`Bot character`}
+              >
+                <BotCharacterPicker
+                  hue={bot.avatarHue}
+                  onSelect={(next) => void selectAvatar(next)}
+                  disabled={savingAvatar}
+                  preview
+                />
+              </PopoverPopup>
+            </Popover>
+          ) : (
+            avatar
+          )}
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
             <p className="truncate text-xs text-muted-foreground">
@@ -601,13 +813,17 @@ ${bot.id}`);
               </p>
             ) : null}
           </div>
-          {panelTask !== null ? (
+          {headerTask !== null ? (
             <Button
-              variant={workPanelOpen ? "secondary" : "ghost"}
+              ref={viewWorkButtonRef}
+              variant={openPanel !== null ? "secondary" : "ghost"}
               size="icon-sm"
               aria-label={gt`View work detail`}
-              aria-pressed={workPanelOpen}
-              onClick={() => setWorkPanelOpen((open) => !open)}
+              aria-pressed={openPanel !== null}
+              onClick={() => {
+                if (openPanel !== null) closePanel();
+                else openPanelForTask((urlSelectedTask ?? headerTask).id, "work");
+              }}
             >
               <PanelRightIcon className="size-4" />
             </Button>
@@ -626,6 +842,10 @@ ${bot.id}`);
               >
                 <T>Require plan approval</T>
               </MenuCheckboxItem>
+              <MenuSeparator />
+              <MenuItem onClick={() => setCopyDialogOpen(true)}>
+                <T>Copy to another project</T>
+              </MenuItem>
               <MenuSeparator />
               {archived ? (
                 <MenuItem onClick={() => void setArchived(false)}>
@@ -670,7 +890,19 @@ ${bot.id}`);
           <BotConversation
             tasks={botTasks}
             environmentId={environmentId}
-            onPromoteToTask={(prompt) => void promoteToTask(prompt)}
+            botId={bot.id}
+            selectedTaskId={selectedTaskId}
+            canReply={canReply}
+            onReply={(task) => {
+              setReplyTarget(task);
+              if (openPanel !== null) closePanel();
+              requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+            }}
+            onPromoteToTask={(task) => void promoteToTask(task)}
+            onViewWork={(task, opener) => {
+              viewWorkButtonRef.current = opener;
+              openPanelForTask(task.id, "work");
+            }}
             renderApprovalCard={(task) => (
               <div className="self-stretch">
                 <AwaitingApprovalTaskRow
@@ -684,7 +916,14 @@ ${bot.id}`);
             )}
           />
         ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-5 sm:px-6">
+            <BotAvatar
+              hue={bot.avatarHue}
+              activity={activity}
+              still={archived}
+              className="size-[clamp(5rem,20dvh,10rem)]"
+              large
+            />
             <p className="text-center text-sm text-muted-foreground">
               {archived ? (
                 <T>This bot is archived. Unarchive it to hand it work.</T>
@@ -724,6 +963,30 @@ ${bot.id}`);
                 </button>
               </p>
             ) : null}
+            {!archived && poolWarning !== null ? (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warning/40 bg-warning-surface px-3 py-2 text-xs text-warning-foreground">
+                <span className="min-w-0">
+                  {poolWarning === "disabled" ? (
+                    <T>Disabled</T>
+                  ) : poolWarning === "failover-off" ? (
+                    <>
+                      <T>Automatic failover</T>
+                      {": "}
+                      <T>Disabled</T>
+                    </>
+                  ) : (
+                    gt`${{ eligible: availability?.eligible ?? 0 }} of ${{ total: availability?.total ?? 0 }} accounts available`
+                  )}
+                </span>
+                <BotModelPicker
+                  environmentId={environmentId}
+                  projectId={bot.projectId}
+                  value={bot.modelSelection}
+                  disabled={!canChangeAvatar || savingModel}
+                  onChange={(selection) => void setModel(selection)}
+                />
+              </p>
+            ) : null}
             {actives.map((task) => (
               <ActiveTaskRow
                 key={task.id}
@@ -744,140 +1007,72 @@ ${bot.id}`);
                 ))}
               </ul>
             ) : null}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div
-                role="group"
-                aria-label={gt({ context: "bot composer mode" })`Message or task`}
-                className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/40 p-0.5"
-              >
-                {(
-                  [
-                    ["chat", gt({ context: "bot composer mode" })`Chat`],
-                    ["task", gt({ context: "bot composer mode" })`Task`],
-                  ] as const
-                ).map(([kind, label]) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={composerKind === kind}
-                    onClick={() => setComposerKind(kind)}
-                    className={cn(
-                      "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11 pointer-coarse:px-4",
-                      "focus-visible:ring-2 focus-visible:ring-inset",
-                      composerKind === kind
-                        ? "bg-background text-foreground shadow-xs"
-                        : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {activeInstanceId !== null && !archived && canOperate ? (
-                <span className="flex items-center gap-2">
-                  <ProviderModelPicker
-                    environmentId={environmentId}
-                    activeInstanceId={activeInstanceId}
-                    model={bot.modelSelection?.model ?? ""}
-                    lockedProvider={null}
-                    instanceEntries={instanceEntries}
-                    modelOptionsByInstance={modelOptionsByInstance}
-                    isComposerOwned={false}
-                    compact
-                    {...(bot.modelSelection === null ? { triggerLabel: gt`Automatic` } : {})}
-                    onInstanceModelChange={(instanceId, model, selection) => {
-                      const next = createModelSelection(instanceId, model);
-                      void setModel(
-                        selection?.poolId === undefined
-                          ? next
-                          : { ...next, poolId: selection.poolId },
-                      );
-                    }}
-                  />
-                  {bot.modelSelection !== null ? (
-                    <button
-                      type="button"
-                      className="text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      onClick={() => void setModel(null)}
-                    >
-                      <T>Use automatic</T>
-                    </button>
-                  ) : null}
-                </span>
-              ) : null}
-            </div>
-            <form
-              className="flex items-end gap-2 rounded-xl border border-input bg-background shadow-xs/5 has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/24 dark:bg-input/32"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void send();
-              }}
-            >
-              <Textarea
-                unstyled
-                id="bot-composer-input"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={gt`Message ${{ bot: bot.name }}`}
-                aria-label={gt`Message ${{ bot: bot.name }}`}
-                rows={1}
-                disabled={archived || !canOperate || noModelsConnected}
-                className="max-h-40 flex-1"
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.keyCode !== 229
-                  ) {
-                    event.preventDefault();
-                    void send();
-                  }
-                }}
-              />
-              <Button
-                type="submit"
-                size="icon-sm"
-                className="m-1.5 shrink-0"
-                disabled={
-                  draft.trim().length === 0 ||
-                  sending ||
-                  archived ||
-                  !canOperate ||
-                  noModelsConnected
-                }
-                aria-label={composerKind === "chat" ? gt`Send message` : gt`Send task`}
-              >
-                {sending ? <Spinner size="sm" /> : <SendIcon className="size-4" />}
-              </Button>
-            </form>
+            <BotComposer
+              bot={bot}
+              environmentId={environmentId}
+              cwd={
+                workspaceProject !== undefined && workspaceProject.isScratch !== true
+                  ? (workspaceProject.workspaceRoot ?? null)
+                  : null
+              }
+              disabled={
+                !canOperate || archived || !providersLoaded || noModelsConnected || savingModel
+              }
+              canSetModel={canChangeAvatar}
+              onSetModel={setModel}
+              onSend={send}
+              editorRef={editorRef}
+              replyTo={replyTarget}
+              replyStale={replyTarget !== null && !replyTargetOpen}
+              onCancelReply={() => setReplyTarget(null)}
+            />
           </div>
         </div>
-        {workPanelOpen && panelTask !== null ? (
-          <aside className="hidden w-80 shrink-0 border-l border-border/60 lg:flex lg:flex-col">
+      </div>
+      {openPanel !== null && panelTask !== null ? (
+        isDesktopPanel ? (
+          <aside className="flex w-80 shrink-0 flex-col border-l border-border/60">
             <BotWorkPanel
               task={panelTask}
               environmentId={environmentId}
-              onClose={() => setWorkPanelOpen(false)}
+              panel={openPanel}
+              onPanelChange={changePanel}
+              onClose={closePanelWithFocusRestore}
+              onFeedback={onFeedback}
             />
           </aside>
-        ) : null}
-        {workPanelOpen && panelTask !== null ? (
-          <div className="lg:hidden">
-            <RightPanelSheet
-              animationDurationMs={workPanelAnimationMs}
-              open
-              onClose={() => setWorkPanelOpen(false)}
-            >
-              <BotWorkPanel
-                task={panelTask}
-                environmentId={environmentId}
-                onClose={() => setWorkPanelOpen(false)}
-              />
-            </RightPanelSheet>
-          </div>
-        ) : null}
-      </div>
+        ) : (
+          <RightPanelSheet
+            animationDurationMs={workPanelAnimationMs}
+            open
+            onClose={closePanelWithFocusRestore}
+          >
+            <BotWorkPanel
+              task={panelTask}
+              environmentId={environmentId}
+              panel={openPanel}
+              onPanelChange={changePanel}
+              onClose={closePanelWithFocusRestore}
+              onFeedback={onFeedback}
+            />
+          </RightPanelSheet>
+        )
+      ) : null}
+      {copyDialogOpen ? (
+        <CreateBotDialog
+          environmentId={environmentId}
+          existingBots={tasksQuery.data?.bots ?? [bot]}
+          template={bot}
+          onCreated={(created) => {
+            setCopyDialogOpen(false);
+            void navigate({
+              to: "/bots",
+              search: { environment: environmentId, bot: created.id },
+            });
+          }}
+          onClose={() => setCopyDialogOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

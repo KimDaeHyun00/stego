@@ -296,9 +296,11 @@ export const make = Effect.gen(function* () {
       );
       // The lost provider callback cannot resume; persisted questions can be
       // answered by a new user message in threads that accept messages.
+      const acceptsMessageAnswers = projection.thread.botId === undefined;
       const questions = pendingRequests.filter((request) => {
         const item = questionItems.get(request.id);
         return (
+          acceptsMessageAnswers &&
           request.kind === "user_input" &&
           request.responseCapability.type === "live" &&
           item?.nodeId === request.nodeId &&
@@ -312,7 +314,8 @@ export const make = Effect.gen(function* () {
       const messageRequests = pendingRequests.filter(
         (request) =>
           recoveredRequestIds.has(request.id) ||
-          (request.responseCapability.type === "message" &&
+          (acceptsMessageAnswers &&
+            request.responseCapability.type === "message" &&
             (request.kind !== "user_input" ||
               questionItems.get(request.id)?.nodeId === request.nodeId)),
       );

@@ -1,7 +1,8 @@
 import { useGT } from "gt-react";
-import { BotMessageSquareIcon, CodeXmlIcon } from "lucide-react";
+import { CodeXmlIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { BotAvatar } from "../bots/BotAvatar";
 import { useNavigateToBots, useNavigateToMainApp } from "./mainAppLocation";
 
 export type AppMode = "code" | "bots";
@@ -52,7 +53,7 @@ export function ModeSwitcher({ active }: { readonly active: AppMode }) {
       {option(
         "bots",
         gt({ context: "sidebar mode" })`Bots`,
-        <BotMessageSquareIcon aria-hidden className="size-3.5 shrink-0" />,
+        <BotAvatar hue={223} className="size-5" still />,
         () => navigateToBots(),
       )}
     </div>

@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   BotCreateInput,
+  BotUpdateInput,
   BotId,
   MessageId,
   DEFAULT_SERVER_SETTINGS,
@@ -13,6 +14,7 @@ import {
 } from "@stego-dev/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -32,6 +34,8 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotService from "./BotService.ts";
 import { renderBotPreamble } from "./botPreamble.ts";
@@ -44,6 +48,7 @@ const executionRunId = RunId.make("run:execution");
 const projectDefaultModelSelection = { instanceId: "codex", model: "gpt-5-codex" } as never;
 
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
+const decodeUpdate = Schema.decodeEffect(BotUpdateInput);
 
 const makeTempBaseDir = Effect.fnUntraced(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -75,12 +80,22 @@ function makeTestLayer(input: {
     archivedAt: null,
     lineage: { sideChat: false },
   } as never;
+  const attachmentDependencies = Layer.mergeAll(
+    Layer.mock(ServerConfig.ServerConfig)({
+      baseDir: input.baseDir,
+      attachmentsDir: input.baseDir,
+    } as never),
+    Layer.mock(DocumentText.DocumentText)({
+      // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
+      ensure: () => Effect.succeed(undefined),
+    }),
+  );
   const executionDependencies = Layer.mergeAll(
+    attachmentDependencies,
     SqlitePersistence.layerMemory,
     BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
     BotChangeEvents.layer,
     NodeServices.layer,
-    Layer.mock(ServerConfig.ServerConfig)({ baseDir: input.baseDir } as never),
     Layer.mock(ProjectService.ProjectService)({
       getById: (candidate) =>
         Effect.succeed(
@@ -207,6 +222,7 @@ function makeTestLayer(input: {
   return Layer.mergeAll(
     dispatcherLayer,
     serviceLayer,
+    attachmentDependencies,
     SqlitePersistence.layerMemory,
     BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
   );
@@ -249,9 +265,48 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
         }),
       )).bot;
 
-      const first = yield* enqueue(bots, { botId: bot.id, prompt: "first task" });
+      // A non-pending upload id is rejected before any insert; only fresh pending uploads attach.
+      const foreignAttachment = {
+        type: "file" as const,
+        id: "thread-123e4567-e89b-42d3-a456-426614174000-txt",
+        name: "foreign.txt",
+        mimeType: "text/plain",
+        sizeBytes: 4,
+      };
+      const rejected = yield* Effect.exit(
+        enqueue(bots, {
+          botId: bot.id,
+          prompt: "stolen attachment",
+          attachments: [foreignAttachment],
+        }),
+      );
+      assert.isTrue(Exit.isFailure(rejected));
+
+      const path = yield* Path.Path;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const pendingId = createPendingAttachmentId("txt");
+      const pendingPath = path.join(baseDir, `${pendingId}.txt`);
+      yield* fileSystem.writeFileString(pendingPath, "test");
+      const pendingAttachment = {
+        type: "file" as const,
+        id: pendingId,
+        name: "notes.txt",
+        mimeType: "text/plain",
+        sizeBytes: 4,
+      };
+      const first = yield* enqueue(bots, {
+        botId: bot.id,
+        prompt: "first task",
+        attachments: [pendingAttachment],
+      });
       assert.strictEqual(first.task.status, "active");
       assert.strictEqual(first.task.threadId, threadId);
+      const claimed = first.task.attachments?.[0];
+      assert.ok(claimed !== undefined);
+      assert.notStrictEqual(claimed.id, pendingId);
+      assert.strictEqual(claimed.name, "notes.txt");
+      assert.strictEqual(claimed.mimeType, "text/plain");
+      assert.strictEqual(claimed.sizeBytes, 4);
       const second = yield* enqueue(bots, { botId: bot.id, prompt: "second task" });
       assert.strictEqual(second.task.status, "queued");
       assert.strictEqual(second.task.threadId, null);
@@ -261,6 +316,7 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
       assert.strictEqual(launchInputs[0]?.modelSelection.model, "gpt-5");
       const launchText = launchInputs[0]?.initialMessage?.text ?? "";
       assert.strictEqual(launchText, "first task");
+      assert.deepStrictEqual(launchInputs[0]?.initialMessage?.attachments, [claimed]);
       const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
       const firstInput = yield* taskInputs.forMessage(
         MessageId.make(`bot-task-message:${first.task.id}`),
@@ -301,8 +357,16 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
       assert.ok(secondInput !== undefined);
       assert.include(secondInput, "second task");
 
-      const path = yield* Path.Path;
-      const fileSystem = yield* FileSystem.FileSystem;
+      // The pending upload source may go away once enqueue accepted it; the durable claim remains.
+      yield* fileSystem.remove(pendingPath);
+      const storedTasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      const stored = storedTasks[0]?.attachments?.[0];
+      assert.ok(stored !== undefined);
+      assert.strictEqual(stored.id, claimed.id);
+      const storedPath = resolveAttachmentPath({ attachmentsDir: baseDir, attachment: stored });
+      assert.ok(storedPath !== null);
+      assert.strictEqual(yield* fileSystem.readFileString(storedPath), "test");
+
       const homeDir = path.join(baseDir, "bots", bot.id.replaceAll(":", "-"));
       assert.include(yield* fileSystem.readFileString(path.join(homeDir, "SOUL.md")), "Ada");
       assert.include(
@@ -589,8 +653,28 @@ it.effect(
           }),
         )).bot;
 
-        const first = yield* enqueue(bots, { botId: bot.id, prompt: "first gated task" });
+        const fileSystem = yield* FileSystem.FileSystem;
+        const gatedPendingId = createPendingAttachmentId("txt");
+        yield* fileSystem.writeFileString(
+          (yield* Path.Path).join(baseDir, `${gatedPendingId}.txt`),
+          "test",
+        );
+        const first = yield* enqueue(bots, {
+          botId: bot.id,
+          prompt: "first gated task",
+          attachments: [
+            {
+              type: "file" as const,
+              id: gatedPendingId,
+              name: "spec.txt",
+              mimeType: "text/plain",
+              sizeBytes: 4,
+            },
+          ],
+        });
         assert.strictEqual(first.task.status, "planning");
+        const gatedClaimed = first.task.attachments?.[0];
+        assert.ok(gatedClaimed !== undefined);
         const second = yield* enqueue(bots, { botId: bot.id, prompt: "second gated task" });
         assert.strictEqual(second.task.status, "queued");
         const launchText = (yield* Ref.get(launches))[0]?.initialMessage?.text ?? "";
@@ -623,6 +707,7 @@ it.effect(
         assert.strictEqual(sentAfterApproval.length, 1);
         assert.strictEqual(sentAfterApproval[0]?.messageId.endsWith(":execute"), true);
         assert.strictEqual(sentAfterApproval[0]?.text ?? "", "first gated task");
+        assert.deepStrictEqual(sentAfterApproval[0]?.attachments, [gatedClaimed]);
         const executeInput = yield* taskInputs.forMessage(
           MessageId.make(`bot-task-message:${first.task.id}:execute`),
         );
@@ -772,6 +857,42 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       assert.ok(chatInput !== undefined);
       assert.include(chatInput, "Never emit a completion receipt");
       assert.notInclude(chatInput, "```receipt json");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a silent run cannot supply a plan or a synthetic chat reply", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+    });
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({ name: "Silent", projectId, planGate: true }),
+      )).bot;
+      yield* enqueue(bots, { botId: bot.id, prompt: "Plan this" });
+      yield* enqueue(bots, { botId: bot.id, prompt: "Hello", kind: "chat" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      const [plan, chat] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      assert.strictEqual(plan?.status, "failed");
+      assert.strictEqual(plan?.plan, null);
+      assert.strictEqual(plan?.failureDetail?.code, "bot_plan_missing");
+      assert.strictEqual(chat?.status, "done");
+      assert.strictEqual(chat?.replyExcerpt, null);
+      assert.isEmpty(yield* Ref.get(sends));
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -941,4 +1062,103 @@ it.effect("two bots run concurrently and finish their own queues independently",
       );
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a task keeps the selection frozen at enqueue through approval while later tasks see edits",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const agentPlan = "1. Inspect\n2. Change\n3. Verify";
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "completed",
+        replyTextForRun: (runId) =>
+          runId === firstRunId
+            ? `${agentPlan}
+
+\`\`\`receipt json
+{"outcome":"needs_input","summary":"receipt tail that is not plan prose","verification":null,"remainingRisks":null}
+\`\`\``
+            : runId === executionRunId
+              ? `Implemented.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"done","verification":null,"remainingRisks":null}
+\`\`\``
+              : "Plan the next task",
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(
+          yield* decodeCreate({
+            name: "Pinned Ada",
+            projectId,
+            modelSelection: {
+              instanceId: "codex",
+              model: "gpt-5",
+              poolId: "code",
+              chainId: "review",
+              chainHopIndex: 0,
+            },
+            planGate: true,
+          }),
+        )).bot;
+
+        const first = yield* enqueue(bots, { botId: bot.id, prompt: "pinned gated task" });
+        assert.strictEqual(first.task.status, "planning");
+        const launchInputs = yield* Ref.get(launches);
+        assert.strictEqual(launchInputs[0]?.modelSelection.poolId, "code");
+        assert.strictEqual(launchInputs[0]?.modelSelection.chainId, "review");
+        assert.strictEqual(launchInputs[0]?.modelSelection.model, "gpt-5");
+
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+        let tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        assert.strictEqual(tasks[0]?.status, "awaiting_approval");
+        // The receipt tail the planner emitted is not plan prose.
+        assert.strictEqual(tasks[0]?.plan, agentPlan);
+
+        // The owner re-targets the bot while the plan waits; the queued task must not move.
+        yield* bots.update(
+          yield* decodeUpdate({
+            id: bot.id,
+            modelSelection: { instanceId: "codex", model: "gpt-5-mini" },
+          }),
+        );
+        const second = yield* enqueue(bots, { botId: bot.id, prompt: "after the edit" });
+
+        yield* bots.approveTask({ id: first.task.id });
+        yield* dispatcher.drain;
+
+        const sentInputs = yield* Ref.get(sends);
+        assert.ok(sentInputs.length >= 2);
+        const executionSend = sentInputs.find((input) => input.messageId.endsWith(":execute"));
+        assert.ok(executionSend !== undefined);
+        assert.strictEqual(executionSend.modelSelection?.poolId, "code");
+        assert.strictEqual(executionSend.modelSelection?.chainId, "review");
+        assert.strictEqual(executionSend.modelSelection?.model, "gpt-5");
+        // The task enqueued after the edit rides the new setting.
+        const secondPlanSend = sentInputs.find(
+          (input) => input.messageId.endsWith(":plan") && input.text.includes("after the edit"),
+        );
+        assert.ok(secondPlanSend !== undefined);
+        assert.strictEqual(secondPlanSend.modelSelection?.model, "gpt-5-mini");
+        assert.strictEqual(secondPlanSend.modelSelection?.poolId, undefined);
+
+        tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        assert.strictEqual(tasks[0]?.status, "done");
+        assert.strictEqual(second.task.id, tasks[1]?.id);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

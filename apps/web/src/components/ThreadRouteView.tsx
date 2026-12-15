@@ -11,9 +11,12 @@ import { useEffect, useState } from "react";
 import ChatView from "./ChatView";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
+import { dropMainAppHref } from "./sidebar/mainAppLocation";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { useEnvironmentQuery } from "../state/query";
+import { serverEnvironment } from "../state/server";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
@@ -67,6 +70,46 @@ export function useThreadLoadFailure(
         : null;
   if (next !== last) setLast(next);
   return next?.error ?? null;
+}
+
+/**
+ * A bot-owned thread never opens as a raw conversation: the queue would be bypassed. The redirect
+ * lands on the bot's home instead, pointed at the newest task running in exactly this thread so
+ * deep links keep their context — or at the bot alone when the thread answers no task.
+ */
+function BotThreadRedirect({
+  environmentId,
+  botId,
+  threadId,
+}: {
+  readonly environmentId: Parameters<typeof serverEnvironment.botsLive>[0]["environmentId"];
+  readonly botId: string;
+  readonly threadId: string;
+}) {
+  const query = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
+  // A cold snapshot decides before the redirect does: without it, every bot thread would
+  // flash its bot home before the task list arrives.
+  const locationHref = useRouterState({ select: (state) => state.location.href });
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- clears the transient thread address in the external href registry once the snapshot arrives
+  useEffect(() => {
+    if (query.data !== null) dropMainAppHref(locationHref);
+  }, [query.data, locationHref]);
+  if (query.data === null && query.error === null) return null;
+  const tasks = query.data?.tasks ?? [];
+  const match = tasks
+    .filter((task) => task.botId === botId && task.threadId === threadId)
+    .sort((left, right) => right.ordinal - left.ordinal)[0];
+  return (
+    <Navigate
+      to="/bots"
+      search={{
+        environment: environmentId,
+        bot: botId,
+        ...(match !== undefined ? { task: match.id } : {}),
+      }}
+      replace
+    />
+  );
 }
 
 /**
@@ -239,11 +282,15 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if (serverThreadShell?.botId != null) {
-    // A bot's thread is its workbench, not a conversation: sending here would bypass the
-    // bot's queue, so deep links and stale rows land in the bot's home instead. Threads
-    // stamped before ownership existed still open; their compat path is separate.
-    redirect = <Navigate to="/bots" search={{ bot: serverThreadShell.botId }} replace />;
+  } else if ((serverThreadShell?.botId ?? unlistedThread?.botId) != null) {
+    const owner = (serverThreadShell?.botId ?? unlistedThread?.botId) as string;
+    redirect = (
+      <BotThreadRedirect
+        environmentId={target.threadRef.environmentId}
+        botId={owner}
+        threadId={target.threadRef.threadId}
+      />
+    );
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {

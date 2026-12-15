@@ -1,8 +1,10 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   BotCreateInput,
   BotTaskEnqueueInput,
+  BotTaskId,
   BotUpdateInput,
   DEFAULT_BOT_PURPOSE,
   ProjectId,
@@ -14,6 +16,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
@@ -22,7 +26,16 @@ import * as BotService from "./BotService.ts";
 const persistenceLayer = SqlitePersistence.layerMemory;
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
+  NodeServices.layer,
   persistenceLayer,
+  Layer.mock(ServerConfig.ServerConfig)({
+    baseDir: "/tmp/stego-bot-service-test",
+    attachmentsDir: "/tmp/stego-bot-service-test",
+  } as never),
+  Layer.mock(DocumentText.DocumentText)({
+    // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
+    ensure: () => Effect.succeed(undefined),
+  }),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
     namedProjectsRoot: "/projects",
     ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
@@ -43,9 +56,26 @@ const decodeEnqueue = Schema.decodeUnknownEffect(BotTaskEnqueueInput);
 
 const projectId = ProjectId.make("project:test");
 
+// Enqueue's attachment machinery needs the platform services the RPC layer normally provides;
+// the tests supply the same mocks the service itself runs against.
+const enqueueCallerDependencies = Layer.mergeAll(
+  NodeServices.layer,
+  Layer.mock(ServerConfig.ServerConfig)({
+    baseDir: "/tmp/stego-bot-service-test",
+    attachmentsDir: "/tmp/stego-bot-service-test",
+  } as never),
+  Layer.mock(DocumentText.DocumentText)({
+    // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
+    ensure: () => Effect.succeed(undefined),
+  }),
+);
+
 // Takes the id as a plain string because decoding brands it, as the transport would.
 const enqueue = (service: BotService.BotService["Service"], botId: string, prompt: string) =>
-  decodeEnqueue({ botId, prompt }).pipe(Effect.flatMap(service.enqueueTask));
+  decodeEnqueue({ botId, prompt }).pipe(
+    Effect.flatMap(service.enqueueTask),
+    Effect.provide(enqueueCallerDependencies),
+  );
 
 it.effect("a created bot round-trips through list with its stored fields", () =>
   Effect.gen(function* () {
@@ -56,6 +86,7 @@ it.effect("a created bot round-trips through list with its stored fields", () =>
         purpose: "  ",
         projectId,
         modelSelection: { instanceId: "codex", model: "gpt-5" },
+        avatarHue: 223,
       }),
     );
     const bot = created.bot;
@@ -66,7 +97,7 @@ it.effect("a created bot round-trips through list with its stored fields", () =>
     assert.strictEqual(bot.archivedAt, null);
     assert.strictEqual(bot.createdAt, bot.updatedAt);
     assert.isTrue(bot.avatarSeed.length > 0);
-    assert.isTrue(bot.avatarHue >= 0 && bot.avatarHue <= 359);
+    assert.strictEqual(bot.avatarHue, 223);
     assert.strictEqual(bot.modelSelection?.model, "gpt-5");
     assert.strictEqual(bot.planGate, false);
 
@@ -74,16 +105,51 @@ it.effect("a created bot round-trips through list with its stored fields", () =>
     assert.deepStrictEqual(listed.bots, [bot]);
 
     const renamed = yield* service.update(
-      yield* decodeUpdate({ id: bot.id, name: "Ada Lovelace", archived: true }),
+      yield* decodeUpdate({ id: bot.id, name: "Ada Lovelace", archived: true, avatarHue: 0 }),
     );
     assert.strictEqual(renamed.bot.name, "Ada Lovelace");
+    assert.strictEqual(renamed.bot.avatarHue, 0);
     assert.isNotNull(renamed.bot.archivedAt);
     // Untouched fields survive an edit, including the execution target.
     assert.strictEqual(renamed.bot.modelSelection?.model, "gpt-5");
 
     const unarchived = yield* service.update(yield* decodeUpdate({ id: bot.id, archived: false }));
     assert.strictEqual(unarchived.bot.archivedAt, null);
-    assert.strictEqual((yield* service.list()).bots.length, 1);
+    assert.strictEqual(unarchived.bot.avatarHue, 0);
+    const restored = yield* service.list();
+    assert.strictEqual(restored.bots.length, 1);
+    assert.strictEqual(restored.bots[0]?.avatarHue, 0);
+
+    // Pool and chain routing persist byte-identically through an unrelated rename and reset to null.
+    const targeted = yield* service.create(
+      yield* decodeCreate({
+        name: "Targeted bot",
+        projectId,
+        modelSelection: {
+          instanceId: "codex",
+          model: "gpt-5",
+          poolId: "code",
+          chainId: "review",
+          chainHopIndex: 0,
+        },
+      }),
+    );
+    assert.strictEqual(targeted.bot.modelSelection?.poolId, "code");
+    assert.strictEqual(targeted.bot.modelSelection?.chainId, "review");
+    assert.strictEqual(targeted.bot.modelSelection?.chainHopIndex, 0);
+    const renamedTarget = yield* service.update(
+      yield* decodeUpdate({ id: targeted.bot.id, name: "Targeted bot renamed" }),
+    );
+    assert.strictEqual(renamedTarget.bot.modelSelection?.poolId, "code");
+    assert.strictEqual(renamedTarget.bot.modelSelection?.chainId, "review");
+    assert.strictEqual(renamedTarget.bot.modelSelection?.chainHopIndex, 0);
+    const listedAgain = yield* service.list();
+    const listedTarget = listedAgain.bots.find((bot) => bot.id === targeted.bot.id);
+    assert.strictEqual(listedTarget?.modelSelection?.chainId, "review");
+    const cleared = yield* service.update(
+      yield* decodeUpdate({ id: targeted.bot.id, modelSelection: null }),
+    );
+    assert.strictEqual(cleared.bot.modelSelection, null);
   }).pipe(Effect.provide(serviceLayer)),
 );
 
@@ -93,6 +159,7 @@ it.effect("a create without a project binds the scratch project", () =>
     const created = yield* service.create(yield* decodeCreate({ name: "Scratch bot" }));
     assert.strictEqual(created.bot.projectId, ProjectId.make("project:scratch"));
     assert.strictEqual(created.bot.modelSelection, null);
+    assert.isTrue(created.bot.avatarHue >= 0 && created.bot.avatarHue <= 359);
   }).pipe(Effect.provide(serviceLayer)),
 );
 
@@ -144,6 +211,28 @@ it.effect("cancelling a queued task completes it, and repeating the cancel is a 
 
     const repeated = yield* service.cancelTask({ id: enqueued.task.id });
     assert.deepStrictEqual(repeated.task, cancelled.task);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a stored no-result diagnostic cannot be shown or approved as a plan", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const bot = (yield* service.create(yield* decodeCreate({ name: "Legacy", projectId }))).bot;
+    const id = BotTaskId.make("bot-task:legacy-plan");
+    const fallback = "Child task completed without an assistant result.";
+    const now = "2026-01-01T00:00:00.000Z";
+    yield* sql`INSERT INTO bot_tasks(task_id, bot_id, ordinal, prompt, status, kind, plan_text, reply_excerpt, created_at, completed_at) VALUES
+      ('bot-task:legacy-chat', ${bot.id}, 1, 'Hello', 'done', 'chat', NULL, ${fallback}, ${now}, ${now}),
+      (${id}, ${bot.id}, 2, 'Check files', 'awaiting_approval', 'task', ${fallback}, NULL, ${now}, NULL)`;
+    const [chat, plan] = (yield* service.listTasks({ botId: bot.id })).tasks;
+    assert.strictEqual(chat?.replyExcerpt, null);
+    assert.strictEqual(plan?.plan, null);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(service.approveTask({ id }))));
+    assert.isTrue(
+      Exit.isFailure(yield* Effect.exit(service.approveTask({ id, plan: "Replacement plan" }))),
+    );
+    assert.strictEqual((yield* service.rejectTask({ id })).task.status, "cancelled");
   }).pipe(Effect.provide(serviceLayer)),
 );
 
@@ -206,5 +295,103 @@ it.effect("enqueueing to an archived or missing bot is rejected", () =>
 
     const missingExit = yield* Effect.exit(enqueue(service, "bot:missing", "work"));
     assert.isTrue(Exit.isFailure(missingExit));
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("replies answer only a waiting task of the same bot, one live answer at a time", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const bot = (yield* service.create(yield* decodeCreate({ name: "A", projectId }))).bot;
+    const other = (yield* service.create(yield* decodeCreate({ name: "B", projectId }))).bot;
+
+    const question = yield* enqueue(service, bot.id, "question work");
+    // The dispatcher's own terminal shape, seeded directly: done + needs_input waits for input.
+    yield* sql`UPDATE bot_tasks SET status = 'done', outcome = 'needs_input', completed_at = '2026-01-01T00:00:00.000Z' WHERE task_id = ${question.task.id}`;
+
+    const enqueueInput = (input: Record<string, unknown>) =>
+      decodeEnqueue(input).pipe(
+        Effect.flatMap(service.enqueueTask),
+        Effect.provide(enqueueCallerDependencies),
+      );
+
+    // An unrelated chat never counts as an answer.
+    const chat = yield* enqueueInput({ botId: bot.id, prompt: "unrelated", kind: "chat" });
+    assert.strictEqual(chat.task.replyToTaskId, undefined);
+
+    // A chat reply is rejected: only tracked tasks answer.
+    const chatReplyExit = yield* Effect.exit(
+      enqueueInput({
+        botId: bot.id,
+        prompt: "chat answer",
+        kind: "chat",
+        replyToTaskId: question.task.id,
+      }),
+    );
+    assert.isTrue(Exit.isFailure(chatReplyExit));
+
+    // Another bot cannot answer this bot's question.
+    const crossBotExit = yield* Effect.exit(
+      enqueueInput({ botId: other.id, prompt: "wrong bot", replyToTaskId: question.task.id }),
+    );
+    assert.isTrue(Exit.isFailure(crossBotExit));
+
+    const answer = yield* enqueueInput({
+      botId: bot.id,
+      prompt: "the answer",
+      replyToTaskId: question.task.id,
+    });
+    assert.strictEqual(answer.task.replyToTaskId, question.task.id);
+
+    // The unique index holds exactly one live answer per question.
+    const duplicateExit = yield* Effect.exit(
+      enqueueInput({ botId: bot.id, prompt: "second answer", replyToTaskId: question.task.id }),
+    );
+    assert.isTrue(Exit.isFailure(duplicateExit));
+
+    // Cancelling the answer reopens the question.
+    yield* service.cancelTask({ id: answer.task.id });
+    const resubmitted = yield* enqueueInput({
+      botId: bot.id,
+      prompt: "resubmitted answer",
+      replyToTaskId: question.task.id,
+    });
+    assert.strictEqual(resubmitted.task.replyToTaskId, question.task.id);
+
+    // A finished task that is not waiting rejects answers too.
+    const plain = yield* enqueue(service, bot.id, "plain work");
+    const plainExit = yield* Effect.exit(
+      enqueueInput({ botId: bot.id, prompt: "late answer", replyToTaskId: plain.task.id }),
+    );
+    assert.isTrue(Exit.isFailure(plainExit));
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("an enqueued task pins the bot's model selection at enqueue time", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const bot = (yield* service.create(
+      yield* decodeCreate({
+        name: "A",
+        projectId,
+        modelSelection: {
+          instanceId: "codex",
+          model: "gpt-5",
+          poolId: "code",
+          chainId: "review",
+          chainHopIndex: 0,
+        },
+      }),
+    )).bot;
+    const enqueued = yield* enqueue(service, bot.id, "pinned work");
+    assert.strictEqual(enqueued.task.modelSelection?.poolId, "code");
+    assert.strictEqual(enqueued.task.modelSelection?.chainId, "review");
+    assert.strictEqual(enqueued.task.modelSelection?.model, "gpt-5");
+    // Resetting the bot to automatic later must not rewrite the queued task's snapshot.
+    yield* service.update(yield* decodeUpdate({ id: bot.id, modelSelection: null }));
+    const listed = (yield* service.listTasks({ botId: bot.id })).tasks[0];
+    assert.strictEqual(listed?.modelSelection?.poolId, "code");
+    const fresh = yield* enqueue(service, bot.id, "after reset");
+    assert.strictEqual(fresh.task.modelSelection, null);
   }).pipe(Effect.provide(serviceLayer)),
 );

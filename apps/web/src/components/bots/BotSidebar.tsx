@@ -8,7 +8,8 @@ import { useState } from "react";
 import { isElectron } from "~/env";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
-import { botIsWorking, botNeedsApproval, useBotsEnvironmentId } from "~/state/bots";
+import { botActivity, botRuntimeWaits, useBotsEnvironmentId, type BotActivity } from "~/state/bots";
+import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { ModeSwitcher } from "../sidebar/ModeSwitcher";
@@ -33,29 +34,35 @@ function useRouteBotId(): BotId | null {
 
 function BotSidebarRow({
   bot,
-  working,
-  needsApproval,
+  activity,
   archived,
   statusKnown,
   isRouteActive,
   onActivate,
 }: {
   readonly bot: Bot;
-  readonly working: boolean;
-  readonly needsApproval: boolean;
+  readonly activity: BotActivity | undefined;
   readonly archived: boolean;
   readonly statusKnown: boolean;
   readonly isRouteActive: boolean;
   readonly onActivate: (botId: BotId) => void;
 }) {
   const gt = useGT();
+  const working = activity?.working === true;
+  const needsPlan = activity?.pending?.status === "awaiting_approval";
+  const needsApproval = needsPlan || activity?.pendingPermission === true;
+  const answerNeeded = !needsApproval && (activity?.pending ?? null) !== null;
   const label = archived
     ? gt`${{ bot: bot.name }} (archived)`
-    : needsApproval
-      ? gt`${{ bot: bot.name }} (needs plan approval)`
-      : working
-        ? gt`${{ bot: bot.name }} (working)`
-        : bot.name;
+    : activity?.pendingPermission
+      ? [bot.name, gt({ context: "bot sidebar row status" })`Needs approval`].join(" · ")
+      : needsPlan
+        ? gt`${{ bot: bot.name }} (needs plan approval)`
+        : answerNeeded
+          ? gt`${{ bot: bot.name }} (needs an answer)`
+          : working
+            ? gt`${{ bot: bot.name }} (working)`
+            : bot.name;
   return (
     <li className="list-none">
       <button
@@ -64,13 +71,13 @@ function BotSidebarRow({
         aria-label={label}
         onClick={() => onActivate(bot.id)}
         className={cn(
-          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11",
+          "flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11",
           "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset",
           "data-[active=true]:bg-sidebar-row-selected data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground",
           archived && "opacity-55",
         )}
       >
-        <BotAvatar bot={bot} className="size-5" textClassName="text-3xs" />
+        <BotAvatar hue={bot.avatarHue} activity={activity} still={archived} className="size-8" />
         <span className="min-w-0 flex-1 truncate">{bot.name}</span>
         {archived || !statusKnown ? null : (
           <>
@@ -80,22 +87,26 @@ function BotSidebarRow({
                 "shrink-0 text-2xs",
                 needsApproval
                   ? "text-warning"
-                  : working
-                    ? "text-stego-cobalt"
-                    : "text-sidebar-muted-foreground/70",
+                  : answerNeeded
+                    ? "text-info"
+                    : working
+                      ? "text-stego-cobalt"
+                      : "text-sidebar-muted-foreground/70",
               )}
             >
               {needsApproval
                 ? gt({ context: "bot sidebar row status" })`Needs approval`
-                : working
-                  ? gt({ context: "bot sidebar row status" })`Working`
-                  : gt({ context: "bot sidebar row status" })`Idle`}
+                : answerNeeded
+                  ? gt({ context: "bot sidebar row status" })`Answer needed`
+                  : working
+                    ? gt({ context: "bot sidebar row status" })`Working`
+                    : gt({ context: "bot sidebar row status" })`Idle`}
             </span>
             <span
               aria-hidden
               className={cn(
                 "size-1.5 shrink-0 rounded-full",
-                needsApproval
+                needsApproval || answerNeeded
                   ? "bg-warning"
                   : working
                     ? "bg-stego-cobalt"
@@ -136,16 +147,17 @@ export function BotSidebar() {
   const rosterQuery = useEnvironmentQuery(
     environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
-  const tasksQuery = useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
-  );
 
   const tasksByBotId = new Map<BotId, BotTask[]>();
-  for (const task of tasksQuery.data?.tasks ?? []) {
+  for (const task of rosterQuery.data?.tasks ?? []) {
     const list = tasksByBotId.get(task.botId);
     if (list) list.push(task);
     else tasksByBotId.set(task.botId, [task]);
   }
+  const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
+  const activityByBotId = new Map(
+    [...tasksByBotId].map(([id, tasks]) => [id, botActivity(tasks, waits)] as const),
+  );
 
   const query = searchQuery.trim().toLowerCase();
   const matchesSearch = (bot: Bot) => query === "" || bot.name.toLowerCase().includes(query);
@@ -154,28 +166,34 @@ export function BotSidebar() {
   const activeBots = bots.filter((bot) => bot.archivedAt === null);
   const archivedBots = bots.filter((bot) => bot.archivedAt !== null);
   const needingYou = activeBots.filter(
-    (bot) => matchesSearch(bot) && botNeedsApproval(tasksByBotId.get(bot.id) ?? []),
+    (bot) => matchesSearch(bot) && (activityByBotId.get(bot.id)?.pending ?? null) !== null,
   );
   const listedActive = activeBots.filter(matchesSearch);
   const listedArchived = archivedBots.filter(matchesSearch);
 
-  const activate = (botId: BotId) => {
+  const activate = (botId: BotId, taskId?: string) => {
     if (isMobile) setOpenMobile(false);
-    void navigate({ to: "/bots", search: { bot: botId } });
+    void navigate({
+      to: "/bots",
+      search: {
+        ...(environmentId !== null ? { environment: environmentId } : {}),
+        bot: botId,
+        ...(taskId !== undefined ? { task: taskId } : {}),
+      },
+    });
   };
 
-  const renderRow = (bot: Bot, archived: boolean) => {
-    const tasks = tasksByBotId.get(bot.id);
+  const renderRow = (bot: Bot, archived: boolean, linkPendingTask = false) => {
+    const pendingTask = linkPendingTask ? activityByBotId.get(bot.id)?.pending : null;
     return (
       <BotSidebarRow
         key={bot.id}
         bot={bot}
-        working={tasks !== undefined && botIsWorking(tasks)}
-        needsApproval={tasks !== undefined && botNeedsApproval(tasks)}
-        statusKnown={tasksQuery.data !== undefined}
+        activity={activityByBotId.get(bot.id)}
+        statusKnown={rosterQuery.data !== null}
         archived={archived}
         isRouteActive={routeBotId === bot.id}
-        onActivate={activate}
+        onActivate={(botId) => activate(botId, pendingTask?.id)}
       />
     );
   };
@@ -239,7 +257,7 @@ export function BotSidebar() {
               </CollapsibleSectionHeader>
               {needsYouExpanded ? (
                 <ul className="flex flex-col gap-px">
-                  {needingYou.map((bot) => renderRow(bot, false))}
+                  {needingYou.map((bot) => renderRow(bot, false, true))}
                 </ul>
               ) : null}
             </div>
@@ -288,7 +306,7 @@ export function BotSidebar() {
       {creating && environmentId !== null ? (
         <CreateBotDialog
           environmentId={environmentId}
-          existingNames={bots.map((bot) => bot.name)}
+          existingBots={bots}
           onCreated={(bot) => {
             setCreating(false);
             activate(bot.id);

@@ -1,5 +1,7 @@
 import {
+  DEFAULT_MODEL_BY_PROVIDER,
   ProviderDriverKind,
+  ProviderFailoverChainId,
   ProviderInstanceId,
   ProviderPoolId,
   type ProviderInstanceConfig,
@@ -18,6 +20,7 @@ import {
   resolvePoolRepresentativeInstance,
   validatePoolId,
 } from "./providerPools";
+import { resolveChainFirstHopSelection } from "./components/bots/botModelOptions";
 
 const codex = ProviderDriverKind.make("codex");
 const claude = ProviderDriverKind.make("claudeAgent");
@@ -254,5 +257,82 @@ describe("derivePoolPickerEntries", () => {
         representativeInstanceId: ProviderInstanceId.make("codex_work"),
       },
     ]);
+  });
+});
+
+describe("resolveChainFirstHopSelection", () => {
+  const poolEntries = derivePoolPickerEntries({
+    pools: {
+      team: {
+        driver: codex,
+        memberInstanceIds: [ProviderInstanceId.make("codex_team_a")],
+        strategy: "priority",
+        autoFailover: true,
+        stickyThread: true,
+        enabled: true,
+      },
+    },
+    instanceEntries: [instanceEntry("codex_team_a"), instanceEntry("codex_team_b")],
+  });
+
+  it("resolves a pool hop to its representative instance, never a hidden or later target", () => {
+    const selection = resolveChainFirstHopSelection({
+      chainId: ProviderFailoverChainId.make("review"),
+      hops: [{ poolId: ProviderPoolId.make("team") }],
+      enabled: true,
+      poolEntries,
+      instanceEntries: [instanceEntry("codex_team_a"), instanceEntry("codex_team_b")],
+    });
+    expect(selection?.instanceId).toBe(ProviderInstanceId.make("codex_team_a"));
+    expect(selection?.poolId).toBe(ProviderPoolId.make("team"));
+    expect(selection?.chainId).toBe(ProviderFailoverChainId.make("review"));
+    expect(selection?.chainHopIndex).toBe(0);
+  });
+
+  it("uses the hop model override before provider defaults", () => {
+    const withOverride = resolveChainFirstHopSelection({
+      chainId: ProviderFailoverChainId.make("review"),
+      hops: [{ instanceId: ProviderInstanceId.make("codex_team_a"), model: "gpt-5.5-mini" }],
+      enabled: true,
+      poolEntries: [],
+      instanceEntries: [instanceEntry("codex_team_a")],
+    });
+    expect(withOverride?.model).toBe("gpt-5.5-mini");
+    const withDefault = resolveChainFirstHopSelection({
+      chainId: ProviderFailoverChainId.make("review"),
+      hops: [{ instanceId: ProviderInstanceId.make("codex_team_a") }],
+      enabled: true,
+      poolEntries: [],
+      instanceEntries: [instanceEntry("codex_team_a")],
+    });
+    expect(withDefault?.model).toBe(DEFAULT_MODEL_BY_PROVIDER[codex]);
+  });
+
+  it("returns null for missing, disabled or unavailable targets and disabled chains", () => {
+    const entries = [instanceEntry("codex_team_a")];
+    const missing = resolveChainFirstHopSelection({
+      chainId: ProviderFailoverChainId.make("review"),
+      hops: [{ instanceId: ProviderInstanceId.make("codex_gone") }],
+      enabled: true,
+      poolEntries: [],
+      instanceEntries: entries,
+    });
+    expect(missing).toBeNull();
+    const disabledChain = resolveChainFirstHopSelection({
+      chainId: ProviderFailoverChainId.make("review"),
+      hops: [{ instanceId: ProviderInstanceId.make("codex_team_a") }],
+      enabled: false,
+      poolEntries: [],
+      instanceEntries: entries,
+    });
+    expect(disabledChain).toBeNull();
+    const disabledInstance = resolveChainFirstHopSelection({
+      chainId: ProviderFailoverChainId.make("review"),
+      hops: [{ instanceId: ProviderInstanceId.make("codex_team_a") }],
+      enabled: true,
+      poolEntries: [],
+      instanceEntries: [instanceEntry("codex_team_a", { enabled: false })],
+    });
+    expect(disabledInstance).toBeNull();
   });
 });

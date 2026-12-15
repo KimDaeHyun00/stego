@@ -65,8 +65,10 @@ interface ComposerPrimaryActionsProps {
   isEditingQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
-  onPreviousPendingQuestion: () => void;
-  onInterrupt: () => void;
+  onPreviousPendingQuestion?: () => void;
+  onInterrupt?: () => void;
+  /** Overrides the send button's accessible name, e.g. the bot composer's "Send task". */
+  submitAriaLabel?: string | null;
   compactBeforeSendTokens?: number | null;
   hideCompactToggle?: boolean;
   keepFullHistory?: boolean;
@@ -106,6 +108,8 @@ const messageActionPillClassName =
 const preventPointerFocus: PointerEventHandler<HTMLElement> = (event) => {
   event.preventDefault();
 };
+
+const noop = () => {};
 
 type StopPhase = "pending" | "timedOut" | "landed" | null;
 
@@ -256,8 +260,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   isEditingQueuedMessage = false,
   onSubmitMessage,
   onResume,
-  onPreviousPendingQuestion,
-  onInterrupt,
+  onPreviousPendingQuestion = noop,
+  onInterrupt = noop,
+  submitAriaLabel = null,
   compactBeforeSendTokens = null,
   hideCompactToggle = false,
   keepFullHistory = false,
@@ -458,7 +463,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         isEnvironmentUnavailable ||
         (!hasSendableContent && !showResume)
       }
-      aria-label={submitStatus ?? submitLabel}
+      aria-label={submitAriaLabel ?? submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >
       {stageBackdropVariant ? (

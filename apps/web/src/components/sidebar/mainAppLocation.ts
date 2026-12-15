@@ -1,8 +1,9 @@
-import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useNavigate, useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
+import { useComposerDraftStore } from "../../composerDraftStore";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -26,6 +27,42 @@ const SHELL_LESS_PATHS = new Set(["/pair", "/connect", "/connect-agent", GUEST_P
 
 let mainAppHref: string | null = null;
 let botsHref: string | null = null;
+// Each world also remembers its place per environment, so switching between Code and Bots never
+// crosses a server boundary: the other world opens where this environment last was.
+const mainAppHrefByEnvironment = new Map<string, string>();
+const botsHrefByEnvironment = new Map<string, string>();
+
+function selectRouteEnvironmentId(state: {
+  readonly matches: ReadonlyArray<{ readonly params?: unknown }>;
+  readonly location: { readonly pathname: string; readonly search: unknown };
+}): string | null {
+  const target = resolveThreadRouteTarget(
+    (state.matches.at(-1)?.params ?? {}) as Record<string, string | undefined>,
+  );
+  if (target?.kind === "draft") {
+    return useComposerDraftStore.getState().getDraftSession(target.draftId)?.environmentId ?? null;
+  }
+  if (target?.kind === "server") return target.threadRef.environmentId;
+  if (state.location.pathname === "/bots") {
+    const search = state.location.search as { readonly environment?: unknown };
+    if (typeof search.environment === "string" && search.environment !== "")
+      return search.environment;
+  }
+  return null;
+}
+
+function routeEnvironmentId(router: AnyRouter): string | null {
+  return selectRouteEnvironmentId(router.state);
+}
+
+/** The bot-thread redirect clears the transient thread address, so Code never returns to a URL
+ * that only ever forwarded into the bots world. */
+export function dropMainAppHref(href: string) {
+  if (mainAppHref === href) mainAppHref = null;
+  for (const [environmentId, stored] of mainAppHrefByEnvironment) {
+    if (stored === href) mainAppHrefByEnvironment.delete(environmentId);
+  }
+}
 let appModalReturnHref: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
@@ -73,10 +110,17 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    const environmentId = routeEnvironmentId(router);
+    if (!isSidebarUtilityPage(pathname)) {
+      mainAppHref = href;
+      if (environmentId !== null) mainAppHrefByEnvironment.set(environmentId, href);
+    }
     // The bots world keeps its own address — which bot was open — so the mode switcher can
     // return there exactly, just as the main app href keeps the last thread.
-    if (pathname === "/bots") botsHref = href;
+    if (pathname === "/bots") {
+      botsHref = href;
+      if (environmentId !== null) botsHrefByEnvironment.set(environmentId, href);
+    }
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.
@@ -98,14 +142,34 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
 }
 
+function useCurrentRouteEnvironmentId(): string | null {
+  return useRouterState({ select: selectRouteEnvironmentId });
+}
+
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
+  const environmentId = useCurrentRouteEnvironmentId();
+  return () => {
+    const stored = environmentId !== null ? mainAppHrefByEnvironment.get(environmentId) : undefined;
+    // A stored href for another environment would cross servers; home scoped to this one instead.
+    if (stored !== undefined) return navigate({ href: stored });
+    if (mainAppHref !== null && environmentId === null) return navigate({ href: mainAppHref });
+    return navigate({ href: "/" });
+  };
 }
 
 export function useNavigateToBots() {
   const navigate = useNavigate();
-  return () => navigate({ href: botsHref ?? "/bots" });
+  const environmentId = useCurrentRouteEnvironmentId();
+  return () => {
+    const stored = environmentId !== null ? botsHrefByEnvironment.get(environmentId) : undefined;
+    if (stored !== undefined) return navigate({ href: stored });
+    if (botsHref !== null && environmentId === null) return navigate({ href: botsHref });
+    if (environmentId !== null) {
+      return navigate({ to: "/bots", search: { environment: environmentId } });
+    }
+    return navigate({ to: "/bots" });
+  };
 }
 
 /** Leaves Settings or Usage for the page that opened it. */

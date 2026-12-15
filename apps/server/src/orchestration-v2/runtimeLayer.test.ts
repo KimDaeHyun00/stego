@@ -18,6 +18,7 @@ import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
   type ApplicationStoredEvent,
+  BotId,
   CheckpointId,
   CheckpointRef,
   CommandId,
@@ -2547,6 +2548,61 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           )).map((effect) => effect.request.type),
           ["provider-turn.start"],
         );
+      }),
+  );
+
+  it.effect.each(["live", "message"] as const)(
+    "never turns a %s bot question into a new message after restart",
+    (mode) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadId = ThreadId.make(`bot-question-${mode}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId: ProjectId.make("bot-question-project"),
+          botId: BotId.make("bot:test"),
+          title: "Bot question",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+          createdBy: "user",
+          creationSource: "server",
+        });
+        const { requestId } = yield* seedPendingQuestion(
+          threadId,
+          null,
+          mode === "live"
+            ? { type: "live", providerSessionId: ProviderSessionId.make("lost-bot-session") }
+            : { type: "message" },
+        );
+        if (mode === "message") {
+          const commandId = CommandId.make(`${threadId}:late`);
+          const attempted = yield* orchestrator
+            .dispatch({
+              type: "runtime-request.respond",
+              commandId,
+              threadId,
+              requestId,
+              answers: { color: "Blue", sizes: ["Small"] },
+            })
+            .pipe(Effect.result);
+          assert.equal(attempted._tag, "Failure");
+          assert.deepEqual(
+            yield* (yield* EffectOutbox.EffectOutboxV2).listByCommandId(commandId),
+            [],
+          );
+        }
+        yield* (yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService).reconcile(
+          "startup",
+        );
+        const recovered = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(recovered.runtimeRequests.find((r) => r.id === requestId)?.status, "expired");
+        assert.isEmpty(recovered.runs);
+        assert.isEmpty(recovered.messages);
       }),
   );
 

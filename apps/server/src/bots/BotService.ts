@@ -6,6 +6,7 @@ import {
   BotError,
   BotId,
   BotTask,
+  BotTaskAttachments,
   BotTaskId,
   CompletionReceipt,
   OrchestrationV2ProviderFailure,
@@ -34,8 +35,14 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as FileSystem from "effect/FileSystem";
+
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import { botProse } from "./botProse.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 
@@ -50,7 +57,11 @@ export class BotService extends Context.Service<
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
-    ) => Effect.Effect<BotTaskMutationResult, BotError>;
+    ) => Effect.Effect<
+      BotTaskMutationResult,
+      BotError,
+      FileSystem.FileSystem | ServerConfig.ServerConfig | DocumentText.DocumentText
+    >;
     readonly cancelTask: (
       input: BotTaskCancelInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
@@ -99,6 +110,9 @@ interface BotTaskRow {
   readonly kind: string;
   readonly reply_excerpt: string | null;
   readonly failure_detail: string | null;
+  readonly attachments_json: string | null;
+  readonly reply_to_task_id: string | null;
+  readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -109,8 +123,11 @@ const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
 const CompletionReceiptJson = Schema.fromJsonString(CompletionReceipt);
 const ProviderFailureJson = Schema.fromJsonString(OrchestrationV2ProviderFailure);
 const decodeProviderFailureJson = Schema.decodeUnknownEffect(ProviderFailureJson);
+const decodeTaskAttachments = Schema.decodeUnknownEffect(Schema.fromJsonString(BotTaskAttachments));
 const decodeCompletionReceiptJson = Schema.decodeUnknownEffect(CompletionReceiptJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
+const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelection));
+const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
 
@@ -168,13 +185,20 @@ const make = Effect.gen(function* () {
         prompt: row.prompt,
         status: row.status,
         threadId: row.thread_id,
-        plan: row.plan_text,
+        plan: botProse(row.plan_text),
         outcome: row.outcome,
         outcomeDetail,
         kind: row.kind,
-        replyExcerpt: row.reply_excerpt,
+        replyExcerpt: botProse(row.reply_excerpt),
         failureDetail:
           row.failure_detail === null ? null : yield* decodeProviderFailureJson(row.failure_detail),
+        ...(row.attachments_json === null
+          ? {}
+          : { attachments: yield* decodeTaskAttachments(row.attachments_json) }),
+        ...(row.reply_to_task_id === null ? {} : { replyToTaskId: row.reply_to_task_id }),
+        ...(row.model_selection_json === null
+          ? {}
+          : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -257,7 +281,7 @@ const make = Effect.gen(function* () {
     const avatarSeedBytes = yield* random
       .randomBytes(8)
       .pipe(Effect.mapError((cause) => botError("Could not generate bot avatar.", { cause })));
-    const avatarHue = yield* Random.nextIntBetween(0, 359);
+    const avatarHue = input.avatarHue ?? (yield* Random.nextIntBetween(0, 359));
     const now = yield* isoNow;
     const bot: Bot = {
       id,
@@ -316,6 +340,7 @@ const make = Effect.gen(function* () {
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
       planGate: input.planGate ?? existing.planGate,
+      avatarHue: input.avatarHue ?? existing.avatarHue,
       updatedAt: now,
       archivedAt,
     };
@@ -323,6 +348,7 @@ const make = Effect.gen(function* () {
       UPDATE bots
       SET name = ${bot.name},
           purpose = ${bot.purpose},
+          avatar_hue = COALESCE(${input.avatarHue ?? null}, avatar_hue),
           model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
           plan_gate = ${bot.planGate ? 1 : 0},
           updated_at = ${bot.updatedAt},
@@ -357,6 +383,9 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
         FROM bot_tasks
@@ -390,7 +419,10 @@ const make = Effect.gen(function* () {
         outcome_detail_json,
         kind,
         reply_excerpt,
-          failure_detail,
+        failure_detail,
+        attachments_json,
+        reply_to_task_id,
+        model_selection_json,
         created_at,
         completed_at
       FROM bot_tasks
@@ -412,10 +444,67 @@ const make = Effect.gen(function* () {
           botId: bot.id,
         });
       }
+      if (input.replyToTaskId !== undefined) {
+        const parent = yield* loadTask(input.replyToTaskId).pipe(
+          Effect.catchTags({
+            BotError: () => botError("This task is not waiting for an answer.", { botId: bot.id }),
+          }),
+        );
+        if (
+          input.sourceChatTaskId !== undefined ||
+          (input.kind ?? "task") !== "task" ||
+          parent.botId !== bot.id ||
+          parent.kind !== "task" ||
+          parent.status !== "done" ||
+          parent.outcome !== "needs_input"
+        ) {
+          return yield* botError("This task is not waiting for an answer.", { botId: bot.id });
+        }
+      }
       const now = yield* isoNow;
       const id = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
+      // Promoting one of the bot's own chat messages reuses that task's already-durable
+      // attachments; they are never claimed or released a second time. Validation runs before
+      // the uninterruptible region so its failures stay cheap and interruptible.
+      let attachments: BotTaskAttachments = [];
+      if (input.sourceChatTaskId !== undefined) {
+        if ((input.attachments ?? []).length > 0) {
+          return yield* botError("Send either new attachments or a chat message to promote.", {
+            botId: bot.id,
+          });
+        }
+        const source = yield* loadTask(input.sourceChatTaskId).pipe(
+          Effect.catchTags({
+            BotError: () => botError("Chat message not found.", { botId: bot.id }),
+          }),
+        );
+        if (
+          source.botId !== bot.id ||
+          source.kind !== "chat" ||
+          (input.kind ?? "task") !== "task" ||
+          source.prompt !== input.prompt
+        ) {
+          return yield* botError("Only the same chat message can be promoted to a task.", {
+            botId: bot.id,
+          });
+        }
+        attachments = [...(source.attachments ?? [])];
+      } else if ((input.attachments ?? []).length > 0) {
+        const requested = input.attachments ?? [];
+        if (
+          requested.some(
+            (attachment) =>
+              (attachment.type === "image" && attachment.source !== undefined) ||
+              !AttachmentClaims.attachmentIsPendingUpload(attachment),
+          )
+        ) {
+          return yield* botError("Attach newly uploaded images or files.", { botId: bot.id });
+        }
+      }
       // The insert reads the next ordinal in the same statement, so two enqueues cannot share one.
-      const rows = yield* sql<BotTaskRow>`
+      // Built lazily: the claimed attachment rows only exist inside the uninterruptible region.
+      const insertRows = () =>
+        sql<BotTaskRow>`
         INSERT INTO bot_tasks (
           task_id,
           bot_id,
@@ -428,6 +517,9 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
         )
@@ -443,6 +535,9 @@ const make = Effect.gen(function* () {
           NULL,
           ${input.kind ?? "task"},
           NULL,
+          ${attachments.length === 0 ? null : JSON.stringify(attachments)},
+          ${input.replyToTaskId ?? null},
+          ${JSON.stringify(bot.modelSelection)},
           ${now},
           NULL
         FROM bot_tasks
@@ -460,13 +555,36 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
       `.pipe(
-        Effect.mapError((cause) =>
-          botError("Could not queue bot task.", { botId: input.botId, cause }),
-        ),
-      );
+          Effect.mapError((cause) =>
+            botError("Could not queue bot task.", { botId: input.botId, cause }),
+          ),
+        );
+      // Claim and insert are one uninterruptible region: an interrupt between the file copy and
+      // the row acceptance would strand claimed files no row owns. The insert is the point of
+      // acceptance — its failure rolls the claims back so the pending uploads stay the client's
+      // to retry. Waking the dispatcher sits outside, after acceptance.
+      const rows = yield* Effect.gen(function* () {
+        let claimedPaths: ReadonlyArray<string> = [];
+        if (input.sourceChatTaskId === undefined && (input.attachments ?? []).length > 0) {
+          // Task ownership keeps uploads durable while the queue waits, even before the first
+          // thread exists. The claimed copies are keyed by the task id so retries never alias.
+          const claimed = yield* AttachmentClaims.claimPendingAttachments({
+            threadId: id,
+            attachments: input.attachments ?? [],
+          }).pipe(Effect.mapError((cause) => botError(cause.message, { botId: bot.id, cause })));
+          attachments = [...claimed.attachments] as BotTaskAttachments;
+          claimedPaths = claimed.claimedPaths;
+        }
+        return yield* insertRows().pipe(
+          Effect.onError(() => AttachmentClaims.releaseClaimedAttachments(claimedPaths)),
+        );
+      }).pipe(Effect.uninterruptible);
       const row = rows[0];
       if (row === undefined) {
         return yield* botError("Could not queue bot task.", { botId: input.botId });
@@ -486,6 +604,9 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
         FROM bot_tasks
@@ -526,6 +647,9 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
       `.pipe(
@@ -555,6 +679,9 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
         FROM bot_tasks
@@ -586,10 +713,15 @@ const make = Effect.gen(function* () {
     function* (input) {
       // The status guard is the compare-and-swap: racing approvals or a reject cannot both move
       // the task, and the plan edit lands in the same write as the approval it belongs to.
+      const current = yield* loadTask(input.id);
+      const approvedPlan = input.plan === undefined ? current.plan : botProse(input.plan);
+      if (current.plan === null || approvedPlan === null) {
+        return yield* botError("A plan is required for approval.", { taskId: input.id });
+      }
       const rows = yield* sql<BotTaskRow>`
         UPDATE bot_tasks
         SET status = 'active',
-            plan_text = COALESCE(${input.plan ?? null}, plan_text)
+            plan_text = ${approvedPlan}
         WHERE task_id = ${input.id}
           AND status = 'awaiting_approval'
         RETURNING
@@ -605,6 +737,9 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
       `.pipe(
@@ -623,7 +758,7 @@ const make = Effect.gen(function* () {
       const approvalConsumed =
         (task.status === "active" || task.status === "done" || task.status === "failed") &&
         task.plan !== null;
-      if (approvalConsumed && (input.plan === undefined || input.plan === task.plan)) {
+      if (approvalConsumed && (input.plan === undefined || approvedPlan === task.plan)) {
         // Retrying the same approval after its response was lost is safe; a different edit is not.
         yield* changeEvents.notify;
         return { task } satisfies BotTaskMutationResult;
@@ -658,6 +793,9 @@ const make = Effect.gen(function* () {
           kind,
           reply_excerpt,
           failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          model_selection_json,
           created_at,
           completed_at
       `.pipe(

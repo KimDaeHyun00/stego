@@ -1,0 +1,82 @@
+@media (prefers-reduced-motion: no-preference) {
+  [data-bot-avatar]:not([data-still]) [data-blink] {
+    transform-origin: center;
+    animation: stego-blink 5.8s ease-in-out var(--bot-offset) infinite;
+  }
+  [data-bot-avatar]:not([data-still]) [data-gaze] {
+    transform-origin: center;
+    animation: stego-look 8.4s ease-in-out var(--bot-offset) infinite;
+  }
+  [data-bot-avatar]:is([data-pose="13"], [data-pose="14"], [data-pose="15"])
+    :is([data-blink], [data-gaze]) {
+    animation: none;
+  }
+  [data-bot-avatar][data-face="working"]:not([data-still]) [data-gaze] {
+    animation: stego-scan 1.9s ease-in-out infinite;
+  }
+  [data-bot-avatar]:not([data-still]) {
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  [data-bot-avatar][data-large]:not([data-still]) {
+    transform-origin: 50% 70%;
+    animation: stego-curiosity 8.4s ease-in-out var(--bot-offset) infinite;
+  }
+  @media (hover: hover) {
+    button:hover [data-bot-avatar]:not([data-still]),
+    [data-bot-avatar]:not([data-still]):hover {
+      transform: translateY(-3%) rotate(5deg) scale(1.06);
+    }
+  }
+}
+
+@keyframes stego-blink {
+  0%,
+  38%,
+  41%,
+  93%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+  39.4%,
+  94.4% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes stego-look {
+  0%,
+  24%,
+  42%,
+  100% {
+    transform: translate(0);
+  }
+  27%,
+  38% {
+    transform: translate(-5%, -2%);
+  }
+}
+
+@keyframes stego-scan {
+  0%,
+  100% {
+    transform: translate(-4%, 0);
+  }
+  45%,
+  55% {
+    transform: translate(4%, 2%);
+  }
+}
+
+@keyframes stego-curiosity {
+  0%,
+  24%,
+  43%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  29%,
+  37% {
+    transform: translateY(-3%) rotate(-5deg);
+  }
+}

@@ -2,9 +2,19 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { BotsPage, type BotsSearch } from "../components/bots/BotsPage";
 
+const param = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
+
 export const Route = createFileRoute("/_chat/bots")({
   validateSearch: (raw: Record<string, unknown>): BotsSearch => ({
-    bot: typeof raw.bot === "string" && raw.bot.trim() ? raw.bot : undefined,
+    environment: param(raw.environment),
+    bot: param(raw.bot),
+    task: param(raw.task),
+    panel:
+      raw.panel === "work" || raw.panel === "changes" || raw.panel === "activity"
+        ? raw.panel
+        : undefined,
+    create: raw.create === true ? true : undefined,
   }),
   component: BotsPage,
 });

@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
+import { BotAvatar } from "./bots/BotAvatar";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@stego-dev/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@stego-dev/shared/threadPullRequests";
@@ -64,7 +65,6 @@ import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
-  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -129,7 +129,7 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
-import { botNeedsApproval, useBotsEnvironmentId } from "../state/bots";
+import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "../state/bots";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
@@ -594,7 +594,8 @@ function OpenCommandPaletteDialog(props: {
     await copyThreadReference(activeThreadReferenceCopyTarget);
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
-  const threads = filterSearchableThreads(useVisibleThreadShells());
+  const visibleShells = useVisibleThreadShells();
+  const threads = filterSearchableThreads(visibleShells);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
@@ -2042,22 +2043,45 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  // Bots join the same action list: switching, and the answer-needed state the owner must not miss.
+  const canCreateBot = useAtomValue(
+    serverEnvironment.createBot.permissionAtom(botsEnvironmentId ?? null),
+  );
+  // Bots join the same action list: switching, and the answer-needed state the owner must not
+  // miss. The workspace action exists with an empty roster too — that is where the first bot
+  // gets created.
   const paletteBots = (botsLiveQuery.data?.bots ?? []).filter((bot) => bot.archivedAt === null);
-  if (paletteBots.length > 0) {
+  if (botsEnvironmentId !== null) {
     const paletteBotTasks = botsLiveQuery.data?.tasks ?? [];
+    const waits = botRuntimeWaits(visibleShells, botsEnvironmentId);
     actionItems.push({
       kind: "action",
       value: "action:bots-workspace",
       searchTerms: ["bots", "bot", "workspace", "agents", "assistant"],
       title: gt`Open bot workspace`,
-      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      icon: <BotAvatar hue={223} className="size-5" still />,
       run: async () => {
-        await navigate({ to: "/bots", search: {} });
+        await navigate({ to: "/bots", search: { environment: botsEnvironmentId } });
       },
     });
+    if (canCreateBot) {
+      actionItems.push({
+        kind: "action",
+        value: "action:bot-create",
+        searchTerms: ["bot", "create", "new", "assistant"],
+        title: gt`Create a bot`,
+        icon: <BotAvatar hue={223} className="size-5" still />,
+        run: async () => {
+          await navigate({
+            to: "/bots",
+            search: { environment: botsEnvironmentId, create: true },
+          });
+        },
+      });
+    }
     for (const bot of paletteBots) {
-      const needsAnswer = botNeedsApproval(paletteBotTasks.filter((task) => task.botId === bot.id));
+      const botTasks = paletteBotTasks.filter((task) => task.botId === bot.id);
+      const activity = botActivity(botTasks, waits);
+      const pending = activity.pending;
       actionItems.push({
         kind: "action",
         value: `action:bot:${bot.id}`,
@@ -2065,13 +2089,25 @@ function OpenCommandPaletteDialog(props: {
           "bot",
           "switch",
           bot.name,
-          ...(needsAnswer ? ["approval", "answer", "waiting", "needs you"] : []),
+          ...(pending !== null ? ["approval", "answer", "waiting", "needs you"] : []),
         ],
-        title: needsAnswer ? gt`Answer ${{ bot: bot.name }}` : gt`Switch to ${{ bot: bot.name }}`,
-        description: needsAnswer ? gt`Waiting for your decision` : bot.purpose,
-        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        title:
+          pending !== null && activity.pendingPermission !== true
+            ? pending.status === "awaiting_approval"
+              ? gt`Approve ${{ bot: bot.name }}'s plan`
+              : gt`Answer ${{ bot: bot.name }}`
+            : gt`Switch to ${{ bot: bot.name }}`,
+        description: pending !== null ? gt`Waiting for your decision` : bot.purpose,
+        icon: <BotAvatar hue={bot.avatarHue} activity={activity} className="size-5" still />,
         run: async () => {
-          await navigate({ to: "/bots", search: { bot: bot.id } });
+          await navigate({
+            to: "/bots",
+            search: {
+              environment: botsEnvironmentId,
+              bot: bot.id,
+              ...(pending !== null ? { task: pending.id } : {}),
+            },
+          });
         },
       });
     }

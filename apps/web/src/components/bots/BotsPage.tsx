@@ -1,8 +1,9 @@
 import type { Bot } from "@stego-dev/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { BotIcon, PlusIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { PlusIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -21,19 +22,40 @@ import {
 } from "../ui/empty";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
+import { BotAvatar } from "./BotAvatar";
 import { BotDetailView } from "./BotDetailView";
 import { CreateBotDialog } from "./CreateBotDialog";
 
 export interface BotsSearch {
+  readonly environment?: string | undefined;
   readonly bot?: string | undefined;
+  readonly task?: string | undefined;
+  readonly panel?: "work" | "changes" | "activity" | undefined;
+  readonly create?: boolean | undefined;
+}
+
+const lastBotKey = (environmentId: string) => `t3code:bots:last-bot:${environmentId}`;
+
+function readLastBotId(environmentId: string): string | null {
+  try {
+    return sessionStorage.getItem(lastBotKey(environmentId));
+  } catch {
+    return null;
+  }
+}
+
+export function rememberLastBotId(environmentId: string, botId: string) {
+  try {
+    sessionStorage.setItem(lastBotKey(environmentId), botId);
+  } catch {}
 }
 
 function FirstBotEmptyState({ onCreate }: { readonly onCreate: () => void }) {
   return (
     <Empty size="hero" className="flex-1">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <BotIcon />
+        <EmptyMedia>
+          <BotAvatar hue={222} className="size-36" large />
         </EmptyMedia>
         <EmptyTitle>
           <T>Create your first bot</T>
@@ -56,37 +78,108 @@ function FirstBotEmptyState({ onCreate }: { readonly onCreate: () => void }) {
 }
 
 /**
- * The bot's home in the main panel. The roster lives in the sidebar; this page is the selected
- * bot's conversation-shaped detail, or the first-bot onboarding when there is nothing to select.
+ * The bot's home in the main panel. The URL owns the selection: environment, bot, task and panel
+ * are all address state, so a shared or restored link opens exactly what its author saw. Legacy
+ * links without an environment canonicalize in place instead of losing their target.
  */
 export function BotsPage() {
   const gt = useGT();
   const search = useSearch({ from: "/_chat/bots" });
   const navigate = useNavigate();
   const environmentId = useBotsEnvironmentId();
-  const [creating, setCreating] = useState(false);
+  const canCreate = useAtomValue(serverEnvironment.createBot.permissionAtom(environmentId ?? null));
+  const creating = search.create === true;
+  const setCreating = (open: boolean) => {
+    void navigate({
+      to: "/bots",
+      search: {
+        ...(search.environment !== undefined ? { environment: search.environment } : {}),
+        ...(search.bot !== undefined ? { bot: search.bot } : {}),
+        ...(search.task !== undefined ? { task: search.task } : {}),
+        ...(search.panel !== undefined ? { panel: search.panel } : {}),
+        ...(open ? { create: true } : {}),
+      },
+      replace: true,
+    });
+  };
   const query = useEnvironmentQuery(
     environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
   const bots = query.data?.bots ?? [];
-  const askedBot = search.bot === undefined ? null : bots.find((bot) => bot.id === search.bot);
-  const missingAskedBot = search.bot !== undefined && query.data !== null && askedBot === undefined;
-  const selectedBot = askedBot ?? null;
-  // A bare visit picks the roster's first member itself, so the address always names a bot.
-  const fallbackBot = bots.find((bot) => bot.archivedAt === null) ?? null;
-  const redirectToBot =
-    search.bot === undefined && environmentId !== null && query.data !== null && fallbackBot;
+  const tasks = query.data?.tasks ?? [];
+  const askedBot =
+    search.bot === undefined ? null : (bots.find((bot) => bot.id === search.bot) ?? null);
+  const missingAskedBot = search.bot !== undefined && query.data !== null && askedBot === null;
+  const askedTask =
+    search.task === undefined ? null : (tasks.find((task) => task.id === search.task) ?? null);
+  // A task-only link infers its owner from the snapshot; a mismatched pair never opens the
+  // other bot's data.
+  const taskOwnerBotId = askedTask?.botId ?? null;
 
-  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- canonicalizes a bare /bots visit to the first bot's address once the roster answers
+  const canonicalSearch = (() => {
+    if (environmentId === null || query.data === null) return null;
+    const next: Record<string, string | undefined> = {
+      environment: search.environment ?? environmentId,
+      bot: search.bot,
+      task: search.task,
+      panel: search.panel,
+    };
+    let changed = search.environment === undefined;
+    if (search.bot === undefined && search.task !== undefined) {
+      if (taskOwnerBotId !== null) {
+        next.bot = taskOwnerBotId;
+        changed = true;
+      }
+    } else if (search.bot === undefined) {
+      const remembered = readLastBotId(environmentId);
+      const fallback =
+        bots.find((bot) => bot.id === remembered) ??
+        bots.find((bot) => bot.archivedAt === null) ??
+        bots[0] ??
+        null;
+      if (fallback !== null) {
+        next.bot = fallback.id;
+        changed = true;
+      }
+    }
+    if (!changed) return null;
+    return {
+      ...(next.environment !== undefined ? { environment: next.environment } : {}),
+      ...(next.bot !== undefined ? { bot: next.bot } : {}),
+      ...(search.task !== undefined ? { task: search.task } : {}),
+      ...(search.panel !== undefined ? { panel: search.panel } : {}),
+      ...(search.create === true ? { create: true } : {}),
+    };
+  })();
+
+  // Canonicalization is a replace, never a push: the address correction must not add a back stop.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- canonicalizes legacy or incomplete /bots addresses once the roster answers
   useEffect(() => {
-    if (!redirectToBot) return;
-    void navigate({ to: "/bots", search: { bot: redirectToBot.id }, replace: true });
-  }, [navigate, redirectToBot]);
+    if (canonicalSearch === null) return;
+    void navigate({ to: "/bots", search: canonicalSearch, replace: true });
+  }, [navigate, canonicalSearch]);
+
+  const selectedBot = askedBot;
+  const selectedTaskBelongsElsewhere =
+    search.bot !== undefined &&
+    search.task !== undefined &&
+    askedTask !== null &&
+    taskOwnerBotId !== search.bot;
+  const selectedTaskMissing =
+    search.task !== undefined &&
+    query.data !== null &&
+    (askedTask === null || selectedTaskBelongsElsewhere);
 
   const contentArea = workspaceAreaProps("bots", 1, gt({ context: "workspace area" })`Bots`);
   const onCreated = (bot: Bot) => {
-    setCreating(false);
-    void navigate({ to: "/bots", search: { bot: bot.id } });
+    if (environmentId !== null) rememberLastBotId(environmentId, bot.id);
+    void navigate({
+      to: "/bots",
+      search: {
+        ...(environmentId !== null ? { environment: environmentId } : {}),
+        bot: bot.id,
+      },
+    });
   };
 
   return (
@@ -140,6 +233,35 @@ export function BotsPage() {
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
+      ) : selectedTaskMissing ? (
+        <Empty className="flex-1">
+          <EmptyHeader>
+            <EmptyTitle>
+              <T>That work is not available</T>
+            </EmptyTitle>
+            <EmptyDescription>
+              <T>It may belong to another bot or have been removed on another device.</T>
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void navigate({
+                  to: "/bots",
+                  search: {
+                    ...(environmentId !== null ? { environment: environmentId } : {}),
+                    ...(selectedBot !== null ? { bot: selectedBot.id } : {}),
+                  },
+                  replace: true,
+                })
+              }
+            >
+              <T>Back to the bot</T>
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : selectedBot !== null ? (
         <BotDetailView
           key={`${environmentId}:${selectedBot.id}`}
@@ -151,10 +273,10 @@ export function BotsPage() {
           <Spinner size="lg" tone="muted" />
         </div>
       )}
-      {creating && environmentId !== null ? (
+      {creating && environmentId !== null && canCreate ? (
         <CreateBotDialog
           environmentId={environmentId}
-          existingNames={bots.map((bot) => bot.name)}
+          existingBots={bots}
           onCreated={onCreated}
           onClose={() => setCreating(false)}
         />

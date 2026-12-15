@@ -5,6 +5,7 @@ import {
   BotError,
   BotId,
   BotTask,
+  BotTaskAttachments,
   BotTaskId,
   CommandId,
   CompletionOutcome,
@@ -24,7 +25,7 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
-import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
+import { botProse } from "./botProse.ts";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -113,6 +114,9 @@ interface BotTaskRow {
   readonly outcome_detail_json: string | null;
   readonly kind: string;
   readonly reply_excerpt: string | null;
+  readonly attachments_json: string | null;
+  readonly reply_to_task_id: string | null;
+  readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -128,6 +132,10 @@ const ProviderFailureJson = Schema.fromJsonString(OrchestrationV2ProviderFailure
 // Encoding a validated failure is total for the same reason.
 const encodeProviderFailureJson = Schema.encodeSync(ProviderFailureJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
+const decodeTaskAttachments = Schema.decodeUnknownEffect(Schema.fromJsonString(BotTaskAttachments));
+const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelection));
+const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
+const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -189,11 +197,18 @@ const make = Effect.gen(function* () {
         prompt: row.prompt,
         status: row.status,
         threadId: row.thread_id,
-        plan: row.plan_text,
+        plan: botProse(row.plan_text),
         outcome: row.outcome,
         outcomeDetail,
         kind: row.kind,
-        replyExcerpt: row.reply_excerpt,
+        replyExcerpt: botProse(row.reply_excerpt),
+        ...(row.attachments_json === null
+          ? {}
+          : { attachments: yield* decodeTaskAttachments(row.attachments_json) }),
+        ...(row.reply_to_task_id === null ? {} : { replyToTaskId: row.reply_to_task_id }),
+        ...(row.model_selection_json === null
+          ? {}
+          : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -248,6 +263,9 @@ const make = Effect.gen(function* () {
         outcome_detail_json,
         kind,
         reply_excerpt,
+        attachments_json,
+        reply_to_task_id,
+        model_selection_json,
         created_at,
         completed_at
       FROM bot_tasks
@@ -295,6 +313,9 @@ const make = Effect.gen(function* () {
         outcome_detail_json,
         kind,
         reply_excerpt,
+        attachments_json,
+        reply_to_task_id,
+        model_selection_json,
         created_at,
         completed_at
     `.pipe(
@@ -489,12 +510,70 @@ const make = Effect.gen(function* () {
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
     const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
     const { homeDir, memory } = yield* prepareHome(bot);
+    // The selection frozen at enqueue decides which account this task runs on, even when the
+    // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
+    const selectionBot =
+      task.modelSelection === undefined ? bot : { ...bot, modelSelection: task.modelSelection };
+    const modelSelection = yield* resolveModelSelection(selectionBot);
+    // An answer carries the question it answers server-side: the model sees request, question and
+    // answer together, while the stored user-visible message stays the owner's reply text alone.
+    let inputTask = task;
+    let replyThreadId: ThreadId | undefined;
+    if (task.replyToTaskId !== undefined) {
+      const parentRows = yield* sql<{
+        readonly prompt: string;
+        readonly outcome_detail_json: string | null;
+        readonly thread_id: string | null;
+      }>`
+        SELECT prompt, outcome_detail_json, thread_id
+        FROM bot_tasks
+        WHERE task_id = ${task.replyToTaskId}
+          AND bot_id = ${bot.id}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) =>
+          botError("Could not load the answered bot task.", {
+            botId: bot.id,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+      const parent = parentRows[0];
+      if (parent === undefined) {
+        return yield* botError("The answered bot task is no longer available.", {
+          botId: bot.id,
+          taskId: task.id,
+        });
+      }
+      const detail =
+        parent.outcome_detail_json === null
+          ? null
+          : yield* decodeCompletionReceiptJson(parent.outcome_detail_json).pipe(
+              Effect.mapError((cause) =>
+                botError("Could not read the answered task's question.", {
+                  botId: bot.id,
+                  taskId: task.id,
+                  cause,
+                }),
+              ),
+            );
+      if (parent.thread_id !== null) replyThreadId = ThreadId.make(parent.thread_id);
+      inputTask = {
+        ...task,
+        prompt: encodeUnknownJson({
+          request: parent.prompt,
+          question: detail?.summary ?? null,
+          answer: task.prompt,
+        }) as BotTask["prompt"],
+      };
+    }
     // The visible message stays the owner's words; the operating input travels server-side,
     // keyed by this dispatch's deterministic message id. Written before acceptance so no turn
     // starts bare; first write wins, so retries replay byte-identical input.
     const renderedInput = renderBotPreamble({
       bot,
-      task,
+      task: inputTask,
       homeDir,
       memory,
       platform,
@@ -518,7 +597,10 @@ const make = Effect.gen(function* () {
         ),
       );
     const text = task.prompt;
-    const candidateThreadId = task.threadId ?? (yield* latestBotThreadId(bot.id, task.kind));
+    // An answer belongs to the thread its question ran in — never to whatever unrelated task
+    // happened to run latest. Only without either pointer does the kind's latest thread apply.
+    const inheritedThreadId = task.threadId ?? replyThreadId;
+    const candidateThreadId = inheritedThreadId ?? (yield* latestBotThreadId(bot.id, task.kind));
 
     if (candidateThreadId !== undefined) {
       const shell = yield* usableShell(bot, candidateThreadId);
@@ -533,9 +615,8 @@ const make = Effect.gen(function* () {
             threadId: candidateThreadId,
             messageId,
             text,
-            attachments: [],
-            ...(bot.modelSelection === null ? {} : { modelSelection: bot.modelSelection }),
-            // Without an override the bot thread follows its current provider, as a scheduled-task thread does.
+            attachments: task.attachments ?? [],
+            modelSelection,
             mode: "queue",
             createdBy: "user",
             creationSource: "server",
@@ -551,7 +632,7 @@ const make = Effect.gen(function* () {
           );
         return { threadId: candidateThreadId, runId: sent.run.id };
       }
-      if (task.threadId !== null) {
+      if (inheritedThreadId !== undefined) {
         return yield* botError("The bot task's thread is no longer available.", {
           botId: bot.id,
           taskId: task.id,
@@ -565,7 +646,7 @@ const make = Effect.gen(function* () {
         projectId: bot.projectId,
         title: bot.name,
         titleRenamed: true,
-        modelSelection: yield* resolveModelSelection(bot),
+        modelSelection,
         // Conversation never runs with open execution rights: any mutation the model attempts
         // becomes an explicit approval request instead of silent work. Anything else would let a
         // chat turn walk around the plan gate that governs the bot's tasks.
@@ -575,7 +656,7 @@ const make = Effect.gen(function* () {
         initialMessage: {
           messageId,
           text,
-          attachments: [],
+          attachments: task.attachments ?? [],
         },
         createdBy: "user",
         creationSource: "server",
@@ -656,7 +737,9 @@ const make = Effect.gen(function* () {
           }),
         ),
       );
-    return subagentResultForRun(records, run).text;
+    const result = subagentResultForRun(records, run);
+    // A subagent fallback is diagnostic text, not a bot reply or an approvable plan.
+    return result.messageId === null && result.turnItemId === null ? "" : result.text;
   });
 
   const terminalArtifactForRun = Effect.fn("BotDispatcher.terminalArtifactForRun")(function* (
@@ -694,22 +777,19 @@ const make = Effect.gen(function* () {
 
     const text = yield* terminalTextForRun(task, threadId, run);
     if (task.kind === "chat") {
-      // Conversation never asks for a receipt, but a session habit can produce one anyway; what
-      // the owner reads is the prose alone.
-      const prose = completionReceiptDisplay(text).text.trim();
       return {
         type: "finish" as const,
         status: "done" as const,
         completion: {
           outcome: null,
           outcomeDetail: null,
-          replyExcerpt: prose.length === 0 ? null : prose,
+          replyExcerpt: botProse(text),
           failureDetail: null,
         },
       };
     }
     if (task.status === "planning") {
-      const extraction = planArtifacts.extract(text);
+      const extraction = planArtifacts.extract(botProse(text) ?? "");
       if (extraction.type === "plan") {
         return { type: "park" as const, plan: extraction.plan };
       }
@@ -725,7 +805,12 @@ const make = Effect.gen(function* () {
           outcome: "failed" as const,
           outcomeDetail: null,
           replyExcerpt: null,
-          failureDetail: null,
+          failureDetail: {
+            class: "validation_error" as const,
+            code: "bot_plan_missing",
+            message: "The bot did not return a usable plan. No execution was started.",
+            retryable: true,
+          },
         },
       };
     }

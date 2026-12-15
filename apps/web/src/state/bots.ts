@@ -1,16 +1,39 @@
-import type { BotTask } from "@stego-dev/contracts";
-import type { EnvironmentId } from "@stego-dev/contracts";
+import type { BotTask, BotTaskKind, EnvironmentId } from "@stego-dev/contracts";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
+import { useRouterState } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 
+import type { ComposerFileAttachment, ComposerImageAttachment } from "../composerDraftStore";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "./environments";
 
 /**
- * Bots live on one server, so the UI follows the primary environment while it is connected and
- * otherwise the first connection. Most users run exactly one server, where this is always it.
+ * The URL owns the environment choice: an explicit `?environment=` that names a connected server
+ * wins outright and never falls back to another server when unavailable. Without it the bots
+ * world follows the thread the code world is looking at, then the primary/first connection.
  */
 export function useBotsEnvironmentId(): EnvironmentId | null {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const connectedIds = useConnectedEnvironmentIds();
+  const explicitEnvironment = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/bots"
+        ? (state.location.search as { readonly environment?: unknown }).environment
+        : undefined,
+  });
+  const threadRouteEnvironment = useRouterState({
+    select: (state) =>
+      (state.matches.at(-1)?.params as { readonly environmentId?: string } | undefined)
+        ?.environmentId,
+  });
+  if (typeof explicitEnvironment === "string" && explicitEnvironment !== "") {
+    return connectedIds.find((id) => id === explicitEnvironment) ?? null;
+  }
+  if (
+    typeof threadRouteEnvironment === "string" &&
+    connectedIds.includes(threadRouteEnvironment as EnvironmentId)
+  ) {
+    return threadRouteEnvironment as EnvironmentId;
+  }
   if (primaryEnvironmentId !== null && connectedIds.includes(primaryEnvironmentId)) {
     return primaryEnvironmentId;
   }
@@ -46,22 +69,88 @@ export function groupBotTasks(tasks: ReadonlyArray<BotTask>): BotTaskGroups {
   return { awaitingApproval, actives, queued, finished };
 }
 
-/** The sidebar dot: any active task anywhere in the list means the bot is working. */
-export function botIsWorking(tasks: ReadonlyArray<BotTask>): boolean {
-  return tasks.some((task) => task.status === "active" || task.status === "planning");
+/**
+ * The requests still waiting on the owner: plans awaiting approval, plus questions whose
+ * needs-input task finished without any non-cancelled answer row pointing back at them. Shared
+ * by the sidebar, palette, notifications and conversation so they never disagree.
+ */
+export function pendingBotRequests(tasks: readonly BotTask[]): ReadonlyArray<BotTask> {
+  const answered = new Set(
+    tasks
+      .filter((task) => task.status !== "cancelled" && task.replyToTaskId !== undefined)
+      .map((task) => task.replyToTaskId),
+  );
+  return tasks
+    .filter(
+      (task) =>
+        task.status === "awaiting_approval" ||
+        (task.status === "done" && task.outcome === "needs_input" && !answered.has(task.id)),
+    )
+    .toSorted((left, right) => left.ordinal - right.ordinal);
 }
 
-/** The sidebar dot: an approved-plan decision is owner work, not bot work. */
-export function botNeedsApproval(tasks: ReadonlyArray<BotTask>): boolean {
-  if (tasks.some((task) => task.status === "awaiting_approval")) return true;
-  // A needs-input ending waits on the owner only until they answer — and since the bot's queue
-  // is serial, any newer task is that answer, so only the latest task can hold the state.
-  const latest = tasks.reduce(
-    (best, task) => (best === null || task.ordinal > best.ordinal ? task : best),
-    null as BotTask | null,
-  );
-  return latest !== null && latest.status === "done" && latest.outcome === "needs_input";
+type BotWaitShell = Pick<
+  EnvironmentThreadShell,
+  "id" | "environmentId" | "botId" | "latestRun" | "hasPendingApprovals" | "hasPendingUserInput"
+>;
+
+/** Live waits never land in the task table: a bot thread blocked on a permission or question
+ * reads them off the lightweight shell its run already publishes. */
+export function botRuntimeWaits(
+  shells: readonly BotWaitShell[],
+  environmentId: EnvironmentId | null,
+) {
+  const waits = new Map<BotWaitShell["id"], BotWaitShell>();
+  for (const shell of shells) {
+    if (
+      shell.environmentId !== environmentId ||
+      !shell.botId ||
+      (!shell.hasPendingApprovals && !shell.hasPendingUserInput)
+    )
+      continue;
+    const status = shell.latestRun?.status;
+    if (
+      status === "running" ||
+      status === "waiting" ||
+      status === "preparing" ||
+      status === "starting"
+    )
+      waits.set(shell.id, shell);
+  }
+  return waits;
 }
+
+export function botActivity(
+  tasks: readonly BotTask[],
+  waits?: ReadonlyMap<BotWaitShell["id"], BotWaitShell>,
+) {
+  let latest: BotTask | null = null;
+  let pending: BotTask | null = pendingBotRequests(tasks)[0] ?? null;
+  let working = false;
+  let needsApproval = false;
+  let pendingPermission = false;
+  for (const task of tasks) {
+    if (latest === null || task.ordinal > latest.ordinal) latest = task;
+    if (task.status === "awaiting_approval") needsApproval = true;
+    if (task.status !== "active" && task.status !== "planning") continue;
+    working = true;
+    const wait = task.threadId === null ? undefined : waits?.get(task.threadId);
+    if (!wait || wait.botId !== task.botId) continue;
+    if (wait.hasPendingApprovals) needsApproval = true;
+    if (pending === null || task.ordinal < pending.ordinal) {
+      pending = task;
+      pendingPermission = wait.hasPendingApprovals;
+    }
+  }
+  return {
+    latest,
+    working,
+    needsApproval,
+    pending,
+    pendingPermission,
+  };
+}
+export type BotActivity = ReturnType<typeof botActivity>;
 
 /** Fills the creation dialog: "New bot", then "New bot 2" and up past names already taken. */
 export function nextDefaultBotName(existingNames: ReadonlyArray<string>, base: string): string {
@@ -73,47 +162,96 @@ export function nextDefaultBotName(existingNames: ReadonlyArray<string>, base: s
   }
 }
 
-const composerDrafts = new Map<string, string>();
-const composerDraftListeners = new Set<() => void>();
+export type BotDraft = {
+  readonly text: string;
+  /** Collapsed cursor offset, updated together with the text so a kind switch restores both. */
+  readonly cursor: number;
+  readonly attachments: ReadonlyArray<ComposerImageAttachment | ComposerFileAttachment>;
+  readonly sending: boolean;
+  readonly preparing: boolean;
+};
 
-function subscribeComposerDrafts(listener: () => void) {
-  composerDraftListeners.add(listener);
-  return () => {
-    composerDraftListeners.delete(listener);
-  };
-}
+const EMPTY: BotDraft = {
+  text: "",
+  cursor: 0,
+  attachments: [],
+  sending: false,
+  preparing: false,
+};
 
 /**
- * Composer drafts keyed per bot: switching between code and bot mode — or between bots — unmounts
- * the detail view, and a half-written instruction must survive that round trip. Module lifetime is
- * the scope (the same memory the main-app location uses); an app restart starts clean.
+ * `[environmentId, botId]` holds the selected kind; `[environmentId, botId, kind]` holds that
+ * kind's text, attachments and in-flight flags, so chat and task drafts never overwrite one
+ * another and a mid-send remount still blocks the duplicate.
  */
-export function useBotComposerDraft(key: string) {
-  const draft = useSyncExternalStore(subscribeComposerDrafts, () => composerDrafts.get(key) ?? "");
-  const setDraft = (next: string) => {
-    if (next === "") composerDrafts.delete(key);
-    else composerDrafts.set(key, next);
-    for (const listener of composerDraftListeners) listener();
-  };
-  return [draft, setDraft] as const;
+export function botComposerParentKey(environmentId: string, botId: string): string {
+  return JSON.stringify([environmentId, botId]);
 }
 
-const composerKinds = new Map<string, "chat" | "task">();
-const composerKindListeners = new Set<() => void>();
+export function botComposerDraftKey(
+  environmentId: string,
+  botId: string,
+  kind: BotTaskKind,
+): string {
+  return JSON.stringify([environmentId, botId, kind]);
+}
 
-function subscribeComposerKinds(listener: () => void) {
-  composerKindListeners.add(listener);
+/** An answer draft is keyed by the question it answers, so it never overwrites chat or task text. */
+export function botComposerReplyKey(environmentId: string, botId: string, taskId: string): string {
+  return JSON.stringify([environmentId, botId, "reply", taskId]);
+}
+
+const drafts = new Map<string, BotDraft>();
+const kinds = new Map<string, BotTaskKind>();
+const listeners = new Set<() => void>();
+
+function notifyComposerDrafts() {
+  for (const listener of listeners) listener();
+}
+
+function subscribeComposerDrafts(listener: () => void) {
+  listeners.add(listener);
   return () => {
-    composerKindListeners.delete(listener);
+    listeners.delete(listener);
   };
 }
 
-/** Whether the composer speaks casually or assigns work: survives the same unmounts drafts do. */
-export function useBotComposerKind(key: string) {
-  const kind = useSyncExternalStore(subscribeComposerKinds, () => composerKinds.get(key) ?? "chat");
-  const setKind = (next: "chat" | "task") => {
-    composerKinds.set(key, next);
-    for (const listener of composerKindListeners) listener();
-  };
-  return [kind, setKind] as const;
+function isDefaultOnlyDraft(draft: BotDraft): boolean {
+  return (
+    draft.text === "" &&
+    draft.cursor === 0 &&
+    draft.attachments.length === 0 &&
+    draft.sending === false &&
+    draft.preparing === false
+  );
+}
+
+export function getBotDraft(key: string): BotDraft {
+  return drafts.get(key) ?? EMPTY;
+}
+
+export function patchBotDraft(key: string, patch: Partial<BotDraft>): void {
+  const next = { ...getBotDraft(key), ...patch };
+  if (isDefaultOnlyDraft(next)) drafts.delete(key);
+  else drafts.set(key, next);
+  notifyComposerDrafts();
+}
+
+export function getBotKind(parentKey: string): BotTaskKind {
+  return kinds.get(parentKey) ?? "chat";
+}
+
+function setBotKind(parentKey: string, kind: BotTaskKind): void {
+  if (kind === "chat") kinds.delete(parentKey);
+  else kinds.set(parentKey, kind);
+  notifyComposerDrafts();
+}
+
+export function useBotComposerDraft(key: string): BotDraft {
+  return useSyncExternalStore(subscribeComposerDrafts, () => getBotDraft(key));
+}
+
+export function useBotComposerKind(parentKey: string) {
+  const kind = useSyncExternalStore(subscribeComposerDrafts, () => getBotKind(parentKey));
+  return [kind, (next: BotTaskKind) => setBotKind(parentKey, next)] as const;
 }

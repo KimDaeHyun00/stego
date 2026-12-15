@@ -39,7 +39,11 @@ export function threadNotificationTag(environmentId: EnvironmentId, threadId: Th
 let originalFavicon: HTMLLinkElement | undefined;
 let badgeFavicon: HTMLLinkElement | undefined;
 
-export function setNotificationBadge(count: number) {
+const badgeCounts = { threads: 0, bots: 0 };
+
+export function setNotificationBadge(value: number, source: "threads" | "bots" = "threads") {
+  badgeCounts[source] = value;
+  const count = badgeCounts.threads + badgeCounts.bots;
   const bridge = window.desktopBridge;
   let image: string | null = null;
   if (count > 0 && (!bridge || bridge.getClientPlatform() === "win32")) {
