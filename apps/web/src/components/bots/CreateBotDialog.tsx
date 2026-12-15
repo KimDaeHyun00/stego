@@ -2,11 +2,17 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@stego-dev/client-runtime/state/runtime";
-import type { Bot, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, EnvironmentId, ModelSelection } from "@stego-dev/contracts";
+import { createModelSelection } from "@stego-dev/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { serverEnvironment } from "~/state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useAtomValue } from "@effect/atom-react";
+import { providerInstanceEntriesFor } from "~/providerInstances";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { nextDefaultBotName } from "~/state/bots";
 import { useProjects } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -70,6 +76,24 @@ export function CreateBotDialog({
       ? null
       : (workspaceProjects.find((project) => project.id === workspaceValue) ?? null);
 
+  const settings = useEnvironmentSettings(environmentId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const [modelSelection, setModelSelection] = useState<ModelSelection | null>(null);
+  // Null rides the project and environment defaults at dispatch — the zero-config path.
+  const instanceEntries = providerInstanceEntriesFor(
+    providers,
+    settings,
+    selectedProject?.id ?? null,
+  );
+  const activeInstanceId = modelSelection?.instanceId ?? instanceEntries[0]?.instanceId ?? null;
+  const modelOptionsByInstance = getCustomModelOptionsByInstance(
+    settings,
+    providers,
+    activeInstanceId,
+    modelSelection?.model ?? null,
+  );
+
   // A filled name reads as a placeholder the first keystroke replaces, not a field to clear.
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- selects the pre-filled name's text in the DOM input once on mount
   useEffect(() => {
@@ -95,6 +119,7 @@ export function CreateBotDialog({
         name: trimmedName,
         ...(purpose.trim().length > 0 ? { purpose: purpose.trim() } : {}),
         ...(selectedProject !== null ? { projectId: selectedProject.id } : {}),
+        ...(modelSelection !== null ? { modelSelection } : {}),
         planGate,
       },
     });
@@ -204,6 +229,55 @@ export function CreateBotDialog({
                     projects. Pick a project if the work should happen there.
                   </T>
                 )}
+              </p>
+            </div>
+            <div className="grid gap-1.5">
+              <Label id={`${formId}-model-label`}>
+                <T>Model</T>{" "}
+                <span className="font-normal text-muted-foreground">
+                  <T>optional</T>
+                </span>
+              </Label>
+              <div className="flex items-center gap-2" aria-labelledby={`${formId}-model-label`}>
+                {activeInstanceId !== null ? (
+                  <ProviderModelPicker
+                    environmentId={environmentId}
+                    activeInstanceId={activeInstanceId}
+                    model={modelSelection?.model ?? ""}
+                    lockedProvider={null}
+                    instanceEntries={instanceEntries}
+                    modelOptionsByInstance={modelOptionsByInstance}
+                    isComposerOwned={false}
+                    {...(modelSelection === null ? { triggerLabel: gt`Automatic` } : {})}
+                    onInstanceModelChange={(instanceId, model, selection) => {
+                      const next = createModelSelection(instanceId, model);
+                      setModelSelection(
+                        selection?.poolId === undefined
+                          ? next
+                          : { ...next, poolId: selection.poolId },
+                      );
+                    }}
+                  />
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    <T>No providers yet. The bot uses whatever you connect later.</T>
+                  </span>
+                )}
+                {modelSelection !== null ? (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                    onClick={() => setModelSelection(null)}
+                  >
+                    <T>Use automatic</T>
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                <T>
+                  Automatic rides the project and environment defaults. Pick a model or account only
+                  when this bot should always use it.
+                </T>
               </p>
             </div>
             <label
