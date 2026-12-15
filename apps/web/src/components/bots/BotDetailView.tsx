@@ -25,6 +25,7 @@ import {
   SendIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
 import { BotWorkPanel } from "./BotWorkPanel";
@@ -402,9 +403,13 @@ ${bot.id}`);
     (project) => project.environmentId === environmentId && project.id === bot.projectId,
   );
   const modelSettings = useEnvironmentSettings(environmentId);
-  const modelProviders =
-    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const modelProvidersValue = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
+  const modelProviders = modelProvidersValue ?? EMPTY_SERVER_PROVIDERS;
+  // Undefined means the providers frame has not arrived yet — an empty list only means "no
+  // models" once the server has actually answered, otherwise the banner flashes on every load.
+  const providersLoaded = modelProvidersValue !== undefined;
   const instanceEntries = providerInstanceEntriesFor(modelProviders, modelSettings, bot.projectId);
+  const noModelsConnected = providersLoaded && instanceEntries.length === 0;
   const activeInstanceId = bot.modelSelection?.instanceId ?? instanceEntries[0]?.instanceId ?? null;
   const modelOptionsByInstance = getCustomModelOptionsByInstance(
     modelSettings,
@@ -424,6 +429,7 @@ ${bot.id}`);
   };
   // The subscription frame carries dispatcher progress (claims, approvals, completions) the
   // moment it commits — no polling; mutations republish server-side as well.
+  const navigate = useNavigate();
   const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const archived = bot.archivedAt !== null;
   const botTasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === bot.id);
@@ -663,6 +669,22 @@ ${bot.id}`);
               <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                 <T>You do not have permission to run bots on this environment.</T>
               </p>
+            ) : noModelsConnected ? (
+              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                <T>
+                  No models are connected, so this bot cannot run yet. Connect or enable a provider
+                  in settings, then send.
+                </T>{" "}
+                <button
+                  type="button"
+                  className="font-medium text-foreground underline underline-offset-2"
+                  onClick={() =>
+                    void navigate({ to: "/settings/providers", search: { environmentId } })
+                  }
+                >
+                  <T>Open provider settings</T>
+                </button>
+              </p>
             ) : null}
             {actives.map((task) => (
               <ActiveTaskRow
@@ -760,7 +782,7 @@ ${bot.id}`);
                 placeholder={gt`Message ${{ bot: bot.name }}`}
                 aria-label={gt`Message ${{ bot: bot.name }}`}
                 rows={1}
-                disabled={archived || !canOperate}
+                disabled={archived || !canOperate || noModelsConnected}
                 className="max-h-40 flex-1"
                 onKeyDown={(event) => {
                   if (
@@ -778,7 +800,13 @@ ${bot.id}`);
                 type="submit"
                 size="icon-sm"
                 className="m-1.5 shrink-0"
-                disabled={draft.trim().length === 0 || sending || archived || !canOperate}
+                disabled={
+                  draft.trim().length === 0 ||
+                  sending ||
+                  archived ||
+                  !canOperate ||
+                  noModelsConnected
+                }
                 aria-label={composerKind === "chat" ? gt`Send message` : gt`Send task`}
               >
                 {sending ? <Spinner size="sm" /> : <SendIcon className="size-4" />}

@@ -10297,6 +10297,8 @@
   "d690e0e10626d25e": "This bot is archived. Unarchive it to hand it work.",
   "c50fb39dac89d30f": "This bot is archived. Unarchive it from the menu to continue the conversation.",
   "bcdcacc4db2c3c2e": "You do not have permission to run bots on this environment.",
+  "0b96624c073263be": "No models are connected, so this bot cannot run yet. Connect or enable a provider in settings, then send.",
+  "a39b3e2b6f397738": "Open provider settings",
   "89c133b9421d4e2d": "Use automatic",
   "c28c53f83c0a4379": "Answer needed",
   "8d7f717587d4fea0": "Open bot",
