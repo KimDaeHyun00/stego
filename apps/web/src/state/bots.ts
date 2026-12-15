@@ -90,3 +90,23 @@ export function useBotComposerDraft(key: string) {
   };
   return [draft, setDraft] as const;
 }
+
+const composerKinds = new Map<string, "chat" | "task">();
+const composerKindListeners = new Set<() => void>();
+
+function subscribeComposerKinds(listener: () => void) {
+  composerKindListeners.add(listener);
+  return () => {
+    composerKindListeners.delete(listener);
+  };
+}
+
+/** Whether the composer speaks casually or assigns work: survives the same unmounts drafts do. */
+export function useBotComposerKind(key: string) {
+  const kind = useSyncExternalStore(subscribeComposerKinds, () => composerKinds.get(key) ?? "chat");
+  const setKind = (next: "chat" | "task") => {
+    composerKinds.set(key, next);
+    for (const listener of composerKindListeners) listener();
+  };
+  return [kind, setKind] as const;
+}

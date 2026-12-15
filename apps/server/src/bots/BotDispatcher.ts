@@ -23,6 +23,7 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
+import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -658,13 +659,16 @@ const make = Effect.gen(function* () {
 
     const text = yield* terminalTextForRun(task, threadId, run);
     if (task.kind === "chat") {
+      // Conversation never asks for a receipt, but a session habit can produce one anyway; what
+      // the owner reads is the prose alone.
+      const prose = completionReceiptDisplay(text).text.trim();
       return {
         type: "finish" as const,
         status: "done" as const,
         completion: {
           outcome: null,
           outcomeDetail: null,
-          replyExcerpt: text.trim().length === 0 ? null : text.trim(),
+          replyExcerpt: prose.length === 0 ? null : prose,
         },
       };
     }

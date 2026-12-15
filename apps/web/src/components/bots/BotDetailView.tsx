@@ -4,7 +4,6 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@stego-dev/client-runtime/state/runtime";
-import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import {
   BOT_PLAN_MAX_LENGTH,
   type Bot,
@@ -27,7 +26,7 @@ import { useState } from "react";
 import { BotConversation } from "./BotConversation";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
-import { groupBotTasks, useBotComposerDraft } from "~/state/bots";
+import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -336,6 +335,8 @@ export function BotDetailView({
   const gt = useGT();
   const [draft, setDraft] = useBotComposerDraft(`${environmentId}
 ${bot.id}`);
+  const [composerKind, setComposerKind] = useBotComposerKind(`${environmentId}
+${bot.id}`);
   const [sending, setSending] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
@@ -372,19 +373,18 @@ ${bot.id}`);
     { key: `bot-detail:${bot.id}`, intervalMs: LIVE_REFRESH_MIN_INTERVAL_MS },
   );
   const archived = bot.archivedAt !== null;
-  const { awaitingApproval, actives, queued, finished } = groupBotTasks(
-    tasksQuery.data?.tasks ?? [],
-  );
-  const latestThreadId =
-    (tasksQuery.data?.tasks ?? []).findLast((task) => task.threadId !== null)?.threadId ?? null;
-  const conversationRef =
-    latestThreadId === null ? null : scopeThreadRef(environmentId, latestThreadId);
+  const groups = groupBotTasks(tasksQuery.data?.tasks ?? []);
+  const { actives, queued } = groups;
+  const finished = groups.finished.filter((task) => task.kind === "task");
 
   const send = async () => {
     const prompt = draft.trim();
     if (prompt.length === 0 || sending || archived) return;
     setSending(true);
-    const result = await enqueueTask({ environmentId, input: { botId: bot.id, prompt } });
+    const result = await enqueueTask({
+      environmentId,
+      input: { botId: bot.id, prompt, kind: composerKind },
+    });
     setSending(false);
     if (result._tag === "Success") {
       setDraft("");
@@ -501,25 +501,21 @@ ${bot.id}`);
         </div>
       ) : null}
 
-      {conversationRef !== null ? (
+      {(tasksQuery.data?.tasks ?? []).length > 0 ? (
         <BotConversation
-          threadRef={conversationRef}
-          trailing={
-            awaitingApproval.length > 0 ? (
-              <div className="flex flex-col gap-2 self-stretch">
-                {awaitingApproval.map((task) => (
-                  <AwaitingApprovalTaskRow
-                    key={task.id}
-                    task={task}
-                    approving={approvingId === task.id}
-                    rejecting={rejectingId === task.id}
-                    onApprove={(next, editedPlan) => void approve(next, editedPlan)}
-                    onReject={(next) => void reject(next)}
-                  />
-                ))}
-              </div>
-            ) : null
-          }
+          tasks={tasksQuery.data?.tasks ?? []}
+          environmentId={environmentId}
+          renderApprovalCard={(task) => (
+            <div className="self-stretch">
+              <AwaitingApprovalTaskRow
+                task={task}
+                approving={approvingId === task.id}
+                rejecting={rejectingId === task.id}
+                onApprove={(next, editedPlan) => void approve(next, editedPlan)}
+                onReject={(next) => void reject(next)}
+              />
+            </div>
+          )}
         />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
@@ -550,6 +546,34 @@ ${bot.id}`);
               ))}
             </ul>
           ) : null}
+          <div
+            role="group"
+            aria-label={gt({ context: "bot composer mode" })`Message or task`}
+            className="flex items-center gap-0.5 self-start rounded-lg border border-border/70 bg-muted/40 p-0.5"
+          >
+            {(
+              [
+                ["chat", gt({ context: "bot composer mode" })`Chat`],
+                ["task", gt({ context: "bot composer mode" })`Task`],
+              ] as const
+            ).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={composerKind === kind}
+                onClick={() => setComposerKind(kind)}
+                className={cn(
+                  "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors",
+                  "focus-visible:ring-2 focus-visible:ring-inset",
+                  composerKind === kind
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <form
             className="flex items-end gap-2 rounded-xl border border-input bg-background shadow-xs/5 has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/24 dark:bg-input/32"
             onSubmit={(event) => {
@@ -583,7 +607,7 @@ ${bot.id}`);
               size="icon-sm"
               className="m-1.5 shrink-0"
               disabled={draft.trim().length === 0 || sending || archived || !canOperate}
-              aria-label={gt`Send task`}
+              aria-label={composerKind === "chat" ? gt`Send message` : gt`Send task`}
             >
               {sending ? <Spinner size="sm" /> : <SendIcon className="size-4" />}
             </Button>
