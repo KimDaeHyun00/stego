@@ -547,7 +547,11 @@ ${bot.id}`);
         </div>
       ) : null}
 
-      {(tasksQuery.data?.tasks ?? []).length > 0 ? (
+      {tasksQuery.isPending && tasksQuery.data === null ? (
+        <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
+          <Spinner size="sm" />
+        </div>
+      ) : (tasksQuery.data?.tasks ?? []).length > 0 ? (
         <BotConversation
           tasks={tasksQuery.data?.tasks ?? []}
           environmentId={environmentId}
@@ -577,6 +581,15 @@ ${bot.id}`);
 
       <div className="shrink-0 px-5 pb-5 sm:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+          {archived ? (
+            <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <T>This bot is archived. Unarchive it from the menu to continue the conversation.</T>
+            </p>
+          ) : !canOperate ? (
+            <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <T>You do not have permission to run bots on this environment.</T>
+            </p>
+          ) : null}
           {actives.map((task) => (
             <ActiveTaskRow
               key={task.id}

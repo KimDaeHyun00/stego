@@ -9442,6 +9442,8 @@
   "136bc1edf9d91b50": "Unarchive bot",
   "e96559314a34fab7": "Archive bot",
   "d690e0e10626d25e": "This bot is archived. Unarchive it to hand it work.",
+  "c50fb39dac89d30f": "This bot is archived. Unarchive it from the menu to continue the conversation.",
+  "bcdcacc4db2c3c2e": "You do not have permission to run bots on this environment.",
   "c28c53f83c0a4379": "Answer needed",
   "8d7f717587d4fea0": "Open bot",
   "94ab99b77acfd9d2": [["bot"], " (archived)"],
