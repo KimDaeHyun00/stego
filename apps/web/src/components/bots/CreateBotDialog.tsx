@@ -235,7 +235,7 @@ export function CreateBotDialog({
                     type="button"
                     onClick={() => fillSuggestion(suggestion.id)}
                     className={cn(
-                      "cursor-pointer rounded-lg border border-border px-2.5 py-2 text-left text-xs font-medium text-foreground/80 transition-colors",
+                      "cursor-pointer rounded-lg border border-border px-2.5 py-2 text-left text-xs font-medium text-foreground/80 transition-colors motion-reduce:transition-none",
                       "hover:border-foreground/25 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none",
                     )}
                   >

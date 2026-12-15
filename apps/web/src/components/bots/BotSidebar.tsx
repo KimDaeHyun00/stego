@@ -62,7 +62,7 @@ function BotSidebarRow({
         aria-label={label}
         onClick={() => onActivate(bot.id)}
         className={cn(
-          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors",
+          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11",
           "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset",
           "data-[active=true]:bg-sidebar-row-selected data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground",
           archived && "opacity-55",
@@ -227,7 +227,7 @@ export function BotSidebar() {
               <button
                 type="button"
                 onClick={() => setCreating(true)}
-                className="flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-sidebar-border px-2.5 py-1.5 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                className="flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-sidebar-border px-2.5 py-1.5 text-2xs font-medium text-sidebar-muted-foreground transition-colors motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
               >
                 <PlusIcon className="-mx-0.5 size-3" />
                 <T>Create your first bot</T>

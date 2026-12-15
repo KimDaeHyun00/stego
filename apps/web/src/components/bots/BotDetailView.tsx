@@ -627,7 +627,7 @@ ${bot.id}`);
                 aria-pressed={composerKind === kind}
                 onClick={() => setComposerKind(kind)}
                 className={cn(
-                  "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors",
+                  "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11 pointer-coarse:px-4",
                   "focus-visible:ring-2 focus-visible:ring-inset",
                   composerKind === kind
                     ? "bg-background text-foreground shadow-xs"
