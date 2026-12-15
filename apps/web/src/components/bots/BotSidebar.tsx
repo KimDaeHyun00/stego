@@ -36,6 +36,7 @@ function BotSidebarRow({
   working,
   needsApproval,
   archived,
+  statusKnown,
   isRouteActive,
   onActivate,
 }: {
@@ -43,6 +44,7 @@ function BotSidebarRow({
   readonly working: boolean;
   readonly needsApproval: boolean;
   readonly archived: boolean;
+  readonly statusKnown: boolean;
   readonly isRouteActive: boolean;
   readonly onActivate: (botId: BotId) => void;
 }) {
@@ -70,18 +72,37 @@ function BotSidebarRow({
       >
         <BotAvatar bot={bot} className="size-5" textClassName="text-3xs" />
         <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-        {archived ? null : (
-          <span
-            aria-hidden
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              needsApproval
-                ? "bg-warning"
+        {archived || !statusKnown ? null : (
+          <>
+            <span
+              aria-hidden
+              className={cn(
+                "shrink-0 text-2xs",
+                needsApproval
+                  ? "text-warning"
+                  : working
+                    ? "text-stego-cobalt"
+                    : "text-sidebar-muted-foreground/70",
+              )}
+            >
+              {needsApproval
+                ? gt({ context: "bot sidebar row status" })`Needs approval`
                 : working
-                  ? "bg-stego-cobalt"
-                  : "bg-sidebar-muted-foreground/40",
-            )}
-          />
+                  ? gt({ context: "bot sidebar row status" })`Working`
+                  : gt({ context: "bot sidebar row status" })`Idle`}
+            </span>
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                needsApproval
+                  ? "bg-warning"
+                  : working
+                    ? "bg-stego-cobalt"
+                    : "bg-sidebar-muted-foreground/40",
+              )}
+            />
+          </>
         )}
       </button>
     </li>
@@ -151,6 +172,7 @@ export function BotSidebar() {
         bot={bot}
         working={tasks !== undefined && botIsWorking(tasks)}
         needsApproval={tasks !== undefined && botNeedsApproval(tasks)}
+        statusKnown={tasksQuery.data !== undefined}
         archived={archived}
         isRouteActive={routeBotId === bot.id}
         onActivate={activate}
