@@ -496,6 +496,7 @@ import {
   BotError,
   BotListInput,
   BotListResult,
+  BotSubscriptionSnapshot,
   BotMutationResult,
   BotTaskApproveInput,
   BotTaskCancelInput,
@@ -725,6 +726,7 @@ export const WS_METHODS = {
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
+  botsSubscribe: "bots.subscribe",
   botsList: "bots.list",
   botsCreate: "bots.create",
   botsUpdate: "bots.update",
@@ -2705,6 +2707,13 @@ const WsScheduledTasksGetWebhookDeliveryRpc = Rpc.make(
   },
 );
 
+const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
+  payload: BotListInput,
+  success: BotSubscriptionSnapshot,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
   payload: BotListInput,
   success: BotListResult,
@@ -2882,6 +2891,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
+  WsBotsSubscribeRpc,
   WsBotsListRpc,
   WsBotsCreateRpc,
   WsBotsUpdateRpc,

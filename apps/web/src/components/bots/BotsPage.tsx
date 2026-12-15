@@ -66,7 +66,7 @@ export function BotsPage() {
   const environmentId = useBotsEnvironmentId();
   const [creating, setCreating] = useState(false);
   const query = useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.botsList({ environmentId, input: {} }),
+    environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
   const bots = query.data?.bots ?? [];
   const askedBot = search.bot === undefined ? null : bots.find((bot) => bot.id === search.bot);

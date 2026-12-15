@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
+import * as BotChangeEvents from "./BotChangeEvents.ts";
 import * as BotService from "./BotService.ts";
 
 const persistenceLayer = SqlitePersistence.layerMemory;
@@ -29,6 +30,7 @@ const dependencies = Layer.mergeAll(
   Layer.mock(BotDispatcher.BotDispatcher)({
     wake: () => Effect.void,
   }),
+  BotChangeEvents.layer,
 );
 const serviceLayer = Layer.mergeAll(
   BotService.layer.pipe(Layer.provide(dependencies)),

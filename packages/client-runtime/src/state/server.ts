@@ -2672,7 +2672,12 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
-    // Bots read once and read again after a mutation bumps the revision; nothing streams yet.
+    // The roster and every task in one pushed frame: dispatcher progress (claims, approvals,
+    // completions) reaches the client without polling, unlike the mutation-revision queries below.
+    botsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:bots:live",
+      tag: WS_METHODS.botsSubscribe,
+    }),
     botsList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:bots:list",
       tag: WS_METHODS.botsList,

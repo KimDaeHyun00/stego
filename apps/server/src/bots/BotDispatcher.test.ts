@@ -24,6 +24,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
+import * as BotChangeEvents from "./BotChangeEvents.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -69,6 +70,7 @@ function makeTestLayer(input: {
   const executionDependencies = Layer.mergeAll(
     SqlitePersistence.layerMemory,
     BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    BotChangeEvents.layer,
     NodeServices.layer,
     Layer.mock(ServerConfig.ServerConfig)({ baseDir: input.baseDir } as never),
     Layer.mock(ProjectService.ProjectService)({
@@ -172,6 +174,7 @@ function makeTestLayer(input: {
   const serviceDependencies = Layer.mergeAll(
     dispatcherLayer,
     SqlitePersistence.layerMemory,
+    BotChangeEvents.layer,
     NodePlatformCrypto.layer,
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",

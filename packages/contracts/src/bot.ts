@@ -143,6 +143,14 @@ export const BotTaskListResult = Schema.Struct({
 });
 export type BotTaskListResult = typeof BotTaskListResult.Type;
 
+/** The bots roster and every bot's tasks in one frame: what the workspace sidebar and the
+ * conversation render, refreshed as a unit so the two never disagree about a task's state. */
+export const BotSubscriptionSnapshot = Schema.Struct({
+  bots: ForwardCompatibleArray(Bot),
+  tasks: ForwardCompatibleArray(BotTask),
+});
+export type BotSubscriptionSnapshot = typeof BotSubscriptionSnapshot.Type;
+
 export const BotTaskEnqueueInput = Schema.Struct({
   botId: BotId,
   prompt: TrimmedNonEmptyString,

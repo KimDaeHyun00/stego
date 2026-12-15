@@ -25,7 +25,7 @@ import {
 import { useState } from "react";
 
 import { BotConversation } from "./BotConversation";
-import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
+
 import { cn } from "~/lib/utils";
 import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
 import { useProjects } from "~/state/entities";
@@ -391,17 +391,13 @@ ${bot.id}`);
   const workspaceProject = useProjects().find(
     (project) => project.environmentId === environmentId && project.id === bot.projectId,
   );
-  const tasksQuery = useEnvironmentQuery(
-    serverEnvironment.botTasks({ environmentId, input: { botId: bot.id } }),
-  );
-  useLiveRefresh(
-    () => {
-      if (!tasksQuery.isPending) tasksQuery.refresh();
-    },
-    { key: `bot-detail:${bot.id}`, intervalMs: LIVE_REFRESH_MIN_INTERVAL_MS },
-  );
+  // The subscription frame carries dispatcher progress (claims, approvals, completions) the
+  // moment it commits — no polling; mutations republish server-side as well.
+  const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const archived = bot.archivedAt !== null;
-  const groups = groupBotTasks(tasksQuery.data?.tasks ?? []);
+  const groups = groupBotTasks(
+    (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === bot.id),
+  );
   const { actives, queued } = groups;
   const finished = groups.finished.filter((task) => task.kind === "task");
 

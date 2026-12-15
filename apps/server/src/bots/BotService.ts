@@ -11,6 +11,7 @@ import {
   DEFAULT_BOT_PURPOSE,
   type BotCreateInput,
   type BotListResult,
+  BotSubscriptionSnapshot,
   type BotMutationResult,
   type BotTaskApproveInput,
   type BotTaskCancelInput,
@@ -29,16 +30,20 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
+import * as BotChangeEvents from "./BotChangeEvents.ts";
 
 export class BotService extends Context.Service<
   BotService,
   {
     readonly list: () => Effect.Effect<BotListResult, BotError>;
+    /** The roster and every task, re-read after each committed write to the bots tables. */
+    readonly subscribe: () => Stream.Stream<BotSubscriptionSnapshot, BotError>;
     readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
@@ -110,6 +115,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const dispatcher = yield* BotDispatcher.BotDispatcher;
+  const changeEvents = yield* BotChangeEvents.BotChangeEvents;
 
   const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
 
@@ -279,6 +285,7 @@ const make = Effect.gen(function* () {
         archived_at: null,
       })}
     `.pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
+    yield* changeEvents.notify;
     return { bot } satisfies BotMutationResult;
   });
 
@@ -324,6 +331,7 @@ const make = Effect.gen(function* () {
     if (existing.archivedAt !== null && bot.archivedAt === null) {
       yield* dispatcher.wake(bot.id);
     }
+    yield* changeEvents.notify;
     return { bot } satisfies BotMutationResult;
   });
 
@@ -479,6 +487,7 @@ const make = Effect.gen(function* () {
         ),
       );
       const task = yield* decodeTaskRow(refreshedRows[0] ?? row);
+      yield* changeEvents.notify;
       return { task } satisfies BotTaskMutationResult;
     },
   );
@@ -518,6 +527,7 @@ const make = Effect.gen(function* () {
         const task = yield* decodeTaskRow(row);
         // Cancellation can remove the head of a queue that was not running yet.
         yield* dispatcher.wake(task.botId);
+        yield* changeEvents.notify;
         return { task } satisfies BotTaskMutationResult;
       }
       const existing = yield* sql<BotTaskRow>`
@@ -550,6 +560,7 @@ const make = Effect.gen(function* () {
       const task = yield* decodeTaskRow(existingRow);
       // Cancelling a cancelled task is a no-op so retries and double clicks are safe.
       if (task.status === "cancelled") {
+        yield* changeEvents.notify;
         return { task } satisfies BotTaskMutationResult;
       }
       return yield* botError("Only a queued task can be cancelled.", {
@@ -601,6 +612,7 @@ const make = Effect.gen(function* () {
         task.plan !== null;
       if (approvalConsumed && (input.plan === undefined || input.plan === task.plan)) {
         // Retrying the same approval after its response was lost is safe; a different edit is not.
+        yield* changeEvents.notify;
         return { task } satisfies BotTaskMutationResult;
       }
       return yield* botError("Only a task awaiting approval can be approved.", {
@@ -643,12 +655,14 @@ const make = Effect.gen(function* () {
       if (row !== undefined) {
         const task = yield* decodeTaskRow(row);
         yield* dispatcher.wake(task.botId);
+        yield* changeEvents.notify;
         return { task } satisfies BotTaskMutationResult;
       }
 
       const task = yield* loadTask(input.id);
       // Rejecting an already rejected plan is a no-op; rejecting started work would rewrite history.
       if (task.status === "cancelled") {
+        yield* changeEvents.notify;
         return { task } satisfies BotTaskMutationResult;
       }
       return yield* botError("Only a task awaiting approval can be rejected.", {
@@ -658,8 +672,25 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const subscribe: BotService["Service"]["subscribe"] = () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Subscribe before reading so a write landing mid-read is not missed.
+        const changes = yield* changeEvents.subscribe;
+        const snapshot = Effect.map(
+          Effect.all({ bots: list(), tasks: listTasks({}) }),
+          ({ bots, tasks }) => ({ bots: bots.bots, tasks: tasks.tasks }),
+        );
+        return Stream.concat(
+          Stream.fromEffect(snapshot),
+          Stream.mapEffect(changes, () => snapshot),
+        );
+      }),
+    );
+
   return BotService.of({
     list,
+    subscribe,
     create,
     update,
     listTasks,

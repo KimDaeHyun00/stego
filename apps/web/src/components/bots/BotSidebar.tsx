@@ -113,10 +113,10 @@ export function BotSidebar() {
   const [creating, setCreating] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const rosterQuery = useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.botsList({ environmentId, input: {} }),
+    environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
   const tasksQuery = useEnvironmentQuery(
-    environmentId === null ? null : serverEnvironment.botTasks({ environmentId, input: {} }),
+    environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
 
   const tasksByBotId = new Map<BotId, BotTask[]>();

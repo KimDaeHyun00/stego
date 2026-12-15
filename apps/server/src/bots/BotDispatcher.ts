@@ -52,6 +52,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { renderBotPreamble } from "./botPreamble.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
+import * as BotChangeEvents from "./BotChangeEvents.ts";
 
 const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
 const MEMORY_PREAMBLE_LIMIT = 8_000;
@@ -128,6 +129,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
   const botTaskInputs = yield* BotTaskInputs.BotTaskInputStore;
+  const changeEvents = yield* BotChangeEvents.BotChangeEvents;
   const planArtifacts = yield* PlanArtifacts.PlanArtifacts;
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
@@ -293,7 +295,9 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => botError("Could not claim bot task.", { botId: bot.id, cause })),
     );
     const row = rows[0];
-    return row === undefined ? undefined : yield* decodeTaskRow(row);
+    if (row === undefined) return undefined;
+    yield* changeEvents.notify;
+    return yield* decodeTaskRow(row);
   });
 
   const completeTask = Effect.fn("BotDispatcher.completeTask")(function* (
@@ -312,6 +316,7 @@ const make = Effect.gen(function* () {
       WHERE task_id = ${taskId}
         AND status IN ('planning', 'active')
     `.pipe(Effect.mapError((cause) => botError("Could not finish bot task.", { taskId, cause })));
+    yield* changeEvents.notify;
   });
 
   const parkTaskForApproval = Effect.fn("BotDispatcher.parkTaskForApproval")(function* (
@@ -329,6 +334,7 @@ const make = Effect.gen(function* () {
         botError("Could not park bot task for approval.", { taskId, cause }),
       ),
     );
+    yield* changeEvents.notify;
   });
 
   const assignThread = Effect.fn("BotDispatcher.assignThread")(function* (
@@ -356,6 +362,7 @@ const make = Effect.gen(function* () {
         taskId: task.id,
       });
     }
+    yield* changeEvents.notify;
   });
 
   const botHomeDir = (bot: Bot) =>

@@ -68,6 +68,7 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotDispatcher from "../bots/BotDispatcher.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
+import * as BotChangeEvents from "../bots/BotChangeEvents.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as BotService from "../bots/BotService.ts";
@@ -367,11 +368,18 @@ const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
       CompletionReceipts.layer,
       PlanArtifacts.layer,
       BotTaskInputs.layer,
+      BotChangeEvents.layer,
     ),
   ),
 );
 const layerBotServiceProvided = BotService.layer.pipe(
-  Layer.provide(Layer.mergeAll(layerManagedProjectFoldersProvided, layerBotDispatcherProvided)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerManagedProjectFoldersProvided,
+      layerBotDispatcherProvided,
+      BotChangeEvents.layer,
+    ),
+  ),
 );
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
