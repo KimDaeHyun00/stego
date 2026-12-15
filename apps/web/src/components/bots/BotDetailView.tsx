@@ -29,7 +29,7 @@ import { BotConversation } from "./BotConversation";
 
 import { cn } from "~/lib/utils";
 import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
-import { useProjects } from "~/state/entities";
+import { useProjects, useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
@@ -428,6 +428,18 @@ ${bot.id}`);
   const { actives, queued } = groups;
   const finished = groups.finished.filter((task) => task.kind === "task");
 
+  // The running turn's account and model, read from the thread shell — the server's actual
+  // decision, never an assumption about what the bot would use.
+  const runningTask = actives.find((task) => task.threadId !== null) ?? null;
+  const runningShell = useThreadShell(
+    runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
+  );
+  const runningInstance =
+    runningShell !== null
+      ? (instanceEntries.find((entry) => entry.instanceId === runningShell.providerInstanceId) ??
+        null)
+      : null;
+
   const send = async () => {
     const prompt = draft.trim();
     if (prompt.length === 0 || sending || archived) return;
@@ -522,6 +534,13 @@ ${bot.id}`);
               ? workspaceProject.title
               : gt`Personal workspace`}
           </p>
+          {runningShell !== null ? (
+            <p className="truncate text-xs text-muted-foreground/80">
+              {gt`Running on ${{
+                instance: runningInstance?.displayName ?? runningShell.providerInstanceId,
+              }} · ${{ model: runningShell.modelSelection.model }}`}
+            </p>
+          ) : null}
         </div>
         <Menu>
           <MenuTrigger
