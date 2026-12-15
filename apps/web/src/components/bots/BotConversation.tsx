@@ -215,7 +215,20 @@ export function BotConversation({
                 return (
                   <>
                     {task.outcomeDetail !== null ? (
-                      <BotMarkdown text={task.outcomeDetail.summary} streaming={false} />
+                      <>
+                        <BotMarkdown text={task.outcomeDetail.summary} streaming={false} />
+                        {task.outcomeDetail.verification !== null ? (
+                          <StatusLine>
+                            {gt`Verified: ${{ detail: task.outcomeDetail.verification }}`}
+                          </StatusLine>
+                        ) : null}
+                      </>
+                    ) : task.outcome === "malformed_completion" ? (
+                      <StatusLine>
+                        {gt`Finished, but its completion report was malformed.`}
+                      </StatusLine>
+                    ) : task.outcome === "completed_unverified" ? (
+                      <StatusLine>{gt`Finished without a verification report.`}</StatusLine>
                     ) : (
                       <StatusLine>{gt`Completed without a report.`}</StatusLine>
                     )}
