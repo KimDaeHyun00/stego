@@ -1,17 +1,96 @@
-import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
+import type {
+  BotTask,
+  EnvironmentId,
+  ProviderApprovalDecision,
+  RuntimeRequestId,
+  ScopedThreadRef,
+} from "@stego-dev/contracts";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
+import { derivePendingThreadRequests } from "@stego-dev/client-runtime/state/thread-requests";
 import { useGT } from "gt-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { useAssistantMessageText, useTimelineVisibleTurnItems } from "~/state/entities";
+import {
+  useAssistantMessageText,
+  useQuietThreadProjection,
+  useTimelineVisibleTurnItems,
+} from "~/state/entities";
+import { threadEnvironment } from "~/state/threads";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { cn } from "~/lib/utils";
 import ChatMarkdown from "../ChatMarkdown";
+import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 
 /**
  * The conversation renders from the task queue, not a thread timeline: ordinal is the one ordering
  * the bot's serial queue already guarantees, every prompt is something the owner actually said, and
  * replies are durable rows that survive thread compaction. Threads stay execution detail beneath.
  */
+
+/**
+ * Runtime approvals of the task's live turn, inline in the conversation. Chat runs behind the
+ * approval boundary: without this surface a permission request would stall the run — and the
+ * serial queue behind it — with no way for the owner to answer. Responses travel the ordinary
+ * runtime-request path, which the intake deliberately keeps open for bot-owned threads.
+ */
+function RuntimeApprovalCards({
+  task,
+  environmentId,
+}: {
+  readonly task: BotTask;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const threadRef = task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId);
+  // The quiet projection: permission prompts are structural, and streaming text would only
+  // re-render this small card for nothing.
+  const structure = useQuietThreadProjection(threadRef);
+  const respondToApproval = useOrchestrationCommand(threadEnvironment.respondToApproval, {
+    reportFailure: false,
+  });
+  const [respondingIds, setRespondingIds] = useState<ReadonlyArray<RuntimeRequestId>>([]);
+  if (structure === null || task.threadId === null) return null;
+  const pending = derivePendingThreadRequests(structure.projection);
+  if (pending.approvals.length === 0) return null;
+  const threadId = task.threadId;
+
+  const respond = async (requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => {
+    if (respondingIds.includes(requestId)) return;
+    setRespondingIds((existing) => [...existing, requestId]);
+    await respondToApproval({ environmentId, input: { threadId, requestId, decision } });
+    setRespondingIds((existing) => existing.filter((id) => id !== requestId));
+  };
+
+  return (
+    <>
+      {pending.approvals.map((approval) => (
+        <section
+          key={approval.requestId}
+          className="self-start rounded-xl border border-warning/35 bg-warning-surface px-3 py-2.5"
+        >
+          <p className="text-xs font-medium text-warning-foreground">
+            {gt`The bot is asking for permission`}
+          </p>
+          {approval.detail === undefined ? null : (
+            <p className="mt-1 text-sm whitespace-pre-wrap text-foreground/90">{approval.detail}</p>
+          )}
+          {approval.reason === undefined ? null : (
+            <p className="mt-1 text-xs text-muted-foreground">{approval.reason}</p>
+          )}
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <ComposerPendingApprovalActions
+              requestId={approval.requestId}
+              isResponding={respondingIds.includes(approval.requestId)}
+              canRespond={approval.responseCapability === "live"}
+              options={approval.options}
+              onRespondToApproval={respond}
+            />
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}
 
 function UserBubble({ text }: { readonly text: string }) {
   if (text.trim().length === 0) return null;
@@ -114,9 +193,14 @@ export function BotConversation({
                 return null;
               case "planning":
               case "active":
-                return task.kind === "chat" ? (
-                  <StreamingChatReply task={task} environmentId={environmentId} />
-                ) : null;
+                return (
+                  <>
+                    {task.kind === "chat" ? (
+                      <StreamingChatReply task={task} environmentId={environmentId} />
+                    ) : null}
+                    <RuntimeApprovalCards task={task} environmentId={environmentId} />
+                  </>
+                );
               case "awaiting_approval":
                 return renderApprovalCard?.(task) ?? null;
               case "done":
