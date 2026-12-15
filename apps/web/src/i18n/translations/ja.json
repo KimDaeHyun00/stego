@@ -8892,6 +8892,7 @@
   "3efce310e4359de3": "計画の承認を更新できませんでした。",
   "3ed6c6d8a6609f8c": "ボットをアーカイブできませんでした。",
   "d8052408421120c9": "ボットのアーカイブを解除できませんでした。",
+  "9bd7275bd2c72d99": "Personal workspace",
   "70241328b649e90f": "ボットの操作",
   "79fa492278c626a5": "履歴",
   "809a0949e8fd0e8e": [
@@ -8955,6 +8956,8 @@
   "957ea7678d1f0723": "仕事を任せられる名前付きのチームメイトです。タスクを順番に一度に 1 つずつ実行します。",
   "5933d3199794d67b": "目的",
   "749428b8de607da5": "任意",
+  "4d3e8841b5083819": "Personal workspace",
+  "484f02ac9bd9766a": "Files the bot works on live in its own private folder, separate from your projects. Pick a project if the work should happen there.",
   "0f7ef58a0678205a": "ボットは計画を提出し、ファイルを変更する前に承認を待ちます。",
   "42dc1f3387a6d267": "または提案から始める",
   "4ece402ab42212cd": [["seconds"], "秒"],

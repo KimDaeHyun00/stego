@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { serverEnvironment } from "~/state/server";
 import { nextDefaultBotName } from "~/state/bots";
+import { useProjects } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -21,10 +22,14 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { BOT_SUGGESTIONS } from "./botSuggestions";
+
+/** Select value for the default: the bot's private workspace rather than a registered project. */
+const SCRATCH_WORKSPACE_VALUE = "personal-workspace";
 
 /**
  * The openbot-simple creation path: the name is already filled, the purpose is optional, and one
@@ -52,9 +57,18 @@ export function CreateBotDialog({
   const defaultName = nextDefaultBotName(existingNames, gt`New bot`);
   const [name, setName] = useState(defaultName);
   const [purpose, setPurpose] = useState("");
+  const [workspaceValue, setWorkspaceValue] = useState<string>(SCRATCH_WORKSPACE_VALUE);
   const [planGate, setPlanGate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const projects = useProjects();
+  const workspaceProjects = projects
+    .filter((project) => project.environmentId === environmentId && project.isScratch !== true)
+    .toSorted((a, b) => a.title.localeCompare(b.title));
+  const selectedProject =
+    workspaceValue === SCRATCH_WORKSPACE_VALUE
+      ? null
+      : (workspaceProjects.find((project) => project.id === workspaceValue) ?? null);
 
   // A filled name reads as a placeholder the first keystroke replaces, not a field to clear.
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- selects the pre-filled name's text in the DOM input once on mount
@@ -80,6 +94,7 @@ export function CreateBotDialog({
       input: {
         name: trimmedName,
         ...(purpose.trim().length > 0 ? { purpose: purpose.trim() } : {}),
+        ...(selectedProject !== null ? { projectId: selectedProject.id } : {}),
         planGate,
       },
     });
@@ -147,6 +162,49 @@ export function CreateBotDialog({
                 placeholder={gt`What should this bot do when you hand it work?`}
                 rows={3}
               />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor={`${formId}-workspace`}>
+                <T>Workspace</T>
+              </Label>
+              <Select
+                value={workspaceValue}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  setWorkspaceValue(value);
+                }}
+                items={[
+                  { value: SCRATCH_WORKSPACE_VALUE, label: gt`Personal workspace` },
+                  ...workspaceProjects.map((project) => ({
+                    value: project.id as string,
+                    label: project.title as string,
+                  })),
+                ]}
+              >
+                <SelectTrigger id={`${formId}-workspace`} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value={SCRATCH_WORKSPACE_VALUE}>
+                    <T>Personal workspace</T>
+                  </SelectItem>
+                  {workspaceProjects.map((project) => (
+                    <SelectItem key={project.id} value={project.id}>
+                      {project.title}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {selectedProject !== null ? (
+                  selectedProject.workspaceRoot
+                ) : (
+                  <T>
+                    Files the bot works on live in its own private folder, separate from your
+                    projects. Pick a project if the work should happen there.
+                  </T>
+                )}
+              </p>
             </div>
             <label
               htmlFor={`${formId}-plan-gate`}

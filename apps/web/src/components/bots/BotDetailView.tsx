@@ -27,6 +27,7 @@ import { BotConversation } from "./BotConversation";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
 import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
+import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -363,6 +364,9 @@ ${bot.id}`);
     reportFailure: false,
   });
   const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
+  const workspaceProject = useProjects().find(
+    (project) => project.environmentId === environmentId && project.id === bot.projectId,
+  );
   const tasksQuery = useEnvironmentQuery(
     serverEnvironment.botTasks({ environmentId, input: { botId: bot.id } }),
   );
@@ -449,7 +453,13 @@ ${bot.id}`);
         <BotAvatar bot={bot} className="size-9" textClassName="text-base" />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
-          <p className="truncate text-xs text-muted-foreground">{bot.purpose}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {bot.purpose}
+            {" · "}
+            {workspaceProject !== undefined && workspaceProject.isScratch !== true
+              ? workspaceProject.title
+              : gt`Personal workspace`}
+          </p>
         </div>
         <Menu>
           <MenuTrigger
