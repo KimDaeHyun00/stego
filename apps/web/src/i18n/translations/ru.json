@@ -10282,6 +10282,8 @@
   "136bc1edf9d91b50": "Unarchive bot",
   "e96559314a34fab7": "Archive bot",
   "d690e0e10626d25e": "This bot is archived. Unarchive it to hand it work.",
+  "c28c53f83c0a4379": "Answer needed",
+  "8d7f717587d4fea0": "Open bot",
   "94ab99b77acfd9d2": [["bot"], " (archived)"],
   "3bd3a4948f81c94d": [["bot"], " (needs plan approval)"],
   "01e232e2c40371fe": [["bot"], " (working)"],
