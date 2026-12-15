@@ -31,7 +31,12 @@ import { cn } from "~/lib/utils";
 import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
-import { serverEnvironment } from "~/state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { providerInstanceEntriesFor } from "~/providerInstances";
+import { getCustomModelOptionsByInstance } from "~/modelSelection";
+import { createModelSelection } from "@stego-dev/shared/model";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -392,6 +397,27 @@ ${bot.id}`);
   const workspaceProject = useProjects().find(
     (project) => project.environmentId === environmentId && project.id === bot.projectId,
   );
+  const modelSettings = useEnvironmentSettings(environmentId);
+  const modelProviders =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const instanceEntries = providerInstanceEntriesFor(modelProviders, modelSettings, bot.projectId);
+  const activeInstanceId = bot.modelSelection?.instanceId ?? instanceEntries[0]?.instanceId ?? null;
+  const modelOptionsByInstance = getCustomModelOptionsByInstance(
+    modelSettings,
+    modelProviders,
+    activeInstanceId,
+    bot.modelSelection?.model ?? null,
+  );
+
+  const setModel = async (selection: typeof bot.modelSelection) => {
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, modelSelection: selection },
+    });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not update the model.`);
+    }
+  };
   // The subscription frame carries dispatcher progress (claims, approvals, completions) the
   // moment it commits — no polling; mutations republish server-side as well.
   const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
@@ -610,33 +636,67 @@ ${bot.id}`);
               ))}
             </ul>
           ) : null}
-          <div
-            role="group"
-            aria-label={gt({ context: "bot composer mode" })`Message or task`}
-            className="flex items-center gap-0.5 self-start rounded-lg border border-border/70 bg-muted/40 p-0.5"
-          >
-            {(
-              [
-                ["chat", gt({ context: "bot composer mode" })`Chat`],
-                ["task", gt({ context: "bot composer mode" })`Task`],
-              ] as const
-            ).map(([kind, label]) => (
-              <button
-                key={kind}
-                type="button"
-                aria-pressed={composerKind === kind}
-                onClick={() => setComposerKind(kind)}
-                className={cn(
-                  "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11 pointer-coarse:px-4",
-                  "focus-visible:ring-2 focus-visible:ring-inset",
-                  composerKind === kind
-                    ? "bg-background text-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label={gt({ context: "bot composer mode" })`Message or task`}
+              className="flex items-center gap-0.5 rounded-lg border border-border/70 bg-muted/40 p-0.5"
+            >
+              {(
+                [
+                  ["chat", gt({ context: "bot composer mode" })`Chat`],
+                  ["task", gt({ context: "bot composer mode" })`Task`],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  aria-pressed={composerKind === kind}
+                  onClick={() => setComposerKind(kind)}
+                  className={cn(
+                    "h-6 rounded-md px-2.5 text-xs font-medium outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11 pointer-coarse:px-4",
+                    "focus-visible:ring-2 focus-visible:ring-inset",
+                    composerKind === kind
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {activeInstanceId !== null && !archived && canOperate ? (
+              <span className="flex items-center gap-2">
+                <ProviderModelPicker
+                  environmentId={environmentId}
+                  activeInstanceId={activeInstanceId}
+                  model={bot.modelSelection?.model ?? ""}
+                  lockedProvider={null}
+                  instanceEntries={instanceEntries}
+                  modelOptionsByInstance={modelOptionsByInstance}
+                  isComposerOwned={false}
+                  compact
+                  {...(bot.modelSelection === null ? { triggerLabel: gt`Automatic` } : {})}
+                  onInstanceModelChange={(instanceId, model, selection) => {
+                    const next = createModelSelection(instanceId, model);
+                    void setModel(
+                      selection?.poolId === undefined
+                        ? next
+                        : { ...next, poolId: selection.poolId },
+                    );
+                  }}
+                />
+                {bot.modelSelection !== null ? (
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline-offset-2 hover:underline"
+                    onClick={() => void setModel(null)}
+                  >
+                    <T>Use automatic</T>
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
           </div>
           <form
             className="flex items-end gap-2 rounded-xl border border-input bg-background shadow-xs/5 has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/24 dark:bg-input/32"
