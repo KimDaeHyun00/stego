@@ -351,7 +351,12 @@ export function startThreadNotifications(
       unsubscribe: () => {},
       gate: createThreadNotificationGate<ThreadId>((threadId, kind) => {
         const state = entry.previous.get(threadId);
-        if (state) present(environmentId, state, kind);
+        if (!state) return;
+        // A bot's thread completes a run for every chat reply, so completion is noise in the
+        // messenger paradigm. Attention states still notify: the bot coordinator only watches
+        // task-level waits and cannot see runtime permission asks or failures inside the run.
+        if (kind === "completion" && state.raw.botId !== undefined) return;
+        present(environmentId, state, kind);
       }),
     };
     let threads: ReadonlyArray<OrchestrationV2ThreadShell> | null = null;
