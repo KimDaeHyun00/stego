@@ -63,6 +63,13 @@ export type BotTaskStatus = typeof BotTaskStatus.Type;
 export const BotPlanText = TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_PLAN_MAX_LENGTH));
 export type BotPlanText = typeof BotPlanText.Type;
 
+/**
+ * `chat` is a plain exchange with the bot — no plan, no completion receipt. `task` is assigned
+ * work the queue tracks end to end. Rows and requests predating the split mean `task`.
+ */
+export const BotTaskKind = Schema.Literals(["chat", "task"]);
+export type BotTaskKind = typeof BotTaskKind.Type;
+
 export const BotTask = Schema.Struct({
   id: BotTaskId,
   botId: BotId,
@@ -78,6 +85,9 @@ export const BotTask = Schema.Struct({
   outcome: OmittedWhenNull(CompletionOutcome),
   /** The validated completion receipt when the agent produced one. */
   outcomeDetail: OmittedWhenNull(CompletionReceipt),
+  kind: BotTaskKind.pipe(Schema.withDecodingDefault(Effect.succeed("task" as const))),
+  /** The bot's closing words on a chat turn, captured so the conversation reads without the thread. */
+  replyExcerpt: OmittedWhenNull(Schema.String),
   createdAt: IsoDateTime,
   completedAt: Schema.NullOr(IsoDateTime),
 });
@@ -136,6 +146,8 @@ export type BotTaskListResult = typeof BotTaskListResult.Type;
 export const BotTaskEnqueueInput = Schema.Struct({
   botId: BotId,
   prompt: TrimmedNonEmptyString,
+  /** Absent means `task`, so older clients keep their tracked-work behavior. */
+  kind: Schema.optional(BotTaskKind),
 });
 export type BotTaskEnqueueInput = typeof BotTaskEnqueueInput.Type;
 

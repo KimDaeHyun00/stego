@@ -271,6 +271,9 @@ it.effect("rejects a direct message to a bot-owned thread before dispatch", () =
       messageId: MessageId.make("bot-bypass-message"),
       text: "skip the queue",
       attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "user",
+      creationSource: "web",
     }).pipe(
       Effect.provide(
         Layer.mock(ThreadManagementService.ThreadManagementService)({

@@ -642,6 +642,8 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         plan: null,
         outcome: null,
         outcomeDetail: null,
+        kind: "task",
+        replyExcerpt: null,
         createdAt: "2026-01-01T00:00:00.000Z",
         completedAt: null,
       },

@@ -90,6 +90,8 @@ interface BotTaskRow {
   readonly plan_text: string | null;
   readonly outcome: string | null;
   readonly outcome_detail_json: string | null;
+  readonly kind: string;
+  readonly reply_excerpt: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -159,6 +161,8 @@ const make = Effect.gen(function* () {
         plan: row.plan_text,
         outcome: row.outcome,
         outcomeDetail,
+        kind: row.kind,
+        replyExcerpt: row.reply_excerpt,
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -336,6 +340,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
         FROM bot_tasks
@@ -367,6 +373,8 @@ const make = Effect.gen(function* () {
         plan_text,
         outcome,
         outcome_detail_json,
+        kind,
+        reply_excerpt,
         created_at,
         completed_at
       FROM bot_tasks
@@ -402,6 +410,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
         )
@@ -414,6 +424,8 @@ const make = Effect.gen(function* () {
           NULL,
           NULL,
           NULL,
+          NULL,
+          ${input.kind ?? "task"},
           NULL,
           ${now},
           NULL
@@ -429,6 +441,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
       `.pipe(
@@ -452,6 +466,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
         FROM bot_tasks
@@ -488,6 +504,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
       `.pipe(
@@ -513,6 +531,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
         FROM bot_tasks
@@ -559,6 +579,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
       `.pipe(
@@ -608,6 +630,8 @@ const make = Effect.gen(function* () {
           plan_text,
           outcome,
           outcome_detail_json,
+          kind,
+          reply_excerpt,
           created_at,
           completed_at
       `.pipe(
