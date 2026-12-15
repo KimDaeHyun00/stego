@@ -831,7 +831,6 @@ it.effect("a failed turn keeps the provider's structured failure on the task", (
       launches,
       sends,
       terminalStatus: "failed",
-      replyText: undefined,
       failureForRun: () => ({
         class: "provider_error" as const,
         message: "MCP server `linear` closed the transport.",

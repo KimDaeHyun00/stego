@@ -5,7 +5,7 @@ import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
  * A bot's reply carries its completion receipt for the server; the conversation shows the prose
  * around it — or the receipt's summary when prose is absent — and never the protocol block.
  */
-export function botDisplayText(text: string): string {
+function botDisplayText(text: string): string {
   const display = completionReceiptDisplay(text);
   if (display.extraction.type === "missing") return text;
   return display.text.trim().length > 0

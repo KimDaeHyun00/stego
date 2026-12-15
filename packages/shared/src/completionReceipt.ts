@@ -83,7 +83,7 @@ function linesWithOffsets(text: string): ReadonlyArray<ScanLine> {
   return lines;
 }
 
-export function scanReceiptFences(text: string): ReadonlyArray<ReceiptFenceSpan> {
+function scanReceiptFences(text: string): ReadonlyArray<ReceiptFenceSpan> {
   const lines = linesWithOffsets(text);
   const fences: Array<ReceiptFenceSpan> = [];
   for (let index = 0; index < lines.length; index += 1) {

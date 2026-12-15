@@ -34,7 +34,7 @@ import { usePanelAnimationSettings } from "~/panelAnimations";
 
 import { cn } from "~/lib/utils";
 import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/bots";
-import { useProjects, useThreadShell } from "~/state/entities";
+import { useProjects, useQuietThreadProjection, useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
@@ -460,6 +460,26 @@ ${bot.id}`);
       ? (instanceEntries.find((entry) => entry.instanceId === runningShell.providerInstanceId) ??
         null)
       : null;
+  const runningProjection = useQuietThreadProjection(
+    runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
+  );
+  // "Account switched" is a fact about the run chain, never a guess: only when the active run
+  // continues an earlier one and the accounts actually differ. A same-account resume after a
+  // reset wait says nothing.
+  const runningSwitchedAccount = (() => {
+    if (runningProjection === null || runningTask === null) return false;
+    const prefix = `bot-task-message:${runningTask.id}`;
+    const runs = runningProjection.projection.runs.filter((run) =>
+      run.userMessageId.startsWith(prefix),
+    );
+    const activeRun =
+      runs.find((run) => run.status === "running" || run.status === "queued") ?? runs.at(-1);
+    if (activeRun?.usageLimitContinuationOfRunId == null) return false;
+    const prior = runningProjection.projection.runs.find(
+      (run) => run.id === activeRun.usageLimitContinuationOfRunId,
+    );
+    return prior !== undefined && prior.providerInstanceId !== activeRun.providerInstanceId;
+  })();
 
   const send = async () => {
     const prompt = draft.trim();
@@ -561,6 +581,12 @@ ${bot.id}`);
                 {gt`Running on ${{
                   instance: runningInstance?.displayName ?? runningShell.providerInstanceId,
                 }} · ${{ model: runningShell.modelSelection.model }}`}
+                {runningSwitchedAccount ? (
+                  <>
+                    {" · "}
+                    {gt`account switched`}
+                  </>
+                ) : null}
               </p>
             ) : null}
           </div>
