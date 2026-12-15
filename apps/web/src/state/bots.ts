@@ -1,5 +1,6 @@
 import type { BotTask } from "@stego-dev/contracts";
 import type { EnvironmentId } from "@stego-dev/contracts";
+import { useSyncExternalStore } from "react";
 
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "./environments";
 
@@ -63,4 +64,29 @@ export function nextDefaultBotName(existingNames: ReadonlyArray<string>, base: s
     const candidate = `${base} ${count}`;
     if (!taken.has(candidate.toLowerCase())) return candidate;
   }
+}
+
+const composerDrafts = new Map<string, string>();
+const composerDraftListeners = new Set<() => void>();
+
+function subscribeComposerDrafts(listener: () => void) {
+  composerDraftListeners.add(listener);
+  return () => {
+    composerDraftListeners.delete(listener);
+  };
+}
+
+/**
+ * Composer drafts keyed per bot: switching between code and bot mode — or between bots — unmounts
+ * the detail view, and a half-written instruction must survive that round trip. Module lifetime is
+ * the scope (the same memory the main-app location uses); an app restart starts clean.
+ */
+export function useBotComposerDraft(key: string) {
+  const draft = useSyncExternalStore(subscribeComposerDrafts, () => composerDrafts.get(key) ?? "");
+  const setDraft = (next: string) => {
+    if (next === "") composerDrafts.delete(key);
+    else composerDrafts.set(key, next);
+    for (const listener of composerDraftListeners) listener();
+  };
+  return [draft, setDraft] as const;
 }

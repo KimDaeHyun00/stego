@@ -1,9 +1,8 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { BotMessageSquareIcon, CodeXmlIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
-import { useNavigateToMainApp } from "./mainAppLocation";
+import { useNavigateToBots, useNavigateToMainApp } from "./mainAppLocation";
 
 export type AppMode = "code" | "bots";
 
@@ -15,8 +14,8 @@ export type AppMode = "code" | "bots";
  */
 export function ModeSwitcher({ active }: { readonly active: AppMode }) {
   const gt = useGT();
-  const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
+  const navigateToBots = useNavigateToBots();
 
   const option = (mode: AppMode, label: string, icon: React.ReactNode, onClick: () => void) => (
     <button
@@ -54,7 +53,7 @@ export function ModeSwitcher({ active }: { readonly active: AppMode }) {
         "bots",
         gt({ context: "sidebar mode" })`Bots`,
         <BotMessageSquareIcon aria-hidden className="size-3.5 shrink-0" />,
-        () => void navigate({ to: "/bots" }),
+        () => navigateToBots(),
       )}
     </div>
   );

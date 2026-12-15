@@ -27,7 +27,7 @@ import { useState } from "react";
 import { BotConversation } from "./BotConversation";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
-import { groupBotTasks } from "~/state/bots";
+import { groupBotTasks, useBotComposerDraft } from "~/state/bots";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -334,7 +334,8 @@ export function BotDetailView({
   readonly environmentId: EnvironmentId;
 }) {
   const gt = useGT();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useBotComposerDraft(`${environmentId}
+${bot.id}`);
   const [sending, setSending] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);

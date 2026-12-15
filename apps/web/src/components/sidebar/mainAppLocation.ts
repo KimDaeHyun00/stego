@@ -25,6 +25,7 @@ export function isSidebarUtilityPage(pathname: string) {
 const SHELL_LESS_PATHS = new Set(["/pair", "/connect", "/connect-agent", GUEST_PAGE_PATH]);
 
 let mainAppHref: string | null = null;
+let botsHref: string | null = null;
 let appModalReturnHref: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
@@ -73,6 +74,9 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       router.state.matches.at(-1)?.params ?? {},
     );
     if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    // The bots world keeps its own address — which bot was open — so the mode switcher can
+    // return there exactly, just as the main app href keeps the last thread.
+    if (pathname === "/bots") botsHref = href;
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.
@@ -97,6 +101,11 @@ export function getAppModalReturnThreadTarget() {
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
   return () => navigate({ href: mainAppHref ?? "/" });
+}
+
+export function useNavigateToBots() {
+  const navigate = useNavigate();
+  return () => navigate({ href: botsHref ?? "/bots" });
 }
 
 /** Leaves Settings or Usage for the page that opened it. */
