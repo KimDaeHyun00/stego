@@ -139,6 +139,19 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  if (command.type === "message.dispatch") {
+    // Bot-owned threads take work only through the bot queue: a direct send would jump ahead of
+    // queued tasks and slip past plan approval. The dispatcher itself never passes through this
+    // intake — it writes with the thread management service — so this gate only closes the
+    // client-originated bypass. Question answers and interrupts stay open on purpose.
+    const shell = yield* threads.getThreadShell(command.threadId);
+    if (shell?.botId !== undefined) {
+      return yield* new Orchestrator.OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+      });
+    }
+  }
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = command.attachmentsByQuestionId;

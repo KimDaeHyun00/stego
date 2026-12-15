@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  BotId,
   ChatAttachmentId,
   CommandId,
   GuestMessageId,
@@ -155,6 +156,7 @@ it.effect("sends a guest message with the guest's files, never ones the client n
     const captured: OrchestrationV2ServerCommand[] = [];
     const layerGuestShare = Layer.mock(ThreadManagementService.ThreadManagementService)({
       dispatch: layerFailingDispatchHandler(captured),
+      getThreadShell: () => Effect.succeed(null),
       // Only the share is read.
       getThreadSnapshotWindow: () =>
         Effect.succeed({
@@ -222,6 +224,7 @@ it.effect("a queued /logout edit without provider management must keep an attach
         Effect.provide(
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             dispatch: layerFailingDispatchHandler(captured),
+            getThreadShell: () => Effect.succeed(null),
             hasReceipt: (commandId) => Effect.succeed(commandId === "edit-replayed-false"),
             getThreadRecords: () =>
               Effect.succeed({
@@ -255,5 +258,29 @@ it.effect("a queued /logout edit without provider management must keep an attach
     ]);
     expect(captured[1]).not.toHaveProperty("attachments");
     expect(captured[2]).not.toHaveProperty("attachments");
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("rejects a direct message to a bot-owned thread before dispatch", () =>
+  Effect.gen(function* () {
+    const captured: OrchestrationV2ServerCommand[] = [];
+    const rejection = yield* dispatchCommand({
+      type: "message.dispatch",
+      commandId: CommandId.make("bot-bypass"),
+      threadId: ThreadId.make("thread-bot-owned"),
+      messageId: MessageId.make("bot-bypass-message"),
+      text: "skip the queue",
+      attachments: [],
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          dispatch: layerFailingDispatchHandler(captured),
+          getThreadShell: () => Effect.succeed({ botId: BotId.make("bot:owner") } as never),
+        }),
+      ),
+      Effect.flip,
+    );
+    expect(rejection._tag).toBe("OrchestratorCommandRejectedError");
+    expect(captured).toEqual([]);
   }).pipe(Effect.provide(layerIntakeTest)),
 );
