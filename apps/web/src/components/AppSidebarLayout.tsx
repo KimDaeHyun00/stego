@@ -42,6 +42,7 @@ import {
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
+import { BotSidebar } from "./bots/BotSidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -427,7 +428,13 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
+  const worldPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  const sidebarWorld = worldPathname === "/bots" ? "bots" : "code";
+  const sidebarArea = workspaceAreaProps(
+    "sidebar",
+    0,
+    sidebarWorld === "bots" ? gt`Bots` : gt`Threads`,
+  );
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
     observedKey: null,
     pendingKey: null,
@@ -436,7 +443,7 @@ export function AppSidebarLayout({
     usePanelAnimationSettings();
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
-  const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
+  const renderedPathname = worldPathname;
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
@@ -490,7 +497,7 @@ export function AppSidebarLayout({
               data-app-sidebar=""
               {...sidebarArea}
               role="navigation"
-              aria-label={gt`Threads`}
+              aria-label={sidebarWorld === "bots" ? gt`Bots` : gt`Threads`}
               resizable={{
                 collapseOnResize: true,
                 maxWidth: sidebarMaximumWidth,
@@ -503,7 +510,11 @@ export function AppSidebarLayout({
               }}
               style={windowControlsInsetStyle}
             >
-              <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              {sidebarWorld === "bots" ? (
+                <BotSidebar />
+              ) : (
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              )}
               <SidebarRail onDoubleClick={resetSidebarWidth} />
             </Sidebar>
           </>

@@ -239,6 +239,11 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
+  } else if (serverThreadShell?.botId != null) {
+    // A bot's thread is its workbench, not a conversation: sending here would bypass the
+    // bot's queue, so deep links and stale rows land in the bot's home instead. Threads
+    // stamped before ownership existed still open; their compat path is separate.
+    redirect = <Navigate to="/bots" search={{ bot: serverThreadShell.botId }} replace />;
   } else if (renderState === "unreachable") {
     view = <UnreachableEnvironmentState />;
   } else if (hiddenByTagFilter) {

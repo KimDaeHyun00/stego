@@ -1,0 +1,279 @@
+import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
+import * as Schema from "effect/Schema";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { useState } from "react";
+
+import { isElectron } from "~/env";
+import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { cn } from "~/lib/utils";
+import { botIsWorking, botNeedsApproval, useBotsEnvironmentId } from "~/state/bots";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
+import { ModeSwitcher } from "../sidebar/ModeSwitcher";
+import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
+import { Button } from "../ui/button";
+import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import { SidebarContent, SidebarGroup, SidebarInput, useSidebarMobile } from "../ui/sidebar";
+import { BotAvatar } from "./BotAvatar";
+import { CreateBotDialog } from "./CreateBotDialog";
+
+const BOTS_SIDEBAR_ARCHIVED_EXPANDED_KEY = "t3code:bot-sidebar:archived-expanded";
+const BOTS_SIDEBAR_NEEDS_YOU_EXPANDED_KEY = "t3code:bot-sidebar:needs-you-expanded";
+
+function useRouteBotId(): BotId | null {
+  return useLocation({
+    select: (location) =>
+      location.pathname === "/bots" && typeof location.search.bot === "string"
+        ? (location.search.bot as BotId)
+        : null,
+  });
+}
+
+function BotSidebarRow({
+  bot,
+  working,
+  needsApproval,
+  archived,
+  isRouteActive,
+  onActivate,
+}: {
+  readonly bot: Bot;
+  readonly working: boolean;
+  readonly needsApproval: boolean;
+  readonly archived: boolean;
+  readonly isRouteActive: boolean;
+  readonly onActivate: (botId: BotId) => void;
+}) {
+  const gt = useGT();
+  const label = archived
+    ? gt`${{ bot: bot.name }} (archived)`
+    : needsApproval
+      ? gt`${{ bot: bot.name }} (needs plan approval)`
+      : working
+        ? gt`${{ bot: bot.name }} (working)`
+        : bot.name;
+  return (
+    <li className="list-none">
+      <button
+        type="button"
+        data-active={isRouteActive || undefined}
+        aria-label={label}
+        onClick={() => onActivate(bot.id)}
+        className={cn(
+          "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors",
+          "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset",
+          "data-[active=true]:bg-sidebar-row-selected data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground",
+          archived && "opacity-55",
+        )}
+      >
+        <BotAvatar bot={bot} className="size-5" textClassName="text-3xs" />
+        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        {archived ? null : (
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              needsApproval
+                ? "bg-warning"
+                : working
+                  ? "bg-stego-cobalt"
+                  : "bg-sidebar-muted-foreground/40",
+            )}
+          />
+        )}
+      </button>
+    </li>
+  );
+}
+
+/**
+ * The bot mode's sidebar: the roster is the whole world here, not a guest section inside the
+ * thread list. "Needs you" is an attention view of that roster — bots waiting on an owner's
+ * plan decision — while the full list underneath stays in stable order. Status comes from one
+ * tasks query for the environment rather than one round trip per bot.
+ */
+export function BotSidebar() {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const environmentId = useBotsEnvironmentId();
+  const routeBotId = useRouteBotId();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const [archivedExpanded, setArchivedExpanded] = useLocalStorage(
+    BOTS_SIDEBAR_ARCHIVED_EXPANDED_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const [needsYouExpanded, setNeedsYouExpanded] = useLocalStorage(
+    BOTS_SIDEBAR_NEEDS_YOU_EXPANDED_KEY,
+    true,
+    Schema.Boolean,
+  );
+  const [creating, setCreating] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const rosterQuery = useEnvironmentQuery(
+    environmentId === null ? null : serverEnvironment.botsList({ environmentId, input: {} }),
+  );
+  const tasksQuery = useEnvironmentQuery(
+    environmentId === null ? null : serverEnvironment.botTasks({ environmentId, input: {} }),
+  );
+
+  const tasksByBotId = new Map<BotId, BotTask[]>();
+  for (const task of tasksQuery.data?.tasks ?? []) {
+    const list = tasksByBotId.get(task.botId);
+    if (list) list.push(task);
+    else tasksByBotId.set(task.botId, [task]);
+  }
+
+  const query = searchQuery.trim().toLowerCase();
+  const matchesSearch = (bot: Bot) => query === "" || bot.name.toLowerCase().includes(query);
+
+  const bots = rosterQuery.data?.bots ?? [];
+  const activeBots = bots.filter((bot) => bot.archivedAt === null);
+  const archivedBots = bots.filter((bot) => bot.archivedAt !== null);
+  const needingYou = activeBots.filter(
+    (bot) => matchesSearch(bot) && botNeedsApproval(tasksByBotId.get(bot.id) ?? []),
+  );
+  const listedActive = activeBots.filter(matchesSearch);
+  const listedArchived = archivedBots.filter(matchesSearch);
+
+  const activate = (botId: BotId) => {
+    if (isMobile) setOpenMobile(false);
+    void navigate({ to: "/bots", search: { bot: botId } });
+  };
+
+  const renderRow = (bot: Bot, archived: boolean) => {
+    const tasks = tasksByBotId.get(bot.id);
+    return (
+      <BotSidebarRow
+        key={bot.id}
+        bot={bot}
+        working={tasks !== undefined && botIsWorking(tasks)}
+        needsApproval={tasks !== undefined && botNeedsApproval(tasks)}
+        archived={archived}
+        isRouteActive={routeBotId === bot.id}
+        onActivate={activate}
+      />
+    );
+  };
+
+  return (
+    <>
+      <SidebarChromeHeader isElectron={isElectron} />
+      <SidebarContent
+        className="min-h-full"
+        fixedHeader={
+          <SidebarGroup className="z-[1]">
+            <div className="flex flex-col gap-1.5">
+              <ModeSwitcher active="bots" />
+              <div className="flex items-center gap-1">
+                <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+                  <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+                  <SidebarInput
+                    nativeInput
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.currentTarget.value)}
+                    placeholder={gt({ context: "search field placeholder" })`Search`}
+                    aria-label={gt`Search bots`}
+                    className="min-w-0 flex-1"
+                  />
+                  {searchQuery !== "" ? (
+                    <Button
+                      type="button"
+                      size="icon-micro"
+                      variant="ghost-muted"
+                      className="shrink-0"
+                      aria-label={gt`Clear bot search`}
+                      onClick={() => setSearchQuery("")}
+                    >
+                      <XIcon className="size-3" />
+                    </Button>
+                  ) : null}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={gt`Create a bot`}
+                  onClick={() => setCreating(true)}
+                >
+                  <PlusIcon className="size-3.5" />
+                </Button>
+              </div>
+            </div>
+          </SidebarGroup>
+        }
+      >
+        <SidebarGroup className="flex-1" role="presentation">
+          {needingYou.length > 0 ? (
+            <div className="mb-2">
+              <CollapsibleSectionHeader
+                expanded={needsYouExpanded}
+                onClick={() => setNeedsYouExpanded((value) => !value)}
+                accessory={<span className="font-normal tabular-nums">{needingYou.length}</span>}
+              >
+                {gt({ context: "bot sidebar section" })`Needs you`}
+              </CollapsibleSectionHeader>
+              {needsYouExpanded ? (
+                <ul className="flex flex-col gap-px">
+                  {needingYou.map((bot) => renderRow(bot, false))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+          {bots.length === 0 && !rosterQuery.isPending && query === "" ? (
+            <div className="px-2 pt-1 pb-2">
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                className="flex w-full cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-sidebar-border px-2.5 py-1.5 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              >
+                <PlusIcon className="-mx-0.5 size-3" />
+                <T>Create your first bot</T>
+              </button>
+            </div>
+          ) : listedActive.length === 0 && listedArchived.length === 0 && query !== "" ? (
+            <p className="px-2 pt-1 text-2xs text-sidebar-muted-foreground">
+              {gt({ context: "bot sidebar search empty" })`No bots match.`}
+            </p>
+          ) : (
+            <ul className="flex flex-col gap-px">
+              {listedActive.map((bot) => renderRow(bot, false))}
+              {listedArchived.length > 0 ? (
+                <li className="list-none">
+                  <CollapsibleSectionHeader
+                    expanded={archivedExpanded}
+                    onClick={() => setArchivedExpanded((value) => !value)}
+                    accessory={
+                      <span className="font-normal tabular-nums">{listedArchived.length}</span>
+                    }
+                  >
+                    {gt({ context: "sidebar section, archived bots" })`Archived`}
+                  </CollapsibleSectionHeader>
+                  {archivedExpanded ? (
+                    <ul className="flex flex-col gap-px">
+                      {listedArchived.map((bot) => renderRow(bot, true))}
+                    </ul>
+                  ) : null}
+                </li>
+              ) : null}
+            </ul>
+          )}
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarChromeFooter />
+      {creating && environmentId !== null ? (
+        <CreateBotDialog
+          environmentId={environmentId}
+          existingNames={bots.map((bot) => bot.name)}
+          onCreated={(bot) => {
+            setCreating(false);
+            activate(bot.id);
+          }}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
+    </>
+  );
+}

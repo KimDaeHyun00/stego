@@ -339,12 +339,15 @@ const make = Effect.gen(function* () {
           created_at,
           completed_at
         FROM bot_tasks
-        WHERE bot_id = ${input.botId}
-        ORDER BY ordinal ASC
+        WHERE ${input.botId ?? null} IS NULL OR bot_id = ${input.botId ?? null}
+        ORDER BY bot_id ASC, ordinal ASC
       `.pipe(
         NodeSqliteClient.readOnly,
         Effect.mapError((cause) =>
-          botError("Could not list bot tasks.", { botId: input.botId, cause }),
+          botError(
+            "Could not list bot tasks.",
+            input.botId === undefined ? { cause } : { botId: input.botId, cause },
+          ),
         ),
       );
       const tasks = yield* Effect.forEach(rows, decodeTaskRow, { concurrency: 1 });

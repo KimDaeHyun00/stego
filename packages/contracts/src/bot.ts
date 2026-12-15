@@ -122,7 +122,8 @@ export const BotMutationResult = Schema.Struct({
 export type BotMutationResult = typeof BotMutationResult.Type;
 
 export const BotTaskListInput = Schema.Struct({
-  botId: BotId,
+  /** Present scopes the answer to one bot; absent answers every bot's tasks, for the sidebar roster. */
+  botId: Schema.optional(BotId),
 });
 export type BotTaskListInput = typeof BotTaskListInput.Type;
 
