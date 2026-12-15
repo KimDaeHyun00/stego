@@ -10245,6 +10245,7 @@
   "e6e5f003fd5a886b": "Waiting for your answer.",
   "669018ff15493f9a": "This work failed.",
   "921e608e5fef7ef6": "Ошибка",
+  "8c6819858438ac47": ["Retry after ", ["resetTime"], "."],
   "a6e13c4822a7e4ce": "Cancelled.",
   "8f436a77985ef204": "Send this as work",
   "4f274ec79c28d644": "Cancel queued task",

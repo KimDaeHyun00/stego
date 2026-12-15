@@ -19,6 +19,8 @@ import {
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { cn } from "~/lib/utils";
+import { useClientSettings } from "~/hooks/useSettings";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 import ChatMarkdown from "../ChatMarkdown";
 import { ComposerPendingApprovalActions } from "../chat/ComposerPendingApprovalActions";
 
@@ -198,6 +200,10 @@ export function BotConversation({
   readonly onPromoteToTask?: ((prompt: string) => void) | undefined;
 }) {
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  // The reset time is the viewer's local time; naming the zone keeps it unambiguous —
+  // same rule the thread timeline's failure rows follow.
+  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // Keeps the scroll position of the conversation's DOM node in step with new content: pinned to
   // the end while the reader is near it, left alone once they scroll up into the backlog.
@@ -279,11 +285,21 @@ export function BotConversation({
                         : gt`This work failed.`}
                     </StatusLine>
                     {task.failureDetail !== null ? (
-                      <StatusLine>
-                        {failureClassLabels[task.failureDetail.class] ?? gt`Error`}
-                        {": "}
-                        {task.failureDetail.message}
-                      </StatusLine>
+                      <>
+                        <StatusLine>
+                          {failureClassLabels[task.failureDetail.class] ?? gt`Error`}
+                          {": "}
+                          {task.failureDetail.message}
+                        </StatusLine>
+                        {task.failureDetail.class === "usage_limit" &&
+                        task.failureDetail.resetAt != null ? (
+                          <StatusLine>
+                            {gt`Retry after ${{
+                              resetTime: `${formatUpcomingTimestamp(task.failureDetail.resetAt, timestampFormat, undefined, timeZone)} (${timeZone})`,
+                            }}.`}
+                          </StatusLine>
+                        ) : null}
+                      </>
                     ) : null}
                   </>
                 );
