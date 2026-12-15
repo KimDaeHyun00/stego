@@ -867,3 +867,79 @@ it.effect("a failed turn keeps the provider's structured failure on the task", (
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("two bots run concurrently and finish their own queues independently", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: `Done.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"finished","verification":null,"remainingRisks":null}
+\`\`\``,
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const ada = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          purpose: "Review the repository carefully",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+      const grace = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Grace",
+          purpose: "Triage the issue queue",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+
+      const firstAda = yield* enqueue(bots, { botId: ada.id, prompt: "ada first" });
+      const firstGrace = yield* enqueue(bots, { botId: grace.id, prompt: "grace first" });
+      // Neither serial queue is a barrier for the other bot: both tasks are active at once.
+      assert.strictEqual(firstAda.task.status, "active");
+      assert.strictEqual(firstGrace.task.status, "active");
+      // Each bot owns its execution session: one launch per bot, keyed by the first prompt.
+      const launchInputs = yield* Ref.get(launches);
+      assert.strictEqual(launchInputs.length, 2);
+      const launchTexts = launchInputs.map((launch) => launch.initialMessage?.text ?? "");
+      assert.ok(launchTexts.includes("ada first"));
+      assert.ok(launchTexts.includes("grace first"));
+
+      const secondAda = yield* enqueue(bots, { botId: ada.id, prompt: "ada second" });
+      assert.strictEqual(secondAda.task.status, "queued");
+
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const adaTasks = (yield* bots.listTasks({ botId: ada.id })).tasks;
+      const graceTasks = (yield* bots.listTasks({ botId: grace.id })).tasks;
+      assert.deepStrictEqual(
+        adaTasks.map((task) => [task.ordinal, task.status] as const),
+        [
+          [1, "done"],
+          [2, "done"],
+        ],
+      );
+      assert.deepStrictEqual(
+        graceTasks.map((task) => [task.ordinal, task.status] as const),
+        [[1, "done"]],
+      );
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
