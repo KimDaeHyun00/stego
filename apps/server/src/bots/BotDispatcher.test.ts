@@ -56,6 +56,14 @@ function makeTestLayer(input: {
   readonly launches: Ref.Ref<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>;
   readonly sends: Ref.Ref<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>;
   readonly terminalStatus: "completed" | "failed";
+  readonly failureForRun?: (runId: RunId) =>
+    | {
+        readonly class: "provider_error";
+        readonly message: string;
+        readonly code: null;
+        readonly retryable: null;
+      }
+    | undefined;
   readonly replyText?: string;
   readonly replyTextForRun?: (runId: RunId) => string | undefined;
   readonly dispatcherLayer?: typeof BotDispatcher.layer;
@@ -141,8 +149,8 @@ function makeTestLayer(input: {
             : (input.replyTextForRun?.(runId) ?? input.replyText);
         return Effect.succeed({
           messages: [],
-          turnItems:
-            replyText === undefined
+          turnItems: [
+            ...(replyText === undefined
               ? []
               : [
                   {
@@ -154,7 +162,21 @@ function makeTestLayer(input: {
                     messageId: null,
                     status: "completed",
                   },
-                ],
+                ]),
+            ...(runId !== undefined && input.failureForRun?.(runId) !== undefined
+              ? [
+                  {
+                    id: "turn-item:bot-error",
+                    runId,
+                    ordinal: 2,
+                    type: "error",
+                    failure: input.failureForRun(runId),
+                    messageId: null,
+                    status: "completed",
+                  },
+                ]
+              : []),
+          ],
           providerTurns: [],
         } as never);
       },
@@ -654,6 +676,7 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         outcomeDetail: null,
         kind: "task",
         replyExcerpt: null,
+        failureDetail: null,
         createdAt: "2026-01-01T00:00:00.000Z",
         completedAt: null,
       },
@@ -790,6 +813,57 @@ it.effect("a plan-gated bot still runs conversation without planning", () =>
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
       assert.strictEqual(tasks[0]?.status, "done");
       assert.strictEqual(tasks[0]?.plan, null);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a failed turn keeps the provider's structured failure on the task", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "failed",
+      replyText: undefined,
+      failureForRun: () => ({
+        class: "provider_error" as const,
+        message: "MCP server `linear` closed the transport.",
+        code: null,
+        retryable: null,
+      }),
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          purpose: "Review the repository carefully",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+
+      yield* enqueue(bots, { botId: bot.id, prompt: "break the provider" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      assert.strictEqual(tasks.length, 1);
+      assert.strictEqual(tasks[0]?.status, "failed");
+      assert.strictEqual(tasks[0]?.failureDetail?.class, "provider_error");
+      assert.strictEqual(
+        tasks[0]?.failureDetail?.message,
+        "MCP server `linear` closed the transport.",
+      );
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -8,6 +8,7 @@ import {
   BotTask,
   BotTaskId,
   CompletionReceipt,
+  OrchestrationV2ProviderFailure,
   DEFAULT_BOT_PURPOSE,
   type BotCreateInput,
   type BotListResult,
@@ -97,6 +98,7 @@ interface BotTaskRow {
   readonly outcome_detail_json: string | null;
   readonly kind: string;
   readonly reply_excerpt: string | null;
+  readonly failure_detail: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -105,6 +107,8 @@ const decodeBot = Schema.decodeUnknownEffect(Bot);
 const decodeBotTask = Schema.decodeUnknownEffect(BotTask);
 const ModelSelectionJson = Schema.fromJsonString(ModelSelection);
 const CompletionReceiptJson = Schema.fromJsonString(CompletionReceipt);
+const ProviderFailureJson = Schema.fromJsonString(OrchestrationV2ProviderFailure);
+const decodeProviderFailureJson = Schema.decodeUnknownEffect(ProviderFailureJson);
 const decodeCompletionReceiptJson = Schema.decodeUnknownEffect(CompletionReceiptJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
@@ -169,6 +173,8 @@ const make = Effect.gen(function* () {
         outcomeDetail,
         kind: row.kind,
         replyExcerpt: row.reply_excerpt,
+        failureDetail:
+          row.failure_detail === null ? null : yield* decodeProviderFailureJson(row.failure_detail),
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -350,6 +356,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
         FROM bot_tasks
@@ -383,6 +390,7 @@ const make = Effect.gen(function* () {
         outcome_detail_json,
         kind,
         reply_excerpt,
+          failure_detail,
         created_at,
         completed_at
       FROM bot_tasks
@@ -451,6 +459,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
       `.pipe(
@@ -476,6 +485,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
         FROM bot_tasks
@@ -515,6 +525,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
       `.pipe(
@@ -543,6 +554,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
         FROM bot_tasks
@@ -592,6 +604,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
       `.pipe(
@@ -644,6 +657,7 @@ const make = Effect.gen(function* () {
           outcome_detail_json,
           kind,
           reply_excerpt,
+          failure_detail,
           created_at,
           completed_at
       `.pipe(

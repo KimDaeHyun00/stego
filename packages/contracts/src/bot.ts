@@ -11,6 +11,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { BOT_PLAN_MAX_LENGTH, CompletionOutcome, CompletionReceipt } from "./harness.ts";
+import { OrchestrationV2ProviderFailure } from "./providerFailure.ts";
 import { ModelSelection } from "./modelSelection.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
@@ -88,6 +89,8 @@ export const BotTask = Schema.Struct({
   kind: BotTaskKind.pipe(Schema.withDecodingDefault(Effect.succeed("task" as const))),
   /** The bot's closing words on a chat turn, captured so the conversation reads without the thread. */
   replyExcerpt: OmittedWhenNull(Schema.String),
+  /** The provider's structured failure when the turn itself failed; null for every other ending. */
+  failureDetail: OmittedWhenNull(OrchestrationV2ProviderFailure),
   createdAt: IsoDateTime,
   completedAt: Schema.NullOr(IsoDateTime),
 });

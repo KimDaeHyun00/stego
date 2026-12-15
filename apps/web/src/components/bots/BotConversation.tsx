@@ -186,6 +186,13 @@ export function BotConversation({
   // A needs-input wait is a live state, not history: only the latest task may show it, since
   // any newer message is itself the owner's answer.
   const latestOrdinal = tasks.reduce((best, task) => Math.max(best, task.ordinal), -1);
+  const failureClassLabels: Record<string, string> = {
+    usage_limit: gt`Usage limit`,
+    provider_error: gt`Provider error`,
+    transport_error: gt`Connection error`,
+    permission_error: gt`Permission error`,
+    validation_error: gt`Validation error`,
+  };
   return (
     <div ref={scrollRef} className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-5 py-4 sm:px-6">
@@ -239,11 +246,20 @@ export function BotConversation({
                 );
               case "failed":
                 return (
-                  <StatusLine>
-                    {task.outcomeDetail !== null
-                      ? task.outcomeDetail.summary
-                      : gt`This work failed.`}
-                  </StatusLine>
+                  <>
+                    <StatusLine>
+                      {task.outcomeDetail !== null
+                        ? task.outcomeDetail.summary
+                        : gt`This work failed.`}
+                    </StatusLine>
+                    {task.failureDetail !== null ? (
+                      <StatusLine>
+                        {failureClassLabels[task.failureDetail.class] ?? gt`Error`}
+                        {": "}
+                        {task.failureDetail.message}
+                      </StatusLine>
+                    ) : null}
+                  </>
                 );
               case "cancelled":
                 return <StatusLine>{gt`Cancelled.`}</StatusLine>;

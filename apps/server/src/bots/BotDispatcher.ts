@@ -14,6 +14,7 @@ import {
   MessageId,
   ModelSelection,
   type ProjectId,
+  OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   type RunId,
   resolveProviderInstanceEnabled,
@@ -96,6 +97,8 @@ interface TaskCompletion {
   readonly outcomeDetail: CompletionReceipt | null;
   /** The turn's closing text, captured for chat so the conversation renders without the thread. */
   readonly replyExcerpt: string | null;
+  /** The provider's structured failure when the turn itself failed; null for every other ending. */
+  readonly failureDetail: OrchestrationV2ProviderFailure | null;
 }
 
 interface BotTaskRow {
@@ -121,6 +124,9 @@ const CompletionReceiptJson = Schema.fromJsonString(CompletionReceipt);
 const decodeCompletionReceiptJson = Schema.decodeUnknownEffect(CompletionReceiptJson);
 // Encoding a validated receipt is total; the stringify inside cannot throw for one.
 const encodeCompletionReceiptJson = Schema.encodeSync(CompletionReceiptJson);
+const ProviderFailureJson = Schema.fromJsonString(OrchestrationV2ProviderFailure);
+// Encoding a validated failure is total for the same reason.
+const encodeProviderFailureJson = Schema.encodeSync(ProviderFailureJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
 
 const make = Effect.gen(function* () {
@@ -312,6 +318,7 @@ const make = Effect.gen(function* () {
           outcome = ${completion.outcome},
           outcome_detail_json = ${completion.outcomeDetail === null ? null : encodeCompletionReceiptJson(completion.outcomeDetail)},
           reply_excerpt = ${completion.replyExcerpt},
+          failure_detail = ${completion.failureDetail === null ? null : encodeProviderFailureJson(completion.failureDetail)},
           completed_at = ${now}
       WHERE task_id = ${taskId}
         AND status IN ('planning', 'active')
@@ -661,10 +668,27 @@ const make = Effect.gen(function* () {
       // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work: the
       // task reads cancelled unless the turn itself failed.
       const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
+      let failureDetail: OrchestrationV2ProviderFailure | null = null;
+      if (run.status === "failed") {
+        // The turn's error items carry the provider's structured, already-redacted failure; the
+        // last one is what stopped the run, and the owner reads it instead of a bare "failed".
+        const records = yield* threadManagement
+          .getThreadRecords(threadId, ["turnItems"], {
+            messageRoles: [],
+            turnItemRunId: run.id,
+            turnItemTypes: ["error"],
+          })
+          .pipe(Effect.orElseSucceed(() => ({ messages: [], turnItems: [], providerTurns: [] })));
+        const errorItems = records.turnItems.filter(
+          (item) => item.type === "error" && item.status !== "cancelled",
+        );
+        const lastError = errorItems.at(-1);
+        failureDetail = lastError?.type === "error" ? lastError.failure : null;
+      }
       return {
         type: "finish" as const,
         status: outcome === "failed" ? ("failed" as const) : ("cancelled" as const),
-        completion: { outcome, outcomeDetail: null, replyExcerpt: null },
+        completion: { outcome, outcomeDetail: null, replyExcerpt: null, failureDetail },
       };
     }
 
@@ -680,6 +704,7 @@ const make = Effect.gen(function* () {
           outcome: null,
           outcomeDetail: null,
           replyExcerpt: prose.length === 0 ? null : prose,
+          failureDetail: null,
         },
       };
     }
@@ -696,7 +721,12 @@ const make = Effect.gen(function* () {
       return {
         type: "finish" as const,
         status: "failed" as const,
-        completion: { outcome: "failed" as const, outcomeDetail: null, replyExcerpt: null },
+        completion: {
+          outcome: "failed" as const,
+          outcomeDetail: null,
+          replyExcerpt: null,
+          failureDetail: null,
+        },
       };
     }
 
@@ -707,10 +737,21 @@ const make = Effect.gen(function* () {
             outcome: extraction.receipt.outcome,
             outcomeDetail: extraction.receipt,
             replyExcerpt: null,
+            failureDetail: null,
           }
         : extraction.type === "missing"
-          ? { outcome: "completed_unverified" as const, outcomeDetail: null, replyExcerpt: null }
-          : { outcome: "malformed_completion" as const, outcomeDetail: null, replyExcerpt: null };
+          ? {
+              outcome: "completed_unverified" as const,
+              outcomeDetail: null,
+              replyExcerpt: null,
+              failureDetail: null,
+            }
+          : {
+              outcome: "malformed_completion" as const,
+              outcomeDetail: null,
+              replyExcerpt: null,
+              failureDetail: null,
+            };
     return { type: "finish" as const, status: "done" as const, completion };
   });
 
@@ -843,6 +884,7 @@ const make = Effect.gen(function* () {
           outcome: "failed",
           outcomeDetail: null,
           replyExcerpt: null,
+          failureDetail: null,
         });
         if (active !== undefined) continue;
         continue;
