@@ -17,6 +17,7 @@ import {
   ArchiveRestoreIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  CircleStopIcon,
   CircleXIcon,
   MoreHorizontalIcon,
   SendIcon,
@@ -30,7 +31,9 @@ import { groupBotTasks, useBotComposerDraft, useBotComposerKind } from "~/state/
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { toastManager } from "../ui/toast";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -84,7 +87,15 @@ function QueuedTaskRow({
   );
 }
 
-function ActiveTaskRow({ task }: { readonly task: BotTask }) {
+function ActiveTaskRow({
+  task,
+  onInterrupt,
+  interrupting,
+}: {
+  readonly task: BotTask;
+  readonly onInterrupt: (task: BotTask) => void;
+  readonly interrupting: boolean;
+}) {
   const gt = useGT();
   return (
     <div className="flex items-center gap-2 rounded-lg border border-stego-cobalt/30 bg-stego-cobalt/5 px-3 py-2">
@@ -94,6 +105,15 @@ function ActiveTaskRow({ task }: { readonly task: BotTask }) {
           ? gt`Planning ${{ prompt: task.prompt }}`
           : gt`Working on ${{ prompt: task.prompt }}`}
       </span>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={gt`Stop this work`}
+        disabled={interrupting || task.threadId === null}
+        onClick={() => onInterrupt(task)}
+      >
+        <CircleStopIcon className="size-3.5" />
+      </Button>
     </div>
   );
 }
@@ -340,6 +360,10 @@ ${bot.id}`);
 ${bot.id}`);
   const [sending, setSending] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [interruptingId, setInterruptingId] = useState<string | null>(null);
+  const interruptThreadTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
@@ -404,6 +428,16 @@ ${bot.id}`);
     setCancellingId(null);
     if (result._tag !== "Success") {
       reportBotActionFailure(result, gt`Could not cancel the task.`);
+    }
+  };
+
+  const interrupt = async (task: BotTask) => {
+    if (interruptingId !== null || task.threadId === null) return;
+    setInterruptingId(task.id);
+    const result = await interruptThreadTurn({ environmentId, input: { threadId: task.threadId } });
+    setInterruptingId(null);
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not stop the work.`);
     }
   };
 
@@ -542,7 +576,12 @@ ${bot.id}`);
       <div className="shrink-0 px-5 pb-5 sm:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
           {actives.map((task) => (
-            <ActiveTaskRow key={task.id} task={task} />
+            <ActiveTaskRow
+              key={task.id}
+              task={task}
+              onInterrupt={interrupt}
+              interrupting={interruptingId === task.id}
+            />
           ))}
           {queued.length > 0 ? (
             <ul className="flex flex-col gap-1.5">

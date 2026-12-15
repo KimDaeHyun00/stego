@@ -298,7 +298,7 @@ const make = Effect.gen(function* () {
 
   const completeTask = Effect.fn("BotDispatcher.completeTask")(function* (
     taskId: BotTaskId,
-    status: "done" | "failed",
+    status: "done" | "failed" | "cancelled",
     completion: TaskCompletion,
   ) {
     const now = yield* isoNow;
@@ -651,11 +651,12 @@ const make = Effect.gen(function* () {
     run: OrchestrationV2Run,
   ) {
     if (run.status !== "completed") {
-      // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work.
+      // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work: the
+      // task reads cancelled unless the turn itself failed.
       const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
       return {
         type: "finish" as const,
-        status: "failed" as const,
+        status: outcome === "failed" ? ("failed" as const) : ("cancelled" as const),
         completion: { outcome, outcomeDetail: null, replyExcerpt: null },
       };
     }
