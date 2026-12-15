@@ -64,6 +64,7 @@ import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -128,6 +129,7 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
+import { botNeedsApproval, useBotsEnvironmentId } from "../state/bots";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
@@ -1509,6 +1511,13 @@ function OpenCommandPaletteDialog(props: {
     if (defaultOption) startNewProject(defaultOption.environmentId, null);
   };
 
+  const botsEnvironmentId = useBotsEnvironmentId();
+  const botsLiveQuery = useEnvironmentQuery(
+    botsEnvironmentId === null
+      ? null
+      : serverEnvironment.botsLive({ environmentId: botsEnvironmentId, input: {} }),
+  );
+
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
   if (projects.length > 0) {
@@ -2031,6 +2040,41 @@ function OpenCommandPaletteDialog(props: {
         });
       },
     });
+  }
+
+  // Bots join the same action list: switching, and the answer-needed state the owner must not miss.
+  const paletteBots = (botsLiveQuery.data?.bots ?? []).filter((bot) => bot.archivedAt === null);
+  if (paletteBots.length > 0) {
+    const paletteBotTasks = botsLiveQuery.data?.tasks ?? [];
+    actionItems.push({
+      kind: "action",
+      value: "action:bots-workspace",
+      searchTerms: ["bots", "bot", "workspace", "agents", "assistant"],
+      title: gt`Open bot workspace`,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/bots", search: {} });
+      },
+    });
+    for (const bot of paletteBots) {
+      const needsAnswer = botNeedsApproval(paletteBotTasks.filter((task) => task.botId === bot.id));
+      actionItems.push({
+        kind: "action",
+        value: `action:bot:${bot.id}`,
+        searchTerms: [
+          "bot",
+          "switch",
+          bot.name,
+          ...(needsAnswer ? ["approval", "answer", "waiting", "needs you"] : []),
+        ],
+        title: needsAnswer ? gt`Answer ${{ bot: bot.name }}` : gt`Switch to ${{ bot: bot.name }}`,
+        description: needsAnswer ? gt`Waiting for your decision` : bot.purpose,
+        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          await navigate({ to: "/bots", search: { bot: bot.id } });
+        },
+      });
+    }
   }
 
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
