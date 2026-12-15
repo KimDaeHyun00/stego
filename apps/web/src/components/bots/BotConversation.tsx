@@ -1,5 +1,5 @@
 import type { ScopedThreadRef } from "@stego-dev/contracts";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { useAssistantMessageText, useTimelineVisibleTurnItems } from "~/state/entities";
 import { cn } from "~/lib/utils";
@@ -38,7 +38,14 @@ function BotReplyRow({
  * on the left. Tool calls, diffs and the rest of the execution log stay out of this surface — they
  * belong to the work panel — so what remains is what the two actually said.
  */
-export function BotConversation({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function BotConversation({
+  threadRef,
+  trailing,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  /** Cards that belong at the live end of the conversation, such as a plan awaiting the owner. */
+  readonly trailing?: ReactNode;
+}) {
   const rows = useTimelineVisibleTurnItems(threadRef);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const conversationRows = rows.filter(
@@ -85,6 +92,7 @@ export function BotConversation({ threadRef }: { readonly threadRef: ScopedThrea
             />
           );
         })}
+        {trailing}
       </div>
     </div>
   );

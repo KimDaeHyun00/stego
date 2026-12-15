@@ -12,7 +12,6 @@ import {
   type CompletionOutcome,
   type EnvironmentId,
 } from "@stego-dev/contracts";
-import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
   ArchiveIcon,
@@ -25,7 +24,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { buildThreadRouteParams } from "~/threadRoutes";
 import { BotConversation } from "./BotConversation";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { cn } from "~/lib/utils";
@@ -60,40 +58,19 @@ function reportBotActionFailure(result: AtomCommandResult<unknown, unknown>, fal
   });
 }
 
-function taskThreadLink(bot: Bot, environmentId: EnvironmentId, task: BotTask) {
-  if (task.threadId === null) return null;
-  return {
-    to: "/$environmentId/$threadId" as const,
-    params: buildThreadRouteParams(scopeThreadRef(environmentId, task.threadId)),
-  };
-}
-
 function QueuedTaskRow({
-  bot,
-  environmentId,
   task,
   onCancel,
   cancelling,
 }: {
-  readonly bot: Bot;
-  readonly environmentId: EnvironmentId;
   readonly task: BotTask;
   readonly onCancel: (task: BotTask) => void;
   readonly cancelling: boolean;
 }) {
   const gt = useGT();
-  const link = taskThreadLink(bot, environmentId, task);
   return (
     <li className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2">
       <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">{task.prompt}</span>
-      {link !== null ? (
-        <Link
-          {...link}
-          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-        >
-          <T>Open thread</T>
-        </Link>
-      ) : null}
       <Button
         variant="ghost"
         size="icon-xs"
@@ -107,17 +84,8 @@ function QueuedTaskRow({
   );
 }
 
-function ActiveTaskRow({
-  bot,
-  environmentId,
-  task,
-}: {
-  readonly bot: Bot;
-  readonly environmentId: EnvironmentId;
-  readonly task: BotTask;
-}) {
+function ActiveTaskRow({ task }: { readonly task: BotTask }) {
   const gt = useGT();
-  const link = taskThreadLink(bot, environmentId, task);
   return (
     <div className="flex items-center gap-2 rounded-lg border border-stego-cobalt/30 bg-stego-cobalt/5 px-3 py-2">
       <Spinner size="sm" tone="muted" />
@@ -126,29 +94,17 @@ function ActiveTaskRow({
           ? gt`Planning ${{ prompt: task.prompt }}`
           : gt`Working on ${{ prompt: task.prompt }}`}
       </span>
-      {link !== null ? (
-        <Link
-          {...link}
-          className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-        >
-          <T>Open thread</T>
-        </Link>
-      ) : null}
     </div>
   );
 }
 
 function AwaitingApprovalTaskRow({
-  bot,
-  environmentId,
   task,
   approving,
   rejecting,
   onApprove,
   onReject,
 }: {
-  readonly bot: Bot;
-  readonly environmentId: EnvironmentId;
   readonly task: BotTask;
   readonly approving: boolean;
   readonly rejecting: boolean;
@@ -156,7 +112,6 @@ function AwaitingApprovalTaskRow({
   readonly onReject: (task: BotTask) => void;
 }) {
   const gt = useGT();
-  const link = taskThreadLink(bot, environmentId, task);
   const plan = task.plan ?? "";
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -182,14 +137,6 @@ function AwaitingApprovalTaskRow({
               <span className="block truncate text-xs text-muted-foreground">{task.prompt}</span>
             </span>
           </CollapsibleTrigger>
-          {link !== null ? (
-            <Link
-              {...link}
-              className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-            >
-              <T>Open thread</T>
-            </Link>
-          ) : null}
         </div>
         <CollapsiblePanel animate={false}>
           {editing ? (
@@ -277,17 +224,8 @@ function outcomeBadgeVariant(outcome: CompletionOutcome) {
   }
 }
 
-function FinishedTaskRow({
-  bot,
-  environmentId,
-  task,
-}: {
-  readonly bot: Bot;
-  readonly environmentId: EnvironmentId;
-  readonly task: BotTask;
-}) {
+function FinishedTaskRow({ task }: { readonly task: BotTask }) {
   const gt = useGT();
-  const link = taskThreadLink(bot, environmentId, task);
   const [receiptExpanded, setReceiptExpanded] = useState(false);
   const statusLabel =
     task.status === "done"
@@ -355,14 +293,6 @@ function FinishedTaskRow({
             </Badge>
           ) : null}
           <span className="shrink-0 text-2xs text-muted-foreground/80">{statusLabel}</span>
-          {link !== null ? (
-            <Link
-              {...link}
-              className="shrink-0 text-xs font-medium text-primary underline-offset-2 hover:underline"
-            >
-              <T>Open thread</T>
-            </Link>
-          ) : null}
         </div>
         {receipt !== null ? (
           <CollapsiblePanel animate={false}>
@@ -563,12 +493,7 @@ export function BotDetailView({
           {historyExpanded ? (
             <ul className="flex max-h-64 flex-col divide-y divide-border/50 overflow-y-auto">
               {finished.map((task) => (
-                <FinishedTaskRow
-                  key={task.id}
-                  bot={bot}
-                  environmentId={environmentId}
-                  task={task}
-                />
+                <FinishedTaskRow key={task.id} task={task} />
               ))}
             </ul>
           ) : null}
@@ -576,7 +501,25 @@ export function BotDetailView({
       ) : null}
 
       {conversationRef !== null ? (
-        <BotConversation threadRef={conversationRef} />
+        <BotConversation
+          threadRef={conversationRef}
+          trailing={
+            awaitingApproval.length > 0 ? (
+              <div className="flex flex-col gap-2 self-stretch">
+                {awaitingApproval.map((task) => (
+                  <AwaitingApprovalTaskRow
+                    key={task.id}
+                    task={task}
+                    approving={approvingId === task.id}
+                    rejecting={rejectingId === task.id}
+                    onApprove={(next, editedPlan) => void approve(next, editedPlan)}
+                    onReject={(next) => void reject(next)}
+                  />
+                ))}
+              </div>
+            ) : null
+          }
+        />
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
           <p className="text-center text-sm text-muted-foreground">
@@ -591,28 +534,14 @@ export function BotDetailView({
 
       <div className="shrink-0 px-5 pb-5 sm:px-6">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-          {awaitingApproval.map((task) => (
-            <AwaitingApprovalTaskRow
-              key={task.id}
-              bot={bot}
-              environmentId={environmentId}
-              task={task}
-              approving={approvingId === task.id}
-              rejecting={rejectingId === task.id}
-              onApprove={(next, editedPlan) => void approve(next, editedPlan)}
-              onReject={(next) => void reject(next)}
-            />
-          ))}
           {actives.map((task) => (
-            <ActiveTaskRow key={task.id} bot={bot} environmentId={environmentId} task={task} />
+            <ActiveTaskRow key={task.id} task={task} />
           ))}
           {queued.length > 0 ? (
             <ul className="flex flex-col gap-1.5">
               {queued.map((task) => (
                 <QueuedTaskRow
                   key={task.id}
-                  bot={bot}
-                  environmentId={environmentId}
                   task={task}
                   cancelling={cancellingId === task.id}
                   onCancel={(next) => void cancel(next)}
