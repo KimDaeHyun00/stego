@@ -89,8 +89,11 @@ interface BotRow {
 }
 
 interface TaskCompletion {
-  readonly outcome: CompletionOutcome;
+  /** Null for chat turns: conversation has no verified-or-not outcome ceremony. */
+  readonly outcome: CompletionOutcome | null;
   readonly outcomeDetail: CompletionReceipt | null;
+  /** The turn's closing text, captured for chat so the conversation renders without the thread. */
+  readonly replyExcerpt: string | null;
 }
 
 interface BotTaskRow {
@@ -103,6 +106,8 @@ interface BotTaskRow {
   readonly plan_text: string | null;
   readonly outcome: string | null;
   readonly outcome_detail_json: string | null;
+  readonly kind: string;
+  readonly reply_excerpt: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
 }
@@ -178,6 +183,8 @@ const make = Effect.gen(function* () {
         plan: row.plan_text,
         outcome: row.outcome,
         outcomeDetail,
+        kind: row.kind,
+        replyExcerpt: row.reply_excerpt,
         createdAt: row.created_at,
         completedAt: row.completed_at,
       });
@@ -230,6 +237,8 @@ const make = Effect.gen(function* () {
         plan_text,
         outcome,
         outcome_detail_json,
+        kind,
+        reply_excerpt,
         created_at,
         completed_at
       FROM bot_tasks
@@ -250,7 +259,7 @@ const make = Effect.gen(function* () {
     // wakes cannot both claim a task even when they race before the in-process gate is observed.
     const rows = yield* sql<BotTaskRow>`
       UPDATE bot_tasks
-      SET status = ${bot.planGate ? "planning" : "active"}
+      SET status = CASE WHEN kind = 'chat' THEN 'active' ELSE ${bot.planGate ? "planning" : "active"} END
       WHERE task_id = (
         SELECT task_id
         FROM bot_tasks
@@ -275,6 +284,8 @@ const make = Effect.gen(function* () {
         plan_text,
         outcome,
         outcome_detail_json,
+        kind,
+        reply_excerpt,
         created_at,
         completed_at
     `.pipe(
@@ -295,6 +306,7 @@ const make = Effect.gen(function* () {
       SET status = ${status},
           outcome = ${completion.outcome},
           outcome_detail_json = ${completion.outcomeDetail === null ? null : encodeCompletionReceiptJson(completion.outcomeDetail)},
+          reply_excerpt = ${completion.replyExcerpt},
           completed_at = ${now}
       WHERE task_id = ${taskId}
         AND status IN ('planning', 'active')
@@ -418,11 +430,15 @@ const make = Effect.gen(function* () {
     return fallback;
   });
 
-  const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (botId: BotId) {
+  const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (
+    botId: BotId,
+    kind: "chat" | "task",
+  ) {
     const rows = yield* sql<{ readonly thread_id: string }>`
       SELECT thread_id
       FROM bot_tasks
       WHERE bot_id = ${botId}
+        AND kind = ${kind}
         AND thread_id IS NOT NULL
       ORDER BY ordinal DESC
       LIMIT 1
@@ -487,7 +503,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const text = task.prompt;
-    const candidateThreadId = task.threadId ?? (yield* latestBotThreadId(bot.id));
+    const candidateThreadId = task.threadId ?? (yield* latestBotThreadId(bot.id, task.kind));
 
     if (candidateThreadId !== undefined) {
       const shell = yield* usableShell(bot, candidateThreadId);
@@ -636,11 +652,22 @@ const make = Effect.gen(function* () {
       return {
         type: "finish" as const,
         status: "failed" as const,
-        completion: { outcome, outcomeDetail: null },
+        completion: { outcome, outcomeDetail: null, replyExcerpt: null },
       };
     }
 
     const text = yield* terminalTextForRun(task, threadId, run);
+    if (task.kind === "chat") {
+      return {
+        type: "finish" as const,
+        status: "done" as const,
+        completion: {
+          outcome: null,
+          outcomeDetail: null,
+          replyExcerpt: text.trim().length === 0 ? null : text.trim(),
+        },
+      };
+    }
     if (task.status === "planning") {
       const extraction = planArtifacts.extract(text);
       if (extraction.type === "plan") {
@@ -654,17 +681,21 @@ const make = Effect.gen(function* () {
       return {
         type: "finish" as const,
         status: "failed" as const,
-        completion: { outcome: "failed" as const, outcomeDetail: null },
+        completion: { outcome: "failed" as const, outcomeDetail: null, replyExcerpt: null },
       };
     }
 
     const extraction = completionReceipts.extract(text);
     const completion =
       extraction.type === "receipt"
-        ? { outcome: extraction.receipt.outcome, outcomeDetail: extraction.receipt }
+        ? {
+            outcome: extraction.receipt.outcome,
+            outcomeDetail: extraction.receipt,
+            replyExcerpt: null,
+          }
         : extraction.type === "missing"
-          ? { outcome: "completed_unverified" as const, outcomeDetail: null }
-          : { outcome: "malformed_completion" as const, outcomeDetail: null };
+          ? { outcome: "completed_unverified" as const, outcomeDetail: null, replyExcerpt: null }
+          : { outcome: "malformed_completion" as const, outcomeDetail: null, replyExcerpt: null };
     return { type: "finish" as const, status: "done" as const, completion };
   });
 
@@ -796,6 +827,7 @@ const make = Effect.gen(function* () {
         yield* completeTask(task.id, "failed", {
           outcome: "failed",
           outcomeDetail: null,
+          replyExcerpt: null,
         });
         if (active !== undefined) continue;
         continue;

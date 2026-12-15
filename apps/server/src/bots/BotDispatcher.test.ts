@@ -92,21 +92,28 @@ function makeTestLayer(input: {
     PlanArtifacts.layer,
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({
       launch: (launchInput) =>
-        Ref.update(input.launches, (current) => [...current, launchInput]).pipe(
-          Effect.as({
-            threadId,
-            projection: {
-              runs: [
-                {
-                  id: firstRunId,
-                  userMessageId: launchInput.initialMessage?.messageId,
-                  status: "running",
-                },
-              ],
-            },
-            resumed: false,
-          } as never),
-        ),
+        Ref.modify(input.launches, (current) => {
+          // One run id per launch: a bot that launches both an execution and a conversation
+          // session must not see its first run's text in the second session.
+          const runId =
+            current.length === 0 ? firstRunId : RunId.make(`run:launch-${current.length + 1}`);
+          return [
+            {
+              threadId,
+              projection: {
+                runs: [
+                  {
+                    id: runId,
+                    userMessageId: launchInput.initialMessage?.messageId,
+                    status: "running",
+                  },
+                ],
+              },
+              resumed: false,
+            } as never,
+            [...current, launchInput],
+          ] as const;
+        }),
     }),
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: (candidate) => Effect.succeed(candidate === threadId ? shell : null),
@@ -660,4 +667,125 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
     assert.include(text, "```receipt json");
     assert.include(text, "inspect the workspace");
   }),
+);
+
+it.effect("a chat turn needs no receipt, keeps the reply, and launches its own session", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyTextForRun: (runId) =>
+        runId !== RunId.make("run:launch-2")
+          ? `Work done.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"did the work","verification":null,"remainingRisks":null}
+\`\`\``
+          : "저는 마스터예요. 질문에 답하거나 필요한 작업을 도와드리는 개인 AI 비서입니다.",
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Master",
+          purpose: "Personal assistant",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+
+      // Tracked work first: it owns the execution session.
+      yield* enqueue(bots, { botId: bot.id, prompt: "fix the tests" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const afterTask = yield* Ref.get(launches);
+      assert.strictEqual(afterTask.length, 1);
+
+      // Conversation must not resume the execution session: it launches a fresh one instead of
+      // sending into the task thread.
+      const chat = yield* enqueue(bots, {
+        botId: bot.id,
+        prompt: "헬로 마스터 너는 누구니",
+        kind: "chat",
+      });
+      assert.strictEqual(chat.task.kind, "chat");
+      yield* dispatcher.drain;
+
+      const launchesAfterChat = yield* Ref.get(launches);
+      const sendsAfterChat = yield* Ref.get(sends);
+      assert.strictEqual(launchesAfterChat.length, 2);
+      assert.strictEqual(sendsAfterChat.length, 0);
+
+      const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      const chatTask = tasks.find((task) => task.kind === "chat");
+      assert.ok(chatTask !== undefined);
+      assert.strictEqual(chatTask.status, "done");
+      assert.strictEqual(chatTask.outcome, null);
+      assert.strictEqual(
+        chatTask.replyExcerpt,
+        "저는 마스터예요. 질문에 답하거나 필요한 작업을 도와드리는 개인 AI 비서입니다.",
+      );
+
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      const chatInput = yield* taskInputs.forMessage(
+        MessageId.make(`bot-task-message:${chat.task.id}`),
+      );
+      assert.ok(chatInput !== undefined);
+      assert.include(chatInput, "Never emit a completion receipt");
+      assert.notInclude(chatInput, "```receipt json");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a plan-gated bot still runs conversation without planning", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: "그냥 대화 답변입니다.",
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Gated",
+          purpose: "Careful assistant",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+          planGate: true,
+        }),
+      )).bot;
+
+      const chat = yield* enqueue(bots, { botId: bot.id, prompt: "안녕", kind: "chat" });
+      assert.strictEqual(chat.task.status, "active");
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      assert.strictEqual(tasks[0]?.status, "done");
+      assert.strictEqual(tasks[0]?.plan, null);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
