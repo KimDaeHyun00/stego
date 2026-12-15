@@ -727,6 +727,7 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       const sendsAfterChat = yield* Ref.get(sends);
       assert.strictEqual(launchesAfterChat.length, 2);
       assert.strictEqual(sendsAfterChat.length, 0);
+      assert.strictEqual(launchesAfterChat[1]?.runtimeMode, "approval-required");
 
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
       const chatTask = tasks.find((task) => task.kind === "chat");

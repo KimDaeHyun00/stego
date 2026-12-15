@@ -552,7 +552,10 @@ const make = Effect.gen(function* () {
         title: bot.name,
         titleRenamed: true,
         modelSelection: yield* resolveModelSelection(bot),
-        runtimeMode: DEFAULT_RUNTIME_MODE,
+        // Conversation never runs with open execution rights: any mutation the model attempts
+        // becomes an explicit approval request instead of silent work. Anything else would let a
+        // chat turn walk around the plan gate that governs the bot's tasks.
+        runtimeMode: task.kind === "chat" ? "approval-required" : DEFAULT_RUNTIME_MODE,
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         workspaceStrategy: { type: "root" },
         initialMessage: {
