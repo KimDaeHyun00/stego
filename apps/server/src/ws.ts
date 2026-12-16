@@ -3251,6 +3251,8 @@ export const layerWsRpc = (
               Effect.flatMap(usage.ratesSnapshot, (pricing) => bots.usage(input, pricing)),
             ),
           ),
+        [WS_METHODS.botsUsageBoard]: (input) =>
+          Effect.flatMap(usage.ratesSnapshot, (pricing) => bots.usageBoard(input, pricing)),
         [WS_METHODS.botsSuggestionsStart]: (input) =>
           Effect.annotateCurrentSpan({ "bot.suggestion_id": input.id }).pipe(
             Effect.andThen(botLookAround.start(input)),

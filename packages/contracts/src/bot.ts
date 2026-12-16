@@ -518,6 +518,52 @@ export const BotUsageResult = Schema.Struct({
 });
 export type BotUsageResult = typeof BotUsageResult.Type;
 
+export const BotUsageBoardInput = Schema.Struct({
+  timeZone: Schema.optional(Schema.String),
+});
+export type BotUsageBoardInput = typeof BotUsageBoardInput.Type;
+
+/**
+ * One calendar day across every bot. costUsd sums only the turns whose model has a rate —
+ * unratedTurnCount is the honest remainder, never folded in as zero. Wall time is the tasks
+ * started that day, queue wait excluded.
+ */
+export const BotUsageBoardDay = Schema.Struct({
+  day: Schema.String,
+  costUsd: Schema.Number,
+  unratedTurnCount: NonNegativeInt,
+  inputTokens: NonNegativeInt,
+  outputTokens: NonNegativeInt,
+  unreportedTurnCount: NonNegativeInt,
+  wallMs: Schema.Number,
+  taskCount: NonNegativeInt,
+});
+export type BotUsageBoardDay = typeof BotUsageBoardDay.Type;
+
+/** One bot's burn inside the board window, for the ranking row. */
+export const BotUsageBoardBot = Schema.Struct({
+  botId: BotId,
+  costUsd: Schema.Number,
+  unratedTurnCount: NonNegativeInt,
+  inputTokens: NonNegativeInt,
+  outputTokens: NonNegativeInt,
+  unreportedTurnCount: NonNegativeInt,
+  turnCount: NonNegativeInt,
+  wallMs: Schema.Number,
+  taskCount: NonNegativeInt,
+});
+export type BotUsageBoardBot = typeof BotUsageBoardBot.Type;
+
+export const BotUsageBoardResult = Schema.Struct({
+  /** IANA zone the day buckets were cut in — the asking client's, or the server's when absent. */
+  timeZone: Schema.String,
+  /** Trailing window of calendar days, oldest first — empty days included so the chart reads as a timeline. */
+  days: Schema.Array(BotUsageBoardDay),
+  /** Every bot with any burn in the window, most expensive first. */
+  bots: Schema.Array(BotUsageBoardBot),
+});
+export type BotUsageBoardResult = typeof BotUsageBoardResult.Type;
+
 /** The two owner-facing documents in a bot's home: SOUL.md is its identity, MEMORY.md its lessons. */
 export const BotFileKind = Schema.Literals(["soul", "memory"]);
 export type BotFileKind = typeof BotFileKind.Type;

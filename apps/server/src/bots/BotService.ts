@@ -25,6 +25,8 @@ import {
   type BotTaskCancelInput,
   type BotTaskEnqueueInput,
   type BotTaskListInput,
+  type BotUsageBoardInput,
+  type BotUsageBoardResult,
   type BotUsageInput,
   type BotUsageResult,
   type BotTaskListResult,
@@ -51,6 +53,7 @@ import * as Exit from "effect/Exit";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
+import { summarizeBotUsageBoard, type BoardTaskRow, type BoardTurnRow } from "./botUsageBoard.ts";
 import { attributeTurnsToTasks, type TaskUsageTurnRow } from "./botTaskUsage.ts";
 import type { RateTable } from "../usage/usagePricing.ts";
 import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
@@ -89,6 +92,14 @@ export class BotService extends Context.Service<
       input: BotUsageInput,
       pricing: { readonly table: RateTable; readonly overrides: RateTable },
     ) => Effect.Effect<BotUsageResult, BotError>;
+    /**
+     * Cross-bot burn for the home board. Same pricing hand-off as usage; the window is fixed at
+     * 14 days so the chart and the ranking always read off the same timeline.
+     */
+    readonly usageBoard: (
+      input: BotUsageBoardInput,
+      pricing: { readonly table: RateTable; readonly overrides: RateTable },
+    ) => Effect.Effect<BotUsageBoardResult, BotError>;
     readonly startSuggestion: (id: BotSuggestionId) => Effect.Effect<void, BotError>;
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
@@ -1514,10 +1525,98 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const usageBoard: BotService["Service"]["usageBoard"] = Effect.fn("BotService.usageBoard")(
+    function* (input, pricing) {
+      const rows = yield* sql<{
+        readonly bot_id: string | null;
+        readonly input_tokens: number | null;
+        readonly cached_input: number | null;
+        readonly cache_creation: number | null;
+        readonly output_tokens: number | null;
+        readonly reasoning: number | null;
+        readonly other_input: number | null;
+        readonly other_output: number | null;
+        readonly model: string | null;
+        readonly happened_at: string | null;
+      }>`
+      SELECT
+        json_extract(th.payload_json, '$.botId') AS bot_id,
+        json_extract(t.payload_json, '$.turnTokenUsage.inputTokens') AS input_tokens,
+        json_extract(t.payload_json, '$.turnTokenUsage.cachedInputTokens') AS cached_input,
+        json_extract(t.payload_json, '$.turnTokenUsage.cacheCreationTokens') AS cache_creation,
+        json_extract(t.payload_json, '$.turnTokenUsage.outputTokens') AS output_tokens,
+        json_extract(t.payload_json, '$.turnTokenUsage.reasoningTokens') AS reasoning,
+        json_extract(t.payload_json, '$.turnTokenUsage.otherUsage.inputTokens') AS other_input,
+        json_extract(t.payload_json, '$.turnTokenUsage.otherUsage.outputTokens') AS other_output,
+        json_extract(t.payload_json, '$.model') AS model,
+        COALESCE(t.completed_at, t.started_at) AS happened_at
+      FROM orchestration_v2_projection_provider_turns t
+      JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
+      WHERE json_extract(th.payload_json, '$.botId') IS NOT NULL
+    `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => botError("Could not read the bots' usage.", { cause })),
+      );
+      const taskRows = yield* sql<{
+        readonly bot_id: string;
+        readonly started_at: string;
+        readonly completed_at: string | null;
+      }>`
+      SELECT bot_id, started_at, completed_at
+      FROM bot_tasks
+      WHERE started_at IS NOT NULL
+    `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => botError("Could not read the bots' task windows.", { cause })),
+      );
+
+      const timeZone = input.timeZone ?? DateTime.zoneToString(DateTime.zoneMakeLocal());
+      const now = yield* DateTime.now;
+      const turns: BoardTurnRow[] = rows.flatMap((row) =>
+        row.bot_id === null
+          ? []
+          : [
+              {
+                botId: BotId.make(row.bot_id),
+                happenedAt: row.happened_at,
+                inputTokens:
+                  row.input_tokens === null && row.other_input === null
+                    ? null
+                    : (row.input_tokens ?? 0) + (row.other_input ?? 0),
+                cachedInputTokens: row.cached_input,
+                cacheCreationTokens: row.cache_creation,
+                outputTokens:
+                  row.output_tokens === null && row.other_output === null
+                    ? null
+                    : (row.output_tokens ?? 0) + (row.other_output ?? 0),
+                reasoningTokens: row.reasoning,
+                model: row.model,
+              },
+            ],
+      );
+      const tasks: BoardTaskRow[] = taskRows.map((row) => ({
+        botId: BotId.make(row.bot_id),
+        startedAt: row.started_at,
+        completedAt: row.completed_at,
+      }));
+      const board = summarizeBotUsageBoard(
+        turns,
+        tasks,
+        pricing.table,
+        pricing.overrides,
+        timeZone,
+        DateTime.toEpochMillis(now),
+        14,
+      );
+      return { timeZone, ...board };
+    },
+  );
+
   return BotService.of({
     list,
     subscribe,
     usage,
+    usageBoard,
     create,
     update,
     listTasks,

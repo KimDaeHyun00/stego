@@ -51,7 +51,7 @@ const emptyTotals = (): {
 });
 
 // en-CA yields ISO-ordered year/month/day in the requested zone, matching the usage scan.
-function makeDayString(timeZone: string): (ms: number) => string {
+export function makeDayString(timeZone: string): (ms: number) => string {
   let format: Intl.DateTimeFormat;
   try {
     format = new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" });

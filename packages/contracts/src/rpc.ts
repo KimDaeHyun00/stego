@@ -513,6 +513,8 @@ import {
   BotSuggestionDismissInput,
   BotSuggestionMutationResult,
   BotSuggestionStartInput,
+  BotUsageBoardInput,
+  BotUsageBoardResult,
   BotUsageInput,
   BotUsageResult,
   BotTaskApproveInput,
@@ -759,6 +761,7 @@ export const WS_METHODS = {
   botsRoutinesDelete: "bots.routines.delete",
   botsRoutinesRunNow: "bots.routines.runNow",
   botsUsage: "bots.usage",
+  botsUsageBoard: "bots.usageBoard",
   botsSuggestionsStart: "bots.suggestions.start",
   botsSuggestionsDismiss: "bots.suggestions.dismiss",
   botsLookAroundRunNow: "bots.lookAround.runNow",
@@ -2831,6 +2834,12 @@ const WsBotsUsageRpc = Rpc.make(WS_METHODS.botsUsage, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsUsageBoardRpc = Rpc.make(WS_METHODS.botsUsageBoard, {
+  payload: BotUsageBoardInput,
+  success: BotUsageBoardResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsSuggestionsStartRpc = Rpc.make(WS_METHODS.botsSuggestionsStart, {
   payload: BotSuggestionStartInput,
   success: BotSuggestionMutationResult,
@@ -2994,6 +3003,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsRoutinesDeleteRpc,
   WsBotsRoutinesRunNowRpc,
   WsBotsUsageRpc,
+  WsBotsUsageBoardRpc,
   WsBotsSuggestionsStartRpc,
   WsBotsSuggestionsDismissRpc,
   WsBotsLookAroundRunNowRpc,

@@ -152,6 +152,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsRoutinesDelete]: "bots",
   [WS_METHODS.botsRoutinesRunNow]: "bots",
   [WS_METHODS.botsUsage]: "bots",
+  [WS_METHODS.botsUsageBoard]: "bots",
   [WS_METHODS.botsSuggestionsStart]: "bots",
   [WS_METHODS.botsSuggestionsDismiss]: "bots",
   [WS_METHODS.botsLookAroundRunNow]: "bots",

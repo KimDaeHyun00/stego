@@ -2751,6 +2751,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bots:usage",
       tag: WS_METHODS.botsUsage,
     }),
+    botUsageBoard: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:usage-board",
+      tag: WS_METHODS.botsUsageBoard,
+    }),
     startBotSuggestion: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:start-suggestion",
       tag: WS_METHODS.botsSuggestionsStart,
