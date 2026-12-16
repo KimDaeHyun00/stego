@@ -496,22 +496,29 @@ fn stdin_seq_gap_is_session_fatal_and_kills_child() {
 }
 
 #[test]
-fn stdin_to_unknown_session_is_error_frame() {
+fn stdin_queued_behind_a_failed_spawn_is_dropped() {
+    // The client queues stdin before it sees the spawn error, and reads an id-0
+    // error as daemon-wide: it would fail every live session along with this one.
     let mut daemon = Daemon::spawn();
-    use base64::Engine;
+    let live = "s-live";
+    spawn_and_ack(&mut daemon, 1, live, &["echo"]);
     daemon.send_json(&json!({
-        "type": "provStdin",
-        "sessionId": "s-never-existed",
-        "seq": 0,
-        "bytes": base64::engine::general_purpose::STANDARD.encode(b"x"),
+        "type": "provSpawn",
+        "id": 2,
+        "sessionId": "s-missing",
+        "argv": ["/definitely/missing/binary-that-does-not-exist-anywhere"],
     }));
-    let (response, _) = daemon.wait_for("error frame", |frame| {
-        frame_type(frame) == "error"
-            && frame["message"]
-                .as_str()
-                .is_some_and(|message| message.contains("unknown prov process session"))
-    });
-    let _ = response;
+    send_stdin(&mut daemon, "s-missing", 0, b"prompt\n");
+    send_stdin(&mut daemon, live, 0, b"{\"seq\":0}\n");
+    close_stdin_session(&mut daemon, live);
+
+    let frames = daemon.collect_session_to_end(live);
+    let error_ids: Vec<&Value> = frames
+        .iter()
+        .filter(|frame| frame_type(frame) == "error")
+        .map(|frame| &frame["id"])
+        .collect();
+    assert_eq!(error_ids, [&json!(2)], "only the spawn itself may report");
     daemon.shutdown();
 }
 

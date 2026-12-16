@@ -1194,11 +1194,10 @@ fn handle_command(
             seq,
             bytes,
         } => {
+            // Stdin races a failed spawn or an exit, which the client hears about
+            // on their own frames. An error here has no session to belong to, and
+            // the client would fail every live session over it.
             let Some(handle) = sessions.get_mut(&session_id) else {
-                write_error_frame(
-                    write_tx,
-                    &format!("unknown prov process session: {session_id}"),
-                );
                 return;
             };
             if handle.stdin_poisoned {
