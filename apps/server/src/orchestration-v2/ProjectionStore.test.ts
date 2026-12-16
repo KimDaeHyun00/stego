@@ -8707,12 +8707,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       );
       yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'limit-shell:malformed-error'`;
       const recoveryOptions = { now, autoResume: false, snooze: false };
-      assert.isUndefined(
-        (yield* store.getLimitRecoveryCandidates(recoveryOptions)).find(
-          (row) => row.id === threadId,
-        ),
-      );
       const reset = DateTime.makeUnsafe(limitItem.failure.resetAt);
+      const isListed = (options: typeof recoveryOptions) =>
+        Effect.map(store.getLimitRecoveryCandidates(options), (rows) =>
+          rows.some((row) => row.id === threadId),
+        );
+      // Pool failover needs neither setting, but only acts before the reset and never for a bot.
+      assert.isTrue(yield* isListed(recoveryOptions));
+      assert.isFalse(yield* isListed({ ...recoveryOptions, now: reset }));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.botId', 'bot') WHERE thread_id = ${threadId}`;
+      assert.isFalse(yield* isListed(recoveryOptions));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       const recovery = {
         runId: original.id,
         resetAt: limitItem.failure.resetAt,

@@ -115,11 +115,14 @@ const failedThread = (failedAgoMs: number, resetAgoMs: number) => {
   return candidate;
 };
 
-it.effect("pooled usage-limit recovery re-resolves and dispatches a sibling continuation", () =>
+it.effect("a pooled thread continues on a sibling after its snooze, with auto-resume off", () =>
   Effect.gen(function* () {
     yield* TestClock.setTime(nowMs);
     const targetInstanceId = ProviderInstanceId.make("claudeAgent_work");
-    const thread = failedThread(0, -HOUR_MS);
+    const thread = {
+      ...failedThread(0, -HOUR_MS),
+      snoozedUntil: DateTime.makeUnsafe(nowMs + HOUR_MS / 2),
+    };
     const reports = yield* Queue.unbounded<{
       readonly instanceId: ProviderInstanceId;
       readonly resetAtMs?: number;
@@ -156,7 +159,7 @@ it.effect("pooled usage-limit recovery re-resolves and dispatches a sibling cont
           Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
-              autoResumeLimitedThreads: true,
+              autoResumeLimitedThreads: false,
               snoozeLimitedThreads: false,
               providerPools: {
                 [thread.modelSelection!.poolId!]: { enabled: true, autoFailover: true },
@@ -169,6 +172,8 @@ it.effect("pooled usage-limit recovery re-resolves and dispatches a sibling cont
     );
     yield* Effect.gen(function* () {
       yield* TestClock.adjust("5 seconds");
+      assert.equal(yield* Queue.size(dispatched), 0);
+      yield* TestClock.adjust("30 minutes");
       const command = yield* Queue.take(dispatched);
       assert.equal(command.type, "message.dispatch");
       if (command.type !== "message.dispatch") return;

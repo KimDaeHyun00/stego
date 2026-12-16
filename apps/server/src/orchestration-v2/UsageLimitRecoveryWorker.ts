@@ -192,6 +192,12 @@ const makeSweep = Effect.gen(function* () {
     if (Option.isNone(poolService)) return { type: "none" };
     const providerResetAtMs = Date.parse(thread.usageLimitResetAt);
     if (!Number.isFinite(providerResetAtMs)) return { type: "none" };
+    // A snoozed thread refuses the continuation, and its command id would then be used up.
+    const snoozedUntilMs =
+      thread.snoozedUntil == null ? 0 : DateTime.toEpochMillis(thread.snoozedUntil);
+    if (snoozedUntilMs > DateTime.toEpochMillis(yield* DateTime.now)) {
+      return { type: "wait", waitUntilMs: snoozedUntilMs };
+    }
 
     // Ingestion normally reports this already; reporting here as well makes the
     // re-resolution deterministic even when recovery starts from a rebuilt event log.
