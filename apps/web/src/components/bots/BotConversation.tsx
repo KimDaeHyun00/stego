@@ -1,8 +1,15 @@
 import { AuthOrchestrationOperateScope } from "@stego-dev/contracts";
-import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
+import type { Bot, BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import { useGT } from "gt-react";
-import { PaperclipIcon, ClipboardListIcon, PanelRightIcon } from "lucide-react";
+import {
+  PaperclipIcon,
+  ClipboardListIcon,
+  PanelRightIcon,
+  CornerDownRightIcon,
+  InboxIcon,
+} from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
@@ -377,6 +384,82 @@ type ConversationScrollMemory = {
 };
 const scrollMemoryByConversation = new Map<string, ConversationScrollMemory>();
 
+/**
+ * Who a task line came from when the owner did not type it: a teammate's assignment, or the
+ * completion report landing back. The caption links across to that bot's own copy of the work,
+ * so the whole delegation chain stays one click wide.
+ */
+function TaskProvenance({
+  task,
+  roster,
+  allTasks,
+  environmentId,
+}: {
+  readonly task: BotTask;
+  readonly roster: ReadonlyArray<Bot>;
+  readonly allTasks: ReadonlyArray<BotTask>;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const link = (() => {
+    if (task.delegatedByTaskId !== undefined) {
+      const source = allTasks.find((candidate) => candidate.id === task.delegatedByTaskId);
+      const delegator =
+        source === undefined ? undefined : roster.find((bot) => bot.id === source.botId);
+      if (source === undefined || delegator === undefined) return null;
+      return {
+        icon: "assign" as const,
+        text: gt({ context: "bot task provenance" })`Assigned by ${{ name: delegator.name }}`,
+        ariaLabel: gt`Open ${{ name: delegator.name }}'s work this was assigned from`,
+        targetBotId: delegator.id,
+        targetTaskId: source.id,
+      };
+    }
+    if (task.reportForTaskId !== undefined) {
+      const reported = allTasks.find((candidate) => candidate.id === task.reportForTaskId);
+      const worker =
+        reported === undefined ? undefined : roster.find((bot) => bot.id === reported.botId);
+      if (reported === undefined || worker === undefined) return null;
+      return {
+        icon: "report" as const,
+        text: gt({
+          context: "bot task provenance",
+        })`Completion report from ${{ name: worker.name }}`,
+        ariaLabel: gt`Open ${{ name: worker.name }}'s work this report covers`,
+        targetBotId: worker.id,
+        targetTaskId: reported.id,
+      };
+    }
+    return null;
+  })();
+  if (link === null) return null;
+  return (
+    <button
+      type="button"
+      aria-label={link.ariaLabel}
+      onClick={() =>
+        void navigate({
+          to: "/bots",
+          search: {
+            environment: environmentId,
+            bot: link.targetBotId,
+            task: link.targetTaskId,
+          },
+        })
+      }
+      className="flex cursor-pointer items-center gap-1 self-end rounded-sm text-2xs font-medium text-muted-foreground/80 transition-colors motion-reduce:transition-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-hidden"
+    >
+      {link.icon === "assign" ? (
+        <CornerDownRightIcon className="size-3" aria-hidden />
+      ) : (
+        <InboxIcon className="size-3" aria-hidden />
+      )}
+      {link.text}
+    </button>
+  );
+}
+
 export function BotConversation({
   tasks,
   environmentId,
@@ -387,10 +470,15 @@ export function BotConversation({
   renderApprovalCard,
   onPromoteToTask,
   onViewWork,
+  roster = [],
+  allTasks = [],
 }: {
   readonly tasks: ReadonlyArray<BotTask>;
   readonly environmentId: EnvironmentId;
   readonly botId: string;
+  /** The environment's full roster and task snapshot, for naming who a delegated line came from. */
+  readonly roster?: ReadonlyArray<Bot>;
+  readonly allTasks?: ReadonlyArray<BotTask>;
   readonly selectedTaskId?: string | null;
   readonly canReply?: boolean;
   readonly onReply?: ((task: BotTask) => void) | undefined;
@@ -594,6 +682,12 @@ export function BotConversation({
               }
               data-bot-task-id={task.id}
             >
+              <TaskProvenance
+                task={task}
+                roster={roster}
+                allTasks={allTasks}
+                environmentId={environmentId}
+              />
               <UserBubble
                 text={task.prompt}
                 attachments={task.attachments}

@@ -711,6 +711,16 @@ ${starter}`,
     }
   };
 
+  const setMaster = async (next: boolean) => {
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, role: next ? "master" : "teammate" },
+    });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not update the team role.`);
+    }
+  };
+
   const setArchived = async (next: boolean) => {
     const result = await updateBot({ environmentId, input: { id: bot.id, archived: next } });
     if (result._tag !== "Success") {
@@ -838,6 +848,13 @@ ${starter}`,
               >
                 <T>Require plan approval</T>
               </MenuCheckboxItem>
+              <MenuCheckboxItem
+                variant="switch"
+                checked={bot.role === "master"}
+                onCheckedChange={(checked) => void setMaster(checked === true)}
+              >
+                <T>Master: coordinates the team</T>
+              </MenuCheckboxItem>
               <MenuSeparator />
               <MenuItem onClick={() => setCopyDialogOpen(true)}>
                 <T>Copy to another project</T>
@@ -887,6 +904,8 @@ ${starter}`,
             tasks={botTasks}
             environmentId={environmentId}
             botId={bot.id}
+            roster={tasksQuery.data?.bots ?? []}
+            allTasks={tasksQuery.data?.tasks ?? []}
             selectedTaskId={selectedTaskId}
             canReply={canReply}
             onReply={(task) => {

@@ -1,4 +1,10 @@
 import {
+  OrchestratorMcpBotListInput,
+  OrchestratorMcpBotListResult,
+  OrchestratorMcpBotSendInput,
+  OrchestratorMcpBotSendResult,
+  OrchestratorMcpBotTasksInput,
+  OrchestratorMcpBotTasksResult,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestrationV2StopWorkflowInput,
@@ -130,6 +136,50 @@ const TaskCancelTool = Tool.make("task_cancel", {
   .annotate(Tool.Title, "Cancel delegated task")
   .annotate(Tool.Destructive, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
+const BotListTool = Tool.make("bot_list", {
+  description:
+    "List your project's teammate bots: name, role, purpose, availability. Call before `bot_send` and pick the bot whose purpose fits the work. Your own entry shows whether you are the master.",
+  parameters: OrchestratorMcpBotListInput,
+  success: OrchestratorMcpBotListResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List teammate bots")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+const BotSendTool = Tool.make("bot_send", {
+  description:
+    "Assign work to a teammate bot. It runs in the teammate's own workspace and memory, and the completion reports back to you as a queued message: end your turn instead of waiting. Write `prompt` self-contained, because the teammate sees none of this conversation. kind 'chat' asks a read-only question; default 'task' is tracked work.",
+  parameters: OrchestratorMcpBotSendInput,
+  success: OrchestratorMcpBotSendResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Delegate to a teammate bot")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+const BotTasksTool = Tool.make("bot_tasks", {
+  description:
+    "List the work you delegated to teammate bots and its status. Completion reports arrive on their own, so read this only to reconcile several assignments at once, never to poll.",
+  parameters: OrchestratorMcpBotTasksInput,
+  success: OrchestratorMcpBotTasksResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List delegated bot work")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
 const WorkflowStopTool = Tool.make("stego_workflow_stop", {
   description:
@@ -386,6 +436,9 @@ export const OrchestratorToolkit = Toolkit.make(
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,
+  BotListTool,
+  BotSendTool,
+  BotTasksTool,
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,

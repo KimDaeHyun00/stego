@@ -2,7 +2,7 @@ import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
 import * as Schema from "effect/Schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { CrownIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -52,17 +52,20 @@ function BotSidebarRow({
   const needsPlan = activity?.pending?.status === "awaiting_approval";
   const needsApproval = needsPlan || activity?.pendingPermission === true;
   const answerNeeded = !needsApproval && (activity?.pending ?? null) !== null;
-  const label = archived
-    ? gt`${{ bot: bot.name }} (archived)`
-    : activity?.pendingPermission
-      ? [bot.name, gt({ context: "bot sidebar row status" })`Needs approval`].join(" · ")
-      : needsPlan
-        ? gt`${{ bot: bot.name }} (needs plan approval)`
-        : answerNeeded
-          ? gt`${{ bot: bot.name }} (needs an answer)`
-          : working
-            ? gt`${{ bot: bot.name }} (working)`
-            : bot.name;
+  const masterSuffix =
+    bot.role === "master" ? `, ${gt({ context: "bot sidebar master role" })`master`}` : "";
+  const label =
+    (archived
+      ? gt`${{ bot: bot.name }} (archived)`
+      : activity?.pendingPermission
+        ? [bot.name, gt({ context: "bot sidebar row status" })`Needs approval`].join(" · ")
+        : needsPlan
+          ? gt`${{ bot: bot.name }} (needs plan approval)`
+          : answerNeeded
+            ? gt`${{ bot: bot.name }} (needs an answer)`
+            : working
+              ? gt`${{ bot: bot.name }} (working)`
+              : bot.name) + masterSuffix;
   return (
     <li className="list-none">
       <button
@@ -79,6 +82,9 @@ function BotSidebarRow({
       >
         <BotAvatar hue={bot.avatarHue} activity={activity} still={archived} className="size-8" />
         <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        {bot.role === "master" ? (
+          <CrownIcon className="size-3 shrink-0 text-warning" aria-hidden />
+        ) : null}
         {archived || !statusKnown ? null : (
           <>
             <span
@@ -168,7 +174,10 @@ export function BotSidebar() {
   const needingYou = activeBots.filter(
     (bot) => matchesSearch(bot) && (activityByBotId.get(bot.id)?.pending ?? null) !== null,
   );
-  const listedActive = activeBots.filter(matchesSearch);
+  // The master fronts its team: the roster reads coordinator first, then every teammate.
+  const listedActive = activeBots
+    .filter(matchesSearch)
+    .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1));
   const listedArchived = archivedBots.filter(matchesSearch);
 
   const activate = (botId: BotId, taskId?: string) => {

@@ -30,6 +30,14 @@ export const DEFAULT_BOT_PURPOSE = "General-purpose assistant";
 
 export const BotAvatarHue = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 359 }));
 
+/**
+ * `master` is the project's front-door coordinator: the first bot created there, or one the owner
+ * promotes. At most one active master exists per project; every other bot is a `teammate` any bot
+ * can delegate to. Rows predating roles read as teammates.
+ */
+export const BotRole = Schema.Literals(["master", "teammate"]);
+export type BotRole = typeof BotRole.Type;
+
 export const Bot = Schema.Struct({
   id: BotId,
   name: TrimmedNonEmptyString,
@@ -37,6 +45,7 @@ export const Bot = Schema.Struct({
   avatarSeed: TrimmedNonEmptyString,
   avatarHue: BotAvatarHue,
   projectId: ProjectId,
+  role: BotRole.pipe(Schema.withDecodingDefault(Effect.succeed("teammate" as const))),
   /**
    * Where the bot's work runs when set: a concrete account, or a pool or chain through
    * the selection's own fields. Null rides the project and thread defaults at dispatch.
@@ -108,6 +117,16 @@ export const BotTask = Schema.Struct({
   /** Answers the open question of this task; absent for every prompt that is not a reply. */
   replyToTaskId: Schema.optionalKey(BotTaskId),
   /**
+   * The task in another bot that delegated this one. Its completion makes the server report the
+   * outcome back to the delegating bot, so delegated work never silently disappears.
+   */
+  delegatedByTaskId: Schema.optionalKey(BotTaskId),
+  /**
+   * The delegated task this one reports on. Reports are server-written into the delegating bot's
+   * queue; they never chain further reports, which keeps bot-to-bot exchange free of ping-pong.
+   */
+  reportForTaskId: Schema.optionalKey(BotTaskId),
+  /**
    * The bot's model setting frozen at enqueue, so a later settings change never rewrites the
    * account a queued or waiting task runs on. Absent on rows predating the freeze; those keep
    * reading the bot's live setting. JSON null means the owner chose Automatic.
@@ -138,6 +157,8 @@ export const BotCreateInput = Schema.Struct({
   planGate: Schema.optional(Schema.Boolean),
   /** Omit on creation to let the server pick a hue. */
   avatarHue: Schema.optional(BotAvatarHue),
+  /** Absent makes the project-first bot its master and every later one a teammate. */
+  role: Schema.optional(BotRole),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 
@@ -151,6 +172,8 @@ export const BotUpdateInput = Schema.Struct({
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   planGate: Schema.optional(Schema.Boolean),
   avatarHue: Schema.optional(BotAvatarHue),
+  /** Promoting to master demotes the project's current master in the same write. */
+  role: Schema.optional(BotRole),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
 

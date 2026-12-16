@@ -65,6 +65,9 @@ export function CreateBotDialog({
     reportFailure: false,
   });
   const existingNames = existingBots.map((bot) => bot.name);
+  // Nothing exists yet — not even an archived one — so this creation names the team's master:
+  // the coordinator the owner talks to, which can hand work down to teammates added later.
+  const isFirstEver = template === undefined && existingBots.length === 0;
   const defaultName =
     template !== undefined ? template.name : nextDefaultBotName(existingNames, gt`New bot`);
   const [name, setName] = useState(defaultName);
@@ -170,10 +173,17 @@ export function CreateBotDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <T>Create a bot</T>
+            {isFirstEver ? <T>Name your team's master</T> : <T>Create a bot</T>}
           </DialogTitle>
           <DialogDescription>
-            <T>A named teammate you hand work to. It runs tasks one at a time, in order.</T>
+            {isFirstEver ? (
+              <T>
+                The first bot becomes the master: the coordinator you talk to. It can hand work to
+                teammates you add later and report back when they finish.
+              </T>
+            ) : (
+              <T>A named teammate you hand work to. It runs tasks one at a time, in order.</T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

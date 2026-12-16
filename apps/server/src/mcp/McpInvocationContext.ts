@@ -35,6 +35,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** The bot this thread belongs to; bot-only tools key off it. */
+  readonly botId?: string | undefined;
 }
 
 export interface McpClientCaller {
@@ -213,6 +215,16 @@ export const hiddenFromSubagents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.thread?.subagent !== true;
+};
+
+/**
+ * `McpSchema.EnabledWhen` for the bot-to-bot tools: only a thread a bot owns may delegate
+ * to teammates or read its roster. Discovery only; the handler checks again.
+ */
+export const hiddenFromNonBotThreads = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread?.botId === undefined;
 };
 
 /**

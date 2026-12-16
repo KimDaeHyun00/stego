@@ -42,6 +42,27 @@ const handlers = {
       return yield* service.cancelTask(scope, input);
     }),
   ),
+  bot_list: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botList(scope);
+    }),
+  ),
+  bot_send: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botSend(scope, input);
+    }),
+  ),
+  bot_tasks: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botTasks(scope);
+    }),
+  ),
   stego_workflow_stop: McpToolAccess.writesThreads(
     (input) => [input.threadId],
     (input) =>

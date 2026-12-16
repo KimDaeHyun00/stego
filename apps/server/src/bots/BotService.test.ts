@@ -395,3 +395,171 @@ it.effect("an enqueued task pins the bot's model selection at enqueue time", () 
     assert.strictEqual(fresh.task.modelSelection, null);
   }).pipe(Effect.provide(serviceLayer)),
 );
+
+it.effect("the first bot of a project becomes its master and later hires join as teammates", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const first = (yield* service.create(yield* decodeCreate({ name: "First", projectId }))).bot;
+    assert.strictEqual(first.role, "master");
+    const second = (yield* service.create(yield* decodeCreate({ name: "Second", projectId }))).bot;
+    assert.strictEqual(second.role, "teammate");
+    // Another project hires its own master.
+    const elsewhere = (yield* service.create(
+      yield* decodeCreate({ name: "Elsewhere", projectId: ProjectId.make("project:other") }),
+    )).bot;
+    assert.strictEqual(elsewhere.role, "master");
+    // An explicit role on create wins over the project default.
+    const hired = (yield* service.create(
+      yield* decodeCreate({
+        name: "Hired master",
+        projectId: ProjectId.make("project:hired"),
+        role: "teammate",
+      }),
+    )).bot;
+    assert.strictEqual(hired.role, "teammate");
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("promoting a teammate hands the project over in the same write", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const first = (yield* service.create(yield* decodeCreate({ name: "First", projectId }))).bot;
+    const second = (yield* service.create(yield* decodeCreate({ name: "Second", projectId }))).bot;
+    assert.strictEqual(first.role, "master");
+
+    const promoted = yield* service.update(yield* decodeUpdate({ id: second.id, role: "master" }));
+    assert.strictEqual(promoted.bot.role, "master");
+
+    const roster = yield* service.list();
+    // The sitting master stepped down in the same transaction; exactly one master remains.
+    assert.strictEqual(roster.bots.find((bot) => bot.id === first.id)?.role, "teammate");
+    assert.strictEqual(
+      roster.bots.filter(
+        (bot) => bot.projectId === projectId && bot.role === "master" && bot.archivedAt === null,
+      ).length,
+      1,
+    );
+
+    // Demoting the master is explicit and allowed; the project simply has no master for now.
+    const demoted = yield* service.update(yield* decodeUpdate({ id: second.id, role: "teammate" }));
+    assert.strictEqual(demoted.bot.role, "teammate");
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("unarchiving a former master steps down while another master is active", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const first = (yield* service.create(yield* decodeCreate({ name: "First", projectId }))).bot;
+    const second = (yield* service.create(yield* decodeCreate({ name: "Second", projectId }))).bot;
+
+    // First steps away still holding the master role; second takes the project over.
+    yield* service.update(yield* decodeUpdate({ id: first.id, archived: true }));
+    yield* service.update(yield* decodeUpdate({ id: second.id, role: "master" }));
+
+    // The return must not dead-end behind an error the UI cannot resolve: first comes back as
+    // a teammate, and exactly one master remains.
+    const returning = yield* service.update(yield* decodeUpdate({ id: first.id, archived: false }));
+    assert.strictEqual(returning.bot.archivedAt, null);
+    assert.strictEqual(returning.bot.role, "teammate");
+    const roster = yield* service.list();
+    assert.strictEqual(
+      roster.bots.filter(
+        (bot) => bot.projectId === projectId && bot.role === "master" && bot.archivedAt === null,
+      ).length,
+      1,
+    );
+
+    // Uncontested, the archived master keeps its role — archiving alone does not vacate it.
+    yield* service.update(yield* decodeUpdate({ id: second.id, archived: true }));
+    const uncontested = yield* service.update(
+      yield* decodeUpdate({ id: second.id, archived: false }),
+    );
+    assert.strictEqual(uncontested.bot.role, "master");
+
+    // An explicit handover while unarchiving still wins over the sitting master.
+    yield* service.update(yield* decodeUpdate({ id: first.id, archived: true }));
+    yield* service.update(yield* decodeUpdate({ id: first.id, archived: false, role: "master" }));
+    const secondRoster = yield* service.list();
+    assert.strictEqual(secondRoster.bots.find((bot) => bot.id === first.id)?.role, "master");
+    assert.strictEqual(secondRoster.bots.find((bot) => bot.id === second.id)?.role, "teammate");
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a delegated task carries its lineage, pins the target model, and replays its key", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const master = (yield* service.create(yield* decodeCreate({ name: "Master", projectId }))).bot;
+    const worker = (yield* service.create(
+      yield* decodeCreate({
+        name: "Worker",
+        projectId,
+        modelSelection: { instanceId: "codex", model: "gpt-5" },
+      }),
+    )).bot;
+    const source = yield* enqueue(service, master.id, "coordinate the factory");
+
+    const delegated = yield* service.delegateTask({
+      targetBotId: worker.id,
+      prompt: "implement the login page",
+      kind: "task",
+      sourceBotId: master.id,
+      sourceTaskId: source.task.id,
+      clientRequestId: "delegation-1",
+    });
+    assert.strictEqual(delegated.replayed, false);
+    assert.strictEqual(delegated.task.delegatedByTaskId, source.task.id);
+    assert.strictEqual(delegated.task.botId, worker.id);
+    assert.strictEqual(delegated.task.ordinal, 1);
+    // The stored prompt is exactly what the delegator wrote: provenance is framed at render
+    // time, so the owner never reads machinery text in the conversation.
+    assert.strictEqual(delegated.task.prompt, "implement the login page");
+    // The target's own execution target is frozen at enqueue, not the master's.
+    assert.strictEqual(delegated.task.modelSelection?.model, "gpt-5");
+
+    // A retried call with the same key returns the queued work instead of duplicating it.
+    const replay = yield* service.delegateTask({
+      targetBotId: worker.id,
+      prompt: "implement the login page",
+      kind: "task",
+      sourceBotId: master.id,
+      sourceTaskId: source.task.id,
+      clientRequestId: "delegation-1",
+    });
+    assert.strictEqual(replay.replayed, true);
+    assert.strictEqual(replay.task.id, delegated.task.id);
+    assert.strictEqual((yield* service.listTasks({ botId: worker.id })).tasks.length, 1);
+
+    // Without a key every call is new work.
+    const unkeyed = yield* service.delegateTask({
+      targetBotId: worker.id,
+      prompt: "implement the login page",
+      kind: "task",
+      sourceBotId: master.id,
+      sourceTaskId: source.task.id,
+    });
+    assert.strictEqual(unkeyed.task.ordinal, 2);
+
+    // Self-delegation and archived targets are refused.
+    const selfExit = yield* Effect.exit(
+      service.delegateTask({
+        targetBotId: master.id,
+        prompt: "loop",
+        kind: "task",
+        sourceBotId: master.id,
+        sourceTaskId: source.task.id,
+      }),
+    );
+    assert.isTrue(Exit.isFailure(selfExit));
+    yield* service.update(yield* decodeUpdate({ id: worker.id, archived: true }));
+    const archivedExit = yield* Effect.exit(
+      service.delegateTask({
+        targetBotId: worker.id,
+        prompt: "to the archive",
+        kind: "task",
+        sourceBotId: master.id,
+        sourceTaskId: source.task.id,
+      }),
+    );
+    assert.isTrue(Exit.isFailure(archivedExit));
+  }).pipe(Effect.provide(serviceLayer)),
+);

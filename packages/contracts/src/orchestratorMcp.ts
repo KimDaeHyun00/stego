@@ -46,6 +46,7 @@ import {
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { BotId, BotRole, BotTaskId, BotTaskKind, BotTaskStatus } from "./bot.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -1105,7 +1106,87 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
       "orchestration_error",
       "thread_credential_required",
       "target_required",
+      "bot_not_found",
+      "bot_unavailable",
+      "bot_delegation_cycle",
     ]),
     message: Schema.String,
   },
 ) {}
+
+/** One teammate bot as `bot_list` returns it. */
+export const OrchestratorMcpBotSummary = Schema.Struct({
+  botId: BotId,
+  name: TrimmedNonEmptyString,
+  role: BotRole,
+  purpose: TrimmedNonEmptyString,
+  /** busy means a task is executing or awaiting approval now; its queue still accepts more work. */
+  availability: Schema.Literals(["available", "busy"]),
+});
+export type OrchestratorMcpBotSummary = typeof OrchestratorMcpBotSummary.Type;
+
+// `Schema.Struct({})` advertises a null-rejection schema and `Schema.ObjectKeyword` an
+// array-or-object union, both invalid where MCP wants an object input schema. A record of
+// nothing is the honest no-parameters shape: an object, with no keys accepted.
+export const OrchestratorMcpBotListInput = Schema.Record(Schema.String, Schema.Never);
+export type OrchestratorMcpBotListInput = typeof OrchestratorMcpBotListInput.Type;
+
+export const OrchestratorMcpBotListResult = Schema.Struct({
+  bots: Schema.Array(OrchestratorMcpBotSummary),
+});
+export type OrchestratorMcpBotListResult = typeof OrchestratorMcpBotListResult.Type;
+
+export const OrchestratorMcpBotSendInput = Schema.Struct({
+  botId: BotId.annotate({
+    description: "The teammate's stable id from `bot_list`. Names are not accepted.",
+  }),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)).annotate({
+    description:
+      "Everything the teammate needs: it sees no part of this conversation. Quote files or diffs instead of pointing back here.",
+  }),
+  kind: Schema.optional(
+    BotTaskKind.annotate({
+      description:
+        "'task' (default) assigns tracked work in the teammate's project workspace. 'chat' asks it something read-only.",
+    }),
+  ),
+  clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
+});
+export type OrchestratorMcpBotSendInput = typeof OrchestratorMcpBotSendInput.Type;
+
+export const ORCHESTRATOR_MCP_BOT_SEND_NEXT =
+  "The teammate's completion reports back to you as a new queued message. Do not wait or poll: end your turn, and answer the owner only when the report arrives.";
+
+export const OrchestratorMcpBotSendResult = Schema.Struct({
+  taskId: BotTaskId,
+  botId: BotId,
+  ordinal: Schema.Int,
+  status: BotTaskStatus,
+  next: Schema.String,
+});
+export type OrchestratorMcpBotSendResult = typeof OrchestratorMcpBotSendResult.Type;
+
+/** One task this bot delegated, as `bot_tasks` returns it. */
+export const OrchestratorMcpBotTaskSummary = Schema.Struct({
+  taskId: BotTaskId,
+  botId: BotId,
+  botName: TrimmedNonEmptyString,
+  ordinal: Schema.Int,
+  promptExcerpt: Schema.String,
+  status: BotTaskStatus,
+  /** The receipt summary once the task is done; null while it runs or when it produced none. */
+  outcomeSummary: Schema.NullOr(Schema.String),
+  /** True while the task still runs and its completion report is yet to reach you. */
+  reportPending: Schema.Boolean,
+});
+export type OrchestratorMcpBotTaskSummary = typeof OrchestratorMcpBotTaskSummary.Type;
+
+// `Schema.Struct({})` advertises a null-rejection schema, which MCP rejects: a tool's input
+// schema must be an object type. `Schema.ObjectKeyword` is the honest no-parameters shape.
+export const OrchestratorMcpBotTasksInput = Schema.Record(Schema.String, Schema.Never);
+export type OrchestratorMcpBotTasksInput = typeof OrchestratorMcpBotTasksInput.Type;
+
+export const OrchestratorMcpBotTasksResult = Schema.Struct({
+  tasks: Schema.Array(OrchestratorMcpBotTaskSummary),
+});
+export type OrchestratorMcpBotTasksResult = typeof OrchestratorMcpBotTasksResult.Type;

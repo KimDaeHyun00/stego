@@ -36,6 +36,8 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as FileSystem from "effect/FileSystem";
+import * as Digest from "effect/crypto/Digest";
+import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botProse } from "./botProse.ts";
@@ -62,6 +64,20 @@ export class BotService extends Context.Service<
       BotError,
       FileSystem.FileSystem | ServerConfig.ServerConfig | DocumentText.DocumentText
     >;
+    /**
+     * One bot assigning work to another. The caller passes the delegating task for lineage so the
+     * completion can report back; cycle and existence checks with agent-facing codes live in the
+     * MCP layer above. A client request key makes the task id deterministic, so a retried call
+     * returns the task it already queued instead of duplicating the work.
+     */
+    readonly delegateTask: (input: {
+      readonly targetBotId: BotId;
+      readonly prompt: string;
+      readonly kind: "chat" | "task";
+      readonly sourceBotId: BotId;
+      readonly sourceTaskId: BotTaskId;
+      readonly clientRequestId?: string | undefined;
+    }) => Effect.Effect<{ readonly task: BotTask; readonly replayed: boolean }, BotError>;
     readonly cancelTask: (
       input: BotTaskCancelInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
@@ -92,6 +108,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly plan_gate: number;
+  readonly role: string;
   readonly created_at: string;
   readonly updated_at: string;
   readonly archived_at: string | null;
@@ -112,6 +129,8 @@ interface BotTaskRow {
   readonly failure_detail: string | null;
   readonly attachments_json: string | null;
   readonly reply_to_task_id: string | null;
+  readonly delegated_by_task_id: string | null;
+  readonly report_for_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
@@ -134,6 +153,7 @@ const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const dispatcher = yield* BotDispatcher.BotDispatcher;
   const changeEvents = yield* BotChangeEvents.BotChangeEvents;
@@ -157,6 +177,7 @@ const make = Effect.gen(function* () {
         avatarSeed: row.avatar_seed,
         avatarHue: row.avatar_hue,
         projectId: row.project_id,
+        role: row.role,
         modelSelection,
         planGate: row.plan_gate !== 0,
         createdAt: row.created_at,
@@ -196,6 +217,10 @@ const make = Effect.gen(function* () {
           ? {}
           : { attachments: yield* decodeTaskAttachments(row.attachments_json) }),
         ...(row.reply_to_task_id === null ? {} : { replyToTaskId: row.reply_to_task_id }),
+        ...(row.delegated_by_task_id === null
+          ? {}
+          : { delegatedByTaskId: row.delegated_by_task_id }),
+        ...(row.report_for_task_id === null ? {} : { reportForTaskId: row.report_for_task_id }),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -225,6 +250,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        role,
         created_at,
         updated_at,
         archived_at
@@ -256,6 +282,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        role,
         created_at,
         updated_at,
         archived_at
@@ -283,6 +310,19 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => botError("Could not generate bot avatar.", { cause })));
     const avatarHue = input.avatarHue ?? (yield* Random.nextIntBetween(0, 359));
     const now = yield* isoNow;
+    // Without an explicit role the team hires its own coordinator: the project's first active
+    // bot is its master, and every later hire joins as a teammate.
+    const activeCount = yield* sql<{ readonly n: number }>`
+      SELECT COUNT(*) AS n
+      FROM bots
+      WHERE project_id = ${projectId}
+        AND archived_at IS NULL
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not count project bots.", { cause })),
+    );
+    const role =
+      input.role ?? ((activeCount[0]?.n ?? 0) === 0 ? ("master" as const) : ("teammate" as const));
     const bot: Bot = {
       id,
       name: input.name.trim(),
@@ -293,28 +333,48 @@ const make = Effect.gen(function* () {
       avatarSeed: Buffer.from(avatarSeedBytes).toString("hex"),
       avatarHue,
       projectId,
+      role,
       modelSelection: input.modelSelection ?? null,
       planGate: input.planGate ?? false,
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
     };
-    yield* sql`
-      INSERT INTO bots ${sql.insert({
-        bot_id: bot.id,
-        name: bot.name,
-        purpose: bot.purpose,
-        avatar_seed: bot.avatarSeed,
-        avatar_hue: bot.avatarHue,
-        project_id: bot.projectId,
-        model_selection_json:
-          bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
-        plan_gate: bot.planGate ? 1 : 0,
-        created_at: bot.createdAt,
-        updated_at: bot.updatedAt,
-        archived_at: null,
-      })}
-    `.pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
+    yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          if (role === "master") {
+            // The partial unique index allows one master per project; an explicit master hire
+            // demotes the sitting one in the same transaction rather than failing on it.
+            yield* sql`
+            UPDATE bots
+            SET role = 'teammate',
+                updated_at = ${now}
+            WHERE project_id = ${projectId}
+              AND role = 'master'
+              AND archived_at IS NULL
+          `;
+          }
+          yield* sql`
+          INSERT INTO bots ${sql.insert({
+            bot_id: bot.id,
+            name: bot.name,
+            purpose: bot.purpose,
+            avatar_seed: bot.avatarSeed,
+            avatar_hue: bot.avatarHue,
+            project_id: bot.projectId,
+            role: bot.role,
+            model_selection_json:
+              bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
+            plan_gate: bot.planGate ? 1 : 0,
+            created_at: bot.createdAt,
+            updated_at: bot.updatedAt,
+            archived_at: null,
+          })}
+        `;
+        }),
+      )
+      .pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
     yield* changeEvents.notify;
     return { bot } satisfies BotMutationResult;
   });
@@ -328,6 +388,33 @@ const make = Effect.gen(function* () {
         : input.archived
           ? (existing.archivedAt ?? now)
           : null;
+    let role = input.role ?? existing.role;
+    if (
+      existing.archivedAt !== null &&
+      archivedAt === null &&
+      role === "master" &&
+      input.role !== "master"
+    ) {
+      // Unarchiving a former master while another bot already coordinates the project must not
+      // dead-end: the returning bot steps down to teammate. Passing `role: "master"` explicitly
+      // still hands the project over in this same write.
+      const sitting = yield* sql<{ readonly bot_id: string }>`
+        SELECT bot_id
+        FROM bots
+        WHERE project_id = ${existing.projectId}
+          AND role = 'master'
+          AND archived_at IS NULL
+          AND bot_id <> ${existing.id}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) =>
+          botError("Could not load project master.", { botId: existing.id, cause }),
+        ),
+      );
+      if (sitting.length > 0) {
+        role = "teammate";
+      }
+    }
     const bot: Bot = {
       ...existing,
       name: input.name ?? existing.name,
@@ -337,6 +424,7 @@ const make = Effect.gen(function* () {
           : input.purpose.trim().length > 0
             ? input.purpose.trim()
             : DEFAULT_BOT_PURPOSE,
+      role,
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
       planGate: input.planGate ?? existing.planGate,
@@ -344,18 +432,38 @@ const make = Effect.gen(function* () {
       updatedAt: now,
       archivedAt,
     };
-    const rows = yield* sql<{ readonly bot_id: string }>`
-      UPDATE bots
-      SET name = ${bot.name},
-          purpose = ${bot.purpose},
-          avatar_hue = COALESCE(${input.avatarHue ?? null}, avatar_hue),
-          model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
-          plan_gate = ${bot.planGate ? 1 : 0},
-          updated_at = ${bot.updatedAt},
-          archived_at = ${bot.archivedAt}
-      WHERE bot_id = ${bot.id}
-      RETURNING bot_id
-    `.pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
+    const rows = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          if (bot.role === "master" && bot.archivedAt === null) {
+            // Promoting hands the project over in the same write: the sitting master steps down
+            // rather than the insert failing on the one-master index.
+            yield* sql`
+            UPDATE bots
+            SET role = 'teammate',
+                updated_at = ${now}
+            WHERE project_id = ${bot.projectId}
+              AND role = 'master'
+              AND archived_at IS NULL
+              AND bot_id <> ${bot.id}
+          `;
+          }
+          return yield* sql<{ readonly bot_id: string }>`
+          UPDATE bots
+          SET name = ${bot.name},
+              purpose = ${bot.purpose},
+              avatar_hue = COALESCE(${input.avatarHue ?? null}, avatar_hue),
+              role = ${bot.role},
+              model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
+              plan_gate = ${bot.planGate ? 1 : 0},
+              updated_at = ${bot.updatedAt},
+              archived_at = ${bot.archivedAt}
+          WHERE bot_id = ${bot.id}
+          RETURNING bot_id
+        `;
+        }),
+      )
+      .pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
     if (rows.length === 0) {
       // The bot was deleted between the read and the write.
       return yield* botError("Bot not found.", { botId: bot.id });
@@ -385,6 +493,8 @@ const make = Effect.gen(function* () {
           failure_detail,
           attachments_json,
           reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -422,6 +532,8 @@ const make = Effect.gen(function* () {
         failure_detail,
         attachments_json,
         reply_to_task_id,
+        delegated_by_task_id,
+        report_for_task_id,
         model_selection_json,
         created_at,
         completed_at
@@ -435,6 +547,84 @@ const make = Effect.gen(function* () {
     if (row === undefined) return yield* botError("Bot task not found.", { taskId: id });
     return yield* decodeTaskRow(row);
   });
+
+  // The insert reads the next ordinal in the same statement, so two enqueues cannot share one.
+  // User prompts and bot-to-bot delegations both queue through it; they differ only in lineage.
+  const insertQueuedTaskRow = (params: {
+    readonly id: BotTaskId;
+    readonly botId: BotId;
+    readonly prompt: string;
+    readonly kind: "chat" | "task";
+    readonly attachmentsJson: string | null;
+    readonly replyToTaskId: BotTaskId | null;
+    readonly delegatedByTaskId: BotTaskId | null;
+    readonly reportForTaskId: BotTaskId | null;
+    readonly modelSelectionJson: string | null;
+    readonly now: string;
+  }) =>
+    sql<BotTaskRow>`
+      INSERT INTO bot_tasks (
+        task_id,
+        bot_id,
+        ordinal,
+        prompt,
+        status,
+        thread_id,
+        plan_text,
+        outcome,
+        outcome_detail_json,
+        kind,
+        reply_excerpt,
+        attachments_json,
+        reply_to_task_id,
+        delegated_by_task_id,
+        report_for_task_id,
+        model_selection_json,
+        created_at,
+        completed_at
+      )
+      SELECT
+        ${params.id},
+        ${params.botId},
+        COALESCE(MAX(ordinal), 0) + 1,
+        ${params.prompt},
+        'queued',
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        ${params.kind},
+        NULL,
+        ${params.attachmentsJson},
+        ${params.replyToTaskId},
+        ${params.delegatedByTaskId},
+        ${params.reportForTaskId},
+        ${params.modelSelectionJson},
+        ${params.now},
+        NULL
+      FROM bot_tasks
+      WHERE bot_id = ${params.botId}
+      RETURNING
+        task_id,
+        bot_id,
+        ordinal,
+        prompt,
+        status,
+        thread_id,
+        plan_text,
+        outcome,
+        outcome_detail_json,
+        kind,
+        reply_excerpt,
+        failure_detail,
+        attachments_json,
+        reply_to_task_id,
+        delegated_by_task_id,
+        report_for_task_id,
+        model_selection_json,
+        created_at,
+        completed_at
+    `;
 
   const enqueueTask: BotService["Service"]["enqueueTask"] = Effect.fn("BotService.enqueueTask")(
     function* (input) {
@@ -501,66 +691,20 @@ const make = Effect.gen(function* () {
           return yield* botError("Attach newly uploaded images or files.", { botId: bot.id });
         }
       }
-      // The insert reads the next ordinal in the same statement, so two enqueues cannot share one.
       // Built lazily: the claimed attachment rows only exist inside the uninterruptible region.
       const insertRows = () =>
-        sql<BotTaskRow>`
-        INSERT INTO bot_tasks (
-          task_id,
-          bot_id,
-          ordinal,
-          prompt,
-          status,
-          thread_id,
-          plan_text,
-          outcome,
-          outcome_detail_json,
-          kind,
-          reply_excerpt,
-          attachments_json,
-          reply_to_task_id,
-          model_selection_json,
-          created_at,
-          completed_at
-        )
-        SELECT
-          ${id},
-          ${input.botId},
-          COALESCE(MAX(ordinal), 0) + 1,
-          ${input.prompt},
-          'queued',
-          NULL,
-          NULL,
-          NULL,
-          NULL,
-          ${input.kind ?? "task"},
-          NULL,
-          ${attachments.length === 0 ? null : JSON.stringify(attachments)},
-          ${input.replyToTaskId ?? null},
-          ${JSON.stringify(bot.modelSelection)},
-          ${now},
-          NULL
-        FROM bot_tasks
-        WHERE bot_id = ${input.botId}
-        RETURNING
-          task_id,
-          bot_id,
-          ordinal,
-          prompt,
-          status,
-          thread_id,
-          plan_text,
-          outcome,
-          outcome_detail_json,
-          kind,
-          reply_excerpt,
-          failure_detail,
-          attachments_json,
-          reply_to_task_id,
-          model_selection_json,
-          created_at,
-          completed_at
-      `.pipe(
+        insertQueuedTaskRow({
+          id,
+          botId: input.botId,
+          prompt: input.prompt,
+          kind: input.kind ?? "task",
+          attachmentsJson: attachments.length === 0 ? null : JSON.stringify(attachments),
+          replyToTaskId: input.replyToTaskId ?? null,
+          delegatedByTaskId: null,
+          reportForTaskId: null,
+          modelSelectionJson: JSON.stringify(bot.modelSelection),
+          now,
+        }).pipe(
           Effect.mapError((cause) =>
             botError("Could not queue bot task.", { botId: input.botId, cause }),
           ),
@@ -606,6 +750,8 @@ const make = Effect.gen(function* () {
           failure_detail,
           attachments_json,
           reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -620,6 +766,174 @@ const make = Effect.gen(function* () {
       const task = yield* decodeTaskRow(refreshedRows[0] ?? row);
       yield* changeEvents.notify;
       return { task } satisfies BotTaskMutationResult;
+    },
+  );
+
+  const delegateTask: BotService["Service"]["delegateTask"] = Effect.fn("BotService.delegateTask")(
+    function* (input) {
+      if (input.targetBotId === input.sourceBotId) {
+        return yield* botError("A bot cannot delegate to itself.", { botId: input.targetBotId });
+      }
+      const target = yield* loadBot(input.targetBotId);
+      if (target.archivedAt !== null) {
+        return yield* botError("This bot is archived. Unarchive it to delegate work.", {
+          botId: target.id,
+        });
+      }
+      // The source task anchors the report line: reconcile finds it through this row, so a
+      // delegation naming a task that does not exist would never report back. The task must be
+      // the caller's own — otherwise completion reports would flow to a bot that never delegated
+      // anything — and teams are project-scoped, so the target shares the source's project.
+      const sourceRows = yield* sql<{ readonly bot_id: string; readonly project_id: string }>`
+        SELECT t.bot_id AS bot_id, b.project_id AS project_id
+        FROM bot_tasks t
+        JOIN bots b ON b.bot_id = t.bot_id
+        WHERE t.task_id = ${input.sourceTaskId}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) =>
+          botError("Could not load the delegating task.", { botId: input.sourceBotId, cause }),
+        ),
+      );
+      if (sourceRows[0] === undefined) {
+        return yield* botError("The delegating task does not exist.", { botId: input.sourceBotId });
+      }
+      if (sourceRows[0].bot_id !== input.sourceBotId) {
+        return yield* botError("The delegating task belongs to a different bot.", {
+          botId: input.sourceBotId,
+        });
+      }
+      if (sourceRows[0].project_id !== target.projectId) {
+        return yield* botError(
+          "Delegated work stays inside the team: the target bot is in a different project.",
+          {
+            botId: target.id,
+          },
+        );
+      }
+      // The stored prompt stays the delegator's exact words: the owner reads it in the
+      // conversation, while the dispatcher frames its provenance for the worker at render time
+      // through the lineage columns instead of machinery text baked into the prompt.
+      const now = yield* isoNow;
+      // A keyed request names its task deterministically; without one every call is new work.
+      let id: BotTaskId;
+      if (input.clientRequestId === undefined) {
+        id = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
+      } else {
+        const keyHash = yield* digest
+          .digest(
+            Digest.sha256,
+            new TextEncoder().encode(`${input.sourceTaskId}:${input.clientRequestId}`),
+          )
+          .pipe(
+            Effect.map((bytes) =>
+              Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(""),
+            ),
+            Effect.orDie,
+          );
+        id = BotTaskId.make(`bot-task:d${keyHash.slice(0, 32)}`);
+      }
+      const insert = insertQueuedTaskRow({
+        id,
+        botId: target.id,
+        prompt: input.prompt,
+        kind: input.kind,
+        attachmentsJson: null,
+        replyToTaskId: null,
+        delegatedByTaskId: input.sourceTaskId,
+        reportForTaskId: null,
+        modelSelectionJson:
+          target.modelSelection === null ? "null" : encodeModelSelectionJson(target.modelSelection),
+        now,
+      }).pipe(
+        Effect.mapError((cause) =>
+          botError("Could not queue delegated task.", { botId: target.id, cause }),
+        ),
+      );
+      // Uninterruptible so an exit can only be a real failure: the replay probe below never
+      // mistakes a shutdown mid-insert for its own earlier write.
+      const inserted = yield* Effect.exit(Effect.uninterruptible(insert));
+      if (Exit.isFailure(inserted)) {
+        // The only acceptable failure for a keyed request is its own replay: the id already
+        // exists because an earlier attempt queued the work before its response was lost.
+        if (input.clientRequestId === undefined) return yield* Effect.failCause(inserted.cause);
+        const existing = yield* sql<BotTaskRow>`
+          SELECT
+            task_id,
+            bot_id,
+            ordinal,
+            prompt,
+            status,
+            thread_id,
+            plan_text,
+            outcome,
+            outcome_detail_json,
+            kind,
+            reply_excerpt,
+            failure_detail,
+            attachments_json,
+            reply_to_task_id,
+            delegated_by_task_id,
+            report_for_task_id,
+            model_selection_json,
+            created_at,
+            completed_at
+          FROM bot_tasks
+          WHERE task_id = ${id}
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError((cause) =>
+            botError("Could not load delegated task.", { botId: target.id, cause }),
+          ),
+        );
+        const existingRow = existing[0];
+        if (
+          existingRow === undefined ||
+          existingRow.bot_id !== target.id ||
+          existingRow.delegated_by_task_id !== input.sourceTaskId
+        ) {
+          return yield* Effect.failCause(inserted.cause);
+        }
+        return { task: yield* decodeTaskRow(existingRow), replayed: true };
+      }
+      const row = inserted.value[0];
+      if (row === undefined) {
+        return yield* botError("Could not queue delegated task.", { botId: target.id });
+      }
+      yield* dispatcher.wake(target.id);
+      // As with user enqueues the answer reflects the dispatch the wake already made, not the
+      // queued row the insert returned.
+      const refreshed = yield* sql<BotTaskRow>`
+        SELECT
+          task_id,
+          bot_id,
+          ordinal,
+          prompt,
+          status,
+          thread_id,
+          plan_text,
+          outcome,
+          outcome_detail_json,
+          kind,
+          reply_excerpt,
+          failure_detail,
+          attachments_json,
+          reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
+          model_selection_json,
+          created_at,
+          completed_at
+        FROM bot_tasks
+        WHERE task_id = ${id}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) =>
+          botError("Could not load delegated task.", { botId: target.id, cause }),
+        ),
+      );
+      yield* changeEvents.notify;
+      return { task: yield* decodeTaskRow(refreshed[0] ?? row), replayed: false };
     },
   );
 
@@ -649,6 +963,8 @@ const make = Effect.gen(function* () {
           failure_detail,
           attachments_json,
           reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -681,6 +997,8 @@ const make = Effect.gen(function* () {
           failure_detail,
           attachments_json,
           reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -739,6 +1057,8 @@ const make = Effect.gen(function* () {
           failure_detail,
           attachments_json,
           reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -795,6 +1115,8 @@ const make = Effect.gen(function* () {
           failure_detail,
           attachments_json,
           reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -847,6 +1169,7 @@ const make = Effect.gen(function* () {
     update,
     listTasks,
     enqueueTask,
+    delegateTask,
     cancelTask,
     approveTask,
     rejectTask,

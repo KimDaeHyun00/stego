@@ -41,6 +41,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -52,7 +53,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { renderBotPreamble } from "./botPreamble.ts";
+import { renderBotPreamble, type BotTaskProvenance } from "./botPreamble.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 
@@ -87,6 +88,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly plan_gate: number;
+  readonly role: string;
   readonly created_at: string;
   readonly updated_at: string;
   readonly archived_at: string | null;
@@ -116,6 +118,8 @@ interface BotTaskRow {
   readonly reply_excerpt: string | null;
   readonly attachments_json: string | null;
   readonly reply_to_task_id: string | null;
+  readonly delegated_by_task_id: string | null;
+  readonly report_for_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly completed_at: string | null;
@@ -131,6 +135,7 @@ const encodeCompletionReceiptJson = Schema.encodeSync(CompletionReceiptJson);
 const ProviderFailureJson = Schema.fromJsonString(OrchestrationV2ProviderFailure);
 // Encoding a validated failure is total for the same reason.
 const encodeProviderFailureJson = Schema.encodeSync(ProviderFailureJson);
+const decodeProviderFailureJson = Schema.decodeUnknownEffect(ProviderFailureJson);
 const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
 const decodeTaskAttachments = Schema.decodeUnknownEffect(Schema.fromJsonString(BotTaskAttachments));
 const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelection));
@@ -139,6 +144,7 @@ const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const random = yield* SecureRandom.SecureRandom;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
@@ -169,6 +175,7 @@ const make = Effect.gen(function* () {
         avatarSeed: row.avatar_seed,
         avatarHue: row.avatar_hue,
         projectId: row.project_id,
+        role: row.role,
         modelSelection,
         planGate: row.plan_gate !== 0,
         createdAt: row.created_at,
@@ -206,6 +213,10 @@ const make = Effect.gen(function* () {
           ? {}
           : { attachments: yield* decodeTaskAttachments(row.attachments_json) }),
         ...(row.reply_to_task_id === null ? {} : { replyToTaskId: row.reply_to_task_id }),
+        ...(row.delegated_by_task_id === null
+          ? {}
+          : { delegatedByTaskId: row.delegated_by_task_id }),
+        ...(row.report_for_task_id === null ? {} : { reportForTaskId: row.report_for_task_id }),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -235,6 +246,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        role,
         created_at,
         updated_at,
         archived_at
@@ -265,6 +277,8 @@ const make = Effect.gen(function* () {
         reply_excerpt,
         attachments_json,
         reply_to_task_id,
+        delegated_by_task_id,
+        report_for_task_id,
         model_selection_json,
         created_at,
         completed_at
@@ -286,7 +300,11 @@ const make = Effect.gen(function* () {
     // wakes cannot both claim a task even when they race before the in-process gate is observed.
     const rows = yield* sql<BotTaskRow>`
       UPDATE bot_tasks
-      SET status = CASE WHEN kind = 'chat' THEN 'active' ELSE ${bot.planGate ? "planning" : "active"} END
+      SET status = CASE
+        WHEN kind = 'chat' THEN 'active'
+        WHEN report_for_task_id IS NOT NULL THEN 'active'
+        ELSE ${bot.planGate ? "planning" : "active"}
+      END
       WHERE task_id = (
         SELECT task_id
         FROM bot_tasks
@@ -315,6 +333,8 @@ const make = Effect.gen(function* () {
         reply_excerpt,
         attachments_json,
         reply_to_task_id,
+        delegated_by_task_id,
+        report_for_task_id,
         model_selection_json,
         created_at,
         completed_at
@@ -571,6 +591,64 @@ const make = Effect.gen(function* () {
     // The visible message stays the owner's words; the operating input travels server-side,
     // keyed by this dispatch's deterministic message id. Written before acceptance so no turn
     // starts bare; first write wins, so retries replay byte-identical input.
+    // The roster is guidance, not gate: a failed read only leaves the team section out.
+    const teammates = yield* sql<{
+      readonly bot_id: string;
+      readonly name: string;
+      readonly role: string;
+      readonly purpose: string;
+    }>`
+      SELECT bot_id, name, role, purpose
+      FROM bots
+      WHERE project_id = ${bot.projectId}
+        AND archived_at IS NULL
+      ORDER BY created_at ASC, bot_id ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          id: row.bot_id,
+          name: row.name,
+          role: row.role === "master" ? ("master" as const) : ("teammate" as const),
+          purpose: row.purpose,
+        })),
+      ),
+      Effect.orElseSucceed(() => []),
+    );
+    // Provenance decides whose voice the frame speaks in. Unlike the roster it is not advisory:
+    // a misframed first write is baked into the turn permanently, so a failed read fails the
+    // dispatch — the retry then renders it properly. A missing parent row cannot happen through
+    // the write path; owner framing there keeps the work moving.
+    const lineageBotName = Effect.fn("BotDispatcher.lineageBotName")(function* (
+      lineageTaskId: string,
+    ) {
+      const rows = yield* sql<{ readonly name: string }>`
+        SELECT b.name AS name
+        FROM bot_tasks t
+        JOIN bots b ON b.bot_id = t.bot_id
+        WHERE t.task_id = ${lineageTaskId}
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) =>
+          botError("Could not read bot task lineage.", { botId: bot.id, taskId: task.id, cause }),
+        ),
+      );
+      return rows[0]?.name ?? null;
+    });
+    const provenance: BotTaskProvenance =
+      task.delegatedByTaskId !== undefined
+        ? yield* Effect.map(lineageBotName(task.delegatedByTaskId), (name) =>
+            name === null
+              ? ({ kind: "owner" } as const)
+              : ({ kind: "delegated", byName: name } as const),
+          )
+        : task.reportForTaskId !== undefined
+          ? yield* Effect.map(lineageBotName(task.reportForTaskId), (name) =>
+              name === null
+                ? ({ kind: "owner" } as const)
+                : ({ kind: "report", fromName: name } as const),
+            )
+          : ({ kind: "owner" } as const);
     const renderedInput = renderBotPreamble({
       bot,
       task: inputTask,
@@ -579,6 +657,8 @@ const make = Effect.gen(function* () {
       platform,
       mode,
       approvedPlan: mode === "execute" ? task.plan : null,
+      teammates,
+      provenance,
     });
     yield* botTaskInputs
       .put({
@@ -942,7 +1022,189 @@ const make = Effect.gen(function* () {
     yield* program.pipe(FiberSet.run(watcherFibers), Effect.asVoid);
   });
 
+  // Completion of delegated work owes the delegating bot a report. Reconciliation scans for the
+  // owe rather than the terminal write, so cancel, reject, completion and a crash mid-write all
+  // converge on the same durable end state: exactly one report per delegated task, guaranteed by
+  // the bot_one_report index when scans race.
+  const REPORT_PROMPT_EXCERPT_LIMIT = 800;
+
+  interface OwedReportRow {
+    readonly task_id: string;
+    readonly ordinal: number;
+    readonly prompt: string;
+    readonly status: string;
+    readonly outcome: string | null;
+    readonly outcome_detail_json: string | null;
+    readonly failure_detail: string | null;
+    readonly kind: string;
+    readonly reply_excerpt: string | null;
+    readonly target_bot_name: string;
+    readonly parent_task_id: string;
+    readonly delegating_bot_id: string;
+  }
+
+  const renderReportPrompt = (
+    row: OwedReportRow,
+    receipt: CompletionReceipt | null,
+    failure: OrchestrationV2ProviderFailure | null,
+  ): string => {
+    const excerpt =
+      row.prompt.length <= REPORT_PROMPT_EXCERPT_LIMIT
+        ? row.prompt
+        : `${row.prompt.slice(0, REPORT_PROMPT_EXCERPT_LIMIT)}\n[truncated]`;
+    // Plain prose, not markdown: the owner reads this verbatim in the master's conversation
+    // bubble, where decoration renders as noise — and the model parses labels either way.
+    const lines: Array<string> = [
+      `Report: ${row.target_bot_name} finished the work you delegated.`,
+      `Task #${row.ordinal} ended ${row.status}${row.outcome === null ? "" : `, outcome: ${row.outcome}`}.`,
+      "",
+      "What you assigned:",
+      excerpt,
+      "",
+    ];
+    if (receipt !== null) {
+      lines.push(`Summary: ${receipt.summary}`);
+      if (receipt.verification !== null) {
+        lines.push(`Verification: ${receipt.verification}`);
+      }
+      if (receipt.remainingRisks !== null) {
+        lines.push(`Remaining risks: ${receipt.remainingRisks}`);
+      }
+    } else if (failure !== null) {
+      lines.push(`Failure (${failure.code}): ${failure.message}`);
+    } else if (row.reply_excerpt !== null) {
+      lines.push(`Answer: ${row.reply_excerpt}`);
+    } else if (row.status === "cancelled") {
+      lines.push("Result: the task was cancelled before it finished.");
+    } else {
+      lines.push("Result: the task ended without a completion receipt, so its work is unverified.");
+    }
+    lines.push("");
+    lines.push(
+      "Use this result where it is needed: continue the work it belongs to, tell the owner, or delegate the next step. Do not answer with a bare acknowledgment.",
+    );
+    return lines.join("\n");
+  };
+
+  const reconcileReports = Effect.fn("BotDispatcher.reconcileReports")(function* () {
+    const owed = yield* sql<OwedReportRow>`
+      SELECT
+        t.task_id,
+        t.ordinal,
+        t.prompt,
+        t.status,
+        t.outcome,
+        t.outcome_detail_json,
+        t.failure_detail,
+        t.kind,
+        t.reply_excerpt,
+        tb.name AS target_bot_name,
+        p.task_id AS parent_task_id,
+        p.bot_id AS delegating_bot_id
+      FROM bot_tasks t
+      JOIN bots tb ON tb.bot_id = t.bot_id
+      JOIN bot_tasks p ON p.task_id = t.delegated_by_task_id
+      WHERE t.delegated_by_task_id IS NOT NULL
+        AND t.status IN ('done', 'failed', 'cancelled')
+        AND NOT EXISTS (
+          SELECT 1
+          FROM bot_tasks r
+          WHERE r.report_for_task_id = t.task_id
+        )
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not scan for owed bot reports.", { cause })),
+    );
+    if (owed.length === 0) return;
+    const now = yield* isoNow;
+    const woken = new Set<BotId>();
+    for (const row of owed) {
+      const delegatingBotId = BotId.make(row.delegating_bot_id);
+      const receipt =
+        row.outcome_detail_json === null
+          ? null
+          : yield* decodeCompletionReceiptJson(row.outcome_detail_json).pipe(
+              Effect.orElseSucceed(() => null),
+            );
+      const failure =
+        row.failure_detail === null
+          ? null
+          : yield* decodeProviderFailureJson(row.failure_detail).pipe(
+              Effect.orElseSucceed(() => null),
+            );
+      const reportId = BotTaskId.make(`bot-task:${yield* random.uuidV4().pipe(Effect.orDie)}`);
+      // OR IGNORE is the race answer: a scan that loses to the bot_one_report index simply has
+      // nothing to insert, because the winner already owes the same report word for word.
+      const inserted = yield* sql`
+        INSERT OR IGNORE INTO bot_tasks (
+          task_id,
+          bot_id,
+          ordinal,
+          prompt,
+          status,
+          thread_id,
+          plan_text,
+          outcome,
+          outcome_detail_json,
+          kind,
+          reply_excerpt,
+          attachments_json,
+          reply_to_task_id,
+          delegated_by_task_id,
+          report_for_task_id,
+          model_selection_json,
+          created_at,
+          completed_at
+        )
+        SELECT
+          ${reportId},
+          ${delegatingBotId},
+          COALESCE(MAX(ordinal), 0) + 1,
+          ${renderReportPrompt(row, receipt, failure)},
+          'queued',
+          NULL,
+          NULL,
+          NULL,
+          NULL,
+          'task',
+          NULL,
+          NULL,
+          NULL,
+          NULL,
+          ${row.task_id},
+          NULL,
+          ${now},
+          NULL
+        FROM bot_tasks
+        WHERE bot_id = ${delegatingBotId}
+        RETURNING task_id
+      `.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not write bot delegation report.", { botId: delegatingBotId, cause }),
+        ),
+      );
+      if (inserted.length > 0) woken.add(delegatingBotId);
+    }
+    if (woken.size === 0) return;
+    yield* changeEvents.notify;
+    // Forked, never inline: reconciling inside one bot's wake can owe a report to that same bot,
+    // and a nested wake would wait on the queue gate the caller already holds.
+    for (const reportBotId of woken) {
+      yield* wake(reportBotId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("bot report wake failed", { botId: reportBotId, cause }),
+        ),
+        FiberSet.run(watcherFibers),
+      );
+    }
+  });
+
   const processBot = Effect.fn("BotDispatcher.processBot")(function* (botId: BotId) {
+    yield* reconcileReports().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("bot report reconciliation failed", { cause }),
+      ),
+    );
     const bot = yield* loadBot(botId);
     while (true) {
       const active = yield* findOccupyingTask(botId);
@@ -1023,6 +1285,11 @@ const make = Effect.gen(function* () {
   // Restart recovery is just another wake: deterministic command and message ids replay already
   // accepted work, while an unaccepted dispatch sends it now.
   const recover = Effect.gen(function* () {
+    yield* reconcileReports().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("bot report reconciliation failed", { cause }),
+      ),
+    );
     const rows = yield* sql<{ readonly bot_id: string }>`
       SELECT DISTINCT bot_id
       FROM bot_tasks

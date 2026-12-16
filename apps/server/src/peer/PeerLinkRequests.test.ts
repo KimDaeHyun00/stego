@@ -30,6 +30,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
+import * as BotService from "../bots/BotService.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -141,7 +142,10 @@ const makeLaptopWith = (
     const layerDatabase = Layer.succeedContext(database);
     const layerOrchestrator = Layer.mergeAll(
       layerDatabase,
-      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
+      ProjectionStore.layer.pipe(
+        Layer.provide(Layer.mergeAll(NodeCrypto.layer, Layer.mock(BotService.BotService)({}))),
+        Layer.provide(layerDatabase),
+      ),
       ProviderReplayHarness.layerWithRegistry(
         { name: "peer-link-requests" },
         ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -167,7 +171,7 @@ const makeLaptopWith = (
         Layer.merge(Layer.mock(RemoteDelegation.RemoteDelegation)({}), HandoffTestkit.layerUnused),
       ),
       Layer.provide(Layer.succeedContext(answering)),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(Layer.mergeAll(NodeCrypto.layer, Layer.mock(BotService.BotService)({}))),
       Layer.provideMerge(layerThreads),
       Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
       Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),

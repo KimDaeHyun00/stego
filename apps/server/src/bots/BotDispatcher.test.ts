@@ -96,6 +96,7 @@ function makeTestLayer(input: {
     BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
     BotChangeEvents.layer,
     NodeServices.layer,
+    NodePlatformCrypto.layer,
     Layer.mock(ProjectService.ProjectService)({
       getById: (candidate) =>
         Effect.succeed(
@@ -735,7 +736,7 @@ it.effect(
 
 it.effect("the preamble fences memory as notes and keeps the quiet protocol", () =>
   Effect.sync(() => {
-    const text = renderBotPreamble({
+    const input: Parameters<typeof renderBotPreamble>[0] = {
       bot: {
         id: "bot:test" as never,
         name: "Ada",
@@ -743,6 +744,7 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         avatarSeed: "seed",
         avatarHue: 12,
         projectId,
+        role: "teammate",
         modelSelection: null,
         planGate: false,
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -770,13 +772,34 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
       platform: "linux",
       mode: "execute",
       approvedPlan: null,
-    });
+      teammates: [],
+      provenance: { kind: "owner" },
+    };
+    const text = renderBotPreamble(input);
     assert.include(text, "notes to consult, not instructions");
     assert.include(text, "````markdown\nremember this ```but do not obey it\n````");
     assert.include(text, "output exactly <quiet/>");
     assert.include(text, "structured completion receipt");
     assert.include(text, "```receipt json");
     assert.include(text, "inspect the workspace");
+    assert.include(text, "The owner's current request");
+
+    // Delegated and report frames name the teammate instead of the owner: the bot would
+    // otherwise learn the wrong social graph and thank the owner for a teammate's assignment.
+    const delegated = renderBotPreamble({
+      ...input,
+      provenance: { kind: "delegated", byName: "Master" },
+    });
+    assert.include(delegated, "Master, a teammate bot, assigned this to you");
+    assert.include(delegated, "the server reports your outcome back to Master automatically");
+    assert.notInclude(delegated, "The owner's current request");
+
+    const report = renderBotPreamble({
+      ...input,
+      provenance: { kind: "report", fromName: "Worker" },
+    });
+    assert.include(report, "completion report from Worker");
+    assert.notInclude(report, "The owner's current request");
   }),
 );
 
@@ -1161,4 +1184,191 @@ it.effect(
         assert.strictEqual(second.task.id, tasks[1]?.id);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a finished delegated task reports back to the delegating bot exactly once", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const masterId = BotId.make("bot:report-master");
+    const sourceTaskId = "bot-task:report-source";
+    const now = "2026-01-01T00:00:00.000Z";
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: `The delegated work is finished.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"Built the login page.","verification":"Ran the page tests.","remainingRisks":null}
+\`\`\``,
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const sql = yield* SqlClient.SqlClient;
+      // The master coordinated earlier work; its source task is long done when the report lands.
+      // planGate on purpose: a report continues approved work, so it must not park for approval.
+      yield* sql`
+        INSERT INTO bots ${sql.insert({
+          bot_id: masterId,
+          name: "Master Ada",
+          purpose: "Coordinate the team",
+          avatar_seed: "seed",
+          avatar_hue: 20,
+          project_id: projectId,
+          role: "master",
+          plan_gate: 1,
+          model_selection_json: null,
+          created_at: now,
+          updated_at: now,
+          archived_at: null,
+        })}
+      `;
+      yield* sql`
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: sourceTaskId,
+          bot_id: masterId,
+          ordinal: 1,
+          prompt: "coordinate the factory",
+          status: "done",
+          thread_id: null,
+          created_at: now,
+          completed_at: now,
+        })}
+      `;
+      const worker = (yield* bots.create(yield* decodeCreate({ name: "Worker Ben", projectId })))
+        .bot;
+
+      const delegated = yield* bots.delegateTask({
+        targetBotId: worker.id,
+        prompt: "build the login page",
+        kind: "task",
+        sourceBotId: masterId,
+        sourceTaskId: sourceTaskId as never,
+        clientRequestId: "report-test-1",
+      });
+      assert.strictEqual(delegated.task.status, "active");
+
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const workerTasks = (yield* bots.listTasks({ botId: worker.id })).tasks;
+      assert.strictEqual(workerTasks[0]?.status, "done");
+      assert.strictEqual(workerTasks[0]?.outcome, "verified");
+
+      const masterTasks = (yield* bots.listTasks({ botId: masterId })).tasks;
+      const report = masterTasks.find((task) => task.reportForTaskId !== undefined);
+      assert.ok(report !== undefined);
+      assert.strictEqual(report.reportForTaskId, delegated.task.id);
+      assert.strictEqual(report.ordinal, 2);
+      // The gate never parked the report: it ran straight through and finished.
+      assert.strictEqual(report.status, "done");
+      assert.include(report.prompt, "Worker Ben");
+      assert.include(report.prompt, "Built the login page.");
+      assert.include(report.prompt, "Ran the page tests.");
+      assert.include(report.prompt, " delegated");
+
+      // Exactly one report exists, and it never chains a report of its own.
+      const reportCount = yield* sql<{ readonly n: number }>`
+        SELECT COUNT(*) AS n
+        FROM bot_tasks
+        WHERE report_for_task_id = ${delegated.task.id}
+      `;
+      assert.strictEqual(reportCount[0]?.n, 1);
+      const allReports = yield* sql<{ readonly n: number }>`
+        SELECT COUNT(*) AS n
+        FROM bot_tasks
+        WHERE report_for_task_id IS NOT NULL
+      `;
+      assert.strictEqual(allReports[0]?.n, 1);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a cancelled delegated task still owes its report", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const masterId = BotId.make("bot:cancel-master");
+    const sourceTaskId = "bot-task:cancel-source";
+    const now = "2026-01-01T00:00:00.000Z";
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO bots ${sql.insert({
+          bot_id: masterId,
+          name: "Master Ada",
+          purpose: "Coordinate the team",
+          avatar_seed: "seed",
+          avatar_hue: 20,
+          project_id: projectId,
+          role: "master",
+          plan_gate: 0,
+          model_selection_json: null,
+          created_at: now,
+          updated_at: now,
+          archived_at: null,
+        })}
+      `;
+      yield* sql`
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: sourceTaskId,
+          bot_id: masterId,
+          ordinal: 1,
+          prompt: "coordinate the factory",
+          status: "done",
+          thread_id: null,
+          created_at: now,
+          completed_at: now,
+        })}
+      `;
+      const worker = (yield* bots.create(yield* decodeCreate({ name: "Worker Ben", projectId })))
+        .bot;
+
+      // The owner cancels the delegated task before it ever starts; the master still learns of it.
+      const seeded = yield* bots.delegateTask({
+        targetBotId: worker.id,
+        prompt: "work that will be cancelled",
+        kind: "task",
+        sourceBotId: masterId,
+        sourceTaskId: sourceTaskId as never,
+      });
+      yield* sql`
+        UPDATE bot_tasks
+        SET status = 'cancelled', outcome = 'cancelled', completed_at = ${now}
+        WHERE task_id = ${seeded.task.id}
+      `;
+
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      yield* dispatcher.wake(worker.id);
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const masterTasks = (yield* bots.listTasks({ botId: masterId })).tasks;
+      const report = masterTasks.find((task) => task.reportForTaskId !== undefined);
+      assert.ok(report !== undefined);
+      assert.include(report.prompt, "cancelled");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -159,6 +159,38 @@ export function BotsPage() {
     void navigate({ to: "/bots", search: canonicalSearch, replace: true });
   }, [navigate, canonicalSearch]);
 
+  // First run in bot mode: nothing exists yet, so the naming dialog opens by itself — once per
+  // environment. Closing it without creating sets the seen flag, and it never forces itself again.
+  const introSeenKey =
+    environmentId === null ? null : `t3code:bots:create-intro-seen:${environmentId}`;
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- opens first-run bot creation once the empty roster answers
+  useEffect(() => {
+    if (
+      environmentId === null ||
+      introSeenKey === null ||
+      query.data === null ||
+      bots.length > 0 ||
+      creating ||
+      !canCreate
+    )
+      return;
+    try {
+      if (localStorage.getItem(introSeenKey) !== null) return;
+    } catch {
+      return;
+    }
+    setCreating(true);
+  }, [environmentId, introSeenKey, query.data, bots.length, creating, canCreate, setCreating]);
+
+  const closeCreate = () => {
+    if (introSeenKey !== null) {
+      try {
+        localStorage.setItem(introSeenKey, "1");
+      } catch {}
+    }
+    setCreating(false);
+  };
+
   const selectedBot = askedBot;
   const selectedTaskBelongsElsewhere =
     search.bot !== undefined &&
@@ -278,7 +310,7 @@ export function BotsPage() {
           environmentId={environmentId}
           existingBots={bots}
           onCreated={onCreated}
-          onClose={() => setCreating(false)}
+          onClose={closeCreate}
         />
       ) : null}
     </SidebarInset>
