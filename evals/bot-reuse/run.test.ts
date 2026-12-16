@@ -82,4 +82,11 @@ describe("renderEvalPreamble", () => {
     expect(preamble).toContain("Show relative times in the activity list.");
     expect(preamble).toContain("completion receipt");
   });
+
+  it("carries the reuse rules the cases are written against", () => {
+    const preamble = renderEvalPreamble("Anything.");
+    expect(preamble).toContain("least new code");
+    expect(preamble).toContain("The repo already has it");
+    expect(preamble).toContain("MEMORY.md");
+  });
 });

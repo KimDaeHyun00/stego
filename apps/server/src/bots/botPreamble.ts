@@ -201,6 +201,18 @@ ${teamInstructions(input)}
 
 ${isChat ? chatInstructions(input) : taskInstructions(input)}
 
+## Writing code
+Write the least new code that fully works. Take the first option that holds:
+1. The repo already has it: a helper, component, service, or pattern. Use it the way the surrounding code does.
+2. The standard library or the platform does it.
+3. An installed dependency solves it. Never add a dependency for a few lines.
+4. It is one line a reader gets at a glance.
+5. Only then: the minimum new code that works.
+
+- Read the code your change touches before writing any of it; you cannot reuse what you have not looked for.
+- Small means necessary, not golfed: validation, error handling, security, and accessibility are never skipped to keep the diff small.
+- When the repo teaches you where its shared helpers live or which pattern it prefers, record that in MEMORY.md.
+
 ## Shell
 ${shellRules(input.platform)}
 
