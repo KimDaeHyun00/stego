@@ -4,6 +4,7 @@ import type {
   BotRoutineId,
   BotUsageSummary,
   EnvironmentId,
+  RuntimeMode,
 } from "@stego-dev/contracts";
 import {
   isAtomCommandInterrupted,
@@ -36,6 +37,7 @@ import { RightPanelSheet } from "../RightPanelSheet";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
@@ -45,6 +47,7 @@ import { BotRoutineEditorPage, BotRoutinesListPage } from "./BotRoutines";
 import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotModelPicker } from "./BotModelPicker";
 import { BotUsagePage, formatTokensCompact } from "./BotUsagePage";
+import { resolveRuntimeModeOption, runtimeModeOptions } from "../chat/runtimeModeConfig";
 
 interface FileState {
   /** The bytes on disk when the editor last read or successfully wrote them. */
@@ -213,6 +216,70 @@ function SettingsRowButton({
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
       ) : null}
     </button>
+  );
+}
+
+function BotRuntimeModeRow({
+  value,
+  disabled,
+  onChange,
+}: {
+  readonly value: RuntimeMode;
+  readonly disabled?: boolean;
+  readonly onChange: (mode: RuntimeMode) => void;
+}) {
+  const gt = useGT();
+  const current = resolveRuntimeModeOption(value);
+  const CurrentIcon = current.icon;
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={gt`Permission mode`}
+            className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-inherit"
+          />
+        }
+      >
+        <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+          <CurrentIcon aria-hidden className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-foreground">
+          <T>Permission mode</T>
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">{current.label}</span>
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
+      </MenuTrigger>
+      <MenuPopup className="w-72" align="end">
+        <MenuRadioGroup
+          aria-label={gt`Permission mode`}
+          value={value}
+          onValueChange={(mode: RuntimeMode) => {
+            if (mode !== value) onChange(mode);
+          }}
+        >
+          {runtimeModeOptions.map((mode) => {
+            const option = resolveRuntimeModeOption(mode);
+            const OptionIcon = option.icon;
+            return (
+              <MenuRadioItem key={mode} value={mode} closeOnClick>
+                <span className="flex items-start gap-2 py-0.5">
+                  <OptionIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
+                  <span className="grid min-w-0">
+                    <span className="truncate">{option.label}</span>
+                    <span className="text-wrap text-xs leading-4 text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </span>
+                </span>
+              </MenuRadioItem>
+            );
+          })}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -508,6 +575,11 @@ export function BotSettingsSheet({
   const setPlanGate = async (planGate: boolean) => {
     const result = await updateBot({ environmentId, input: { id: bot.id, planGate } });
     if (result._tag !== "Success") reportFailure(gt`Could not change plan approval.`, result);
+  };
+
+  const setRuntimeMode = async (runtimeMode: RuntimeMode) => {
+    const result = await updateBot({ environmentId, input: { id: bot.id, runtimeMode } });
+    if (result._tag !== "Success") reportFailure(gt`Could not change the permission mode.`, result);
   };
 
   const setArchived = async (next: boolean) => {
@@ -836,7 +908,15 @@ export function BotSettingsSheet({
                   disabled={!editable}
                   onCheckedChange={(checked) => void setPlanGate(checked)}
                 />
+                <BotRuntimeModeRow
+                  value={bot.runtimeMode}
+                  disabled={!editable}
+                  onChange={(mode) => void setRuntimeMode(mode)}
+                />
               </SettingsGroup>
+              <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
+                <T>Applies to unattended work. Conversations always ask before acting.</T>
+              </p>
             </section>
 
             <section>

@@ -19,6 +19,7 @@ import {
 } from "./chatAttachment.ts";
 import { OrchestrationV2ProviderFailure } from "./providerFailure.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 import {
   MIN_SCHEDULED_TASK_INTERVAL_MS,
   ScheduledTaskFixedTimeSchedule,
@@ -59,6 +60,12 @@ export const Bot = Schema.Struct({
   modelSelection: Schema.NullOr(ModelSelection),
   /** Opt-in gate: tasks must win owner approval of their plan before execution. */
   planGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /**
+   * How far the bot's unattended task work may go before a human approves each step. Rows
+   * predating the setting read as full access, which is what task dispatch always was; chat
+   * turns stay supervised regardless, because the owner is right there to answer.
+   */
+  runtimeMode: RuntimeMode.pipe(Schema.withDecodingDefault(Effect.succeed("full-access" as const))),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   archivedAt: Schema.NullOr(IsoDateTime),
@@ -240,6 +247,8 @@ export const BotCreateInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   /** Missing keeps the zero-config path: tasks execute without a plan approval gate. */
   planGate: Schema.optional(Schema.Boolean),
+  /** Missing runs unattended work with full access, as task dispatch always has. */
+  runtimeMode: Schema.optional(RuntimeMode),
   /** Omit on creation to let the server pick a hue. */
   avatarHue: Schema.optional(BotAvatarHue),
   /** Absent makes the project-first bot its master and every later one a teammate. */
@@ -256,6 +265,7 @@ export const BotUpdateInput = Schema.Struct({
   /** Null clears the override; absent keeps it. */
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   planGate: Schema.optional(Schema.Boolean),
+  runtimeMode: Schema.optional(RuntimeMode),
   avatarHue: Schema.optional(BotAvatarHue),
   /** Promoting to master demotes the project's current master in the same write. */
   role: Schema.optional(BotRole),

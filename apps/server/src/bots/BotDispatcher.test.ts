@@ -73,7 +73,11 @@ function makeTestLayer(input: {
   readonly replyTextForRun?: (runId: RunId) => string | undefined;
   readonly dispatcherLayer?: typeof BotDispatcher.layer;
   readonly sendStarted?: Deferred.Deferred<void>;
+  readonly modeSets?: Ref.Ref<
+    ReadonlyArray<{ readonly threadId: string; readonly runtimeMode: string }>
+  >;
 }) {
+  const shellMode = { current: "full-access" };
   const shell = {
     projectId,
     deletedAt: null,
@@ -142,7 +146,25 @@ function makeTestLayer(input: {
         }),
     }),
     Layer.mock(ThreadManagementService.ThreadManagementService)({
-      getThreadShell: (candidate) => Effect.succeed(candidate === threadId ? shell : null),
+      getThreadShell: (candidate) =>
+        Effect.succeed(
+          candidate !== threadId
+            ? null
+            : (Object.assign({}, shell, { runtimeMode: shellMode.current }) as never),
+        ),
+      dispatch: (command) =>
+        Effect.gen(function* () {
+          if (command.type === "thread.runtime-mode.set") {
+            shellMode.current = command.runtimeMode;
+            if (input.modeSets !== undefined) {
+              yield* Ref.update(input.modeSets, (current) => [
+                ...current,
+                { threadId: command.threadId, runtimeMode: command.runtimeMode },
+              ]);
+            }
+          }
+          return {} as never;
+        }),
       sendToThread: (sendInput) =>
         Ref.update(input.sends, (current) => [...current, sendInput]).pipe(
           Effect.tap(() =>
@@ -747,6 +769,7 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         role: "teammate",
         modelSelection: null,
         planGate: false,
+        runtimeMode: "full-access",
         createdAt: "2026-01-01T00:00:00.000Z",
         updatedAt: "2026-01-01T00:00:00.000Z",
         archivedAt: null,
@@ -836,6 +859,7 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
           purpose: "Personal assistant",
           projectId,
           modelSelection: { instanceId: "codex", model: "gpt-5" },
+          runtimeMode: "auto-accept-edits",
         }),
       )).bot;
 
@@ -861,6 +885,7 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       const sendsAfterChat = yield* Ref.get(sends);
       assert.strictEqual(launchesAfterChat.length, 2);
       assert.strictEqual(sendsAfterChat.length, 0);
+      assert.strictEqual(launchesAfterChat[0]?.runtimeMode, "auto-accept-edits");
       assert.strictEqual(launchesAfterChat[1]?.runtimeMode, "approval-required");
 
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
@@ -880,6 +905,67 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       assert.ok(chatInput !== undefined);
       assert.include(chatInput, "Never emit a completion receipt");
       assert.notInclude(chatInput, "```receipt json");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a tightened permission mode is enforced on the reused execution thread", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const modeSets = yield* Ref.make<
+      ReadonlyArray<{ readonly threadId: string; readonly runtimeMode: string }>
+    >([]);
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: `Work done.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"did the work","verification":null,"remainingRisks":null}
+\`\`\``,
+      modeSets,
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          purpose: "Keep the repository healthy",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+      assert.strictEqual(bot.runtimeMode, "full-access");
+
+      yield* enqueue(bots, { botId: bot.id, prompt: "first task" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      assert.strictEqual((yield* Ref.get(launches)).length, 1);
+      // The first dispatch launched the thread at the bot's own mode, so there is nothing to flip.
+      assert.strictEqual((yield* Ref.get(modeSets)).length, 0);
+
+      // The owner tightens the bot after its execution thread already exists: the next task must
+      // not inherit the looser mode the thread was born with.
+      yield* bots.update({ id: bot.id, runtimeMode: "approval-required" });
+      yield* enqueue(bots, { botId: bot.id, prompt: "second task" });
+      yield* dispatcher.drain;
+
+      const sets = yield* Ref.get(modeSets);
+      assert.strictEqual(sets.length, 1);
+      assert.strictEqual(sets[0]?.runtimeMode, "approval-required");
+      // Reuse, not relaunch: the flip is what makes the tightened mode apply to the same session.
+      assert.strictEqual((yield* Ref.get(launches)).length, 1);
+      assert.strictEqual((yield* Ref.get(sends)).length, 1);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -11,7 +11,6 @@ import {
   CompletionOutcome,
   CompletionReceipt,
   DEFAULT_PROVIDER_INTERACTION_MODE,
-  DEFAULT_RUNTIME_MODE,
   MessageId,
   ModelSelection,
   type ProjectId,
@@ -89,6 +88,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly plan_gate: number;
+  readonly runtime_mode: string;
   readonly role: string;
   readonly created_at: string;
   readonly updated_at: string;
@@ -179,6 +179,7 @@ const make = Effect.gen(function* () {
         role: row.role,
         modelSelection,
         planGate: row.plan_gate !== 0,
+        runtimeMode: row.runtime_mode,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         archivedAt: row.archived_at,
@@ -247,6 +248,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        runtime_mode,
         role,
         created_at,
         updated_at,
@@ -512,6 +514,12 @@ const make = Effect.gen(function* () {
 
   const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
     const mode = task.status === "planning" ? ("plan" as const) : ("execute" as const);
+    // The bot's configured ceiling governs every unattended dispatch, not just the first launch:
+    // a reused thread otherwise keeps whatever mode it was born with and the owner's setting
+    // silently stops applying after the first task. Chat stays supervised regardless — the owner
+    // is right there to answer, and an open session would walk around the plan gate.
+    const targetRuntimeMode =
+      task.kind === "chat" ? ("approval-required" as const) : bot.runtimeMode;
     // Gated tasks need per-phase deterministic ids: reusing the planning id would replay the
     // planning turn instead of accepting the owner-approved execution message.
     const idSuffix = mode === "plan" || task.plan !== null ? `:${mode}` : "";
@@ -676,6 +684,26 @@ const make = Effect.gen(function* () {
         // Bind before dispatch: if the server exits after accepting the message, recovery can
         // resume the same thread instead of losing the only durable pointer to it.
         if (task.threadId === null) yield* assignThread(task, candidateThreadId);
+        if (shell.runtimeMode !== targetRuntimeMode) {
+          // Threads keep the mode they launched with, so a reused session would silently ignore
+          // the bot's current setting. Failing the task beats running it at the wrong ceiling.
+          yield* threadManagement
+            .dispatch({
+              type: "thread.runtime-mode.set",
+              commandId: CommandId.make(`bot-task:${task.id}${idSuffix}:runtime-mode`),
+              threadId: candidateThreadId,
+              runtimeMode: targetRuntimeMode,
+            })
+            .pipe(
+              Effect.mapError((cause) =>
+                botError("Could not apply the bot's permission mode to its thread.", {
+                  botId: bot.id,
+                  taskId: task.id,
+                  cause,
+                }),
+              ),
+            );
+        }
         const sent = yield* threadManagement
           .sendToThread({
             projectId: shell.projectId,
@@ -715,10 +743,7 @@ const make = Effect.gen(function* () {
         title: bot.name,
         titleRenamed: true,
         modelSelection,
-        // Conversation never runs with open execution rights: any mutation the model attempts
-        // becomes an explicit approval request instead of silent work. Anything else would let a
-        // chat turn walk around the plan gate that governs the bot's tasks.
-        runtimeMode: task.kind === "chat" ? "approval-required" : DEFAULT_RUNTIME_MODE,
+        runtimeMode: targetRuntimeMode,
         interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
         workspaceStrategy: { type: "root" },
         initialMessage: {

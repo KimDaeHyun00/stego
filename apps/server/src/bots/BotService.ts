@@ -142,6 +142,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly plan_gate: number;
+  readonly runtime_mode: string;
   readonly role: string;
   readonly created_at: string;
   readonly updated_at: string;
@@ -214,6 +215,7 @@ const make = Effect.gen(function* () {
         role: row.role,
         modelSelection,
         planGate: row.plan_gate !== 0,
+        runtimeMode: row.runtime_mode,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         archivedAt: row.archived_at,
@@ -284,6 +286,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        runtime_mode,
         role,
         created_at,
         updated_at,
@@ -316,6 +319,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        runtime_mode,
         role,
         created_at,
         updated_at,
@@ -370,6 +374,7 @@ const make = Effect.gen(function* () {
       role,
       modelSelection: input.modelSelection ?? null,
       planGate: input.planGate ?? false,
+      runtimeMode: input.runtimeMode ?? "full-access",
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
@@ -401,6 +406,7 @@ const make = Effect.gen(function* () {
             model_selection_json:
               bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
             plan_gate: bot.planGate ? 1 : 0,
+            runtime_mode: bot.runtimeMode,
             created_at: bot.createdAt,
             updated_at: bot.updatedAt,
             archived_at: null,
@@ -462,6 +468,7 @@ const make = Effect.gen(function* () {
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
       planGate: input.planGate ?? existing.planGate,
+      runtimeMode: input.runtimeMode ?? existing.runtimeMode,
       avatarHue: input.avatarHue ?? existing.avatarHue,
       updatedAt: now,
       archivedAt,
@@ -490,6 +497,7 @@ const make = Effect.gen(function* () {
               role = ${bot.role},
               model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
               plan_gate = ${bot.planGate ? 1 : 0},
+              runtime_mode = ${bot.runtimeMode},
               updated_at = ${bot.updatedAt},
               archived_at = ${bot.archivedAt}
           WHERE bot_id = ${bot.id}
