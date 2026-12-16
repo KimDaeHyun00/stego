@@ -2,7 +2,7 @@ import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
 import * as Schema from "effect/Schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { CrownIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { CrownIcon, HomeIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -191,6 +191,19 @@ export function BotSidebar() {
     .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1));
   const listedArchived = archivedBots.filter(matchesSearch);
 
+  const homeActive =
+    useLocation({
+      select: (location) => location.pathname === "/bots" && location.search.bot === undefined,
+    }) && searchQuery === "";
+
+  const openHome = () => {
+    if (isMobile) setOpenMobile(false);
+    void navigate({
+      to: "/bots",
+      search: environmentId !== null ? { environment: environmentId } : {},
+    });
+  };
+
   const activate = (botId: BotId, taskId?: string) => {
     if (isMobile) setOpenMobile(false);
     void navigate({
@@ -330,6 +343,28 @@ export function BotSidebar() {
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          <ul className="mb-1 flex flex-col gap-px">
+            <li className="list-none">
+              <button
+                type="button"
+                data-active={homeActive || undefined}
+                aria-label={gt({ context: "bot sidebar home row" })`Bots home`}
+                onClick={openHome}
+                className={cn(
+                  "flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11",
+                  "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset",
+                  "data-[active=true]:bg-sidebar-row-selected data-[active=true]:font-medium data-[active=true]:text-sidebar-foreground",
+                )}
+              >
+                <span className="flex size-8 items-center justify-center" aria-hidden>
+                  <HomeIcon className="size-4 text-(--sidebar-icon-color)" />
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  {gt({ context: "bot sidebar home row" })`Home`}
+                </span>
+              </button>
+            </li>
+          </ul>
           {needingYou.length > 0 ? (
             <div className="mb-2">
               <CollapsibleSectionHeader

@@ -24,6 +24,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
 import { BotAvatar } from "./BotAvatar";
 import { BotDetailView } from "./BotDetailView";
+import { BotsHome } from "./BotsHome";
 import { CreateBotDialog } from "./CreateBotDialog";
 
 export interface BotsSearch {
@@ -37,7 +38,7 @@ export interface BotsSearch {
 
 const lastBotKey = (environmentId: string) => `t3code:bots:last-bot:${environmentId}`;
 
-function readLastBotId(environmentId: string): string | null {
+export function readLastBotId(environmentId: string): string | null {
   try {
     return sessionStorage.getItem(lastBotKey(environmentId));
   } catch {
@@ -126,22 +127,11 @@ export function BotsPage() {
       panel: search.panel,
     };
     let changed = search.environment === undefined;
-    if (search.bot === undefined && search.task !== undefined) {
-      if (taskOwnerBotId !== null) {
-        next.bot = taskOwnerBotId;
-        changed = true;
-      }
-    } else if (search.bot === undefined) {
-      const remembered = readLastBotId(environmentId);
-      const fallback =
-        bots.find((bot) => bot.id === remembered) ??
-        bots.find((bot) => bot.archivedAt === null) ??
-        bots[0] ??
-        null;
-      if (fallback !== null) {
-        next.bot = fallback.id;
-        changed = true;
-      }
+    // A bot-less address is the home, not a mistake: only a dangling task-only link still
+    // earns a correction, because the task cannot be read without its owner.
+    if (search.bot === undefined && search.task !== undefined && taskOwnerBotId !== null) {
+      next.bot = taskOwnerBotId;
+      changed = true;
     }
     if (!changed) return null;
     return {
@@ -303,9 +293,7 @@ export function BotsPage() {
           environmentId={environmentId}
         />
       ) : (
-        <div className="flex flex-1 items-center justify-center" role="status" aria-busy="true">
-          <Spinner size="lg" tone="muted" />
-        </div>
+        <BotsHome environmentId={environmentId} bots={bots} tasks={tasks} />
       )}
       {creating && environmentId !== null && canCreate ? (
         <CreateBotDialog

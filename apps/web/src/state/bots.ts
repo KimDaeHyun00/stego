@@ -89,7 +89,7 @@ export function pendingBotRequests(tasks: readonly BotTask[]): ReadonlyArray<Bot
     .toSorted((left, right) => left.ordinal - right.ordinal);
 }
 
-type BotWaitShell = Pick<
+export type BotWaitShell = Pick<
   EnvironmentThreadShell,
   "id" | "environmentId" | "botId" | "latestRun" | "hasPendingApprovals" | "hasPendingUserInput"
 >;
