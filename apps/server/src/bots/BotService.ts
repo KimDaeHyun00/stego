@@ -51,6 +51,8 @@ import * as Exit from "effect/Exit";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
+import { attributeTurnsToTasks, type TaskUsageTurnRow } from "./botTaskUsage.ts";
+import type { RateTable } from "../usage/usagePricing.ts";
 import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
 import {
   BOT_SUGGESTION_COLUMNS,
@@ -79,7 +81,14 @@ export class BotService extends Context.Service<
     readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
-    readonly usage: (input: BotUsageInput) => Effect.Effect<BotUsageResult, BotError>;
+    /**
+     * Per-bot burn. The caller reads the pricing snapshot itself (the usage service sits outside
+     * this layer graph) and passes it in; cost fields come out null when no table was loaded.
+     */
+    readonly usage: (
+      input: BotUsageInput,
+      pricing: { readonly table: RateTable; readonly overrides: RateTable },
+    ) => Effect.Effect<BotUsageResult, BotError>;
     readonly startSuggestion: (id: BotSuggestionId) => Effect.Effect<void, BotError>;
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
@@ -184,6 +193,7 @@ interface BotTaskRow {
   readonly report_for_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
+  readonly started_at: string | null;
   readonly completed_at: string | null;
 }
 
@@ -289,6 +299,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
         createdAt: row.created_at,
+        startedAt: row.started_at,
         completedAt: row.completed_at,
       });
     },
@@ -600,6 +611,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
         FROM bot_tasks
         WHERE ${input.botId ?? null} IS NULL OR bot_id = ${input.botId ?? null}
@@ -639,6 +651,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         model_selection_json,
         created_at,
+        started_at,
         completed_at
       FROM bot_tasks
       WHERE task_id = ${id}
@@ -726,6 +739,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         model_selection_json,
         created_at,
+        started_at,
         completed_at
     `;
 
@@ -899,6 +913,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
         FROM bot_tasks
         WHERE task_id = ${id}
@@ -1022,6 +1037,7 @@ const make = Effect.gen(function* () {
             report_for_task_id,
             model_selection_json,
             created_at,
+            started_at,
             completed_at
           FROM bot_tasks
           WHERE task_id = ${id}
@@ -1068,6 +1084,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
         FROM bot_tasks
         WHERE task_id = ${id}
@@ -1112,6 +1129,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
       `.pipe(
         Effect.mapError((cause) =>
@@ -1146,6 +1164,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
         FROM bot_tasks
         WHERE task_id = ${input.id}
@@ -1206,6 +1225,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
       `.pipe(
         Effect.mapError((cause) =>
@@ -1264,6 +1284,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           model_selection_json,
           created_at,
+          started_at,
           completed_at
       `.pipe(
         Effect.mapError((cause) =>
@@ -1390,43 +1411,108 @@ const make = Effect.gen(function* () {
 
   // Reads the orchestration projection, not the provider transcripts: a bot's usage is what
   // its own turns consumed, and every turn in a thread stamped with the bot's id is its work.
-  const usage: BotService["Service"]["usage"] = Effect.fn("BotService.usage")(function* (input) {
-    const rows = yield* sql<{
-      readonly input_tokens: number | null;
-      readonly cached_input: number | null;
-      readonly output_tokens: number | null;
-      readonly reasoning: number | null;
-      readonly other_input: number | null;
-      readonly other_output: number | null;
-      readonly happened_at: string | null;
-    }>`
+  // The same scan also feeds per-task attribution: started_at is read alongside the bucket time
+  // because a window belongs to the moment execution began, not when the turn happened to end.
+  const usage: BotService["Service"]["usage"] = Effect.fn("BotService.usage")(
+    function* (input, pricing) {
+      const rows = yield* sql<{
+        readonly thread_id: string;
+        readonly started_at: string | null;
+        readonly input_tokens: number | null;
+        readonly cached_input: number | null;
+        readonly cache_creation: number | null;
+        readonly output_tokens: number | null;
+        readonly reasoning: number | null;
+        readonly other_input: number | null;
+        readonly other_output: number | null;
+        readonly model: string | null;
+        readonly happened_at: string | null;
+      }>`
       SELECT
+        t.thread_id,
+        t.started_at,
         json_extract(t.payload_json, '$.turnTokenUsage.inputTokens') AS input_tokens,
         json_extract(t.payload_json, '$.turnTokenUsage.cachedInputTokens') AS cached_input,
+        json_extract(t.payload_json, '$.turnTokenUsage.cacheCreationTokens') AS cache_creation,
         json_extract(t.payload_json, '$.turnTokenUsage.outputTokens') AS output_tokens,
         json_extract(t.payload_json, '$.turnTokenUsage.reasoningTokens') AS reasoning,
         json_extract(t.payload_json, '$.turnTokenUsage.otherUsage.inputTokens') AS other_input,
         json_extract(t.payload_json, '$.turnTokenUsage.otherUsage.outputTokens') AS other_output,
+        json_extract(t.payload_json, '$.model') AS model,
         COALESCE(t.completed_at, t.started_at) AS happened_at
       FROM orchestration_v2_projection_provider_turns t
       JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
       WHERE json_extract(th.payload_json, '$.botId') = ${input.botId}
     `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError((cause) => botError("Could not read the bot's usage.", { cause })),
-    );
-    const timeZone = input.timeZone ?? DateTime.zoneToString(DateTime.zoneMakeLocal());
-    const turnRows = rows.map(foldSqlUsageRow);
-    const now = yield* DateTime.now;
-    const buckets = summarizeBotUsage(turnRows, timeZone, DateTime.toEpochMillis(now));
-    return {
-      usage: {
-        botId: input.botId,
-        timeZone,
-        ...buckets,
-      },
-    };
-  });
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => botError("Could not read the bot's usage.", { cause })),
+      );
+      const taskWindows = yield* sql<{
+        readonly task_id: string;
+        readonly prompt: string;
+        readonly thread_id: string | null;
+        readonly started_at: string | null;
+        readonly completed_at: string | null;
+      }>`
+      SELECT task_id, prompt, thread_id, started_at, completed_at
+      FROM bot_tasks
+      WHERE bot_id = ${input.botId}
+        AND started_at IS NOT NULL
+      ORDER BY ordinal ASC
+    `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => botError("Could not read the bot's task windows.", { cause })),
+      );
+      const timeZone = input.timeZone ?? DateTime.zoneToString(DateTime.zoneMakeLocal());
+      const turnRows = rows.map(foldSqlUsageRow);
+      const now = yield* DateTime.now;
+      const buckets = summarizeBotUsage(turnRows, timeZone, DateTime.toEpochMillis(now));
+
+      const attributionRows: TaskUsageTurnRow[] = rows.flatMap((row) =>
+        row.started_at === null
+          ? []
+          : [
+              {
+                threadId: row.thread_id,
+                startedAt: row.started_at,
+                inputTokens:
+                  row.input_tokens === null && row.other_input === null
+                    ? null
+                    : (row.input_tokens ?? 0) + (row.other_input ?? 0),
+                cachedInputTokens: row.cached_input,
+                cacheCreationTokens: row.cache_creation,
+                outputTokens:
+                  row.output_tokens === null && row.other_output === null
+                    ? null
+                    : (row.output_tokens ?? 0) + (row.other_output ?? 0),
+                reasoningTokens: row.reasoning,
+                model: row.model,
+              },
+            ],
+      );
+      const tasks = attributeTurnsToTasks(
+        taskWindows.map((window) => ({
+          taskId: window.task_id,
+          prompt: window.prompt,
+          threadId: window.thread_id,
+          startedAt: window.started_at,
+          completedAt: window.completed_at,
+        })),
+        attributionRows,
+        pricing.table,
+        pricing.overrides,
+      ).reverse();
+
+      return {
+        usage: {
+          botId: input.botId,
+          timeZone,
+          ...buckets,
+        },
+        tasks,
+      };
+    },
+  );
 
   return BotService.of({
     list,

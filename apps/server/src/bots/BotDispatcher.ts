@@ -120,6 +120,7 @@ interface BotTaskRow {
   readonly report_for_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
+  readonly started_at: string | null;
   readonly completed_at: string | null;
 }
 
@@ -220,6 +221,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
         createdAt: row.created_at,
+        startedAt: row.started_at,
         completedAt: row.completed_at,
       });
     },
@@ -281,6 +283,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         model_selection_json,
         created_at,
+        started_at,
         completed_at
       FROM bot_tasks
       WHERE bot_id = ${botId}
@@ -298,13 +301,15 @@ const make = Effect.gen(function* () {
   const claimNextQueuedTask = Effect.fn("BotDispatcher.claimNextQueuedTask")(function* (bot: Bot) {
     // The claim, the active-task guard and the ordinal choice are one SQLite statement, so two
     // wakes cannot both claim a task even when they race before the in-process gate is observed.
+    const now = yield* isoNow;
     const rows = yield* sql<BotTaskRow>`
       UPDATE bot_tasks
       SET status = CASE
         WHEN kind = 'chat' THEN 'active'
         WHEN report_for_task_id IS NOT NULL THEN 'active'
         ELSE ${bot.planGate ? "planning" : "active"}
-      END
+      END,
+      started_at = ${now}
       WHERE task_id = (
         SELECT task_id
         FROM bot_tasks
@@ -337,6 +342,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         model_selection_json,
         created_at,
+        started_at,
         completed_at
     `.pipe(
       Effect.mapError((cause) => botError("Could not claim bot task.", { botId: bot.id, cause })),

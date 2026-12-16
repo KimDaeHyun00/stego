@@ -345,6 +345,16 @@ export class UsageService extends Context.Service<
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
+    /**
+     * The currently loaded rate table plus the owner's overrides, for callers pricing their own
+     * records (bot task attribution). Never blocks on a network fetch: it prices with whatever
+     * the cache holds and reports the status so callers can treat unavailable rates honestly.
+     */
+    readonly ratesSnapshot: Effect.Effect<{
+      readonly table: RateTable;
+      readonly overrides: RateTable;
+      readonly status: UsagePricing["status"];
+    }>;
   }
 >()("stego/usage/UsageService") {}
 
@@ -3669,7 +3679,21 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
-  return { readSummary, refreshRates, awaitPersisted } as const;
+  // A settings read failure must not take burn visibility with it: overrides simply drop out
+  // and the table prices at list rates, which stays honest because overrides are the exception.
+  const ratesSnapshot = Effect.gen(function* () {
+    yield* loadSavedRates;
+    const settings = yield* settingsService.getSettings.pipe(
+      Effect.catchCause(() => Effect.succeed(null)),
+    );
+    return {
+      table: rates,
+      overrides: createOverrideRateTable(settings?.usagePriceOverrides ?? {}),
+      status: ratesStatus,
+    };
+  }).pipe(Effect.withSpan("UsageService.ratesSnapshot"));
+
+  return { readSummary, refreshRates, awaitPersisted, ratesSnapshot } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

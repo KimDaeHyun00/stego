@@ -2,6 +2,7 @@ import type {
   Bot,
   BotFileKind,
   BotRoutineId,
+  BotTaskUsage,
   BotUsageSummary,
   EnvironmentId,
   RuntimeMode,
@@ -373,6 +374,7 @@ export function BotSettingsSheet({
   );
   const [files, setFiles] = useState<Partial<Record<BotFileKind, FileState>>>({});
   const [usage, setUsage] = useState<BotUsageSummary | null>(null);
+  const [taskUsage, setTaskUsage] = useState<readonly BotTaskUsage[]>([]);
   const closePendingRef = useRef(false);
 
   const [nameDraft, setNameDraft] = useState(bot.name);
@@ -442,6 +444,7 @@ export function BotSettingsSheet({
         return;
       }
       setUsage(result.value.usage);
+      setTaskUsage(result.value.tasks);
     });
     return () => {
       cancelled = true;
@@ -732,7 +735,7 @@ export function BotSettingsSheet({
             />
           </div>
         ) : effectivePage === "usage" ? (
-          <BotUsagePage usage={usage} botName={bot.name} />
+          <BotUsagePage usage={usage} tasks={taskUsage} botName={bot.name} />
         ) : effectivePage === "look-around" ? (
           <BotLookAroundPage environmentId={environmentId} bot={bot} editable={editable} />
         ) : effectivePage === "routines" ? (

@@ -120,6 +120,7 @@ function makeTask({
     replyExcerpt: null,
     failureDetail: null,
     createdAt,
+    startedAt: null,
     completedAt: null,
   };
 }

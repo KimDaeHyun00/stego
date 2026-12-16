@@ -197,6 +197,8 @@ export const BotTask = Schema.Struct({
    */
   modelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   createdAt: IsoDateTime,
+  /** When execution actually began — the claim moment, not the enqueue. Null while queued and on rows predating the column. */
+  startedAt: Schema.NullOr(IsoDateTime),
   completedAt: Schema.NullOr(IsoDateTime),
 });
 export type BotTask = typeof BotTask.Type;
@@ -487,8 +489,32 @@ export const BotUsageInput = Schema.Struct({
 });
 export type BotUsageInput = typeof BotUsageInput.Type;
 
+/**
+ * One task's burn: the turns inside its execution window. Null is the absence of a
+ * measurement — never a zero. Cost re-prices at read time, so overrides apply; wall time
+ * excludes the queue wait.
+ */
+export const BotTaskUsage = Schema.Struct({
+  taskId: BotTaskId,
+  /** The task's own words so the row reads standalone — clients do not cross-join the queue. */
+  prompt: Schema.String,
+  /** Null while the task still runs; the row's wall clock and ordering anchor. */
+  completedAt: Schema.NullOr(IsoDateTime),
+  inputTokens: Schema.NullOr(NonNegativeInt),
+  outputTokens: Schema.NullOr(NonNegativeInt),
+  cachedInputTokens: NonNegativeInt,
+  reasoningTokens: NonNegativeInt,
+  costUsd: Schema.NullOr(Schema.Number),
+  turnCount: NonNegativeInt,
+  unreportedTurnCount: NonNegativeInt,
+  wallMs: Schema.NullOr(Schema.Number),
+});
+export type BotTaskUsage = typeof BotTaskUsage.Type;
+
 export const BotUsageResult = Schema.Struct({
   usage: BotUsageSummary,
+  /** Per-task burn keyed by the queue's own ids, newest task first. Tasks that never started have no row. */
+  tasks: Schema.Array(BotTaskUsage),
 });
 export type BotUsageResult = typeof BotUsageResult.Type;
 

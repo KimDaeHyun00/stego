@@ -3247,7 +3247,9 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.botsUsage]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
-            Effect.andThen(bots.usage(input)),
+            Effect.andThen(
+              Effect.flatMap(usage.ratesSnapshot, (pricing) => bots.usage(input, pricing)),
+            ),
           ),
         [WS_METHODS.botsSuggestionsStart]: (input) =>
           Effect.annotateCurrentSpan({ "bot.suggestion_id": input.id }).pipe(

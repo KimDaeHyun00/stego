@@ -83,6 +83,7 @@ function makeTask(prompt: string): BotTask {
     replyExcerpt: null,
     failureDetail: null,
     createdAt: "2026-01-02T00:00:00.000Z",
+    startedAt: "2026-01-02T00:00:00.000Z",
     completedAt: null,
   };
 }
