@@ -122,6 +122,7 @@ pub(crate) enum StdinMsg {
 /// here — it belongs to the session actor thread.
 struct SessionHandle {
     pid: u32,
+    job: Option<procctl::SessionJob>,
     next_stdin_seq: u64,
     stdin_tx: crossbeam_channel::Sender<StdinMsg>,
     control_tx: crossbeam_channel::Sender<SessionControl>,
@@ -787,6 +788,7 @@ pub(crate) struct SpawnSpec {
 /// in this window waits in the pipe buffers, so nothing is lost or reordered.
 struct PreparedSession {
     pid: u32,
+    job: Option<procctl::SessionJob>,
     job_protected: bool,
     child: std::process::Child,
     stdin: std::process::ChildStdin,
@@ -960,6 +962,7 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
         .map_err(|error| format!("spawn {program:?} failed: {error}"))?;
     let pid = child.id();
     let job_protected = procctl::protect_child(pid);
+    let job = procctl::session_job(pid);
     let stdin = child.stdin.take().ok_or("child stdin unavailable")?;
     let stdout = child.stdout.take().ok_or("child stdout unavailable")?;
     let stderr = child.stderr.take().ok_or("child stderr unavailable")?;
@@ -976,6 +979,7 @@ fn prepare_session(spec: &SpawnSpec) -> Result<PreparedSession, String> {
 
     Ok(PreparedSession {
         pid,
+        job,
         job_protected,
         child,
         stdin,
@@ -1039,6 +1043,7 @@ fn start_session(
 
     SessionHandle {
         pid: prepared.pid,
+        job: prepared.job,
         next_stdin_seq: 0,
         stdin_tx: prepared.stdin_tx,
         control_tx: prepared.control_tx,
@@ -1094,14 +1099,13 @@ fn poison_stdin(
     // before the exit event — no pending deltas are lost.
     if let Some(handle) = sessions.get_mut(session_id) {
         handle.stdin_poisoned = true;
-        let pid = handle.pid;
-        let _ = procctl::kill_session_child(pid, "SIGKILL");
+        let _ = procctl::kill_session_child(handle.pid, handle.job.as_ref(), "SIGKILL");
     }
     write_fatal(write_tx, session_id, &reason);
 }
 
 fn teardown_session(mut handle: SessionHandle) -> ProvProcessStatsWire {
-    let _ = procctl::kill_session_child(handle.pid, "SIGKILL");
+    let _ = procctl::kill_session_child(handle.pid, handle.job.as_ref(), "SIGKILL");
     let _ = handle.control_tx.send(SessionControl::Terminate);
     // Dropping the stdin sender unblocks the writer thread; the session actor
     // exits on Terminate without further events.
@@ -1238,7 +1242,9 @@ fn handle_command(
                 // Best effort: the exit event is the source of truth. A failure
                 // here usually means the child is already gone, which is the
                 // state the caller wanted; genuine anomalies surface as fatal.
-                if let Err(error) = procctl::kill_session_child(handle.pid, signal) {
+                if let Err(error) =
+                    procctl::kill_session_child(handle.pid, handle.job.as_ref(), signal)
+                {
                     write_fatal(write_tx, &session_id, &format!("kill failed: {error}"));
                 }
             }

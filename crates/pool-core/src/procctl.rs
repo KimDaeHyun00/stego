@@ -34,11 +34,13 @@
 //!
 //! ## Kill semantics
 //!
-//! `kill_session_child` mirrors Node `child.kill()` intent for the data plane
-//! user: Windows terminates the direct child process (as does libuv); Unix
-//! signals the child's process group per the production plan in
-//! `crates-scratch/m6-s4/REPORT.md` §7.3. Tree hygiene beyond that is the job
-//! object's job, not the kill path's.
+//! `kill_session_child` ends the session's whole tree. npm-installed agents run
+//! as `cmd.exe -> node -> agent`, so on Windows ending only the direct child
+//! would leave the agent itself running: every session gets its own job object,
+//! nested in the daemon job, and a kill terminates that job. It is assigned after
+//! spawn, with the same small race as the per-child fallback above. Unix signals
+//! the child's process group per the production plan in
+//! `crates-scratch/m6-s4/REPORT.md` §7.3.
 
 use std::sync::OnceLock;
 
@@ -65,12 +67,13 @@ impl TreeProtection {
 #[cfg(windows)]
 mod imp {
     use super::TreeProtection;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::sync::OnceLock;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject,
+        SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE, TerminateProcess,
@@ -143,11 +146,29 @@ mod imp {
     /// Fallback assignment for the per-child degradation path. With daemon-wide
     /// assignment the child is already in the job at creation and this is a no-op.
     pub fn assign_child(pid: u32) -> bool {
-        let job = match job_state() {
-            JobState::DaemonWide(_) => return true,
-            JobState::PerChild(job) => job.0,
-            JobState::Unavailable => return false,
+        match job_state() {
+            JobState::DaemonWide(_) => true,
+            JobState::PerChild(job) => assign(job.0, pid),
+            JobState::Unavailable => false,
+        }
+    }
+
+    /// Without KILL_ON_JOB_CLOSE: a session that exits by itself leaves its
+    /// background processes alone, as on Unix.
+    pub type SessionJob = OwnedHandle;
+
+    pub fn session_job(pid: u32) -> Option<SessionJob> {
+        let job = unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return None;
+            }
+            OwnedHandle::from_raw_handle(job)
         };
+        assign(job.as_raw_handle(), pid).then_some(job)
+    }
+
+    fn assign(job: HANDLE, pid: u32) -> bool {
         unsafe {
             let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
             if process.is_null() {
@@ -159,9 +180,13 @@ mod imp {
         }
     }
 
-    /// Terminate the direct child process — Node `child.kill()` parity. The job
-    /// object, not this call, is what eventually reaps descendants.
-    pub fn kill_process(pid: u32, _signal: &str) -> Result<(), String> {
+    /// Terminate the session's job, or only the direct child if it has none.
+    pub fn kill_process(pid: u32, job: Option<&SessionJob>, _signal: &str) -> Result<(), String> {
+        if let Some(job) = job
+            && unsafe { TerminateJobObject(job.as_raw_handle(), 1) } != 0
+        {
+            return Ok(());
+        }
         unsafe {
             let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
             if handle.is_null() {
@@ -195,6 +220,13 @@ mod imp {
         true
     }
 
+    /// The process group already covers the tree.
+    pub type SessionJob = std::convert::Infallible;
+
+    pub fn session_job(_pid: u32) -> Option<SessionJob> {
+        None
+    }
+
     fn parse_signal(signal: &str) -> libc::c_int {
         match signal {
             "SIGKILL" => libc::SIGKILL,
@@ -216,7 +248,7 @@ mod imp {
 
     /// Signal the child's whole process group (killpg per the M6-S4 production
     /// plan). The child is a group leader, so `pid` is also the pgid.
-    pub fn kill_process(pid: u32, signal: &str) -> Result<(), String> {
+    pub fn kill_process(pid: u32, _job: Option<&SessionJob>, signal: &str) -> Result<(), String> {
         let sig = parse_signal(signal);
         let result = unsafe { libc::killpg(pid as libc::pid_t, sig) };
         if result == 0 {
@@ -242,7 +274,13 @@ mod imp {
         false
     }
 
-    pub fn kill_process(_pid: u32, _signal: &str) -> Result<(), String> {
+    pub type SessionJob = std::convert::Infallible;
+
+    pub fn session_job(_pid: u32) -> Option<SessionJob> {
+        None
+    }
+
+    pub fn kill_process(_pid: u32, _job: Option<&SessionJob>, _signal: &str) -> Result<(), String> {
         Err("kill is not implemented on this platform".to_owned())
     }
 }
@@ -268,10 +306,14 @@ pub fn protect_child(pid: u32) -> bool {
     imp::assign_child(pid)
 }
 
-/// Platform kill of one session's child, mirroring Node kill semantics per the
-/// platform split documented in the module comment.
-pub fn kill_session_child(pid: u32, signal: &str) -> Result<(), String> {
-    imp::kill_process(pid, signal)
+/// Windows only: the job that lets a kill reach everything one session spawned.
+/// `None` where the platform needs none, or where it could not be set up.
+pub use imp::{SessionJob, session_job};
+
+/// Platform kill of one session's tree, per the platform split documented in
+/// the module comment.
+pub fn kill_session_child(pid: u32, job: Option<&SessionJob>, signal: &str) -> Result<(), String> {
+    imp::kill_process(pid, job, signal)
 }
 
 /// Put the child in its own process group on Unix so later killpg reaches the

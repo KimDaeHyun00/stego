@@ -1062,12 +1062,10 @@ fn windows_process_dead(pid: u32, timeout: Duration) -> bool {
     }
 }
 
+/// Start the "tree" fixture and return its (child, grandchild) pids, both alive.
 #[cfg(windows)]
-#[test]
-fn daemon_death_kills_entire_child_tree() {
-    let mut daemon = Daemon::spawn();
-    let session = "s-orphan";
-    let ack = spawn_and_ack(&mut daemon, 1, session, &["tree"]);
+fn spawn_tree(daemon: &mut Daemon, session: &str) -> (u32, u32) {
+    let ack = spawn_and_ack(daemon, 1, session, &["tree"]);
     assert_eq!(
         ack["jobProtected"],
         json!(true),
@@ -1105,12 +1103,42 @@ fn daemon_death_kills_entire_child_tree() {
     assert_ne!(child_pid, grandchild_pid);
     assert!(
         !windows_process_dead(child_pid, Duration::from_millis(0)),
-        "child alive before daemon death"
+        "child alive before the kill"
     );
     assert!(
         !windows_process_dead(grandchild_pid, Duration::from_millis(0)),
-        "grandchild alive before daemon death"
+        "grandchild alive before the kill"
     );
+    (child_pid, grandchild_pid)
+}
+
+#[cfg(windows)]
+#[test]
+fn kill_reaches_the_grandchild() {
+    let mut daemon = Daemon::spawn();
+    let session = "s-tree-kill";
+    let (child_pid, grandchild_pid) = spawn_tree(&mut daemon, session);
+    daemon.send_json(&json!({
+        "type": "provKill",
+        "sessionId": session,
+        "signal": "SIGTERM",
+    }));
+    assert!(
+        windows_process_dead(child_pid, Duration::from_secs(10)),
+        "child must die with its session"
+    );
+    assert!(
+        windows_process_dead(grandchild_pid, Duration::from_secs(10)),
+        "grandchild must die with its session, while the daemon lives"
+    );
+    daemon.shutdown();
+}
+
+#[cfg(windows)]
+#[test]
+fn daemon_death_kills_entire_child_tree() {
+    let mut daemon = Daemon::spawn();
+    let (child_pid, grandchild_pid) = spawn_tree(&mut daemon, "s-orphan");
 
     // Abrupt daemon death: TerminateProcess, no cleanup path runs. Only the
     // job object's KILL_ON_JOB_CLOSE can reap the tree.
