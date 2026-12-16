@@ -1,0 +1,729 @@
+import type { Bot, BotFileKind, EnvironmentId } from "@stego-dev/contracts";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@stego-dev/client-runtime/state/runtime";
+import { T, useGT } from "gt-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  BrainIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CrownIcon,
+  FileTextIcon,
+  NotebookPenIcon,
+  PencilIcon,
+  XIcon,
+} from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { serverEnvironment } from "~/state/server";
+import { useAtomValue } from "@effect/atom-react";
+
+import { useAtomCommand } from "~/state/use-atom-command";
+import ChatMarkdown from "../ChatMarkdown";
+import { RightPanelSheet } from "../RightPanelSheet";
+import { SettingsGroup } from "../settings/SettingsGroup";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Switch } from "../ui/switch";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
+import { toastManager } from "../ui/toast";
+import { BotAvatar } from "./BotAvatar";
+import { BotCharacterPicker } from "./BotCharacterPicker";
+import { BotModelPicker } from "./BotModelPicker";
+
+interface FileState {
+  /** The bytes on disk when the editor last read or successfully wrote them. */
+  readonly disk: string;
+  /** The owner's working text; equal to disk outside an edit. */
+  readonly draft: string;
+  readonly editing: boolean;
+  readonly saving: boolean;
+  /** The disk moved under the open editor and the last save was refused. */
+  readonly conflict: boolean;
+}
+
+const FILE_LABEL: Record<BotFileKind, string> = {
+  soul: "SOUL.md",
+  memory: "MEMORY.md",
+};
+
+type SheetPage = "root" | BotFileKind;
+
+function BotFileCard({
+  file,
+  state,
+  readOnly = false,
+  onModeChange,
+  onDraftChange,
+  onSave,
+  onReload,
+  onOverwrite,
+}: {
+  readonly file: BotFileKind;
+  readonly state: FileState | null;
+  readonly readOnly?: boolean;
+  readonly onModeChange: (editing: boolean) => void;
+  readonly onDraftChange: (draft: string) => void;
+  readonly onSave: () => void;
+  readonly onReload: () => void;
+  readonly onOverwrite: () => void;
+}) {
+  const gt = useGT();
+  if (state === null) {
+    return (
+      <div className="rounded-xl border border-border/60 p-4">
+        <p className="font-mono text-xs text-muted-foreground">{FILE_LABEL[file]}</p>
+        <p className="mt-3 text-sm text-muted-foreground">
+          <T>Loading…</T>
+        </p>
+      </div>
+    );
+  }
+
+  const dirty = state.draft !== state.disk;
+  return (
+    <section className="rounded-xl border border-border/60">
+      <header className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+        <span className="font-mono text-xs font-medium text-foreground">{FILE_LABEL[file]}</span>
+        {state.saving ? (
+          <span className="text-2xs text-muted-foreground">
+            <T>Saving…</T>
+          </span>
+        ) : dirty ? (
+          <span className="text-2xs text-muted-foreground">
+            <T>Unsaved changes</T>
+          </span>
+        ) : null}
+        <span className="flex-1" />
+        <ToggleGroup
+          aria-label={gt`View for ${FILE_LABEL[file]}`}
+          variant="segmented"
+          size="sm"
+          value={[state.editing ? "edit" : "read"]}
+          onValueChange={(value) => {
+            const next = value[0];
+            if (next === "edit" || next === "read") {
+              onModeChange(next === "edit");
+            }
+          }}
+        >
+          <Toggle value="read">
+            <T>Read</T>
+          </Toggle>
+          <Toggle value="edit" {...(readOnly ? { disabled: true } : {})}>
+            <T>Edit</T>
+          </Toggle>
+        </ToggleGroup>
+      </header>
+      {state.conflict ? (
+        <div role="alert" className="border-b border-border/60 px-3 py-2 text-xs">
+          <p className="text-foreground">
+            {file === "memory"
+              ? gt`The bot updated this file while you were editing.`
+              : gt`This file changed while you were editing.`}
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Button size="xs" variant="outline" onClick={onReload}>
+              <T>Reload file</T>
+            </Button>
+            <Button size="xs" variant="outline" onClick={onOverwrite}>
+              <T>Keep my version</T>
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {state.editing ? (
+        <textarea
+          aria-label={gt`Edit ${FILE_LABEL[file]}`}
+          className="block max-h-[50vh] min-h-48 w-full resize-y rounded-b-xl bg-transparent px-3 py-2 font-mono text-xs leading-relaxed text-foreground outline-none"
+          value={state.draft}
+          readOnly={readOnly}
+          onChange={(event) => onDraftChange(event.currentTarget.value)}
+          onBlur={onSave}
+          spellCheck={false}
+        />
+      ) : (
+        <div className="max-h-[50vh] overflow-y-auto px-3 py-2 text-sm text-foreground/95">
+          {state.disk.trim().length === 0 ? (
+            <p className="py-2 text-xs text-muted-foreground">
+              <T>This file is empty.</T>
+            </p>
+          ) : (
+            <ChatMarkdown
+              text={state.disk}
+              previewMarkdownFences
+              cwd={undefined}
+              isStreaming={false}
+              streamingId={`bot-file-${file}`}
+              lineBreaks
+            />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SettingsRowButton({
+  icon,
+  label,
+  value,
+  navigates = true,
+  disabled = false,
+  onClick,
+}: {
+  readonly icon: React.ReactNode;
+  readonly label: React.ReactNode;
+  readonly value?: React.ReactNode;
+  /** Chevron means the row opens another page; immediate actions must not promise one. */
+  readonly navigates?: boolean;
+  readonly disabled?: boolean;
+  readonly onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-inherit"
+    >
+      <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
+      {value !== undefined ? (
+        <span className="shrink-0 text-xs text-muted-foreground">{value}</span>
+      ) : null}
+      {navigates ? (
+        <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
+      ) : null}
+    </button>
+  );
+}
+
+function SettingsToggleRow({
+  icon,
+  label,
+  description,
+  checked,
+  disabled,
+  onCheckedChange,
+}: {
+  readonly icon: React.ReactNode;
+  readonly label: React.ReactNode;
+  readonly description?: React.ReactNode;
+  readonly checked: boolean;
+  readonly disabled?: boolean;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-3 px-3 py-2.5">
+      <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm text-foreground">{label}</span>
+        {description !== undefined ? (
+          <span className="block text-xs text-muted-foreground">{description}</span>
+        ) : null}
+      </span>
+      <Switch
+        checked={checked}
+        {...(disabled === true ? { disabled } : {})}
+        onCheckedChange={onCheckedChange}
+      />
+    </div>
+  );
+}
+
+export function BotSettingsSheet({
+  environmentId,
+  bot,
+  open,
+  onClose,
+  animationDurationMs,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly open: boolean;
+  readonly onClose: () => void;
+  readonly animationDurationMs: number;
+}) {
+  const gt = useGT();
+  const readBotFile = useAtomCommand(serverEnvironment.readBotFile, {
+    label: "bot file read",
+    reportFailure: false,
+  });
+  const writeBotFile = useAtomCommand(serverEnvironment.writeBotFile, {
+    label: "bot file write",
+    reportFailure: false,
+  });
+  const updateBot = useAtomCommand(serverEnvironment.updateBot, {
+    label: "bot settings update",
+    reportFailure: false,
+  });
+  const archived = bot.archivedAt !== null;
+  const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
+  const canWriteFiles = useAtomValue(serverEnvironment.writeBotFile.permissionAtom(environmentId));
+  const editable = canUpdateBot && !archived;
+  const [page, setPage] = useState<SheetPage>("root");
+  const [files, setFiles] = useState<Partial<Record<BotFileKind, FileState>>>({});
+  const closePendingRef = useRef(false);
+
+  const [nameDraft, setNameDraft] = useState(bot.name);
+  const [purposeDraft, setPurposeDraft] = useState(bot.purpose);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [savingModel, setSavingModel] = useState(false);
+
+  const reportFailure = (title: string, result: unknown) => {
+    if (isAtomCommandInterrupted(result as never)) return;
+    const error = squashAtomCommandFailure(result as never);
+    toastManager.add({
+      type: "error",
+      title,
+      description: error instanceof Error ? error.message : undefined,
+    });
+  };
+
+  const patchFile = (file: BotFileKind, patch: (current: FileState) => FileState) => {
+    setFiles((current) => {
+      const entry = current[file];
+      if (entry === undefined) return current;
+      return { ...current, [file]: patch(entry) };
+    });
+  };
+
+  const loadFiles = useEffectEvent(() => {
+    let cancelled = false;
+    for (const file of ["soul", "memory"] as const) {
+      void readBotFile({ environmentId, input: { id: bot.id, file } }).then((result) => {
+        if (cancelled) return;
+        if (result._tag !== "Success") {
+          if (!isAtomCommandInterrupted(result)) {
+            toastManager.add({ type: "error", title: gt`Could not read the bot's files` });
+          }
+          return;
+        }
+        setFiles((current) => ({
+          ...current,
+          [file]: {
+            disk: result.value.content,
+            draft: result.value.content,
+            editing: false,
+            saving: false,
+            conflict: false,
+          },
+        }));
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- reads the bot's documents once per session; no live channel exists for file content, so the read is a fetch, not a subscription
+  useEffect(() => loadFiles(), []);
+
+  /** Saves one file with optimistic concurrency. True means nothing blocks closing the sheet:
+   * the text landed, there was nothing to write, or the owner is abandoning a conflicted draft
+   * they can see. False keeps the sheet open with the conflict or error visible. */
+  const saveFile = async (file: BotFileKind): Promise<boolean> => {
+    const current = files[file];
+    if (current === undefined) return true;
+    if (current.conflict) return true;
+    if (current.draft === current.disk) return true;
+    const content = current.draft;
+    patchFile(file, (entry) => ({ ...entry, saving: true }));
+    const result = await writeBotFile({
+      environmentId,
+      input: { id: bot.id, file, content, baseContent: current.disk },
+    });
+    if (result._tag !== "Success") {
+      patchFile(file, (entry) => ({ ...entry, saving: false }));
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add({
+          type: "error",
+          title: gt`Could not save ${FILE_LABEL[file]}`,
+          description: error instanceof Error ? error.message : gt`An error occurred.`,
+        });
+      }
+      return false;
+    }
+    if (result.value.conflict) {
+      patchFile(file, (entry) => ({ ...entry, saving: false, conflict: true }));
+      return false;
+    }
+    // The write landed exactly what was sent; anything typed since stays dirty for the next save.
+    patchFile(file, (entry) => ({ ...entry, saving: false, disk: content }));
+    return true;
+  };
+
+  const reloadFile = async (file: BotFileKind) => {
+    const result = await readBotFile({ environmentId, input: { id: bot.id, file } });
+    if (result._tag !== "Success") return;
+    const content = result.value.content;
+    patchFile(file, (entry) => ({
+      ...entry,
+      disk: content,
+      draft: content,
+      saving: false,
+      conflict: false,
+    }));
+  };
+
+  const overwriteFile = async (file: BotFileKind) => {
+    const current = files[file];
+    if (current === undefined) return;
+    const content = current.draft;
+    patchFile(file, (entry) => ({ ...entry, saving: true }));
+    const result = await writeBotFile({
+      environmentId,
+      input: { id: bot.id, file, content },
+    });
+    if (result._tag !== "Success") {
+      patchFile(file, (entry) => ({ ...entry, saving: false }));
+      toastManager.add({ type: "error", title: gt`Could not save ${FILE_LABEL[file]}` });
+      return;
+    }
+    patchFile(file, (entry) => ({ ...entry, saving: false, conflict: false, disk: content }));
+  };
+
+  /** Commits one identity field when it changed. True when nothing blocks closing the sheet. */
+  const commitIdentity = async (field: "name" | "purpose"): Promise<boolean> => {
+    const draft = field === "name" ? nameDraft : purposeDraft;
+    const original = field === "name" ? bot.name : bot.purpose;
+    const trimmed = draft.trim();
+    if (trimmed === original) return true;
+    if (field === "name" && trimmed.length === 0) {
+      toastManager.add({ type: "warning", title: gt`Bot name cannot be empty` });
+      setNameDraft(bot.name);
+      return true;
+    }
+    const result = await updateBot({
+      environmentId,
+      input: field === "name" ? { id: bot.id, name: trimmed } : { id: bot.id, purpose: trimmed },
+    });
+    if (result._tag !== "Success") {
+      reportFailure(
+        field === "name" ? gt`Could not rename the bot.` : gt`Could not update the purpose.`,
+        result,
+      );
+      if (field === "name") setNameDraft(bot.name);
+      else setPurposeDraft(bot.purpose);
+      return false;
+    }
+    return true;
+  };
+
+  const identityKeyDown = (
+    field: "name" | "purpose",
+    event: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
+  };
+
+  const selectAvatar = async (avatarHue: number) => {
+    if (savingAvatar) return;
+    if (bot.avatarHue === avatarHue) {
+      setPickerOpen(false);
+      return;
+    }
+    setSavingAvatar(true);
+    const result = await updateBot({ environmentId, input: { id: bot.id, avatarHue } });
+    setSavingAvatar(false);
+    if (result._tag === "Success") setPickerOpen(false);
+    else reportFailure(gt`Could not change the bot character.`, result);
+  };
+
+  const setModel = async (selection: typeof bot.modelSelection) => {
+    if (savingModel) return;
+    setSavingModel(true);
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, modelSelection: selection },
+    });
+    setSavingModel(false);
+    if (result._tag !== "Success") reportFailure(gt`Could not update the model.`, result);
+  };
+
+  const setMaster = async (master: boolean) => {
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, role: master ? "master" : "teammate" },
+    });
+    if (result._tag !== "Success") reportFailure(gt`Could not change the bot's role.`, result);
+  };
+
+  const setPlanGate = async (planGate: boolean) => {
+    const result = await updateBot({ environmentId, input: { id: bot.id, planGate } });
+    if (result._tag !== "Success") reportFailure(gt`Could not change plan approval.`, result);
+  };
+
+  const setArchived = async (next: boolean) => {
+    const result = await updateBot({ environmentId, input: { id: bot.id, archived: next } });
+    if (result._tag !== "Success") {
+      reportFailure(
+        next ? gt`Could not archive the bot.` : gt`Could not unarchive the bot.`,
+        result,
+      );
+    }
+  };
+
+  const requestClose = () => {
+    const kinds = ["soul", "memory"] as const;
+    const dirtyFiles = kinds.filter((file) => {
+      const entry = files[file];
+      return entry !== undefined && entry.draft !== entry.disk && !entry.conflict;
+    });
+    closePendingRef.current = true;
+    void Promise.all([
+      ...dirtyFiles.map((file) => saveFile(file)),
+      commitIdentity("name"),
+      commitIdentity("purpose"),
+    ]).then((outcomes) => {
+      if (!closePendingRef.current) return;
+      closePendingRef.current = false;
+      if (outcomes.every(Boolean)) {
+        onClose();
+      }
+    });
+  };
+
+  const filePage = page !== "root" ? page : null;
+
+  return (
+    <RightPanelSheet open={open} onClose={requestClose} animationDurationMs={animationDurationMs}>
+      <div className="flex h-full flex-col">
+        <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
+          {filePage !== null ? (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={gt`Back to bot settings`}
+                onClick={() => setPage("root")}
+              >
+                <ChevronLeftIcon className="size-4" />
+              </Button>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-sm font-semibold text-foreground">{FILE_LABEL[filePage]}</h2>
+                <p className="truncate text-xs text-muted-foreground">
+                  {filePage === "soul" ? gt`Instructions` : gt`Memory`}
+                </p>
+              </div>
+            </>
+          ) : (
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold text-foreground">
+                <T>Bot settings</T>
+              </h2>
+              <p className="truncate text-xs text-muted-foreground">{bot.name}</p>
+            </div>
+          )}
+          <Button variant="ghost" size="icon-sm" aria-label={gt`Close`} onClick={requestClose}>
+            <XIcon className="size-4" />
+          </Button>
+        </header>
+
+        {filePage !== null ? (
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              <T>
+                The bot reads these documents at the start of every turn and can edit them itself.
+                Saving over a change the bot just made is refused rather than silently losing one
+                side.
+              </T>
+            </p>
+            <BotFileCard
+              key={`${bot.id}:${filePage}`}
+              file={filePage}
+              readOnly={!canWriteFiles}
+              state={files[filePage] ?? null}
+              onModeChange={(editing) => patchFile(filePage, (entry) => ({ ...entry, editing }))}
+              onDraftChange={(draft) => patchFile(filePage, (entry) => ({ ...entry, draft }))}
+              onSave={() => void saveFile(filePage)}
+              onReload={() => void reloadFile(filePage)}
+              onOverwrite={() => void overwriteFile(filePage)}
+            />
+          </div>
+        ) : (
+          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+            <div className="flex flex-col items-center gap-2 pt-2">
+              <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+                <PopoverTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={gt`Change bot character`}
+                      disabled={!editable}
+                      className="group relative cursor-pointer rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
+                    />
+                  }
+                >
+                  <BotAvatar hue={bot.avatarHue} still={archived} className="size-16" />
+                  {editable ? (
+                    <span
+                      aria-hidden
+                      className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full border border-border/60 bg-card text-muted-foreground shadow-xs transition-colors group-hover:text-foreground"
+                    >
+                      <PencilIcon className="size-2.5" />
+                    </span>
+                  ) : null}
+                </PopoverTrigger>
+                <PopoverPopup
+                  align="center"
+                  padding="compact"
+                  width="md"
+                  initialFocus={false}
+                  className="max-h-(--available-height) overflow-y-auto"
+                  aria-label={gt`Bot character`}
+                >
+                  <BotCharacterPicker
+                    hue={bot.avatarHue}
+                    onSelect={(next) => void selectAvatar(next)}
+                    disabled={savingAvatar}
+                    preview
+                  />
+                </PopoverPopup>
+              </Popover>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="bot-settings-name"
+                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                >
+                  <T>Name</T>
+                </label>
+                <Input
+                  id="bot-settings-name"
+                  dir="auto"
+                  value={nameDraft}
+                  disabled={!editable}
+                  onChange={(event) => setNameDraft(event.currentTarget.value)}
+                  onBlur={() => void commitIdentity("name")}
+                  onKeyDown={(event) => identityKeyDown("name", event)}
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="bot-settings-purpose"
+                  className="mb-1 block text-xs font-medium text-muted-foreground"
+                >
+                  <T>Purpose</T>
+                </label>
+                <Input
+                  id="bot-settings-purpose"
+                  dir="auto"
+                  value={purposeDraft}
+                  disabled={!editable}
+                  placeholder={gt`What this bot is for`}
+                  onChange={(event) => setPurposeDraft(event.currentTarget.value)}
+                  onBlur={() => void commitIdentity("purpose")}
+                  onKeyDown={(event) => identityKeyDown("purpose", event)}
+                />
+              </div>
+            </div>
+
+            <section>
+              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+                <T>Brain</T>
+              </h3>
+              <SettingsGroup>
+                <div className="flex items-center gap-3 px-3 py-2.5">
+                  <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                    <BrainIcon aria-hidden className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                    <T>Model</T>
+                  </span>
+                  <BotModelPicker
+                    environmentId={environmentId}
+                    projectId={bot.projectId}
+                    value={bot.modelSelection}
+                    disabled={!editable || savingModel}
+                    onChange={(selection) => void setModel(selection)}
+                  />
+                </div>
+              </SettingsGroup>
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+                <T>Knowledge</T>
+              </h3>
+              <SettingsGroup>
+                <SettingsRowButton
+                  icon={<FileTextIcon aria-hidden className="size-4" />}
+                  label={<T>Instructions</T>}
+                  value="SOUL.md"
+                  onClick={() => setPage("soul")}
+                />
+                <SettingsRowButton
+                  icon={<NotebookPenIcon aria-hidden className="size-4" />}
+                  label={<T>Memory</T>}
+                  value="MEMORY.md"
+                  onClick={() => setPage("memory")}
+                />
+              </SettingsGroup>
+              <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
+                {gt`How ${{ bot: bot.name }} introduces itself and what it has learned`}
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+                <T>Rules</T>
+              </h3>
+              <SettingsGroup>
+                <SettingsToggleRow
+                  icon={<CrownIcon aria-hidden className="size-4" />}
+                  label={<T>Master: coordinates the team</T>}
+                  checked={bot.role === "master"}
+                  disabled={!editable}
+                  onCheckedChange={(checked) => void setMaster(checked)}
+                />
+                <SettingsToggleRow
+                  icon={<FileTextIcon aria-hidden className="size-4" />}
+                  label={<T>Require plan approval</T>}
+                  checked={bot.planGate}
+                  disabled={!editable}
+                  onCheckedChange={(checked) => void setPlanGate(checked)}
+                />
+              </SettingsGroup>
+            </section>
+
+            <section>
+              <SettingsGroup>
+                <SettingsRowButton
+                  icon={
+                    archived ? (
+                      <ArchiveRestoreIcon aria-hidden className="size-4" />
+                    ) : (
+                      <ArchiveIcon aria-hidden className="size-4" />
+                    )
+                  }
+                  label={archived ? <T>Unarchive bot</T> : <T>Archive bot</T>}
+                  navigates={false}
+                  disabled={!canUpdateBot}
+                  onClick={() => void setArchived(!archived)}
+                />
+              </SettingsGroup>
+            </section>
+          </div>
+        )}
+      </div>
+    </RightPanelSheet>
+  );
+}

@@ -5,18 +5,23 @@ import { T, useGT } from "gt-react";
 import { CrownIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { contextMenuSourceOf } from "~/contextMenuSource";
 import { isElectron } from "~/env";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { botActivity, botRuntimeWaits, useBotsEnvironmentId, type BotActivity } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { useAtomValue } from "@effect/atom-react";
 import { ModeSwitcher } from "../sidebar/ModeSwitcher";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SidebarContent, SidebarGroup, SidebarInput, useSidebarMobile } from "../ui/sidebar";
+import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
 import { CreateBotDialog } from "./CreateBotDialog";
 
@@ -39,6 +44,7 @@ function BotSidebarRow({
   statusKnown,
   isRouteActive,
   onActivate,
+  onContextMenu,
 }: {
   readonly bot: Bot;
   readonly activity: BotActivity | undefined;
@@ -46,6 +52,7 @@ function BotSidebarRow({
   readonly statusKnown: boolean;
   readonly isRouteActive: boolean;
   readonly onActivate: (botId: BotId) => void;
+  readonly onContextMenu: (bot: Bot, event: React.MouseEvent) => void;
 }) {
   const gt = useGT();
   const working = activity?.working === true;
@@ -73,6 +80,10 @@ function BotSidebarRow({
         data-active={isRouteActive || undefined}
         aria-label={label}
         onClick={() => onActivate(bot.id)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          onContextMenu(bot, event);
+        }}
         className={cn(
           "flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm outline-hidden ring-ring transition-colors motion-reduce:transition-none pointer-coarse:h-11",
           "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset",
@@ -192,6 +203,69 @@ export function BotSidebar() {
     });
   };
 
+  const updateBot = useAtomCommand(serverEnvironment.updateBot, {
+    label: "bot sidebar update",
+    reportFailure: false,
+  });
+  const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
+
+  const openSettings = (botId: BotId) => {
+    if (isMobile) setOpenMobile(false);
+    void navigate({
+      to: "/bots",
+      search: {
+        ...(environmentId !== null ? { environment: environmentId } : {}),
+        bot: botId,
+        settings: true,
+      },
+    });
+  };
+
+  const setArchived = async (bot: Bot, archived: boolean) => {
+    if (environmentId === null) return;
+    const result = await updateBot({ environmentId, input: { id: bot.id, archived } });
+    if (result._tag !== "Success") {
+      toastManager.add({
+        type: "error",
+        title: archived ? gt`Could not archive the bot.` : gt`Could not unarchive the bot.`,
+      });
+    }
+  };
+
+  const openBotContextMenu = (bot: Bot, event: React.MouseEvent) => {
+    const api = readLocalApi();
+    if (!api) return;
+    const archived = bot.archivedAt !== null;
+    void api.contextMenu
+      .show(
+        [
+          { id: "settings", label: gt`Bot settings`, icon: "settings" },
+          archived
+            ? {
+                id: "unarchive",
+                label: gt`Unarchive bot`,
+                icon: "archive",
+                disabled: !canUpdateBot,
+                separatorBefore: true,
+              }
+            : {
+                id: "archive",
+                label: gt`Archive bot`,
+                icon: "archive",
+                disabled: !canUpdateBot,
+                separatorBefore: true,
+              },
+        ],
+        { x: event.clientX, y: event.clientY },
+        contextMenuSourceOf(event),
+      )
+      .then((action) => {
+        if (action === "settings") openSettings(bot.id);
+        else if (action === "archive") void setArchived(bot, true);
+        else if (action === "unarchive") void setArchived(bot, false);
+      });
+  };
+
   const renderRow = (bot: Bot, archived: boolean, linkPendingTask = false) => {
     const pendingTask = linkPendingTask ? activityByBotId.get(bot.id)?.pending : null;
     return (
@@ -203,6 +277,7 @@ export function BotSidebar() {
         archived={archived}
         isRouteActive={routeBotId === bot.id}
         onActivate={(botId) => activate(botId, pendingTask?.id)}
+        onContextMenu={openBotContextMenu}
       />
     );
   };

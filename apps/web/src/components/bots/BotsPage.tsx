@@ -32,6 +32,7 @@ export interface BotsSearch {
   readonly task?: string | undefined;
   readonly panel?: "work" | "changes" | "activity" | undefined;
   readonly create?: boolean | undefined;
+  readonly settings?: boolean | undefined;
 }
 
 const lastBotKey = (environmentId: string) => `t3code:bots:last-bot:${environmentId}`;
@@ -149,6 +150,7 @@ export function BotsPage() {
       ...(search.task !== undefined ? { task: search.task } : {}),
       ...(search.panel !== undefined ? { panel: search.panel } : {}),
       ...(search.create === true ? { create: true } : {}),
+      ...(search.settings === true ? { settings: true } : {}),
     };
   })();
 

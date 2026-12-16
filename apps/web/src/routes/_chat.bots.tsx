@@ -15,6 +15,7 @@ export const Route = createFileRoute("/_chat/bots")({
         ? raw.panel
         : undefined,
     create: raw.create === true ? true : undefined,
+    settings: raw.settings === true ? true : undefined,
   }),
   component: BotsPage,
 });

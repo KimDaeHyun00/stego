@@ -21,15 +21,15 @@ import {
   CircleStopIcon,
   CircleXIcon,
   MoreHorizontalIcon,
-  NotebookPenIcon,
   PanelRightIcon,
   PencilIcon,
+  SettingsIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
-import { BotSoulSheet } from "./BotSoulSheet";
+import { BotSettingsSheet } from "./BotSettingsSheet";
 import { BotWorkPanel } from "./BotWorkPanel";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { usePanelAnimationSettings } from "~/panelAnimations";
@@ -400,7 +400,6 @@ export function BotDetailView({
   const isDesktopPanel = useMediaQuery("lg");
   const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
-  const [soulSheetOpen, setSoulSheetOpen] = useState(false);
   const viewWorkButtonRef = useRef<HTMLButtonElement | null>(null);
   // Feedback moves focus to the composer itself, so closing the panel must not yank it back.
   const editorRef = useRef<ComposerPromptEditorHandle | null>(null);
@@ -563,6 +562,19 @@ export function BotDetailView({
         ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
       },
       replace: true,
+    });
+  };
+  // Settings and the work panel never share the screen: opening one navigates the other away,
+  // and closePanel's search drops both params, so it closes whichever surface is open.
+  const openSettings = () => {
+    void navigate({
+      to: "/bots",
+      search: {
+        environment: environmentId,
+        bot: bot.id,
+        ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
+        settings: true,
+      },
     });
   };
   // A question answered anywhere — here or on another device — is no longer answerable. The
@@ -932,6 +944,18 @@ ${starter}`,
               <PanelRightIcon className="size-4" />
             </Button>
           ) : null}
+          <Button
+            variant={search.settings === true ? "secondary" : "ghost"}
+            size="icon-sm"
+            aria-label={gt`Bot settings`}
+            aria-pressed={search.settings === true}
+            onClick={() => {
+              if (search.settings === true) closePanel();
+              else openSettings();
+            }}
+          >
+            <SettingsIcon className="size-4" />
+          </Button>
           <Menu>
             <MenuTrigger
               render={<Button variant="ghost" size="icon-sm" aria-label={gt`Bot actions`} />}
@@ -947,9 +971,9 @@ ${starter}`,
                 <PencilIcon aria-hidden />
                 <T>Edit purpose</T>
               </MenuItem>
-              <MenuItem onClick={() => setSoulSheetOpen(true)}>
-                <NotebookPenIcon aria-hidden />
-                <T>Soul and memory</T>
+              <MenuItem onClick={openSettings}>
+                <SettingsIcon aria-hidden />
+                <T>Bot settings</T>
               </MenuItem>
               <MenuSeparator />
               <MenuCheckboxItem
@@ -1184,14 +1208,16 @@ ${starter}`,
           </RightPanelSheet>
         )
       ) : null}
-      <BotSoulSheet
-        key={`${environmentId}:${bot.id}`}
-        environmentId={environmentId}
-        bot={bot}
-        open={soulSheetOpen}
-        onClose={() => setSoulSheetOpen(false)}
-        animationDurationMs={workPanelAnimationMs}
-      />
+      {search.settings === true ? (
+        <BotSettingsSheet
+          key={`${environmentId}:${bot.id}`}
+          environmentId={environmentId}
+          bot={bot}
+          open
+          onClose={closePanel}
+          animationDurationMs={workPanelAnimationMs}
+        />
+      ) : null}
       {copyDialogOpen ? (
         <CreateBotDialog
           environmentId={environmentId}
