@@ -45,6 +45,54 @@ export const BotAvatarHue = Schema.Int.check(Schema.isBetween({ minimum: 0, maxi
 export const BotRole = Schema.Literals(["master", "teammate"]);
 export type BotRole = typeof BotRole.Type;
 
+/**
+ * How often a bot looks around. The presets are wall-clock hour lists, not rolling intervals:
+ * nothing scans at night, and a scan owed while the server slept does not catch up — the bot
+ * simply looks at the next waking slot.
+ */
+export const BotLookAroundEvery = Schema.Literals([
+  "every-4h",
+  "every-2h",
+  "twice-daily",
+  "mornings",
+]);
+export type BotLookAroundEvery = typeof BotLookAroundEvery.Type;
+
+/** The owner's focus hint stays short enough to read as one glance at the top of a scan prompt. */
+const BOT_LOOK_AROUND_FOCUS_MAX_LENGTH = 500;
+
+/** What the owner controls about a bot's look-around; the server owns the bookkeeping. */
+export const BotLookAroundSettings = Schema.Struct({
+  enabled: Schema.Boolean,
+  every: BotLookAroundEvery,
+  weekdaysOnly: Schema.Boolean,
+  /** What to look for, in the owner's words; empty means anything waiting on them. */
+  focus: Schema.String.check(Schema.isMaxLength(BOT_LOOK_AROUND_FOCUS_MAX_LENGTH)),
+});
+export type BotLookAroundSettings = typeof BotLookAroundSettings.Type;
+
+/**
+ * A bot's periodic read-only scan. Off by default: looking around spends tokens on a schedule,
+ * so it starts only when the owner asks. `lastRunAt`/`nextRunAt` are server bookkeeping —
+ * updates carry only the settings fields and never rewrite them.
+ */
+export const BotLookAround = Schema.Struct({
+  ...BotLookAroundSettings.fields,
+  lastRunAt: Schema.NullOr(IsoDateTime),
+  nextRunAt: Schema.NullOr(IsoDateTime),
+});
+export type BotLookAround = typeof BotLookAround.Type;
+
+/** Bots predating look-around read as off with the default cadence, which is the safe side. */
+export const BOT_LOOK_AROUND_DEFAULT: BotLookAround = {
+  enabled: false,
+  every: "every-4h",
+  weekdaysOnly: true,
+  focus: "",
+  lastRunAt: null,
+  nextRunAt: null,
+};
+
 export const Bot = Schema.Struct({
   id: BotId,
   name: TrimmedNonEmptyString,
@@ -66,6 +114,9 @@ export const Bot = Schema.Struct({
    * turns stay supervised regardless, because the owner is right there to answer.
    */
   runtimeMode: RuntimeMode.pipe(Schema.withDecodingDefault(Effect.succeed("full-access" as const))),
+  lookAround: BotLookAround.pipe(
+    Schema.withDecodingDefault(Effect.succeed(BOT_LOOK_AROUND_DEFAULT)),
+  ),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   archivedAt: Schema.NullOr(IsoDateTime),
@@ -229,6 +280,66 @@ export const BotRoutineDeleteResult = Schema.Struct({
 });
 export type BotRoutineDeleteResult = typeof BotRoutineDeleteResult.Type;
 
+export const BotSuggestionId = TrimmedNonEmptyString.pipe(Schema.brand("BotSuggestionId"));
+export type BotSuggestionId = typeof BotSuggestionId.Type;
+
+/** One scan writes at most this many; the list stays a glance, not a backlog. */
+export const BOT_SUGGESTIONS_PER_SCAN = 5;
+export const BOT_SUGGESTION_TITLE_MAX_LENGTH = 80;
+export const BOT_SUGGESTION_WHY_MAX_LENGTH = 400;
+export const BOT_SUGGESTION_ASK_MAX_LENGTH = 2000;
+
+/**
+ * `pending` waits on the owner on the home surface. `started` became a real task in the bot's
+ * queue; `dismissed` is the owner's never-again, which every later scan prompt is told. Both
+ * leave the home list — the work itself is tracked by the task, not the suggestion.
+ */
+export const BotSuggestionStatus = Schema.Literals(["pending", "started", "dismissed"]);
+export type BotSuggestionStatus = typeof BotSuggestionStatus.Type;
+
+/** One next step a look-around scan noticed, as the owner acts on it. */
+export const BotSuggestion = Schema.Struct({
+  id: BotSuggestionId,
+  botId: BotId,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)),
+  /** One sentence on why now. */
+  why: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_WHY_MAX_LENGTH)),
+  /** The message Start puts in the bot's queue, written as the owner. */
+  ask: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_ASK_MAX_LENGTH)),
+  /** The issue or pull request it is about, when the scan named one. */
+  link: Schema.NullOr(Schema.String),
+  status: BotSuggestionStatus,
+  createdAt: IsoDateTime,
+  decidedAt: Schema.NullOr(IsoDateTime),
+});
+export type BotSuggestion = typeof BotSuggestion.Type;
+
+export const BotSuggestionStartInput = Schema.Struct({
+  id: BotSuggestionId,
+});
+export type BotSuggestionStartInput = typeof BotSuggestionStartInput.Type;
+
+export const BotSuggestionDismissInput = Schema.Struct({
+  id: BotSuggestionId,
+});
+export type BotSuggestionDismissInput = typeof BotSuggestionDismissInput.Type;
+
+export const BotSuggestionMutationResult = Schema.Struct({
+  suggestion: BotSuggestion,
+});
+export type BotSuggestionMutationResult = typeof BotSuggestionMutationResult.Type;
+
+export const BotLookAroundRunNowInput = Schema.Struct({
+  botId: BotId,
+});
+export type BotLookAroundRunNowInput = typeof BotLookAroundRunNowInput.Type;
+
+/** The scan runs in the background; asking only means it started. */
+export const BotLookAroundRunNowResult = Schema.Struct({
+  started: Schema.Boolean,
+});
+export type BotLookAroundRunNowResult = typeof BotLookAroundRunNowResult.Type;
+
 export const BotListInput = Schema.Struct({});
 export type BotListInput = typeof BotListInput.Type;
 
@@ -266,6 +377,8 @@ export const BotUpdateInput = Schema.Struct({
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   planGate: Schema.optional(Schema.Boolean),
   runtimeMode: Schema.optional(RuntimeMode),
+  /** Only the settings fields; the bookkeeping the server owns is never part of an update. */
+  lookAround: Schema.optional(BotLookAroundSettings),
   avatarHue: Schema.optional(BotAvatarHue),
   /** Promoting to master demotes the project's current master in the same write. */
   role: Schema.optional(BotRole),
@@ -296,6 +409,10 @@ export const BotSubscriptionSnapshot = Schema.Struct({
   tasks: ForwardCompatibleArray(BotTask),
   /** Absent on servers predating routines; reads as empty there. */
   routines: Schema.optional(ForwardCompatibleArray(BotRoutine)).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  /** Pending suggestions only: started work shows as the task it became, dismissed is history. */
+  suggestions: Schema.optional(ForwardCompatibleArray(BotSuggestion)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
 });

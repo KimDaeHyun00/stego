@@ -109,6 +109,7 @@ export function BotsPage() {
   );
   const bots = query.data?.bots ?? [];
   const tasks = query.data?.tasks ?? [];
+  const suggestions = query.data?.suggestions ?? [];
   const askedBot =
     search.bot === undefined ? null : (bots.find((bot) => bot.id === search.bot) ?? null);
   const missingAskedBot = search.bot !== undefined && query.data !== null && askedBot === null;
@@ -293,7 +294,12 @@ export function BotsPage() {
           environmentId={environmentId}
         />
       ) : (
-        <BotsHome environmentId={environmentId} bots={bots} tasks={tasks} />
+        <BotsHome
+          environmentId={environmentId}
+          bots={bots}
+          tasks={tasks}
+          suggestions={suggestions}
+        />
       )}
       {creating && environmentId !== null && canCreate ? (
         <CreateBotDialog

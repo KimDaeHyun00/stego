@@ -12,7 +12,7 @@ import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
 import { clampFileAttachmentUploadBytes } from "@stego-dev/client-runtime/state/attachments";
 import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ClipboardListIcon, MessageSquareIcon, XIcon } from "lucide-react";
 import {
   useRef,
   useState,
@@ -479,6 +479,7 @@ export function BotComposer({
                 ref={(node) => {
                   setComposerMenuAnchor(node);
                 }}
+                className="px-4 pt-4 pb-2.5 sm:px-5 sm:pt-5"
               >
                 {replyTo !== null ? (
                   <div className="mb-2 flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5">
@@ -550,7 +551,7 @@ export function BotComposer({
                   onCommandKeyDown={onCommandKeyDown}
                 />
               </ComposerSurface.Body>
-              <ComposerSurface.Footer className="gap-1 @max-[26rem]:flex-wrap max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
+              <ComposerSurface.Footer className="gap-1 px-2 pt-1 pb-2.5 @max-[26rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3 sm:pb-3">
                 {attachmentsEnabled ? (
                   <ComposerAttachButton
                     onOpenPicker={() => {
@@ -564,16 +565,34 @@ export function BotComposer({
                       render={
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="ghost-muted"
                           size="sm"
                           disabled={locked}
                           aria-label={gt({ context: "bot composer mode" })`Message or task`}
                         />
                       }
                     >
-                      {kind === "chat"
-                        ? gt({ context: "bot composer compact mode" })`Chat`
-                        : gt({ context: "bot composer compact mode" })`Task`}
+                      {kind === "chat" ? (
+                        <>
+                          <MessageSquareIcon
+                            aria-hidden
+                            className="hidden size-3.5 @max-[26rem]:block"
+                          />
+                          <span className="@max-[26rem]:hidden">
+                            {gt({ context: "bot composer compact mode" })`Chat`}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <ClipboardListIcon
+                            aria-hidden
+                            className="hidden size-3.5 @max-[26rem]:block"
+                          />
+                          <span className="@max-[26rem]:hidden">
+                            {gt({ context: "bot composer compact mode" })`Task`}
+                          </span>
+                        </>
+                      )}
                       <ChevronDownIcon className="size-3 text-muted-foreground" aria-hidden />
                     </MenuTrigger>
                     <MenuPopup align="start" {...composerFloatingLayerProps}>
@@ -593,7 +612,7 @@ export function BotComposer({
                 ) : null}
                 <span className="min-w-0 flex-1" />
                 {canSetModel ? (
-                  <span className="flex min-w-0 shrink items-center @max-[26rem]:order-first @max-[26rem]:basis-full">
+                  <span className="flex min-w-0 shrink items-center @max-[26rem]:shrink-0 @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-14">
                     <BotModelPicker
                       environmentId={environmentId}
                       projectId={bot.projectId}

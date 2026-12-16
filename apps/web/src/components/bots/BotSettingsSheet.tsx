@@ -23,6 +23,7 @@ import {
   GaugeIcon,
   NotebookPenIcon,
   PencilIcon,
+  ScanSearchIcon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -44,9 +45,11 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
 import { BotRoutineEditorPage, BotRoutinesListPage } from "./BotRoutines";
+import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotModelPicker } from "./BotModelPicker";
 import { BotUsagePage, formatTokensCompact } from "./BotUsagePage";
+import { BotLookAroundPage, lookAroundCadenceLabel, useEveryLabels } from "./BotLookAroundPage";
 import { resolveRuntimeModeOption, runtimeModeOptions } from "../chat/runtimeModeConfig";
 
 interface FileState {
@@ -65,7 +68,7 @@ const FILE_LABEL: Record<BotFileKind, string> = {
   memory: "MEMORY.md",
 };
 
-type SheetPage = "root" | BotFileKind | "routines" | "routine-editor" | "usage";
+type SheetPage = "root" | BotFileKind | "routines" | "routine-editor" | "usage" | "look-around";
 
 function BotFileCard({
   file,
@@ -203,14 +206,14 @@ function SettingsRowButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-inherit"
+      className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-inherit"
     >
       <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
         {icon}
       </span>
       <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
       {value !== undefined ? (
-        <span className="shrink-0 text-xs text-muted-foreground">{value}</span>
+        <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">{value}</span>
       ) : null}
       {navigates ? (
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
@@ -239,7 +242,7 @@ function BotRuntimeModeRow({
             type="button"
             disabled={disabled}
             aria-label={gt`Permission mode`}
-            className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-inherit"
+            className="flex w-full min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 text-left text-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-inherit"
           />
         }
       >
@@ -249,7 +252,9 @@ function BotRuntimeModeRow({
         <span className="min-w-0 flex-1 truncate text-foreground">
           <T>Permission mode</T>
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground">{current.label}</span>
+        <span className="max-w-[45%] shrink-0 truncate text-xs text-muted-foreground">
+          {current.label}
+        </span>
         <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/70" />
       </MenuTrigger>
       <MenuPopup className="w-72" align="end">
@@ -299,14 +304,16 @@ function SettingsToggleRow({
   readonly onCheckedChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center gap-3 px-3 py-2.5">
+    <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
       <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm text-foreground">{label}</span>
+        <span className="block text-sm leading-5 break-words text-foreground">{label}</span>
         {description !== undefined ? (
-          <span className="block text-xs text-muted-foreground">{description}</span>
+          <span className="block text-xs leading-4 break-words text-muted-foreground">
+            {description}
+          </span>
         ) : null}
       </span>
       <Switch
@@ -321,17 +328,20 @@ function SettingsToggleRow({
 export function BotSettingsSheet({
   environmentId,
   bot,
+  initialRoutineId,
   open,
   onClose,
   animationDurationMs,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
+  readonly initialRoutineId?: BotRoutineId | undefined;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly animationDurationMs: number;
 }) {
   const gt = useGT();
+  const everyLabels = useEveryLabels();
   const readBotFile = useAtomCommand(serverEnvironment.readBotFile, {
     label: "bot file read",
     reportFailure: false,
@@ -355,8 +365,12 @@ export function BotSettingsSheet({
   const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
   const canWriteFiles = useAtomValue(serverEnvironment.writeBotFile.permissionAtom(environmentId));
   const editable = canUpdateBot && !archived;
-  const [page, setPage] = useState<SheetPage>("root");
-  const [editingRoutineId, setEditingRoutineId] = useState<BotRoutineId | null>(null);
+  const [page, setPage] = useState<SheetPage>(() =>
+    initialRoutineId === undefined ? "root" : "routine-editor",
+  );
+  const [editingRoutineId, setEditingRoutineId] = useState<BotRoutineId | null>(
+    () => initialRoutineId ?? null,
+  );
   const [files, setFiles] = useState<Partial<Record<BotFileKind, FileState>>>({});
   const [usage, setUsage] = useState<BotUsageSummary | null>(null);
   const closePendingRef = useRef(false);
@@ -619,12 +633,21 @@ export function BotSettingsSheet({
     editingRoutineId === null
       ? null
       : (botRoutines.find((routine) => routine.id === editingRoutineId) ?? null);
+  const routinesInitialLoadPending = routinesQuery.data === null && routinesQuery.isPending;
+  const editingRoutineMissing =
+    editingRoutineId !== null && editingRoutine === null && !routinesInitialLoadPending;
   const filePage = page === "soul" || page === "memory" ? page : null;
   // A routine removed elsewhere drops the editor back to the list rather than editing a ghost.
-  const effectivePage =
-    page === "routine-editor" && editingRoutineId !== null && editingRoutine === null
-      ? "routines"
-      : page;
+  const effectivePage = page === "routine-editor" && editingRoutineMissing ? "routines" : page;
+  const routineEditorLoading =
+    editingRoutineId !== null && editingRoutine === null && routinesInitialLoadPending;
+  const routineEditorTitle =
+    editingRoutine !== null
+      ? editingRoutine.name
+      : routineEditorLoading
+        ? gt`Routines`
+        : gt`New routine`;
+  const routineEditorSubtitle = routineEditorLoading ? bot.name : gt`Routines`;
 
   const openRoutineEditor = (id: BotRoutineId | null) => {
     setEditingRoutineId(id);
@@ -633,8 +656,8 @@ export function BotSettingsSheet({
 
   return (
     <RightPanelSheet open={open} onClose={requestClose} animationDurationMs={animationDurationMs}>
-      <div className="flex h-full flex-col">
-        <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
+      <div className="flex h-full min-w-0 flex-col">
+        <header className="flex min-w-0 items-center gap-2 border-b border-border/60 px-4 py-3">
           {effectivePage !== "root" ? (
             <>
               <Button
@@ -650,31 +673,33 @@ export function BotSettingsSheet({
                 <ChevronLeftIcon className="size-4" />
               </Button>
               <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-semibold text-foreground">
+                <h2 className="truncate text-sm font-semibold text-foreground">
                   {filePage !== null
                     ? FILE_LABEL[filePage]
                     : effectivePage === "routines"
                       ? gt`Routines`
                       : effectivePage === "usage"
                         ? gt`Usage`
-                        : editingRoutine !== null
-                          ? editingRoutine.name
-                          : gt`New routine`}
+                        : effectivePage === "look-around"
+                          ? gt`Look around`
+                          : routineEditorTitle}
                 </h2>
                 <p className="truncate text-xs text-muted-foreground">
                   {filePage !== null
                     ? filePage === "soul"
                       ? gt`Instructions`
                       : gt`Memory`
-                    : effectivePage === "routines" || effectivePage === "usage"
+                    : effectivePage === "routines" ||
+                        effectivePage === "usage" ||
+                        effectivePage === "look-around"
                       ? bot.name
-                      : gt`Routines`}
+                      : routineEditorSubtitle}
                 </p>
               </div>
             </>
           ) : (
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-semibold text-foreground">
+              <h2 className="truncate text-sm font-semibold text-foreground">
                 <T>Bot settings</T>
               </h2>
               <p className="truncate text-xs text-muted-foreground">{bot.name}</p>
@@ -686,7 +711,7 @@ export function BotSettingsSheet({
         </header>
 
         {filePage !== null ? (
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div className="min-w-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
             <p className="text-xs leading-relaxed text-muted-foreground">
               <T>
                 The bot reads these documents at the start of every turn and can edit them itself.
@@ -708,6 +733,8 @@ export function BotSettingsSheet({
           </div>
         ) : effectivePage === "usage" ? (
           <BotUsagePage usage={usage} botName={bot.name} />
+        ) : effectivePage === "look-around" ? (
+          <BotLookAroundPage environmentId={environmentId} bot={bot} editable={editable} />
         ) : effectivePage === "routines" ? (
           <BotRoutinesListPage
             environmentId={environmentId}
@@ -717,16 +744,22 @@ export function BotSettingsSheet({
             onCreate={() => openRoutineEditor(null)}
           />
         ) : effectivePage === "routine-editor" ? (
-          <BotRoutineEditorPage
-            key={editingRoutineId ?? "new"}
-            environmentId={environmentId}
-            bot={bot}
-            routine={editingRoutine}
-            editable={editable}
-            onDone={() => setPage("routines")}
-          />
+          routineEditorLoading ? (
+            <div className="flex flex-1 items-center justify-center px-4 py-8 text-sm text-muted-foreground">
+              <T>Loading…</T>
+            </div>
+          ) : (
+            <BotRoutineEditorPage
+              key={editingRoutineId ?? "new"}
+              environmentId={environmentId}
+              bot={bot}
+              routine={editingRoutine}
+              editable={editable}
+              onDone={() => setPage("routines")}
+            />
+          )
         ) : (
-          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          <div className="min-w-0 flex-1 space-y-5 overflow-y-auto px-4 py-4">
             <div className="flex flex-col items-center gap-2 pt-2">
               <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
                 <PopoverTrigger
@@ -810,20 +843,22 @@ export function BotSettingsSheet({
                 <T>Brain</T>
               </h3>
               <SettingsGroup>
-                <div className="flex items-center gap-3 px-3 py-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-3 px-3 py-2.5">
                   <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
                     <BrainIcon aria-hidden className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                     <T>Model</T>
                   </span>
-                  <BotModelPicker
-                    environmentId={environmentId}
-                    projectId={bot.projectId}
-                    value={bot.modelSelection}
-                    disabled={!editable || savingModel}
-                    onChange={(selection) => void setModel(selection)}
-                  />
+                  <span className="ml-auto flex min-w-0 max-w-full items-center">
+                    <BotModelPicker
+                      environmentId={environmentId}
+                      projectId={bot.projectId}
+                      value={bot.modelSelection}
+                      disabled={!editable || savingModel}
+                      onChange={(selection) => void setModel(selection)}
+                    />
+                  </span>
                 </div>
               </SettingsGroup>
             </section>
@@ -852,9 +887,6 @@ export function BotSettingsSheet({
             </section>
 
             <section>
-              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
-                <T>Routines</T>
-              </h3>
               <SettingsGroup>
                 <SettingsRowButton
                   icon={<CalendarClockIcon aria-hidden className="size-4" />}
@@ -862,9 +894,35 @@ export function BotSettingsSheet({
                   value={botRoutines.length === 0 ? undefined : `${botRoutines.length}`}
                   onClick={() => setPage("routines")}
                 />
+                <BotRoutineSummary
+                  environmentId={environmentId}
+                  botId={bot.id}
+                  onOpenRoutine={openRoutineEditor}
+                />
               </SettingsGroup>
               <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
                 <T>Recurring instructions the bot runs on a schedule</T>
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+                <T>Look around</T>
+              </h3>
+              <SettingsGroup>
+                <SettingsRowButton
+                  icon={<ScanSearchIcon aria-hidden className="size-4" />}
+                  label={<T>Look around</T>}
+                  value={
+                    bot.lookAround.enabled
+                      ? lookAroundCadenceLabel(bot.lookAround, everyLabels)
+                      : undefined
+                  }
+                  onClick={() => setPage("look-around")}
+                />
+              </SettingsGroup>
+              <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
+                <T>Read-only scans that list next steps on your home</T>
               </p>
             </section>
 

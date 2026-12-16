@@ -2751,5 +2751,19 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bots:usage",
       tag: WS_METHODS.botsUsage,
     }),
+    startBotSuggestion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:start-suggestion",
+      tag: WS_METHODS.botsSuggestionsStart,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    dismissBotSuggestion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:dismiss-suggestion",
+      tag: WS_METHODS.botsSuggestionsDismiss,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    runBotLookAroundNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:run-look-around-now",
+      tag: WS_METHODS.botsLookAroundRunNow,
+    }),
   };
 }

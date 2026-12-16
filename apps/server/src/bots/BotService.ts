@@ -4,10 +4,12 @@
 import {
   Bot,
   BotError,
+  BOT_LOOK_AROUND_DEFAULT,
   BotId,
   BotTask,
   BotTaskAttachments,
   BotTaskId,
+  type BotSuggestionId,
   CompletionReceipt,
   OrchestrationV2ProviderFailure,
   DEFAULT_BOT_PURPOSE,
@@ -50,7 +52,17 @@ import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
 import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
+import {
+  BOT_SUGGESTION_COLUMNS,
+  decodeBotSuggestionRow,
+  type BotSuggestionRow,
+} from "./botSuggestionRow.ts";
 import { botProse } from "./botProse.ts";
+import {
+  encodeLookAroundSettingsJson,
+  lookAroundSettingsFromJson,
+  nextLookAroundRunAt,
+} from "./botLookAround.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../config.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
@@ -68,6 +80,7 @@ export class BotService extends Context.Service<
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
     readonly usage: (input: BotUsageInput) => Effect.Effect<BotUsageResult, BotError>;
+    readonly startSuggestion: (id: BotSuggestionId) => Effect.Effect<void, BotError>;
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
     ) => Effect.Effect<
@@ -144,6 +157,9 @@ interface BotRow {
   readonly plan_gate: number;
   readonly runtime_mode: string;
   readonly role: string;
+  readonly look_around_json: string | null;
+  readonly look_around_next_run_at: string | null;
+  readonly look_around_last_run_at: string | null;
   readonly created_at: string;
   readonly updated_at: string;
   readonly archived_at: string | null;
@@ -194,6 +210,8 @@ const make = Effect.gen(function* () {
   const changeEvents = yield* BotChangeEvents.BotChangeEvents;
 
   const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
+  /** Wall-clock slots resolve in the server's zone, matching routines and scheduled tasks. */
+  const zonedNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
   const newUuid = (message: string) =>
     random.uuidV4().pipe(Effect.mapError((cause) => botError(message, { cause })));
@@ -216,6 +234,16 @@ const make = Effect.gen(function* () {
         modelSelection,
         planGate: row.plan_gate !== 0,
         runtimeMode: row.runtime_mode,
+        lookAround: {
+          ...(lookAroundSettingsFromJson(row.look_around_json) ?? {
+            enabled: false,
+            every: "every-4h" as const,
+            weekdaysOnly: true,
+            focus: "",
+          }),
+          lastRunAt: row.look_around_last_run_at,
+          nextRunAt: row.look_around_next_run_at,
+        },
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         archivedAt: row.archived_at,
@@ -288,6 +316,9 @@ const make = Effect.gen(function* () {
         plan_gate,
         runtime_mode,
         role,
+        look_around_json,
+        look_around_next_run_at,
+        look_around_last_run_at,
         created_at,
         updated_at,
         archived_at
@@ -321,6 +352,9 @@ const make = Effect.gen(function* () {
         plan_gate,
         runtime_mode,
         role,
+        look_around_json,
+        look_around_next_run_at,
+        look_around_last_run_at,
         created_at,
         updated_at,
         archived_at
@@ -375,6 +409,9 @@ const make = Effect.gen(function* () {
       modelSelection: input.modelSelection ?? null,
       planGate: input.planGate ?? false,
       runtimeMode: input.runtimeMode ?? "full-access",
+      // New bots start with look-around off: scanning spends tokens on a schedule, so it is
+      // the owner's explicit choice, never a default they did not ask for.
+      lookAround: BOT_LOOK_AROUND_DEFAULT,
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
@@ -455,8 +492,30 @@ const make = Effect.gen(function* () {
         role = "teammate";
       }
     }
+    // Rescheduling is wall-clock absolute, so recomputing on any settings write is idempotent:
+    // enabling lands the next waking slot, disabling clears the due marker, and a focus-only
+    // edit arrives at the same instant the existing bookkeeping already names.
+    const lookAroundSettings = input.lookAround ?? {
+      enabled: existing.lookAround.enabled,
+      every: existing.lookAround.every,
+      weekdaysOnly: existing.lookAround.weekdaysOnly,
+      focus: existing.lookAround.focus,
+    };
+    const zoned = yield* zonedNow;
+    const lookAroundNextRunAt =
+      input.lookAround === undefined
+        ? existing.lookAround.nextRunAt
+        : (() => {
+            const next = nextLookAroundRunAt(lookAroundSettings, zoned);
+            return next === null ? null : DateTime.formatIso(DateTime.toUtc(next));
+          })();
     const bot: Bot = {
       ...existing,
+      lookAround: {
+        ...lookAroundSettings,
+        lastRunAt: existing.lookAround.lastRunAt,
+        nextRunAt: lookAroundNextRunAt,
+      },
       name: input.name ?? existing.name,
       purpose:
         input.purpose === undefined
@@ -498,6 +557,8 @@ const make = Effect.gen(function* () {
               model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
               plan_gate = ${bot.planGate ? 1 : 0},
               runtime_mode = ${bot.runtimeMode},
+              look_around_json = ${encodeLookAroundSettingsJson(lookAroundSettings)},
+              look_around_next_run_at = ${lookAroundNextRunAt},
               updated_at = ${bot.updatedAt},
               archived_at = ${bot.archivedAt}
           WHERE bot_id = ${bot.id}
@@ -667,6 +728,48 @@ const make = Effect.gen(function* () {
         created_at,
         completed_at
     `;
+
+  const startSuggestion: BotService["Service"]["startSuggestion"] = Effect.fn(
+    "BotService.startSuggestion",
+  )(function* (id) {
+    const now = yield* isoNow;
+    const taskId = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
+    const botId = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const [row] = yield* sql<{ bot_id: string; ask: string }>`
+          UPDATE bot_suggestions SET status = 'started', decided_at = ${now}
+          WHERE suggestion_id = ${id} AND status = 'pending'
+          RETURNING bot_id, ask
+        `;
+          if (!row) return yield* botError("Only a pending suggestion can be started.");
+          const bot = yield* loadBot(BotId.make(row.bot_id));
+          if (bot.archivedAt !== null)
+            return yield* botError("This bot is archived.", { botId: bot.id });
+          yield* insertQueuedTaskRow({
+            id: taskId,
+            botId: bot.id,
+            prompt: row.ask,
+            kind: "task",
+            attachmentsJson: null,
+            replyToTaskId: null,
+            delegatedByTaskId: null,
+            reportForTaskId: null,
+            modelSelectionJson:
+              bot.modelSelection === null ? "null" : encodeModelSelectionJson(bot.modelSelection),
+            now,
+          });
+          return bot.id;
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "BotError" ? cause : botError("Could not queue suggestion.", { cause }),
+        ),
+      );
+    yield* changeEvents.notify;
+    yield* dispatcher.wake(botId);
+  });
 
   const enqueueTask: BotService["Service"]["enqueueTask"] = Effect.fn("BotService.enqueueTask")(
     function* (input) {
@@ -1202,17 +1305,39 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(rows, decodeBotRoutineRow, { concurrency: 1 });
   });
 
+  // Suggestions ride the snapshot for the same reason routines do: the home surface shows them
+  // beside the bots they belong to, and the pulse invalidation already covers the scan's writes.
+  // Only pending ones ship — started work reads as the task it became, dismissed is history.
+  const listSuggestionRows = Effect.fn("BotService.listSuggestionRows")(function* () {
+    const rows = yield* sql<BotSuggestionRow>`
+      SELECT ${sql.literal(BOT_SUGGESTION_COLUMNS)}
+      FROM bot_suggestions
+      WHERE status = 'pending'
+      ORDER BY created_at ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not list bot suggestions.", { cause })),
+    );
+    return yield* Effect.forEach(rows, decodeBotSuggestionRow, { concurrency: 1 });
+  });
+
   const subscribe: BotService["Service"]["subscribe"] = () =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before reading so a write landing mid-read is not missed.
         const changes = yield* changeEvents.subscribe;
         const snapshot = Effect.map(
-          Effect.all({ bots: list(), tasks: listTasks({}), routines: listRoutineRows() }),
-          ({ bots, tasks, routines }) => ({
+          Effect.all({
+            bots: list(),
+            tasks: listTasks({}),
+            routines: listRoutineRows(),
+            suggestions: listSuggestionRows(),
+          }),
+          ({ bots, tasks, routines, suggestions }) => ({
             bots: bots.bots,
             tasks: tasks.tasks,
             routines,
+            suggestions,
           }),
         );
         return Stream.concat(
@@ -1311,6 +1436,7 @@ const make = Effect.gen(function* () {
     update,
     listTasks,
     enqueueTask,
+    startSuggestion,
     delegateTask,
     cancelTask,
     approveTask,

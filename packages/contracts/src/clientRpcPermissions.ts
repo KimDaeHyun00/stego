@@ -102,6 +102,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botsRoutinesSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsRoutinesDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsRoutinesRunNow]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsSuggestionsStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsSuggestionsDismiss]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsLookAroundRunNow]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   // An answer, a resume and a cancel each decide what a run's agents do next.
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,

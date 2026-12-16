@@ -164,6 +164,7 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "./bots/BotService.ts";
 import * as BotRoutineService from "./bots/BotRoutineService.ts";
+import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -2047,6 +2048,7 @@ export const layerWsRpc = (
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const bots = yield* BotService.BotService;
       const botRoutines = yield* BotRoutineService.BotRoutineService;
+      const botLookAround = yield* BotLookAroundService.BotLookAroundService;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -3246,6 +3248,18 @@ export const layerWsRpc = (
         [WS_METHODS.botsUsage]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
             Effect.andThen(bots.usage(input)),
+          ),
+        [WS_METHODS.botsSuggestionsStart]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.suggestion_id": input.id }).pipe(
+            Effect.andThen(botLookAround.start(input)),
+          ),
+        [WS_METHODS.botsSuggestionsDismiss]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.suggestion_id": input.id }).pipe(
+            Effect.andThen(botLookAround.dismiss(input)),
+          ),
+        [WS_METHODS.botsLookAroundRunNow]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
+            Effect.andThen(botLookAround.runNow(input)),
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),

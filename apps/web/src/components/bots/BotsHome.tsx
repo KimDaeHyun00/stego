@@ -1,7 +1,7 @@
-import type { Bot, BotId, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotId, BotSuggestion, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { ArrowUpIcon, ChevronDownIcon, CircleCheckIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronDownIcon, CircleCheckIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -10,7 +10,9 @@ import { useQuietThreadShells } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
+import { Spinner } from "../ui/spinner";
 import { BotAvatar } from "./BotAvatar";
 import { readLastBotId, rememberLastBotId } from "./BotsPage";
 
@@ -50,11 +52,13 @@ function HomeTaskRow({
   task,
   bot,
   statusLabel,
+  attention,
   onOpen,
 }: {
   readonly task: BotTask;
   readonly bot: Bot;
   readonly statusLabel: string;
+  readonly attention: boolean;
   readonly onOpen: (task: BotTask) => void;
 }) {
   return (
@@ -62,14 +66,27 @@ function HomeTaskRow({
       <button
         type="button"
         onClick={() => onOpen(task)}
-        className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset"
+        className="flex w-full cursor-pointer items-start gap-3 px-3 py-2.5 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset"
       >
-        <BotAvatar hue={bot.avatarHue} className="size-6" />
-        <span className="min-w-0 flex-1 truncate text-sm text-foreground">{task.prompt}</span>
-        <span className="hidden max-w-32 truncate text-xs text-muted-foreground sm:inline">
-          {bot.name}
+        <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-7" />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+              {bot.name}
+            </span>
+            <span
+              className={cn(
+                "max-w-32 shrink-0 truncate text-xs",
+                attention ? "font-medium text-foreground" : "sr-only",
+              )}
+            >
+              {statusLabel}
+            </span>
+          </span>
+          <span className="mt-0.5 line-clamp-2 break-words text-sm leading-5 text-foreground/80">
+            {task.prompt}
+          </span>
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground">{statusLabel}</span>
       </button>
     </li>
   );
@@ -80,23 +97,25 @@ function HomeTaskSection({
   tasks,
   botsById,
   statusLabel,
+  attention = false,
   onOpen,
 }: {
   readonly title: string;
   readonly tasks: readonly BotTask[];
   readonly botsById: ReadonlyMap<BotId, Bot>;
   readonly statusLabel: (task: BotTask) => string;
+  readonly attention?: boolean;
   readonly onOpen: (task: BotTask) => void;
 }) {
   if (tasks.length === 0) return null;
   const ordered = tasks.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   return (
-    <section className="flex flex-col gap-1">
+    <section className="flex flex-col gap-1.5">
       <div className="flex items-baseline gap-2 px-3">
         <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
-        <span className="text-xs text-muted-foreground/70">{tasks.length}</span>
+        <span className="text-xs text-muted-foreground/70 tabular-nums">{tasks.length}</span>
       </div>
-      <ul className="flex flex-col">
+      <ul className="flex flex-col divide-y divide-border/60">
         {ordered.flatMap((task) => {
           const bot = botsById.get(task.botId);
           if (bot === undefined) return [];
@@ -106,8 +125,125 @@ function HomeTaskSection({
               task={task}
               bot={bot}
               statusLabel={statusLabel(task)}
+              attention={attention}
               onOpen={onOpen}
             />,
+          ];
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * What the bots found while looking around, newest first. Starting one hands the suggested ask
+ * to its bot as a real task; dismissing tells the bot never to propose it again in any wording.
+ */
+function HomeSuggestionsSection({
+  environmentId,
+  suggestions,
+  botsById,
+  activeBotIds,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly suggestions: readonly BotSuggestion[];
+  readonly botsById: ReadonlyMap<BotId, Bot>;
+  readonly activeBotIds: ReadonlySet<BotId>;
+}) {
+  const gt = useGT();
+  const startSuggestion = useAtomCommand(serverEnvironment.startBotSuggestion, {
+    label: "bots home start suggestion",
+    reportFailure: false,
+  });
+  const dismissSuggestion = useAtomCommand(serverEnvironment.dismissBotSuggestion, {
+    label: "bots home dismiss suggestion",
+    reportFailure: false,
+  });
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(new Set());
+
+  const open = suggestions
+    .filter((suggestion) => suggestion.status === "pending" && activeBotIds.has(suggestion.botId))
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 5);
+  if (open.length === 0) return null;
+
+  const act = async (suggestion: BotSuggestion, action: "start" | "dismiss") => {
+    if (pendingIds.has(suggestion.id)) return;
+    setPendingIds((ids) => new Set(ids).add(suggestion.id));
+    try {
+      const command = action === "start" ? startSuggestion : dismissSuggestion;
+      const result = await command({
+        environmentId,
+        input: { id: suggestion.id },
+      });
+      if (result._tag !== "Success") {
+        toastManager.add({
+          type: "error",
+          title:
+            action === "start"
+              ? gt`Could not start the suggestion.`
+              : gt`Could not dismiss the suggestion.`,
+        });
+      }
+    } finally {
+      setPendingIds((ids) => {
+        const next = new Set(ids);
+        next.delete(suggestion.id);
+        return next;
+      });
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-1.5">
+      <div className="flex items-baseline gap-2 px-3">
+        <h2 className="text-xs font-medium text-muted-foreground">
+          <T>Up next</T>
+        </h2>
+        <span className="text-xs text-muted-foreground/70 tabular-nums">{open.length}</span>
+      </div>
+      <ul className="flex flex-col divide-y divide-border/60">
+        {open.flatMap((suggestion) => {
+          const bot = botsById.get(suggestion.botId);
+          if (bot === undefined) return [];
+          const busy = pendingIds.has(suggestion.id);
+          return [
+            <li key={suggestion.id} className="list-none">
+              <div
+                aria-busy={busy}
+                className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-3 transition-colors motion-reduce:transition-none hover:bg-muted/50"
+              >
+                <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-7" />
+                <div className="min-w-36 flex-1 sm:min-w-0">
+                  <p className="truncate text-sm font-medium text-foreground">{bot.name}</p>
+                  <p className="mt-0.5 line-clamp-2 break-words text-sm leading-5 text-foreground/85">
+                    {suggestion.title}
+                  </p>
+                  <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-muted-foreground">
+                    {suggestion.why}
+                  </p>
+                </div>
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void act(suggestion, "start")}
+                    className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-medium text-foreground/80 outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:min-w-7"
+                  >
+                    <T>Start</T>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={gt`Dismiss the suggestion`}
+                    onClick={() => void act(suggestion, "dismiss")}
+                    className="flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40 sm:size-7"
+                  >
+                    <XIcon className="size-3.5" aria-hidden />
+                  </button>
+                </div>
+              </div>
+            </li>,
           ];
         })}
       </ul>
@@ -124,10 +260,12 @@ export function BotsHome({
   environmentId,
   bots,
   tasks,
+  suggestions,
 }: {
   readonly environmentId: EnvironmentId;
   readonly bots: readonly Bot[];
   readonly tasks: readonly BotTask[];
+  readonly suggestions: readonly BotSuggestion[];
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -191,77 +329,80 @@ export function BotsHome({
 
   const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
   const groups = homeTaskGroups(tasks, activeBotIds, waits);
+  const hasPendingSuggestions = suggestions.some(
+    (suggestion) => suggestion.status === "pending" && activeBotIds.has(suggestion.botId),
+  );
   const inputDisabled = !canEnqueue || pickedBot === undefined || sending;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-8 px-6 py-10">
-        <div className="flex flex-col gap-3 text-center">
-          <h1 className="text-balance text-3xl font-semibold tracking-tight text-foreground">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-7 px-4 py-8 sm:gap-8 sm:px-6 sm:py-12">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
             <T>Hand it off.</T>
             <br />
             <span className="text-stego-cobalt">
               <T>Come back to answers.</T>
             </span>
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="max-w-md text-sm leading-6 text-muted-foreground">
             <T>Your bots work through their queues in parallel. The answers wait here.</T>
           </p>
         </div>
 
         <form
-          className="flex items-center gap-2 rounded-full border border-border bg-background py-1.5 pl-1.5 pr-1.5 shadow-sm focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring"
+          aria-busy={sending}
+          className="flex flex-wrap items-center gap-1.5 rounded-3xl border border-border bg-card p-1.5 shadow-composer focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring dark:shadow-composer-dark sm:gap-2"
           onSubmit={(event) => {
             event.preventDefault();
             void send();
           }}
         >
-          <div className="relative">
-            <button
-              type="button"
-              disabled={activeBots.length === 0}
-              onClick={() => setPickerOpen((open) => !open)}
-              aria-label={gt`Choose the bot to assign`}
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-muted/70 pl-1.5 pr-2 text-sm font-medium text-foreground outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-60"
+          <Menu open={pickerOpen} onOpenChange={setPickerOpen}>
+            <MenuTrigger
+              render={
+                <button
+                  type="button"
+                  disabled={activeBots.length === 0}
+                  aria-label={pickerOpen ? gt`Close the bot picker` : gt`Choose the bot to assign`}
+                  className="flex h-11 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-muted/70 pl-1.5 pr-2 text-sm font-medium text-foreground outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-auto sm:max-w-44"
+                />
+              }
             >
               {pickedBot !== undefined ? (
                 <BotAvatar hue={pickedBot.avatarHue} className="size-5" />
               ) : null}
-              <span className="max-w-28 truncate">{pickedBot?.name ?? gt`No bot`}</span>
-              <ChevronDownIcon className="size-3.5 text-muted-foreground" aria-hidden />
-            </button>
-            {pickerOpen ? (
-              <>
-                <button
-                  type="button"
-                  aria-label={gt`Close the bot picker`}
-                  className="fixed inset-0 z-10 cursor-default"
-                  onClick={() => setPickerOpen(false)}
-                />
-                <ul className="absolute left-0 top-full z-20 mt-1.5 flex w-56 flex-col gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-md">
-                  {pickerBots.map((bot) => (
-                    <li key={bot.id} className="list-none">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPickedBotId(bot.id);
-                          rememberLastBotId(environmentId, bot.id);
-                          setPickerOpen(false);
-                        }}
-                        className={cn(
-                          "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset",
-                          bot.id === pickedBotId && "bg-muted/60 font-medium",
-                        )}
-                      >
-                        <BotAvatar hue={bot.avatarHue} className="size-5" />
-                        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </div>
+              <span className="min-w-0 flex-1 truncate">{pickedBot?.name ?? gt`No bot`}</span>
+              <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            </MenuTrigger>
+            <MenuPopup align="start" className="w-64">
+              {pickerBots.map((bot) => (
+                <MenuItem
+                  key={bot.id}
+                  closeOnClick
+                  onClick={() => {
+                    setPickedBotId(bot.id);
+                    rememberLastBotId(environmentId, bot.id);
+                    setPickerOpen(false);
+                  }}
+                  aria-current={bot.id === pickedBotId ? true : undefined}
+                >
+                  <BotAvatar hue={bot.avatarHue} still className="size-5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {bot.name}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {bot.purpose}
+                    </span>
+                  </span>
+                  {bot.id === pickedBotId ? (
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-foreground" />
+                  ) : null}
+                </MenuItem>
+              ))}
+            </MenuPopup>
+          </Menu>
           <input
             type="text"
             value={draft}
@@ -269,19 +410,19 @@ export function BotsHome({
             onChange={(event) => setDraft(event.currentTarget.value)}
             placeholder={gt`What should happen?`}
             aria-label={gt`Describe the work to assign`}
-            className="h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            className="h-11 min-w-0 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:text-sm"
           />
           <button
             type="submit"
             disabled={inputDisabled || draft.trim() === ""}
             aria-label={gt`Assign the work`}
-            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background outline-hidden ring-ring transition-opacity motion-reduce:transition-none hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background outline-hidden ring-ring transition-opacity motion-reduce:transition-none hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40 sm:size-10"
           >
-            <ArrowUpIcon className="size-4" aria-hidden />
+            {sending ? <Spinner size="md" /> : <ArrowUpIcon className="size-4" aria-hidden />}
           </button>
         </form>
 
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-6">
           <HomeTaskSection
             title={gt`Needs you`}
             tasks={groups.needsYou}
@@ -289,7 +430,14 @@ export function BotsHome({
             statusLabel={(task) =>
               task.status === "awaiting_approval" ? gt`Waiting on approval` : gt`Answer needed`
             }
+            attention
             onOpen={openTask}
+          />
+          <HomeSuggestionsSection
+            environmentId={environmentId}
+            suggestions={suggestions}
+            botsById={botsById}
+            activeBotIds={activeBotIds}
           />
           <HomeTaskSection
             title={gt`In progress`}
@@ -307,7 +455,8 @@ export function BotsHome({
           />
           {groups.needsYou.length === 0 &&
           groups.inProgress.length === 0 &&
-          groups.queued.length === 0 ? (
+          groups.queued.length === 0 &&
+          !hasPendingSuggestions ? (
             <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground/80">
               <CircleCheckIcon className="size-3.5" aria-hidden />
               <T>Nothing in flight. Assign something above.</T>

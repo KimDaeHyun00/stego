@@ -45,6 +45,7 @@ const FIXTURES = "../src/orchestration-v2/testkit/fixtures";
 export const SCENARIOS = [
   { id: "showcase", name: "Showcase", file: "./dev-replay/showcase_transcript.ndjson" },
   { id: "botreceipt", name: "Bot receipt", file: "./dev-replay/botreceipt_transcript.ndjson" },
+  { id: "lookaround", name: "Look around", file: "./dev-replay/lookaround_transcript.ndjson" },
   {
     id: "todo-list",
     name: "Plan and reads",

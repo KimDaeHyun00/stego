@@ -8,6 +8,7 @@ import {
   BOT_PLAN_MAX_LENGTH,
   DEFAULT_BOT_PURPOSE,
   type Bot,
+  type BotRoutineId,
   type BotTask,
   type CompletionOutcome,
   type EnvironmentId,
@@ -25,16 +26,24 @@ import {
   PencilIcon,
   SettingsIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
+import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotSettingsSheet } from "./BotSettingsSheet";
 import { BotWorkPanel } from "./BotWorkPanel";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { usePanelAnimationSettings } from "~/panelAnimations";
 
 import { isElectron } from "~/env";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import {
@@ -69,6 +78,8 @@ import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import {
   Menu,
   MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuPopup,
   MenuSeparator,
@@ -96,6 +107,25 @@ function reportBotActionFailure(result: AtomCommandResult<unknown, unknown>, fal
   });
 }
 
+const INLINE_WORK_PANEL_MIN_WIDTH = 320;
+const INLINE_WORK_PANEL_MAX_WIDTH = 448;
+const INLINE_WORK_PANEL_CHAT_MIN_WIDTH = 470;
+const INLINE_WORK_PANEL_LAYOUT_MIN_WIDTH =
+  INLINE_WORK_PANEL_MIN_WIDTH + INLINE_WORK_PANEL_CHAT_MIN_WIDTH;
+const INLINE_WORK_PANEL_WIDTH_RATIO = 0.34;
+
+function inlineWorkPanelWidth(containerWidth: number) {
+  const preferredWidth = Math.max(
+    INLINE_WORK_PANEL_MIN_WIDTH,
+    Math.round(containerWidth * INLINE_WORK_PANEL_WIDTH_RATIO),
+  );
+  return Math.min(
+    INLINE_WORK_PANEL_MAX_WIDTH,
+    containerWidth - INLINE_WORK_PANEL_CHAT_MIN_WIDTH,
+    preferredWidth,
+  );
+}
+
 function QueuedTaskRow({
   task,
   onCancel,
@@ -107,7 +137,7 @@ function QueuedTaskRow({
 }) {
   const gt = useGT();
   return (
-    <li className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2">
+    <li className="flex items-center gap-2 rounded-lg bg-muted/35 px-2.5 py-1.5">
       <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">{task.prompt}</span>
       <Button
         variant="ghost"
@@ -133,7 +163,7 @@ function ActiveTaskRow({
 }) {
   const gt = useGT();
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-stego-cobalt/30 bg-stego-cobalt/5 px-3 py-2">
+    <div className="flex items-center gap-2 rounded-lg bg-muted/45 px-2.5 py-1.5">
       <Spinner size="sm" tone="muted" />
       <span className="min-w-0 flex-1 truncate text-sm text-foreground">
         {task.status === "planning"
@@ -326,14 +356,6 @@ function FinishedTaskRow({ task }: { readonly task: BotTask }) {
     <li className="px-3 py-1.5">
       <Collapsible open={receiptExpanded} onOpenChange={setReceiptExpanded}>
         <div className="flex items-center gap-2">
-          <span
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              task.status === "done" && "bg-stego-fringe-mint",
-              task.status === "failed" && "bg-destructive",
-              task.status === "cancelled" && "bg-muted-foreground/40",
-            )}
-          />
           {receipt !== null ? (
             <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
               {receiptExpanded ? (
@@ -350,8 +372,9 @@ function FinishedTaskRow({ task }: { readonly task: BotTask }) {
             <Badge size="sm" variant={outcomeBadgeVariant(task.outcome)}>
               {outcomeLabel}
             </Badge>
-          ) : null}
-          <span className="shrink-0 text-2xs text-muted-foreground/80">{statusLabel}</span>
+          ) : (
+            <span className="shrink-0 text-2xs text-muted-foreground/80">{statusLabel}</span>
+          )}
         </div>
         {receipt !== null ? (
           <CollapsiblePanel animate={false}>
@@ -397,9 +420,28 @@ export function BotDetailView({
   const search = useSearch({ from: "/_chat/bots" });
   const selectedTaskId = search.task ?? null;
   const openPanel = search.panel ?? null;
-  const isDesktopPanel = useMediaQuery("lg");
+  const isDesktopViewport = useMediaQuery("lg");
+  const detailLayoutRef = useRef<HTMLDivElement | null>(null);
+  const [detailLayoutWidth, setDetailLayoutWidth] = useState<number | null>(null);
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- measures the detail container so the work panel layout follows its real width rather than the viewport
+  useLayoutEffect(() => {
+    const detailLayout = detailLayoutRef.current;
+    if (detailLayout === null) return;
+    const measure = () => setDetailLayoutWidth(detailLayout.clientWidth);
+    measure();
+    return observeResize(detailLayout, measure);
+  }, []);
+  const isDesktopPanel =
+    isDesktopViewport &&
+    detailLayoutWidth !== null &&
+    detailLayoutWidth >= INLINE_WORK_PANEL_LAYOUT_MIN_WIDTH;
+  const desktopPanelWidth =
+    detailLayoutWidth === null
+      ? INLINE_WORK_PANEL_MIN_WIDTH
+      : inlineWorkPanelWidth(detailLayoutWidth);
   const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const [selectedRoutineId, setSelectedRoutineId] = useState<BotRoutineId | null>(null);
   const viewWorkButtonRef = useRef<HTMLButtonElement | null>(null);
   // Feedback moves focus to the composer itself, so closing the panel must not yank it back.
   const editorRef = useRef<ComposerPromptEditorHandle | null>(null);
@@ -554,6 +596,7 @@ export function BotDetailView({
     });
   };
   const closePanel = () => {
+    setSelectedRoutineId(null);
     void navigate({
       to: "/bots",
       search: {
@@ -566,7 +609,7 @@ export function BotDetailView({
   };
   // Settings and the work panel never share the screen: opening one navigates the other away,
   // and closePanel's search drops both params, so it closes whichever surface is open.
-  const openSettings = () => {
+  const navigateToSettings = () => {
     void navigate({
       to: "/bots",
       search: {
@@ -576,6 +619,14 @@ export function BotDetailView({
         settings: true,
       },
     });
+  };
+  const openSettings = () => {
+    setSelectedRoutineId(null);
+    navigateToSettings();
+  };
+  const openRoutineSettings = (id: BotRoutineId) => {
+    setSelectedRoutineId(id);
+    navigateToSettings();
   };
   // A question answered anywhere — here or on another device — is no longer answerable. The
   // target is never silently dropped: the draft survives aimed at a visibly closed door until
@@ -802,22 +853,38 @@ ${starter}`,
     else reportBotActionFailure(result, gt`Could not change the bot character.`);
   };
 
+  const workspaceLabel =
+    workspaceProject !== undefined && workspaceProject.isScratch !== true
+      ? workspaceProject.title
+      : gt`Personal workspace`;
+  const activityLabel = archived
+    ? gt({ context: "sidebar section, archived bots" })`Archived`
+    : activity.pending !== null
+      ? activity.pending.status === "awaiting_approval" || activity.pendingPermission
+        ? gt`Waiting on approval`
+        : gt`Answer needed`
+      : activity.working
+        ? gt`Working`
+        : queued.length > 0
+          ? gt`In line`
+          : null;
+
   const avatar = (
     <BotAvatar
       hue={bot.avatarHue}
       activity={activity}
       switched={runningSwitchedAccount}
       still={archived}
-      className="size-10"
+      className="size-8"
     />
   );
 
   return (
-    <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div
+    <div ref={detailLayoutRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <header
           className={cn(
-            "flex items-center gap-3 px-5 pt-5 pb-3 sm:px-6",
+            "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2.5 px-3 sm:px-4",
             !isElectron && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
           )}
         >
@@ -825,7 +892,7 @@ ${starter}`,
             <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
               <PopoverTrigger
                 render={
-                  <Button variant="ghost" size="icon-xl" aria-label={gt`Change bot character`} />
+                  <Button variant="ghost" size="icon-lg" aria-label={gt`Change bot character`} />
                 }
               >
                 {avatar}
@@ -855,7 +922,7 @@ ${starter}`,
                 autoFocus
                 dir="auto"
                 aria-label={gt`Bot name`}
-                className="min-w-0 flex-1 rounded-sm bg-transparent text-base font-semibold text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+                className="w-full min-w-0 rounded-sm bg-transparent text-sm leading-5 font-semibold text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
                 defaultValue={bot.name}
                 onBlur={(event) => void commitIdentityEdit("name", event.currentTarget.value)}
                 onFocus={(event) => event.currentTarget.select()}
@@ -868,24 +935,34 @@ ${starter}`,
                 onClick={() => startIdentityEdit("name")}
                 className="group/bot-name -mx-1 inline-flex max-w-full cursor-text items-center gap-1.5 rounded-sm px-1 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               >
-                <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+                <h1 className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">
+                  {bot.name}
+                </h1>
                 <PencilIcon
                   aria-hidden
                   className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/bot-name:opacity-100 group-focus-visible/bot-name:opacity-100"
                 />
               </button>
             ) : (
-              <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+              <h1 className="min-w-0 truncate text-sm leading-5 font-semibold text-foreground">
+                {bot.name}
+              </h1>
             )}
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="min-w-0 truncate text-xs leading-4 text-muted-foreground">
               {/* The default purpose is an agent instruction, not owner-written copy — never a subtitle. */}
+              {editingIdentity === "purpose" || activityLabel === null ? null : (
+                <>
+                  <span className="text-foreground/75">{activityLabel}</span>
+                  {" · "}
+                </>
+              )}
               {editingIdentity === "purpose" ? (
                 <input
                   autoFocus
                   dir="auto"
                   aria-label={gt`Bot purpose`}
                   placeholder={gt`What this bot is for`}
-                  className="min-w-0 flex-1 rounded-sm bg-transparent text-xs text-muted-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+                  className="w-full min-w-0 rounded-sm bg-transparent text-xs text-muted-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
                   defaultValue={bot.purpose}
                   onBlur={(event) => void commitIdentityEdit("purpose", event.currentTarget.value)}
                   onFocus={(event) => event.currentTarget.select()}
@@ -897,7 +974,7 @@ ${starter}`,
                     type="button"
                     aria-label={gt`Edit purpose`}
                     onClick={() => startIdentityEdit("purpose")}
-                    className="inline max-w-full cursor-text truncate rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    className="inline-block max-w-full cursor-text truncate rounded-sm text-left align-bottom focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     {bot.purpose}
                   </button>
@@ -909,109 +986,114 @@ ${starter}`,
                   {" · "}
                 </>
               )}
-              {editingIdentity === "purpose"
-                ? null
-                : workspaceProject !== undefined && workspaceProject.isScratch !== true
-                  ? workspaceProject.title
-                  : gt`Personal workspace`}
+              {editingIdentity === "purpose" ? null : workspaceLabel}
             </p>
-            {runningShell !== null ? (
-              <p className="truncate text-xs text-muted-foreground/80">
-                {gt`Running on ${{
-                  instance: runningInstance?.displayName ?? runningShell.providerInstanceId,
-                }} · ${{ model: runningShell.modelSelection.model }}`}
-                {runningSwitchedAccount ? (
-                  <>
-                    {" · "}
-                    {gt`account switched`}
-                  </>
-                ) : null}
-              </p>
-            ) : null}
           </div>
-          {headerTask !== null ? (
+          <div className="flex shrink-0 items-center gap-0.5">
+            {headerTask !== null ? (
+              <Button
+                ref={viewWorkButtonRef}
+                variant={openPanel !== null ? "secondary" : "ghost-muted"}
+                size="icon-sm"
+                aria-label={gt`View work detail`}
+                aria-pressed={openPanel !== null}
+                onClick={() => {
+                  if (openPanel !== null) closePanel();
+                  else openPanelForTask((urlSelectedTask ?? headerTask).id, "work");
+                }}
+              >
+                <PanelRightIcon className="size-4" />
+              </Button>
+            ) : null}
             <Button
-              ref={viewWorkButtonRef}
-              variant={openPanel !== null ? "secondary" : "ghost"}
+              variant={search.settings === true ? "secondary" : "ghost-muted"}
               size="icon-sm"
-              aria-label={gt`View work detail`}
-              aria-pressed={openPanel !== null}
+              aria-label={gt`Bot settings`}
+              aria-pressed={search.settings === true}
               onClick={() => {
-                if (openPanel !== null) closePanel();
-                else openPanelForTask((urlSelectedTask ?? headerTask).id, "work");
+                if (search.settings === true) closePanel();
+                else openSettings();
               }}
             >
-              <PanelRightIcon className="size-4" />
+              <SettingsIcon className="size-4" />
             </Button>
-          ) : null}
-          <Button
-            variant={search.settings === true ? "secondary" : "ghost"}
-            size="icon-sm"
-            aria-label={gt`Bot settings`}
-            aria-pressed={search.settings === true}
-            onClick={() => {
-              if (search.settings === true) closePanel();
-              else openSettings();
-            }}
-          >
-            <SettingsIcon className="size-4" />
-          </Button>
-          <Menu>
-            <MenuTrigger
-              render={<Button variant="ghost" size="icon-sm" aria-label={gt`Bot actions`} />}
-            >
-              <MoreHorizontalIcon className="size-4" />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              <MenuItem onClick={() => startIdentityEdit("name")} disabled={!canUpdateBot}>
-                <PencilIcon aria-hidden />
-                <T>Rename bot</T>
-              </MenuItem>
-              <MenuItem onClick={() => startIdentityEdit("purpose")} disabled={!canUpdateBot}>
-                <PencilIcon aria-hidden />
-                <T>Edit purpose</T>
-              </MenuItem>
-              <MenuItem onClick={openSettings}>
-                <SettingsIcon aria-hidden />
-                <T>Bot settings</T>
-              </MenuItem>
-              <MenuSeparator />
-              <MenuCheckboxItem
-                variant="switch"
-                checked={bot.planGate}
-                onCheckedChange={(checked) => void setPlanGate(checked === true)}
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button variant="ghost-muted" size="icon-sm" aria-label={gt`Bot actions`} />
+                }
               >
-                <T>Require plan approval</T>
-              </MenuCheckboxItem>
-              <MenuCheckboxItem
-                variant="switch"
-                checked={bot.role === "master"}
-                onCheckedChange={(checked) => void setMaster(checked === true)}
-              >
-                <T>Master: coordinates the team</T>
-              </MenuCheckboxItem>
-              <MenuSeparator />
-              <MenuItem onClick={() => setCopyDialogOpen(true)}>
-                <T>Copy to another project</T>
-              </MenuItem>
-              <MenuSeparator />
-              {archived ? (
-                <MenuItem onClick={() => void setArchived(false)}>
-                  <ArchiveRestoreIcon aria-hidden />
-                  <T>Unarchive bot</T>
+                <MoreHorizontalIcon className="size-4" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                {runningShell !== null ? (
+                  <>
+                    <MenuGroup>
+                      <MenuGroupLabel className="max-w-64 whitespace-normal">
+                        {gt`Running on ${{
+                          instance: runningInstance?.displayName ?? runningShell.providerInstanceId,
+                        }} · ${{ model: runningShell.modelSelection.model }}`}
+                        {runningSwitchedAccount ? (
+                          <>
+                            {" · "}
+                            {gt`account switched`}
+                          </>
+                        ) : null}
+                      </MenuGroupLabel>
+                    </MenuGroup>
+                    <MenuSeparator />
+                  </>
+                ) : null}
+                <MenuItem onClick={() => startIdentityEdit("name")} disabled={!canUpdateBot}>
+                  <PencilIcon aria-hidden />
+                  <T>Rename bot</T>
                 </MenuItem>
-              ) : (
-                <MenuItem onClick={() => void setArchived(true)}>
-                  <ArchiveIcon aria-hidden />
-                  <T>Archive bot</T>
+                <MenuItem onClick={() => startIdentityEdit("purpose")} disabled={!canUpdateBot}>
+                  <PencilIcon aria-hidden />
+                  <T>Edit purpose</T>
                 </MenuItem>
-              )}
-            </MenuPopup>
-          </Menu>
-        </div>
+                <MenuItem onClick={openSettings}>
+                  <SettingsIcon aria-hidden />
+                  <T>Bot settings</T>
+                </MenuItem>
+                <MenuSeparator />
+                <MenuCheckboxItem
+                  variant="switch"
+                  checked={bot.planGate}
+                  onCheckedChange={(checked) => void setPlanGate(checked === true)}
+                >
+                  <T>Require plan approval</T>
+                </MenuCheckboxItem>
+                <MenuCheckboxItem
+                  variant="switch"
+                  checked={bot.role === "master"}
+                  onCheckedChange={(checked) => void setMaster(checked === true)}
+                >
+                  <T>Master: coordinates the team</T>
+                </MenuCheckboxItem>
+                <MenuSeparator />
+                <MenuItem onClick={() => setCopyDialogOpen(true)}>
+                  <T>Copy to another project</T>
+                </MenuItem>
+                <MenuSeparator />
+                {archived ? (
+                  <MenuItem onClick={() => void setArchived(false)}>
+                    <ArchiveRestoreIcon aria-hidden />
+                    <T>Unarchive bot</T>
+                  </MenuItem>
+                ) : (
+                  <MenuItem onClick={() => void setArchived(true)}>
+                    <ArchiveIcon aria-hidden />
+                    <T>Archive bot</T>
+                  </MenuItem>
+                )}
+              </MenuPopup>
+            </Menu>
+          </div>
+        </header>
 
         {finished.length > 0 ? (
-          <div className="shrink-0 px-5 sm:px-6">
+          <div className="shrink-0 px-4 sm:px-6">
             <CollapsibleSectionHeader
               variant="panel"
               expanded={historyExpanded}
@@ -1071,7 +1153,7 @@ ${starter}`,
               hue={bot.avatarHue}
               activity={activity}
               still={archived}
-              className="size-[clamp(5rem,20dvh,10rem)]"
+              className="size-20"
               large
             />
             <p className="text-center text-sm text-muted-foreground">
@@ -1081,10 +1163,17 @@ ${starter}`,
                 gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
               )}
             </p>
+            <div className="w-full max-w-md empty:hidden">
+              <BotRoutineSummary
+                environmentId={environmentId}
+                botId={bot.id}
+                onOpenRoutine={openRoutineSettings}
+              />
+            </div>
           </div>
         )}
 
-        <div className="shrink-0 px-5 pb-5 sm:px-6">
+        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-6">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
             {archived ? (
               <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
@@ -1179,9 +1268,12 @@ ${starter}`,
           </div>
         </div>
       </div>
-      {openPanel !== null && panelTask !== null ? (
+      {openPanel !== null && panelTask !== null && detailLayoutWidth !== null ? (
         isDesktopPanel ? (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-border/60">
+          <aside
+            className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-l border-border/60"
+            style={{ width: desktopPanelWidth }}
+          >
             <BotWorkPanel
               task={panelTask}
               environmentId={environmentId}
@@ -1189,6 +1281,7 @@ ${starter}`,
               onPanelChange={changePanel}
               onClose={closePanelWithFocusRestore}
               onFeedback={onFeedback}
+              onOpenRoutine={openRoutineSettings}
             />
           </aside>
         ) : (
@@ -1204,6 +1297,7 @@ ${starter}`,
               onPanelChange={changePanel}
               onClose={closePanelWithFocusRestore}
               onFeedback={onFeedback}
+              onOpenRoutine={openRoutineSettings}
             />
           </RightPanelSheet>
         )
@@ -1213,6 +1307,7 @@ ${starter}`,
           key={`${environmentId}:${bot.id}`}
           environmentId={environmentId}
           bot={bot}
+          initialRoutineId={selectedRoutineId ?? undefined}
           open
           onClose={closePanel}
           animationDurationMs={workPanelAnimationMs}

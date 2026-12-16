@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   BotCreateInput,
+  BotSuggestionId,
   BotTaskEnqueueInput,
   BotTaskId,
   BotUpdateInput,
@@ -282,6 +283,59 @@ it.effect("approve and reject race safely, and same-decision retries are no-ops"
       const approvedExit = yield* Effect.exit(service.approveTask({ id: afterRace!.id }));
       assert.isTrue(Exit.isFailure(approvedExit));
     }
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a failed suggestion task insert rolls back the pending claim and allows retry", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const bot = (yield* service.create(yield* decodeCreate({ name: "A", projectId }))).bot;
+    const suggestionId = BotSuggestionId.make("bot-suggestion:rollback");
+    yield* sql`
+      INSERT INTO bot_suggestions (suggestion_id, bot_id, title, why, ask, status, created_at)
+      VALUES (
+        ${suggestionId},
+        ${bot.id},
+        'Inspect the cache',
+        'The cache is stale.',
+        'Inspect the cache',
+        'pending',
+        ${bot.createdAt}
+      )
+    `;
+    yield* sql`
+      CREATE TRIGGER fail_bot_task_insert
+      BEFORE INSERT ON bot_tasks
+      BEGIN
+        SELECT RAISE(ABORT, 'forced task insert failure');
+      END
+    `;
+
+    const failed = yield* Effect.exit(service.startSuggestion(suggestionId));
+    assert.isTrue(Exit.isFailure(failed));
+    assert.deepStrictEqual(
+      yield* sql<{ readonly status: string; readonly decided_at: string | null }>`
+        SELECT status, decided_at FROM bot_suggestions WHERE suggestion_id = ${suggestionId}
+      `,
+      [{ status: "pending", decided_at: null }],
+    );
+    assert.strictEqual((yield* sql`SELECT task_id FROM bot_tasks`).length, 0);
+
+    yield* sql`DROP TRIGGER fail_bot_task_insert`;
+    yield* service.startSuggestion(suggestionId);
+    assert.deepStrictEqual(
+      (yield* sql<{ readonly status: string }>`
+        SELECT status FROM bot_suggestions WHERE suggestion_id = ${suggestionId}
+      `).map((row) => row.status),
+      ["started"],
+    );
+    assert.deepStrictEqual(
+      (yield* sql<{ readonly prompt: string }>`SELECT prompt FROM bot_tasks`).map(
+        (row) => row.prompt,
+      ),
+      ["Inspect the cache"],
+    );
   }).pipe(Effect.provide(serviceLayer)),
 );
 

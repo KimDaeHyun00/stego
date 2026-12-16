@@ -508,6 +508,11 @@ import {
   BotRoutineRunNowInput,
   BotRoutineSetEnabledInput,
   BotRoutineUpsertInput,
+  BotLookAroundRunNowInput,
+  BotLookAroundRunNowResult,
+  BotSuggestionDismissInput,
+  BotSuggestionMutationResult,
+  BotSuggestionStartInput,
   BotUsageInput,
   BotUsageResult,
   BotTaskApproveInput,
@@ -754,6 +759,9 @@ export const WS_METHODS = {
   botsRoutinesDelete: "bots.routines.delete",
   botsRoutinesRunNow: "bots.routines.runNow",
   botsUsage: "bots.usage",
+  botsSuggestionsStart: "bots.suggestions.start",
+  botsSuggestionsDismiss: "bots.suggestions.dismiss",
+  botsLookAroundRunNow: "bots.lookAround.runNow",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2823,6 +2831,24 @@ const WsBotsUsageRpc = Rpc.make(WS_METHODS.botsUsage, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsSuggestionsStartRpc = Rpc.make(WS_METHODS.botsSuggestionsStart, {
+  payload: BotSuggestionStartInput,
+  success: BotSuggestionMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsSuggestionsDismissRpc = Rpc.make(WS_METHODS.botsSuggestionsDismiss, {
+  payload: BotSuggestionDismissInput,
+  success: BotSuggestionMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsLookAroundRunNowRpc = Rpc.make(WS_METHODS.botsLookAroundRunNow, {
+  payload: BotLookAroundRunNowInput,
+  success: BotLookAroundRunNowResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2968,6 +2994,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsRoutinesDeleteRpc,
   WsBotsRoutinesRunNowRpc,
   WsBotsUsageRpc,
+  WsBotsSuggestionsStartRpc,
+  WsBotsSuggestionsDismissRpc,
+  WsBotsLookAroundRunNowRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

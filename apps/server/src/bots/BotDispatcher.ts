@@ -17,7 +17,6 @@ import {
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   type RunId,
-  resolveProviderInstanceEnabled,
   ThreadId,
 } from "@stego-dev/contracts";
 import {
@@ -25,9 +24,8 @@ import {
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
 import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
+import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
-import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
-import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -37,7 +35,6 @@ import * as Exit from "effect/Exit";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -435,47 +432,6 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const resolveModelSelection = Effect.fn("BotDispatcher.resolveModelSelection")(function* (
-    bot: Bot,
-  ) {
-    if (bot.modelSelection !== null) return bot.modelSelection;
-    const project = yield* projects
-      .getById(bot.projectId)
-      .pipe(
-        Effect.mapError((cause) =>
-          botError("Could not load bot project.", { botId: bot.id, cause }),
-        ),
-      );
-    if (Option.isNone(project)) {
-      return yield* botError("Bot project not found.", { botId: bot.id });
-    }
-    const settings = yield* settingsService.getSettings.pipe(
-      Effect.mapError((cause) =>
-        botError("Could not load server settings.", { botId: bot.id, cause }),
-      ),
-    );
-    const selection = resolveProjectSettings(settings, bot.projectId, project.value).settings
-      .defaultModelSelection;
-    if (selection !== null) {
-      return selection;
-    }
-    const fallback = fallbackTextGenerationModelSelection(
-      settings.providerInstances,
-      (instanceId, driver) =>
-        resolveProviderInstanceEnabled(
-          settings.providerInstances[instanceId] ?? { driver, config: {} },
-        ),
-      { defaultModelSelection: settings.defaultModelSelection },
-    );
-    if (fallback === null) {
-      return yield* botError(
-        "This bot has no model override and no enabled provider has a default model.",
-        { botId: bot.id },
-      );
-    }
-    return fallback;
-  });
-
   const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (
     botId: BotId,
     kind: "chat" | "task",
@@ -530,7 +486,7 @@ const make = Effect.gen(function* () {
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
     const selectionBot =
       task.modelSelection === undefined ? bot : { ...bot, modelSelection: task.modelSelection };
-    const modelSelection = yield* resolveModelSelection(selectionBot);
+    const modelSelection = yield* resolveBotModelSelection(selectionBot, projects, settingsService);
     // An answer carries the question it answers server-side: the model sees request, question and
     // answer together, while the stored user-visible message stays the owner's reply text alone.
     let inputTask = task;
