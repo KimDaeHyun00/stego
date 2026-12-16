@@ -1,7 +1,7 @@
 # Installs the Stego CLI from a GitHub Release archive on Windows. Needs
 # only PowerShell 5.1+; no Node, npm, or compiler.
 #
-#   irm https://github.com/KimDaeHyun00/stego/releases/latest | iex
+#   irm https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.ps1 | iex
 #
 # Environment:
 #   STEGO_CHANNEL           release train to follow: stable, nightly, or preview
