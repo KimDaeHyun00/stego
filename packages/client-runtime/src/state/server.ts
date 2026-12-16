@@ -2728,5 +2728,24 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bots:write-file",
       tag: WS_METHODS.botsFilesWrite,
     }),
+    upsertBotRoutine: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:upsert-routine",
+      tag: WS_METHODS.botsRoutinesUpsert,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    setBotRoutineEnabled: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:set-routine-enabled",
+      tag: WS_METHODS.botsRoutinesSetEnabled,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    deleteBotRoutine: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:delete-routine",
+      tag: WS_METHODS.botsRoutinesDelete,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    runBotRoutineNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:run-routine-now",
+      tag: WS_METHODS.botsRoutinesRunNow,
+    }),
   };
 }

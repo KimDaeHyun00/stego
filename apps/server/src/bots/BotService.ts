@@ -46,6 +46,7 @@ import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
+import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
 import { botProse } from "./botProse.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../config.ts";
@@ -1175,14 +1176,32 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Routines live in the snapshot because every surface that shows a bot also shows its
+  // schedule; the pulse invalidation already covers writes from BotRoutineService.
+  const listRoutineRows = Effect.fn("BotService.listRoutineRows")(function* () {
+    const rows = yield* sql<BotRoutineRow>`
+      SELECT ${sql.literal(BOT_ROUTINE_COLUMNS)}
+      FROM bot_routines
+      ORDER BY created_at ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not list bot routines.", { cause })),
+    );
+    return yield* Effect.forEach(rows, decodeBotRoutineRow, { concurrency: 1 });
+  });
+
   const subscribe: BotService["Service"]["subscribe"] = () =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before reading so a write landing mid-read is not missed.
         const changes = yield* changeEvents.subscribe;
         const snapshot = Effect.map(
-          Effect.all({ bots: list(), tasks: listTasks({}) }),
-          ({ bots, tasks }) => ({ bots: bots.bots, tasks: tasks.tasks }),
+          Effect.all({ bots: list(), tasks: listTasks({}), routines: listRoutineRows() }),
+          ({ bots, tasks, routines }) => ({
+            bots: bots.bots,
+            tasks: tasks.tasks,
+            routines,
+          }),
         );
         return Stream.concat(
           Stream.fromEffect(snapshot),

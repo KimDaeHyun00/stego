@@ -72,6 +72,7 @@ import * as BotChangeEvents from "../bots/BotChangeEvents.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -381,6 +382,9 @@ const layerBotServiceProvided = BotService.layer.pipe(
     ),
   ),
 );
+const layerBotRoutinesProvided = BotRoutineService.layer.pipe(
+  Layer.provide(Layer.mergeAll(layerBotServiceProvided, BotChangeEvents.layer)),
+);
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -488,6 +492,7 @@ export const layerProduction = Layer.mergeAll(
   layerScheduledTaskProvided,
   layerBotDispatcherProvided,
   layerBotServiceProvided,
+  layerBotRoutinesProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

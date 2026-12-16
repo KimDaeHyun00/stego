@@ -18,6 +18,11 @@ import {
 } from "./chatAttachment.ts";
 import { OrchestrationV2ProviderFailure } from "./providerFailure.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import {
+  MIN_SCHEDULED_TASK_INTERVAL_MS,
+  ScheduledTaskFixedTimeSchedule,
+  ScheduledTaskOnceSchedule,
+} from "./scheduleKinds.ts";
 
 export const BotId = TrimmedNonEmptyString.pipe(Schema.brand("BotId"));
 export type BotId = typeof BotId.Type;
@@ -137,6 +142,85 @@ export const BotTask = Schema.Struct({
 });
 export type BotTask = typeof BotTask.Type;
 
+export const BotRoutineId = TrimmedNonEmptyString.pipe(Schema.brand("BotRoutineId"));
+export type BotRoutineId = typeof BotRoutineId.Type;
+
+/**
+ * Recurring work an owner schedules for one bot. Firing enqueues the instruction into the bot's
+ * own task queue, so a run rides the bot's serial slot, model freeze, and plan gate like any
+ * other assigned task. Webhooks stay scheduled-task-only: a routine is time-driven by definition.
+ */
+export const BotRoutineSchedule = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("interval"),
+    everyMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(MIN_SCHEDULED_TASK_INTERVAL_MS)),
+  }),
+  ScheduledTaskFixedTimeSchedule,
+  ScheduledTaskOnceSchedule,
+]);
+export type BotRoutineSchedule = typeof BotRoutineSchedule.Type;
+
+/**
+ * `running` is absent unlike scheduled tasks: the fire itself only enqueues, which is atomic
+ * enough that a crash either loses the run or records it, never strands one mid-dispatch.
+ */
+export const BotRoutineRunStatus = Schema.Literals(["never", "succeeded", "failed"]);
+export type BotRoutineRunStatus = typeof BotRoutineRunStatus.Type;
+
+export const BotRoutine = Schema.Struct({
+  id: BotRoutineId,
+  botId: BotId,
+  name: TrimmedNonEmptyString,
+  instruction: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+  schedule: BotRoutineSchedule,
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+  nextRunAt: Schema.NullOr(IsoDateTime),
+  lastRunAt: Schema.NullOr(IsoDateTime),
+  lastRunStatus: BotRoutineRunStatus,
+  lastRunError: Schema.NullOr(Schema.String),
+  runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type BotRoutine = typeof BotRoutine.Type;
+
+export const BotRoutineUpsertInput = Schema.Struct({
+  /** Absent creates; present edits the routine with this id. */
+  id: Schema.optional(BotRoutineId),
+  botId: BotId,
+  name: TrimmedNonEmptyString,
+  instruction: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+  schedule: BotRoutineSchedule,
+});
+export type BotRoutineUpsertInput = typeof BotRoutineUpsertInput.Type;
+
+export const BotRoutineSetEnabledInput = Schema.Struct({
+  id: BotRoutineId,
+  enabled: Schema.Boolean,
+});
+export type BotRoutineSetEnabledInput = typeof BotRoutineSetEnabledInput.Type;
+
+export const BotRoutineDeleteInput = Schema.Struct({
+  id: BotRoutineId,
+});
+export type BotRoutineDeleteInput = typeof BotRoutineDeleteInput.Type;
+
+export const BotRoutineRunNowInput = Schema.Struct({
+  id: BotRoutineId,
+});
+export type BotRoutineRunNowInput = typeof BotRoutineRunNowInput.Type;
+
+export const BotRoutineMutationResult = Schema.Struct({
+  routine: BotRoutine,
+});
+export type BotRoutineMutationResult = typeof BotRoutineMutationResult.Type;
+
+export const BotRoutineDeleteResult = Schema.Struct({
+  id: BotRoutineId,
+});
+export type BotRoutineDeleteResult = typeof BotRoutineDeleteResult.Type;
+
 export const BotListInput = Schema.Struct({});
 export type BotListInput = typeof BotListInput.Type;
 
@@ -199,6 +283,10 @@ export type BotTaskListResult = typeof BotTaskListResult.Type;
 export const BotSubscriptionSnapshot = Schema.Struct({
   bots: ForwardCompatibleArray(Bot),
   tasks: ForwardCompatibleArray(BotTask),
+  /** Absent on servers predating routines; reads as empty there. */
+  routines: Schema.optional(ForwardCompatibleArray(BotRoutine)).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
 });
 export type BotSubscriptionSnapshot = typeof BotSubscriptionSnapshot.Type;
 

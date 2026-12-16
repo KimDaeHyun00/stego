@@ -98,6 +98,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botsTasksReject]: AuthOrchestrationOperateScope,
   // Editing a bot's instructions shapes what it does next, as updating the bot does.
   [WS_METHODS.botsFilesWrite]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsRoutinesUpsert]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsRoutinesSetEnabled]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsRoutinesDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsRoutinesRunNow]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   // An answer, a resume and a cancel each decide what a run's agents do next.
   [WS_METHODS.workflowsAnswer]: AuthOrchestrationOperateScope,

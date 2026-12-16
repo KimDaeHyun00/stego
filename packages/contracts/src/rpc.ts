@@ -502,6 +502,12 @@ import {
   BotListResult,
   BotSubscriptionSnapshot,
   BotMutationResult,
+  BotRoutineDeleteInput,
+  BotRoutineDeleteResult,
+  BotRoutineMutationResult,
+  BotRoutineRunNowInput,
+  BotRoutineSetEnabledInput,
+  BotRoutineUpsertInput,
   BotTaskApproveInput,
   BotTaskCancelInput,
   BotTaskEnqueueInput,
@@ -741,6 +747,10 @@ export const WS_METHODS = {
   botsTasksReject: "bots.tasks.reject",
   botsFilesRead: "bots.files.read",
   botsFilesWrite: "bots.files.write",
+  botsRoutinesUpsert: "bots.routines.upsert",
+  botsRoutinesSetEnabled: "bots.routines.setEnabled",
+  botsRoutinesDelete: "bots.routines.delete",
+  botsRoutinesRunNow: "bots.routines.runNow",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2780,6 +2790,30 @@ const WsBotsFilesWriteRpc = Rpc.make(WS_METHODS.botsFilesWrite, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsRoutinesUpsertRpc = Rpc.make(WS_METHODS.botsRoutinesUpsert, {
+  payload: BotRoutineUpsertInput,
+  success: BotRoutineMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsRoutinesSetEnabledRpc = Rpc.make(WS_METHODS.botsRoutinesSetEnabled, {
+  payload: BotRoutineSetEnabledInput,
+  success: BotRoutineMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsRoutinesDeleteRpc = Rpc.make(WS_METHODS.botsRoutinesDelete, {
+  payload: BotRoutineDeleteInput,
+  success: BotRoutineDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsRoutinesRunNowRpc = Rpc.make(WS_METHODS.botsRoutinesRunNow, {
+  payload: BotRoutineRunNowInput,
+  success: BotRoutineMutationResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2920,6 +2954,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsTasksRejectRpc,
   WsBotsFilesReadRpc,
   WsBotsFilesWriteRpc,
+  WsBotsRoutinesUpsertRpc,
+  WsBotsRoutinesSetEnabledRpc,
+  WsBotsRoutinesDeleteRpc,
+  WsBotsRoutinesRunNowRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

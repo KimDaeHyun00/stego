@@ -1,4 +1,4 @@
-import type { Bot, BotFileKind, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotFileKind, BotRoutineId, EnvironmentId } from "@stego-dev/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -8,6 +8,7 @@ import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   BrainIcon,
+  CalendarClockIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CrownIcon,
@@ -19,6 +20,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { serverEnvironment } from "~/state/server";
+import { useEnvironmentQuery } from "~/state/query";
 import { useAtomValue } from "@effect/atom-react";
 
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -32,6 +34,7 @@ import { Switch } from "../ui/switch";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
+import { BotRoutineEditorPage, BotRoutinesListPage } from "./BotRoutines";
 import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotModelPicker } from "./BotModelPicker";
 
@@ -51,7 +54,7 @@ const FILE_LABEL: Record<BotFileKind, string> = {
   memory: "MEMORY.md",
 };
 
-type SheetPage = "root" | BotFileKind;
+type SheetPage = "root" | BotFileKind | "routines" | "routine-editor";
 
 function BotFileCard({
   file,
@@ -266,11 +269,15 @@ export function BotSettingsSheet({
     label: "bot settings update",
     reportFailure: false,
   });
+  const routinesQuery = useEnvironmentQuery(
+    serverEnvironment.botsLive({ environmentId, input: {} }),
+  );
   const archived = bot.archivedAt !== null;
   const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
   const canWriteFiles = useAtomValue(serverEnvironment.writeBotFile.permissionAtom(environmentId));
   const editable = canUpdateBot && !archived;
   const [page, setPage] = useState<SheetPage>("root");
+  const [editingRoutineId, setEditingRoutineId] = useState<BotRoutineId | null>(null);
   const [files, setFiles] = useState<Partial<Record<BotFileKind, FileState>>>({});
   const closePendingRef = useRef(false);
 
@@ -499,26 +506,61 @@ export function BotSettingsSheet({
     });
   };
 
-  const filePage = page !== "root" ? page : null;
+  const botRoutines = (routinesQuery.data?.routines ?? []).filter(
+    (routine) => routine.botId === bot.id,
+  );
+  const editingRoutine =
+    editingRoutineId === null
+      ? null
+      : (botRoutines.find((routine) => routine.id === editingRoutineId) ?? null);
+  const filePage = page === "soul" || page === "memory" ? page : null;
+  // A routine removed elsewhere drops the editor back to the list rather than editing a ghost.
+  const effectivePage =
+    page === "routine-editor" && editingRoutineId !== null && editingRoutine === null
+      ? "routines"
+      : page;
+
+  const openRoutineEditor = (id: BotRoutineId | null) => {
+    setEditingRoutineId(id);
+    setPage("routine-editor");
+  };
 
   return (
     <RightPanelSheet open={open} onClose={requestClose} animationDurationMs={animationDurationMs}>
       <div className="flex h-full flex-col">
         <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
-          {filePage !== null ? (
+          {effectivePage !== "root" ? (
             <>
               <Button
                 variant="ghost"
                 size="icon-sm"
-                aria-label={gt`Back to bot settings`}
-                onClick={() => setPage("root")}
+                aria-label={
+                  effectivePage === "routine-editor"
+                    ? gt`Back to routines`
+                    : gt`Back to bot settings`
+                }
+                onClick={() => setPage(effectivePage === "routine-editor" ? "routines" : "root")}
               >
                 <ChevronLeftIcon className="size-4" />
               </Button>
               <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-semibold text-foreground">{FILE_LABEL[filePage]}</h2>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {filePage !== null
+                    ? FILE_LABEL[filePage]
+                    : effectivePage === "routines"
+                      ? gt`Routines`
+                      : editingRoutine !== null
+                        ? editingRoutine.name
+                        : gt`New routine`}
+                </h2>
                 <p className="truncate text-xs text-muted-foreground">
-                  {filePage === "soul" ? gt`Instructions` : gt`Memory`}
+                  {filePage !== null
+                    ? filePage === "soul"
+                      ? gt`Instructions`
+                      : gt`Memory`
+                    : effectivePage === "routines"
+                      ? bot.name
+                      : gt`Routines`}
                 </p>
               </div>
             </>
@@ -556,6 +598,23 @@ export function BotSettingsSheet({
               onOverwrite={() => void overwriteFile(filePage)}
             />
           </div>
+        ) : effectivePage === "routines" ? (
+          <BotRoutinesListPage
+            environmentId={environmentId}
+            bot={bot}
+            editable={editable}
+            onOpenEditor={(id) => openRoutineEditor(id)}
+            onCreate={() => openRoutineEditor(null)}
+          />
+        ) : effectivePage === "routine-editor" ? (
+          <BotRoutineEditorPage
+            key={editingRoutineId ?? "new"}
+            environmentId={environmentId}
+            bot={bot}
+            routine={editingRoutine}
+            editable={editable}
+            onDone={() => setPage("routines")}
+          />
         ) : (
           <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
             <div className="flex flex-col items-center gap-2 pt-2">
@@ -679,6 +738,23 @@ export function BotSettingsSheet({
               </SettingsGroup>
               <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
                 {gt`How ${{ bot: bot.name }} introduces itself and what it has learned`}
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+                <T>Routines</T>
+              </h3>
+              <SettingsGroup>
+                <SettingsRowButton
+                  icon={<CalendarClockIcon aria-hidden className="size-4" />}
+                  label={<T>Routines</T>}
+                  value={botRoutines.length === 0 ? undefined : `${botRoutines.length}`}
+                  onClick={() => setPage("routines")}
+                />
+              </SettingsGroup>
+              <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
+                <T>Recurring instructions the bot runs on a schedule</T>
               </p>
             </section>
 

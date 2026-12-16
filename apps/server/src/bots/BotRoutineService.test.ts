@@ -1,0 +1,222 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { ProjectId } from "@stego-dev/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerConfig from "../config.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as BotDispatcher from "./BotDispatcher.ts";
+import * as BotChangeEvents from "./BotChangeEvents.ts";
+import * as BotService from "./BotService.ts";
+import * as BotRoutineService from "./BotRoutineService.ts";
+
+const persistenceLayer = SqlitePersistence.layerMemory;
+const dependencies = Layer.mergeAll(
+  NodeCrypto.layer,
+  NodeServices.layer,
+  persistenceLayer,
+  Layer.mock(ServerConfig.ServerConfig)({
+    baseDir: "/tmp/stego-bot-routine-test",
+    attachmentsDir: "/tmp/stego-bot-routine-test",
+  } as never),
+  Layer.mock(DocumentText.DocumentText)({
+    // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
+    ensure: () => Effect.succeed(undefined),
+  }),
+  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+    namedProjectsRoot: "/projects",
+    ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
+  }),
+  Layer.mock(BotDispatcher.BotDispatcher)({
+    wake: () => Effect.void,
+  }),
+  Layer.mock(Scheduler.Scheduler)({
+    register: () => Effect.void,
+  }),
+  BotChangeEvents.layer,
+);
+// The routine layer reads BotService at construction, so it is provided the built bot layer,
+// not just the shared dependencies.
+const botServiceLayer = BotService.layer.pipe(Layer.provide(dependencies));
+const serviceLayer = Layer.mergeAll(
+  botServiceLayer,
+  BotRoutineService.layer.pipe(Layer.provide(Layer.mergeAll(dependencies, botServiceLayer))),
+  persistenceLayer,
+);
+
+const projectId = ProjectId.make("project:test");
+
+const createBot = Effect.flatMap(BotService.BotService, (service) =>
+  service.create({ name: "Ada", projectId }),
+);
+
+const createRoutine = (
+  service: BotRoutineService.BotRoutineService["Service"],
+  botId: Parameters<BotRoutineService.BotRoutineService["Service"]["upsert"]>[0]["botId"],
+  schedule: Parameters<BotRoutineService.BotRoutineService["Service"]["upsert"]>[0]["schedule"],
+) =>
+  service.upsert({
+    botId,
+    name: "Morning brief",
+    instruction: "Summarize what changed overnight.",
+    enabled: true,
+    schedule,
+  });
+
+const PAST_DUE = "2020-01-01T00:00:00.000Z";
+
+// it.effect starts the test clock at the epoch, where 2020 is the future; pin a modern instant
+// so "past" and "next run" mean what they mean on the wall clock.
+const pinClock = TestClock.setTime(Date.parse("2026-06-01T08:00:00.000Z"));
+
+// Routine fires enqueue into bot_tasks, whose attachment machinery types need the platform
+// services the RPC layer normally provides; attachment-free fires never dereference them, but
+// the test supplies the same mocks the service itself runs against.
+const fireCallerDependencies = Layer.mergeAll(
+  NodeServices.layer,
+  Layer.mock(ServerConfig.ServerConfig)({
+    baseDir: "/tmp/stego-bot-routine-test",
+    attachmentsDir: "/tmp/stego-bot-routine-test",
+  } as never),
+  Layer.mock(DocumentText.DocumentText)({
+    // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
+    ensure: () => Effect.succeed(undefined),
+  }),
+);
+const runDue = (service: BotRoutineService.BotRoutineService["Service"]) =>
+  service.runDueRoutines().pipe(Effect.provide(fireCallerDependencies));
+
+it.effect("a created routine round-trips with a computed next run", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const result = yield* createRoutine(service, bot.id, {
+      type: "fixed_time",
+      timeOfDay: "09:00",
+    });
+    const routine = result.routine;
+    assert.strictEqual(routine.name, "Morning brief");
+    assert.strictEqual(routine.enabled, true);
+    assert.strictEqual(routine.runCount, 0);
+    assert.strictEqual(routine.lastRunStatus, "never");
+    // Enabled fixed-time routines always have a slot ahead of them.
+    assert.isNotNull(routine.nextRunAt);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("editing only the name keeps the pending slot instead of pushing it out", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const created = yield* createRoutine(service, bot.id, {
+      type: "fixed_time",
+      timeOfDay: "09:00",
+    });
+    const renamed = yield* service.upsert({
+      id: created.routine.id,
+      botId: bot.id,
+      name: "Evening brief",
+      instruction: "Summarize what changed overnight.",
+      enabled: true,
+      schedule: { type: "fixed_time", timeOfDay: "09:00" },
+    });
+    assert.strictEqual(renamed.routine.nextRunAt, created.routine.nextRunAt);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("disabling clears the due instant and enabling recomputes it", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const created = yield* createRoutine(service, bot.id, { type: "interval", everyMs: 3_600_000 });
+    const disabled = yield* service.setEnabled({ id: created.routine.id, enabled: false });
+    assert.isNull(disabled.routine.nextRunAt);
+    const enabled = yield* service.setEnabled({ id: created.routine.id, enabled: true });
+    assert.isNotNull(enabled.routine.nextRunAt);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a due fire enqueues the instruction into the bot's own queue", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const bots = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const created = yield* createRoutine(service, bot.id, { type: "interval", everyMs: 60_000 });
+    // The first slot is a minute out; rewind the stored instant instead of racing the wall clock.
+    yield* sql`UPDATE bot_routines SET next_run_at = ${PAST_DUE} WHERE routine_id = ${created.routine.id}`;
+    yield* runDue(service);
+    const tasks = yield* bots.listTasks({ botId: bot.id });
+    assert.strictEqual(tasks.tasks.length, 1);
+    assert.strictEqual(tasks.tasks[0]?.prompt, "Summarize what changed overnight.");
+    assert.strictEqual(tasks.tasks[0]?.kind, "task");
+    // The state assertions read through a fresh decode below; a second tick must not re-fire.
+    yield* runDue(service);
+    const rows = yield* sql<{
+      readonly run_count: number;
+      readonly last_run_status: string;
+      readonly next_run_at: string | null;
+    }>`SELECT run_count, last_run_status, next_run_at FROM bot_routines WHERE routine_id = ${created.routine.id}`;
+    assert.strictEqual(rows[0]?.run_count, 1);
+    assert.strictEqual(rows[0]?.last_run_status, "succeeded");
+    // The next slot moved past the due instant, so a second immediate tick adds no work.
+    assert.isNotNull(rows[0]?.next_run_at);
+    assert.notStrictEqual(rows[0]?.next_run_at, PAST_DUE);
+    const tasksAfter = yield* bots.listTasks({ botId: bot.id });
+    assert.strictEqual(tasksAfter.tasks.length, 1);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("an archived bot's due routine skips without failing or enqueueing", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const bots = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const created = yield* createRoutine(service, bot.id, { type: "interval", everyMs: 60_000 });
+    yield* bots.update({ id: bot.id, archived: true });
+    yield* sql`UPDATE bot_routines SET next_run_at = ${PAST_DUE} WHERE routine_id = ${created.routine.id}`;
+    yield* runDue(service);
+    const tasks = yield* bots.listTasks({ botId: bot.id });
+    assert.strictEqual(tasks.tasks.length, 0);
+    const rows = yield* sql<{
+      readonly run_count: number;
+      readonly last_run_status: string;
+      readonly next_run_at: string | null;
+    }>`SELECT run_count, last_run_status, next_run_at FROM bot_routines WHERE routine_id = ${created.routine.id}`;
+    // Archiving is the owner's off switch: the schedule advances silently, counting nothing.
+    assert.strictEqual(rows[0]?.run_count, 0);
+    assert.strictEqual(rows[0]?.last_run_status, "never");
+    assert.notStrictEqual(rows[0]?.next_run_at, PAST_DUE);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a one-time routine in the past is refused", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const result = yield* service
+      .upsert({
+        botId: bot.id,
+        name: "Too late",
+        instruction: "This can never run.",
+        enabled: true,
+        schedule: { type: "once", runAt: "2020-01-01T09:00:00.000Z" },
+      })
+      .pipe(Effect.exit);
+    assert.isTrue(result._tag === "Failure");
+  }).pipe(Effect.provide(serviceLayer)),
+);

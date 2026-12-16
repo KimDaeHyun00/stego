@@ -163,6 +163,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "./bots/BotService.ts";
+import * as BotRoutineService from "./bots/BotRoutineService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -2045,6 +2046,7 @@ export const layerWsRpc = (
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const bots = yield* BotService.BotService;
+      const botRoutines = yield* BotRoutineService.BotRoutineService;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -3224,6 +3226,22 @@ export const layerWsRpc = (
         [WS_METHODS.botsFilesWrite]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.id }).pipe(
             Effect.andThen(bots.writeFile(input)),
+          ),
+        [WS_METHODS.botsRoutinesUpsert]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
+            Effect.andThen(botRoutines.upsert(input)),
+          ),
+        [WS_METHODS.botsRoutinesSetEnabled]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.routine_id": input.id }).pipe(
+            Effect.andThen(botRoutines.setEnabled(input)),
+          ),
+        [WS_METHODS.botsRoutinesDelete]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.routine_id": input.id }).pipe(
+            Effect.andThen(botRoutines.delete(input)),
+          ),
+        [WS_METHODS.botsRoutinesRunNow]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.routine_id": input.id }).pipe(
+            Effect.andThen(botRoutines.runNow(input)),
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
