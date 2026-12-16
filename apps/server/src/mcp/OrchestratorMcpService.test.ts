@@ -2,6 +2,10 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  type Bot,
+  BotId,
+  type BotTask,
+  BotTaskId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -4511,6 +4515,84 @@ describe("OrchestratorMcpService thread stop", () => {
         assert.deepEqual(yield* interruptMessages(threadId), [stop.message]);
         assert.deepEqual(yield* interruptMessages(childThreadId), [stop.message]);
       }).pipe(Effect.provide(layerTest));
+    }),
+  );
+});
+
+describe("OrchestratorMcpService bots", () => {
+  // Each trade is a paid run on both sides, and nobody is watching.
+  it.effect("stops two bots from trading one request back and forth through reports", () =>
+    Effect.gen(function* () {
+      const masterId = BotId.make("bot:master");
+      const workerId = BotId.make("bot:worker");
+      const bot = (id: BotId) =>
+        ({ id, name: "Bot", projectId: ProjectId.make("project:bots"), archivedAt: null }) as Bot;
+      const tasks = [
+        { id: BotTaskId.make("task:1"), botId: masterId, ordinal: 1, status: "active" } as BotTask,
+      ];
+      const layerBots = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            ServerSettings.layerTest(),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+            Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+            Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+            Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+            Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+            Layer.mock(ProjectService.ProjectService)({}),
+            Layer.mock(SecretRequests.SecretRequests)({}),
+            Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+            Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(BotService.BotService)({
+              list: () => Effect.succeed({ bots: [bot(masterId), bot(workerId)] }),
+              listTasks: ({ botId }) =>
+                Effect.succeed({
+                  tasks: tasks.filter((task) => botId === undefined || task.botId === botId),
+                }),
+              // The worker finishes at once, so the master's next turn is the report about it.
+              delegateTask: ({ targetBotId, sourceTaskId }) =>
+                Effect.sync(() => {
+                  const ordinal = tasks.length + 1;
+                  const task = {
+                    id: BotTaskId.make(`task:${ordinal}`),
+                    botId: targetBotId,
+                    ordinal,
+                    status: "done",
+                    delegatedByTaskId: sourceTaskId,
+                  } as BotTask;
+                  tasks.push(task, {
+                    id: BotTaskId.make(`task:${ordinal + 1}`),
+                    botId: masterId,
+                    ordinal: ordinal + 1,
+                    status: "active",
+                    reportForTaskId: task.id,
+                  } as BotTask);
+                  return { task, replayed: false };
+                }),
+            }),
+          ),
+        ),
+      );
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:bots"),
+        requestNamespace: "bots",
+        thread: {
+          threadId: ThreadId.make("thread:master"),
+          providerSessionId: "bots",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          botId: masterId,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const send = mcp.botSend(scope, { botId: workerId, prompt: "One more pass." });
+        yield* Effect.repeat(send, { times: 7 });
+        assert.strictEqual((yield* Effect.flip(send)).code, "bot_delegation_cycle");
+      }).pipe(Effect.provide(layerBots));
     }),
   );
 });

@@ -175,6 +175,8 @@ const TASK_WAKE_EVENTS = [
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
+/** Hand-offs between bots one owner request may chain, so they cannot trade it forever. */
+const MAX_BOT_HANDOFFS = 8;
 const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
 const DEFAULT_THREAD_RUN_LIMIT = 10;
@@ -2727,6 +2729,22 @@ const make = Effect.gen(function* () {
         return yield* failure(
           "bot_delegation_cycle",
           `${target.name} is already upstream of this work, so delegating back to it would circle. Answer upstream yourself or pick a teammate outside the chain.`,
+        );
+      }
+      // The check above stops at a report, so a teammate can be asked for another round. Counting
+      // the hand-offs through reports is what bounds those rounds.
+      let handoffs = 0;
+      let ancestor: BotTask | undefined = sourceTask;
+      while (ancestor !== undefined && handoffs < MAX_BOT_HANDOFFS) {
+        if (ancestor.delegatedByTaskId !== undefined) handoffs += 1;
+        const parentId: BotTask["id"] | undefined =
+          ancestor.delegatedByTaskId ?? ancestor.reportForTaskId;
+        ancestor = parentId === undefined ? undefined : byId.get(parentId);
+      }
+      if (handoffs === MAX_BOT_HANDOFFS) {
+        return yield* failure(
+          "bot_delegation_cycle",
+          `This request has already passed between bots ${MAX_BOT_HANDOFFS} times. Finish it in this turn, or tell the owner what is left; their next message starts a new count.`,
         );
       }
       const delegated = yield* bots
