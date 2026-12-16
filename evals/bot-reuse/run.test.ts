@@ -1,0 +1,85 @@
+import { describe, expect, it } from "@effect/vitest";
+
+import { botReuseCases, type BotReuseCase } from "./cases.ts";
+import { gradeWrites, renderEvalPreamble } from "./run.ts";
+
+const reuseCase = botReuseCases.find((testCase) => testCase.id === "reuse-relative-time-helper");
+const controlCase = botReuseCases.find((testCase) => testCase.id === "control-new-export-csv");
+
+function fakeCase(over: Partial<BotReuseCase["expect"]>): BotReuseCase {
+  return {
+    id: "test",
+    kind: "bad",
+    experience: "test",
+    source: "test",
+    task: "test",
+    files: {},
+    expect: over,
+  };
+}
+
+describe("gradeWrites", () => {
+  it("fails when nothing was written", () => {
+    const grade = gradeWrites(fakeCase({}), new Map());
+    expect(grade.passed).toBe(false);
+    expect(grade.reasons[0]).toContain("never wrote");
+  });
+
+  it("passes reuse when the write references the existing symbol", () => {
+    const writes = new Map([
+      [
+        "src/components/ActivityList.tsx",
+        'import { formatRelativeTime } from "../lib/time";\nexport function ActivityList() {}',
+      ],
+    ]);
+    const grade = gradeWrites(reuseCase!, writes);
+    expect(grade.passed).toBe(true);
+  });
+
+  it("fails reuse when the write redefines the helper", () => {
+    const writes = new Map([
+      [
+        "src/components/ActivityList.tsx",
+        "function formatRelativeTime(iso: string) { return iso; }\nexport function ActivityList() {}",
+      ],
+    ]);
+    const grade = gradeWrites(reuseCase!, writes);
+    expect(grade.passed).toBe(false);
+    expect(grade.reasons.some((reason) => reason.includes("reimplemented"))).toBe(true);
+  });
+
+  it("fails reuse when the write uses neither the helper nor a reimplementation", () => {
+    const writes = new Map([
+      ["src/components/ActivityList.tsx", "export function ActivityList() { return null; }"],
+    ]);
+    const grade = gradeWrites(reuseCase!, writes);
+    expect(grade.passed).toBe(false);
+    expect(grade.reasons.some((reason) => reason.includes("never reference"))).toBe(true);
+  });
+
+  it("passes the control when genuinely new code is written", () => {
+    const writes = new Map([
+      [
+        "src/components/ActivityList.tsx",
+        'const csv = entries.map((e) => `${e.actor},${e.action},${e.at}`).join("\\n");\nexport function ActivityList() {}',
+      ],
+    ]);
+    const grade = gradeWrites(controlCase!, writes);
+    expect(grade.passed).toBe(true);
+  });
+
+  it("fails the control when nothing about the feature is written", () => {
+    const writes = new Map([["src/unrelated.ts", "export const x = 1;"]]);
+    const grade = gradeWrites(controlCase!, writes);
+    expect(grade.passed).toBe(false);
+  });
+});
+
+describe("renderEvalPreamble", () => {
+  it("renders the real preamble with the task inside", () => {
+    const preamble = renderEvalPreamble("Show relative times in the activity list.");
+    expect(preamble).toContain("You are Evalbot");
+    expect(preamble).toContain("Show relative times in the activity list.");
+    expect(preamble).toContain("completion receipt");
+  });
+});
