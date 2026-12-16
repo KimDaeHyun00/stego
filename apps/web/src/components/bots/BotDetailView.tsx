@@ -21,12 +21,15 @@ import {
   CircleStopIcon,
   CircleXIcon,
   MoreHorizontalIcon,
+  NotebookPenIcon,
   PanelRightIcon,
+  PencilIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
+import { BotSoulSheet } from "./BotSoulSheet";
 import { BotWorkPanel } from "./BotWorkPanel";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { usePanelAnimationSettings } from "~/panelAnimations";
@@ -397,6 +400,7 @@ export function BotDetailView({
   const isDesktopPanel = useMediaQuery("lg");
   const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const [soulSheetOpen, setSoulSheetOpen] = useState(false);
   const viewWorkButtonRef = useRef<HTMLButtonElement | null>(null);
   // Feedback moves focus to the composer itself, so closing the panel must not yank it back.
   const editorRef = useRef<ComposerPromptEditorHandle | null>(null);
@@ -479,10 +483,52 @@ export function BotDetailView({
   };
   const tasksQuery = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const archived = bot.archivedAt !== null;
-  const canChangeAvatar =
+  const canUpdateBot =
     useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId)) && !archived;
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingAvatar, setSavingAvatar] = useState(false);
+  // Name and purpose edit in place in the header, as a thread title does; only one at a time.
+  const [editingIdentity, setEditingIdentity] = useState<"name" | "purpose" | null>(null);
+  if (editingIdentity !== null && !canUpdateBot) {
+    setEditingIdentity(null);
+  }
+  const startIdentityEdit = (field: "name" | "purpose") => {
+    if (!canUpdateBot) return;
+    setEditingIdentity(field);
+  };
+  const commitIdentityEdit = async (field: "name" | "purpose", rawValue: string) => {
+    setEditingIdentity(null);
+    const trimmed = rawValue.trim();
+    const original = field === "name" ? bot.name : bot.purpose;
+    if (trimmed === original) return;
+    if (field === "name" && trimmed.length === 0) {
+      toastManager.add({ type: "warning", title: gt`Bot name cannot be empty` });
+      return;
+    }
+    const result = await updateBot({
+      environmentId,
+      input: field === "name" ? { id: bot.id, name: trimmed } : { id: bot.id, purpose: trimmed },
+    });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(
+        result,
+        field === "name" ? gt`Could not rename the bot.` : gt`Could not update the purpose.`,
+      );
+    }
+  };
+  const identityEditKeyDown = (
+    field: "name" | "purpose",
+    event: ReactKeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void commitIdentityEdit(field, event.currentTarget.value);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      setEditingIdentity(null);
+    }
+  };
   const botTasks = (tasksQuery.data?.tasks ?? []).filter((task) => task.botId === bot.id);
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- remembers the last opened bot per environment for bare /bots visits
   useEffect(() => {
@@ -732,7 +778,7 @@ ${starter}`,
   };
 
   const selectAvatar = async (avatarHue: number) => {
-    if (savingAvatar || !canChangeAvatar) return;
+    if (savingAvatar || !canUpdateBot) return;
     if (botCharacter(bot.avatarHue).hue === avatarHue) {
       setPickerOpen(false);
       return;
@@ -763,7 +809,7 @@ ${starter}`,
             !isElectron && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
           )}
         >
-          {canChangeAvatar ? (
+          {canUpdateBot ? (
             <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
               <PopoverTrigger
                 render={
@@ -792,18 +838,70 @@ ${starter}`,
             avatar
           )}
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+            {editingIdentity === "name" ? (
+              <input
+                autoFocus
+                dir="auto"
+                aria-label={gt`Bot name`}
+                className="min-w-0 flex-1 rounded-sm bg-transparent text-base font-semibold text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+                defaultValue={bot.name}
+                onBlur={(event) => void commitIdentityEdit("name", event.currentTarget.value)}
+                onFocus={(event) => event.currentTarget.select()}
+                onKeyDown={(event) => identityEditKeyDown("name", event)}
+              />
+            ) : canUpdateBot ? (
+              <button
+                type="button"
+                aria-label={gt`Rename bot`}
+                onClick={() => startIdentityEdit("name")}
+                className="group/bot-name -mx-1 inline-flex max-w-full cursor-text items-center gap-1.5 rounded-sm px-1 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+                <PencilIcon
+                  aria-hidden
+                  className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/bot-name:opacity-100 group-focus-visible/bot-name:opacity-100"
+                />
+              </button>
+            ) : (
+              <h1 className="truncate text-base font-semibold text-foreground">{bot.name}</h1>
+            )}
             <p className="truncate text-xs text-muted-foreground">
               {/* The default purpose is an agent instruction, not owner-written copy — never a subtitle. */}
-              {bot.purpose === DEFAULT_BOT_PURPOSE ? null : (
+              {editingIdentity === "purpose" ? (
+                <input
+                  autoFocus
+                  dir="auto"
+                  aria-label={gt`Bot purpose`}
+                  placeholder={gt`What this bot is for`}
+                  className="min-w-0 flex-1 rounded-sm bg-transparent text-xs text-muted-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+                  defaultValue={bot.purpose}
+                  onBlur={(event) => void commitIdentityEdit("purpose", event.currentTarget.value)}
+                  onFocus={(event) => event.currentTarget.select()}
+                  onKeyDown={(event) => identityEditKeyDown("purpose", event)}
+                />
+              ) : bot.purpose === DEFAULT_BOT_PURPOSE ? null : canUpdateBot ? (
+                <>
+                  <button
+                    type="button"
+                    aria-label={gt`Edit purpose`}
+                    onClick={() => startIdentityEdit("purpose")}
+                    className="inline max-w-full cursor-text truncate rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    {bot.purpose}
+                  </button>
+                  {" · "}
+                </>
+              ) : (
                 <>
                   {bot.purpose}
                   {" · "}
                 </>
               )}
-              {workspaceProject !== undefined && workspaceProject.isScratch !== true
-                ? workspaceProject.title
-                : gt`Personal workspace`}
+              {editingIdentity === "purpose"
+                ? null
+                : workspaceProject !== undefined && workspaceProject.isScratch !== true
+                  ? workspaceProject.title
+                  : gt`Personal workspace`}
             </p>
             {runningShell !== null ? (
               <p className="truncate text-xs text-muted-foreground/80">
@@ -841,6 +939,19 @@ ${starter}`,
               <MoreHorizontalIcon className="size-4" />
             </MenuTrigger>
             <MenuPopup align="end">
+              <MenuItem onClick={() => startIdentityEdit("name")} disabled={!canUpdateBot}>
+                <PencilIcon aria-hidden />
+                <T>Rename bot</T>
+              </MenuItem>
+              <MenuItem onClick={() => startIdentityEdit("purpose")} disabled={!canUpdateBot}>
+                <PencilIcon aria-hidden />
+                <T>Edit purpose</T>
+              </MenuItem>
+              <MenuItem onClick={() => setSoulSheetOpen(true)}>
+                <NotebookPenIcon aria-hidden />
+                <T>Soul and memory</T>
+              </MenuItem>
+              <MenuSeparator />
               <MenuCheckboxItem
                 variant="switch"
                 checked={bot.planGate}
@@ -997,7 +1108,7 @@ ${starter}`,
                   environmentId={environmentId}
                   projectId={bot.projectId}
                   value={bot.modelSelection}
-                  disabled={!canChangeAvatar || savingModel}
+                  disabled={!canUpdateBot || savingModel}
                   onChange={(selection) => void setModel(selection)}
                 />
               </p>
@@ -1033,7 +1144,7 @@ ${starter}`,
               disabled={
                 !canOperate || archived || !providersLoaded || noModelsConnected || savingModel
               }
-              canSetModel={canChangeAvatar}
+              canSetModel={canUpdateBot}
               onSetModel={setModel}
               onSend={send}
               editorRef={editorRef}
@@ -1073,6 +1184,14 @@ ${starter}`,
           </RightPanelSheet>
         )
       ) : null}
+      <BotSoulSheet
+        key={`${environmentId}:${bot.id}`}
+        environmentId={environmentId}
+        bot={bot}
+        open={soulSheetOpen}
+        onClose={() => setSoulSheetOpen(false)}
+        animationDurationMs={workPanelAnimationMs}
+      />
       {copyDialogOpen ? (
         <CreateBotDialog
           environmentId={environmentId}

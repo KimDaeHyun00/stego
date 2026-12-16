@@ -238,6 +238,43 @@ export const BotTaskMutationResult = Schema.Struct({
 });
 export type BotTaskMutationResult = typeof BotTaskMutationResult.Type;
 
+/** The two owner-facing documents in a bot's home: SOUL.md is its identity, MEMORY.md its lessons. */
+export const BotFileKind = Schema.Literals(["soul", "memory"]);
+export type BotFileKind = typeof BotFileKind.Type;
+
+/** Owner edits stay human-sized; the bot's own appends fit well under this too. */
+const BOT_FILE_MAX_LENGTH = 100_000;
+
+export const BotFileReadInput = Schema.Struct({
+  id: BotId,
+  file: BotFileKind,
+});
+export type BotFileReadInput = typeof BotFileReadInput.Type;
+
+export const BotFileReadResult = Schema.Struct({
+  /** The decoded file text; the seeded starter when the bot has never run yet. */
+  content: Schema.String,
+});
+export type BotFileReadResult = typeof BotFileReadResult.Type;
+
+export const BotFileWriteInput = Schema.Struct({
+  id: BotId,
+  file: BotFileKind,
+  content: Schema.String.check(Schema.isMaxLength(BOT_FILE_MAX_LENGTH)),
+  /**
+   * The text the editor loaded, when it loaded one: a write whose base no longer matches the
+   * disk means the bot (or another editor) changed the file underneath, and the write is
+   * refused as a conflict instead of silently losing one side. Absent forces the write.
+   */
+  baseContent: Schema.optionalKey(Schema.String),
+});
+export type BotFileWriteInput = typeof BotFileWriteInput.Type;
+
+export const BotFileWriteResult = Schema.Struct({
+  conflict: Schema.Boolean,
+});
+export type BotFileWriteResult = typeof BotFileWriteResult.Type;
+
 export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   message: Schema.String,
   botId: Schema.optional(BotId),

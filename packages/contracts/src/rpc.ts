@@ -494,6 +494,10 @@ import {
 import {
   BotCreateInput,
   BotError,
+  BotFileReadInput,
+  BotFileReadResult,
+  BotFileWriteInput,
+  BotFileWriteResult,
   BotListInput,
   BotListResult,
   BotSubscriptionSnapshot,
@@ -735,6 +739,8 @@ export const WS_METHODS = {
   botsTasksCancel: "bots.tasks.cancel",
   botsTasksApprove: "bots.tasks.approve",
   botsTasksReject: "bots.tasks.reject",
+  botsFilesRead: "bots.files.read",
+  botsFilesWrite: "bots.files.write",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2762,6 +2768,18 @@ const WsBotsTasksRejectRpc = Rpc.make(WS_METHODS.botsTasksReject, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsFilesReadRpc = Rpc.make(WS_METHODS.botsFilesRead, {
+  payload: BotFileReadInput,
+  success: BotFileReadResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsBotsFilesWriteRpc = Rpc.make(WS_METHODS.botsFilesWrite, {
+  payload: BotFileWriteInput,
+  success: BotFileWriteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2900,6 +2918,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsTasksCancelRpc,
   WsBotsTasksApproveRpc,
   WsBotsTasksRejectRpc,
+  WsBotsFilesReadRpc,
+  WsBotsFilesWriteRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

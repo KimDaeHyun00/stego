@@ -12,6 +12,10 @@ import {
   OrchestrationV2ProviderFailure,
   DEFAULT_BOT_PURPOSE,
   type BotCreateInput,
+  type BotFileReadInput,
+  type BotFileReadResult,
+  type BotFileWriteInput,
+  type BotFileWriteResult,
   type BotListResult,
   BotSubscriptionSnapshot,
   type BotMutationResult,
@@ -30,6 +34,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -40,6 +45,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
 import { botProse } from "./botProse.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../config.ts";
@@ -87,6 +93,29 @@ export class BotService extends Context.Service<
     readonly rejectTask: (
       input: BotTaskRejectInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
+    /**
+     * The owner-facing documents in the bot's home. Reading seeds the home first so a bot that
+     * has never run still shows its starter SOUL.md instead of an error.
+     */
+    readonly readFile: (
+      input: BotFileReadInput,
+    ) => Effect.Effect<
+      BotFileReadResult,
+      BotError,
+      FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+    >;
+    /**
+     * Writes one document with optimistic concurrency: when `baseContent` is present and no
+     * longer matches the disk the write is refused (`conflict: true`) rather than silently
+     * dropping whichever side saved first. Omitting it forces the write.
+     */
+    readonly writeFile: (
+      input: BotFileWriteInput,
+    ) => Effect.Effect<
+      BotFileWriteResult,
+      BotError,
+      FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+    >;
   }
 >()("stego/bots/BotService") {}
 
@@ -1162,6 +1191,47 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  const readFile: BotService["Service"]["readFile"] = Effect.fn("BotService.readFile")(
+    function* (input) {
+      const bot = yield* loadBot(input.id);
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const mapError = (cause: unknown) =>
+        botError("Could not read bot file.", { botId: bot.id, cause });
+      const homeDir = yield* ensureBotHomeFiles(serverConfig.baseDir, bot).pipe(
+        Effect.mapError(mapError),
+      );
+      const content = yield* fileSystem
+        .readFileString(path.join(homeDir, botFileName[input.file]))
+        .pipe(Effect.mapError(mapError));
+      return { content } satisfies BotFileReadResult;
+    },
+  );
+
+  const writeFile: BotService["Service"]["writeFile"] = Effect.fn("BotService.writeFile")(
+    function* (input) {
+      const bot = yield* loadBot(input.id);
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const mapError = (cause: unknown) =>
+        botError("Could not write bot file.", { botId: bot.id, cause });
+      const homeDir = yield* ensureBotHomeFiles(serverConfig.baseDir, bot).pipe(
+        Effect.mapError(mapError),
+      );
+      const filePath = path.join(homeDir, botFileName[input.file]);
+      if (input.baseContent !== undefined) {
+        const current = yield* fileSystem.readFileString(filePath).pipe(Effect.mapError(mapError));
+        if (current !== input.baseContent) {
+          return { conflict: true } satisfies BotFileWriteResult;
+        }
+      }
+      yield* fileSystem.writeFileString(filePath, input.content).pipe(Effect.mapError(mapError));
+      return { conflict: false } satisfies BotFileWriteResult;
+    },
+  );
+
   return BotService.of({
     list,
     subscribe,
@@ -1173,6 +1243,8 @@ const make = Effect.gen(function* () {
     cancelTask,
     approveTask,
     rejectTask,
+    readFile,
+    writeFile,
   });
 });
 

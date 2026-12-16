@@ -25,6 +25,7 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
+import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
 import { botProse } from "./botProse.ts";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
@@ -413,28 +414,15 @@ const make = Effect.gen(function* () {
     yield* changeEvents.notify;
   });
 
-  const botHomeDir = (bot: Bot) =>
-    path.join(serverConfig.baseDir, "bots", bot.id.replaceAll(":", "-"));
-
   const prepareHome = Effect.fn("BotDispatcher.prepareHome")(function* (bot: Bot) {
-    const homeDir = botHomeDir(bot);
     const mapHomeError = (cause: unknown) =>
       botError("Could not prepare bot home.", { botId: bot.id, cause });
-    yield* fileSystem
-      .makeDirectory(homeDir, { recursive: true })
-      .pipe(Effect.mapError(mapHomeError));
-    const soulPath = path.join(homeDir, "SOUL.md");
-    if (!(yield* fileSystem.exists(soulPath).pipe(Effect.mapError(mapHomeError)))) {
-      yield* fileSystem
-        .writeFileString(soulPath, `# ${bot.name}\n\n${bot.purpose}\n`)
-        .pipe(Effect.mapError(mapHomeError));
-    }
-    const memoryPath = path.join(homeDir, "MEMORY.md");
-    if (!(yield* fileSystem.exists(memoryPath).pipe(Effect.mapError(mapHomeError)))) {
-      yield* fileSystem
-        .writeFileString(memoryPath, "# MEMORY.md\n\n")
-        .pipe(Effect.mapError(mapHomeError));
-    }
+    const homeDir = yield* ensureBotHomeFiles(serverConfig.baseDir, bot).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(mapHomeError),
+    );
+    const memoryPath = path.join(homeDir, botFileName.memory);
     const memory = yield* fileSystem.readFileString(memoryPath).pipe(Effect.mapError(mapHomeError));
     return {
       homeDir,

@@ -2718,5 +2718,15 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsTasksReject,
       onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
     }),
+    // File contents are read on demand when the editor opens, not subscribed: the bot's own
+    // writes reach the owner through the conflict path, not a live frame.
+    readBotFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:read-file",
+      tag: WS_METHODS.botsFilesRead,
+    }),
+    writeBotFile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:write-file",
+      tag: WS_METHODS.botsFilesWrite,
+    }),
   };
 }

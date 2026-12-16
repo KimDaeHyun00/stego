@@ -10,6 +10,7 @@ import {
   ProjectId,
 } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -562,4 +563,86 @@ it.effect("a delegated task carries its lineage, pins the target model, and repl
     );
     assert.isTrue(Exit.isFailure(archivedExit));
   }).pipe(Effect.provide(serviceLayer)),
+);
+
+// File tests write real files, so they get their own state directory rather than the shared mock's.
+const fileCallerDependencies = (baseDir: string) =>
+  Layer.mergeAll(
+    NodeServices.layer,
+    Layer.mock(ServerConfig.ServerConfig)({
+      baseDir,
+      attachmentsDir: baseDir,
+    } as never),
+  );
+
+const makeBotFilesHome = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const service = yield* BotService.BotService;
+  const baseDir = yield* fs.makeTempDirectory({ prefix: "stego-botfiles" }).pipe(Effect.orDie);
+  const bot = (yield* service.create(
+    yield* decodeCreate({
+      name: "Archivist",
+      purpose: "Keeps the notes.",
+      projectId,
+      modelSelection: { instanceId: "codex", model: "gpt-5" },
+    }),
+  )).bot;
+  return { fs, service, baseDir, bot, provide: Effect.provide(fileCallerDependencies(baseDir)) };
+});
+
+it.effect("reading a never-run bot's file seeds its home with the starter document", () =>
+  Effect.gen(function* () {
+    const { fs, service, baseDir, bot, provide } = yield* makeBotFilesHome;
+
+    const read = yield* service.readFile({ id: bot.id, file: "soul" }).pipe(provide);
+    assert.strictEqual(read.content, `# Archivist\n\nKeeps the notes.\n`);
+
+    const memory = yield* service.readFile({ id: bot.id, file: "memory" }).pipe(provide);
+    assert.strictEqual(memory.content, "# MEMORY.md\n\n");
+    assert.isTrue(
+      yield* fs.exists(`${baseDir}/bots/${bot.id.replaceAll(":", "-")}/SOUL.md`).pipe(Effect.orDie),
+    );
+  }).pipe(Effect.provide(Layer.mergeAll(serviceLayer, NodeServices.layer))),
+);
+
+it.effect("a write round-trips and a stale base is refused instead of losing either side", () =>
+  Effect.gen(function* () {
+    const { service, bot, provide } = yield* makeBotFilesHome;
+
+    const seeded = yield* service.readFile({ id: bot.id, file: "memory" }).pipe(provide);
+    const written = yield* service
+      .writeFile({
+        id: bot.id,
+        file: "memory",
+        content: "# MEMORY.md\n\n- Owners prefer concise reports.\n",
+        baseContent: seeded.content,
+      })
+      .pipe(provide);
+    assert.strictEqual(written.conflict, false);
+    const reread = yield* service.readFile({ id: bot.id, file: "memory" }).pipe(provide);
+    assert.strictEqual(reread.content, "# MEMORY.md\n\n- Owners prefer concise reports.\n");
+
+    // The bot appended a lesson underneath the open editor; the stale save must not erase it.
+    const conflicted = yield* service
+      .writeFile({
+        id: bot.id,
+        file: "memory",
+        content: "# MEMORY.md\n\n- Editor draft without the lesson.\n",
+        baseContent: seeded.content,
+      })
+      .pipe(provide);
+    assert.strictEqual(conflicted.conflict, true);
+    const afterConflict = yield* service.readFile({ id: bot.id, file: "memory" }).pipe(provide);
+    assert.strictEqual(afterConflict.content, "# MEMORY.md\n\n- Owners prefer concise reports.\n");
+
+    // The owner's explicit overwrite still wins when they choose it: no base means force.
+    const forced = yield* service
+      .writeFile({
+        id: bot.id,
+        file: "memory",
+        content: "# MEMORY.md\n\n- Editor draft without the lesson.\n",
+      })
+      .pipe(provide);
+    assert.strictEqual(forced.conflict, false);
+  }).pipe(Effect.provide(Layer.mergeAll(serviceLayer, NodeServices.layer))),
 );
