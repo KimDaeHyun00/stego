@@ -23,6 +23,8 @@ import {
   type BotTaskCancelInput,
   type BotTaskEnqueueInput,
   type BotTaskListInput,
+  type BotUsageInput,
+  type BotUsageResult,
   type BotTaskListResult,
   type BotTaskMutationResult,
   type BotTaskRejectInput,
@@ -46,6 +48,7 @@ import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
+import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
 import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
 import { botProse } from "./botProse.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -64,6 +67,7 @@ export class BotService extends Context.Service<
     readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
+    readonly usage: (input: BotUsageInput) => Effect.Effect<BotUsageResult, BotError>;
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
     ) => Effect.Effect<
@@ -1251,9 +1255,50 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Reads the orchestration projection, not the provider transcripts: a bot's usage is what
+  // its own turns consumed, and every turn in a thread stamped with the bot's id is its work.
+  const usage: BotService["Service"]["usage"] = Effect.fn("BotService.usage")(function* (input) {
+    const rows = yield* sql<{
+      readonly input_tokens: number | null;
+      readonly cached_input: number | null;
+      readonly output_tokens: number | null;
+      readonly reasoning: number | null;
+      readonly other_input: number | null;
+      readonly other_output: number | null;
+      readonly happened_at: string | null;
+    }>`
+      SELECT
+        json_extract(t.payload_json, '$.turnTokenUsage.inputTokens') AS input_tokens,
+        json_extract(t.payload_json, '$.turnTokenUsage.cachedInputTokens') AS cached_input,
+        json_extract(t.payload_json, '$.turnTokenUsage.outputTokens') AS output_tokens,
+        json_extract(t.payload_json, '$.turnTokenUsage.reasoningTokens') AS reasoning,
+        json_extract(t.payload_json, '$.turnTokenUsage.otherUsage.inputTokens') AS other_input,
+        json_extract(t.payload_json, '$.turnTokenUsage.otherUsage.outputTokens') AS other_output,
+        COALESCE(t.completed_at, t.started_at) AS happened_at
+      FROM orchestration_v2_projection_provider_turns t
+      JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
+      WHERE json_extract(th.payload_json, '$.botId') = ${input.botId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not read the bot's usage.", { cause })),
+    );
+    const timeZone = input.timeZone ?? DateTime.zoneToString(DateTime.zoneMakeLocal());
+    const turnRows = rows.map(foldSqlUsageRow);
+    const now = yield* DateTime.now;
+    const buckets = summarizeBotUsage(turnRows, timeZone, DateTime.toEpochMillis(now));
+    return {
+      usage: {
+        botId: input.botId,
+        timeZone,
+        ...buckets,
+      },
+    };
+  });
+
   return BotService.of({
     list,
     subscribe,
+    usage,
     create,
     update,
     listTasks,

@@ -10514,6 +10514,7 @@
   "8ff1f58b84cf86e0": "Ten plik zmienił się podczas edycji.",
   "0b93e835b9c80309": ["Edytuj ", ["_gt_1"]],
   "95a4d75880de9b1c": "Nie udało się odczytać plików bota",
+  "e3735dbef0be2d42": "Nie udało się odczytać użycia bota",
   "275e22953bafad47": ["Nie udało się zapisać ", ["_gt_1"]],
   "fc8659bfc6fbe8f0": "Nie udało się zmienić roli bota.",
   "315e00ff14aee8dd": "Nie udało się zmienić zatwierdzania planów.",
@@ -10539,6 +10540,8 @@
   "09cc0b4b5cb9b64b": "Pamięć",
   "06acd5c3fbc29b5a": "Rutyny",
   "fdd72405271b857b": "Cykliczne instrukcje wykonywane według harmonogramu",
+  "19ace67a44293eba": "Użycie",
+  "128d0f56b7921f86": "Tokeny zużyte przez własne tury bota",
   "48ac957ea04170bc": "Zasady",
   "e02072a2564f54b9": ["Nie udało się przekazać pracy do ", ["bot"], "."],
   "4947bd44227df6c6": "Wybierz bota do przydzielenia",
@@ -10599,6 +10602,26 @@
   "cb957022f8f2fc98": "Keep documentation accurate: find drift between docs and code, propose minimal updates.",
   "c1e3291b15b3f4a1": "Dependency Gardener",
   "65741ff2acad3b1a": "Audit and update dependencies: check changelogs, run verification, flag breaking changes.",
+  "793700f4215d8a6b": [
+    "Każda tura wykonana przez ",
+    ["bot"],
+    ", liczona w strefie czasowej ",
+    ["_gt_1"],
+    ". Tokeny z pamięci podręcznej to powtórzony kontekst, którego dostawca nie odczytał ponownie."
+  ],
+  "22f4e140832ad24f": [
+    ["_gt_1"],
+    " tur nigdy nie zgłosiło swojego zużycia, więc poniższe zliczenia tokenów je pomijają."
+  ],
+  "a2ee99b3e34a0cc4": "Tokeny wejściowe",
+  "0244c47ce496d1fc": "Tokeny wyjściowe",
+  "74dadde9f8390c68": "Tury",
+  "fcab6bdb097f2d1e": "Liczenie tur bota…",
+  "802d1e901743f5ab": "Brak tur",
+  "0a85c7e6535814aa": "Użycie pojawi się tutaj po zakończeniu pierwszej tury bota.",
+  "db046871e24073f1": "Dzisiaj",
+  "db724a3f3f831f1b": "Ostatnie 7 dni",
+  "5f7075a142a3ac92": "Cały okres",
   "836f6c4ba1252509": "Loading the change…",
   "752225d6d4bde6f3": "Queued",
   "c6fa8777a8c6b0d3": "Planning",
@@ -24340,7 +24363,6 @@
       }
     ]
   ],
-  "19ace67a44293eba": "Użycie",
   "735721dc1728e03f": [
     "Szacunek API wyklucza ",
     {

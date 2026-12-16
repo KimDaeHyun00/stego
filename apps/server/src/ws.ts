@@ -3243,6 +3243,10 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.routine_id": input.id }).pipe(
             Effect.andThen(botRoutines.runNow(input)),
           ),
+        [WS_METHODS.botsUsage]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
+            Effect.andThen(bots.usage(input)),
+          ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         [WS_METHODS.serverGetConfig]: (_input) =>

@@ -9513,6 +9513,7 @@
   "8ff1f58b84cf86e0": "Filen ändrades medan du redigerade.",
   "0b93e835b9c80309": ["Redigera ", ["_gt_1"]],
   "95a4d75880de9b1c": "Botens filer kunde inte läsas",
+  "e3735dbef0be2d42": "Kunde inte läsa botens användning",
   "275e22953bafad47": [["_gt_1"], " kunde inte sparas"],
   "fc8659bfc6fbe8f0": "Kunde inte ändra botens roll.",
   "315e00ff14aee8dd": "Kunde inte ändra plangodkännandet.",
@@ -9538,6 +9539,8 @@
   "09cc0b4b5cb9b64b": "Minne",
   "06acd5c3fbc29b5a": "Rutiner",
   "fdd72405271b857b": "Återkommande instruktioner som boten kör enligt schema",
+  "19ace67a44293eba": "Användning",
+  "128d0f56b7921f86": "Token som botens egna turer förbrukat",
   "48ac957ea04170bc": "Regler",
   "e02072a2564f54b9": ["Kunde inte ge arbetet till ", ["bot"], "."],
   "4947bd44227df6c6": "Välj bot att tilldela",
@@ -9598,6 +9601,26 @@
   "cb957022f8f2fc98": "Keep documentation accurate: find drift between docs and code, propose minimal updates.",
   "c1e3291b15b3f4a1": "Dependency Gardener",
   "65741ff2acad3b1a": "Audit and update dependencies: check changelogs, run verification, flag breaking changes.",
+  "793700f4215d8a6b": [
+    "Varje tur som ",
+    ["bot"],
+    " körde, räknad i tidszonen ",
+    ["_gt_1"],
+    ". Cachade token är upprepad kontext som leverantören inte läste igen."
+  ],
+  "22f4e140832ad24f": [
+    ["_gt_1"],
+    " turer rapporterade aldrig sin användning, så tokenräkningarna nedan saknar dem."
+  ],
+  "a2ee99b3e34a0cc4": "Indatatoken",
+  "0244c47ce496d1fc": "Utdatatoken",
+  "74dadde9f8390c68": "Turer",
+  "fcab6bdb097f2d1e": "Räknar botens turer…",
+  "802d1e901743f5ab": "Inga turer ännu",
+  "0a85c7e6535814aa": "Användningen visas här när boten har slutfört sin första tur.",
+  "db046871e24073f1": "Idag",
+  "db724a3f3f831f1b": "Senaste 7 dagarna",
+  "5f7075a142a3ac92": "Totalt",
   "836f6c4ba1252509": "Loading the change…",
   "752225d6d4bde6f3": "Queued",
   "c6fa8777a8c6b0d3": "Planning",
@@ -22574,7 +22597,6 @@
       }
     ]
   ],
-  "19ace67a44293eba": "Användning",
   "735721dc1728e03f": [
     "API-uppskattningen utesluter ",
     {

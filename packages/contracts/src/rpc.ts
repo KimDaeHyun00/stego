@@ -508,6 +508,8 @@ import {
   BotRoutineRunNowInput,
   BotRoutineSetEnabledInput,
   BotRoutineUpsertInput,
+  BotUsageInput,
+  BotUsageResult,
   BotTaskApproveInput,
   BotTaskCancelInput,
   BotTaskEnqueueInput,
@@ -751,6 +753,7 @@ export const WS_METHODS = {
   botsRoutinesSetEnabled: "bots.routines.setEnabled",
   botsRoutinesDelete: "bots.routines.delete",
   botsRoutinesRunNow: "bots.routines.runNow",
+  botsUsage: "bots.usage",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2814,6 +2817,12 @@ const WsBotsRoutinesRunNowRpc = Rpc.make(WS_METHODS.botsRoutinesRunNow, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsUsageRpc = Rpc.make(WS_METHODS.botsUsage, {
+  payload: BotUsageInput,
+  success: BotUsageResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2958,6 +2967,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsRoutinesSetEnabledRpc,
   WsBotsRoutinesDeleteRpc,
   WsBotsRoutinesRunNowRpc,
+  WsBotsUsageRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

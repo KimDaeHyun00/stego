@@ -9418,6 +9418,7 @@
   "8ff1f58b84cf86e0": "This file changed while you were editing.",
   "0b93e835b9c80309": ["Edit ", ["_gt_1"]],
   "95a4d75880de9b1c": "Could not read the bot's files",
+  "e3735dbef0be2d42": "Could not read the bot's usage",
   "275e22953bafad47": ["Could not save ", ["_gt_1"]],
   "fc8659bfc6fbe8f0": "Could not change the bot's role.",
   "315e00ff14aee8dd": "Could not change plan approval.",
@@ -9443,6 +9444,8 @@
   "09cc0b4b5cb9b64b": "Memory",
   "06acd5c3fbc29b5a": "Routines",
   "fdd72405271b857b": "Recurring instructions the bot runs on a schedule",
+  "19ace67a44293eba": "Usage",
+  "128d0f56b7921f86": "Tokens the bot's own turns consumed",
   "48ac957ea04170bc": "Rules",
   "e02072a2564f54b9": ["Could not hand the work to ", ["bot"], "."],
   "4947bd44227df6c6": "Choose the bot to assign",
@@ -9503,6 +9506,26 @@
   "cb957022f8f2fc98": "Keep documentation accurate: find drift between docs and code, propose minimal updates.",
   "c1e3291b15b3f4a1": "Dependency Gardener",
   "65741ff2acad3b1a": "Audit and update dependencies: check changelogs, run verification, flag breaking changes.",
+  "793700f4215d8a6b": [
+    "Every turn ",
+    ["bot"],
+    " ran, counted in the ",
+    ["_gt_1"],
+    " time zone. Cached tokens are repeat context the provider did not read again."
+  ],
+  "22f4e140832ad24f": [
+    ["_gt_1"],
+    " turns never reported their usage, so the token counts below miss them."
+  ],
+  "a2ee99b3e34a0cc4": "Input tokens",
+  "0244c47ce496d1fc": "Output tokens",
+  "74dadde9f8390c68": "Turns",
+  "fcab6bdb097f2d1e": "Counting the bot's turns…",
+  "802d1e901743f5ab": "No turns yet",
+  "0a85c7e6535814aa": "Usage appears here once the bot finishes its first turn.",
+  "db046871e24073f1": "Today",
+  "db724a3f3f831f1b": "Last 7 days",
+  "5f7075a142a3ac92": "All time",
   "836f6c4ba1252509": "Loading the change…",
   "752225d6d4bde6f3": "Queued",
   "c6fa8777a8c6b0d3": "Planning",
@@ -22441,7 +22464,6 @@
       }
     ]
   ],
-  "19ace67a44293eba": "Usage",
   "735721dc1728e03f": [
     "API estimate excludes ",
     {

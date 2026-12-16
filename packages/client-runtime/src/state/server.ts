@@ -2747,5 +2747,9 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bots:run-routine-now",
       tag: WS_METHODS.botsRoutinesRunNow,
     }),
+    botUsage: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:usage",
+      tag: WS_METHODS.botsUsage,
+    }),
   };
 }

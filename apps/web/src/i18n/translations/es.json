@@ -9561,6 +9561,7 @@
   "8ff1f58b84cf86e0": "Este archivo cambió mientras lo editabas.",
   "0b93e835b9c80309": ["Editar ", ["_gt_1"]],
   "95a4d75880de9b1c": "No se pudieron leer los archivos del bot",
+  "e3735dbef0be2d42": "No se pudo leer el uso del bot",
   "275e22953bafad47": ["No se pudo guardar ", ["_gt_1"]],
   "fc8659bfc6fbe8f0": "No se pudo cambiar el rol del bot.",
   "315e00ff14aee8dd": "No se pudo cambiar la aprobación de planes.",
@@ -9586,6 +9587,8 @@
   "09cc0b4b5cb9b64b": "Memoria",
   "06acd5c3fbc29b5a": "Rutinas",
   "fdd72405271b857b": "Instrucciones recurrentes que el bot ejecuta según un horario",
+  "19ace67a44293eba": "Uso",
+  "128d0f56b7921f86": "Tokens que consumieron los propios turnos del bot",
   "48ac957ea04170bc": "Reglas",
   "e02072a2564f54b9": ["No se pudo entregar el trabajo a ", ["bot"], "."],
   "4947bd44227df6c6": "Elegir el bot al que asignar",
@@ -9646,6 +9649,26 @@
   "cb957022f8f2fc98": "Keep documentation accurate: find drift between docs and code, propose minimal updates.",
   "c1e3291b15b3f4a1": "Dependency Gardener",
   "65741ff2acad3b1a": "Audit and update dependencies: check changelogs, run verification, flag breaking changes.",
+  "793700f4215d8a6b": [
+    "Cada turno que ",
+    ["bot"],
+    " ejecutó, contado en la zona horaria ",
+    ["_gt_1"],
+    ". Los tokens en caché son contexto repetido que el proveedor no volvió a leer."
+  ],
+  "22f4e140832ad24f": [
+    ["_gt_1"],
+    " turnos nunca informaron su uso, por lo que los recuentos de tokens de abajo los omiten."
+  ],
+  "a2ee99b3e34a0cc4": "Tokens de entrada",
+  "0244c47ce496d1fc": "Tokens de salida",
+  "74dadde9f8390c68": "Turnos",
+  "fcab6bdb097f2d1e": "Contando los turnos del bot…",
+  "802d1e901743f5ab": "Aún no hay turnos",
+  "0a85c7e6535814aa": "El uso aparece aquí cuando el bot termina su primer turno.",
+  "db046871e24073f1": "Hoy",
+  "db724a3f3f831f1b": "Últimos 7 días",
+  "5f7075a142a3ac92": "Todo el tiempo",
   "836f6c4ba1252509": "Loading the change…",
   "752225d6d4bde6f3": "Queued",
   "c6fa8777a8c6b0d3": "Planning",
@@ -22713,7 +22736,6 @@
       }
     ]
   ],
-  "19ace67a44293eba": "Uso",
   "735721dc1728e03f": [
     "La estimación de API excluye ",
     {

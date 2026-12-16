@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import {
   ForwardCompatibleArray,
   IsoDateTime,
+  NonNegativeInt,
   OmittedWhenNull,
   ProjectId,
   ThreadId,
@@ -325,6 +326,44 @@ export const BotTaskMutationResult = Schema.Struct({
   task: BotTask,
 });
 export type BotTaskMutationResult = typeof BotTaskMutationResult.Type;
+
+/**
+ * Token usage the bot's own turns consumed, summed from the orchestration projection — every
+ * turn in a thread the bot owns. Cached input is part of input, not on top of it.
+ */
+export const BotUsageTotals = Schema.Struct({
+  inputTokens: NonNegativeInt,
+  cachedInputTokens: NonNegativeInt,
+  outputTokens: NonNegativeInt,
+  reasoningTokens: NonNegativeInt,
+  turnCount: NonNegativeInt,
+  /** Turns whose provider never reported usage — token totals above knowingly miss them. */
+  unreportedTurnCount: NonNegativeInt,
+});
+export type BotUsageTotals = typeof BotUsageTotals.Type;
+
+export const BotUsageSummary = Schema.Struct({
+  botId: BotId,
+  /** IANA zone the day buckets were cut in — the asking client's, or the server's when absent. */
+  timeZone: Schema.String,
+  /** Today so far in that zone. */
+  today: BotUsageTotals,
+  /** Rolling last seven days including today. */
+  last7Days: BotUsageTotals,
+  allTime: BotUsageTotals,
+});
+export type BotUsageSummary = typeof BotUsageSummary.Type;
+
+export const BotUsageInput = Schema.Struct({
+  botId: BotId,
+  timeZone: Schema.optional(Schema.String),
+});
+export type BotUsageInput = typeof BotUsageInput.Type;
+
+export const BotUsageResult = Schema.Struct({
+  usage: BotUsageSummary,
+});
+export type BotUsageResult = typeof BotUsageResult.Type;
 
 /** The two owner-facing documents in a bot's home: SOUL.md is its identity, MEMORY.md its lessons. */
 export const BotFileKind = Schema.Literals(["soul", "memory"]);

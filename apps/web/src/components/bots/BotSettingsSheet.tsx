@@ -1,4 +1,10 @@
-import type { Bot, BotFileKind, BotRoutineId, EnvironmentId } from "@stego-dev/contracts";
+import type {
+  Bot,
+  BotFileKind,
+  BotRoutineId,
+  BotUsageSummary,
+  EnvironmentId,
+} from "@stego-dev/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -13,6 +19,7 @@ import {
   ChevronRightIcon,
   CrownIcon,
   FileTextIcon,
+  GaugeIcon,
   NotebookPenIcon,
   PencilIcon,
   XIcon,
@@ -37,6 +44,7 @@ import { BotAvatar } from "./BotAvatar";
 import { BotRoutineEditorPage, BotRoutinesListPage } from "./BotRoutines";
 import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotModelPicker } from "./BotModelPicker";
+import { BotUsagePage, formatTokensCompact } from "./BotUsagePage";
 
 interface FileState {
   /** The bytes on disk when the editor last read or successfully wrote them. */
@@ -54,7 +62,7 @@ const FILE_LABEL: Record<BotFileKind, string> = {
   memory: "MEMORY.md",
 };
 
-type SheetPage = "root" | BotFileKind | "routines" | "routine-editor";
+type SheetPage = "root" | BotFileKind | "routines" | "routine-editor" | "usage";
 
 function BotFileCard({
   file,
@@ -269,6 +277,10 @@ export function BotSettingsSheet({
     label: "bot settings update",
     reportFailure: false,
   });
+  const readUsage = useAtomCommand(serverEnvironment.botUsage, {
+    label: "bot usage read",
+    reportFailure: false,
+  });
   const routinesQuery = useEnvironmentQuery(
     serverEnvironment.botsLive({ environmentId, input: {} }),
   );
@@ -279,6 +291,7 @@ export function BotSettingsSheet({
   const [page, setPage] = useState<SheetPage>("root");
   const [editingRoutineId, setEditingRoutineId] = useState<BotRoutineId | null>(null);
   const [files, setFiles] = useState<Partial<Record<BotFileKind, FileState>>>({});
+  const [usage, setUsage] = useState<BotUsageSummary | null>(null);
   const closePendingRef = useRef(false);
 
   const [nameDraft, setNameDraft] = useState(bot.name);
@@ -335,6 +348,27 @@ export function BotSettingsSheet({
 
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- reads the bot's documents once per session; no live channel exists for file content, so the read is a fetch, not a subscription
   useEffect(() => loadFiles(), []);
+
+  const loadUsage = useEffectEvent(() => {
+    let cancelled = false;
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    void readUsage({ environmentId, input: { botId: bot.id, timeZone } }).then((result) => {
+      if (cancelled) return;
+      if (result._tag !== "Success") {
+        if (!isAtomCommandInterrupted(result)) {
+          toastManager.add({ type: "error", title: gt`Could not read the bot's usage` });
+        }
+        return;
+      }
+      setUsage(result.value.usage);
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- usage is a point-in-time count read once per panel session; there is no live channel for it, so the read is a fetch, not a subscription
+  useEffect(() => loadUsage(), []);
 
   /** Saves one file with optimistic concurrency. True means nothing blocks closing the sheet:
    * the text landed, there was nothing to write, or the owner is abandoning a conflicted draft
@@ -549,16 +583,18 @@ export function BotSettingsSheet({
                     ? FILE_LABEL[filePage]
                     : effectivePage === "routines"
                       ? gt`Routines`
-                      : editingRoutine !== null
-                        ? editingRoutine.name
-                        : gt`New routine`}
+                      : effectivePage === "usage"
+                        ? gt`Usage`
+                        : editingRoutine !== null
+                          ? editingRoutine.name
+                          : gt`New routine`}
                 </h2>
                 <p className="truncate text-xs text-muted-foreground">
                   {filePage !== null
                     ? filePage === "soul"
                       ? gt`Instructions`
                       : gt`Memory`
-                    : effectivePage === "routines"
+                    : effectivePage === "routines" || effectivePage === "usage"
                       ? bot.name
                       : gt`Routines`}
                 </p>
@@ -598,6 +634,8 @@ export function BotSettingsSheet({
               onOverwrite={() => void overwriteFile(filePage)}
             />
           </div>
+        ) : effectivePage === "usage" ? (
+          <BotUsagePage usage={usage} botName={bot.name} />
         ) : effectivePage === "routines" ? (
           <BotRoutinesListPage
             environmentId={environmentId}
@@ -755,6 +793,27 @@ export function BotSettingsSheet({
               </SettingsGroup>
               <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
                 <T>Recurring instructions the bot runs on a schedule</T>
+              </p>
+            </section>
+
+            <section>
+              <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+                <T>Usage</T>
+              </h3>
+              <SettingsGroup>
+                <SettingsRowButton
+                  icon={<GaugeIcon aria-hidden className="size-4" />}
+                  label={<T>Usage</T>}
+                  value={
+                    usage === null || usage.allTime.inputTokens + usage.allTime.outputTokens === 0
+                      ? undefined
+                      : formatTokensCompact(usage.allTime.inputTokens + usage.allTime.outputTokens)
+                  }
+                  onClick={() => setPage("usage")}
+                />
+              </SettingsGroup>
+              <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
+                <T>Tokens the bot's own turns consumed</T>
               </p>
             </section>
 
