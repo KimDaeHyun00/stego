@@ -230,6 +230,15 @@ function HomeSuggestionsSection({
                   <p className="mt-0.5 line-clamp-2 break-words text-xs leading-5 text-muted-foreground">
                     {suggestion.why}
                   </p>
+                  {/* Start sends this text as the owner, and a scan wrote it from project files. */}
+                  <details className="text-xs leading-5 text-muted-foreground">
+                    <summary className="w-fit cursor-pointer rounded-sm py-3 outline-hidden ring-ring hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset sm:py-0">
+                      <T>Instruction</T>
+                    </summary>
+                    <p className="mt-1 max-h-56 overflow-y-auto rounded-md bg-muted/50 px-3 py-2 whitespace-pre-wrap wrap-anywhere text-foreground/85">
+                      {suggestion.ask}
+                    </p>
+                  </details>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   <button
