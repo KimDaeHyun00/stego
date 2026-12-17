@@ -9,13 +9,14 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderPoolId,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
 } from "@stego-dev/contracts";
 import { it, assert } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Stream from "effect/Stream";
 import { beforeAll, describe } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -79,15 +80,11 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
 
 const layerPoolService = (
   settings: typeof baseSettings = baseSettings,
-  options: PoolService.PoolServiceOptions = {},
+  getProviders: Effect.Effect<ReadonlyArray<ServerProvider>> = Effect.succeed([]),
 ) =>
-  PoolService.layer(options).pipe(
+  PoolService.layer().pipe(
     Layer.provideMerge(ServerSettingsModule.layerTest(settings as never)),
-    Layer.provideMerge(
-      Layer.mock(ProviderRegistry.ProviderRegistry)({
-        streamChanges: Stream.empty,
-      }),
-    ),
+    Layer.provideMerge(Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders })),
     Layer.provideMerge(layerServerConfig),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -158,6 +155,61 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)(
         }).pipe(Effect.provide(layerPoolService())),
       ),
     );
+
+    it.live("passes over a member only while its whole account is used up", () => {
+      const full = (id: string, resetsAt?: string): ServerProviderUsageWindow => ({
+        id,
+        kind: "weekly",
+        label: id,
+        usedPercent: 100,
+        ...(resetsAt === undefined ? {} : { resetsAt }),
+      });
+      const planWithRoom = { ...full("seven_day"), usedPercent: 50 };
+      // Priority order prefers instanceDefault, so a pick of instanceWork passed over it.
+      const cases = [
+        { limit: "plan window", windows: [full("seven_day")], picked: instanceWork },
+        {
+          limit: "plan window that has reset",
+          windows: [full("seven_day", "2020-01-01T00:00:00.000Z")],
+          picked: instanceDefault,
+        },
+        {
+          limit: "spend cap beside a plan window",
+          windows: [planWithRoom, full("monthly_spend")],
+          picked: instanceDefault,
+        },
+        {
+          limit: "spend cap without a plan window",
+          windows: [full("monthly_spend")],
+          picked: instanceWork,
+        },
+        {
+          limit: "windows of some models",
+          windows: ["seven_day_fable", "gemini-5h", "3p-5h", "go_weekly", "apiPercentUsed"].map(
+            (id) => full(id),
+          ),
+          picked: instanceDefault,
+        },
+      ];
+      let windows: ReadonlyArray<ServerProviderUsageWindow> = [];
+      const getProviders = Effect.sync(() => [
+        {
+          instanceId: instanceDefault,
+          driver: claude,
+          usageLimits: { checkedAt: "2026-12-17T00:00:00.000Z", windows },
+        } as ServerProvider,
+      ]);
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const pools = yield* PoolService.PoolService;
+          for (const entry of cases) {
+            windows = entry.windows;
+            const { instanceId } = yield* pools.resolveInstance({ poolId, threadId: entry.limit });
+            assert.equal(instanceId, entry.picked, entry.limit);
+          }
+        }).pipe(Effect.provide(layerPoolService(baseSettings, getProviders))),
+      );
+    });
 
     it.live("fails with ProviderPoolError for an unknown pool", () =>
       Effect.scoped(

@@ -31,14 +31,14 @@ Pool cooldowns and affinity are volatile inside the daemon. The server debounce-
 2. A user picks a pool in the model picker. The pool id is routing intent, not an executable provider account.
 3. At dispatch time, the orchestrator asks the pool service to resolve the pool for that app thread.
 4. The Rust engine applies sticky thread affinity first. A thread stays on its existing account while that account remains eligible, preserving prompt-cache locality.
-5. If the affinity account is unavailable, the configured policy selects another eligible member. Selection accounts for usage windows, exhaustion threshold, quota/rate-limit/error cooldowns, account enabled state, and priority ordering.
+5. If the affinity account is unavailable, the configured policy selects another eligible member. Selection accounts for usage windows, exhaustion threshold, quota/rate-limit/error cooldowns, account enabled state, and priority ordering. Usage only ranks members: one past the threshold still serves when no other member has room, so a pool is exhausted only when every member is cooling down or disabled.
 6. The concrete provider instance id is persisted on the thread/run routing state, so later inspection shows which account actually served the work.
 
 Supported strategies are `leastUsed`, `earliestReset`, `roundRobin`, and `priority`. Account selection is explainable through the daemon's selection reason and runtime snapshots rather than hidden inside provider adapters.
 
 ## Failure and failover behavior
 
-Provider usage ingestion feeds usage windows into the daemon. When a turn reports a quota wall or rate limit, the server reports a distinct quota or rpm cooldown for that account. A successful turn clears error backoff.
+The server reports each member's account-wide usage windows before every selection and snapshot, so a respawned daemon never works from missing usage. When a turn reports a quota wall or rate limit, the server reports a distinct quota or rpm cooldown for that account. A successful turn clears error backoff.
 
 If automatic failover is enabled, usage-limit recovery first tries the current pool again. A compatible same-driver move can restart and resume when the provider continuation identity matches. Otherwise the orchestrator creates a full-context handoff from the visible thread history.
 

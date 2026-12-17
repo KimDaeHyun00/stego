@@ -102,7 +102,8 @@ pub struct Pool {
     pub accounts: Vec<AccountId>,
     #[serde(default)]
     pub policy: SelectionPolicy,
-    /// Usage fraction at or above which an account counts as exhausted.
+    /// Usage fraction at or above which an account counts as exhausted and
+    /// serves only when no other member has room.
     /// TeamClaude uses ~0.98; we default to 0.95 to leave headroom for
     /// in-flight turns.
     #[serde(default = "default_threshold")]
@@ -154,6 +155,6 @@ pub struct AccountView {
     pub cooldown: Option<Cooldown>,
     /// Effective usage fraction: max across windows.
     pub effective_used_fraction: f64,
-    /// Whether the account can be selected right now.
+    /// Whether the account is enabled, not cooling down, and below the threshold.
     pub eligible: bool,
 }

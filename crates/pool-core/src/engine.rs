@@ -212,25 +212,26 @@ impl PoolEngine {
             .filter_map(|id| self.accounts.get(id).cloned())
             .collect();
 
-        let eligible: Vec<Account> = members
+        let mut eligible: Vec<Account> = members
             .iter()
             .filter(|a| self.is_eligible(a, pool.exhaustion_threshold, now_ms))
             .cloned()
             .collect();
 
+        // Usage only ranks accounts: paid extra usage can carry one past a full
+        // window, so only the provider's own refusal, a cooldown, stops a turn.
+        if eligible.is_empty() {
+            eligible = members
+                .iter()
+                .filter(|a| self.is_eligible(a, f64::INFINITY, now_ms))
+                .cloned()
+                .collect();
+        }
+
         if eligible.is_empty() {
             let next_available_at_ms = members
                 .iter()
-                .filter_map(|a| {
-                    let cooldown_until = self.cooldowns.get(&a.id).map(|c| c.until_ms);
-                    let reset = self.earliest_reset(&a.id);
-                    match (cooldown_until, reset) {
-                        (Some(c), Some(r)) => Some(c.min(r)),
-                        (Some(c), None) => Some(c),
-                        (None, Some(r)) => Some(r),
-                        (None, None) => None,
-                    }
-                })
+                .filter_map(|a| self.cooldowns.get(&a.id).map(|c| c.until_ms))
                 .min();
             return Err(SelectError::Exhausted(PoolExhausted {
                 pool_id: pool_id.to_string(),
@@ -430,11 +431,16 @@ mod tests {
     }
 
     #[test]
-    fn fully_exhausted_reports_earliest_reset() {
+    fn only_cooldowns_exhaust_a_pool() {
         let mut e = engine_with(SelectionPolicy::LeastUsed);
         e.report_usage(usage("a", 1.0, Some(50_000)));
-        e.report_usage(usage("b", 1.0, Some(20_000)));
+        e.report_usage(usage("b", 0.97, Some(15_000)));
         e.report_usage(usage("c", 1.0, Some(80_000)));
+        assert_eq!(e.select("p1", "t1", 10_000).unwrap().account_id, "b");
+
+        for (id, until_ms) in [("a", 50_000), ("b", 20_000), ("c", 80_000)] {
+            e.report_rate_limited(id, CooldownKind::Quota, Some(until_ms), 10_000);
+        }
         match e.select("p1", "t1", 10_000) {
             Err(SelectError::Exhausted(x)) => {
                 assert_eq!(x.next_available_at_ms, Some(20_000));

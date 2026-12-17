@@ -3,12 +3,12 @@ import {
   ProviderPoolError,
   ProviderPoolId,
   type ProviderPoolState,
-  type ServerProvider,
   type ServerSettings,
   isUnconfiguredDefaultInstanceEnabled,
   resolveProviderInstanceEnabled,
 } from "@stego-dev/contracts";
 import { writeFileStringAtomically } from "@stego-dev/shared/atomicWrite";
+import { accountUsageWindows } from "@stego-dev/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -17,7 +17,6 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -117,18 +116,6 @@ export const deriveDaemonConfig = (
 const stableConfigKey = (config: DerivedDaemonConfig): string =>
   JSON.stringify({ pools: config.pools, accounts: config.accounts });
 
-const usageWindowsKey = (
-  windows: ReadonlyArray<{
-    readonly id: string;
-    readonly kind: string;
-    readonly usedPercent: number;
-    readonly resetsAt?: string | undefined;
-  }>,
-): string =>
-  JSON.stringify(
-    windows.map((window) => [window.id, window.kind, window.usedPercent, window.resetsAt ?? null]),
-  );
-
 /** Milliseconds since epoch of an ISO timestamp, or undefined when absent or unparsable. */
 const isoToMs = (iso: string | undefined): number | undefined => {
   if (iso === undefined) return undefined;
@@ -146,7 +133,7 @@ export class PoolService extends Context.Service<
   {
     /**
      * Pick the account a pooled thread runs on. Fails with PoolExhausted (carrying
-     * nextAvailableAtMs) when every member is saturated, or ProviderPoolError when
+     * nextAvailableAtMs) when every member is cooling down, or ProviderPoolError when
      * the pool is unknown, disabled, or the daemon cannot answer.
      */
     readonly resolveInstance: (input: {
@@ -233,9 +220,7 @@ const rehydrateDaemon = Effect.fn("pool.PoolService.rehydrateDaemon")(function* 
 
 const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceOptions) {
   const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-  // Usage feeding sharpens selection but pools route without it, so the registry
-  // stays optional: minimal embeddings (CLI-side servers, test harnesses) need no provider graph.
-  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -264,9 +249,6 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
   const configuredRef = yield* Ref.make(false);
   const poolMembersRef = yield* Ref.make<ReadonlySet<string>>(new Set());
   const saveRequests = yield* Queue.unbounded<void>();
-  // Per-instance last-forwarded usage keys, so re-probes of unchanged windows
-  // do not push identical snapshots into the daemon on every registry refresh.
-  const usageKeys = new Map<string, string>();
 
   const requestSave = Ref.set(dirtyRef, true).pipe(
     Effect.andThen(Queue.offer(saveRequests, undefined)),
@@ -324,70 +306,30 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     ),
   );
 
-  const usageKeyUnchanged = (accountId: string, key: string) =>
-    Effect.sync(() => {
-      if (usageKeys.get(accountId) === key) return true;
-      usageKeys.set(accountId, key);
-      return false;
-    });
-
-  const reportUsageSnapshot = Effect.fn("pool.PoolService.reportUsageSnapshot")(function* (entry: {
-    readonly accountId: string;
-    readonly key: string;
-    readonly snapshot: PooldClient.UsageSnapshotInput;
-  }) {
-    if (yield* usageKeyUnchanged(entry.accountId, entry.key)) return;
-    yield* client.reportUsage(entry.snapshot).pipe(
-      Effect.andThen(requestSave),
-      Effect.catch((error) => logWarning("pool usage report failed", { detail: error.message })),
-    );
-  });
-
-  const providerStream: Stream.Stream<ReadonlyArray<ServerProvider>> = Option.isSome(
-    providerRegistry,
-  )
-    ? providerRegistry.value.streamChanges
-    : Stream.empty;
-  const usageWorker = providerStream.pipe(
-    Stream.mapEffect((providers) =>
-      Effect.gen(function* () {
-        const members = yield* Ref.get(poolMembersRef);
-        if (members.size === 0) return [];
-        const observedAtMs = yield* Clock.currentTimeMillis;
-        const snapshots: Array<{
-          accountId: string;
-          key: string;
-          snapshot: PooldClient.UsageSnapshotInput;
-        }> = [];
-        for (const provider of providers) {
-          if (!members.has(provider.instanceId)) continue;
-          const windows = provider.usageLimits?.windows;
-          if (windows === undefined || windows.length === 0) continue;
-          snapshots.push({
-            accountId: provider.instanceId,
-            key: usageWindowsKey(windows),
-            snapshot: {
-              accountId: provider.instanceId,
-              // The window's own kind label (session/weekly/monthly/other) is the most
-              // faithful label the daemon can carry; engine math does not key on it.
-              windows: windows.map((window) => {
-                const resetAtMs = isoToMs(window.resetsAt);
-                return {
-                  kind: window.kind,
-                  usedFraction: window.usedPercent / 100,
-                  ...(resetAtMs !== undefined ? { resetAtMs } : {}),
-                };
-              }),
-              observedAtMs,
-            },
-          });
-        }
-        return snapshots;
-      }),
-    ),
-    Stream.runForEach((snapshots) =>
-      Effect.forEach(snapshots, (entry) => reportUsageSnapshot(entry), { discard: true }),
-    ),
+  // The daemon forgets usage on every respawn, so each read of it brings the current numbers along.
+  const reportUsage = Effect.fn("pool.PoolService.reportUsage")(
+    function* (members: ReadonlySet<string>) {
+      const providers = yield* providerRegistry.getProviders;
+      const observedAtMs = yield* Clock.currentTimeMillis;
+      for (const provider of providers) {
+        if (!members.has(provider.instanceId)) continue;
+        yield* client.reportUsage({
+          accountId: provider.instanceId,
+          // The window's own kind label (session/weekly/monthly/other) is the most
+          // faithful label the daemon can carry; engine math does not key on it.
+          windows: accountUsageWindows(provider, observedAtMs).map((window) => {
+            const resetAtMs = isoToMs(window.resetsAt);
+            return {
+              kind: window.kind,
+              usedFraction: window.usedPercent / 100,
+              ...(resetAtMs !== undefined ? { resetAtMs } : {}),
+            };
+          }),
+          observedAtMs,
+        });
+      }
+    },
+    Effect.catch((error) => logWarning("pool usage report failed", { detail: error.message })),
   );
 
   const writeCacheFile = (contents: string) =>
@@ -430,11 +372,6 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     configSyncWorker.pipe(
       Effect.catchCause((cause) =>
         Effect.logError("pool config sync worker died", { detail: cause.toString() }),
-      ),
-    ),
-    usageWorker.pipe(
-      Effect.catchCause((cause) =>
-        Effect.logError("pool usage feed worker died", { detail: cause.toString() }),
       ),
     ),
     persistenceWorker.pipe(
@@ -482,6 +419,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
         detail: `pool '${input.poolId}' is unknown or disabled`,
       });
     }
+    yield* reportUsage(new Set(pool.memberInstanceIds));
     const selection = yield* client
       .select(input.poolId, input.threadId)
       .pipe(
@@ -504,6 +442,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
   const listPoolStates: PoolService["Service"]["listPoolStates"] = Effect.gen(function* () {
     const configured = yield* Ref.get(configuredRef);
     if (!configured) return { pools: [] };
+    yield* reportUsage(yield* Ref.get(poolMembersRef));
     const snapshots = yield* client.snapshotAll().pipe(Effect.mapError(toPoolError("snapshotAll")));
     return {
       pools: snapshots.map((snapshot): ProviderPoolState => {

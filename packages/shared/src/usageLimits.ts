@@ -24,6 +24,25 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+// Each covers some models only: Claude's scoped weeks, Antigravity, OpenCode Go, and Cursor.
+const MODEL_WINDOW_ID = /^(seven_day_|gemini-|3p-|go_)|PercentUsed$/;
+// Plans spend credits only past their plan windows, so a credit cap blocks only plans without them.
+const CREDIT_CAP_IDS: ReadonlySet<string> = new Set(["individual", "monthly_spend"]);
+
+/** The windows that limit every model of an account, without those that have already reset. */
+export function accountUsageWindows(
+  provider: ServerProvider,
+  now: number,
+): ReadonlyArray<ServerProviderUsageWindow> {
+  const windows = (provider.usageLimits?.windows ?? []).filter(
+    (window) => !window.modelIds && !window.providerIds && !MODEL_WINDOW_ID.test(window.id),
+  );
+  const planWindows = windows.filter((window) => !CREDIT_CAP_IDS.has(window.id));
+  return (planWindows.length > 0 ? planWindows : windows).filter(
+    (window) => !(Date.parse(window.resetsAt ?? "") <= now),
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -62,13 +81,8 @@ export function exhaustedUsageWindow(
         );
       });
     }
-    case "codex": {
-      // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
-      const hasPlanWindows = windows.some(
-        (window) => window.id === "primary" || window.id === "secondary",
-      );
-      return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
-    }
+    case "codex":
+      return accountUsageWindows(provider, now).find((window) => window.usedPercent >= 100);
     case "opencode":
       return exhausted.find(
         (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
