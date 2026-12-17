@@ -74,6 +74,7 @@ function makeBot(id: string, name: string, archivedAt: string | null = null): Bo
     role: "teammate",
     modelSelection: null,
     planGate: false,
+    reviewGate: false,
     runtimeMode: "full-access",
     lookAround: {
       enabled: false,
@@ -117,6 +118,7 @@ function makeTask({
     outcome: null,
     outcomeDetail: null,
     kind,
+    reviewRound: 0,
     replyExcerpt: null,
     failureDetail: null,
     createdAt,

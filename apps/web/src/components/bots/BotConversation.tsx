@@ -595,6 +595,17 @@ export function BotConversation({
                 );
               case "awaiting_approval":
                 return renderApprovalCard?.(task) ?? null;
+              case "reviewing":
+                // The writer's claims are already in; the verdict is not. Show both honestly:
+                // the report stays visible, marked as still unconfirmed.
+                return (
+                  <>
+                    {task.outcomeDetail !== null ? (
+                      <BotMarkdown text={task.outcomeDetail.summary} streaming={false} />
+                    ) : null}
+                    <StatusLine>{gt`Being checked by a fresh reviewer.`}</StatusLine>
+                  </>
+                );
               case "done":
                 if (task.kind === "chat") {
                   return task.replyExcerpt !== null ? (

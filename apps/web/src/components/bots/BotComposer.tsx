@@ -3,7 +3,6 @@ import type {
   Bot,
   BotTask,
   BotTaskEnqueueInput,
-  BotTaskKind,
   ChatAttachment,
   EnvironmentId,
   ModelSelection,
@@ -213,7 +212,7 @@ export function BotComposer({
     setHighlightedItemId(null);
   };
 
-  const switchKind = (next: BotTaskKind) => {
+  const switchKind = (next: "chat" | "task") => {
     if (next === kind) return;
     setKind(next);
     setTrigger(null);
@@ -598,7 +597,7 @@ export function BotComposer({
                     <MenuPopup align="start" {...composerFloatingLayerProps}>
                       <MenuRadioGroup
                         value={kind}
-                        onValueChange={(value) => switchKind(value as BotTaskKind)}
+                        onValueChange={(value) => switchKind(value as "chat" | "task")}
                       >
                         <MenuRadioItem value="chat">
                           {gt({ context: "bot composer mode" })`Chat`}

@@ -56,6 +56,9 @@ import * as BotChangeEvents from "./BotChangeEvents.ts";
 
 const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
 const MEMORY_PREAMBLE_LIMIT = 8_000;
+// A reviewer and its writer disagree at most this many times before the task closes as it is:
+// beyond that the loop burns tokens on taste, and the owner reads the open question instead.
+const MAX_REVIEW_ROUNDS = 2;
 
 export class BotDispatcher extends Context.Service<
   BotDispatcher,
@@ -85,6 +88,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly plan_gate: number;
+  readonly review_gate: number;
   readonly runtime_mode: string;
   readonly role: string;
   readonly created_at: string;
@@ -118,6 +122,8 @@ interface BotTaskRow {
   readonly reply_to_task_id: string | null;
   readonly delegated_by_task_id: string | null;
   readonly report_for_task_id: string | null;
+  readonly review_round: number;
+  readonly review_for_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
@@ -139,6 +145,7 @@ const decodeModelSelectionJson = Schema.decodeUnknownEffect(ModelSelectionJson);
 const decodeTaskAttachments = Schema.decodeUnknownEffect(Schema.fromJsonString(BotTaskAttachments));
 const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelection));
 const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
+const encodeNullOrModelSelectionJson = Schema.encodeSync(NullOrModelSelectionJson);
 const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const make = Effect.gen(function* () {
@@ -177,6 +184,7 @@ const make = Effect.gen(function* () {
         role: row.role,
         modelSelection,
         planGate: row.plan_gate !== 0,
+        reviewGate: row.review_gate !== 0,
         runtimeMode: row.runtime_mode,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -217,6 +225,8 @@ const make = Effect.gen(function* () {
           ? {}
           : { delegatedByTaskId: row.delegated_by_task_id }),
         ...(row.report_for_task_id === null ? {} : { reportForTaskId: row.report_for_task_id }),
+        reviewRound: row.review_round,
+        ...(row.review_for_task_id === null ? {} : { reviewForTaskId: row.review_for_task_id }),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -247,6 +257,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        review_gate,
         runtime_mode,
         role,
         created_at,
@@ -281,6 +292,8 @@ const make = Effect.gen(function* () {
         reply_to_task_id,
         delegated_by_task_id,
         report_for_task_id,
+        review_round,
+        review_for_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -306,6 +319,8 @@ const make = Effect.gen(function* () {
       UPDATE bot_tasks
       SET status = CASE
         WHEN kind = 'chat' THEN 'active'
+        WHEN kind = 'review' THEN 'active'
+        WHEN review_round > 0 THEN 'active'
         WHEN report_for_task_id IS NOT NULL THEN 'active'
         ELSE ${bot.planGate ? "planning" : "active"}
       END,
@@ -340,6 +355,8 @@ const make = Effect.gen(function* () {
         reply_to_task_id,
         delegated_by_task_id,
         report_for_task_id,
+        review_round,
+        review_for_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -386,6 +403,84 @@ const make = Effect.gen(function* () {
     `.pipe(
       Effect.mapError((cause) =>
         botError("Could not park bot task for approval.", { taskId, cause }),
+      ),
+    );
+    yield* changeEvents.notify;
+  });
+
+  const parkTaskForReview = Effect.fn("BotDispatcher.parkTaskForReview")(function* (
+    task: BotTask,
+    completion: TaskCompletion,
+  ) {
+    // Outcome lands with the park, not with the verdict: the writer's claims are part of what
+    // the reviewer judges, and a crash before the verdict never erases them.
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = 'reviewing',
+          outcome = ${completion.outcome},
+          outcome_detail_json = ${completion.outcomeDetail === null ? null : encodeCompletionReceiptJson(completion.outcomeDetail)},
+          reply_excerpt = ${completion.replyExcerpt},
+          failure_detail = ${completion.failureDetail === null ? null : encodeProviderFailureJson(completion.failureDetail)}
+      WHERE task_id = ${task.id}
+        AND status IN ('planning', 'active')
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not park bot task for review.", { taskId: task.id, cause }),
+      ),
+    );
+
+    const receipt = completion.outcomeDetail;
+    const reviewId = BotTaskId.make(`bot-task:${yield* random.uuidV4().pipe(Effect.orDie)}`);
+    const now = yield* isoNow;
+    yield* sql`
+      INSERT INTO bot_tasks (
+        task_id,
+        bot_id,
+        ordinal,
+        prompt,
+        status,
+        thread_id,
+        plan_text,
+        outcome,
+        outcome_detail_json,
+        kind,
+        reply_excerpt,
+        attachments_json,
+        reply_to_task_id,
+        delegated_by_task_id,
+        report_for_task_id,
+        review_round,
+        review_for_task_id,
+        model_selection_json,
+        created_at,
+        completed_at
+      )
+      SELECT
+        ${reviewId},
+        ${task.botId},
+        COALESCE(MAX(ordinal), 0) + 1,
+        ${renderReviewPrompt(task, receipt)},
+        'queued',
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        'review',
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        ${task.reviewRound},
+        ${task.id},
+        ${task.modelSelection === undefined ? null : encodeNullOrModelSelectionJson(task.modelSelection)},
+        ${now},
+        NULL
+      FROM bot_tasks
+      WHERE bot_id = ${task.botId}
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not queue the bot review task.", { taskId: task.id, cause }),
       ),
     );
     yield* changeEvents.notify;
@@ -483,8 +578,11 @@ const make = Effect.gen(function* () {
     const targetRuntimeMode =
       task.kind === "chat" ? ("approval-required" as const) : bot.runtimeMode;
     // Gated tasks need per-phase deterministic ids: reusing the planning id would replay the
-    // planning turn instead of accepting the owner-approved execution message.
-    const idSuffix = mode === "plan" || task.plan !== null ? `:${mode}` : "";
+    // planning turn instead of accepting the owner-approved execution message. Revision rounds
+    // salt the same way: a task sent back by review must not replay the turn the verdict rejected.
+    const idSuffix =
+      (mode === "plan" || task.plan !== null ? `:${mode}` : "") +
+      (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
     const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
     const { homeDir, memory } = yield* prepareHome(bot);
@@ -638,7 +736,12 @@ const make = Effect.gen(function* () {
     // An answer belongs to the thread its question ran in — never to whatever unrelated task
     // happened to run latest. Only without either pointer does the kind's latest thread apply.
     const inheritedThreadId = task.threadId ?? replyThreadId;
-    const candidateThreadId = inheritedThreadId ?? (yield* latestBotThreadId(bot.id, task.kind));
+    // A review must start without the writer's context: reusing the latest thread would hand the
+    // reviewer the same session that produced the work, and the verdict stops being fresh. Only a
+    // crash-retried review keeps its own thread, which is recovery rather than inheritance.
+    const candidateThreadId =
+      inheritedThreadId ??
+      (task.kind === "review" ? undefined : yield* latestBotThreadId(bot.id, task.kind));
 
     if (candidateThreadId !== undefined) {
       const shell = yield* usableShell(bot, candidateThreadId);
@@ -953,10 +1056,21 @@ const make = Effect.gen(function* () {
         });
       }
       if (terminal !== null) {
+        // The review gate intercepts a finishing task before its verdict: failed or cancelled work
+        // has nothing to approve, chat and reviews themselves never recurse, and after the round
+        // ceiling the task closes as it stands instead of looping on taste.
+        const reviewable =
+          terminal.artifact.type === "finish" &&
+          terminal.artifact.status === "done" &&
+          bot.reviewGate &&
+          task.kind === "task" &&
+          task.reviewRound < MAX_REVIEW_ROUNDS;
         const recordTerminal =
           terminal.artifact.type === "park"
             ? parkTaskForApproval(task.id, terminal.artifact.plan)
-            : completeTask(task.id, terminal.artifact.status, terminal.artifact.completion);
+            : reviewable
+              ? parkTaskForReview(task, terminal.artifact.completion)
+              : completeTask(task.id, terminal.artifact.status, terminal.artifact.completion);
         const terminalWritten = yield* recordTerminal.pipe(
           Effect.as(true),
           Effect.catchCauseIf(
@@ -1018,6 +1132,46 @@ const make = Effect.gen(function* () {
     readonly delegating_bot_id: string;
   }
 
+  // The reviewer reads the work, never the writing session: its prompt carries the assignment
+  // and the writer's own completion claims, and the verdict it owes is a fresh completion receipt
+  // rather than a conversation about one.
+  const renderReviewPrompt = (task: BotTask, receipt: CompletionReceipt | null): string => {
+    const excerpt =
+      task.prompt.length <= REPORT_PROMPT_EXCERPT_LIMIT
+        ? task.prompt
+        : `${task.prompt.slice(0, REPORT_PROMPT_EXCERPT_LIMIT)}
+[truncated]`;
+    const lines: Array<string> = [
+      "Review finished work you did not write. You have no memory of doing it; judge it as an outsider.",
+      "",
+      "What was assigned:",
+      excerpt,
+      "",
+    ];
+    if (receipt !== null) {
+      lines.push(`The writer claims: ${receipt.summary}`);
+      if (receipt.verification !== null) {
+        lines.push(`Claimed verification: ${receipt.verification}`);
+      }
+      if (receipt.remainingRisks !== null) {
+        lines.push(`Stated remaining risks: ${receipt.remainingRisks}`);
+      }
+    } else {
+      lines.push(
+        "The writer ended without a completion receipt, so nothing about the work is verified.",
+      );
+    }
+    lines.push(
+      "",
+      "Verify the claims against reality: read the changed code, run the checks the task implies, and look for what the report does not mention. Do not take the summary at its word.",
+      "",
+      "End with a completion receipt of your own:",
+      "- outcome verified means the work truly finishes the assignment; your verification names what you checked yourself.",
+      "- outcome failed means something is wrong or missing; your summary lists exactly what must change, concrete enough to act on without asking you.",
+    );
+    return lines.join("\n");
+  };
+
   const renderReportPrompt = (
     row: OwedReportRow,
     receipt: CompletionReceipt | null,
@@ -1060,6 +1214,114 @@ const make = Effect.gen(function* () {
     );
     return lines.join("\n");
   };
+
+  interface OwedReviewRow {
+    readonly task_id: string;
+    readonly bot_id: string;
+    readonly review_round: number;
+    readonly review_task_id: string;
+    readonly review_outcome: string | null;
+    readonly review_detail_json: string | null;
+  }
+
+  // Reviews decide their task exactly once: the scan keys on the parked 'reviewing' state, so a
+  // verdict already applied simply stops matching — no marker column to keep in sync.
+  const reconcileReviews = Effect.fn("BotDispatcher.reconcileReviews")(function* () {
+    const owed = yield* sql<OwedReviewRow>`
+      SELECT
+        t.task_id,
+        t.bot_id,
+        t.review_round,
+        r.task_id AS review_task_id,
+        r.outcome AS review_outcome,
+        r.outcome_detail_json AS review_detail_json
+      FROM bot_tasks t
+      JOIN bot_tasks r ON r.review_for_task_id = t.task_id
+      WHERE t.status = 'reviewing'
+        AND r.status IN ('done', 'failed', 'cancelled')
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not scan for owed bot verdicts.", { cause })),
+    );
+    if (owed.length === 0) return;
+    const now = yield* isoNow;
+    const woken = new Set<BotId>();
+    for (const row of owed) {
+      const botId = BotId.make(row.bot_id);
+      const taskId = BotTaskId.make(row.task_id);
+      const receipt =
+        row.review_detail_json === null
+          ? null
+          : yield* decodeCompletionReceiptJson(row.review_detail_json).pipe(
+              Effect.orElseSucceed(() => null),
+            );
+      if (row.review_outcome === "verified") {
+        yield* sql`
+          UPDATE bot_tasks
+          SET status = 'done',
+              completed_at = ${now}
+          WHERE task_id = ${taskId}
+            AND status = 'reviewing'
+        `.pipe(
+          Effect.mapError((cause) =>
+            botError("Could not close a reviewed bot task.", { taskId, cause }),
+          ),
+        );
+        continue;
+      }
+      const nextRound = row.review_round + 1;
+      if (nextRound >= MAX_REVIEW_ROUNDS) {
+        // The rounds are spent: closing unverified is honest about a verdict the work never
+        // earned, and the owner reads the open disagreement instead of funding a third loop.
+        yield* sql`
+          UPDATE bot_tasks
+          SET status = 'done',
+              outcome = 'completed_unverified',
+              completed_at = ${now}
+          WHERE task_id = ${taskId}
+            AND status = 'reviewing'
+        `.pipe(
+          Effect.mapError((cause) =>
+            botError("Could not close a review-exhausted bot task.", { taskId, cause }),
+          ),
+        );
+        continue;
+      }
+      const feedback =
+        receipt === null
+          ? "The review ended without a verdict receipt; treat the work as unverified and finish it properly."
+          : receipt.summary;
+      yield* sql`
+        UPDATE bot_tasks
+        SET status = 'queued',
+            prompt = prompt || ${`
+
+Review round ${nextRound} sent this back: ${feedback}`},
+            review_round = ${nextRound},
+            outcome = NULL,
+            outcome_detail_json = NULL,
+            reply_excerpt = NULL,
+            started_at = NULL,
+            completed_at = NULL
+        WHERE task_id = ${taskId}
+          AND status = 'reviewing'
+      `.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not send a bot task back for revision.", { taskId, cause }),
+        ),
+      );
+      woken.add(botId);
+    }
+    yield* changeEvents.notify;
+    for (const reviewBotId of woken) {
+      yield* wake(reviewBotId).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("bot revision wake failed", { botId: reviewBotId, cause }),
+        ),
+        FiberSet.run(watcherFibers),
+      );
+    }
+  });
 
   const reconcileReports = Effect.fn("BotDispatcher.reconcileReports")(function* () {
     const owed = yield* sql<OwedReportRow>`
@@ -1180,6 +1442,11 @@ const make = Effect.gen(function* () {
         Effect.logWarning("bot report reconciliation failed", { cause }),
       ),
     );
+    yield* reconcileReviews().pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("bot review reconciliation failed", { cause }),
+      ),
+    );
     const bot = yield* loadBot(botId);
     while (true) {
       const active = yield* findOccupyingTask(botId);
@@ -1268,7 +1535,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql<{ readonly bot_id: string }>`
       SELECT DISTINCT bot_id
       FROM bot_tasks
-      WHERE status IN ('planning', 'active', 'queued')
+      WHERE status IN ('planning', 'active', 'queued', 'reviewing')
     `.pipe(NodeSqliteClient.readOnly);
     yield* Effect.forEach(
       rows,

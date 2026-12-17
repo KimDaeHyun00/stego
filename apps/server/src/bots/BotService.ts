@@ -175,6 +175,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly plan_gate: number;
+  readonly review_gate: number;
   readonly runtime_mode: string;
   readonly role: string;
   readonly look_around_json: string | null;
@@ -202,6 +203,8 @@ interface BotTaskRow {
   readonly reply_to_task_id: string | null;
   readonly delegated_by_task_id: string | null;
   readonly report_for_task_id: string | null;
+  readonly review_round: number;
+  readonly review_for_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
@@ -254,6 +257,7 @@ const make = Effect.gen(function* () {
         role: row.role,
         modelSelection,
         planGate: row.plan_gate !== 0,
+        reviewGate: row.review_gate !== 0,
         runtimeMode: row.runtime_mode,
         lookAround: {
           ...(lookAroundSettingsFromJson(row.look_around_json) ?? {
@@ -306,6 +310,8 @@ const make = Effect.gen(function* () {
           ? {}
           : { delegatedByTaskId: row.delegated_by_task_id }),
         ...(row.report_for_task_id === null ? {} : { reportForTaskId: row.report_for_task_id }),
+        reviewRound: row.review_round,
+        ...(row.review_for_task_id === null ? {} : { reviewForTaskId: row.review_for_task_id }),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -336,6 +342,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        review_gate,
         runtime_mode,
         role,
         look_around_json,
@@ -372,6 +379,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         plan_gate,
+        review_gate,
         runtime_mode,
         role,
         look_around_json,
@@ -430,6 +438,7 @@ const make = Effect.gen(function* () {
       role,
       modelSelection: input.modelSelection ?? null,
       planGate: input.planGate ?? false,
+      reviewGate: input.reviewGate ?? false,
       runtimeMode: input.runtimeMode ?? "full-access",
       // New bots start with look-around off: scanning spends tokens on a schedule, so it is
       // the owner's explicit choice, never a default they did not ask for.
@@ -465,6 +474,7 @@ const make = Effect.gen(function* () {
             model_selection_json:
               bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
             plan_gate: bot.planGate ? 1 : 0,
+            review_gate: bot.reviewGate ? 1 : 0,
             runtime_mode: bot.runtimeMode,
             created_at: bot.createdAt,
             updated_at: bot.updatedAt,
@@ -549,6 +559,7 @@ const make = Effect.gen(function* () {
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
       planGate: input.planGate ?? existing.planGate,
+      reviewGate: input.reviewGate ?? existing.reviewGate,
       runtimeMode: input.runtimeMode ?? existing.runtimeMode,
       avatarHue: input.avatarHue ?? existing.avatarHue,
       updatedAt: now,
@@ -578,6 +589,7 @@ const make = Effect.gen(function* () {
               role = ${bot.role},
               model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
               plan_gate = ${bot.planGate ? 1 : 0},
+              review_gate = ${bot.reviewGate ? 1 : 0},
               runtime_mode = ${bot.runtimeMode},
               look_around_json = ${encodeLookAroundSettingsJson(lookAroundSettings)},
               look_around_next_run_at = ${lookAroundNextRunAt},
@@ -620,6 +632,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -660,6 +674,8 @@ const make = Effect.gen(function* () {
         reply_to_task_id,
         delegated_by_task_id,
         report_for_task_id,
+        review_round,
+        review_for_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -748,6 +764,8 @@ const make = Effect.gen(function* () {
         reply_to_task_id,
         delegated_by_task_id,
         report_for_task_id,
+        review_round,
+        review_for_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -922,6 +940,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1046,6 +1066,8 @@ const make = Effect.gen(function* () {
             reply_to_task_id,
             delegated_by_task_id,
             report_for_task_id,
+            review_round,
+            review_for_task_id,
             model_selection_json,
             created_at,
             started_at,
@@ -1093,6 +1115,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1138,6 +1162,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1173,6 +1199,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1234,6 +1262,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1293,6 +1323,8 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          review_round,
+          review_for_task_id,
           model_selection_json,
           created_at,
           started_at,

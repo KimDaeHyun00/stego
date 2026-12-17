@@ -46,7 +46,7 @@ import {
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
-import { BotId, BotRole, BotTaskId, BotTaskKind, BotTaskStatus } from "./bot.ts";
+import { BotId, BotRole, BotTaskId, BotTaskStatus } from "./bot.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -1145,7 +1145,7 @@ export const OrchestratorMcpBotSendInput = Schema.Struct({
       "Everything the teammate needs: it sees no part of this conversation. Quote files or diffs instead of pointing back here.",
   }),
   kind: Schema.optional(
-    BotTaskKind.annotate({
+    Schema.Literals(["chat", "task"]).annotate({
       description:
         "'task' (default) assigns tracked work in the teammate's project workspace. 'chat' asks it something read-only.",
     }),

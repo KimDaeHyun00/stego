@@ -66,6 +66,8 @@ function BotTaskRow({
         return gt({ context: "bot task status" })`Working`;
       case "awaiting_approval":
         return gt({ context: "bot task status" })`Awaiting approval`;
+      case "reviewing":
+        return gt({ context: "bot task status" })`In review`;
       case "done":
         return gt({ context: "bot task status" })`Done`;
       case "failed":

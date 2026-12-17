@@ -594,6 +594,11 @@ export function BotSettingsSheet({
     if (result._tag !== "Success") reportFailure(gt`Could not change plan approval.`, result);
   };
 
+  const setReviewGate = async (reviewGate: boolean) => {
+    const result = await updateBot({ environmentId, input: { id: bot.id, reviewGate } });
+    if (result._tag !== "Success") reportFailure(gt`Could not change the review gate.`, result);
+  };
+
   const setRuntimeMode = async (runtimeMode: RuntimeMode) => {
     const result = await updateBot({ environmentId, input: { id: bot.id, runtimeMode } });
     if (result._tag !== "Success") reportFailure(gt`Could not change the permission mode.`, result);
@@ -968,6 +973,13 @@ export function BotSettingsSheet({
                   checked={bot.planGate}
                   disabled={!editable}
                   onCheckedChange={(checked) => void setPlanGate(checked)}
+                />
+                <SettingsToggleRow
+                  icon={<FileTextIcon aria-hidden className="size-4" />}
+                  label={<T>Review finished work</T>}
+                  checked={bot.reviewGate}
+                  disabled={!editable}
+                  onCheckedChange={(checked) => void setReviewGate(checked)}
                 />
                 <BotRuntimeModeRow
                   value={bot.runtimeMode}

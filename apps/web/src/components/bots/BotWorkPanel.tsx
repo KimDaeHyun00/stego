@@ -226,6 +226,8 @@ function statusBadgeVariant(status: BotTask["status"]) {
       return "info" as const;
     case "awaiting_approval":
       return "warning" as const;
+    case "reviewing":
+      return "info" as const;
     case "done":
       return "success" as const;
     case "failed":
@@ -272,6 +274,8 @@ export function BotWorkPanel({
         return gt({ context: "bot task status" })`Working`;
       case "awaiting_approval":
         return gt({ context: "bot task status" })`Awaiting approval`;
+      case "reviewing":
+        return gt({ context: "bot task status" })`In review`;
       case "done":
         return gt({ context: "bot task status" })`Done`;
       case "failed":

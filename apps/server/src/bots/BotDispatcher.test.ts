@@ -769,6 +769,7 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         role: "teammate",
         modelSelection: null,
         planGate: false,
+        reviewGate: false,
         runtimeMode: "full-access",
         lookAround: {
           enabled: false,
@@ -793,6 +794,7 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         outcome: null,
         outcomeDetail: null,
         kind: "task",
+        reviewRound: 0,
         replyExcerpt: null,
         failureDetail: null,
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -1466,4 +1468,134 @@ it.effect("a cancelled delegated task still owes its report", () =>
       assert.include(report.prompt, "cancelled");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a review-gated task parks, a fresh review approves it, and the task closes done", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const writerReceipt = `The work is finished.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"Shipped the feature.","verification":"Ran the tests.","remainingRisks":null}
+\`\`\``;
+    const verdictReceipt = `I checked the work myself.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"The work truly finishes the assignment.","verification":"Read the diff and reran the tests.","remainingRisks":null}
+\`\`\``;
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyTextForRun: (runId) => (runId === firstRunId ? writerReceipt : verdictReceipt),
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          projectId,
+          reviewGate: true,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+
+      yield* enqueue(bots, { botId: bot.id, prompt: "ship the feature" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      const work = tasks.find((task) => task.kind === "task");
+      const review = tasks.find((task) => task.kind === "review");
+      assert.ok(work !== undefined);
+      assert.ok(review !== undefined);
+      assert.strictEqual(work.status, "done");
+      assert.strictEqual(work.outcome, "verified");
+      assert.strictEqual(work.outcomeDetail?.summary, "Shipped the feature.");
+      assert.strictEqual(review.reviewForTaskId, work.id);
+      assert.strictEqual(review.status, "done");
+
+      // The review ran in its own session: the writer's thread never carried the verdict.
+      const launchInputs = yield* Ref.get(launches);
+      assert.strictEqual(launchInputs.length, 2);
+      const reviewText = launchInputs[1]?.initialMessage?.text ?? "";
+      assert.include(reviewText, "Review finished work you did not write");
+      assert.include(reviewText, "ship the feature");
+      assert.include(reviewText, "Shipped the feature.");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "a rejected review sends the task back with feedback and the round limit ends the loop",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const writerReceipt = `The work is finished.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"Shipped the feature.","verification":"Ran the tests.","remainingRisks":null}
+\`\`\``;
+      const rejectionReceipt = `The work is incomplete.
+
+\`\`\`receipt json
+{"outcome":"failed","summary":"The migration is missing the index the task asked for.","verification":null,"remainingRisks":null}
+\`\`\``;
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "completed",
+        // Every reviewer turn rejects; only the original writing turn claims completion.
+        replyTextForRun: (runId) =>
+          runId === firstRunId || runId === continuedRunId ? writerReceipt : rejectionReceipt,
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(
+          yield* decodeCreate({
+            name: "Ada",
+            projectId,
+            reviewGate: true,
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+          }),
+        )).bot;
+
+        yield* enqueue(bots, { botId: bot.id, prompt: "ship the feature" });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+
+        const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        const work = tasks.find((task) => task.kind === "task");
+        assert.ok(work !== undefined);
+        // Every revision gets rejected, so the round ceiling closes the task unverified rather
+        // than funding an endless writer-reviewer disagreement.
+        assert.strictEqual(work.status, "done");
+        assert.strictEqual(work.outcome, "completed_unverified");
+        assert.strictEqual(work.reviewRound, 1);
+        assert.include(work.prompt, "Review round 1 sent this back");
+        assert.include(work.prompt, "migration is missing the index");
+
+        const reviews = tasks.filter((task) => task.kind === "review");
+        assert.strictEqual(reviews.length, 2);
+        assert.ok(reviews.every((review) => review.reviewForTaskId === work.id));
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

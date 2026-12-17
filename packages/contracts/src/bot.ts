@@ -108,6 +108,7 @@ export const Bot = Schema.Struct({
   modelSelection: Schema.NullOr(ModelSelection),
   /** Opt-in gate: tasks must win owner approval of their plan before execution. */
   planGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  reviewGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * How far the bot's unattended task work may go before a human approves each step. Rows
    * predating the setting read as full access, which is what task dispatch always was; chat
@@ -132,6 +133,7 @@ export const BotTaskStatus = Schema.Literals([
   "planning",
   "awaiting_approval",
   "active",
+  "reviewing",
   "done",
   "failed",
   "cancelled",
@@ -154,7 +156,7 @@ export type BotTaskAttachments = typeof BotTaskAttachments.Type;
  * `chat` is a plain exchange with the bot — no plan, no completion receipt. `task` is assigned
  * work the queue tracks end to end. Rows and requests predating the split mean `task`.
  */
-export const BotTaskKind = Schema.Literals(["chat", "task"]);
+export const BotTaskKind = Schema.Literals(["chat", "task", "review"]);
 export type BotTaskKind = typeof BotTaskKind.Type;
 
 export const BotTask = Schema.Struct({
@@ -196,6 +198,10 @@ export const BotTask = Schema.Struct({
    * reading the bot's live setting. JSON null means the owner chose Automatic.
    */
   modelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  /** Revision cycles the review gate sent this task through; reviews never loop forever. */
+  reviewRound: Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  /** The finished task this review inspects; set only on rows of kind 'review'. */
+  reviewForTaskId: Schema.optionalKey(BotTaskId),
   createdAt: IsoDateTime,
   /** When execution actually began — the claim moment, not the enqueue. Null while queued and on rows predating the column. */
   startedAt: Schema.NullOr(IsoDateTime),
@@ -360,6 +366,8 @@ export const BotCreateInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   /** Missing keeps the zero-config path: tasks execute without a plan approval gate. */
   planGate: Schema.optional(Schema.Boolean),
+  /** Missing completes work without a fresh-thread review verdict. */
+  reviewGate: Schema.optional(Schema.Boolean),
   /** Missing runs unattended work with full access, as task dispatch always has. */
   runtimeMode: Schema.optional(RuntimeMode),
   /** Omit on creation to let the server pick a hue. */
@@ -378,6 +386,7 @@ export const BotUpdateInput = Schema.Struct({
   /** Null clears the override; absent keeps it. */
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   planGate: Schema.optional(Schema.Boolean),
+  reviewGate: Schema.optional(Schema.Boolean),
   runtimeMode: Schema.optional(RuntimeMode),
   /** Only the settings fields; the bookkeeping the server owns is never part of an update. */
   lookAround: Schema.optional(BotLookAroundSettings),
@@ -423,8 +432,8 @@ export type BotSubscriptionSnapshot = typeof BotSubscriptionSnapshot.Type;
 export const BotTaskEnqueueInput = Schema.Struct({
   botId: BotId,
   prompt: TrimmedNonEmptyString,
-  /** Absent means `task`, so older clients keep their tracked-work behavior. */
-  kind: Schema.optional(BotTaskKind),
+  /** Absent means `task`, so older clients keep their tracked-work behavior. Reviews are server-written only. */
+  kind: Schema.optional(Schema.Literals(["chat", "task"])),
   /** Newly uploaded pending attachments the server claims durably for the task. */
   attachments: Schema.optionalKey(BotTaskAttachments),
   /** Promoting one of the bot's own chat messages reuses that task's attachments instead of claiming. */

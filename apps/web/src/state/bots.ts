@@ -202,7 +202,7 @@ export function botComposerReplyKey(environmentId: string, botId: string, taskId
 }
 
 const drafts = new Map<string, BotDraft>();
-const kinds = new Map<string, BotTaskKind>();
+const kinds = new Map<string, "chat" | "task">();
 const listeners = new Set<() => void>();
 
 function notifyComposerDrafts() {
@@ -237,11 +237,11 @@ export function patchBotDraft(key: string, patch: Partial<BotDraft>): void {
   notifyComposerDrafts();
 }
 
-export function getBotKind(parentKey: string): BotTaskKind {
+export function getBotKind(parentKey: string): "chat" | "task" {
   return kinds.get(parentKey) ?? "chat";
 }
 
-function setBotKind(parentKey: string, kind: BotTaskKind): void {
+function setBotKind(parentKey: string, kind: "chat" | "task"): void {
   if (kind === "chat") kinds.delete(parentKey);
   else kinds.set(parentKey, kind);
   notifyComposerDrafts();
@@ -253,5 +253,5 @@ export function useBotComposerDraft(key: string): BotDraft {
 
 export function useBotComposerKind(parentKey: string) {
   const kind = useSyncExternalStore(subscribeComposerDrafts, () => getBotKind(parentKey));
-  return [kind, (next: BotTaskKind) => setBotKind(parentKey, next)] as const;
+  return [kind, (next: "chat" | "task") => setBotKind(parentKey, next)] as const;
 }
