@@ -99,20 +99,18 @@ export function BotLookAroundPage({
   const lookNow = async () => {
     if (scanStarting) return;
     setScanStarting(true);
-    try {
-      const result = await runNow({ environmentId, input: { botId: bot.id } });
-      if (result._tag === "Success") {
-        toastManager.add({
-          type: "success",
-          title: result.value.started
-            ? gt`The bot is looking around. Suggestions appear on your home.`
-            : gt`A scan is already running.`,
-        });
-      } else if (!isAtomCommandInterrupted(result)) {
-        toastManager.add({ type: "error", title: gt`Could not start the scan.` });
-      }
-    } finally {
+    const result = await runNow({ environmentId, input: { botId: bot.id } }).finally(() => {
       setScanStarting(false);
+    });
+    if (result._tag === "Success") {
+      toastManager.add({
+        type: "success",
+        title: result.value.started
+          ? gt`The bot is looking around. Suggestions appear on your home.`
+          : gt`A scan is already running.`,
+      });
+    } else if (!isAtomCommandInterrupted(result)) {
+      toastManager.add({ type: "error", title: gt`Could not start the scan.` });
     }
   };
 

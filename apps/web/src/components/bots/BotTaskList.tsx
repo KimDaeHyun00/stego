@@ -217,23 +217,21 @@ export function BotTaskList({
     const prompt = assignmentPrompt.trim();
     if (!assignmentBot || prompt === "" || submittingAssignment) return;
     setSubmittingAssignment(true);
-    try {
-      const result = await assignTask({
-        environmentId,
-        input: { botId: assignmentBot.id, prompt, kind: "task" },
-      });
-      if (result._tag !== "Success") {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not hand the work to ${{ bot: assignmentBot.name }}.`,
-        });
-        return;
-      }
-      setAssignmentPrompt("");
-      setAssigning(false);
-    } finally {
+    const result = await assignTask({
+      environmentId,
+      input: { botId: assignmentBot.id, prompt, kind: "task" },
+    }).finally(() => {
       setSubmittingAssignment(false);
+    });
+    if (result._tag !== "Success") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not hand the work to ${{ bot: assignmentBot.name }}.`,
+      });
+      return;
     }
+    setAssignmentPrompt("");
+    setAssigning(false);
   };
 
   return (

@@ -631,7 +631,9 @@ const firstSymlinkEscape = (root: CanonicalPath, paths: ReadonlyArray<string>): 
       current = NodePath.join(current, segment);
       const stat = NodeFS.lstatSync(current, { throwIfNoEntry: false });
       if (stat === undefined) break;
-      if (!stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) continue;
+      // A directory replaced by a file no longer has any children to inspect.
+      if (!stat.isSymbolicLink()) break;
       if (index < segments.length - 1) return path;
       try {
         const target = NodeFS.readlinkSync(current);

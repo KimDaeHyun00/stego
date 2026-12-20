@@ -186,26 +186,24 @@ function HomeSuggestionsSection({
   const act = async (suggestion: BotSuggestion, action: "start" | "dismiss") => {
     if (pendingIds.has(suggestion.id)) return;
     setPendingIds((ids) => new Set(ids).add(suggestion.id));
-    try {
-      const command = action === "start" ? startSuggestion : dismissSuggestion;
-      const result = await command({
-        environmentId,
-        input: { id: suggestion.id },
-      });
-      if (result._tag !== "Success") {
-        toastManager.add({
-          type: "error",
-          title:
-            action === "start"
-              ? gt`Could not start the suggestion.`
-              : gt`Could not dismiss the suggestion.`,
-        });
-      }
-    } finally {
+    const command = action === "start" ? startSuggestion : dismissSuggestion;
+    const result = await command({
+      environmentId,
+      input: { id: suggestion.id },
+    }).finally(() => {
       setPendingIds((ids) => {
         const next = new Set(ids);
         next.delete(suggestion.id);
         return next;
+      });
+    });
+    if (result._tag !== "Success") {
+      toastManager.add({
+        type: "error",
+        title:
+          action === "start"
+            ? gt`Could not start the suggestion.`
+            : gt`Could not dismiss the suggestion.`,
       });
     }
   };
@@ -478,21 +476,19 @@ export function BotsHome({
     const prompt = draft.trim();
     if (prompt === "" || pickedBot === undefined || sending) return;
     setSending(true);
-    try {
-      const result = await enqueueTask({
-        environmentId,
-        input: { botId: pickedBot.id, prompt, kind: "task" },
-      });
-      if (result._tag === "Success") {
-        setDraft("");
-      } else {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not hand the work to ${{ bot: pickedBot.name }}.`,
-        });
-      }
-    } finally {
+    const result = await enqueueTask({
+      environmentId,
+      input: { botId: pickedBot.id, prompt, kind: "task" },
+    }).finally(() => {
       setSending(false);
+    });
+    if (result._tag === "Success") {
+      setDraft("");
+    } else {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not hand the work to ${{ bot: pickedBot.name }}.`,
+      });
     }
   };
 

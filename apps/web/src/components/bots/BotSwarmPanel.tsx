@@ -412,7 +412,7 @@ function SwarmComposer({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!ready || disabled) return;
-    idempotencyKey.current ??= newSwarmIdempotencyKey();
+    if (idempotencyKey.current === null) idempotencyKey.current = newSwarmIdempotencyKey();
     setSending(true);
     const result = await startSwarm({
       environmentId,
