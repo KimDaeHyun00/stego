@@ -3194,6 +3194,8 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__stego__stego_environment_links",
   "mcp__stego__stego_mcp_servers_read",
   "mcp__stego__stego_theme_read",
+  "mcp__stego__bot_list",
+  "mcp__stego__bot_tasks",
   "mcp__stego__html_preview",
   "mcp__stego__html_render",
   "mcp__stego__send_to_user",
