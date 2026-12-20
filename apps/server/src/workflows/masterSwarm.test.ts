@@ -168,6 +168,12 @@ const fakeAgents = (withIntegration = true) => {
         }),
       ...(withIntegration
         ? {
+            previewSwarm: () =>
+              Effect.succeed({
+                status: "candidate" as const,
+                fingerprint: "reviewed-tree",
+                patch: "+changed",
+              }),
             integrateSwarm: (input: SwarmIntegrationInput) =>
               Effect.gen(function* () {
                 if (yield* SqlClient.SafeIntegers) {
@@ -651,6 +657,57 @@ it.effect("v1 approval never integrates successful worker worktrees", () =>
         assert.isFalse(detail.steps.some((step) => step.name === "integrate"));
       }),
       [masterSwarmWorkflowV1, masterSwarmWorkflow],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("review requires a new verdict after correcting only the rejected worker", () =>
+  Effect.gen(function* () {
+    const { agents, boot, workflowStore } = yield* harness();
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const run = yield* workflows.start(
+          MASTER_SWARM_WORKFLOW,
+          { ...startInput(), reviewModel: model },
+          { idempotencyKey: "review", version: MASTER_SWARM_VERSION },
+        );
+        const id = run.runId;
+        yield* agents.started(id, "plan/0");
+        yield* agents.end(id, "plan/0", { reply: "planned", output: asJson(approvedPlan) });
+        yield* waitForQuestion(workflowStore(), workflows, id, "approve-plan");
+        yield* workflows.answer(id, "approve-plan", { choice: "approve" });
+        for (const name of ["one", "two"]) {
+          yield* agents.started(id, firstTurn(name));
+          yield* agents.end(id, firstTurn(name), { reply: name + " draft" });
+        }
+        const first = yield* agents.started(id, "review/1/0");
+        assert.include(first.prompt, "+changed");
+        yield* agents.end(id, "review/1/0", {
+          reply: "reject",
+          output: { approved: false, feedback: "fix one", repairJobs: ["one"] },
+        });
+        const fix = yield* agents.started(id, "correct/one/0");
+        assert.isDefined(fix.thread);
+        assert.include(fix.prompt, "fix one");
+        yield* agents.end(id, "correct/one/0", { reply: "one corrected" });
+        const second = yield* agents.started(id, "review/2/0");
+        assert.isUndefined(second.thread);
+        assert.include(second.prompt, "one corrected");
+        assert.lengthOf(agents.integrations, 0);
+        yield* agents.end(id, "review/2/0", {
+          reply: "accepted",
+          output: { approved: true, feedback: "passes", repairJobs: [] },
+        });
+        const done = yield* workflows.waitFor(id, status("completed"));
+        assert.equal(
+          (done.result as { jobs: Array<{ value: string }> }).jobs[0]?.value,
+          "one corrected",
+        );
+        assert.equal(agents.integrations[0]?.reviewedCandidate, "reviewed-tree");
+        assert.lengthOf(agents.integrations, 1);
+      }),
+      [masterSwarmWorkflow],
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

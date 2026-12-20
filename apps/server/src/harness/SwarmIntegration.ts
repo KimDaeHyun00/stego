@@ -17,6 +17,7 @@ export interface SwarmIntegrationJobInput {
 export interface SwarmIntegrationInput {
   readonly runId: string;
   readonly projectRoot: string;
+  readonly reviewedCandidate?: string;
   readonly baseRef: string;
   readonly jobs: ReadonlyArray<SwarmIntegrationJobInput>;
 }
@@ -705,9 +706,26 @@ const resultFromFailure = (cause: unknown): SwarmIntegrationResult => {
   };
 };
 
+export interface ReviewCandidate {
+  readonly status: "candidate";
+  readonly fingerprint: string;
+  readonly patch: string;
+}
+
+export const previewSwarm = (input: SwarmIntegrationInput) => prepareIntegration(input, true);
+
 export async function integrateSwarm(
   input: SwarmIntegrationInput,
 ): Promise<SwarmIntegrationResult> {
+  const result = await prepareIntegration(input, false);
+  if (result.status === "candidate") throw new Error("Unexpected uncommitted review candidate");
+  return result;
+}
+
+async function prepareIntegration(
+  input: SwarmIntegrationInput,
+  preview: boolean,
+): Promise<SwarmIntegrationResult | ReviewCandidate> {
   let temporary: string | undefined;
   try {
     const validated = validateInput(input);
@@ -834,6 +852,8 @@ export async function integrateSwarm(
 
     const allPaths = uniqueSorted(changes.flatMap((worker) => worker.paths));
     if (allPaths.length === 0) {
+      if (input.reviewedCandidate !== undefined)
+        blocked("Reviewed changes disappeared before integration.");
       if (existing !== null) blocked(notReplayReason(branch));
       return { status: "unchanged", branch: null, commit: null, paths: [], reason: null };
     }
@@ -875,9 +895,43 @@ export async function integrateSwarm(
     if (!oidPattern.test(tree)) {
       blocked("git wrote an invalid integrated tree.");
     }
+    const candidateId = baseCommit + ":" + tree;
+    if (input.reviewedCandidate !== undefined && input.reviewedCandidate !== candidateId) {
+      blocked(
+        "Changes or base commit differ from the reviewed candidate. Review again before integrating.",
+      );
+    }
     if (tree === baseTree) {
       if (existing !== null) blocked(notReplayReason(branch));
       return { status: "unchanged", branch: null, commit: null, paths: [], reason: null };
+    }
+    if (preview) {
+      const { stdout: patch } = await runGit(
+        context,
+        project.root.path,
+        "inspect the staged swarm patch",
+        [
+          "diff",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-color",
+          "--no-renames",
+          baseCommit,
+          tree,
+          "--",
+        ],
+      );
+      if (
+        !patch.trim() ||
+        patch.length > 64000 ||
+        patch.includes("\uFFFD") ||
+        /^Binary files /m.test(patch)
+      ) {
+        blocked(
+          "The complete patch cannot be reviewed as text. Split the work or review it manually.",
+        );
+      }
+      return { status: "candidate", fingerprint: candidateId, patch };
     }
     if (existing !== null) {
       if (existing.tree !== tree) blocked(notReplayReason(branch));

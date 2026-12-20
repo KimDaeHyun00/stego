@@ -24,7 +24,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { integrateSwarm as integrateSwarmGit } from "../harness/SwarmIntegration.ts";
+import {
+  integrateSwarm as integrateSwarmGit,
+  previewSwarm as previewSwarmGit,
+} from "../harness/SwarmIntegration.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -224,7 +227,7 @@ const make = Effect.gen(function* () {
     return { id: job.id, cwd: shell.worktreePath, paths: [...job.paths] };
   });
 
-  const integrateSwarm = Effect.fn("WorkflowAgentThreads.integrateSwarm")(function* (
+  const integrationInput = Effect.fn("WorkflowAgentThreads.integrationInput")(function* (
     input: SwarmIntegrationInput,
   ) {
     if (
@@ -257,14 +260,31 @@ const make = Effect.gen(function* () {
       return yield* new WorkflowAgentError({ reason: `Project ${projectId} was not found.` });
     }
     const jobs = yield* Effect.forEach(input.jobs, (job) => integrationJob(input, projectId, job));
+    return {
+      runId: input.runId,
+      projectRoot: project.value.workspaceRoot,
+      baseRef: input.baseRef,
+      jobs,
+      ...(input.reviewedCandidate === undefined
+        ? {}
+        : { reviewedCandidate: input.reviewedCandidate }),
+    };
+  });
+  const previewSwarm = Effect.fn("WorkflowAgentThreads.previewSwarm")(function* (
+    input: SwarmIntegrationInput,
+  ) {
+    const verified = yield* integrationInput(input);
     return yield* Effect.tryPromise({
-      try: () =>
-        integrateSwarmGit({
-          runId: input.runId,
-          projectRoot: project.value.workspaceRoot,
-          baseRef: input.baseRef,
-          jobs,
-        }),
+      try: () => previewSwarmGit(verified),
+      catch: failed("Could not inspect swarm changes"),
+    });
+  });
+  const integrateSwarm = Effect.fn("WorkflowAgentThreads.integrateSwarm")(function* (
+    input: SwarmIntegrationInput,
+  ) {
+    const verified = yield* integrationInput(input);
+    return yield* Effect.tryPromise({
+      try: () => integrateSwarmGit(verified),
       catch: (cause) =>
         new WorkflowAgentError({
           reason: `Could not integrate the swarm: ${cause instanceof Error ? cause.message : String(cause)}`,
@@ -484,6 +504,7 @@ const make = Effect.gen(function* () {
     interrupt: Effect.fnUntraced(function* (target, options) {
       return yield* withoutRoutineSpans(agents.interrupt(target, options));
     }),
+    previewSwarm,
     integrateSwarm: Effect.fnUntraced(function* (input) {
       return yield* withoutRoutineSpans(integrateSwarm(input));
     }),

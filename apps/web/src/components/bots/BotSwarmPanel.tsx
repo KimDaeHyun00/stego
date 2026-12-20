@@ -1011,6 +1011,15 @@ function SwarmPlanApprovalData({
             {plan.model.model}
           </span>
         </SwarmPlanFact>
+        {plan.reviewModel ? (
+          <SwarmPlanFact label={<T>Review model</T>}>
+            <span className="font-mono break-words">
+              {plan.reviewModel.instanceId}
+              {" / "}
+              {plan.reviewModel.model}
+            </span>
+          </SwarmPlanFact>
+        ) : null}
         <SwarmPlanFact label={<T>Model options</T>}>
           {modelOptions === "" ? <T>Default</T> : modelOptions}
         </SwarmPlanFact>

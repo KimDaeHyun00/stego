@@ -31,12 +31,31 @@ export const startMasterSwarm = Effect.fn("MasterSwarmService.startMasterSwarm")
   ) {
     return yield* requestError("The master bot needs a concrete model selection.");
   }
+  const reviewer = bot.reviewGate ? (bot.reviewModelSelection ?? selection) : undefined;
+  if (
+    reviewer &&
+    (reviewer.poolId !== undefined ||
+      reviewer.chainId !== undefined ||
+      reviewer.chainHopIndex !== undefined)
+  ) {
+    return yield* requestError("The swarm reviewer needs a concrete model selection.");
+  }
   return yield* workflows
     .start(
       MASTER_SWARM_WORKFLOW,
       {
         botId: bot.id,
         botName: bot.name,
+        ...(bot.runtimeMode === "full-access" ? {} : { workerMode: bot.runtimeMode }),
+        ...(reviewer === undefined
+          ? {}
+          : {
+              reviewModel: {
+                instanceId: reviewer.instanceId,
+                model: reviewer.model,
+                ...(reviewer.options === undefined ? {} : { options: reviewer.options }),
+              },
+            }),
         request: input.request,
         project: bot.projectId,
         baseRef: input.baseRef,

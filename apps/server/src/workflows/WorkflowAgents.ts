@@ -70,6 +70,14 @@ export const SwarmIntegrationResult = Schema.Struct({
 });
 export type SwarmIntegrationResult = typeof SwarmIntegrationResult.Type;
 
+export const SwarmPreview = Schema.Union([
+  SwarmIntegrationResult,
+  Schema.Struct({
+    status: Schema.Literal("candidate"),
+    fingerprint: Schema.String,
+    patch: Schema.String,
+  }),
+]);
 export interface SwarmIntegrationJob {
   readonly id: string;
   readonly paths: ReadonlyArray<string>;
@@ -78,6 +86,7 @@ export interface SwarmIntegrationJob {
 }
 
 export interface SwarmIntegrationInput {
+  readonly reviewedCandidate?: string;
   readonly runId: string;
   readonly workflow: string;
   readonly project: string;
@@ -142,6 +151,9 @@ export class WorkflowAgents extends Context.Service<
       },
       options?: { readonly once?: boolean },
     ) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
+    readonly previewSwarm?: (
+      input: SwarmIntegrationInput,
+    ) => Effect.Effect<typeof SwarmPreview.Type, WorkflowAgentError>;
     readonly integrateSwarm?: (
       input: SwarmIntegrationInput,
     ) => Effect.Effect<SwarmIntegrationResult, WorkflowAgentError>;

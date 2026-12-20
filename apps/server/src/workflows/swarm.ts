@@ -1,3 +1,5 @@
+import { RuntimeMode } from "@stego-dev/contracts";
+import * as Schema from "effect/Schema";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 
@@ -45,6 +47,7 @@ type DispatchJob = PlannedJob;
 type DispatchPlan = PlannedSwarm;
 
 interface DispatchSettings {
+  readonly runtimeMode?: RuntimeMode;
   readonly project: string;
   readonly model: AgentModel;
   readonly baseRef: string;
@@ -52,6 +55,7 @@ interface DispatchSettings {
 }
 
 interface SwarmExecutionOptions {
+  readonly runtimeMode?: RuntimeMode;
   readonly project: string;
   readonly model: AgentModel;
   readonly baseRef: string;
@@ -62,7 +66,8 @@ export interface SwarmOptions extends SwarmExecutionOptions {
   readonly plan: SwarmPlanInput;
 }
 
-const SWARM_OPTIONS = ["plan", "project", "model", "baseRef", "pool"];
+const isRuntimeMode = Schema.is(RuntimeMode);
+const SWARM_OPTIONS = ["plan", "project", "model", "baseRef", "pool", "runtimeMode"];
 
 const recordOf = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -81,6 +86,8 @@ const executionSettings = (name: string, options: SwarmExecutionOptions): Dispat
     throw new Error(`${what} takes options with \`plan\`, \`project\`, \`model\` and \`baseRef\`.`);
   }
   checkOptions(what, options, SWARM_OPTIONS);
+  if (options.runtimeMode !== undefined && !isRuntimeMode(options.runtimeMode))
+    throw new Error(what + " has an invalid runtime mode.");
   if (!nonBlank(options.project)) {
     throw new Error(`${what} needs an explicit \`project\`; there is no default.`);
   }
@@ -98,6 +105,7 @@ const executionSettings = (name: string, options: SwarmExecutionOptions): Dispat
   }
   return {
     project: options.project,
+    ...(options.runtimeMode === undefined ? {} : { runtimeMode: options.runtimeMode }),
     model: { ...options.model },
     baseRef: options.baseRef,
     pool: options.pool ?? DEFAULT_POOL,
@@ -197,6 +205,7 @@ const runJob = (
     const result = yield* agent.try(stepName, {
       brief: briefOf(job, dependencyResults),
       project: settings.project,
+      ...(settings.runtimeMode === undefined ? {} : { runtimeMode: settings.runtimeMode }),
       model: settings.model,
       workspace: { type: "worktree", baseRef: settings.baseRef },
     });

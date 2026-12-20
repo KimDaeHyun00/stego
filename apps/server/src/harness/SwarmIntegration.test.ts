@@ -9,7 +9,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import { symlinksSupported } from "@stego-dev/shared/testing/symlinks";
 
-import { integrateSwarm, type SwarmIntegrationInput } from "./SwarmIntegration.ts";
+import { previewSwarm, integrateSwarm, type SwarmIntegrationInput } from "./SwarmIntegration.ts";
 
 interface Fixture {
   readonly root: string;
@@ -165,6 +165,31 @@ const installReferenceTransactionHook = (fixture: Fixture, marker: string) => {
 };
 
 describe("integrateSwarm", () => {
+  it("reviews the actual patch, refuses a changed candidate and publishes only the reviewed tree", async () => {
+    await withFixture(async (fixture) => {
+      const input = inputFor(fixture, "review");
+      const file = "owned/one/review.ts";
+      write(fixture.workerOne, file, "wrong");
+      const before = gitState(fixture);
+      const original = await previewSwarm(input);
+      if (original.status !== "candidate") throw new Error("expected a review candidate");
+      expect(original.patch).toContain("+wrong");
+      const branches = () =>
+        git(fixture, fixture.repo, ["branch", "--list", "stego/swarm-integration/*"]).trim();
+      expect(branches()).toBe("");
+      write(fixture.workerOne, file, "fixed");
+      const stale = await integrateSwarm({ ...input, reviewedCandidate: original.fingerprint });
+      expect(stale.status).toBe("blocked");
+      expect(branches()).toBe("");
+      const fixed = await previewSwarm(input);
+      if (fixed.status !== "candidate") throw new Error("expected a corrected candidate");
+      expect(fixed.patch).toContain("+fixed");
+      const approved = await integrateSwarm({ ...input, reviewedCandidate: fixed.fingerprint });
+      expect(approved.status).toBe("merged");
+      expect(git(fixture, fixture.repo, ["show", approved.commit + ":" + file])).toBe("fixed");
+      expect(gitState(fixture)).toEqual(before);
+    });
+  });
   it("merges disjoint committed, uncommitted, and untracked worker edits into one replay-safe branch", async () => {
     await withFixture(async (fixture) => {
       write(fixture.workerOne, "owned/one/committed.txt", "one committed\n");

@@ -113,6 +113,7 @@ export type SwarmPlanDataView = SwarmPlanDataShared &
         readonly project: string;
         readonly baseRef: string;
         readonly model: SwarmPlanModelView;
+        readonly reviewModel?: SwarmPlanModelView;
         readonly concurrency: number;
         readonly fallbackJson: null;
       }
@@ -216,6 +217,7 @@ export function readSwarmPlanData(data: unknown): SwarmPlanDataView | null {
   const project = textOf(record.project);
   const baseRef = textOf(record.baseRef);
   const model = modelView(record.model);
+  const reviewModel = modelView(record.reviewModel);
   const concurrency = typeof record.concurrency === "number" ? record.concurrency : null;
   const rawJobs = Array.isArray(record.jobs) ? record.jobs : null;
   const jobs = (rawJobs ?? []).flatMap((job) => {
@@ -260,6 +262,7 @@ export function readSwarmPlanData(data: unknown): SwarmPlanDataView | null {
       project,
       baseRef,
       model,
+      ...(reviewModel ? { reviewModel } : {}),
       concurrency,
       jobs,
       waves,
