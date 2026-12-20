@@ -13,6 +13,7 @@ import {
   resolveTextGenerationSelectionEnabled,
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
+  type McpServerConfig,
   type ModelSelection,
   type ProjectId,
   type ProjectScopedServerSettingKey,
@@ -260,6 +261,53 @@ const byHost = (tokens: unknown) =>
     ]),
   );
 
+/**
+ * Whole-entry writers before this security field existed omit it. Keep an existing assignment
+ * unless the writer explicitly sends `null` to clear it; omission must never widen access.
+ */
+function mergeMcpServerEntries(
+  current: Readonly<Record<string, McpServerConfig>>,
+  patch: Readonly<Record<string, McpServerConfig | null>>,
+): Record<string, McpServerConfig> {
+  const merged = mergeSettingsEntries(current, patch);
+  for (const [name, entry] of Object.entries(patch)) {
+    if (entry === null) continue;
+    const next = merged[name];
+    if (next === undefined) continue;
+    if (entry.allowedBots === null) {
+      const { allowedBots: _cleared, ...cleared } = next;
+      merged[name] = cleared;
+      continue;
+    }
+    if (entry.allowedBots !== undefined) continue;
+    const inherited = current[name]?.allowedBots;
+    if (inherited !== undefined && inherited !== null) {
+      merged[name] = { ...next, allowedBots: inherited };
+    }
+  }
+  return merged;
+}
+
+/** The same preservation for one nested project override entry. */
+function preserveProjectMcpServerAssignments(
+  current: ProjectSettingsOverrides | undefined,
+  entry: ProjectSettingsOverrides,
+): ProjectSettingsOverrides {
+  const currentServers = current?.mcpServers;
+  const nextServers = entry.mcpServers;
+  if (currentServers === undefined || nextServers === undefined) return entry;
+  let changed = false;
+  const servers = { ...nextServers };
+  for (const [name, server] of Object.entries(servers)) {
+    if (server.allowedBots !== undefined) continue;
+    const inherited = currentServers[name]?.allowedBots;
+    if (inherited === undefined || inherited === null) continue;
+    servers[name] = { ...server, allowedBots: inherited };
+    changed = true;
+  }
+  return changed ? { ...entry, mcpServers: servers } : entry;
+}
+
 const knownProjectOverrideKeys = new Set(Object.keys(ProjectSettingsOverrides.fields));
 
 function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: boolean) {
@@ -282,14 +330,15 @@ function mergeProjectSettingsOverridesPatch(
       continue;
     }
     const storedProviderInstances = current[projectId]?.providerInstances;
-    next.set(projectId, {
+    const mergedEntry = {
       // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
       ...pickOverrideKeys(current[projectId], false),
       ...pickOverrideKeys(entry, true),
       ...(Object.hasOwn(entry, "providerInstances") || storedProviderInstances === undefined
         ? {}
         : { providerInstances: storedProviderInstances }),
-    });
+    };
+    next.set(projectId, preserveProjectMcpServerAssignments(current[projectId], mergedEntry));
   }
   return Object.fromEntries(next);
 }
@@ -660,7 +709,7 @@ export function applyServerSettingsPatch(
     // Each server is replaced whole: deepMerge would mix a stdio and an http
     // transport, or keep a variable the client removed.
     ...(mcpServersPatch !== undefined
-      ? { mcpServers: mergeSettingsEntries(current.mcpServers, mcpServersPatch) }
+      ? { mcpServers: mergeMcpServerEntries(current.mcpServers, mcpServersPatch) }
       : {}),
     ...(patch.disabledSkills !== undefined ? { disabledSkills: patch.disabledSkills } : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined

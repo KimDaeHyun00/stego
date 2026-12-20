@@ -17,6 +17,7 @@ import { cn } from "../../lib/utils";
 import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePageContainer";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
@@ -207,6 +208,35 @@ export function PolicyTooltip({ children }: { readonly children: string }) {
   );
 }
 
+export function SettingInfoDisclosure({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={<Button size="icon-micro" variant="ghost-muted" aria-label={label} />}
+      >
+        <InfoIcon aria-hidden className="size-3.5" />
+      </PopoverTrigger>
+      <PopoverPopup
+        align="start"
+        aria-label={label}
+        className="whitespace-normal"
+        padding="compact"
+        side="top"
+        touchBackdrop
+        width="sm"
+      >
+        <div className="text-xs leading-relaxed text-muted-foreground">{children}</div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 export function SettingsSection({
   title,
   hideTitle = false,
@@ -316,6 +346,7 @@ function projectOverrides(
 export function SettingsRow({
   title,
   description,
+  details,
   status,
   resetAction,
   onResetOverride,
@@ -326,12 +357,14 @@ export function SettingsRow({
   managedPaths = EMPTY_MANAGED_PATHS,
   mixed: mixedOverride,
   managed,
+  mobileInlineControl = false,
   children,
   className,
   ...rowProps
 }: Omit<ComponentPropsWithoutRef<"div">, "title"> & {
   title: ReactNode;
   description?: ReactNode;
+  details?: ReactNode;
   status?: ReactNode;
   resetAction?: ReactNode;
   onResetOverride?: () => void;
@@ -345,6 +378,7 @@ export function SettingsRow({
   mixed?: boolean;
   /** Why an administrator's policy turns this row's control off, from the contract's denial helpers. */
   managed?: string | undefined;
+  mobileInlineControl?: boolean;
   children?: ReactNode;
 }) {
   const gt = useGT();
@@ -530,14 +564,28 @@ export function SettingsRow({
       data-slot="settings-row"
       className={cn(
         "group/settings-row @container/settings-row rounded-xl px-3 sm:px-4 aria-disabled:opacity-64 aria-disabled:[&_*]:text-muted-foreground",
-        children ? "pt-3 pb-1" : "py-3",
+        children ? "pt-2.5 pb-1" : "py-2.5",
         className,
       )}
     >
-      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
+      <div
+        className={cn(
+          "flex gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
+          mobileInlineControl ? "flex-row items-start" : "flex-col",
+        )}
+      >
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
-            <h3 className="text-sm font-medium text-foreground">{title}</h3>
+            <h3 className="min-w-0 text-sm font-medium text-foreground">{title}</h3>
+            {details ? (
+              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
+                <SettingInfoDisclosure
+                  label={typeof title === "string" ? gt`${{ title }} details` : gt`Setting details`}
+                >
+                  {details}
+                </SettingInfoDisclosure>
+              </span>
+            ) : null}
             {renderedReset ? (
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center">
                 {renderedReset}
@@ -567,7 +615,12 @@ export function SettingsRow({
           ) : null}
         </div>
         {renderedControl ? (
-          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">
+          <div
+            className={cn(
+              "flex min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40",
+              mobileInlineControl ? "w-auto justify-end" : "w-full",
+            )}
+          >
             {renderedControl}
           </div>
         ) : null}
@@ -660,7 +713,7 @@ export function SettingsPageContainer({
         className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
         data-settings-page-scroll
       >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+        <WorkspacePageContainer width={width} className={cn("gap-6 max-sm:px-4", className)}>
           <SettingsScopeSentence />
           {children}
         </WorkspacePageContainer>

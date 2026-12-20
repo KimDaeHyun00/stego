@@ -1,4 +1,5 @@
 import {
+  BotId,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderInstanceId,
@@ -89,5 +90,116 @@ describe("listAgentTools", () => {
     expect(
       resolveAgentTools(settings, projectId, overrides).servers.map((server) => server.name),
     ).toEqual(["github", "tracker"]);
+  });
+});
+
+describe("resolveAgentTools bot assignments", () => {
+  const botA = BotId.make("bot-a");
+  const botB = BotId.make("bot-b");
+  const botC = BotId.make("bot-c");
+  const http = {
+    type: "http" as const,
+    url: "https://api.example.com/mcp",
+    headers: [],
+  };
+  const assignedSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    mcpServers: {
+      open: { enabled: true, transport: http },
+      private: { enabled: true, transport: http, allowedBots: [botA] },
+      legacy: { enabled: true, transport: http, allowedBots: null },
+    },
+  } satisfies ServerSettings;
+
+  it("allows an assigned bot and fails closed when trusted bot identity is missing", () => {
+    expect(
+      resolveAgentTools(assignedSettings, null, undefined, botA).servers.map(
+        (server) => server.name,
+      ),
+    ).toEqual(["legacy", "open", "private"]);
+    expect(
+      resolveAgentTools(assignedSettings, null, undefined, botB).servers.map(
+        (server) => server.name,
+      ),
+    ).toEqual(["legacy", "open"]);
+    expect(resolveAgentTools(assignedSettings, null).servers.map((server) => server.name)).toEqual([
+      "legacy",
+      "open",
+    ]);
+  });
+
+  it("treats an empty assignment as denial for every bot", () => {
+    const closed = {
+      ...assignedSettings,
+      mcpServers: {
+        private: { enabled: true, transport: http, allowedBots: [] },
+      },
+    } satisfies ServerSettings;
+
+    expect(resolveAgentTools(closed, null, undefined, botA).servers).toEqual([]);
+    expect(resolveAgentTools(closed, null).servers).toEqual([]);
+  });
+
+  it("keeps the assignment after thread switches and marks the resolved server as assigned", () => {
+    const resolved = resolveAgentTools(
+      assignedSettings,
+      null,
+      { mcpServers: { private: true, open: false } },
+      botA,
+    );
+    expect(resolved.servers.map((server) => server.name)).toEqual(["legacy", "private"]);
+    expect(resolved.servers.find((server) => server.name === "private")?.allowedBots).toEqual([
+      botA,
+    ]);
+  });
+
+  it("inherits an environment assignment through project null and lets projects narrow unrestricted servers", () => {
+    const inherited = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        api: { enabled: true, transport: http, allowedBots: [botA] },
+        open: { enabled: true, transport: http },
+      },
+      projectSettingsOverrides: {
+        [projectId]: {
+          mcpServers: {
+            api: { enabled: true, allowedBots: null },
+            open: { enabled: true, allowedBots: [botB] },
+          },
+        },
+      },
+    } satisfies ServerSettings;
+
+    expect(
+      resolveAgentTools(inherited, projectId, undefined, botA).servers.map((server) => server.name),
+    ).toEqual(["api"]);
+    expect(
+      resolveAgentTools(inherited, projectId, undefined, botB).servers.map((server) => server.name),
+    ).toEqual(["open"]);
+  });
+
+  it("intersects a project assignment with the environment's instead of widening it", () => {
+    const intersected = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        api: { enabled: true, transport: http, allowedBots: [botA, botB] },
+      },
+      projectSettingsOverrides: {
+        [projectId]: {
+          mcpServers: {
+            api: { enabled: true, allowedBots: [botB, botC] },
+          },
+        },
+      },
+    } satisfies ServerSettings;
+
+    expect(
+      resolveAgentTools(intersected, projectId, undefined, botB).servers.map(
+        (server) => server.name,
+      ),
+    ).toEqual(["api"]);
+    for (const denied of [botA, botC, undefined]) {
+      expect(resolveAgentTools(intersected, projectId, undefined, denied).servers).toEqual([]);
+    }
   });
 });

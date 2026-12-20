@@ -4,6 +4,7 @@ import {
   type PreviewAnnotationPayload,
   type ScopedThreadRef,
 } from "@stego-dev/contracts";
+import { MonitorIcon } from "lucide-react";
 
 import type { ComposerImageAttachment } from "~/composerDraftStore";
 import { usePreviewAvailable } from "~/browser/previewRuntime";
@@ -38,8 +39,9 @@ export function PreviewPanel({
   if (!canOperatePreview || !available) {
     return (
       <PreviewPanelShell mode={mode}>
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <p className="max-w-sm text-sm text-muted-foreground">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+          <MonitorIcon aria-hidden className="size-5 text-muted-foreground/60" />
+          <p className="max-w-64 text-xs leading-5 text-muted-foreground/85">
             {canOperatePreview
               ? gt`Preview is only available in the Stego desktop app.`
               : gt`Pair this client again with preview access to control browser previews.`}

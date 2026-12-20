@@ -61,6 +61,30 @@ export const AgentResult = Schema.Struct({
 });
 export type AgentResult = typeof AgentResult.Type;
 
+export const SwarmIntegrationResult = Schema.Struct({
+  status: Schema.Literals(["merged", "conflict", "blocked", "unchanged"]),
+  branch: Schema.NullOr(Schema.String),
+  commit: Schema.NullOr(Schema.String),
+  paths: Schema.Array(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+});
+export type SwarmIntegrationResult = typeof SwarmIntegrationResult.Type;
+
+export interface SwarmIntegrationJob {
+  readonly id: string;
+  readonly paths: ReadonlyArray<string>;
+  readonly threadId: string;
+  readonly environment?: string | undefined;
+}
+
+export interface SwarmIntegrationInput {
+  readonly runId: string;
+  readonly workflow: string;
+  readonly project: string;
+  readonly baseRef: string;
+  readonly jobs: ReadonlyArray<SwarmIntegrationJob>;
+}
+
 /** What a continued thread says to options that only shape a new one. */
 export const launchOnContinue = new WorkflowAgentError({
   reason:
@@ -118,5 +142,8 @@ export class WorkflowAgents extends Context.Service<
       },
       options?: { readonly once?: boolean },
     ) => Effect.Effect<"stopped" | "ended", WorkflowAgentError>;
+    readonly integrateSwarm?: (
+      input: SwarmIntegrationInput,
+    ) => Effect.Effect<SwarmIntegrationResult, WorkflowAgentError>;
   }
 >()("stego/workflows/WorkflowAgents") {}

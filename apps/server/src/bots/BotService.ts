@@ -174,6 +174,7 @@ interface BotRow {
   readonly avatar_hue: number;
   readonly project_id: string;
   readonly model_selection_json: string | null;
+  readonly review_model_selection_json: string | null;
   readonly plan_gate: number;
   readonly review_gate: number;
   readonly runtime_mode: string;
@@ -224,6 +225,8 @@ const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelect
 const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
+const encodeOptionalModelSelectionJson = (selection: ModelSelection | null | undefined) =>
+  selection === null || selection === undefined ? null : encodeModelSelectionJson(selection);
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -247,6 +250,10 @@ const make = Effect.gen(function* () {
         row.model_selection_json === null
           ? null
           : yield* decodeModelSelectionJson(row.model_selection_json);
+      const reviewModelSelection =
+        row.review_model_selection_json === null
+          ? null
+          : yield* decodeModelSelectionJson(row.review_model_selection_json);
       return yield* decodeBot({
         id: row.bot_id,
         name: row.name,
@@ -256,6 +263,7 @@ const make = Effect.gen(function* () {
         projectId: row.project_id,
         role: row.role,
         modelSelection,
+        reviewModelSelection,
         planGate: row.plan_gate !== 0,
         reviewGate: row.review_gate !== 0,
         runtimeMode: row.runtime_mode,
@@ -341,6 +349,7 @@ const make = Effect.gen(function* () {
         avatar_hue,
         project_id,
         model_selection_json,
+        review_model_selection_json,
         plan_gate,
         review_gate,
         runtime_mode,
@@ -378,6 +387,7 @@ const make = Effect.gen(function* () {
         avatar_hue,
         project_id,
         model_selection_json,
+        review_model_selection_json,
         plan_gate,
         review_gate,
         runtime_mode,
@@ -437,6 +447,7 @@ const make = Effect.gen(function* () {
       projectId,
       role,
       modelSelection: input.modelSelection ?? null,
+      reviewModelSelection: input.reviewModelSelection ?? null,
       planGate: input.planGate ?? false,
       reviewGate: input.reviewGate ?? false,
       runtimeMode: input.runtimeMode ?? "full-access",
@@ -473,6 +484,7 @@ const make = Effect.gen(function* () {
             role: bot.role,
             model_selection_json:
               bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
+            review_model_selection_json: encodeOptionalModelSelectionJson(bot.reviewModelSelection),
             plan_gate: bot.planGate ? 1 : 0,
             review_gate: bot.reviewGate ? 1 : 0,
             runtime_mode: bot.runtimeMode,
@@ -558,6 +570,10 @@ const make = Effect.gen(function* () {
       role,
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
+      reviewModelSelection:
+        input.reviewModelSelection === undefined
+          ? (existing.reviewModelSelection ?? null)
+          : input.reviewModelSelection,
       planGate: input.planGate ?? existing.planGate,
       reviewGate: input.reviewGate ?? existing.reviewGate,
       runtimeMode: input.runtimeMode ?? existing.runtimeMode,
@@ -588,6 +604,7 @@ const make = Effect.gen(function* () {
               avatar_hue = COALESCE(${input.avatarHue ?? null}, avatar_hue),
               role = ${bot.role},
               model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
+              review_model_selection_json = ${encodeOptionalModelSelectionJson(bot.reviewModelSelection)},
               plan_gate = ${bot.planGate ? 1 : 0},
               review_gate = ${bot.reviewGate ? 1 : 0},
               runtime_mode = ${bot.runtimeMode},

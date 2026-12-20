@@ -2,6 +2,7 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
+  type BotId,
   mcpServerTransportSummary,
   type ProjectId,
   type ProviderInstanceId,
@@ -11,6 +12,7 @@ import {
   type ThreadToolOverrides,
 } from "@stego-dev/contracts";
 import { applyThreadToolOverrides, isSkillDisabled } from "@stego-dev/shared/agentTools";
+import { isMcpServerBotRestricted, mcpServerAllowsBot } from "@stego-dev/shared/mcpBotAccess";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@stego-dev/provider-core/server/mcpSession";
@@ -24,14 +26,22 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
+  /** Trusted server-side thread identity only; never a caller-supplied bot id. */
+  botId?: BotId,
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
     threadOverrides,
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
-    .map(([name, server]) => ({ name, transport: server.transport }))
+    .filter(([, server]) => server.enabled && mcpServerAllowsBot(server.allowedBots, botId))
+    .map(([name, server]) => ({
+      name,
+      transport: server.transport,
+      ...(isMcpServerBotRestricted(server.allowedBots)
+        ? { allowedBots: [...new Set(server.allowedBots)] }
+        : {}),
+    }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   return agentTools(servers, effective.disabledSkills);
 }

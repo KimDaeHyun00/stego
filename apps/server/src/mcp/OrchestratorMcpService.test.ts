@@ -78,7 +78,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
-import { liveThreadShell } from "./McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -4098,6 +4098,54 @@ describe("OrchestratorMcpService thread lookup", () => {
       );
     }),
   );
+
+  it.effect("refuses to send to a bot-owned thread from another thread", () =>
+    Effect.gen(function* () {
+      const sent = yield* Ref.make(0);
+      const callerThreadId = ThreadId.make("thread:bot-write-caller");
+      const botThreadId = ThreadId.make("thread:bot-write-target");
+      const callerShell = liveThreadShell(callerThreadId);
+      const botShell = { ...liveThreadShell(botThreadId), botId: BotId.make("bot:write-target") };
+      const shells = [callerShell, botShell];
+      const caller: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:bot-write"),
+        requestNamespace: "provider:bot-write",
+        thread: {
+          threadId: callerThreadId,
+          providerSessionId: "provider:bot-write",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      return yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const error = yield* mcp
+          .sendToThread(caller, { threadId: botThreadId, message: "Run this as the bot." })
+          .pipe(Effect.flip);
+        assert.equal(error.code, "capability_denied");
+        assert.equal(yield* Ref.get(sent), 0);
+      }).pipe(
+        Effect.provide(
+          service(shells, sent, {
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                idleThreadProjection(
+                  shells.find((shell) => shell.id === threadId) ?? liveThreadShell(threadId),
+                ),
+              ),
+            getProjectThreadRecords: ({ threadId }) =>
+              Effect.succeed(
+                idleThreadProjection(
+                  shells.find((shell) => shell.id === threadId) ?? liveThreadShell(threadId),
+                ),
+              ),
+          }),
+        ),
+      );
+    }),
+  );
 });
 
 describe("OrchestratorMcpService thread list", () => {
@@ -4593,6 +4641,119 @@ describe("OrchestratorMcpService bots", () => {
         yield* Effect.repeat(send, { times: 7 });
         assert.strictEqual((yield* Effect.flip(send)).code, "bot_delegation_cycle");
       }).pipe(Effect.provide(layerBots));
+    }),
+  );
+
+  it.effect("refuses bot delegation that would widen MCP server access", () =>
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project:bot-access");
+      const sourceId = BotId.make("bot:source");
+      const targetId = BotId.make("bot:target");
+      const harness = (input: {
+        readonly callerId: BotId;
+        readonly targetId: BotId;
+        readonly allowedBots: ReadonlyArray<BotId>;
+      }) => {
+        const bot = (id: BotId, name: string) => ({ id, name, projectId, archivedAt: null }) as Bot;
+        const sourceTask = {
+          id: BotTaskId.make(`task:${input.callerId}`),
+          botId: input.callerId,
+          ordinal: 1,
+          status: "active",
+        } as BotTask;
+        const delegated = [] as Array<BotId>;
+        const layerBots = OrchestratorMcpService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NodeCrypto.layer,
+              ServerSettings.layerTest({
+                mcpServers: {
+                  api: {
+                    enabled: true,
+                    transport: { type: "stdio", command: "api-mcp", args: [], env: [] },
+                    allowedBots: input.allowedBots,
+                  },
+                },
+              }),
+              Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+              Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+              Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+              Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              Layer.mock(BotService.BotService)({
+                list: () =>
+                  Effect.succeed({
+                    bots: [bot(sourceId, "Source"), bot(targetId, "Target")],
+                  }),
+                listTasks: ({ botId }) =>
+                  Effect.succeed({
+                    tasks: botId === undefined || botId === input.callerId ? [sourceTask] : [],
+                  }),
+                delegateTask: ({ targetBotId, sourceTaskId }) =>
+                  Effect.sync(() => {
+                    delegated.push(targetBotId);
+                    const task = {
+                      id: BotTaskId.make(`task:delegated:${targetBotId}`),
+                      botId: targetBotId,
+                      ordinal: 2,
+                      status: "queued",
+                      delegatedByTaskId: sourceTaskId,
+                    } as BotTask;
+                    return { task, replayed: false };
+                  }),
+              }),
+            ),
+          ),
+        );
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:bot-access"),
+          requestNamespace: `bots:${input.callerId}`,
+          thread: {
+            threadId: ThreadId.make(`thread:${input.callerId}`),
+            providerSessionId: `bots:${input.callerId}`,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            botId: input.callerId,
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+        return { layerBots, scope, delegated, targetId: input.targetId };
+      };
+
+      const widening = harness({
+        callerId: sourceId,
+        targetId,
+        allowedBots: [targetId],
+      });
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const error = yield* mcp
+          .botSend(widening.scope, { botId: targetId, prompt: "Use the integration." })
+          .pipe(Effect.flip);
+        assert.strictEqual(error.code, "capability_denied");
+        assert.include(error.message, "api");
+        assert.deepEqual(widening.delegated, []);
+      }).pipe(Effect.provide(widening.layerBots));
+
+      const narrowing = harness({
+        callerId: targetId,
+        targetId: sourceId,
+        allowedBots: [targetId],
+      });
+      yield* Effect.gen(function* () {
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const sent = yield* mcp.botSend(narrowing.scope, {
+          botId: sourceId,
+          prompt: "Narrower follow-up.",
+        });
+        assert.strictEqual(sent.botId, sourceId);
+        assert.deepEqual(narrowing.delegated, [sourceId]);
+      }).pipe(Effect.provide(narrowing.layerBots));
     }),
   );
 });

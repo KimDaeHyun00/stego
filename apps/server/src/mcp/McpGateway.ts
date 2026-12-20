@@ -8,6 +8,7 @@ import {
   type ThreadId,
 } from "@stego-dev/contracts";
 import type { McpProviderSessionTools } from "@stego-dev/provider-core/server/mcpSession";
+import { isMcpServerBotRestricted } from "@stego-dev/shared/mcpBotAccess";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,8 @@ export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
 export interface McpGatewayUpstream {
   readonly name: ResolvedMcpServer["name"];
   readonly transport: McpHttpTransport;
+  /** True when bot assignment forced this route, so static configured auth is valid here too. */
+  readonly botRestricted?: boolean;
 }
 
 interface ThreadBinding {
@@ -100,9 +103,16 @@ export class McpGateway extends Context.Service<
   }
 >()("stego/mcp/McpGateway") {}
 
+const isAssignedHttp = (server: ResolvedMcpServer) =>
+  server.transport.type === "http" && isMcpServerBotRestricted(server.allowedBots);
+
 const asUpstream = (server: ResolvedMcpServer): McpGatewayUpstream | undefined =>
   server.transport.type === "http" && parseCredentialDestination(server.transport.url) !== undefined
-    ? { name: server.name, transport: server.transport }
+    ? {
+        name: server.name,
+        transport: server.transport,
+        ...(isMcpServerBotRestricted(server.allowedBots) ? { botRestricted: true } : {}),
+      }
     : undefined;
 
 /**
@@ -114,7 +124,7 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
     return server;
   }
   const { clientSecret: _secret, ...publicClient } = server.transport.oauth;
-  return { name: server.name, transport: { ...server.transport, oauth: publicClient } };
+  return { ...server, transport: { ...server.transport, oauth: publicClient } };
 };
 
 const make = Effect.gen(function* () {
@@ -152,7 +162,8 @@ const make = Effect.gen(function* () {
     );
 
   const route = Effect.fn("McpGateway.route")(function* (input: McpGatewayRouteInput) {
-    if (!input.enabled) {
+    const enforcementRequired = input.tools.servers.some(isAssignedHttp);
+    if (!input.enabled && !enforcementRequired) {
       yield* removeWhere((threadId) => threadId === input.threadId);
       return input.tools;
     }
@@ -161,6 +172,28 @@ const make = Effect.gen(function* () {
     const servers: Array<ResolvedMcpServer> = [];
     for (const server of input.tools.servers) {
       const upstream = asUpstream(server);
+      // An assigned HTTP connection may never hand its upstream address or credential config to
+      // the agent: without a T3-held sign-in it still waits behind the gateway, and an address T3
+      // cannot relay credentials to is withheld rather than falling back to direct config. This
+      // enforcement route does not depend on the optional Labs gateway being enabled.
+      if (isAssignedHttp(server)) {
+        if (upstream === undefined) continue;
+        candidates.set(server.name, upstream);
+        routed.add(server.name);
+        servers.push({
+          name: server.name,
+          transport: {
+            type: "http",
+            url: `${input.endpoint}/up/${server.name}`,
+            headers: [{ name: "Authorization", value: input.authorizationHeader, sensitive: true }],
+          },
+        });
+        continue;
+      }
+      if (!input.enabled) {
+        servers.push(server);
+        continue;
+      }
       if (upstream === undefined) {
         servers.push(withoutConfiguredSecret(server));
         continue;

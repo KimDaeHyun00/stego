@@ -329,14 +329,22 @@ function setProjectMcpServer(
   server: McpServerProjectOverride | null,
 ): ServerSettings {
   const entry = settings.projectSettingsOverrides[projectId];
+  const previous = entry?.mcpServers?.[name];
   const { [name]: _replaced, ...others } = entry?.mcpServers ?? {};
+  const preserving =
+    server !== null &&
+    server.allowedBots === undefined &&
+    previous?.allowedBots !== undefined &&
+    previous.allowedBots !== null
+      ? { ...server, allowedBots: previous.allowedBots }
+      : server;
   return {
     ...settings,
     projectSettingsOverrides: {
       ...settings.projectSettingsOverrides,
       [projectId]: {
         ...entry,
-        mcpServers: server === null ? others : { ...others, [name]: server },
+        mcpServers: preserving === null ? others : { ...others, [name]: preserving },
       },
     },
   };
@@ -480,6 +488,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   });
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
   const writeSemaphore = yield* Semaphore.make(1);
+  const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
   const updateTestSettings = (
@@ -491,6 +500,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
         Effect.map(resolveTextGenerationProvider),
+        Effect.tap((resolved) => PubSub.publish(changesPubSub, resolved).pipe(Effect.asVoid)),
       ),
     );
 
@@ -525,8 +535,14 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       ),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.succeed(Stream.empty),
+    get streamChanges() {
+      return Stream.fromPubSub(changesPubSub);
+    },
+    get subscribeChanges() {
+      return PubSub.subscribe(changesPubSub).pipe(
+        Effect.map((subscription) => Stream.fromSubscription(subscription)),
+      );
+    },
   } satisfies ServerSettingsService["Service"];
 });
 
@@ -607,10 +623,11 @@ function readMcpServerSnippet(entry: unknown): unknown {
         }))
       : values;
   const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
+  const access = "allowedBots" in entry ? { allowedBots: entry.allowedBots } : {};
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    return { ...enabled, ...access, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.
   const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
@@ -625,7 +642,7 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ? { ...oauth, clientSecret: { value: oauth.clientSecret, sensitive: true } }
           : oauth,
     };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    return { ...enabled, ...access, transport: withoutUndefined(transport) };
   }
   return entry;
 }

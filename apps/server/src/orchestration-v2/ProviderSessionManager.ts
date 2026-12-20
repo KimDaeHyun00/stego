@@ -1,5 +1,6 @@
 import { AgentScope } from "@stego-dev/shared/AgentScope";
 import * as KeyedLock from "@stego-dev/shared/KeyedLock";
+import { isMcpServerBotRestricted } from "@stego-dev/shared/mcpBotAccess";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import {
   CommandId,
@@ -597,7 +598,12 @@ export const layerWithOptions = (
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
-                    resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                    resolveAgentTools(
+                      settings,
+                      thread.projectId,
+                      thread.toolOverrides,
+                      thread.botId,
+                    ),
                   ),
                 };
             }
@@ -607,7 +613,7 @@ export const layerWithOptions = (
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               tools: yield* withEnvironmentReferences(
                 threadId,
-                resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
+                resolveAgentTools(settings, thread.projectId, thread.toolOverrides, thread.botId),
               ),
             };
           }).pipe(
@@ -727,7 +733,15 @@ export const layerWithOptions = (
           },
           tools: McpProviderSessionTools,
         ) {
-          if (Option.isNone(mcpGateway)) return tools;
+          if (Option.isNone(mcpGateway)) {
+            const withheld = tools.servers.filter(
+              (server) =>
+                server.transport.type !== "http" || !isMcpServerBotRestricted(server.allowedBots),
+            );
+            return withheld.length === tools.servers.length
+              ? tools
+              : agentTools(withheld, tools.disabledSkills);
+          }
           return yield* mcpGateway.value.route({
             enabled: yield* mcpGatewayEnabled,
             providerInstanceId,

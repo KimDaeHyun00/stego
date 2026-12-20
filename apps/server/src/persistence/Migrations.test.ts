@@ -281,6 +281,37 @@ describe("runMigrations", () => {
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
+  it.effect("adds the bot review model selection as a nullable override", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 148 });
+      const now = "2026-01-01T00:00:00.000Z";
+      yield* sql`
+        INSERT INTO bots ${sql.insert({
+          bot_id: "bot:review-model-migration",
+          name: "Migration Ada",
+          purpose: "Test review model migration",
+          avatar_seed: "seed",
+          avatar_hue: 20,
+          project_id: "project:migration",
+          model_selection_json: null,
+          created_at: now,
+          updated_at: now,
+          archived_at: null,
+        })}
+      `;
+
+      yield* runMigrations();
+
+      const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(bots)`;
+      assert.isTrue(columns.some((column) => column.name === "review_model_selection_json"));
+      const [bot] = yield* sql<{ readonly review_model_selection_json: string | null }>`
+        SELECT review_model_selection_json FROM bots WHERE bot_id = 'bot:review-model-migration'
+      `;
+      assert.strictEqual(bot?.review_model_selection_json, null);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+  );
+
   it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;

@@ -78,6 +78,7 @@ import {
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@stego-dev/shared/model";
 import { backgroundWorkHoldsCompletion } from "@stego-dev/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@stego-dev/shared/orchestrationV2ThreadError";
+import { widenedMcpServerAccess } from "@stego-dev/shared/mcpBotAccess";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import { formatThreadLink } from "@stego-dev/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@stego-dev/shared/threadPullRequests";
@@ -150,6 +151,7 @@ import {
   taskPrompt,
 } from "./delegatedTaskModes.ts";
 import {
+  assertBotThreadWrite,
   assertTargetWithinLimits,
   isLiveCallerShell,
   readableDelegatedTaskId,
@@ -2747,6 +2749,20 @@ const make = Effect.gen(function* () {
           `This request has already passed between bots ${MAX_BOT_HANDOFFS} times. Finish it in this turn, or tell the owner what is left; their next message starts a new count.`,
         );
       }
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const widenedAccess = widenedMcpServerAccess(
+        resolveProjectSettings(settings, callerBot.projectId).settings.mcpServers,
+        callerBot.id,
+        target.id,
+      );
+      if (widenedAccess.length > 0) {
+        return yield* failure(
+          "capability_denied",
+          `${target.name} can use MCP server${widenedAccess.length === 1 ? "" : "s"} ${widenedAccess.join(", ")} that ${callerBot.name} cannot. Delegating this work would widen its MCP access; ask the owner to change the server bot access or pick another teammate.`,
+        );
+      }
       const delegated = yield* bots
         .delegateTask({
           targetBotId: target.id,
@@ -4173,6 +4189,7 @@ const make = Effect.gen(function* () {
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
+      yield* assertBotThreadWrite(scope, target.thread);
       yield* assertTargetWithinLimits(limits, target.thread);
 
       const mode = input.mode ?? "auto";
@@ -4288,6 +4305,7 @@ const make = Effect.gen(function* () {
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
+      yield* assertBotThreadWrite(scope, target.thread);
       yield* assertTargetWithinLimits(limits, target.thread);
       const key = yield* requestKey(input.clientRequestId);
       // A peer from before `stop` drops it when decoding, so it interrupts

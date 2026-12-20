@@ -1,0 +1,323 @@
+[data-stego-horizon] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  clip-path: inset(0);
+  pointer-events: none;
+  user-select: none;
+  contain: layout paint;
+  --stego-horizon-detail-density: 1;
+  --stego-horizon-paper: light-dark(#f7fcff, #08090c);
+  --stego-horizon-ink: light-dark(#071c34, #e9f7ff);
+  --stego-horizon-navy: light-dark(#123e73, #102e5c);
+  --stego-horizon-azure: light-dark(#1f66d1, #438cff);
+  --stego-horizon-sky: light-dark(#2f86e4, #6bb8ff);
+  --stego-horizon-ice: light-dark(#176fca, #9edcff);
+  --stego-horizon-frost: light-dark(#0d56ad, #c9efff);
+  --stego-horizon-glint: light-dark(#071c34, #f2fcff);
+  --stego-horizon-comet-mist: color-mix(
+    in oklab,
+    var(--stego-horizon-azure) 28%,
+    var(--stego-horizon-paper) 72%
+  );
+  --stego-horizon-sky-top: light-dark(#f7fcff, #08090c);
+  --stego-horizon-sky-mid: light-dark(#edf6ff, #101216);
+  --stego-horizon-sky-low: light-dark(#e1f0ff, #17191e);
+  --stego-horizon-veil: var(--stego-horizon-paper);
+}
+
+[data-stego-horizon-art] {
+  position: relative;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+[data-stego-horizon] [data-sh-density="detail"] {
+  opacity: var(--stego-horizon-detail-density);
+}
+
+[data-stego-horizon] [data-sh-width="narrow"] {
+  display: none;
+}
+
+[data-stego-horizon] [data-sh-stop="sky-top"] {
+  stop-color: var(--stego-horizon-sky-top);
+}
+
+[data-stego-horizon] [data-sh-stop="sky-mid"] {
+  stop-color: var(--stego-horizon-sky-mid);
+}
+
+[data-stego-horizon] [data-sh-stop="sky-low"] {
+  stop-color: var(--stego-horizon-sky-low);
+}
+
+[data-stego-horizon] [data-sh-stop="veil"] {
+  stop-color: var(--stego-horizon-veil);
+}
+
+[data-stego-horizon] [data-sh-stop="comet-navy"] {
+  stop-color: var(--stego-horizon-navy);
+}
+
+[data-stego-horizon] [data-sh-stop="comet-azure"] {
+  stop-color: var(--stego-horizon-azure);
+}
+
+[data-stego-horizon] [data-sh-stop="comet-sky"] {
+  stop-color: var(--stego-horizon-sky);
+}
+
+[data-stego-horizon] [data-sh-stop="comet-ice"] {
+  stop-color: var(--stego-horizon-ice);
+}
+
+[data-stego-horizon] [data-sh-stop="comet-frost"] {
+  stop-color: var(--stego-horizon-frost);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-mist"] {
+  fill: var(--stego-horizon-comet-mist);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-navy"],
+[data-stego-horizon] [data-sh-fill="wave-navy"] {
+  fill: var(--stego-horizon-navy);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-azure"],
+[data-stego-horizon] [data-sh-fill="wave-azure"] {
+  fill: var(--stego-horizon-azure);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-sky"],
+[data-stego-horizon] [data-sh-fill="wave-sky"] {
+  fill: var(--stego-horizon-sky);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-ice"],
+[data-stego-horizon] [data-sh-fill="wave-ice"] {
+  fill: var(--stego-horizon-ice);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-frost"],
+[data-stego-horizon] [data-sh-fill="wave-frost"] {
+  fill: var(--stego-horizon-frost);
+}
+
+[data-stego-horizon] [data-sh-fill="comet-glint"],
+[data-stego-horizon] [data-sh-fill="wave-glint"] {
+  fill: var(--stego-horizon-glint);
+}
+
+[data-stego-horizon] [data-sh-stroke="comet-contour"] {
+  stroke: var(--stego-horizon-frost);
+}
+
+[data-stego-horizon] [data-sh-stroke="comet-glint"],
+[data-stego-horizon] [data-sh-stroke="wave-glint"] {
+  stroke: var(--stego-horizon-glint);
+}
+
+[data-stego-horizon] [data-sh-stroke="wave-ice"] {
+  stroke: var(--stego-horizon-ice);
+}
+
+[data-stego-horizon] [data-sh-stroke="wave-sky"] {
+  stroke: var(--stego-horizon-sky);
+}
+
+html[data-stego-frosted="true"] [data-no-projects-hero],
+html[data-stego-frosted="true"] body [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"]) {
+  background-color: transparent;
+}
+
+html[data-stego-frosted="true"] [data-no-projects-hero]::before,
+html[data-stego-frosted="true"]
+  body
+  [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"])::before {
+  --stego-horizon-frost-base: light-dark(#f7fcff, #08090c);
+  --stego-horizon-frost-azure: light-dark(rgb(31 102 214 / 12%), rgb(67 140 255 / 20%));
+  --stego-horizon-frost-ice: light-dark(rgb(64 145 235 / 10%), rgb(169 220 255 / 16%));
+  --stego-horizon-frost-layer: light-dark(rgb(255 255 255 / 34%), rgb(23 25 30 / 34%));
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--stego-horizon-frost-base);
+  background-image:
+    radial-gradient(56rem 38rem at -10% 108%, var(--stego-horizon-frost-azure) 0%, transparent 68%),
+    radial-gradient(44rem 31rem at 108% -12%, var(--stego-horizon-frost-ice) 0%, transparent 66%),
+    linear-gradient(180deg, var(--stego-horizon-frost-layer) 0%, transparent 42%);
+  background-repeat: no-repeat;
+}
+
+html[data-stego-frosted="true"] [data-no-projects-pane] {
+  --stego-horizon-frost-panel: light-dark(#f4faff, #101216);
+  --stego-horizon-frost-edge: light-dark(rgb(31 102 214 / 20%), rgb(105 182 255 / 18%));
+  --stego-horizon-frost-inner-light: light-dark(rgb(255 255 255 / 58%), rgb(201 239 255 / 9%));
+  --stego-horizon-frost-sheen: light-dark(rgb(255 255 255 / 16%), rgb(169 220 255 / 5%));
+  background-color: color-mix(
+    in srgb,
+    var(--stego-horizon-frost-panel) var(--frosted-material-opacity),
+    transparent
+  );
+  background-image:
+    var(--surface-grain),
+    linear-gradient(180deg, var(--stego-horizon-frost-sheen), transparent 15rem);
+  background-repeat: repeat, no-repeat;
+  background-size: var(--surface-grain-size), auto;
+  border-color: var(--stego-horizon-frost-edge);
+  -webkit-backdrop-filter: blur(var(--frosted-effective-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--frosted-effective-blur)) saturate(var(--glass-saturation));
+}
+
+html[data-stego-frosted="true"] [data-stego-horizon][data-stego-horizon="hero"] {
+  --stego-horizon-sky-opacity: max(0%, calc((var(--frosted-material-opacity) - 75%) * 4));
+  --stego-horizon-veil-opacity: max(0%, calc((var(--frosted-material-opacity) - 50%) * 2));
+  --stego-horizon-sky-top: color-mix(
+    in srgb,
+    var(--stego-horizon-paper) var(--stego-horizon-sky-opacity),
+    transparent
+  );
+  --stego-horizon-sky-mid: color-mix(
+    in srgb,
+    var(--stego-horizon-paper) var(--stego-horizon-sky-opacity),
+    transparent
+  );
+  --stego-horizon-sky-low: color-mix(
+    in srgb,
+    var(--stego-horizon-paper) var(--stego-horizon-sky-opacity),
+    transparent
+  );
+  --stego-horizon-veil: color-mix(
+    in srgb,
+    var(--stego-horizon-paper) var(--stego-horizon-veil-opacity),
+    transparent
+  );
+}
+
+@media (min-width: 48rem) {
+  html[data-stego-frosted="true"] [data-no-projects-hero] {
+    padding: 0.5rem;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-hero]::before,
+  html[data-stego-frosted="true"]
+    body
+    [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"])::before {
+    inset: 0.5rem;
+    border-radius: 1rem;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-pane] {
+    border-radius: 1rem;
+    box-shadow:
+      inset 0 0 0 1px var(--stego-horizon-frost-edge),
+      inset 0 1px 0 var(--stego-horizon-frost-inner-light);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-stego-frosted="true"] [data-no-projects-hero],
+  html[data-stego-frosted="true"]
+    body
+    [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"]) {
+    background-image: none;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-hero]::before,
+  html[data-stego-frosted="true"]
+    body
+    [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"])::before {
+    content: none;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-pane] {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html[data-stego-frosted="true"] [data-stego-horizon][data-stego-horizon="hero"] {
+    --stego-horizon-sky-top: var(--stego-horizon-paper);
+    --stego-horizon-sky-mid: var(--stego-horizon-paper);
+    --stego-horizon-sky-low: var(--stego-horizon-paper);
+    --stego-horizon-veil: var(--stego-horizon-paper);
+  }
+}
+
+@media (max-width: 42rem) {
+  [data-stego-horizon="hero"] {
+    --stego-horizon-detail-density: 0.94;
+  }
+
+  [data-stego-horizon="hero"] [data-sh-width="narrow"] {
+    display: inline;
+  }
+
+  [data-stego-horizon="banner"],
+  [data-stego-horizon="strip"] {
+    --stego-horizon-detail-density: 0.92;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-stego-horizon] {
+    --stego-horizon-paper: Canvas;
+    --stego-horizon-ink: CanvasText;
+    --stego-horizon-navy: CanvasText;
+    --stego-horizon-azure: CanvasText;
+    --stego-horizon-sky: CanvasText;
+    --stego-horizon-ice: CanvasText;
+    --stego-horizon-frost: CanvasText;
+    --stego-horizon-glint: CanvasText;
+    --stego-horizon-comet-mist: CanvasText;
+    --stego-horizon-sky-top: Canvas;
+    --stego-horizon-sky-mid: Canvas;
+    --stego-horizon-sky-low: Canvas;
+    --stego-horizon-veil: Canvas;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-hero],
+  html[data-stego-frosted="true"]
+    body
+    [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"]) {
+    background-image: none;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-hero]::before,
+  html[data-stego-frosted="true"]
+    body
+    [data-slot="sidebar-inset"]:has([data-stego-horizon="hero"])::before {
+    content: none;
+  }
+
+  html[data-stego-frosted="true"] [data-no-projects-pane] {
+    background-color: Canvas;
+    background-image: none;
+    border-color: ButtonBorder;
+    box-shadow: inset 0 0 0 1px ButtonBorder;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  html[data-stego-frosted="true"] [data-stego-horizon][data-stego-horizon="hero"] {
+    --stego-horizon-sky-top: Canvas;
+    --stego-horizon-sky-mid: Canvas;
+    --stego-horizon-sky-low: Canvas;
+    --stego-horizon-veil: Canvas;
+  }
+
+  [data-stego-horizon="hero"] {
+    opacity: 0.34;
+  }
+
+  [data-stego-horizon="banner"],
+  [data-stego-horizon="strip"] {
+    opacity: 0.48;
+  }
+}

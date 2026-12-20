@@ -17,6 +17,11 @@ export interface ChatCanvasPreview {
 const GAP = 12;
 export const DETAILS_CARD_CLEARANCE = 32;
 
+// Keep the text and composer aligned as the inspector takes space.
+export function resolveChatLanePadding(containerWidth: number, rootFontSize: number) {
+  return Math.min(2 * rootFontSize, Math.max(0.75 * rootFontSize, containerWidth / 30));
+}
+
 export function resolveChatCanvasLayout({
   container,
   preview,

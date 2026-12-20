@@ -6,15 +6,16 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
     />
-    <meta name="theme-color" content="#0d0e11" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#08090c" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <script>
       (() => {
-        const LIGHT_BACKGROUND = "#ffffff";
-        const DARK_BACKGROUND = "#0d0e11";
+        const LIGHT_BACKGROUND = "#f4f7fb";
+        const DARK_BACKGROUND = "#08090c";
         const CUSTOM_THEMES_STORAGE_KEY = "t3code:themes:v1";
         const ENVIRONMENT_THEMES_STORAGE_KEY = "t3code:environment-themes:v1";
         const THEME_FOLLOW_SYSTEM_STORAGE_KEY = "t3code:theme-follow-system";
@@ -22,14 +23,14 @@
         const THEME_HALVES_STORAGE_KEY = "t3code:theme-halves:v1";
         const SPLASH_COLORS = {
           light: {
-            background: "#ffffff",
-            foreground: "#262626",
-            accent: "#4f46e5",
+            background: "#f4f7fb",
+            foreground: "#17202c",
+            accent: "#438cff",
           },
           dark: {
-            background: "#0d0e11",
-            foreground: "#f5f5f5",
-            accent: "#346bf1",
+            background: "#08090c",
+            foreground: "#f2f7ff",
+            accent: "#438cff",
           },
         };
         // These are the runtime defaults used to complete a custom palette
@@ -403,15 +404,15 @@
       }
 
       body {
-        background: #ffffff;
-        color: #262626;
+        background: #f4f7fb;
+        color: #17202c;
         font-family:
           -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
       }
 
       html.dark body {
-        background: #0d0e11;
-        color: #f5f5f5;
+        background: #08090c;
+        color: #f2f7ff;
       }
 
       #boot-shell {
@@ -463,8 +464,8 @@
       }
 
       #boot-error {
-        --boot-error-fg: #262626;
-        --boot-error-bg: #ffffff;
+        --boot-error-fg: #17202c;
+        --boot-error-bg: #f4f7fb;
         --boot-error-line: color-mix(in srgb, currentColor 12%, transparent);
         display: flex;
         flex-direction: column;
@@ -477,8 +478,8 @@
       }
 
       html.dark #boot-error {
-        --boot-error-fg: #f5f5f5;
-        --boot-error-bg: #0d0e11;
+        --boot-error-fg: #f2f7ff;
+        --boot-error-bg: #08090c;
       }
 
       html[data-theme-selected="true"] #boot-error {

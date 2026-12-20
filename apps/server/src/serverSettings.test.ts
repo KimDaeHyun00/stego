@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -1542,6 +1543,32 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("keeps a project MCP bot assignment when its entry is replaced directly", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const project = ProjectId.make("project-mcp-access");
+      const bot = BotId.make("bot-a");
+      yield* serverSettings.updateProjectMcpServer(project, "api", {
+        enabled: true,
+        allowedBots: [bot],
+      });
+
+      const edited = yield* serverSettings.updateProjectMcpServer(project, "api", {
+        enabled: false,
+      });
+      assert.deepStrictEqual(
+        edited.projectSettingsOverrides[project]?.mcpServers?.api?.allowedBots,
+        [bot],
+      );
+
+      const cleared = yield* serverSettings.updateProjectMcpServer(project, "api", {
+        enabled: false,
+        allowedBots: null,
+      });
+      assert.isNull(cleared.projectSettingsOverrides[project]?.mcpServers?.api?.allowedBots);
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect(
     "reads MCP servers pasted into settings.json as written, showing their secrets redacted",
     () =>
@@ -1556,6 +1583,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             linear: {
               url: "https://mcp.linear.app/mcp",
               headers: { Authorization: "Bearer hand-edited" },
+              allowedBots: ["bot-linear"],
             },
             gmail: {
               serverUrl: "https://gmailmcp.googleapis.com/mcp/v1",
@@ -1568,7 +1596,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             },
           },
           projectSettingsOverrides: {
-            "project-a": { mcpServers: { tracker: { command: "tracker-mcp" } } },
+            "project-a": {
+              mcpServers: { tracker: { command: "tracker-mcp", allowedBots: ["bot-tracker"] } },
+            },
           },
         });
         yield* fileSystem.writeFileString(serverConfig.settingsPath, file);
@@ -1585,6 +1615,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               url: "https://mcp.linear.app/mcp",
               headers: [{ name: "Authorization", value: "Bearer hand-edited", sensitive: true }],
             },
+            allowedBots: [BotId.make("bot-linear")],
           },
           gmail: {
             enabled: true,
@@ -1614,6 +1645,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           {
             enabled: true,
             transport: { type: "stdio", command: "tracker-mcp", args: [], env: [] },
+            allowedBots: [BotId.make("bot-tracker")],
           },
         );
         // Even a key typed into the file is left where it is.

@@ -30,7 +30,9 @@ import { cn } from "../../lib/utils";
 import { useDiffThemeName } from "../../lib/diffRendering";
 import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
+import { workspaceRelativeFilePath } from "@stego-dev/shared/path";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
@@ -446,13 +448,19 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               ))}
             </ul>
           ) : null}
-          {filePaths.filePath ? (
-            <div className={cn("wrap-anywhere text-foreground", monoClassName)}>
-              {filePaths.filePath}
-            </div>
-          ) : null}
-          {showFileChangeCounts || props.onOpenToolDiff ? (
-            <div className="flex items-center gap-2">
+          {filePaths.filePath || showFileChangeCounts || props.onOpenToolDiff ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {filePaths.filePath ? (
+                <SharedTooltipTrigger
+                  label={filePaths.filePath}
+                  render={
+                    <span className={cn("min-w-0 wrap-anywhere text-foreground", monoClassName)} />
+                  }
+                >
+                  {workspaceRelativeFilePath(filePaths.filePath, props.workspaceRoot) ??
+                    filePaths.filePath}
+                </SharedTooltipTrigger>
+              ) : null}
               {showFileChangeCounts ? (
                 <span>
                   <span className="text-diff-addition">

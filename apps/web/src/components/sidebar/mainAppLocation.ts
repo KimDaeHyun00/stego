@@ -16,7 +16,7 @@ export function isSidebarUtilityPage(pathname: string) {
     pathname === "/pull-requests" ||
     pathname === "/issues" ||
     pathname === "/workflows" ||
-    pathname === "/bots"
+    pathname === "/marketplace"
   );
 }
 
@@ -111,7 +111,7 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
       router.state.matches.at(-1)?.params ?? {},
     );
     const environmentId = routeEnvironmentId(router);
-    if (!isSidebarUtilityPage(pathname)) {
+    if (!isSidebarUtilityPage(pathname) && pathname !== "/bots") {
       mainAppHref = href;
       if (environmentId !== null) mainAppHrefByEnvironment.set(environmentId, href);
     }

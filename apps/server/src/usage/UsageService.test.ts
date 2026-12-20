@@ -3384,6 +3384,9 @@ describe("UsageService", () => {
         };
         const serviceLayer = layerService({
           prefix: "usage-service-persisted-summary",
+          // The v2 summary belongs to the host daemon, including stego-poold.exe on Windows.
+          // oxlint-disable-next-line stego/no-global-process-runtime -- Resolve the real host binary for this integration test.
+          platform: NodeOS.platform(),
           home,
           settings: settingsWithSecrets,
           ratesDocument: {

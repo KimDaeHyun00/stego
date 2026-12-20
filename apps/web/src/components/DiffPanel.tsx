@@ -29,7 +29,15 @@ import {
   ChevronsUpDownIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { memo, type MouseEvent, useContext, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  type MouseEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -264,6 +272,14 @@ function useRetainedScopedValue<T>(
   }
   if (value !== null) return value;
   return retain && scopeKey !== null && retained?.scopeKey === scopeKey ? retained.value : null;
+}
+
+function DiffPanelEmptyState(props: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center">
+      <p className="max-w-60 text-xs leading-5 text-muted-foreground/80">{props.children}</p>
+    </div>
+  );
 }
 
 interface DiffPanelProps {
@@ -1261,9 +1277,11 @@ export default function DiffPanel({
   // Two pickers leave no room for these in a phone-width panel, where a split view cannot fit anyway.
   const narrowHeaderHidden =
     repositorySections.length > 0 ? "@max-[30rem]/diff-header:hidden" : undefined;
+  const toolbarIconButtonSize = mode === "embedded" ? "icon-xs" : "icon-sm";
+  const toolbarToggleSize = mode === "embedded" ? "xs" : "sm";
   const headerRow = (
     <>
-      <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
+      <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-1.5 [-webkit-app-region:no-drag]">
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button size="xs" variant="secondary" />}
@@ -1676,7 +1694,7 @@ export default function DiffPanel({
       </div>
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]",
+          "flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]",
           headerCommitSha !== null && "gap-0",
         )}
       >
@@ -1685,7 +1703,7 @@ export default function DiffPanel({
             <DiffStatLabel
               additions={diffLineStat.additions}
               deletions={diffLineStat.deletions}
-              className="mr-1 text-2xs"
+              className="mr-0.5 text-2xs"
               layout="inline"
             />
           </span>
@@ -1695,7 +1713,7 @@ export default function DiffPanel({
             render={
               <Button
                 type="button"
-                size="icon-sm"
+                size={toolbarIconButtonSize}
                 variant="ghost"
                 aria-label={isRefreshingDiff ? gt`Refreshing diff` : gt`Refresh diff`}
                 onClick={refreshDiffFromUserAction}
@@ -1711,7 +1729,7 @@ export default function DiffPanel({
             render={
               <Button
                 type="button"
-                size="icon-sm"
+                size={toolbarIconButtonSize}
                 variant="ghost"
                 aria-label={allDiffFilesCollapsed ? gt`Expand all files` : gt`Collapse all files`}
                 onClick={toggleDiffFileCollapse}
@@ -1752,7 +1770,7 @@ export default function DiffPanel({
             <Toggle
               aria-label={wordWrap ? gt`Disable diff line wrapping` : gt`Enable diff line wrapping`}
               variant="ghost"
-              size="sm"
+              size={toolbarToggleSize}
               pressed={wordWrap}
               onPressedChange={(pressed) => {
                 setWordWrapOverride(Boolean(pressed));
@@ -1770,7 +1788,7 @@ export default function DiffPanel({
                 diffIgnoreWhitespace ? gt`Show whitespace changes` : gt`Hide whitespace changes`
               }
               variant="ghost"
-              size="sm"
+              size={toolbarToggleSize}
               pressed={diffIgnoreWhitespace}
               onPressedChange={(pressed) => {
                 useDiffPanelSessionStore.getState().setIgnoreWhitespace(Boolean(pressed));
@@ -1787,7 +1805,7 @@ export default function DiffPanel({
               <Toggle
                 aria-label={gt`Hide test files`}
                 variant="ghost"
-                size="sm"
+                size={toolbarToggleSize}
                 pressed={hideTestFiles}
                 onPressedChange={(pressed) => setHideTestFiles(Boolean(pressed))}
               />
@@ -1813,7 +1831,7 @@ export default function DiffPanel({
               <Toggle
                 aria-label={fileTreeOpen ? gt`Hide file tree` : gt`Show file tree`}
                 variant="ghost"
-                size="sm"
+                size={toolbarToggleSize}
                 pressed={fileTreeOpen}
                 onPressedChange={(pressed) => setFileTreeOpen(Boolean(pressed))}
               />
@@ -1830,24 +1848,24 @@ export default function DiffPanel({
   return (
     <DiffPanelShell mode={mode} header={headerRow}>
       {!activeThread ? (
-        <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        <DiffPanelEmptyState>
           <T>Select a thread to inspect turn diffs.</T>
-        </div>
+        </DiffPanelEmptyState>
       ) : !isGitRepo && !hasRepositoryChanges && !toolCallSelection ? (
-        <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        <DiffPanelEmptyState>
           <T>Turn diffs are unavailable because this project is not a git repository.</T>
-        </div>
+        </DiffPanelEmptyState>
       ) : selectedRunId !== null && orderedTurnDiffSummaries.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        <DiffPanelEmptyState>
           <T>No completed turns yet.</T>
-        </div>
+        </DiffPanelEmptyState>
       ) : isGitSelection && !canReadFiles ? (
         fileAccess.isPending ? (
           <DiffPanelLoadingState label={gt`Checking file access...`} />
         ) : (
-          <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+          <DiffPanelEmptyState>
             {fileAccess.error ?? gt`This connection cannot read local diffs.`}
-          </div>
+          </DiffPanelEmptyState>
         )
       ) : (
         <>
@@ -1899,16 +1917,14 @@ export default function DiffPanel({
               isLoadingSelectedPatch ? (
                 <DiffPanelLoadingState label={selectedPatchLoadingLabel} />
               ) : (
-                <div className="flex h-full items-center justify-center px-3 py-2 text-xs text-muted-foreground/70">
-                  <p>
-                    {hasNoNetChanges
-                      ? gt`No net changes in this selection.`
-                      : gt`No patch available for this selection.`}
-                  </p>
-                </div>
+                <DiffPanelEmptyState>
+                  {hasNoNetChanges
+                    ? gt`No net changes in this selection.`
+                    : gt`No patch available for this selection.`}
+                </DiffPanelEmptyState>
               )
             ) : shownFileEntries.length === 0 && testFileCount > 0 ? (
-              <div className="flex h-full flex-wrap items-center justify-center gap-2 px-3 py-2 text-xs text-muted-foreground/70">
+              <div className="flex flex-1 flex-wrap items-center justify-center gap-2 px-6 text-center text-xs leading-5 text-muted-foreground/80">
                 <p>
                   {gt`${plural(
                     { count: testFileCount },

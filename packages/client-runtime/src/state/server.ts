@@ -2594,6 +2594,15 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.runId, input.name]),
       },
     }),
+    startMasterSwarm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:workflows:start-master-swarm",
+      tag: WS_METHODS.workflowsStartMasterSwarm,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.botId, input.idempotencyKey]),
+      },
+    }),
     resumeWorkflowRun: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:resume",
       tag: WS_METHODS.workflowsResume,

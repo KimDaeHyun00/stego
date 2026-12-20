@@ -175,12 +175,16 @@ export function BotsPage() {
     setCreating(true);
   }, [environmentId, introSeenKey, query.data, bots.length, creating, canCreate, setCreating]);
 
-  const closeCreate = () => {
+  const completeCreateIntro = () => {
     if (introSeenKey !== null) {
       try {
         localStorage.setItem(introSeenKey, "1");
       } catch {}
     }
+  };
+
+  const closeCreate = () => {
+    completeCreateIntro();
     setCreating(false);
   };
 
@@ -197,12 +201,14 @@ export function BotsPage() {
 
   const contentArea = workspaceAreaProps("bots", 1, gt({ context: "workspace area" })`Bots`);
   const onCreated = (bot: Bot) => {
+    completeCreateIntro();
     if (environmentId !== null) rememberLastBotId(environmentId, bot.id);
     void navigate({
       to: "/bots",
       search: {
         ...(environmentId !== null ? { environment: environmentId } : {}),
         bot: bot.id,
+        create: undefined,
       },
     });
   };

@@ -1,4 +1,4 @@
-import type { BotTask, BotTaskKind, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotTask, BotTaskKind, EnvironmentId } from "@stego-dev/contracts";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import { useRouterState } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
@@ -52,6 +52,14 @@ export interface BotTaskGroups {
 }
 
 const byOrdinalDesc = (left: BotTask, right: BotTask) => right.ordinal - left.ordinal;
+
+/**
+ * Null or a pre-upgrade missing key is not the server-wide Automatic choice here: a review
+ * without its own selection follows the writer task's frozen model, in a fresh thread.
+ */
+export function usesWriterModelForReview(bot: Pick<Bot, "reviewModelSelection">): boolean {
+  return bot.reviewModelSelection === null || bot.reviewModelSelection === undefined;
+}
 
 /** `bots.tasks.list` answers in ordinal order; the view needs it cut by status. */
 export function groupBotTasks(tasks: ReadonlyArray<BotTask>): BotTaskGroups {

@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
+import "./ComposerSurface.css";
 
 function Shell({
   contextRow = false,
@@ -80,7 +81,7 @@ function Body({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-chat-composer-body="true"
-      className={cn("relative px-4 pb-2 pt-3.5 sm:pt-4", className)}
+      className={cn("relative px-4 pb-1.5 pt-3", className)}
       {...props}
     />
   );

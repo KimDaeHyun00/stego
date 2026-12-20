@@ -108,6 +108,73 @@ describe("WorkflowRunDiagram", () => {
     expect(document.querySelector("[aria-current=true]")?.textContent).toContain("28m");
   });
 
+  it("labels master swarm steps for people and picks the raw step behind a decoded Korean job", async () => {
+    const onPick = vi.fn();
+    const encodedJob = "api-%EC%A0%95%EB%A6%AC";
+    await using screen = await render(
+      diagram(
+        [
+          step("plan", "agent", at(0), at(2)),
+          step("validate-plan", "step", at(2), at(2)),
+          step("approve-plan", "ask", at(2), at(4)),
+          step("dispatch", "step", at(4), at(5)),
+          step(`dispatch/job/${encodedJob}`, "agent", at(5), at(7)),
+        ],
+        { onPick },
+      ),
+    );
+    const text = document.querySelector("nav")?.textContent ?? "";
+    for (const label of ["Planner", "Plan validation", "Plan approval", "Dispatch", "api-정리"]) {
+      expect(text).toContain(label);
+    }
+    expect(text).not.toContain("dispatch/job/");
+    expect(text).not.toContain(encodedJob);
+
+    await screen.getByRole("button", { name: /api-정리/ }).click();
+    expect(onPick).toHaveBeenCalledWith(`step:dispatch/job/${encodedJob}`);
+  });
+
+  it("keeps the same step names raw outside the master-swarm shape", async () => {
+    const encodedJob = "api-%EC%A0%95%EB%A6%AC";
+    await using screen = await render(
+      diagram([
+        step("plan", "agent", at(0), at(2)),
+        step(`dispatch/job/${encodedJob}`, "agent", at(2), at(4)),
+      ]),
+    );
+    const text = screen.container.querySelector("nav")?.textContent ?? "";
+    expect(text).toContain("plan");
+    expect(text).toContain(`dispatch/job/${encodedJob}`);
+    expect(text).not.toContain("api-정리");
+    expect(text).not.toContain("Planner");
+  });
+
+  it("summarizes every step state and focuses the step behind a summary", async () => {
+    const onPick = vi.fn();
+    await using screen = await render(
+      diagram(
+        [
+          step("triage", "agent", at(0), at(1)),
+          step("lint", "agent", at(1), at(2), { status: "failed" }),
+          step("build", "agent", at(2), null, { attempts: 3 }),
+          step("nap", "sleep", at(2), null),
+          step("approve", "ask", at(2), null),
+        ],
+        { onPick },
+      ),
+    );
+    const states = screen.getByRole("list", { name: "Step states" });
+    await expect.element(states).toBeVisible();
+    const statesText = (states.element() as HTMLElement).textContent ?? "";
+    for (const text of ["1 running", "1 waiting", "1 needs input", "1 failed", "1 done"]) {
+      expect(statesText).toContain(text);
+    }
+    expect(statesText).toContain("2 retries");
+
+    await screen.getByRole("button", { name: /1 running/ }).click();
+    expect(onPick).toHaveBeenCalledWith("step:build");
+  });
+
   it("folds a long run's middle away and opens it again", async () => {
     const steps = Array.from({ length: 20 }, (_, index) =>
       step(`w${index}`, "agent", at(index), at(index + 1)),
@@ -125,6 +192,26 @@ describe("WorkflowRunDiagram", () => {
 
     await screen.getByRole("button", { name: /Show fewer/ }).click();
     expect(document.querySelector(`nav`)?.textContent).not.toContain("w8");
+  });
+
+  it("opens the fold when a summary focuses a step hidden in it", async () => {
+    const onPick = vi.fn();
+    const steps = Array.from({ length: 20 }, (_, index) =>
+      step(
+        `w${index}`,
+        "agent",
+        at(index),
+        at(index + 1),
+        index === 8 ? ({ status: "failed" } as const) : {},
+      ),
+    );
+    await using screen = await render(diagram(steps, { onPick }));
+    expect(document.querySelector(`nav`)?.textContent).not.toContain("w8");
+
+    await screen.getByRole("button", { name: /1 failed/ }).click();
+
+    expect(onPick).toHaveBeenCalledWith("step:w8");
+    expect(document.querySelector(`nav`)?.textContent).toContain("w8");
   });
 
   it("closes with a question asked whose step has not reached the rows yet", async () => {

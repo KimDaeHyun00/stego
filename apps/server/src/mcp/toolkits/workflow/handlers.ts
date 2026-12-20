@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@stego-dev/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
+import { MASTER_SWARM_WORKFLOW } from "../../../workflows/masterSwarm.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -16,6 +17,20 @@ const required = <A>(value: A | undefined, name: string) =>
 const refused = (error: Workflows.WorkflowError) => invalid(error.message);
 const isRead = (action: string): action is (typeof WORKFLOW_READ_ACTIONS)[number] =>
   (WORKFLOW_READ_ACTIONS as ReadonlyArray<string>).includes(action);
+
+// The trusted built-in gates its swarm behind a person's approval in the app: the server starts
+// it for its bot, and `workflows.answer` carries the person's choice. A client through this
+// tool — an agent's CLI among them — must do neither, or it could start a swarm the server
+// never checked, or answer its own plan's approval. Reads stay open: the app itself reads runs.
+const trustedStart = () =>
+  invalid(
+    `\`${MASTER_SWARM_WORKFLOW}\` is a trusted built-in workflow: the server starts it for its bot, never a client through this tool.`,
+  );
+const trustedSignal = () =>
+  invalid(
+    `\`${MASTER_SWARM_WORKFLOW}\` is a trusted built-in workflow: its questions are answered in the app, never through this tool.`,
+  );
+const uncheckedSignal = () => invalid("This run cannot be read, so this tool does not signal it.");
 
 export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
   stego_workflow: McpToolAccess.either(
@@ -62,6 +77,7 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
         if (input.action === "start") {
           const name = yield* required(input.workflow, "workflow");
           const idempotencyKey = yield* required(input.idempotencyKey, "idempotencyKey");
+          if (name === MASTER_SWARM_WORKFLOW) return yield* trustedStart();
           const { runId } = yield* workflows
             .start(name, input.input === undefined ? {} : input.input, { idempotencyKey })
             .pipe(Effect.mapError(refused));
@@ -86,6 +102,22 @@ export const layer = McpToolAccess.toLayer(WorkflowToolkit, {
             return yield* invalid(
               "Address a signal with `runId` and `wait`, or `workflow` and `channel`.",
             );
+          }
+          if ("runId" in address) {
+            // The run decides: a wait of the trusted built-in is a person's to answer, so no
+            // signal of this tool reaches it — delivered or kept for a wait yet to open. Only a
+            // run positively read as another workflow's may be signalled; one that cannot be
+            // read may be the built-in's, and a kept signal does not say when it would wake.
+            const workflowOfRun = yield* workflows.get(address.runId).pipe(
+              Effect.match({
+                onFailure: () => undefined,
+                onSuccess: (found) => found.run.workflow,
+              }),
+            );
+            if (workflowOfRun === undefined) return yield* uncheckedSignal();
+            if (workflowOfRun === MASTER_SWARM_WORKFLOW) return yield* trustedSignal();
+          } else if (address.workflow === MASTER_SWARM_WORKFLOW) {
+            return yield* trustedSignal();
           }
           const random = yield* SecureRandom.SecureRandom;
           const id = input.signalId ?? (yield* random.uuidV4());

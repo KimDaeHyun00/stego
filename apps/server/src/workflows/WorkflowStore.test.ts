@@ -837,6 +837,26 @@ it.effect("a resumed run holds nothing in one pool while it waits for a place in
   ),
 );
 
+it.effect("a run waiting to come back is given no new place it queued for either", () =>
+  withStore(
+    Effect.gen(function* () {
+      const { ask, pause, resume, leave, held } = yield* pools(["a", "x", "y"]);
+      assert.isTrue(yield* ask("a", "first", 1, "p"));
+      assert.isTrue(yield* ask("x", "only", 1, "q"));
+      assert.isFalse(yield* ask("a", "second", 1, "q"));
+      yield* pause("a");
+      assert.isTrue(yield* ask("y", "first", 1, "p"));
+      assert.deepStrictEqual(yield* resume("a"), []);
+      // `q` frees up while `a` still waits for `p`: it goes to `y`, who is going.
+      assert.deepStrictEqual(yield* leave("x", "only"), []);
+      assert.isTrue(yield* ask("y", "second", 1, "q"));
+      assert.deepStrictEqual(yield* leave("y", "second"), []);
+      assert.deepStrictEqual(yield* leave("y", "first"), ["a/first", "a/second"]);
+      assert.deepStrictEqual(yield* held, ["a/first", "a/second"]);
+    }),
+  ),
+);
+
 it.effect("a pool lets in no more than the smallest limit of those inside it", () =>
   withStore(
     Effect.gen(function* () {

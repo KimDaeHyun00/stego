@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import {
+  BotId,
   EnvironmentId,
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
@@ -31,6 +32,11 @@ const backgroundThreadId = ThreadId.make("thread:background");
 const oldProviderThreadId = ThreadId.make("thread:old-provider-background");
 const archivedThreadId = ThreadId.make("thread:archived-background");
 const unknownOwnerThreadId = ThreadId.make("thread:unknown-background-owner");
+const botCallerThreadId = ThreadId.make("thread:bot-caller");
+const botTargetThreadId = ThreadId.make("thread:bot-target");
+const otherBotTargetThreadId = ThreadId.make("thread:other-bot-target");
+const botId = BotId.make("bot:main");
+const otherBotId = BotId.make("bot:other");
 
 const backgroundShell = (threadId: ThreadId, providerInstanceId: ProviderInstanceId) => ({
   ...liveThreadShell(threadId, { activeRunId: null }),
@@ -63,15 +69,22 @@ const shells = new Map([
       pendingBackgroundTasks: [{ taskId: "task:unknown", kind: "subagent" as const }],
     },
   ],
+  [botCallerThreadId, { ...liveThreadShell(botCallerThreadId), botId }],
+  [botTargetThreadId, { ...liveThreadShell(botTargetThreadId), botId }],
+  [otherBotTargetThreadId, { ...liveThreadShell(otherBotTargetThreadId), botId: otherBotId }],
 ]);
 
-const threadCaller = (threadId: ThreadId): McpInvocationContext.McpInvocationScope => ({
+const threadCaller = (
+  threadId: ThreadId,
+  callerBotId?: BotId,
+): McpInvocationContext.McpInvocationScope => ({
   environmentId: EnvironmentId.make("environment"),
   requestNamespace: `provider:${threadId}`,
   thread: {
     threadId,
     providerSessionId: `provider:${threadId}`,
     providerInstanceId: ProviderInstanceId.make("codex"),
+    ...(callerBotId === undefined ? {} : { botId: callerBotId }),
   },
   client: undefined,
   capabilities: new Set(["orchestration"]),
@@ -234,6 +247,7 @@ const background = threadCaller(backgroundThreadId);
 const oldProviderBackground = threadCaller(oldProviderThreadId);
 const archivedBackground = threadCaller(archivedThreadId);
 const unknownOwnerBackground = threadCaller(unknownOwnerThreadId);
+const botCaller = threadCaller(botCallerThreadId, botId);
 const mismatchedProvider = {
   ...background,
   thread: { ...background.thread!, providerInstanceId: ProviderInstanceId.make("claude") },
@@ -310,6 +324,10 @@ it.effect.each([
     "runtime_mode_escalation_denied",
   ],
   ["writes_threads", supervised, { threadId: "thread:missing" }, "ran"],
+  ["writes_threads", supervised, { threadId: botTargetThreadId }, "capability_denied"],
+  ["writes_threads", fullAccessClient, { threadId: botTargetThreadId }, "capability_denied"],
+  ["writes_threads", botCaller, { threadId: botTargetThreadId }, "ran"],
+  ["writes_threads", botCaller, { threadId: otherBotTargetThreadId }, "capability_denied"],
 
   ["starts_threads", supervised, {}, "approval-required/default"],
   ["starts_threads", supervised, { runtimeMode: "full-access" }, "runtime_mode_escalation_denied"],

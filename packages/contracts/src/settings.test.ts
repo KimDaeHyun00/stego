@@ -11,6 +11,7 @@ import {
 import { ProviderPoolId } from "./providerPool.ts";
 import { ProviderFailoverChainId } from "./providerFailoverChain.ts";
 import {
+  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -26,6 +27,7 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
+const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
@@ -183,6 +185,36 @@ describe("ClientSettings quit confirmation", () => {
 
     expect(settings.confirmQuit).toBe(mode);
     expect(encodeClientSettings(settings).confirmQuit).toBe(mode);
+  });
+});
+
+describe("ClientSettings frosted workspace", () => {
+  it("defaults to off for settings written before it existed", () => {
+    expect(decodeClientSettings({}).frostedWorkspace).toBe(false);
+  });
+
+  it("round-trips the opt-in and accepts reset patches", () => {
+    const settings = decodeClientSettings({ frostedWorkspace: true });
+
+    expect(decodeClientSettings(encodeClientSettings(settings)).frostedWorkspace).toBe(true);
+    expect(decodeClientSettingsPatch({ frostedWorkspace: false })).toEqual({
+      frostedWorkspace: false,
+    });
+  });
+});
+
+describe("ClientSettings dusk landscape", () => {
+  it("defaults to off for settings written before it existed", () => {
+    expect(decodeClientSettings({}).duskLandscape).toBe(false);
+  });
+
+  it("round-trips the opt-in and accepts reset patches", () => {
+    const settings = decodeClientSettings({ duskLandscape: true });
+
+    expect(decodeClientSettings(encodeClientSettings(settings)).duskLandscape).toBe(true);
+    expect(decodeClientSettingsPatch({ duskLandscape: false })).toEqual({
+      duskLandscape: false,
+    });
   });
 });
 

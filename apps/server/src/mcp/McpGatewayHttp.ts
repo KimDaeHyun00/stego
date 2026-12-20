@@ -182,18 +182,23 @@ const makeHandler = Effect.gen(function* () {
       if (value !== undefined && isForwardedRequestHeader(header)) forwarded[header] = value;
     }
     if (sessionId !== undefined) forwarded[SESSION_HEADER] = sessionId;
-    // Header names are case-insensitive; the configured Authorization must not outlive the token.
+    // Header names are case-insensitive; configured Authorization is added only on the last hop.
+    const configuredHeaders = Object.entries(mcpServerVariableRecord(upstream.transport.headers));
+    const staticAuthorization = configuredHeaders.find(
+      ([header, value]) => header.toLowerCase() === "authorization" && value.length > 0,
+    )?.[1];
     const configured = Object.fromEntries(
-      Object.entries(mcpServerVariableRecord(upstream.transport.headers)).filter(
-        ([header]) => header.toLowerCase() !== "authorization",
-      ),
+      configuredHeaders.filter(([header]) => header.toLowerCase() !== "authorization"),
     );
     // Scoped to this request, so an agent that hangs up cancels the upstream call too.
     const http = HttpClient.withScope(client);
-    const send = (token: string) => {
+    const send = (authorization: string | undefined) => {
       let outgoing = HttpClientRequest.make(method)(upstream.transport.url).pipe(
-        HttpClientRequest.setHeaders({ ...configured, ...forwarded }),
-        HttpClientRequest.bearerToken(token),
+        HttpClientRequest.setHeaders({
+          ...configured,
+          ...forwarded,
+          ...(authorization === undefined ? {} : { authorization }),
+        }),
       );
       if (body !== undefined) {
         outgoing = HttpClientRequest.bodyUint8Array(
@@ -243,23 +248,34 @@ const makeHandler = Effect.gen(function* () {
 
     const token = yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;
-    if (token.value === undefined) return yield* signInRequired;
+    const authorization =
+      token.value !== undefined
+        ? { value: `Bearer ${token.value}`, oauthToken: token.value }
+        : upstream.botRestricted === true
+          ? { value: staticAuthorization, oauthToken: undefined }
+          : undefined;
+    if (authorization === undefined) return yield* signInRequired;
     if (!(yield* authorized)) return revokedResponse;
-    const sent = yield* whileRouted(send(token.value));
+    const sent = yield* whileRouted(send(authorization.value));
     if (sent === undefined) return revokedResponse;
     let response = sent.value;
-    if (response.status === 401) {
+    if (response.status === 401 && authorization.oauthToken !== undefined) {
       // The upstream may have revoked it early: refresh once, then ask for a new sign-in.
-      const next = yield* whileRouted(oauth.accessToken(upstream, token.value));
+      const next = yield* whileRouted(oauth.accessToken(upstream, authorization.oauthToken));
       if (next === undefined) return revokedResponse;
-      if (next.value === undefined || next.value === token.value) return yield* signInRequired;
+      if (next.value === undefined || next.value === authorization.oauthToken) {
+        return yield* signInRequired;
+      }
       // Anything may have changed while the refresh waited.
       if (!(yield* authorized)) return revokedResponse;
-      const retried = yield* whileRouted(send(next.value));
+      const retried = yield* whileRouted(send(`Bearer ${next.value}`));
       if (retried === undefined) return revokedResponse;
       response = retried.value;
-      if (response.status === 401) return yield* signInRequired;
     }
+    // An unauthenticated assigned server is tried without credentials first; a 401 is the
+    // upstream's answer that it does need a sign-in. Static credentials that no longer work get
+    // the same visible recovery path rather than leaking an implementation detail to the agent.
+    if (response.status === 401) return yield* signInRequired;
     if (response.status >= 300 && response.status < 400) {
       yield* Effect.logWarning("mcp-gateway.refused", {
         threadId: scope.thread.threadId,
@@ -307,7 +323,8 @@ const layerPolicyWatch = Layer.effectDiscard(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const gateway = yield* McpGateway.McpGateway;
-    yield* settings.streamChanges.pipe(
+    const changes = yield* settings.subscribeChanges;
+    yield* changes.pipe(
       Stream.runForEach(() => gateway.policyChanged),
       Effect.forkScoped,
     );

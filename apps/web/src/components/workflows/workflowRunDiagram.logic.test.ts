@@ -2,7 +2,13 @@ import { buildWorkflowFeed, buildWorkflowTimeline } from "@stego-dev/client-runt
 import type { WorkflowRun, WorkflowStep } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { workflowDiagramWaves, workflowDiagramWindow } from "./workflowRunDiagram.logic";
+import {
+  masterSwarmJobIdFromStepName,
+  workflowDiagramIsMasterSwarm,
+  workflowDiagramSwarm,
+  workflowDiagramWaves,
+  workflowDiagramWindow,
+} from "./workflowRunDiagram.logic";
 
 const two = (value: number) => String(value).padStart(2, "0");
 const at = (minute: number, second = 0) => `2026-11-01T00:${two(minute)}:${two(second)}.000Z`;
@@ -47,6 +53,9 @@ const step = (
   ...fields,
 });
 
+const feedOf = (steps: ReadonlyArray<WorkflowStep>) =>
+  buildWorkflowFeed(buildWorkflowTimeline({ run: run(), steps, children: [], nowMs: NOW }));
+
 const wavesOf = (
   steps: ReadonlyArray<WorkflowStep>,
   extra: {
@@ -55,10 +64,23 @@ const wavesOf = (
   } = {},
 ) =>
   workflowDiagramWaves({
-    rows: buildWorkflowFeed(buildWorkflowTimeline({ run: run(), steps, children: [], nowMs: NOW })),
+    rows: feedOf(steps),
     questions: extra.questions ?? [],
     loose: extra.loose ?? [],
     nowMs: NOW,
+  });
+
+const swarmOf = (
+  steps: ReadonlyArray<WorkflowStep>,
+  extra: {
+    readonly questions?: ReadonlyArray<string>;
+    readonly loose?: ReadonlyArray<{ readonly name: string; readonly askedAt: string }>;
+  } = {},
+) =>
+  workflowDiagramSwarm({
+    rows: feedOf(steps),
+    questions: extra.questions ?? [],
+    loose: extra.loose ?? [],
   });
 
 describe("workflowDiagramWaves", () => {
@@ -164,6 +186,83 @@ describe("workflowDiagramWaves", () => {
       step("flake", "step", at(0), at(2), { attempts: 3, status: "completed" }),
     ]);
     expect(waves[0]?.nodes[0]?.attempts).toBe(3);
+  });
+});
+
+describe("master swarm step names", () => {
+  it("recognizes the builtin from its plan and validation steps, even when validation folded into a quick row", () => {
+    const swarmRows = feedOf([
+      step("plan", "agent", at(0), at(2)),
+      step("validate-plan", "step", at(2), at(2)),
+      step("approve-plan", "ask", at(2), at(4)),
+    ]);
+    expect(swarmRows[1]?.kind).toBe("quick");
+    expect(workflowDiagramIsMasterSwarm(swarmRows)).toBe(true);
+
+    expect(workflowDiagramIsMasterSwarm(feedOf([step("plan", "agent", at(0), at(2))]))).toBe(false);
+    expect(
+      workflowDiagramIsMasterSwarm(feedOf([step("plan", "agent", at(0), at(2))]), [
+        { kind: "master-swarm-plan" },
+      ]),
+    ).toBe(true);
+    expect(
+      workflowDiagramIsMasterSwarm(
+        feedOf([
+          step("plan", "agent", at(0), at(2)),
+          step("dispatch/job/one", "agent", at(2), at(4)),
+        ]),
+      ),
+    ).toBe(false);
+  });
+
+  it("decodes a dispatch job id exactly once and tolerates malformed encoding", () => {
+    expect(masterSwarmJobIdFromStepName("dispatch/job/api-%EC%A0%95%EB%A6%AC")).toBe("api-정리");
+    expect(masterSwarmJobIdFromStepName("dispatch/job/api-%25EC%25A0%2595%25EB%25A6%25AC")).toBe(
+      "api-%EC%A0%95%EB%A6%AC",
+    );
+    expect(masterSwarmJobIdFromStepName("dispatch/job/api-%EC%A0")).toBe("api-%EC%A0");
+    expect(masterSwarmJobIdFromStepName("dispatch/job/")).toBeNull();
+    expect(masterSwarmJobIdFromStepName("other/job/api-%EC%A0%95%EB%A6%AC")).toBeNull();
+  });
+});
+
+describe("workflowDiagramSwarm", () => {
+  it("summarizes real feed rows by state with retries and focus keys", () => {
+    const swarm = swarmOf([
+      step("lint", "agent", at(0), at(2), { status: "failed", detail: "timed out" }),
+      step("plan", "step", at(2), at(3)),
+      step("build", "agent", at(3), null, { attempts: 3 }),
+      step("nap", "sleep", at(3), null),
+      step("approve", "ask", at(3), null),
+    ]);
+    expect(swarm).toEqual([
+      { tone: "working", count: 1, retries: 2, key: "step:build", wave: 2 },
+      { tone: "quiet", count: 1, retries: 0, key: "step:nap", wave: 2 },
+      { tone: "input", count: 1, retries: 0, key: "step:approve", wave: 2 },
+      { tone: "failed", count: 1, retries: 0, key: "step:lint", wave: 0 },
+      { tone: "done", count: 1, retries: 0, key: "step:plan", wave: 1 },
+    ]);
+  });
+
+  it("counts the steps a quick row folds, not the row as one step", () => {
+    const swarm = swarmOf([
+      step("load", "step", at(0), at(0)),
+      step("switch", "step", at(0), at(0)),
+    ]);
+    expect(swarm).toEqual([{ tone: "done", count: 2, retries: 0, key: "quick:load", wave: 0 }]);
+  });
+
+  it("points needs-input at a loose question in the closing wave", () => {
+    const swarm = swarmOf([step("triage", "agent", at(0), at(3), { threadId: "t1" })], {
+      loose: [{ name: "approve", askedAt: at(29) }],
+    });
+    expect(swarm.find((state) => state.tone === "input")).toEqual({
+      tone: "input",
+      count: 1,
+      retries: 0,
+      key: "question:approve",
+      wave: 1,
+    });
   });
 });
 

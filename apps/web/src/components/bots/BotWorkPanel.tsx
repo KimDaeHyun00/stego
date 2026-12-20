@@ -7,8 +7,15 @@ import type {
   OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
 import { T, useGT } from "gt-react";
-import { ChevronRightIcon, MessageSquarePlusIcon, XIcon } from "lucide-react";
-import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  ActivityIcon,
+  ChevronRightIcon,
+  FileDiffIcon,
+  LoaderCircleIcon,
+  MessageSquarePlusIcon,
+  XIcon,
+} from "lucide-react";
+import { useId, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { toolCallDiff } from "~/lib/toolCallDiff";
@@ -16,7 +23,6 @@ import { useTurnItemDetail } from "~/state/queries";
 import { useQuietThreadProjection } from "~/state/entities";
 import type { BotsSearch } from "./BotsPage";
 import { BotRoutineSummary } from "./BotRoutineSummary";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -31,6 +37,57 @@ type FileChangeSummary = {
 
 const sectionHeadingClass =
   "text-2xs font-medium tracking-wide text-muted-foreground uppercase wrap-anywhere";
+
+function PanelEmptyState({
+  icon,
+  children,
+}: {
+  readonly icon: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-44 min-w-0 flex-col items-center justify-center gap-2.5 px-4 py-8 text-center">
+      <div className="grid size-8 shrink-0 place-items-center text-muted-foreground">{icon}</div>
+      <p className="max-w-56 text-xs leading-5 wrap-anywhere text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+function statusDotClass(status: BotTask["status"]) {
+  switch (status) {
+    case "queued":
+      return "text-muted-foreground/70";
+    case "planning":
+    case "active":
+    case "reviewing":
+      return "text-info-foreground";
+    case "awaiting_approval":
+      return "text-warning-foreground";
+    case "done":
+      return "text-success-foreground";
+    case "failed":
+      return "text-error-foreground";
+    case "cancelled":
+      return "text-muted-foreground/55";
+  }
+}
+
+function StatusDot({ status }: { readonly status: BotTask["status"] }) {
+  const live = status === "planning" || status === "active" || status === "reviewing";
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex size-2.5 shrink-0 items-center justify-center",
+        statusDotClass(status),
+      )}
+    >
+      <span
+        className={cn("size-1.5 rounded-full bg-current", live && "motion-safe:animate-pulse")}
+      />
+    </span>
+  );
+}
 
 function taskRunMembership(taskId: string) {
   const prefix = `bot-task-message:${taskId}`;
@@ -95,7 +152,10 @@ function FilePatchReview({
 
   if (detail.isPending && fetched === undefined) {
     return (
-      <p className="mt-2 text-xs leading-5 text-muted-foreground">{gt`Loading the change…`}</p>
+      <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
+        <LoaderCircleIcon aria-hidden className="size-3.5 shrink-0 motion-safe:animate-spin" />
+        <span className="min-w-0 wrap-anywhere">{gt`Loading the change…`}</span>
+      </p>
     );
   }
   if (patchText.trim() === "") {
@@ -126,7 +186,7 @@ function FilePatchReview({
         </div>
       ) : null}
       <pre
-        className="max-h-96 min-w-0 max-w-full overflow-auto overscroll-contain rounded-md border border-border/60 bg-muted/30 p-2 font-mono text-2xs leading-4 whitespace-pre text-foreground/85"
+        className="max-h-96 min-w-0 max-w-full overflow-auto overscroll-contain rounded-lg border border-border/50 bg-background/55 p-2.5 font-mono text-2xs leading-5 whitespace-pre text-foreground/85"
         onMouseUp={(event) => {
           // Both endpoints must live in the patch: a selection that started or ended outside
           // would quote the panel's chrome or the conversation as if it were diff text.
@@ -172,20 +232,24 @@ function FileChangeRow({
   return (
     <li className="min-w-0">
       <Collapsible open={open} onOpenChange={onOpenChange}>
-        <div className="flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 transition-colors motion-reduce:transition-none hover:bg-accent/45">
-          <CollapsibleTrigger className="group flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-sm px-1 py-1 text-left font-mono text-xs leading-5 text-foreground/85 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-hidden">
+        <div className="flex min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 transition-colors motion-reduce:transition-none hover:bg-foreground/5">
+          <CollapsibleTrigger className="group flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1.5 text-left font-mono text-xs leading-5 text-foreground/85 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-hidden">
             <ChevronRightIcon
               aria-hidden
               className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none group-data-panel-open:rotate-90"
             />
             <MiddleTruncate value={change.fileName} className="min-w-0 flex-1" />
           </CollapsibleTrigger>
-          <div className="flex shrink-0 items-center gap-1.5 px-0.5 text-xs tabular-nums">
+          <div className="flex shrink-0 items-center gap-1 px-0.5 text-2xs tabular-nums">
             {change.additions > 0 ? (
-              <span className="text-diff-addition">+{change.additions}</span>
+              <span className="rounded-sm bg-diff-addition/10 px-1 py-0.5 leading-3 text-diff-addition">
+                +{change.additions}
+              </span>
             ) : null}
             {change.deletions > 0 ? (
-              <span className="text-diff-deletion">-{change.deletions}</span>
+              <span className="rounded-sm bg-diff-deletion/10 px-1 py-0.5 leading-3 text-diff-deletion">
+                -{change.deletions}
+              </span>
             ) : null}
             <Button
               variant="ghost-muted"
@@ -199,7 +263,7 @@ function FileChangeRow({
         </div>
         <CollapsiblePanel animate={false}>
           {item !== undefined ? (
-            <div className="min-w-0 ps-7 pe-1 pb-2">
+            <div className="min-w-0 ps-8 pe-1.5 pb-3">
               <FilePatchReview
                 task={task}
                 item={item}
@@ -214,27 +278,6 @@ function FileChangeRow({
       </Collapsible>
     </li>
   );
-}
-
-function statusBadgeVariant(status: BotTask["status"]) {
-  switch (status) {
-    case "queued":
-      return "secondary" as const;
-    case "planning":
-      return "info" as const;
-    case "active":
-      return "info" as const;
-    case "awaiting_approval":
-      return "warning" as const;
-    case "reviewing":
-      return "info" as const;
-    case "done":
-      return "success" as const;
-    case "failed":
-      return "error" as const;
-    case "cancelled":
-      return "secondary" as const;
-  }
 }
 
 /**
@@ -326,7 +369,7 @@ export function BotWorkPanel({
     }
   };
 
-  const tabButton = (value: Panel, label: string) => {
+  const tabButton = (value: Panel, label: string, detailCount = 0) => {
     const selected = panel === value;
     return (
       <button
@@ -340,39 +383,47 @@ export function BotWorkPanel({
         data-panel={value}
         onClick={() => onPanelChange(value)}
         className={cn(
-          "line-clamp-2 min-h-6 min-w-0 flex-1 basis-0 cursor-pointer overflow-hidden rounded-md px-1.5 py-0.5 text-center text-xs leading-4 font-medium whitespace-normal wrap-anywhere outline-hidden ring-ring transition-colors motion-reduce:transition-none",
+          "relative flex min-h-7 min-w-0 flex-1 basis-0 cursor-pointer items-center justify-center gap-1 rounded-md px-1.5 py-1 text-center text-2xs leading-4 font-medium whitespace-normal outline-hidden ring-ring transition-colors motion-reduce:transition-none",
           "focus-visible:ring-2 focus-visible:ring-inset",
           selected
-            ? "bg-background text-foreground shadow-xs"
-            : "text-muted-foreground hover:bg-background/55 hover:text-foreground",
+            ? "bg-foreground/10 text-foreground"
+            : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
         )}
       >
-        {label}
+        <span className="min-w-0 wrap-anywhere">{label}</span>
+        {detailCount > 0 ? (
+          <span
+            aria-hidden
+            className="shrink-0 px-0.5 text-3xs leading-3 text-muted-foreground tabular-nums"
+          >
+            {detailCount}
+          </span>
+        ) : null}
       </button>
     );
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex min-w-0 items-center gap-1.5 border-b border-border/60 px-2 py-2">
+    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-card/90 text-card-foreground backdrop-blur-md">
+      <div className="flex min-h-10 min-w-0 items-center gap-1 border-b border-border/55 px-2 py-1">
         <div
           role="tablist"
           aria-label={gt`Work panel sections`}
-          className="flex min-w-0 flex-1 items-stretch gap-0.5 rounded-lg border border-border/60 bg-muted/40 p-0.5"
+          className="flex min-w-0 flex-1 items-center gap-0.5"
           onKeyDown={onTabListKeyDown}
         >
           {tabButton("work", gt({ context: "work panel tab" })`Work`)}
-          {tabButton("changes", gt({ context: "work panel tab" })`Changes`)}
+          {tabButton("changes", gt({ context: "work panel tab" })`Changes`, fileChanges.length)}
           {tabButton("activity", gt({ context: "work panel tab" })`Activity`)}
         </div>
         <Button
-          variant="ghost"
-          size="icon-sm"
+          variant="ghost-muted"
+          size="icon-xs"
           className="shrink-0"
           onClick={onClose}
           aria-label={gt`Close work panel`}
         >
-          <XIcon className="size-4" aria-hidden />
+          <XIcon className="size-3.5" aria-hidden />
         </Button>
       </div>
       <div
@@ -384,47 +435,41 @@ export function BotWorkPanel({
       >
         {panel === "work" ? (
           <div className="flex min-w-0 flex-col">
-            <div className="min-w-0 border-b border-border/60 px-3 py-3">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-                  {gt`Status`}
-                </span>
-                <Badge
-                  size="sm"
-                  variant={statusBadgeVariant(task.status)}
-                  className="h-auto min-h-4 max-w-full shrink whitespace-normal wrap-anywhere"
-                >
-                  {statusText}
-                </Badge>
-                {task.kind === "chat" ? (
-                  <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
-                    {gt({ context: "bot composer mode" })`Chat`}
-                  </span>
-                ) : null}
-              </div>
-              <div className="mt-2 grid min-w-0 gap-2">
-                <p className="min-w-0 text-sm leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/90">
+            <section className="min-w-0 border-b border-border/55 px-3 py-3 @min-[380px]:px-4 [&>section]:mt-4 [&>section]:rounded-xl [&>section]:border [&>section]:border-border/55 [&>section]:bg-background/45 [&>section]:shadow-none">
+              <div className="min-w-0">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <StatusDot status={task.status} />
+                  <span className="text-xs font-medium text-foreground">{statusText}</span>
+                  {task.kind === "chat" ? (
+                    <span className="min-w-0 px-1.5 py-0.5 text-2xs leading-3 wrap-anywhere text-muted-foreground">
+                      {gt({ context: "bot composer mode" })`Chat`}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1.5 min-w-0 text-sm leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/90">
                   {task.prompt}
                 </p>
-                <BotRoutineSummary
-                  environmentId={environmentId}
-                  botId={task.botId}
-                  onOpenRoutine={onOpenRoutine}
-                />
               </div>
-            </div>
-            <section className="min-w-0 px-3 py-3">
+              <BotRoutineSummary
+                environmentId={environmentId}
+                botId={task.botId}
+                onOpenRoutine={onOpenRoutine}
+              />
+            </section>
+            <section className="min-w-0 px-3 py-3 @min-[380px]:px-4">
               <h3 className={sectionHeadingClass}>
-                <T context="work panel">Plan</T>
+                {task.plan === null && task.outcomeDetail !== null ? (
+                  <T>Report</T>
+                ) : (
+                  <T context="work panel">Plan</T>
+                )}
               </h3>
-              {task.plan !== null ? (
-                <div className="mt-2 min-w-0 border-s border-border/70 ps-3">
-                  <p className="text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/80">
-                    {task.plan}
-                  </p>
-                </div>
+              {task.plan !== null || task.outcomeDetail !== null ? (
+                <p className="mt-1.5 min-w-0 text-sm leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/80">
+                  {task.plan ?? task.outcomeDetail?.summary}
+                </p>
               ) : (
-                <p className="mt-2 text-xs leading-5 wrap-anywhere text-muted-foreground">
+                <p className="mt-3 text-xs leading-5 wrap-anywhere text-muted-foreground">
                   <T>No plan recorded for this work.</T>
                 </p>
               )}
@@ -433,17 +478,19 @@ export function BotWorkPanel({
         ) : null}
 
         {panel === "changes" ? (
-          <div className="min-w-0 px-2 py-2">
+          <div className="min-w-0 px-1.5 py-2 @min-[380px]:px-2.5">
             {structure === null ? (
-              <p className="px-2 py-4 text-xs leading-5 wrap-anywhere text-muted-foreground">
+              <PanelEmptyState
+                icon={<LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />}
+              >
                 <T>Execution detail has not loaded yet.</T>
-              </p>
+              </PanelEmptyState>
             ) : fileChanges.length === 0 ? (
-              <p className="px-2 py-4 text-xs leading-5 wrap-anywhere text-muted-foreground">
+              <PanelEmptyState icon={<FileDiffIcon aria-hidden className="size-4" />}>
                 <T>No file changes recorded for this work.</T>
-              </p>
+              </PanelEmptyState>
             ) : (
-              <ul className="flex min-w-0 flex-col divide-y divide-border/50">
+              <ul className="flex min-w-0 flex-col divide-y divide-border/45">
                 {fileChanges.map((change) => {
                   const isOpen = openFile === change.fileName;
                   const item = items.find((candidate) => candidate.fileName === change.fileName);
@@ -468,34 +515,46 @@ export function BotWorkPanel({
         {panel === "activity" ? (
           <div className="flex min-w-0 flex-col">
             {task.outcomeDetail !== null ? (
-              <section className="min-w-0 border-b border-border/60 px-3 py-3 last:border-b-0">
-                <h3 className={sectionHeadingClass}>
-                  <T>Report</T>
-                </h3>
-                <p className="mt-2 text-sm leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/85">
+              <section className="min-w-0 border-b border-border/55 px-3 py-3 @min-[380px]:px-4 last:border-b-0">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="size-1.5 shrink-0 rounded-full bg-success-foreground"
+                  />
+                  <h3 className={sectionHeadingClass}>
+                    <T>Report</T>
+                  </h3>
+                </div>
+                <p className="mt-1.5 text-sm leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/85">
                   {task.outcomeDetail.summary}
                 </p>
                 {task.outcomeDetail.verification !== null ? (
-                  <p className="mt-2 border-s border-border/70 ps-3 text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+                  <p className="mt-1.5 text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-muted-foreground">
                     {task.outcomeDetail.verification}
                   </p>
                 ) : null}
               </section>
             ) : null}
             {task.failureDetail !== null ? (
-              <section className="min-w-0 border-b border-border/60 px-3 py-3 last:border-b-0">
-                <h3 className={sectionHeadingClass}>
-                  <T>Diagnostics</T>
-                </h3>
-                <p className="mt-2 border-s border-error/40 ps-3 text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-error">
+              <section className="min-w-0 border-b border-border/55 px-3 py-3 @min-[380px]:px-4 last:border-b-0">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="size-1.5 shrink-0 rounded-full bg-error-foreground"
+                  />
+                  <h3 className={sectionHeadingClass}>
+                    <T>Diagnostics</T>
+                  </h3>
+                </div>
+                <p className="mt-3 border-s border-error/40 ps-3 text-xs leading-6 whitespace-pre-wrap wrap-anywhere text-error-foreground">
                   {task.failureDetail.message}
                 </p>
               </section>
             ) : null}
             {task.outcomeDetail === null && task.failureDetail === null ? (
-              <p className="px-3 py-4 text-xs leading-5 wrap-anywhere text-muted-foreground">
+              <PanelEmptyState icon={<ActivityIcon aria-hidden className="size-4" />}>
                 <T>No report or diagnostics recorded for this work.</T>
-              </p>
+              </PanelEmptyState>
             ) : null}
           </div>
         ) : null}

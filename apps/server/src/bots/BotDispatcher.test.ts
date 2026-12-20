@@ -6,6 +6,7 @@ import {
   BotUpdateInput,
   BotId,
   MessageId,
+  ModelSelection,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   RunId,
@@ -49,6 +50,7 @@ const projectDefaultModelSelection = { instanceId: "codex", model: "gpt-5-codex"
 
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
 const decodeUpdate = Schema.decodeEffect(BotUpdateInput);
+const decodeModelSelection = Schema.decodeEffect(ModelSelection);
 
 const makeTempBaseDir = Effect.fnUntraced(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -768,6 +770,7 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
         projectId,
         role: "teammate",
         modelSelection: null,
+        reviewModelSelection: null,
         planGate: false,
         reviewGate: false,
         runtimeMode: "full-access",
@@ -1527,10 +1530,114 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
       // The review ran in its own session: the writer's thread never carried the verdict.
       const launchInputs = yield* Ref.get(launches);
       assert.strictEqual(launchInputs.length, 2);
+      assert.strictEqual(launchInputs[0]?.modelSelection.model, "gpt-5");
+      assert.strictEqual(launchInputs[1]?.modelSelection.instanceId, "codex");
+      assert.strictEqual(launchInputs[1]?.modelSelection.model, "gpt-5");
+      assert.strictEqual(review.modelSelection?.model, "gpt-5");
       const reviewText = launchInputs[1]?.initialMessage?.text ?? "";
       assert.include(reviewText, "Review finished work you did not write");
       assert.include(reviewText, "ship the feature");
       assert.include(reviewText, "Shipped the feature.");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a round 1 verdict decides the revision after round 0 rejected it", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const writerReceipt = `The work is finished.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"Shipped the feature.","verification":"Ran the tests.","remainingRisks":null}
+\`\`\``;
+    const rejectionReceipt = `The work is incomplete.
+
+\`\`\`receipt json
+{"outcome":"failed","summary":"The migration is missing the index the task asked for.","verification":null,"remainingRisks":null}
+\`\`\``;
+    const acceptanceReceipt = `The revision is complete.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"The revision truly finishes the assignment.","verification":"Read the revised diff and reran the tests.","remainingRisks":null}
+\`\`\``;
+    const firstReviewRunId = RunId.make("run:launch-2");
+    const secondReviewRunId = RunId.make("run:launch-3");
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyTextForRun: (runId) => {
+        if (runId === firstRunId || runId === continuedRunId) return writerReceipt;
+        if (runId === firstReviewRunId) return rejectionReceipt;
+        if (runId === secondReviewRunId) return acceptanceReceipt;
+        return writerReceipt;
+      },
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const reviewModelSelection = yield* decodeModelSelection({
+        instanceId: "claudeAgent",
+        model: "claude-sonnet-4-5",
+        poolId: "reviewers",
+        chainId: "careful-review",
+        chainHopIndex: 1,
+      });
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          projectId,
+          reviewGate: true,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+          reviewModelSelection,
+        }),
+      )).bot;
+
+      yield* enqueue(bots, { botId: bot.id, prompt: "ship the feature" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      const work = tasks.find((task) => task.kind === "task");
+      assert.ok(work !== undefined);
+      assert.strictEqual(work.status, "done");
+      assert.strictEqual(work.outcome, "verified");
+      assert.strictEqual(work.outcomeDetail?.summary, "Shipped the feature.");
+      assert.strictEqual(work.reviewRound, 1);
+      assert.include(work.prompt, "Review round 1 sent this back");
+      assert.include(work.prompt, "migration is missing the index");
+
+      const reviews = tasks.filter((task) => task.kind === "review");
+      assert.strictEqual(reviews.length, 2);
+      assert.strictEqual(reviews[0]?.outcome, "failed");
+      assert.strictEqual(reviews[1]?.outcome, "verified");
+      assert.deepStrictEqual(reviews[0]?.modelSelection, reviewModelSelection);
+      assert.deepStrictEqual(reviews[1]?.modelSelection, reviewModelSelection);
+      assert.strictEqual(
+        reviews[1]?.outcomeDetail?.summary,
+        "The revision truly finishes the assignment.",
+      );
+
+      const launchInputs = yield* Ref.get(launches);
+      assert.strictEqual(launchInputs.length, 3);
+      assert.strictEqual(launchInputs[0]?.modelSelection.instanceId, "codex");
+      assert.strictEqual(launchInputs[0]?.modelSelection.model, "gpt-5");
+      assert.deepStrictEqual(launchInputs[1]?.modelSelection, reviewModelSelection);
+      assert.deepStrictEqual(launchInputs[2]?.modelSelection, reviewModelSelection);
+
+      // The revision goes back to the writer's thread and keeps the writer's frozen selection.
+      const sentInputs = yield* Ref.get(sends);
+      assert.strictEqual(sentInputs.length, 1);
+      assert.strictEqual(sentInputs[0]?.modelSelection?.instanceId, "codex");
+      assert.strictEqual(sentInputs[0]?.modelSelection?.model, "gpt-5");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -548,11 +548,11 @@ const pooled = [
   workflow("wide", { version: 1, payload: Schema.Struct({ id: Schema.String }) }, (payload) =>
     within("m", { limit: 2 }, holdUntilDone(payload.id)),
   ),
-  /** Holds two places in `q` side by side, and fails in one of them while `fanFailures` lasts. */
+  /** Holds up to two of three branches in `q`, and fails in one while `fanFailures` lasts. */
   workflow("fan", { version: 1, payload: Schema.Struct({ id: Schema.String }) }, (payload) =>
     Effect.asVoid(
       Effect.forEach(
-        ["x", "y"],
+        ["x", "y", "z"],
         (side) =>
           within(
             "q",
@@ -3708,6 +3708,117 @@ it.effect("a run that pauses gives its place back, and once resumed queues for i
         yield* workflows.waitFor(first.runId, status("completed"));
       }),
     );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("three branches share two pool places, and a replay runs again only what failed", () =>
+  Effect.gen(function* () {
+    entered.length = 0;
+    fanFailures.left = 0;
+    const { boot, database } = yield* harness();
+    const placeCounts = Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql<{ readonly state: string; readonly n: number | bigint }>`
+        SELECT state, COUNT(*) AS n
+        FROM (
+          SELECT CASE WHEN state IN ('held', 'back') THEN 'occupied' ELSE state END AS state
+          FROM workflow_pool_places
+        ) AS places
+        GROUP BY state ORDER BY state
+      `,
+    ).pipe(
+      Effect.map((rows) => rows.map((row) => `${row.state} ${Number(row.n)}`)),
+      Effect.provide(database),
+    );
+    const runId = yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const { runId } = yield* workflows.start("fan", { id: "a" }, { idempotencyKey: "a" });
+        yield* workflows.waitFor(runId, (run) => run.status === "waiting" && entered.length === 2);
+        assert.deepStrictEqual(entered.toSorted(), ["a/x", "a/y"]);
+        assert.deepStrictEqual(yield* placeCounts, ["occupied 2", "queued 1"]);
+
+        yield* workflows.signal({ runId, wait: "go x" }, null, { id: "go-x" });
+        yield* workflows.waitFor(runId, (run) => run.detail === "done x");
+        fanFailures.left = 1;
+        yield* workflows.signal({ runId, wait: "go y" }, null, { id: "go-y" });
+        yield* workflows.waitFor(runId, status("paused"));
+        assert.deepStrictEqual(entered.toSorted(), ["a/x", "a/y"]);
+        assert.deepStrictEqual(yield* placeCounts, ["away 2", "queued 1"]);
+        return runId;
+      }),
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        assert.deepStrictEqual(yield* placeCounts, ["away 2", "queued 1"]);
+        yield* workflows.resume(runId);
+        yield* workflows.waitFor(runId, (run) => run.detail === "done y");
+        assert.deepStrictEqual(yield* placeCounts, ["occupied 2", "queued 1"]);
+        const replayed = yield* workflows.get(runId);
+        const attempts = Object.fromEntries(
+          replayed.steps.map((one) => [one.name, one.attempts] as const),
+        );
+        assert.equal(attempts["entered x"], 1);
+        assert.equal(attempts["try x"], 1);
+        assert.equal(attempts["try y"], 2);
+        assert.deepStrictEqual(entered.toSorted(), ["a/x", "a/y"]);
+
+        yield* workflows.signal({ runId, wait: "done x" }, null, { id: "done-x" });
+        yield* workflows.waitFor(runId, (run) => run.status === "waiting" && entered.length === 3);
+        assert.deepStrictEqual(entered.toSorted(), ["a/x", "a/y", "a/z"]);
+        yield* workflows.signal({ runId, wait: "go z" }, null, { id: "go-z" });
+        yield* workflows.signal({ runId, wait: "done y" }, null, { id: "done-y" });
+        yield* workflows.waitFor(runId, (run) => run.detail === "done z");
+        yield* workflows.signal({ runId, wait: "done z" }, null, { id: "done-z" });
+        yield* workflows.waitFor(runId, status("completed"));
+      }),
+    );
+    assert.deepStrictEqual(entered.toSorted(), ["a/x", "a/y", "a/z"]);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("cancelling a run with a branch queued for a pool never starts that branch", () =>
+  Effect.gen(function* () {
+    entered.length = 0;
+    fanFailures.left = 0;
+    const { boot, database } = yield* harness();
+    const placeCounts = Effect.flatMap(
+      SqlClient.SqlClient,
+      (sql) => sql<{ readonly state: string; readonly n: number | bigint }>`
+        SELECT state, COUNT(*) AS n
+        FROM (
+          SELECT CASE WHEN state IN ('held', 'back') THEN 'occupied' ELSE state END AS state
+          FROM workflow_pool_places
+        ) AS places
+        GROUP BY state ORDER BY state
+      `,
+    ).pipe(
+      Effect.map((rows) => rows.map((row) => `${row.state} ${Number(row.n)}`)),
+      Effect.provide(database),
+    );
+    const runId = yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const { runId } = yield* workflows.start("fan", { id: "cut" }, { idempotencyKey: "cut" });
+        yield* workflows.waitFor(runId, (run) => run.status === "waiting" && entered.length === 2);
+        assert.deepStrictEqual(entered.toSorted(), ["cut/x", "cut/y"]);
+        assert.deepStrictEqual(yield* placeCounts, ["occupied 2", "queued 1"]);
+        yield* workflows.cancel(runId, "not needed");
+        assert.equal((yield* workflows.get(runId)).run.status, "cancelled");
+        assert.deepStrictEqual(yield* placeCounts, []);
+        return runId;
+      }),
+    );
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        yield* workflows.sweep;
+        assert.equal((yield* workflows.get(runId)).run.status, "cancelled");
+        assert.deepStrictEqual(yield* placeCounts, []);
+      }),
+    );
+    assert.deepStrictEqual(entered.toSorted(), ["cut/x", "cut/y"]);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 

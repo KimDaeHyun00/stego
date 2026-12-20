@@ -87,12 +87,12 @@ function BotTaskRow({
         aria-label={label}
         onClick={() => onActivate(task)}
         className={cn(
-          "flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-2 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none",
+          "flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-2 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none",
           "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset",
-          "data-[active=true]:bg-sidebar-row-selected data-[active=true]:text-sidebar-foreground",
+          "data-[active=true]:bg-sidebar-row-active dark:data-[active=true]:bg-sidebar-foreground/10 data-[active=true]:text-sidebar-foreground",
         )}
       >
-        <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-7" />
+        <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-6" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-xs font-semibold text-sidebar-foreground">
@@ -112,7 +112,7 @@ function BotTaskRow({
                 waitKind !== null
                   ? "text-warning"
                   : task.status === "active" || task.status === "planning"
-                    ? "text-stego-cobalt"
+                    ? "text-primary"
                     : "text-sidebar-muted-foreground/70",
               )}
             >
@@ -242,7 +242,7 @@ export function BotTaskList({
       fixedHeader={
         <SidebarGroup className="z-[1]">
           <div className="flex items-center gap-1">
-            <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+            <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-sidebar-border/70 bg-transparent px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground transition-colors hover:border-sidebar-border hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:border-primary/60 focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
               <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
               <SidebarInput
                 nativeInput
@@ -290,7 +290,7 @@ export function BotTaskList({
                   );
                   setSelectedBotId(bot?.id ?? null);
                 }}
-                className="h-8 w-full rounded-md border border-sidebar-border bg-sidebar px-2 text-xs text-sidebar-foreground outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset disabled:opacity-64"
+                className="h-8 w-full rounded-lg border border-sidebar-border/70 bg-sidebar px-2 text-xs text-sidebar-foreground outline-hidden ring-ring focus-visible:border-primary/60 focus-visible:ring-2 focus-visible:ring-inset disabled:opacity-64"
               >
                 {activeBots.map((bot) => (
                   <option key={bot.id} value={bot.id}>
@@ -304,7 +304,7 @@ export function BotTaskList({
                 disabled={submittingAssignment}
                 onChange={(event) => setAssignmentPrompt(event.currentTarget.value)}
                 placeholder={gt`What should happen?`}
-                className="h-8 w-full rounded-md border border-sidebar-border bg-sidebar px-2 text-xs text-sidebar-foreground outline-hidden ring-ring placeholder:text-sidebar-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-inset disabled:opacity-64"
+                className="h-8 w-full rounded-lg border border-sidebar-border/70 bg-sidebar px-2 text-xs text-sidebar-foreground outline-hidden ring-ring placeholder:text-sidebar-muted-foreground/70 focus-visible:ring-2 focus-visible:ring-inset disabled:opacity-64"
               />
               <Button
                 type="submit"

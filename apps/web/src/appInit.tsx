@@ -73,7 +73,7 @@ import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
-function startClientAppearance(): void {
+export function startClientAppearance(): void {
   const root = document.documentElement;
   let applied: ClientSettings | null = null;
   let appliedSeparateFonts: boolean | null = null;
@@ -106,6 +106,20 @@ function startClientAppearance(): void {
         root.style.setProperty("--glass-blur", "0px");
       } else {
         root.style.removeProperty("--glass-blur");
+      }
+    }
+    if (previous?.frostedWorkspace !== settings.frostedWorkspace) {
+      if (settings.frostedWorkspace) {
+        root.dataset.stegoFrosted = "true";
+      } else {
+        delete root.dataset.stegoFrosted;
+      }
+    }
+    if (previous?.duskLandscape !== settings.duskLandscape) {
+      if (settings.duskLandscape) {
+        root.dataset.stegoDusk = "true";
+      } else {
+        delete root.dataset.stegoDusk;
       }
     }
     if (

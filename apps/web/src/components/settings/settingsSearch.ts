@@ -391,6 +391,24 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
   },
   {
+    id: "frosted-workspace",
+    title: msg("Frosted workspace"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("frosted glass smoked translucent transparent workspace panels cool blue ice graphite"),
+    ],
+  },
+  {
+    id: "dusk-landscape",
+    title: msg("Dusk landscape"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg(
+        "dusk blue moon mountain dotted halftone streaks landscape artwork code home new thread glass azure",
+      ),
+    ],
+  },
+  {
     id: "diff-color-scheme",
     title: msg("Diff colors"),
     to: "/settings/diffs",

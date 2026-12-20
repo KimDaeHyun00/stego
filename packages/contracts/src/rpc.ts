@@ -54,6 +54,7 @@ import * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcMiddleware from "effect/rpc/RpcMiddleware";
 import {
   EnvironmentId,
+  GitRefName,
   IsoDateTime,
   NonNegativeInt,
   ProjectId,
@@ -494,6 +495,7 @@ import {
 import {
   BotCreateInput,
   BotError,
+  BotId,
   BotFileReadInput,
   BotFileReadResult,
   BotFileWriteInput,
@@ -726,6 +728,7 @@ export const WS_METHODS = {
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
   workflowsAbout: "workflows.about",
+  workflowsStartMasterSwarm: "workflows.startMasterSwarm",
   workflowsAnswer: "workflows.answer",
   workflowsResume: "workflows.resume",
   workflowsCancel: "workflows.cancel",
@@ -2630,6 +2633,25 @@ const WsWorkflowsAboutRpc = Rpc.make(WS_METHODS.workflowsAbout, {
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
 });
 
+export const WorkflowStartMasterSwarmInput = Schema.Struct({
+  botId: BotId,
+  request: TrimmedNonEmptyString,
+  baseRef: GitRefName,
+  idempotencyKey: TrimmedNonEmptyString,
+});
+export type WorkflowStartMasterSwarmInput = typeof WorkflowStartMasterSwarmInput.Type;
+
+export const WorkflowStartMasterSwarmResult = Schema.Struct({
+  runId: Schema.String,
+});
+export type WorkflowStartMasterSwarmResult = typeof WorkflowStartMasterSwarmResult.Type;
+
+const WsWorkflowsStartMasterSwarmRpc = Rpc.make(WS_METHODS.workflowsStartMasterSwarm, {
+  payload: WorkflowStartMasterSwarmInput,
+  success: WorkflowStartMasterSwarmResult,
+  error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
+});
+
 const WsWorkflowsAnswerRpc = Rpc.make(WS_METHODS.workflowsAnswer, {
   payload: WorkflowAnswerInput,
   error: Schema.Union([WorkflowRequestError, EnvironmentAuthorizationError]),
@@ -2971,6 +2993,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsCountsRpc,
   WsWorkflowsGetRpc,
   WsWorkflowsAboutRpc,
+  WsWorkflowsStartMasterSwarmRpc,
   WsWorkflowsAnswerRpc,
   WsWorkflowsResumeRpc,
   WsWorkflowsCancelRpc,

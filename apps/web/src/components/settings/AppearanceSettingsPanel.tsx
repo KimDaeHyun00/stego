@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
@@ -16,8 +16,8 @@ import {
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@stego-dev/contracts/settings";
 import {
+  resolveEnvironmentIdentificationBackdropVariant,
   resolveSidebarStageBackdropVariant,
-  type SidebarStageBackdropVariant,
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
@@ -41,40 +41,22 @@ import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
-  artwork: msg("Artwork"),
+  artwork: msg("Stego halftone"),
   "nightly-artwork": msg("Nightly artwork"),
   "dev-artwork": msg("Dev artwork"),
   pill: msg("Version pill"),
   none: msg("None"),
 };
 
-// The default "artwork" follows the running channel, so it is labeled as that channel's art,
-// or as "None" on Latest. The other channel's art is offered as a fixed choice.
-function environmentIdentificationOptions(
-  stageVariant: SidebarStageBackdropVariant | null,
-): ReadonlyArray<readonly [EnvironmentIdentificationMode, string]> {
-  if (stageVariant === "dev") {
-    return [
-      ["artwork", msg("Dev artwork")],
-      ["nightly-artwork", msg("Nightly artwork")],
-      ["pill", msg("Version pill")],
-      ["none", msg("None")],
-    ];
-  }
-  if (stageVariant === "nightly") {
-    return [
-      ["artwork", msg("Nightly artwork")],
-      ["dev-artwork", msg("Dev artwork")],
-      ["pill", msg("Version pill")],
-      ["none", msg("None")],
-    ];
-  }
-  return [
-    ["artwork", msg("None")],
-    ["nightly-artwork", msg("Nightly artwork")],
-    ["dev-artwork", msg("Dev artwork")],
-  ];
-}
+const ENVIRONMENT_IDENTIFICATION_OPTIONS: ReadonlyArray<
+  readonly [EnvironmentIdentificationMode, string]
+> = [
+  ["artwork", ENVIRONMENT_IDENTIFICATION_LABELS.artwork],
+  ["nightly-artwork", ENVIRONMENT_IDENTIFICATION_LABELS["nightly-artwork"]],
+  ["dev-artwork", ENVIRONMENT_IDENTIFICATION_LABELS["dev-artwork"]],
+  ["pill", ENVIRONMENT_IDENTIFICATION_LABELS.pill],
+  ["none", ENVIRONMENT_IDENTIFICATION_LABELS.none],
+];
 
 const CHAT_WIDTH_LABELS: Record<ChatWidth, string | Msg> = {
   comfortable: msg("Comfortable"),
@@ -92,6 +74,137 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   label: msg({ context: "show effort as a word" })`Word`,
   bars: msg({ context: "show effort as bars" })`Bars`,
 };
+
+function FrostedWorkspacePreview({ enabled }: { enabled: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="relative block h-12 w-[5.5rem] shrink-0 overflow-hidden rounded-lg border border-border/60 shadow-xs/5"
+      data-frosted-workspace-preview={enabled ? "on" : "off"}
+      style={{
+        background:
+          "linear-gradient(90deg, #08090c 0%, #101216 49.8%, #e7eef7 50.2%, #f7fbff 100%)",
+      }}
+    >
+      <span
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(circle at 27% 24%, rgb(67 140 255 / 46%) 0%, rgb(67 140 255 / 16%) 32%, transparent 66%), radial-gradient(circle at 78% 78%, rgb(157 210 255 / 20%) 0%, transparent 48%)",
+        }}
+      />
+      <span className="absolute bottom-1.5 left-1.5 top-1.5 w-1.5 rounded-full bg-black/30" />
+      <span className="absolute bottom-1.5 right-1.5 top-1.5 w-1.5 rounded-full bg-white/45" />
+      <span
+        className="absolute inset-x-3 top-3 h-6 rounded-md border transition-[border-color,box-shadow] motion-reduce:transition-none"
+        data-frosted-workspace-pane
+        style={{
+          background: enabled
+            ? "linear-gradient(90deg, rgb(8 9 12 / 48%), rgb(229 242 255 / 42%))"
+            : "linear-gradient(90deg, rgb(8 9 12 / 94%), rgb(241 247 253 / 96%))",
+          borderColor: enabled ? "rgb(114 178 255 / 64%)" : "rgb(107 122 140 / 34%)",
+          boxShadow: enabled
+            ? "inset 0 1px 0 rgb(218 238 255 / 42%), 0 7px 16px rgb(0 0 0 / 28%)"
+            : "0 3px 8px rgb(0 0 0 / 14%)",
+          backdropFilter: enabled ? "blur(2px) saturate(1.12)" : "none",
+          WebkitBackdropFilter: enabled ? "blur(2px) saturate(1.12)" : "none",
+        }}
+      />
+      <span
+        className="absolute left-5 top-[1.05rem] h-0.5 w-4 rounded-full"
+        style={{ background: "#e6f1ff" }}
+      />
+      <span
+        className="absolute left-5 top-[1.48rem] h-0.5 w-2.5 rounded-full"
+        style={{ background: "#94a7bd" }}
+      />
+      <span
+        className="absolute right-5 top-[1.05rem] h-0.5 w-4 rounded-full"
+        style={{ background: "#101216" }}
+      />
+      <span
+        className="absolute right-5 top-[1.48rem] h-0.5 w-2.5 rounded-full"
+        style={{ background: "#596879" }}
+      />
+    </span>
+  );
+}
+
+function DuskLandscapePreview({ enabled }: { enabled: boolean }) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const skyId = `${id}-sky`;
+  const moonDotsId = `${id}-moon-dots`;
+  const distantDotsId = `${id}-distant-dots`;
+  const nearDotsId = `${id}-near-dots`;
+
+  return (
+    <span
+      aria-hidden="true"
+      className="relative block h-12 w-[5.5rem] shrink-0 overflow-hidden rounded-lg border border-border/60 shadow-xs/5"
+      data-dusk-landscape-preview={enabled ? "on" : "off"}
+    >
+      <svg className="block size-full" viewBox="0 0 88 48">
+        <defs>
+          <linearGradient id={skyId} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stopColor={enabled ? "#05070a" : "#101010"} />
+            <stop offset="0.58" stopColor={enabled ? "#08090c" : "#161616"} />
+            <stop offset="1" stopColor={enabled ? "#101216" : "#1c1c1c"} />
+          </linearGradient>
+          <pattern id={moonDotsId} width="2.4" height="2.4" patternUnits="userSpaceOnUse">
+            <circle cx="0.8" cy="0.8" r="0.52" fill={enabled ? "#b9dcff" : "#767676"} />
+          </pattern>
+          <pattern id={distantDotsId} width="2.8" height="2.8" patternUnits="userSpaceOnUse">
+            <circle cx="0.9" cy="0.9" r="0.48" fill={enabled ? "#2f68c4" : "#646464"} />
+          </pattern>
+          <pattern id={nearDotsId} width="2.7" height="2.7" patternUnits="userSpaceOnUse">
+            <circle cx="0.9" cy="0.9" r="0.55" fill={enabled ? "#438cff" : "#707070"} />
+          </pattern>
+        </defs>
+        <rect width="88" height="48" fill={`url(#${skyId})`} />
+        <circle
+          cx="66"
+          cy="18"
+          data-dusk-landscape-moon
+          fill={`url(#${moonDotsId})`}
+          opacity={enabled ? 0.95 : 0.34}
+          r="7.4"
+        />
+        <path
+          d="M0 31L6 28L13 29L21 20L29 27L36 24L44 30L52 26L61 32L70 29L88 31L88 36L0 36Z"
+          fill={`url(#${distantDotsId})`}
+          opacity={enabled ? 0.72 : 0.36}
+        />
+        <path
+          d="M0 36L8 33L17 34L25 30L34 33L43 31L52 35L61 32L72 35L80 33L88 34L88 42L0 42Z"
+          fill={`url(#${nearDotsId})`}
+          opacity={enabled ? 0.82 : 0.4}
+        />
+        <line
+          x1="1"
+          x2="87"
+          y1="38.2"
+          y2="37.4"
+          stroke={enabled ? "#438cff" : "#5f5f5f"}
+          strokeDasharray="0.1 4"
+          strokeLinecap="round"
+          strokeWidth="1"
+          opacity={enabled ? 0.5 : 0.26}
+        />
+        <line
+          x1="1"
+          x2="87"
+          y1="43"
+          y2="42.5"
+          stroke={enabled ? "#2f68c4" : "#555555"}
+          strokeDasharray="0.1 4.5"
+          strokeLinecap="round"
+          strokeWidth="1"
+          opacity={enabled ? 0.36 : 0.2}
+        />
+      </svg>
+    </span>
+  );
+}
 
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
@@ -113,27 +226,21 @@ export function AppearanceSettingsPanel() {
   const updateSettings = useUpdateScopedSettings();
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
-  const environmentIdentificationOptionList =
-    environmentIdentificationOptions(environmentStageVariant);
   const environmentIdentificationLabel = m(
-    environmentIdentificationOptionList.find(
+    ENVIRONMENT_IDENTIFICATION_OPTIONS.find(
       ([value]) => value === settings.environmentIdentificationMode,
     )?.[1] ?? ENVIRONMENT_IDENTIFICATION_LABELS[settings.environmentIdentificationMode],
   );
   const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
   const themeHidesEnvironmentArtwork =
     effectiveEnvironmentIdentificationMode === "pill" &&
-    resolveSidebarStageBackdropVariant(
-      environmentStageLabel,
-      settings.environmentIdentificationMode,
-    ) !== null;
+    resolveEnvironmentIdentificationBackdropVariant(settings.environmentIdentificationMode) !==
+      null;
   const environmentIdentificationDescription = themeHidesEnvironmentArtwork
     ? environmentStageVariant
-      ? gt`Only built-in themes show artwork, so this theme shows the version pill.`
-      : gt`Only built-in themes show artwork.`
-    : environmentStageVariant
-      ? gt`Choose how Dev and Nightly environments are identified.`
-      : gt`Show Dev or Nightly artwork in the sidebar header.`;
+      ? gt`Dev/Nightly artwork needs a built-in theme; this theme shows the version pill.`
+      : gt`Dev/Nightly artwork needs a built-in theme; this theme hides it.`
+    : null;
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
   const glassOpacitySliderStyle = {
@@ -178,7 +285,7 @@ export function AppearanceSettingsPanel() {
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
-          description={gt`Adjust the contrast of colors and borders across the interface.`}
+          details={gt`Tune interface color and border strength.`}
           resetAction={
             settings.appearanceContrast !== DEFAULT_UNIFIED_SETTINGS.appearanceContrast ? (
               <SettingResetButton
@@ -226,7 +333,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
-          description={gt`Higher values make menus, dialogs, and the composer more solid.`}
+          details={gt`Make panels, menus, dialogs, and the composer more solid. 100% is fully opaque.`}
           resetAction={
             settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
               <SettingResetButton
@@ -271,8 +378,63 @@ export function AppearanceSettingsPanel() {
         />
 
         <SettingsRow
+          {...searchableSetting("frosted-workspace")}
+          details={gt`Cool frosted glass on workspace panels; 100% stays fully opaque.`}
+          mobileInlineControl
+          resetAction={
+            settings.frostedWorkspace !== DEFAULT_UNIFIED_SETTINGS.frostedWorkspace ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset frosted workspace to default`}
+                onClick={() =>
+                  updateSettings({ frostedWorkspace: DEFAULT_UNIFIED_SETTINGS.frostedWorkspace })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex items-center gap-3">
+              <FrostedWorkspacePreview enabled={settings.frostedWorkspace} />
+              <Switch
+                checked={settings.frostedWorkspace}
+                onCheckedChange={(checked) =>
+                  updateSettings({ frostedWorkspace: Boolean(checked) })
+                }
+                aria-label={gt`Frosted workspace`}
+              />
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("dusk-landscape")}
+          details={gt`Dotted blue moon landscape for Code home and new threads. Works with glass.`}
+          mobileInlineControl
+          resetAction={
+            settings.duskLandscape !== DEFAULT_UNIFIED_SETTINGS.duskLandscape ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset dusk landscape to default`}
+                onClick={() =>
+                  updateSettings({ duskLandscape: DEFAULT_UNIFIED_SETTINGS.duskLandscape })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex items-center gap-3">
+              <DuskLandscapePreview enabled={settings.duskLandscape} />
+              <Switch
+                checked={settings.duskLandscape}
+                onCheckedChange={(checked) => updateSettings({ duskLandscape: Boolean(checked) })}
+                aria-label={gt`Dusk landscape`}
+                data-dusk-setting=""
+              />
+            </div>
+          }
+        />
+
+        <SettingsRow
           {...searchableSetting("chat-width")}
-          description={gt`Set how wide messages and the composer can grow on large screens.`}
+          details={gt`Applies on large screens.`}
           resetAction={
             settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? (
               <SettingResetButton
@@ -304,7 +466,7 @@ export function AppearanceSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("html-preview-width")}
-          description={gt`Let HTML previews in a chat grow wider than its messages, which stay centered.`}
+          details={gt`Previews can extend beyond centered messages.`}
           resetAction={
             settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth ? (
               <SettingResetButton
@@ -346,7 +508,6 @@ export function AppearanceSettingsPanel() {
         <SidebarRowLayoutRow />
         <SettingsRow
           {...searchableSetting("effort-display")}
-          description={gt`Show reasoning effort in the composer as its name, such as High, or as bars.`}
           resetAction={
             settings.effortDisplay !== DEFAULT_UNIFIED_SETTINGS.effortDisplay ? (
               <SettingResetButton
@@ -379,7 +540,15 @@ export function AppearanceSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("math-rendering")}
-          description={gt`Typeset LaTeX math, such as $x^2$ or \\[x^2\\], in messages and Markdown previews. The composer keeps TeX source editable.`}
+          details={
+            <>
+              <span className="block">{gt`Typeset LaTeX math in messages and Markdown previews.`}</span>
+              <span className="mt-2 block">
+                {gt`Inline math such as $x^2$ and display math such as \\[x^2\\] are typeset. The composer keeps TeX source editable.`}
+              </span>
+            </>
+          }
+          mobileInlineControl
           resetAction={
             settings.mathRenderingEnabled !== DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled ? (
               <SettingResetButton
@@ -413,7 +582,6 @@ export function AppearanceSettingsPanel() {
         >
           <SettingsRow
             {...searchableSetting("panel-animations")}
-            description={gt`Set how fast panels open and close.`}
             control={
               <div className="grid w-full grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 sm:w-auto sm:grid-cols-[7rem_13rem] sm:gap-4">
                 <PanelAnimationsPreview durationMs={settings.panelAnimationDurationMs} />
@@ -465,6 +633,7 @@ export function AppearanceSettingsPanel() {
           <SettingsRow
             {...searchableSetting("environment-identification")}
             description={environmentIdentificationDescription}
+            details={gt`Stego halftone follows this build; fixed Dev or Nightly artwork stays pinned. The version pill appears only on Dev and Nightly, and None hides the marker.`}
             resetAction={
               settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
                 <SettingResetButton
@@ -481,7 +650,7 @@ export function AppearanceSettingsPanel() {
               <Select
                 value={settings.environmentIdentificationMode}
                 onValueChange={(value) => {
-                  const option = environmentIdentificationOptionList.find(
+                  const option = ENVIRONMENT_IDENTIFICATION_OPTIONS.find(
                     ([optionValue]) => optionValue === value,
                   );
                   if (option) updateSettings({ environmentIdentificationMode: option[0] });
@@ -495,7 +664,7 @@ export function AppearanceSettingsPanel() {
                   <SelectValue>{environmentIdentificationLabel}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {environmentIdentificationOptionList.map(([value, label]) => (
+                  {ENVIRONMENT_IDENTIFICATION_OPTIONS.map(([value, label]) => (
                     <SelectItem hideIndicator key={value} value={value}>
                       {m(label)}
                     </SelectItem>
@@ -506,7 +675,8 @@ export function AppearanceSettingsPanel() {
           />
           <SettingsRow
             {...searchableSetting("composer-context")}
-            description={gt`Keep branch and worktree controls below the composer after a thread starts.`}
+            details={gt`Keep branch and worktree controls visible in active threads.`}
+            mobileInlineControl
             resetAction={
               settings.persistComposerContextStrip !==
               DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip ? (

@@ -557,6 +557,172 @@ function overflowingParts(card: HTMLElement) {
   });
 }
 
+describe("sidebar narrow settled rows", () => {
+  it("cedes secondary row chrome to a long title and keeps the time on hover", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarRowLayout: {
+        top: ["projectIcon", "title", "spacer", "time"],
+        middle: ["projectName"],
+        bottom: ["branch", "spacer", "terminals", "pullRequest", "issues", "agents"],
+      },
+    });
+    vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
+    stack.defer(() => vi.mocked(useNowMinute).mockRestore());
+
+    const proj = project("web");
+    const activityTimestamp = "2025-06-15T00:00:00.000Z";
+    const settledTimestamp = "2024-06-15T00:00:00.000Z";
+    const title =
+      "사이드바가 가장 좁을 때도 가능한 한 많이 읽을 수 있어야 하는 아주 긴 스레드 제목";
+    const narrowThread = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-narrow-settled"),
+      projectId: proj.id,
+      title,
+      settledOverride: "settled",
+      settledAt: settledTimestamp,
+      updatedAt: activityTimestamp,
+      issues: [
+        {
+          tracker: IssueTrackerKind.make("github"),
+          host: "github.com",
+          scope: "pingdotgg/t3code",
+          key: "123",
+          projectId: proj.id,
+          url: "https://github.com/pingdotgg/t3code/issues/123",
+          source: "manual",
+          linkedAt: "2026-01-01T00:00:00.000Z",
+          displayKey: "#123",
+          title: "Login redirect loops",
+        },
+      ],
+    });
+    const activeTitle = "A long active thread title sharing its narrow row with the time";
+    const activeThread = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-active-narrow"),
+      projectId: proj.id,
+      title: activeTitle,
+      updatedAt: activityTimestamp,
+    });
+    const approvalTitle = "A long approval thread title sharing its narrow row with the status";
+    const approvalThread = makeThreadFixture({
+      environmentId: proj.environmentId,
+      id: ThreadId.make("thread-approval-narrow"),
+      projectId: proj.id,
+      title: approvalTitle,
+      updatedAt: activityTimestamp,
+      hasPendingApprovals: true,
+    });
+    const routeThreadRef: ScopedThreadRef = {
+      environmentId: proj.environmentId,
+      threadId: activeThread.id,
+    };
+    vi.mocked(useThreadRunningTerminalIds).mockReturnValue(["term-1"]);
+    stack.defer(() => vi.mocked(useThreadRunningTerminalIds).mockRestore());
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          proj.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([narrowThread, activeThread, approvalThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-52 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
+    await expect.element(screen.getByText(title).first()).toBeVisible();
+
+    const item = screen.container.querySelector<HTMLElement>(
+      '[data-thread-item$="thread-narrow-settled"]',
+    )!;
+    const row = item.querySelector<HTMLElement>('[data-testid="sidebar-row-slim"]')!;
+    expect(row.getBoundingClientRect().width).toBeLessThan(13 * 16);
+    const content = row.querySelector<HTMLElement>(":scope > .contents")!;
+    expect(getComputedStyle(content.firstElementChild as HTMLElement).display).toBe("none");
+    const inlineTime = [...row.querySelectorAll<HTMLElement>("*")].find(
+      (node) => node.textContent === "565d" && node.children.length === 0,
+    );
+    expect(inlineTime).not.toBeUndefined();
+    expect(getComputedStyle(inlineTime!).display).toBe("none");
+    const issueText = [...row.querySelectorAll<HTMLElement>("*")].find(
+      (node) => node.textContent === "123" && node.children.length === 0,
+    );
+    expect(issueText).not.toBeUndefined();
+    expect(getComputedStyle(issueText!).display).toBe("none");
+    expect(
+      screen.getByText(title, { exact: true }).first().element().getBoundingClientRect().width,
+    ).toBeGreaterThan(96);
+    expect(overflowingParts(row)).toEqual([]);
+
+    const activeItem = screen.container.querySelector<HTMLElement>(
+      '[data-thread-item$="thread-active-narrow"]',
+    )!;
+    const activeCard = activeItem.querySelector<HTMLElement>('[data-testid="sidebar-row-card"]')!;
+    const activeTopLineItems = activeCard.querySelector<HTMLElement>(
+      ":scope > div > div:first-child > div:first-child",
+    )!;
+    expect(getComputedStyle(activeTopLineItems.firstElementChild as HTMLElement).display).toBe(
+      "none",
+    );
+    const activeInlineTime = [...activeCard.querySelectorAll<HTMLElement>("*")].find(
+      (node) => node.textContent === "200d" && node.children.length === 0,
+    );
+    expect(activeInlineTime).not.toBeUndefined();
+    expect(getComputedStyle(activeInlineTime!).display).toBe("none");
+    expect(
+      screen.getByText(activeTitle, { exact: true }).first().element().getBoundingClientRect()
+        .width,
+    ).toBeGreaterThan(96);
+    expect(overflowingParts(activeCard.querySelector<HTMLElement>(":scope > div")!)).toEqual([]);
+
+    const approvalItem = screen.container.querySelector<HTMLElement>(
+      '[data-thread-item$="thread-approval-narrow"]',
+    )!;
+    const approvalCard = approvalItem.querySelector<HTMLElement>(
+      '[data-testid="sidebar-row-card"]',
+    )!;
+    const approvalStatus = [...approvalCard.querySelectorAll<HTMLElement>("*")].find(
+      (node) => node.textContent === "Approval" && node.children.length === 0,
+    );
+    expect(approvalStatus).not.toBeUndefined();
+    expect(getComputedStyle(approvalStatus!).display).toBe("none");
+    await userEvent.hover(row);
+    await expect.element(page.getByText(/2024/)).toBeVisible();
+    await userEvent.hover(approvalCard);
+    await expect.element(page.getByText("Approval", { exact: true }).last()).toBeVisible();
+  });
+});
+
 describe("sidebar thread card layout", () => {
   const states = ["plain", "long", "linked", "working", "pinned"] as const;
   const RUNNING_TERMINALS = ["term-1"];

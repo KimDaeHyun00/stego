@@ -1,4 +1,5 @@
-import type { ServerSettings, ThreadToolOverrides, ProjectId } from "@stego-dev/contracts";
+import type { BotId, ServerSettings, ThreadToolOverrides, ProjectId } from "@stego-dev/contracts";
+import { isMcpServerBotRestricted } from "@stego-dev/shared/mcpBotAccess";
 
 import type { McpGatewayUpstream } from "./McpGateway.ts";
 import { REFERENCE } from "./mcpEnvironmentReferences.ts";
@@ -59,14 +60,24 @@ export const gatewayStillAllows = (
   thread: {
     readonly projectId: ProjectId | null;
     readonly toolOverrides?: ThreadToolOverrides | undefined;
+    readonly botId?: BotId | undefined;
   } | null,
   upstream: McpGatewayUpstream,
 ): boolean => {
-  if (!settings.mcpGatewayEnabled || thread === null) return false;
-  const server = resolveAgentTools(settings, thread.projectId, thread.toolOverrides).servers.find(
-    (candidate) => candidate.name === upstream.name,
-  );
+  if (thread === null) return false;
+  const server = resolveAgentTools(
+    settings,
+    thread.projectId,
+    thread.toolOverrides,
+    thread.botId,
+  ).servers.find((candidate) => candidate.name === upstream.name);
   if (server?.transport.type !== "http") return false;
+  const restricted = isMcpServerBotRestricted(server.allowedBots);
+  // A route recorded under another enforcement mode is stale even when its transport is unchanged.
+  if (restricted !== (upstream.botRestricted === true)) return false;
+  // Assigned servers use the gateway as enforcement infrastructure even when the optional Labs
+  // routing feature is off; unrestricted servers follow that feature switch.
+  if (!settings.mcpGatewayEnabled && !restricted) return false;
   // The whole effective configuration, secrets included: a rotated or removed header or client
   // secret ends the route just as a new address does, so a route never outlives its credentials.
   // Routes hold the expanded config sessions use; settings keep the `${NAME}` references.
@@ -83,11 +94,20 @@ export const gatewayCandidate = (
   thread: Parameters<typeof gatewayStillAllows>[1],
   name: string,
 ): McpGatewayUpstream | undefined => {
-  if (!settings.mcpGatewayEnabled || thread === null) return undefined;
-  const server = resolveAgentTools(settings, thread.projectId, thread.toolOverrides).servers.find(
-    (candidate) => candidate.name === name,
-  );
-  return server?.transport.type === "http"
-    ? { name: server.name, transport: server.transport }
-    : undefined;
+  if (thread === null) return undefined;
+  const server = resolveAgentTools(
+    settings,
+    thread.projectId,
+    thread.toolOverrides,
+    thread.botId,
+  ).servers.find((candidate) => candidate.name === name);
+  if (server?.transport.type !== "http") return undefined;
+  if (!settings.mcpGatewayEnabled && !isMcpServerBotRestricted(server.allowedBots)) {
+    return undefined;
+  }
+  return {
+    name: server.name,
+    transport: server.transport,
+    ...(isMcpServerBotRestricted(server.allowedBots) ? { botRestricted: true } : {}),
+  };
 };

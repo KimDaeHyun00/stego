@@ -82,6 +82,23 @@ describe("searchSettings", () => {
     }
   });
 
+  it("finds the frosted workspace setting in Appearance", () => {
+    expect(searchSettings("frosted")[0]).toMatchObject({
+      id: "frosted-workspace",
+      to: "/settings/appearance",
+    });
+    expect(searchSettings("smoked glass").map((item) => item.id)).toContain("frosted-workspace");
+    expect(searchSettings("blue ice").map((item) => item.id)).toContain("frosted-workspace");
+  });
+
+  it("finds the dusk landscape setting in Appearance", () => {
+    expect(searchSettings("dusk")[0]).toMatchObject({
+      id: "dusk-landscape",
+      to: "/settings/appearance",
+    });
+    expect(searchSettings("blue moon").map((item) => item.id)).toContain("dusk-landscape");
+  });
+
   it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
     for (const enabled of [false, true]) {
       const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);

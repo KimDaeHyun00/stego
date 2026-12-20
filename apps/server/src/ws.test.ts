@@ -19,6 +19,9 @@ import {
   AuthSessionId,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
+  BOT_LOOK_AROUND_DEFAULT,
+  BotId,
+  type Bot,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
@@ -180,6 +183,7 @@ import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "./bots/BotService.ts";
 import * as BotRoutineService from "./bots/BotRoutineService.ts";
 import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
+import { MASTER_SWARM_VERSION, MASTER_SWARM_WORKFLOW } from "./workflows/masterSwarm.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -4713,6 +4717,7 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
 
 const workflowTags = [
   WS_METHODS.workflowsGet,
+  WS_METHODS.workflowsStartMasterSwarm,
   WS_METHODS.workflowsAnswer,
   WS_METHODS.workflowsResume,
   WS_METHODS.workflowsCancel,
@@ -4757,6 +4762,28 @@ const workflowStep: WorkflowStep = {
   startedAt: "2026-11-01T00:00:10.000Z",
   endedAt: "2026-11-01T00:01:00.000Z",
 };
+const masterSwarmBot: Bot = {
+  id: BotId.make("bot:master"),
+  name: "Master",
+  purpose: "Coordinate the project",
+  avatarSeed: "master",
+  avatarHue: 20,
+  projectId: ProjectId.make("project:trusted"),
+  role: "master",
+  modelSelection: {
+    instanceId: ProviderInstanceId.make("devin"),
+    model: "swe-2-1-max",
+    options: [{ id: "reasoning", value: "high" }],
+  },
+  reviewModelSelection: null,
+  planGate: false,
+  reviewGate: false,
+  runtimeMode: "full-access",
+  lookAround: BOT_LOOK_AROUND_DEFAULT,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  archivedAt: null,
+};
 
 /** A client for the workflow RPCs whose session holds `scopes`; `calls` records what reached the service. */
 const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
@@ -4782,6 +4809,9 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
           { current: true, client: { label: "Pixel 9", deviceType: "mobile" } },
         ] as never),
     }),
+    Layer.mock(BotService.BotService)({
+      list: () => Effect.succeed({ bots: [masterSwarmBot] }),
+    }),
     Layer.mock(Workflows.Workflows)({
       get: (runId) =>
         runId === workflowRun.runId
@@ -4792,6 +4822,11 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
               questions: [],
             })
           : Effect.fail(new Workflows.WorkflowRunNotFoundError({ runId })),
+      start: (workflow, input, options) =>
+        Effect.sync(() => {
+          calls.push({ start: { workflow, input, options } });
+          return { runId: "master-swarm-run" };
+        }),
       answer: (runId, name, value, answeredBy) =>
         Effect.sync(() => calls.push({ answer: [runId, name], value, answeredBy })),
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),
@@ -4929,6 +4964,12 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
 
     assert.equal((yield* client[WS_METHODS.workflowsGet]({ runId: "run-1" })).run.runId, "run-1");
     const refused = yield* Effect.all([
+      client[WS_METHODS.workflowsStartMasterSwarm]({
+        botId: masterSwarmBot.id,
+        request: "Split the migration.",
+        baseRef: "main",
+        idempotencyKey: "swarm-key",
+      }).pipe(Effect.flip),
       client[WS_METHODS.workflowsAnswer]({ runId: "run-1", name: "approve", choice: "yes" }).pipe(
         Effect.flip,
       ),
@@ -4937,9 +4978,44 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     ]);
     assert.deepEqual(
       refused.map((error) => error._tag),
-      Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
+      Array.from({ length: 4 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect("an operating session starts a master swarm through the server-side bot lookup", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const client = yield* makeWorkflowClient([AuthOrchestrationOperateScope], calls);
+
+    const started = yield* client[WS_METHODS.workflowsStartMasterSwarm]({
+      botId: masterSwarmBot.id,
+      request: "Split the migration.",
+      baseRef: "main",
+      idempotencyKey: "swarm-key",
+    });
+
+    assert.deepEqual(started, { runId: "master-swarm-run" });
+    assert.deepEqual(calls, [
+      {
+        start: {
+          workflow: MASTER_SWARM_WORKFLOW,
+          input: {
+            botId: masterSwarmBot.id,
+            botName: masterSwarmBot.name,
+            request: "Split the migration.",
+            project: masterSwarmBot.projectId,
+            baseRef: "main",
+            model: masterSwarmBot.modelSelection,
+          },
+          options: {
+            version: MASTER_SWARM_VERSION,
+            idempotencyKey: `master-bot:${encodeURIComponent(masterSwarmBot.id)}:swarm-key`,
+          },
+        },
+      },
+    ]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
 

@@ -20,6 +20,7 @@ import {
   type ThreadId,
 } from "@stego-dev/contracts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { isMcpServerBotRestricted } from "@stego-dev/shared/mcpBotAccess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -42,7 +43,6 @@ import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { parseCredentialDestination } from "../mcp/mcpUpstreamDestination.ts";
-import { resolveAgentTools } from "../mcp/resolveAgentTools.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -419,24 +419,50 @@ const make = Effect.gen(function* () {
       enabled: false,
       servers: [] as const,
       switchedOn: new Set<string>(),
+      enforcementScoped: new Set<string>(),
       summaries: new Map<string, string>(),
     };
     if (Option.isNone(settings)) return none;
     // A failed read is reported: an empty list would look like no servers at all.
     const current = yield* settings.value.getSettings;
-    // Every configured server, switched off ones included, so a sign-in they hold can go.
+    // Every configured server, switched off ones included, so a sign-in they hold can go. This is
+    // administrative sign-in state, not an execution context, so bot assignments do not hide them.
     const switchedOn = new Set(
-      resolveAgentTools(current, null).servers.map((server) => server.name),
+      Object.entries(current.mcpServers).flatMap(([name, server]) =>
+        server.enabled ? [name] : [],
+      ),
+    );
+    const enforcementScoped = new Set(
+      Object.entries(current.mcpServers).flatMap(([name, server]) =>
+        isMcpServerBotRestricted(server.allowedBots) ||
+        Object.values(current.projectSettingsOverrides).some((overrides) =>
+          isMcpServerBotRestricted(overrides.mcpServers?.[name]?.allowedBots),
+        )
+          ? [name]
+          : [],
+      ),
     );
     const saved = Object.entries(current.mcpServers)
-      .map(([name, config]) => ({ name, transport: config.transport }))
+      .map(([name, config]): ResolvedMcpServer => ({
+        name,
+        transport: config.transport,
+        ...(isMcpServerBotRestricted(config.allowedBots)
+          ? { allowedBots: config.allowedBots }
+          : {}),
+      }))
       .toSorted((left, right) => left.name.localeCompare(right.name));
     const servers = yield* expanded(saved);
     // Summaries come from the saved config: an expanded one can hold a variable's secret value.
     const summaries = new Map(
       saved.map((server) => [server.name, mcpServerTransportSummary(server.transport)] as const),
     );
-    return { enabled: current.mcpGatewayEnabled, servers, switchedOn, summaries };
+    return {
+      enabled: current.mcpGatewayEnabled,
+      servers,
+      switchedOn,
+      enforcementScoped,
+      summaries,
+    };
   });
   const serversFor = (server: string) =>
     environmentServers.pipe(
@@ -446,6 +472,7 @@ const make = Effect.gen(function* () {
   const unavailableReason = (
     enabled: boolean,
     switchedOn: ReadonlySet<string>,
+    enforcementScoped: ReadonlySet<string>,
     server: ResolvedMcpServer,
   ) =>
     server.transport.type !== "http"
@@ -454,7 +481,7 @@ const make = Effect.gen(function* () {
         ? ("turned-off" as const)
         : parseCredentialDestination(server.transport.url) === undefined
           ? ("insecure-address" as const)
-          : enabled
+          : enabled || enforcementScoped.has(server.name)
             ? undefined
             : ("labs-off" as const);
 
@@ -502,12 +529,13 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("McpSignIn.serverIcons"));
 
   const gatewayServers = Effect.gen(function* () {
-    const { enabled, servers, switchedOn, summaries } = yield* environmentServers;
+    const { enabled, servers, switchedOn, enforcementScoped, summaries } =
+      yield* environmentServers;
     const listed = yield* Effect.forEach(
       servers,
       (server) =>
         Effect.gen(function* () {
-          const unavailable = unavailableReason(enabled, switchedOn, server);
+          const unavailable = unavailableReason(enabled, switchedOn, enforcementScoped, server);
           // A grant T3 holds is a sign-in, through any outage, and it must stay possible to sign
           // out of. Only without one is the server asked: a status check may refresh a held
           // grant, and a timeout cutting that short could lose a rotated token.
@@ -554,11 +582,11 @@ const make = Effect.gen(function* () {
 
   /** A server T3 may sign in to for the gateway right now. */
   const gatewayServer = Effect.fn("McpSignIn.gatewayServer")(function* (name: string) {
-    const { enabled, servers, switchedOn } = yield* serversFor(name);
+    const { enabled, servers, switchedOn, enforcementScoped } = yield* serversFor(name);
     const server = servers.find((candidate) => candidate.name === name);
     if (server === undefined)
       return yield* fail(name, `${name} isn't one of this environment's servers.`);
-    const unavailable = unavailableReason(enabled, switchedOn, server);
+    const unavailable = unavailableReason(enabled, switchedOn, enforcementScoped, server);
     if (unavailable === "labs-off") {
       return yield* fail(name, "Turn on Labs → MCP gateway to sign servers in here.");
     }

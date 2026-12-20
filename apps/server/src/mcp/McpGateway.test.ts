@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BotId,
   EnvironmentId,
   EventId,
   type OrchestrationV2DomainEvent,
@@ -205,12 +206,20 @@ const mockUpstream = Effect.acquireRelease(
 
 const threadA = ThreadId.make("thread-a");
 const threadB = ThreadId.make("thread-b");
+const botA = BotId.make("bot-a");
+const botB = BotId.make("bot-b");
 const claude = ProviderInstanceId.make("claudeAgent");
 
 const scopeOf = (threadId: ThreadId, providerSessionId: string): McpThreadInvocationScope => ({
   environmentId: EnvironmentId.make("environment:gateway-test"),
   requestNamespace: providerSessionId,
-  thread: { threadId, providerSessionId, providerInstanceId: claude },
+  thread: {
+    threadId,
+    providerSessionId,
+    providerInstanceId: claude,
+    // In this harness thread A is a persistent bot's thread; thread B has no trusted bot identity.
+    ...(threadId === threadA ? { botId: botA } : {}),
+  },
   client: undefined,
   capabilities: new Set(),
   issuedAt: 0,
@@ -240,7 +249,11 @@ const projections = Layer.mock(ProjectionStore.ProjectionStoreV2)({
   getThreadShell: (threadId) =>
     Effect.succeed(
       threadId === threadA || threadId === threadB
-        ? ({ projectId: null, toolOverrides: undefined } as never)
+        ? ({
+            projectId: null,
+            toolOverrides: undefined,
+            ...(threadId === threadA ? { botId: botA } : {}),
+          } as never)
         : null,
     ),
   getThreadRecords: () =>
@@ -284,9 +297,29 @@ const shared = McpGateway.layer.pipe(
 /** The relay as settings currently configure it: these servers, and the Labs switch. */
 const handlerFor = (
   services: Context.Context<McpGateway.McpGateway | McpClientOAuth.McpClientOAuth>,
-  options: { readonly enabled: boolean; readonly servers: ReadonlyArray<ResolvedMcpServer> },
-) =>
-  Effect.acquireRelease(
+  options: {
+    readonly enabled: boolean;
+    readonly servers: ReadonlyArray<ResolvedMcpServer>;
+    readonly settingsService?: ServerSettings.ServerSettingsService["Service"];
+  },
+) => {
+  const settingsLayer =
+    options.settingsService === undefined
+      ? ServerSettings.ServerSettingsService.layerTest({
+          mcpGatewayEnabled: options.enabled,
+          mcpServers: Object.fromEntries(
+            options.servers.map((server) => [
+              server.name,
+              {
+                enabled: true,
+                transport: server.transport,
+                ...(server.allowedBots === undefined ? {} : { allowedBots: server.allowedBots }),
+              },
+            ]),
+          ),
+        })
+      : Layer.succeed(ServerSettings.ServerSettingsService, options.settingsService);
+  return Effect.acquireRelease(
     Effect.sync(() =>
       HttpRouter.toWebHandler(
         McpGatewayHttp.layer.pipe(
@@ -296,23 +329,14 @@ const handlerFor = (
           Layer.provide(
             McpSignInNotices.layer.pipe(Layer.provide(Layer.mergeAll(projections, eventSink, ids))),
           ),
-          Layer.provide(
-            ServerSettings.ServerSettingsService.layerTest({
-              mcpGatewayEnabled: options.enabled,
-              mcpServers: Object.fromEntries(
-                options.servers.map((server) => [
-                  server.name,
-                  { enabled: true, transport: server.transport },
-                ]),
-              ),
-            }),
-          ),
+          Layer.provide(settingsLayer),
         ),
         { disableLogger: true },
       ),
     ),
     ({ dispose }) => Effect.promise(dispose),
   );
+};
 
 const rpc = (method: string, id = 1, params: object = {}) =>
   JSON.stringify({ jsonrpc: "2.0", id, method, params });
@@ -529,6 +553,262 @@ it.live("relays a routed session to its upstream with Stego's token added only t
       upstream.hits.slice(-2).map((entry) => entry.headers.authorization),
       ["Bearer first", "Bearer second"],
     );
+  }).pipe(Effect.scoped),
+);
+
+it.live("forces an assigned HTTP server through the gateway for its trusted bot", () =>
+  Effect.gen(function* () {
+    const { services, upstream, gateway } = yield* setup;
+    const scoped: ResolvedMcpServer = {
+      name: "private",
+      transport: {
+        type: "http",
+        url: `${upstream.base}/mcp`,
+        headers: [{ name: "Authorization", value: "Bearer static-secret", sensitive: true }],
+      },
+      allowedBots: [botA],
+    };
+
+    // Even with the optional Labs gateway off, assignment enforcement routes this server. The
+    // provider-visible config carries only Stego's endpoint and credential, never the upstream's.
+    const tools = yield* gateway.route({
+      enabled: false,
+      providerInstanceId: claude,
+      threadId: threadA,
+      credentialId: "credential-a",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      authorizationHeader: "Bearer session-a",
+      tools: agentTools([scoped], []),
+    });
+    const routed = tools.servers.find((server) => server.name === "private");
+    assert.strictEqual(
+      routed?.transport.type === "http" ? routed.transport.url : undefined,
+      "http://127.0.0.1:3773/mcp/up/private",
+    );
+    const providerConfig = JSON.stringify(tools);
+    assert.notInclude(providerConfig, upstream.base);
+    assert.notInclude(providerConfig, "static-secret");
+
+    const { handler } = yield* handlerFor(services, { enabled: false, servers: [scoped] });
+    const initialized = yield* call(handler, "/mcp/up/private", { bearer: "session-a" });
+    assert.strictEqual(initialized.status, 200);
+    assert.strictEqual(upstream.hits[0]?.headers.authorization, "Bearer static-secret");
+  }).pipe(Effect.scoped),
+);
+
+it.live(
+  "withholds an assigned HTTP server Stego cannot relay instead of exposing it directly",
+  () =>
+    Effect.gen(function* () {
+      const { gateway } = yield* setup;
+      const scoped: ResolvedMcpServer = {
+        name: "private",
+        transport: {
+          type: "http",
+          url: "http://mcp.example/mcp",
+          headers: [{ name: "Authorization", value: "Bearer static-secret", sensitive: true }],
+          oauth: {
+            clientId: "private-client",
+            clientSecret: { value: "private-client-secret", sensitive: true },
+          },
+        },
+        allowedBots: [botA],
+      };
+
+      const tools = yield* gateway.route({
+        enabled: false,
+        providerInstanceId: claude,
+        threadId: threadA,
+        credentialId: "credential-a",
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer session-a",
+        tools: agentTools([scoped], []),
+      });
+
+      const providerConfig = JSON.stringify(tools);
+      assert.notInclude(providerConfig, "http://mcp.example/mcp");
+      assert.notInclude(providerConfig, "static-secret");
+      assert.notInclude(providerConfig, "private-client-secret");
+      assert.deepStrictEqual(tools.servers, []);
+    }).pipe(Effect.scoped),
+);
+
+it.live("keeps unrelated servers direct when Labs is off beside an enforced server", () =>
+  Effect.gen(function* () {
+    const { gateway } = yield* setup;
+    const scoped: ResolvedMcpServer = {
+      name: "private",
+      transport: {
+        type: "http",
+        url: "http://mcp.example/mcp",
+        headers: [{ name: "Authorization", value: "Bearer static-secret", sensitive: true }],
+      },
+      allowedBots: [botA],
+    };
+    const directHttp: ResolvedMcpServer = {
+      name: "direct-http",
+      transport: {
+        type: "http",
+        url: "http://elsewhere.example/mcp",
+        headers: [{ name: "Authorization", value: "Bearer direct-secret", sensitive: true }],
+        oauth: {
+          clientId: "direct-client",
+          clientSecret: { value: "direct-client-secret", sensitive: true },
+        },
+      },
+    };
+    const directStdio: ResolvedMcpServer = {
+      name: "direct-stdio",
+      transport: { type: "stdio", command: "direct-mcp", args: [], env: [] },
+    };
+
+    const tools = yield* gateway.route({
+      enabled: false,
+      providerInstanceId: claude,
+      threadId: threadA,
+      credentialId: "credential-a",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      authorizationHeader: "Bearer session-a",
+      tools: agentTools([scoped, directHttp, directStdio], []),
+    });
+
+    const providerConfig = JSON.stringify(tools);
+    assert.notInclude(providerConfig, "http://mcp.example/mcp");
+    assert.notInclude(providerConfig, "static-secret");
+    assert.deepStrictEqual(tools.servers, [directHttp, directStdio]);
+  }).pipe(Effect.scoped),
+);
+
+it.live("relays an unauthenticated assigned server without asking for a sign-in", () =>
+  Effect.gen(function* () {
+    const { services, upstream, gateway } = yield* setup;
+    const scoped: ResolvedMcpServer = {
+      name: "private",
+      transport: { type: "http", url: `${upstream.base}/mcp`, headers: [] },
+      allowedBots: [botA],
+    };
+    yield* gateway.route({
+      enabled: false,
+      providerInstanceId: claude,
+      threadId: threadA,
+      credentialId: "credential-a",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      authorizationHeader: "Bearer session-a",
+      tools: agentTools([scoped], []),
+    });
+    const { handler } = yield* handlerFor(services, { enabled: false, servers: [scoped] });
+
+    const response = yield* call(handler, "/mcp/up/private", { bearer: "session-a" });
+
+    assert.strictEqual(response.status, 200);
+    assert.strictEqual(upstream.hits[0]?.headers.authorization, undefined);
+  }).pipe(Effect.scoped),
+);
+
+it.live("asks for sign-in when an assigned server's credentials are rejected", () =>
+  Effect.gen(function* () {
+    const { services, upstream, gateway } = yield* setup;
+    upstream.refused.add("static-secret");
+    const scoped: ResolvedMcpServer = {
+      name: "private",
+      transport: {
+        type: "http",
+        url: `${upstream.base}/mcp`,
+        headers: [{ name: "Authorization", value: "Bearer static-secret", sensitive: true }],
+      },
+      allowedBots: [botA],
+    };
+    yield* gateway.route({
+      enabled: false,
+      providerInstanceId: claude,
+      threadId: threadA,
+      credentialId: "credential-a",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      authorizationHeader: "Bearer session-a",
+      tools: agentTools([scoped], []),
+    });
+    const { handler } = yield* handlerFor(services, { enabled: false, servers: [scoped] });
+
+    const response = yield* call(handler, "/mcp/up/private", { bearer: "session-a" });
+
+    assert.strictEqual(response.status, 401);
+    assert.include(yield* Effect.promise(() => response.text()), "mcp_sign_in_required");
+    assert.strictEqual(upstream.hits[0]?.headers.authorization, "Bearer static-secret");
+  }).pipe(Effect.scoped),
+);
+
+it.live("denies an assigned server when trusted bot identity is missing", () =>
+  Effect.gen(function* () {
+    const { services, upstream, gateway } = yield* setup;
+    const scoped: ResolvedMcpServer = {
+      name: "private",
+      transport: {
+        type: "http",
+        url: `${upstream.base}/mcp`,
+        headers: [{ name: "Authorization", value: "Bearer static-secret", sensitive: true }],
+      },
+      allowedBots: [botA],
+    };
+    // Route it manually for the identityless thread, as a direct-config or stale-config bypass
+    // attempt would have to; the relay still re-checks the projection's trusted identity.
+    yield* gateway.route({
+      enabled: false,
+      providerInstanceId: claude,
+      threadId: threadB,
+      credentialId: "credential-b",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      authorizationHeader: "Bearer session-b",
+      tools: agentTools([scoped], []),
+    });
+    const { handler } = yield* handlerFor(services, { enabled: false, servers: [scoped] });
+
+    const response = yield* call(handler, "/mcp/up/private", { bearer: "session-b" });
+
+    assert.strictEqual(response.status, 404);
+    assert.deepStrictEqual(upstream.hits, []);
+  }).pipe(Effect.scoped),
+);
+
+it.live("narrows an assigned server's existing relayed session when access is revoked", () =>
+  Effect.gen(function* () {
+    const { services, upstream, gateway, logs } = yield* setup;
+    const scopedLogs: ResolvedMcpServer = { ...logs, allowedBots: [botA] };
+    const settingsContext = yield* Layer.build(
+      ServerSettings.ServerSettingsService.layerTest({
+        mcpGatewayEnabled: true,
+        mcpServers: {
+          logs: { enabled: true, transport: scopedLogs.transport, allowedBots: [botA] },
+        },
+      }),
+    );
+    const settingsService = Context.get(settingsContext, ServerSettings.ServerSettingsService);
+    yield* gateway.route({
+      enabled: true,
+      providerInstanceId: claude,
+      threadId: threadA,
+      credentialId: "credential-a",
+      endpoint: "http://127.0.0.1:3773/mcp",
+      authorizationHeader: "Bearer session-a",
+      tools: agentTools([scopedLogs], []),
+    });
+    const { handler } = yield* handlerFor(services, {
+      enabled: true,
+      servers: [scopedLogs],
+      settingsService,
+    });
+    assert.strictEqual((yield* call(handler, "/mcp/up/logs", { bearer: "session-a" })).status, 200);
+    const open = yield* openHeldStream(handler);
+    const hitsBeforeRevoke = upstream.hits.length;
+
+    yield* settingsService.updateSettings({
+      mcpServers: {
+        logs: { enabled: true, transport: scopedLogs.transport, allowedBots: [botB] },
+      },
+    });
+
+    assert.isTrue((yield* Effect.promise(() => open.reader.read())).done);
+    assert.strictEqual((yield* call(handler, "/mcp/up/logs", { bearer: "session-a" })).status, 404);
+    assert.strictEqual(upstream.hits.length, hitsBeforeRevoke);
   }).pipe(Effect.scoped),
 );
 

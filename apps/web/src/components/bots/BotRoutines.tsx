@@ -367,7 +367,7 @@ function ScheduleFields({
               type="time"
               aria-label={gt`Run time`}
               nativeInput
-              className="w-32"
+              className="w-44 max-w-full shrink-0"
               value={draft.timeOfDay}
               disabled={disabled}
               onChange={(event) => {

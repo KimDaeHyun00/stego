@@ -60,7 +60,7 @@ property of `T3`: take what you use at the top of the file, as the quick start d
 (`const { workflow, step, daily } = T3;`), or write `T3.step(…)` in full. A bare `daily(…)` or
 `step(…)` without that line is a `ReferenceError`.
 
-- **Definitions & body**: `workflow`, `step`, `agent`, `ask`, `wait`, `sleep`, `title`, `stop`, `skip`, `invoke`, `within`
+- **Definitions & body**: `workflow`, `step`, `agent`, `swarm`, `ask`, `wait`, `sleep`, `title`, `stop`, `skip`, `invoke`, `within`
 - **Inside `step` / `onEnd` only**: `store`, `signal`, `signalAll`, `start`, `runs`, `cancel`
 - **Trackers & hosts**: `issues`, `pullRequests` (triggers, step calls, and `pullRequests.wait` in the body)
 - **Triggers**: `every`, `daily`, `webhook`
@@ -71,10 +71,11 @@ property of `T3`: take what you use at the top of the file, as the quick start d
 ```ts
 Schema.String;
 Schema.Number;
+Schema.Int;
 Schema.Boolean;
 Schema.Void;
 Schema.Null;
-Schema.Struct({ name: Schema.String, count: Schema.optional(Schema.Number) });
+Schema.Struct({ name: Schema.String, count: Schema.optionalKey(Schema.Number) });
 Schema.Array(Schema.String);
 Schema.Literals(["open", "closed"]);
 Schema.NullOr(Schema.String);
@@ -135,6 +136,7 @@ Call these directly in the workflow body with `yield*`. Every named primitive st
 | `step.try(name, { returns, retry? }, effect)`                  | Same as `step`, but returns failure as data instead of pausing.                                                                                                                                                                                                                                     | `{ outcome: "done", value }` or `{ outcome: "failed", reason }`                                   |
 | `agent(name, { brief, project? \| thread?, returns?, … })`     | Runs an agent in a thread. Failure pauses the run for a person.                                                                                                                                                                                                                                     | `{ value, thread }` (`value` matches `returns`, or last reply string)                             |
 | `agent.try(name, { brief, project? \| thread?, returns?, … })` | Same as `agent`, but returns failure as data instead of pausing.                                                                                                                                                                                                                                    | `{ outcome: "done", value, thread }` or `{ outcome: "failed", reason, thread? }`                  |
+| `swarm(name, { plan, project, model, baseRef, pool? })`        | Runs a validated set of agent jobs in waves. Each job runs in its own worktree, and job failure becomes data.                                                                                                                                                                                       | `{ jobs }` in input order: `done`, `failed`, or `blocked` entries                                 |
 | `ask(name, { title, choices, kind?, data?, timeout? })`        | Puts a multiple-choice question to a person. `kind` is one of the workflow's `asks`, which people filter their questions by.                                                                                                                                                                        | `Option<{ choice, reason? }>` (`None` on timeout)                                                 |
 | `wait(name, { returns, timeout?, channel? })`                  | Sleeps until signalled by `{ runId, wait }` or `{ workflow, channel }`.                                                                                                                                                                                                                             | `Option<A>` (`None` on timeout)                                                                   |
 | `pullRequests.wait(name, pr, { until, timeout? })`             | Sleeps until PR checks settle, or the PR merges or closes.                                                                                                                                                                                                                                          | `Option<PullRequestStanding>` (`None` on timeout)                                                 |
@@ -186,6 +188,131 @@ Effect.fn(function* () {
 ```
 
 - **Linked environments:** Enable Settings → Labs → Linked environments. The run stays on this server; only the thread runs remotely, bounded by the link's paired access. For a machine per run, create and link it in a `step` (`t3 auth pairing create --json` on the remote, `t3 environment link <url> --pairing-code <code> --access <access>` here), return its id, and delete it in `onEnd`.
+
+## Parallel implementation plans (`swarm`)
+
+Use `swarm` when a coding request splits into jobs that do not need one another's edits. Do not split tightly coupled work only to use more agents.
+
+`swarm(name, { plan, project, model, baseRef, pool? })` validates the plan before launching a job. `project`, `model`, and `baseRef` are required. There is no default or fallback. Every worker uses the same project and model, and starts in its own worktree at `baseRef`. `pool` defaults to `swarm`.
+
+The scheduler is not a filesystem sandbox. `paths` are ownership declarations in the worker's brief. The scheduler uses them to avoid simultaneous owners, but they do not stop a worker that writes another path. Input order is priority order. If two jobs own overlapping paths, the lower-priority job waits for a later wave. That only avoids simultaneous owners. It does not merge their worktrees. A dependent job also starts from `baseRef`, not from its dependency's worktree. `dependsOn` controls when a job starts. When a direct dependency finishes successfully, its final reply is added to the dependent worker's brief as untrusted text, bounded to 4,000 characters. Files are never copied or merged. If one job needs another job's edits, keep the work in one job.
+
+| Option             | Required | Meaning                                                                     |
+| ------------------ | -------- | --------------------------------------------------------------------------- |
+| `plan.jobs`        | Yes      | At least one job and at most 10.                                            |
+| `plan.concurrency` | Yes      | Positive integer cap on jobs running at once.                               |
+| `project`          | Yes      | Project id or absolute folder path. No default.                             |
+| `model`            | Yes      | `{ instanceId, model, options? }` for every worker. No default or fallback. |
+| `baseRef`          | Yes      | Git ref every worktree starts from. No default.                             |
+| `pool`             | No       | Shared pool name. Defaults to `swarm`.                                      |
+
+| Job field            | Meaning                                                                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | Unique, non-empty id.                                                                                                                                                                                                                                           |
+| `instruction`        | Full task instructions. The worker sees this text, its assigned paths, and its acceptance criteria.                                                                                                                                                             |
+| `paths`              | Non-empty list of repository-relative file or directory prefixes inside the project. Absolute paths, `..` segments, NUL characters, and leading or trailing whitespace are invalid. Ancestor and descendant paths conflict, and comparison is case-insensitive. |
+| `acceptanceCriteria` | Non-empty list of checks the worker must satisfy. They go in the brief; `swarm` does not verify them itself.                                                                                                                                                    |
+| `dependsOn`          | Optional list of existing job ids. Duplicates, self-dependencies, unknown ids, and cycles are invalid. It orders jobs and passes successful direct dependency replies as text; it does not copy or merge files.                                                 |
+
+On completion, `swarm` returns `{ jobs }` in input order after every planned job has an outcome. Each entry is one of:
+
+- `{ id, outcome: "done", value, thread }`: the worker finished. `value` is its final reply.
+- `{ id, outcome: "failed", reason, thread? }`: the worker could not start, failed, or was stopped. Independent branches still run.
+- `{ id, outcome: "blocked", reason }`: a dependency failed or was blocked, so this job never started.
+
+The pool limits simultaneous jobs across runs. Host pressure can hold a new launch. Cancelling the run stops live workers, and queued jobs do not start.
+
+`done` means the worker submitted an answer. It is not proof that the acceptance criteria passed. Review the evidence, `failed` and `blocked` entries, and every worktree before integration. A workflow must not merge worktrees automatically. Integration and conflict review stay manual.
+
+### Pattern: approve a plan, then dispatch it
+
+Use one agent to turn a natural-language request into structured plan data. That agent only reads. Show the exact plan data with `ask` before any worker starts. On approval, pass the approved data to `swarm`. The planner's schema does not prove that jobs are independent. Keep that constraint in the planner's instructions and in the person's review.
+
+The example has no fallback `project`, `baseRef`, or `model`. The caller supplies all three. It keeps integration manual.
+
+```ts
+const { workflow, agent, ask, stop, swarm, title } = T3;
+
+const ModelInput = Schema.Struct({
+  instanceId: Schema.String,
+  model: Schema.String,
+});
+
+const JobPlan = Schema.Struct({
+  id: Schema.String,
+  instruction: Schema.String,
+  paths: Schema.Array(Schema.String),
+  acceptanceCriteria: Schema.Array(Schema.String),
+  dependsOn: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+const ParallelPlan = Schema.Struct({
+  concurrency: Schema.Int,
+  jobs: Schema.Array(JobPlan),
+});
+
+const ParallelInput = Schema.Struct({
+  request: Schema.String,
+  project: Schema.String,
+  baseRef: Schema.String,
+  model: ModelInput,
+});
+
+workflow(
+  "parallel-change",
+  { version: 1, payload: ParallelInput },
+  Effect.fn(function* (payload) {
+    yield* title(`Parallel change: ${payload.request.slice(0, 80)}`);
+    const planned = yield* agent("plan", {
+      project: payload.project,
+      model: payload.model,
+      timeout: "30 minutes",
+      returns: ParallelPlan,
+      brief: [
+        "Read the change request and inspect the repository. Do not edit files.",
+        "Return a plan for independent implementation jobs.",
+        "Use 1 to 10 jobs. Give each job a unique lowercase id.",
+        "Assign repository-relative paths each job owns, and write acceptance criteria the worker can check.",
+        "Keep owned paths disjoint. If two pieces of work must edit the same file, or one needs the other's edits, keep them in one job.",
+        "Use dependsOn only when a job must wait for another job or needs its final reply as text. It does not copy files between worktrees.",
+        "Set concurrency to a positive integer no higher than the number of jobs that can run at once.",
+        "",
+        `Change request: ${payload.request}`,
+      ].join("\n"),
+    });
+    const approval = yield* ask("approve-plan", {
+      title: `Run ${planned.value.jobs.length} jobs?`,
+      choices: ["run", "cancel"],
+      data: planned.value,
+      timeout: "2 days",
+    });
+    if (Option.isNone(approval) || approval.value.choice !== "run") {
+      return yield* stop("plan not approved");
+    }
+    const result = yield* swarm("dispatch", {
+      project: payload.project,
+      model: payload.model,
+      baseRef: payload.baseRef,
+      plan: planned.value,
+    });
+    return {
+      jobs: result.jobs,
+      integration: "not started: review each worktree and resolve conflicts manually",
+    };
+  }),
+);
+```
+
+Start it with caller-supplied values:
+
+```sh
+stego workflow start parallel-change --key change-1 --input '{"request":"Split the billing form validation","project":"/home/me/app","baseRef":"origin/main","model":{"instanceId":"<instance-id>","model":"<model-id>"}}'
+```
+
+- The question shows the exact jobs, paths, acceptance criteria, dependencies, and concurrency. No worker starts before `run`.
+- `failed` means a worker failed or could not start. `blocked` means its dependency failed or was blocked and the job never started. Both stay in the result.
+- If the plan depends on file handoff between jobs, cancel it and put that work in one job.
+- Inspect the returned threads and their worktrees. Resolve conflicts and integrate manually. Do not add a merge step to this workflow.
 
 ## Pattern: deep research (fan-out, verify, synthesize)
 

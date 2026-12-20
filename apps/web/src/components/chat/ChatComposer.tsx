@@ -4289,13 +4289,33 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       <div className="relative">
         <div
           data-chat-composer-main-surface="true"
-          className={composerMainSurfaceClassName(composerProviderState.composerFrameClassName)}
+          className={composerMainSurfaceClassName(
+            cn(
+              "transition-shadow duration-150 focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/50",
+              composerProviderState.composerFrameClassName,
+            ),
+          )}
           ref={composerMainSurfaceRef}
           data-inline-resting-controls="true"
         >
           <div
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
+            data-inline-prompt={
+              (!isComposerCollapsedMobile &&
+                holdsNoAttachedContext &&
+                !isEditingQueuedMessage &&
+                replyTo === null &&
+                !prompt.includes("\n") &&
+                !isComposerApprovalState &&
+                !showComposerTopDrawer &&
+                !isDragOverComposer &&
+                !providerInputSubmissionError &&
+                !composerSubmissionError &&
+                speechInput.state.phase === "idle" &&
+                !offeredPromptSuggestion) ||
+              undefined
+            }
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
             className={cn(
               "rounded-2xl transition-[background-color] duration-200",
@@ -4346,7 +4366,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <button
                     type="button"
                     data-chat-composer-transition-actions="true"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground hover:bg-message-action-hover disabled:opacity-64"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground transition-colors hover:bg-message-action-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-64"
                     disabled={collapsedComposerPrimaryActionDisabled}
                     aria-label={collapsedComposerPrimaryActionLabel}
                     aria-busy={composerSendHeld || isSendBusy || undefined}
@@ -4507,6 +4527,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationSubmitAndSend={submitCitationAndSendStable}
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     onPaste={onComposerPasteStable}
+
                     placeholder={
                       isComposerApprovalState
                         ? activePendingApproval?.supportsFeedback
@@ -4614,7 +4635,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                  <div data-composer-attach="" className="me-2">
+                    {composerAttachButton}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"

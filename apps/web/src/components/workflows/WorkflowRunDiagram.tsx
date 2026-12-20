@@ -1,6 +1,6 @@
 import { workflowStepTime, type WorkflowFeedRow } from "@stego-dev/client-runtime/workflows";
 import type { WorkflowQuestion } from "@stego-dev/contracts";
-import { useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   ChevronsUpDownIcon,
@@ -14,9 +14,13 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import { WorkflowChip } from "./WorkflowChip";
 import {
+  masterSwarmJobIdFromStepName,
+  workflowDiagramIsMasterSwarm,
+  workflowDiagramSwarm,
   workflowDiagramWaves,
   workflowDiagramWindow,
   type WorkflowDiagramNode,
+  type WorkflowDiagramSwarmState,
   type WorkflowDiagramTone,
   type WorkflowDiagramWave,
 } from "./workflowRunDiagram.logic";
@@ -45,6 +49,71 @@ function stateWord(tone: WorkflowDiagramTone, gt: ReturnType<typeof useGT>): str
   }
 }
 
+function swarmSummaryText(
+  tone: WorkflowDiagramTone,
+  count: number,
+  gt: ReturnType<typeof useGT>,
+): string {
+  switch (tone) {
+    case "working":
+      return gt({ context: "how many workflow steps are under way" })`${{ count }} running`;
+    case "quiet":
+      return gt({ context: "how many workflow steps wait without working" })`${{ count }} waiting`;
+    case "input":
+      return gt({ context: "how many workflow steps wait on a person's answer" })`${plural(
+        { count },
+        {
+          one: part`${{ count }} needs input`,
+          other: part`${{ count }} need input`,
+        },
+      )}`;
+    case "failed":
+      return gt({ context: "how many workflow steps failed" })`${{ count }} failed`;
+    case "done":
+      return gt({ context: "how many workflow steps finished" })`${{ count }} done`;
+  }
+}
+
+function retriesText(count: number, gt: ReturnType<typeof useGT>): string {
+  return gt({ context: "how many times workflow steps were retried" })`${plural(
+    { count },
+    {
+      one: part`${{ count }} retry`,
+      other: part`${{ count }} retries`,
+    },
+  )}`;
+}
+
+function masterSwarmStepLabel(name: string, gt: ReturnType<typeof useGT>): string {
+  switch (name) {
+    case "plan":
+      return gt`Planner`;
+    case "validate-plan":
+      return gt({
+        context: "a master-swarm step validates the planner's output",
+      })`Plan validation`;
+    case "approve-plan":
+      return gt`Plan approval`;
+    case "dispatch":
+      return gt`Dispatch`;
+    default:
+      return masterSwarmJobIdFromStepName(name) ?? name;
+  }
+}
+
+function nodeLabel(
+  node: WorkflowDiagramNode,
+  masterSwarm: boolean,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (node.childTitle !== null) return node.childTitle;
+  if (!masterSwarm) return node.name;
+  if (node.kind === "quick") {
+    return node.names.map((name) => masterSwarmStepLabel(name, gt)).join(" · ");
+  }
+  return masterSwarmStepLabel(node.name, gt);
+}
+
 function KindMark({ node }: { readonly node: WorkflowDiagramNode }) {
   const className = "size-3 shrink-0 text-muted-foreground";
   switch (node.kind) {
@@ -65,14 +134,42 @@ function KindMark({ node }: { readonly node: WorkflowDiagramNode }) {
   }
 }
 
+function SwarmSummaryButton({
+  summary,
+  onPick,
+}: {
+  readonly summary: WorkflowDiagramSwarmState;
+  readonly onPick: (summary: WorkflowDiagramSwarmState) => void;
+}) {
+  const gt = useGT();
+  return (
+    <button
+      type="button"
+      onClick={() => onPick(summary)}
+      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-background px-1.5 py-0.5 text-xs whitespace-nowrap text-foreground/80 hover:bg-accent/60"
+    >
+      <span
+        aria-hidden
+        className={cn("size-2.5 shrink-0 rounded-full border-2", DOT_TONE[summary.tone])}
+      />
+      <span>{swarmSummaryText(summary.tone, summary.count, gt)}</span>
+      {summary.retries > 0 ? (
+        <span className="text-muted-foreground">· {retriesText(summary.retries, gt)}</span>
+      ) : null}
+    </button>
+  );
+}
+
 /** One step of the run: its state, name, how long it took or has taken, and retries if any. */
 function DiagramNode({
   node,
+  label,
   selected,
   current,
   onPick,
 }: {
   readonly node: WorkflowDiagramNode;
+  readonly label: string;
   /** The step someone picked, marked like the feed's own row. */
   readonly selected: boolean;
   /** What the pane beside the feed shows. */
@@ -99,12 +196,11 @@ function DiagramNode({
         className={cn("size-2.5 shrink-0 rounded-full border-2", DOT_TONE[node.tone])}
       />
       <KindMark node={node} />
-      <span className="min-w-0 truncate text-xs text-foreground/85">
-        {node.childTitle ?? node.name}
-      </span>
+      <span className="min-w-0 truncate text-xs text-foreground/85">{label}</span>
       {node.attempts > 1 ? (
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {gt`×${{ count: node.attempts }}`}
+          <span aria-hidden>{gt`×${{ count: node.attempts }}`}</span>
+          <span className="sr-only">{gt`${{ count: node.attempts }} attempts`}</span>
         </span>
       ) : null}
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{duration}</span>
@@ -117,11 +213,13 @@ function WaveNodes({
   wave,
   focus,
   current,
+  masterSwarm,
   onPick,
 }: {
   readonly wave: WorkflowDiagramWave;
   readonly focus: string | null;
   readonly current: string | null;
+  readonly masterSwarm: boolean;
   readonly onPick: (key: string) => void;
 }) {
   const gt = useGT();
@@ -132,6 +230,7 @@ function WaveNodes({
       <div className="flex min-w-0 px-1.5 py-0.5">
         <DiagramNode
           node={node}
+          label={nodeLabel(node, masterSwarm, gt)}
           selected={focus === node.key}
           current={current === node.key}
           onPick={onPick}
@@ -149,6 +248,7 @@ function WaveNodes({
         <DiagramNode
           key={node.key}
           node={node}
+          label={nodeLabel(node, masterSwarm, gt)}
           selected={focus === node.key}
           current={current === node.key}
           onPick={onPick}
@@ -191,10 +291,18 @@ export function WorkflowRunDiagram({
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
   const waves = workflowDiagramWaves({ rows, questions, loose, nowMs });
+  const swarm = workflowDiagramSwarm({ rows, questions, loose });
+  const masterSwarm = workflowDiagramIsMasterSwarm(rows, loose);
   const fold = workflowDiagramWindow(waves);
   if (waves.length === 0) return null;
   const foldable = fold.hiddenCount > 0;
   const hiddenEnd = fold.hiddenStart + fold.hiddenCount;
+  const pickSummary = (summary: WorkflowDiagramSwarmState) => {
+    if (foldable && summary.wave >= fold.hiddenStart && summary.wave < hiddenEnd) {
+      setExpanded(true);
+    }
+    onPick(summary.key);
+  };
   // The fold sits at one index either way: where the hidden waves start while folded, and where
   // they end once opened, so the way back reads where those waves do.
   const foldAt = expanded ? hiddenEnd : fold.hiddenStart;
@@ -208,6 +316,18 @@ export function WorkflowRunDiagram({
   const lastRow = rowsList.length - 1;
   return (
     <nav aria-label={gt`Step diagram`} className="min-w-0">
+      {swarm.length > 0 ? (
+        <ul
+          aria-label={gt`Step states`}
+          className="mt-0 mb-2 flex min-w-0 list-none flex-wrap items-center gap-1 p-0"
+        >
+          {swarm.map((summary) => (
+            <li key={summary.tone}>
+              <SwarmSummaryButton summary={summary} onPick={pickSummary} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <ol>
         {rowsList.map((row, index) => {
           // The spine is a time axis: down is later, nothing more. It never draws what comes
@@ -244,7 +364,13 @@ export function WorkflowRunDiagram({
           return (
             <li key={row.key} className="relative ps-4 pb-1.5 last:pb-0">
               {spine}
-              <WaveNodes wave={row} focus={focus} current={current} onPick={onPick} />
+              <WaveNodes
+                wave={row}
+                focus={focus}
+                current={current}
+                masterSwarm={masterSwarm}
+                onPick={onPick}
+              />
             </li>
           );
         })}

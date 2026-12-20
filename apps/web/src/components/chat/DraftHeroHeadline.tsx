@@ -31,6 +31,8 @@ import {
 } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { AgentInboxDecisionCue } from "~/components/sidebar/AgentInbox";
+import { useAgentInboxGroups } from "~/components/sidebar/AgentInboxData";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { isProjectPinShortcut, ProjectPinButton } from "../ProjectPinButton";
@@ -72,6 +74,7 @@ export function DraftHeroHeadline({
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
   const projects = useProjects();
+  const inboxGroups = useAgentInboxGroups();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -361,14 +364,14 @@ export function DraftHeroHeadline({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
-      <StegoPixelArtwork compact className="mb-3" />
+    <div className="mx-auto flex w-full max-w-3xl flex-col items-center">
+      <StegoPixelArtwork compact className="mb-4" />
       {hasResolvedProject && !isScratchDraft ? (
         <DraftHeroProjectHeading projectName={resolvedProjectTitle ?? gt`Choose a project`}>
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
-        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
+        <h1 className="w-full text-center text-xl leading-8 font-medium tracking-tight text-foreground sm:text-2xl sm:leading-9">
           {isScratchDraft ? (
             <T>What should we work on?</T>
           ) : canChooseProject ? (
@@ -381,10 +384,11 @@ export function DraftHeroHeadline({
         </h1>
       )}
       {scratchWorkspaceRoot === null ? null : (
-        <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
+        <p className="mt-2 flex h-6 w-full items-center justify-center text-sm text-muted-foreground">
           {isScratchDraft ? projectSelector : orStartWithoutProject}
         </p>
       )}
+      <AgentInboxDecisionCue groups={inboxGroups} />
     </div>
   );
 }

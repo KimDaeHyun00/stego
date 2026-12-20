@@ -220,6 +220,10 @@
       "types": "./src/agentTools.ts",
       "import": "./src/agentTools.ts"
     },
+    "./mcpBotAccess": {
+      "types": "./src/mcpBotAccess.ts",
+      "import": "./src/mcpBotAccess.ts"
+    },
     "./backgroundActivitySettings": {
       "types": "./src/backgroundActivitySettings.ts",
       "import": "./src/backgroundActivitySettings.ts"

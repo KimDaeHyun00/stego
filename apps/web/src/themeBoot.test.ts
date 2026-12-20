@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import indexHtml from "../index.html?raw";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
+  getStandardThemeColors,
   getThemeColorsForMode,
   invalidateCustomThemes,
   isKnownThemePreference,
@@ -95,6 +96,11 @@ function runBootScript(options: {
     bootVariables,
     metaContent: meta.content,
   };
+}
+
+function expectEquivalentColor(actual: string | null | undefined, expected: string) {
+  expect(actual).toBeDefined();
+  expect(toCanonicalThemeColor(actual!)).toBe(toCanonicalThemeColor(expected));
 }
 
 function runtimeResolvedAppearance(
@@ -197,6 +203,42 @@ describe("index.html boot script", () => {
   it.each(parityCases)("matches the runtime appearance: $name", ({ storage, prefersDark }) => {
     const boot = runBootScript({ storage, prefersDark });
     expect(boot.isDark).toBe(runtimeResolvedAppearance(storage, prefersDark) === "dark");
+  });
+
+  it.each(["light", "dark"] as const)(
+    "uses the standard %s palette for an explicit standard preference",
+    (appearance) => {
+      const colors = getStandardThemeColors(appearance);
+      const boot = runBootScript({
+        storage: { [THEME_STORAGE_KEY]: appearance },
+        prefersDark: appearance === "dark",
+      });
+
+      expect(boot.themeId).toBeUndefined();
+      expect(boot.isDark).toBe(appearance === "dark");
+      expectEquivalentColor(boot.bootVariables["--boot-background"], colors.canvas);
+      expectEquivalentColor(boot.bootVariables["--boot-foreground"], colors.text);
+      expectEquivalentColor(boot.bootVariables["--boot-accent"], colors.accent);
+      expectEquivalentColor(boot.backgroundColor, colors.chrome);
+      expectEquivalentColor(boot.metaContent, colors.chrome);
+    },
+  );
+
+  it.each([false, true])(
+    "uses the standard canvas without selection splash variables (prefersDark=%s)",
+    (prefersDark) => {
+      const colors = getStandardThemeColors(prefersDark ? "dark" : "light");
+      const boot = runBootScript({ storage: {}, prefersDark });
+
+      expect(boot.themeId).toBeUndefined();
+      expect(boot.bootVariables["--boot-background"]).toBeUndefined();
+      expectEquivalentColor(boot.backgroundColor, colors.chrome);
+      expectEquivalentColor(boot.metaContent, colors.chrome);
+    },
+  );
+
+  it("declares both color schemes before first paint", () => {
+    expect(indexHtml).toContain('<meta name="color-scheme" content="light dark" />');
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {

@@ -1,8 +1,11 @@
 import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@stego-dev/contracts";
-import { T, useGT, useMessages } from "gt-react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
+import { T, msg, useGT, useMessages, type Msg } from "gt-react";
+import { ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import type { MessageResolver } from "../../i18n/messages";
+import { readLocalApi } from "../../localApi";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -33,12 +36,38 @@ import {
   type McpVariableDraft,
 } from "./mcpServerForm.logic";
 
+export interface McpServerDialogPreset {
+  readonly displayName: string;
+  readonly serverName: string;
+  readonly endpointUrl: string;
+  readonly documentationUrl: string;
+  readonly accessSummary: string | Msg;
+  readonly permissions: ReadonlyArray<string | Msg>;
+  readonly requiredManualOAuth?: {
+    readonly issuer?: string;
+    readonly tokenEndpoint?: string;
+  };
+}
+
+function openDocumentationLink(url: string, resolve: MessageResolver): void {
+  void readLocalApi()
+    ?.shell.openExternal(url)
+    .catch((error: unknown) =>
+      toastManager.add({
+        type: "error",
+        title: resolve(msg("Could not open the link")),
+        description: thrownErrorMessage(error, resolve) ?? url,
+      }),
+    );
+}
+
 type Mode =
   | { readonly kind: "add" }
   | { readonly kind: "edit"; readonly name: string; readonly config: McpServerConfig }
-  | { readonly kind: "import"; readonly name: string; readonly server: AgentMcpServer };
+  | { readonly kind: "import"; readonly name: string; readonly server: AgentMcpServer }
+  | { readonly kind: "preset"; readonly preset: McpServerDialogPreset };
 
-/** Adding, editing and importing an environment's MCP servers, which every agent there gets. */
+/** Adding, editing and importing an environment's MCP servers. */
 export function useMcpServerDialog(options: {
   readonly environmentId: EnvironmentId;
   /** The environment's server names. */
@@ -74,6 +103,7 @@ export function useMcpServerDialog(options: {
   );
   return {
     add: () => open({ kind: "add" }),
+    addPreset: (preset: McpServerDialogPreset) => open({ kind: "preset", preset }),
     edit: (name: string, config: McpServerConfig) => open({ kind: "edit", name, config }),
     importServer: (server: AgentMcpServer, name: string) => open({ kind: "import", name, server }),
     dialog,
@@ -88,6 +118,25 @@ function initialDraft(mode: Mode): McpServerDraft {
       return draftOf(mode.name, mode.config.transport);
     case "import":
       return draftOf(mode.name, mode.server.transport);
+    case "preset": {
+      const manualOAuth = mode.preset.requiredManualOAuth;
+      return draftOf(mode.preset.serverName, {
+        type: "http",
+        url: mode.preset.endpointUrl,
+        headers: [],
+        ...(manualOAuth === undefined
+          ? {}
+          : {
+              oauth: {
+                clientId: "",
+                ...(manualOAuth.issuer === undefined ? {} : { issuer: manualOAuth.issuer }),
+                ...(manualOAuth.tokenEndpoint === undefined
+                  ? {}
+                  : { tokenEndpoint: manualOAuth.tokenEndpoint }),
+              },
+            }),
+      });
+    }
   }
 }
 
@@ -115,6 +164,10 @@ function McpServerForm({
   const [failure, setFailure] = useState<string | null>(null);
   const taken = new Set([...names].filter((name) => mode.kind !== "edit" || name !== mode.name));
   const problem = attempted ? draftProblem(draft, taken) : undefined;
+  const manualOAuthRequired =
+    mode.kind === "preset" && mode.preset.requiredManualOAuth !== undefined;
+  const missingRequiredClientSecret =
+    manualOAuthRequired && draft.oauth.clientSecret.trim().length === 0;
 
   const update = (patch: Partial<McpServerDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
@@ -127,7 +180,7 @@ function McpServerForm({
 
   const submit = async () => {
     setAttempted(true);
-    if (draftProblem(draft, taken) !== undefined) return;
+    if (draftProblem(draft, taken) !== undefined || missingRequiredClientSecret) return;
     const name = draft.name.trim();
     const config = configOf(draft, mode.kind === "edit" ? mode.config : undefined);
     setSaving(true);
@@ -168,13 +221,22 @@ function McpServerForm({
             ? gt`Add an MCP server`
             : mode.kind === "edit"
               ? gt`Edit ${{ server: mode.name }}`
-              : gt`Add ${{ server: mode.name }} to Stego`}
+              : mode.kind === "preset"
+                ? gt`Add ${{ server: mode.preset.displayName }} to Stego`
+                : gt`Add ${{ server: mode.name }} to Stego`}
         </DialogTitle>
         <DialogDescription>
           {mode.kind === "import" ? (
-            <T>Every agent gets it from Stego. The agent's own config stays as it is.</T>
+            <T>
+              Stego makes it available in this environment. The agent's own config stays as it is.
+            </T>
+          ) : mode.kind === "preset" ? (
+            <T>
+              Review the official endpoint and access before saving. Stego starts sign-in only after
+              you add the server.
+            </T>
           ) : (
-            <T>Every agent in this environment gets it.</T>
+            <T>Stego makes it available in this environment.</T>
           )}
         </DialogDescription>
       </DialogHeader>
@@ -188,6 +250,54 @@ function McpServerForm({
             void submit();
           }}
         >
+          {mode.kind === "preset" ? (
+            <section
+              aria-label={gt`Official connection details`}
+              className="grid gap-3 rounded-lg border border-border/70 bg-muted/25 p-3 text-xs leading-5 text-muted-foreground"
+            >
+              <div className="grid gap-1">
+                <span className="font-medium text-foreground">
+                  <T>Official endpoint</T>
+                </span>
+                <code className="break-all rounded bg-muted px-1.5 py-1 font-mono text-2xs text-foreground">
+                  {mode.preset.endpointUrl}
+                </code>
+              </div>
+              <div className="grid gap-1">
+                <span className="font-medium text-foreground">
+                  <T>Access to review</T>
+                </span>
+                <p>{m(mode.preset.accessSummary)}</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  {mode.preset.permissions.map((permission) => {
+                    const label = m(permission);
+                    return <li key={label}>{label}</li>;
+                  })}
+                </ul>
+              </div>
+              {mode.preset.requiredManualOAuth === undefined ? null : (
+                <p>
+                  <T>
+                    Stego does not include a client ID or secret. Enter the ones you registered
+                    before saving.
+                  </T>
+                </p>
+              )}
+              <div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => openDocumentationLink(mode.preset.documentationUrl, m)}
+                >
+                  <ExternalLinkIcon aria-hidden />
+                  <T>Open documentation</T>
+                </Button>
+              </div>
+              <p>
+                <T>Choosing Cancel leaves this environment unchanged.</T>
+              </p>
+            </section>
+          ) : null}
           <Field label={<T>Name</T>} problem={problem?.field === "name" ? problem : undefined}>
             <Input
               value={draft.name}
@@ -294,26 +404,33 @@ function McpServerForm({
                 <Label render={<span />}>
                   <T>Client registration</T>
                 </Label>
-                <ToggleGroup
-                  aria-label={gt`Client registration`}
-                  value={[draft.oauth.manual ? "manual" : "automatic"]}
-                  onValueChange={(values) => {
-                    const choice = values[0];
-                    if (choice === "automatic" || choice === "manual") {
-                      update({ oauth: { ...draft.oauth, manual: choice === "manual" } });
-                    }
-                  }}
-                >
-                  <ToggleGroupItem value="automatic">
-                    <T>Automatic</T>
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="manual">
-                    <T>Manual</T>
-                  </ToggleGroupItem>
-                </ToggleGroup>
+                {manualOAuthRequired ? null : (
+                  <ToggleGroup
+                    aria-label={gt`Client registration`}
+                    value={[draft.oauth.manual ? "manual" : "automatic"]}
+                    onValueChange={(values) => {
+                      const choice = values[0];
+                      if (choice === "automatic" || choice === "manual") {
+                        update({ oauth: { ...draft.oauth, manual: choice === "manual" } });
+                      }
+                    }}
+                  >
+                    <ToggleGroupItem value="automatic">
+                      <T>Automatic</T>
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="manual">
+                      <T>Manual</T>
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
-                {draft.oauth.manual ? (
+                {manualOAuthRequired ? (
+                  <T>
+                    This connection requires a client you registered yourself. Enter its client ID
+                    and secret; Stego keeps the secret in its secret store.
+                  </T>
+                ) : draft.oauth.manual ? (
                   <T>
                     Use a client you registered with the server, for servers such as Google's that
                     don't let Stego register one.
@@ -348,14 +465,22 @@ function McpServerForm({
                       autoComplete="off"
                       spellCheck={false}
                       placeholder={
-                        draft.oauth.secretSaved
-                          ? gt`Saved. Type to replace it.`
-                          : gt`Only if the client has one`
+                        manualOAuthRequired
+                          ? gt`Required`
+                          : draft.oauth.secretSaved
+                            ? gt`Saved. Type to replace it.`
+                            : gt`Only if the client has one`
                       }
+                      aria-invalid={attempted && missingRequiredClientSecret}
                       onChange={(event) =>
                         update({ oauth: { ...draft.oauth, clientSecret: event.target.value } })
                       }
                     />
+                    {attempted && missingRequiredClientSecret ? (
+                      <span role="alert" className="text-xs text-destructive-foreground">
+                        <T>Enter the client secret you registered.</T>
+                      </span>
+                    ) : null}
                   </Field>
                   <Field
                     label={<T>Issuer, if not the server's own</T>}
@@ -410,7 +535,13 @@ function McpServerForm({
           <T>Cancel</T>
         </Button>
         <Button type="submit" form={formId} disabled={saving} aria-busy={saving}>
-          {mode.kind === "edit" ? <T>Save</T> : <T>Add server</T>}
+          {mode.kind === "edit" ? (
+            <T>Save</T>
+          ) : mode.kind === "preset" ? (
+            <T>Add server and sign in</T>
+          ) : (
+            <T>Add server</T>
+          )}
         </Button>
       </DialogFooter>
     </>

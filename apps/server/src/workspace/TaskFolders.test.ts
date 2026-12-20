@@ -69,8 +69,18 @@ const fixture = Effect.gen(function* () {
       Effect.map((listed) => listed.split("\n").filter((line) => line.startsWith("worktree "))),
       Effect.map((worktrees) => worktrees.length),
     );
-  return { fileSystem, path, tmp, run, repository, isLink, worktreeCount };
+  const writeLayoutScript = (projectRoot: string, source: string) =>
+    fileSystem
+      .writeFileString(path.join(projectRoot, "layout.cjs"), source)
+      .pipe(Effect.as("node layout.cjs"));
+  return { fileSystem, path, tmp, run, repository, isLink, worktreeCount, writeLayoutScript };
 });
+
+const layoutScriptPrelude = `const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const git = (args) => execFileSync("git", args, { stdio: "inherit" });
+`;
 
 const tracked = (...folders: ReadonlyArray<string>): ReadonlyArray<ProjectTrackedFolder> =>
   folders.map((folder) => ({ path: folder, name: folder.split(/[\\/]/).at(-1)! }));
@@ -329,21 +339,49 @@ it.live("puts a clone the project ignores inside the project's worktree", () =>
 it.live("adopts the checkouts a project's own layout command makes, and runs its teardown", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+      const { fileSystem, path, tmp, run, repository, worktreeCount, writeLayoutScript } =
+        yield* fixture;
       const shop = path.join(tmp, "shop");
       const apiName = "api\u2028tools";
       const api = yield* repository(`shop/${apiName}`);
       const web = yield* repository("shop/web");
+      const layout = yield* writeLayoutScript(
+        shop,
+        `${layoutScriptPrelude}
+const apiName = ${JSON.stringify(apiName)};
+const projectPath = process.env.T3_WORKTREE_PROJECT_PATH;
+if (process.argv[2] === "create") {
+  fs.mkdirSync(path.join(projectPath, "cache"), { recursive: true });
+  git(["init", "-q", projectPath]);
+  fs.writeFileSync(path.join(projectPath, "chosen"), process.env.T3_WORKTREE_REPOSITORIES ?? "");
+  git([
+    "-C",
+    path.join(process.env.T3_PROJECT_ROOT, apiName),
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    process.env.T3_WORKTREE_BRANCH,
+    path.join(projectPath, apiName),
+    process.env.T3_WORKTREE_BASE,
+  ]);
+} else {
+  fs.writeFileSync(path.join(process.env.T3_PROJECT_ROOT, "torn-down"), "");
+  for (const entry of ["cache", "chosen", ".git"]) {
+    fs.rmSync(path.join(projectPath, entry), { recursive: true, force: true });
+  }
+}
+`,
+      );
       // The project checks `api` out itself, copies its build cache and leaves `web` out.
       yield* fileSystem.writeFileString(
         path.join(shop, "t3.json"),
         JSON.stringify({
           worktreeLayout: {
             // A plain project's folder is no worktree, even when the command leaves a `.git` there.
-            create: `mkdir -p "$T3_WORKTREE_PROJECT_PATH/cache" && git init -q "$T3_WORKTREE_PROJECT_PATH" && printf %s "$T3_WORKTREE_REPOSITORIES" > "$T3_WORKTREE_PROJECT_PATH/chosen" && git -C "$T3_PROJECT_ROOT/${apiName}" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/${apiName}" "$T3_WORKTREE_BASE"`,
+            create: `${layout} create`,
             // Cleanup never deletes files that exist only here, so the teardown clears its own.
-            remove:
-              'touch "$T3_PROJECT_ROOT/torn-down" && rm -rf "$T3_WORKTREE_PROJECT_PATH/cache" "$T3_WORKTREE_PROJECT_PATH/chosen" "$T3_WORKTREE_PROJECT_PATH/.git"',
+            remove: `${layout} remove`,
           },
         }),
       );
@@ -435,17 +473,39 @@ it.live("adopts and restores layout worktrees with relative gitdir backlinks", (
 it.live("keeps a checkout that gained work while its folder's remove command waited its turn", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, repository } = yield* fixture;
+      const { fileSystem, path, tmp, repository, writeLayoutScript } = yield* fixture;
       const shop = path.join(tmp, "shop");
       const api = yield* repository("shop/api");
       const ran = path.join(tmp, "ran");
+      const layout = yield* writeLayoutScript(
+        shop,
+        `${layoutScriptPrelude}
+const projectPath = process.env.T3_WORKTREE_PROJECT_PATH;
+if (process.argv[2] === "create") {
+  fs.mkdirSync(projectPath, { recursive: true });
+  git([
+    "-C",
+    path.join(process.env.T3_PROJECT_ROOT, "api"),
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    process.env.T3_WORKTREE_BRANCH,
+    path.join(projectPath, "api"),
+  ]);
+} else {
+  fs.appendFileSync(${JSON.stringify(ran)}, process.env.T3_WORKTREE_ROOT + "\\n");
+  fs.rmSync(path.join(projectPath, "api", "draft.txt"), { force: true });
+}
+`,
+      );
       // The project's teardown clears a checkout's drafts.
       yield* fileSystem.writeFileString(
         path.join(shop, "t3.json"),
         JSON.stringify({
           worktreeLayout: {
-            create: `mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api"`,
-            remove: `echo "$T3_WORKTREE_ROOT" >> "${ran}"; rm -f "$T3_WORKTREE_PROJECT_PATH/api/draft.txt"`,
+            create: `${layout} create`,
+            remove: `${layout} remove`,
           },
         }),
       );
@@ -506,16 +566,39 @@ it.live("keeps a checkout that gained work while its folder's remove command wai
 it.live("leaves a project's layout commands out for a request that may not run them", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+      const { fileSystem, path, tmp, run, repository, worktreeCount, writeLayoutScript } =
+        yield* fixture;
       const shop = path.join(tmp, "shop");
       const api = yield* repository("shop/api");
       const ran = path.join(tmp, "ran");
+      const layout = yield* writeLayoutScript(
+        shop,
+        `${layoutScriptPrelude}
+const projectPath = process.env.T3_WORKTREE_PROJECT_PATH;
+if (process.argv[2] === "create") {
+  fs.appendFileSync(${JSON.stringify(ran)}, "create\\n");
+  fs.mkdirSync(projectPath, { recursive: true });
+  git([
+    "-C",
+    path.join(process.env.T3_PROJECT_ROOT, "api"),
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    process.env.T3_WORKTREE_BRANCH,
+    path.join(projectPath, "api"),
+  ]);
+} else {
+  fs.appendFileSync(${JSON.stringify(ran)}, "remove\\n");
+}
+`,
+      );
       yield* fileSystem.writeFileString(
         path.join(shop, "t3.json"),
         JSON.stringify({
           worktreeLayout: {
-            create: `echo create >> "${ran}" && mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api"`,
-            remove: `echo remove >> "${ran}"`,
+            create: `${layout} create`,
+            remove: `${layout} remove`,
           },
         }),
       );
@@ -562,11 +645,12 @@ it.live("leaves a project's layout commands out for a request that may not run t
 );
 
 it.live(
-  "removes what a failed layout command checked out, and refuses a checkout it cannot own",
+  "keeps conflicting artifacts from a failed layout command, and refuses a checkout it cannot own",
   () =>
     withState((state) =>
       Effect.gen(function* () {
-        const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+        const { fileSystem, path, tmp, run, repository, worktreeCount, writeLayoutScript } =
+          yield* fixture;
         const shop = path.join(tmp, "shop");
         const api = yield* repository("shop/api");
         // Not chosen, so the thread's branch name is not moved past the `feature` it has.
@@ -574,6 +658,55 @@ it.live(
         yield* run(web, "branch", "feature");
         state.workspaceRoot = shop;
         const taskFolders = yield* TaskFolders.TaskFolders;
+        const layout = yield* writeLayoutScript(
+          shop,
+          `${layoutScriptPrelude}
+const projectPath = process.env.T3_WORKTREE_PROJECT_PATH;
+fs.mkdirSync(projectPath, { recursive: true });
+if (process.argv[2] === "clone") {
+  git([
+    "clone",
+    "-q",
+    path.join(process.env.T3_PROJECT_ROOT, "api"),
+    path.join(projectPath, "api"),
+  ]);
+} else if (process.argv[2] === "wrong-branch") {
+  git([
+    "-C",
+    path.join(process.env.T3_PROJECT_ROOT, "api"),
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    "other",
+    path.join(projectPath, "api"),
+  ]);
+} else if (process.argv[2] === "preexisting-branch") {
+  git([
+    "-C",
+    path.join(process.env.T3_PROJECT_ROOT, "web"),
+    "worktree",
+    "add",
+    "-q",
+    path.join(projectPath, "web"),
+    process.env.T3_WORKTREE_BRANCH,
+  ]);
+  process.exit(1);
+} else {
+  git([
+    "-C",
+    path.join(process.env.T3_PROJECT_ROOT, "api"),
+    "worktree",
+    "add",
+    "-q",
+    "-b",
+    process.env.T3_WORKTREE_BRANCH,
+    path.join(projectPath, "api"),
+  ]);
+  process.exit(1);
+}
+`,
+        );
         const attempt = Effect.fnUntraced(function* (command: string) {
           yield* fileSystem.writeFileString(
             path.join(shop, "t3.json"),
@@ -592,29 +725,30 @@ it.live(
             .pipe(Effect.flip);
         });
 
-        yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH/api" && exit 1',
-        );
+        yield* attempt(`${layout} fail-after-worktree`);
         assert.equal(yield* worktreeCount(api), 1);
 
         // A clone has no worktree registration to remove, and no thread branch to rename.
-        const refused = yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git clone -q "$T3_PROJECT_ROOT/api" "$T3_WORKTREE_PROJECT_PATH/api"',
-        );
+        const refused = yield* attempt(`${layout} clone`);
         assert.include(refused.detail, "is not a Git worktree of");
 
-        // The refused checkout's folder is deleted, so its registration must go too.
-        const wrongBranch = yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/api" worktree add -q -b other "$T3_WORKTREE_PROJECT_PATH/api"',
-        );
+        const store = yield* TaskFolderStore.TaskFolderStore;
+        const refusedFolder = (yield* store.list)[0];
+        assert.isDefined(refusedFolder);
+        assert.isTrue(yield* fileSystem.exists(path.join(refusedFolder!.root, "api")));
+
+        const wrongBranch = yield* attempt(`${layout} wrong-branch`);
         assert.include(wrongBranch.detail, "is not on the branch feature");
-        assert.equal(yield* worktreeCount(api), 1);
+        assert.equal(yield* worktreeCount(api), 2);
+        const conflictFolders = yield* store.list;
+        assert.lengthOf(conflictFolders, 2);
+        for (const folder of conflictFolders) {
+          assert.isTrue(yield* fileSystem.exists(path.join(folder.root, "api")));
+        }
 
         // A branch that was there before the command checked it out outlives the rollback.
-        yield* attempt(
-          'mkdir -p "$T3_WORKTREE_PROJECT_PATH" && git -C "$T3_PROJECT_ROOT/web" worktree add -q "$T3_WORKTREE_PROJECT_PATH/web" "$T3_WORKTREE_BRANCH" && exit 1',
-        );
-        assert.equal(yield* worktreeCount(web), 1);
+        yield* attempt(`${layout} preexisting-branch`);
+        assert.equal(yield* worktreeCount(web), 2);
         assert.deepEqual((yield* run(web, "branch", "--format=%(refname:short)")).split("\n"), [
           "feature",
           "main",
@@ -629,16 +763,32 @@ it.live.each([{ linked: false }])(
   ({ linked }) =>
     withState((state) =>
       Effect.gen(function* () {
-        const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+        const { fileSystem, path, tmp, run, repository, worktreeCount, writeLayoutScript } =
+          yield* fixture;
         const origin = yield* repository(linked ? "origin" : "mono");
         const mono = path.join(tmp, "mono");
         if (linked) yield* run(origin, "worktree", "add", "-q", "-b", "dev", mono);
+        const layout = yield* writeLayoutScript(
+          mono,
+          `${layoutScriptPrelude}
+const projectPath = process.env.T3_WORKTREE_PROJECT_PATH;
+try {
+  execFileSync(
+    "git",
+    ["worktree", "add", "-q", projectPath, process.env.T3_WORKTREE_BRANCH],
+    { stdio: "pipe" },
+  );
+} catch {
+  git(["worktree", "add", "-q", "-b", process.env.T3_WORKTREE_BRANCH, projectPath]);
+}
+fs.writeFileSync(path.join(projectPath, "prepared"), "");
+`,
+        );
         yield* fileSystem.writeFileString(
           path.join(mono, "t3.json"),
           JSON.stringify({
             worktreeLayout: {
-              create:
-                '(git worktree add -q "$T3_WORKTREE_PROJECT_PATH" "$T3_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH") && touch "$T3_WORKTREE_PROJECT_PATH/prepared"',
+              create: layout,
             },
           }),
         );
@@ -1009,8 +1159,27 @@ it.live("keeps a repository git will not remove and removes the rest", () =>
 
 // A project whose `t3.json` lays its own folder out, with a marker file per command that ran.
 const layoutProject = Effect.gen(function* () {
-  const { fileSystem, path, tmp, run, repository } = yield* fixture;
+  const { fileSystem, path, tmp, run, repository, writeLayoutScript } = yield* fixture;
   const project = yield* repository("project");
+  const layout = yield* writeLayoutScript(
+    project,
+    `${layoutScriptPrelude}
+const tmp = ${JSON.stringify(tmp)};
+const projectPath = process.env.T3_WORKTREE_PROJECT_PATH;
+fs.writeFileSync(path.join(tmp, process.argv[3]), "");
+if (process.argv[2] === "create") {
+  try {
+    execFileSync(
+      "git",
+      ["worktree", "add", "-q", projectPath, process.env.T3_WORKTREE_BRANCH],
+      { stdio: "pipe" },
+    );
+  } catch {
+    git(["worktree", "add", "-q", "-b", process.env.T3_WORKTREE_BRANCH, projectPath]);
+  }
+}
+`,
+  );
   const ran = (name: string) => fileSystem.exists(path.join(tmp, name));
   const writeLayout = (create: string, remove: string) =>
     fileSystem.writeFileString(
@@ -1018,8 +1187,8 @@ const layoutProject = Effect.gen(function* () {
       JSON.stringify({
         worktreeLayout: {
           // Restore runs it again, when the branch is already there.
-          create: `touch "${path.join(tmp, create)}" && (git worktree add -q "$T3_WORKTREE_PROJECT_PATH" "$T3_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH")`,
-          remove: `touch "${path.join(tmp, remove)}"`,
+          create: `${layout} create ${create}`,
+          remove: `${layout} remove ${remove}`,
         },
       }),
     );

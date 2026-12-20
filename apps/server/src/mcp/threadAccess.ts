@@ -216,6 +216,19 @@ export const assertTargetWithinLimits = (
     ),
   );
 
+export const assertBotThreadWrite = (
+  scope: Pick<McpInvocationContext.McpInvocationScope, "thread">,
+  target: Pick<OrchestrationV2ThreadShell, "id" | "botId">,
+) =>
+  target.botId === undefined || scope.thread?.botId === target.botId
+    ? Effect.void
+    : Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: `Thread "${target.id}" belongs to a bot. Only that bot can change it through MCP.`,
+        }),
+      );
+
 /** Background subagents retain credentials until provider exit; archived threads and other instances cannot act. */
 export const isLiveCallerShell = (
   shell: Pick<

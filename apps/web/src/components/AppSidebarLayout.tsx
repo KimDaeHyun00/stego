@@ -18,7 +18,11 @@ import {
   threadUndoClaimsShortcut,
   undoLatestThreadAction,
 } from "../hooks/showThreadUndoNotice";
-import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
+import {
+  getLocalStorageItem,
+  removeLocalStorageItem,
+  useLocalStorage,
+} from "../hooks/useLocalStorage";
 import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -32,6 +36,7 @@ import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
+import { useBotsEnvironmentId } from "../state/bots";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
@@ -44,6 +49,12 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { BotSidebar } from "./bots/BotSidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import {
+  GLOBAL_NAVIGATION_RAIL_WIDTH,
+  GLOBAL_NAVIGATION_RAIL_WIDTH_PX,
+  GlobalNavigationRail,
+  type BotSidebarSection,
+} from "./sidebar/GlobalNavigationRail";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -70,6 +81,8 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+const BOT_SIDEBAR_SECTION_STORAGE_KEY = "t3code:bot-sidebar:section";
+const BotSidebarSectionSchema = Schema.Literals(["bots", "tasks", "routines"]);
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -78,6 +91,45 @@ function subscribeToViewportWidth(onChange: () => void): () => void {
 
 function readViewportWidth(): number {
   return window.innerWidth;
+}
+
+const SHEET_POPUP_SELECTOR = '[data-slot="sheet-popup"]:not([data-mobile="true"])';
+const INTERACTIVE_MODAL_SHEET_SELECTOR = `${SHEET_POPUP_SELECTOR}:is([data-open],[data-ending-style])`;
+
+function readInteractiveModalSheetOpen(): boolean {
+  return document.querySelector(INTERACTIVE_MODAL_SHEET_SELECTOR) !== null;
+}
+
+function elementContainsSheetPopup(element: Element): boolean {
+  return (
+    element.matches(SHEET_POPUP_SELECTOR) || element.querySelector(SHEET_POPUP_SELECTOR) !== null
+  );
+}
+
+function mutationTouchesSheetPopup(mutation: MutationRecord): boolean {
+  if (mutation.type === "attributes") {
+    return mutation.target instanceof Element && mutation.target.matches(SHEET_POPUP_SELECTOR);
+  }
+  return [...mutation.addedNodes, ...mutation.removedNodes].some(
+    (node) => node instanceof Element && elementContainsSheetPopup(node),
+  );
+}
+
+function subscribeToInteractiveModalSheetOpen(onChange: () => void): () => void {
+  const observer = new MutationObserver((mutations) => {
+    if (mutations.some(mutationTouchesSheetPopup)) onChange();
+  });
+  observer.observe(document.body, {
+    attributes: true,
+    attributeFilter: ["data-open", "data-ending-style"],
+    childList: true,
+    subtree: true,
+  });
+  return () => observer.disconnect();
+}
+
+function useInteractiveModalSheetOpen(): boolean {
+  return useSyncExternalStore(subscribeToInteractiveModalSheetOpen, readInteractiveModalSheetOpen);
 }
 
 // Cache the synchronous fullscreen IPC read until subscription.
@@ -167,7 +219,7 @@ function registerNavigationHistoryCommands(router: AnyRouter): () => void {
     },
     {
       capture: true,
-      when: (event) => !isKeybindingCaptureTarget(event),
+      when: (event) => !isKeybindingCaptureTarget(event) && !readInteractiveModalSheetOpen(),
       context: () => ({
         ...readRoutePanelsOpen(router),
         usagePageOpen: readUsagePageOpen(router),
@@ -318,7 +370,13 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  modalSheetInteractive,
+}: {
+  readonly showSidebar: boolean;
+  readonly modalSheetInteractive: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
@@ -338,6 +396,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     if (!showSidebar) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (readInteractiveModalSheetOpen()) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
@@ -372,7 +431,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
 
     window.addEventListener("keydown", onKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
-      if (action === "sidebar.toggle") toggleSidebar();
+      if (action === "sidebar.toggle" && !readInteractiveModalSheetOpen()) toggleSidebar();
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
@@ -391,8 +450,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     <div
       ref={appShellCommandsRef}
       className={cn(
-        "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
-        mobileSidebarSheetMounted && "hidden",
+        "pointer-events-none fixed left-[calc(var(--workspace-controls-left)_+_var(--global-navigation-rail-width))] top-[var(--workspace-controls-top)] z-50 flex h-[var(--workspace-topbar-height)] items-center",
+        (mobileSidebarSheetMounted || modalSheetInteractive) && "hidden",
       )}
       data-sidebar-control=""
     >
@@ -430,6 +489,24 @@ export function AppSidebarLayout({
   const gt = useGT();
   const worldPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
   const sidebarWorld = worldPathname === "/bots" ? "bots" : "code";
+  const marketplacePageOpen = worldPathname === "/marketplace";
+  const showSecondarySidebar = showSidebar && !marketplacePageOpen;
+  const botsEnvironmentId = useBotsEnvironmentId();
+  const routeBotWorkPanelSelected = useLocation({
+    select: (location) =>
+      location.pathname === "/bots" &&
+      typeof (location.search as { readonly panel?: unknown }).panel === "string",
+  });
+  const [botSidebarSection, setPreferredBotSidebarSection] = useLocalStorage<
+    BotSidebarSection,
+    BotSidebarSection
+  >(BOT_SIDEBAR_SECTION_STORAGE_KEY, "bots", BotSidebarSectionSchema);
+  const effectiveBotSidebarSection: BotSidebarSection =
+    botsEnvironmentId === null
+      ? "bots"
+      : routeBotWorkPanelSelected && botSidebarSection !== "routines"
+        ? "tasks"
+        : botSidebarSection;
   const sidebarArea = workspaceAreaProps(
     "sidebar",
     0,
@@ -456,7 +533,10 @@ export function AppSidebarLayout({
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
-  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
+  const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(
+    Math.max(0, viewportWidth - GLOBAL_NAVIGATION_RAIL_WIDTH_PX),
+    sidebarMinimumWidth,
+  );
   const resetSidebarWidth = () => {
     try {
       removeLocalStorageItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
@@ -474,16 +554,25 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  const sidebarStyle = {
+    "--global-navigation-rail-width": GLOBAL_NAVIGATION_RAIL_WIDTH,
+    ...windowControlsInsetStyle,
+  } as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
+    "--global-navigation-rail-width": GLOBAL_NAVIGATION_RAIL_WIDTH,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
+  const modalSheetInteractive = useInteractiveModalSheetOpen();
 
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
-        className="h-dvh! min-h-0!"
+        className={cn(
+          "h-dvh! min-h-0!",
+          "[&_[data-slot=sidebar-restore-edge]]:left-[calc(var(--global-navigation-rail-width)_+_0.5rem)]",
+        )}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
@@ -491,38 +580,54 @@ export function AppSidebarLayout({
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              role="navigation"
-              aria-label={sidebarWorld === "bots" ? gt`Bots` : gt`Threads`}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              {sidebarWorld === "bots" ? (
-                <BotSidebar />
-              ) : (
-                <ThreadSidebar routeReveal={sidebarRouteReveal} />
-              )}
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
+            <GlobalNavigationRail
+              botSection={effectiveBotSidebarSection}
+              tasksAvailable={botsEnvironmentId !== null}
+              reserveNativeControls={isMacosDesktop && !isWindowFullscreen}
+              onBotSectionChange={setPreferredBotSidebarSection}
+            />
+            {showSecondarySidebar ? (
+              <Sidebar
+                side="left"
+                collapsible="offcanvas"
+                className="ml-[var(--global-navigation-rail-width,0px)] max-md:w-[calc(100vw_-_var(--global-navigation-rail-width,0px))]"
+                data-app-sidebar=""
+                {...sidebarArea}
+                role="navigation"
+                aria-label={sidebarWorld === "bots" ? gt`Bots` : gt`Threads`}
+                resizable={{
+                  collapseOnResize: true,
+                  maxWidth: sidebarMaximumWidth,
+                  minWidth: sidebarMinimumWidth,
+                  shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                    nextWidth <= currentWidth ||
+                    wrapper.clientWidth - GLOBAL_NAVIGATION_RAIL_WIDTH_PX - nextWidth >=
+                      THREAD_MAIN_CONTENT_MIN_WIDTH,
+                  storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                  onResize: setSidebarWidth,
+                }}
+                style={sidebarStyle}
+              >
+                {sidebarWorld === "bots" ? (
+                  <BotSidebar
+                    section={effectiveBotSidebarSection}
+                    onSectionChange={setPreferredBotSidebarSection}
+                  />
+                ) : (
+                  <ThreadSidebar routeReveal={sidebarRouteReveal} />
+                )}
+                <SidebarRail onDoubleClick={resetSidebarWidth} />
+              </Sidebar>
+            ) : null}
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
+        <SidebarControl
+          showSidebar={showSecondarySidebar}
+          modalSheetInteractive={modalSheetInteractive}
+        />
+        {isElectron && !modalSheetInteractive ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

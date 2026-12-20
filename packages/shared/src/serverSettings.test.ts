@@ -1,4 +1,5 @@
 import {
+  BotId,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
@@ -88,6 +89,74 @@ describe("serverSettings helpers", () => {
     expect(stillOff.idleCompaction).toBe("off");
     const on = applyServerSettingsPatch(off, { compactIdleThreads: true });
     expect([on.idleCompaction, on.compactIdleThreads]).toEqual(["beforeCacheExpires", true]);
+  });
+
+  it("preserves an MCP bot assignment omitted by a whole-entry patch and clears only null", () => {
+    const bot = BotId.make("bot-a");
+    const transport = { type: "http" as const, url: "https://api.example.com/mcp", headers: [] };
+    const assigned = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({
+        mcpServers: { api: { enabled: true, transport, allowedBots: [bot] } },
+      }),
+    );
+
+    const edited = applyServerSettingsPatch(
+      assigned,
+      decodeServerSettingsPatch({
+        mcpServers: { api: { enabled: false, transport } },
+      }),
+    );
+    expect(edited.mcpServers.api?.allowedBots).toEqual([bot]);
+
+    const narrowed = applyServerSettingsPatch(
+      edited,
+      decodeServerSettingsPatch({
+        mcpServers: { api: { enabled: false, transport, allowedBots: [] } },
+      }),
+    );
+    expect(narrowed.mcpServers.api?.allowedBots).toEqual([]);
+
+    const cleared = applyServerSettingsPatch(
+      narrowed,
+      decodeServerSettingsPatch({
+        mcpServers: { api: { enabled: false, transport, allowedBots: null } },
+      }),
+    );
+    expect(cleared.mcpServers.api?.allowedBots).toBeUndefined();
+  });
+
+  it("preserves a project MCP bot assignment omitted by a project override replacement", () => {
+    const bot = BotId.make("bot-a");
+    const project = ProjectId.make("project-mcp-access");
+    const assigned = applyServerSettingsPatch(
+      DEFAULT_SERVER_SETTINGS,
+      decodeServerSettingsPatch({
+        projectSettingsOverrides: {
+          [project]: { mcpServers: { api: { enabled: true, allowedBots: [bot] } } },
+        },
+      }),
+    );
+
+    const edited = applyServerSettingsPatch(
+      assigned,
+      decodeServerSettingsPatch({
+        projectSettingsOverrides: {
+          [project]: { mcpServers: { api: { enabled: false } } },
+        },
+      }),
+    );
+    expect(edited.projectSettingsOverrides[project]?.mcpServers?.api?.allowedBots).toEqual([bot]);
+
+    const cleared = applyServerSettingsPatch(
+      edited,
+      decodeServerSettingsPatch({
+        projectSettingsOverrides: {
+          [project]: { mcpServers: { api: { enabled: false, allowedBots: null } } },
+        },
+      }),
+    );
+    expect(cleared.projectSettingsOverrides[project]?.mcpServers?.api?.allowedBots).toBeNull();
   });
 
   it("changes a cleanup rule without replacing the machine's other rules", () => {

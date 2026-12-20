@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties } from "react";
 import { useStore } from "zustand";
 import { ChatCanvasContext, ChatCanvasTimelineContext } from "./ChatCanvasContext";
-import type { ChatCanvasPreview } from "./chatCanvasLayout";
+import { resolveChatLanePadding, type ChatCanvasPreview } from "./chatCanvasLayout";
 import {
   resolveChatCanvasModel,
   selectCanvasMeasurements,
@@ -10,6 +10,8 @@ import {
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@stego-dev/contracts";
+
+import "./ChatCanvas.css";
 
 function panelWidthTransitions(element: HTMLElement) {
   const panels = element
@@ -113,6 +115,8 @@ export function ChatCanvas({
       const canvasBounds = element.getBoundingClientRect();
       const findBarBounds = findBar?.getBoundingClientRect();
       const styles = getComputedStyle(probe);
+      const rootFontSize =
+        Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
       store.getState().setMeasurements(
         {
           findBar:
@@ -126,7 +130,7 @@ export function ChatCanvas({
           width,
           narrowestWidth: transitionWidths?.narrowestWidth ?? width,
           height: element.clientHeight,
-          padding: Number.parseFloat(styles.paddingLeft),
+          padding: resolveChatLanePadding(width, rootFontSize),
           maxChatWidth: Number.parseFloat(styles.width),
           maxHtmlPreviewWidth: Number.parseFloat(getComputedStyle(htmlPreviewProbe).width),
           minChatWidth: Number.parseFloat(styles.minWidth),
@@ -197,6 +201,7 @@ export function ChatCanvas({
         style={
           {
             "--chat-timeline-gutter": `${measurements.timelineGutter}px`,
+            "--chat-lane-padding": `${measurements.padding}px`,
             "--chat-lane-inset-start": `${layout.chat.insetStart}px`,
             "--chat-lane-inset-end": `${layout.chat.insetEnd}px`,
             ...htmlPreviewLane,

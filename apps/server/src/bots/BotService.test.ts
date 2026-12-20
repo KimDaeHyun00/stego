@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  Bot,
   BotCreateInput,
   BotSuggestionId,
   BotTaskEnqueueInput,
@@ -52,6 +53,7 @@ const serviceLayer = Layer.mergeAll(
   persistenceLayer,
 );
 
+const decodeBot = Schema.decodeUnknownEffect(Bot);
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
 const decodeUpdate = Schema.decodeUnknownEffect(BotUpdateInput);
 const decodeEnqueue = Schema.decodeUnknownEffect(BotTaskEnqueueInput);
@@ -101,7 +103,15 @@ it.effect("a created bot round-trips through list with its stored fields", () =>
     assert.isTrue(bot.avatarSeed.length > 0);
     assert.strictEqual(bot.avatarHue, 223);
     assert.strictEqual(bot.modelSelection?.model, "gpt-5");
+    assert.strictEqual(bot.reviewModelSelection, null);
     assert.strictEqual(bot.planGate, false);
+
+    // Payloads written before the setting existed decode the missing key as the same-model fallback.
+    const legacyBot = Object.fromEntries(
+      Object.entries(bot).filter(([key]) => key !== "reviewModelSelection"),
+    );
+    const decodedLegacyBot = yield* decodeBot(legacyBot);
+    assert.strictEqual(decodedLegacyBot.reviewModelSelection, null);
 
     const listed = yield* service.list();
     assert.deepStrictEqual(listed.bots, [bot]);
@@ -134,24 +144,42 @@ it.effect("a created bot round-trips through list with its stored fields", () =>
           chainId: "review",
           chainHopIndex: 0,
         },
+        reviewModelSelection: {
+          instanceId: "claudeAgent",
+          model: "claude-sonnet-4-5",
+          poolId: "reviewers",
+          chainId: "careful-review",
+          chainHopIndex: 1,
+        },
       }),
     );
     assert.strictEqual(targeted.bot.modelSelection?.poolId, "code");
     assert.strictEqual(targeted.bot.modelSelection?.chainId, "review");
     assert.strictEqual(targeted.bot.modelSelection?.chainHopIndex, 0);
+    assert.strictEqual(targeted.bot.reviewModelSelection?.model, "claude-sonnet-4-5");
+    assert.strictEqual(targeted.bot.reviewModelSelection?.poolId, "reviewers");
+    assert.strictEqual(targeted.bot.reviewModelSelection?.chainId, "careful-review");
+    assert.strictEqual(targeted.bot.reviewModelSelection?.chainHopIndex, 1);
     const renamedTarget = yield* service.update(
       yield* decodeUpdate({ id: targeted.bot.id, name: "Targeted bot renamed" }),
     );
     assert.strictEqual(renamedTarget.bot.modelSelection?.poolId, "code");
     assert.strictEqual(renamedTarget.bot.modelSelection?.chainId, "review");
     assert.strictEqual(renamedTarget.bot.modelSelection?.chainHopIndex, 0);
+    assert.strictEqual(renamedTarget.bot.reviewModelSelection?.chainId, "careful-review");
     const listedAgain = yield* service.list();
     const listedTarget = listedAgain.bots.find((bot) => bot.id === targeted.bot.id);
     assert.strictEqual(listedTarget?.modelSelection?.chainId, "review");
+    assert.strictEqual(listedTarget?.reviewModelSelection?.chainId, "careful-review");
     const cleared = yield* service.update(
       yield* decodeUpdate({ id: targeted.bot.id, modelSelection: null }),
     );
     assert.strictEqual(cleared.bot.modelSelection, null);
+    assert.strictEqual(cleared.bot.reviewModelSelection?.model, "claude-sonnet-4-5");
+    const clearedReview = yield* service.update(
+      yield* decodeUpdate({ id: targeted.bot.id, reviewModelSelection: null }),
+    );
+    assert.strictEqual(clearedReview.bot.reviewModelSelection, null);
   }).pipe(Effect.provide(serviceLayer)),
 );
 
@@ -161,6 +189,7 @@ it.effect("a create without a project binds the scratch project", () =>
     const created = yield* service.create(yield* decodeCreate({ name: "Scratch bot" }));
     assert.strictEqual(created.bot.projectId, ProjectId.make("project:scratch"));
     assert.strictEqual(created.bot.modelSelection, null);
+    assert.strictEqual(created.bot.reviewModelSelection, null);
     assert.isTrue(created.bot.avatarHue >= 0 && created.bot.avatarHue <= 359);
   }).pipe(Effect.provide(serviceLayer)),
 );

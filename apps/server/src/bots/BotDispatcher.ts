@@ -87,6 +87,7 @@ interface BotRow {
   readonly avatar_hue: number;
   readonly project_id: string;
   readonly model_selection_json: string | null;
+  readonly review_model_selection_json: string | null;
   readonly plan_gate: number;
   readonly review_gate: number;
   readonly runtime_mode: string;
@@ -174,6 +175,10 @@ const make = Effect.gen(function* () {
         row.model_selection_json === null
           ? null
           : yield* decodeModelSelectionJson(row.model_selection_json);
+      const reviewModelSelection =
+        row.review_model_selection_json === null
+          ? null
+          : yield* decodeModelSelectionJson(row.review_model_selection_json);
       return yield* decodeBot({
         id: row.bot_id,
         name: row.name,
@@ -183,6 +188,7 @@ const make = Effect.gen(function* () {
         projectId: row.project_id,
         role: row.role,
         modelSelection,
+        reviewModelSelection,
         planGate: row.plan_gate !== 0,
         reviewGate: row.review_gate !== 0,
         runtimeMode: row.runtime_mode,
@@ -256,6 +262,7 @@ const make = Effect.gen(function* () {
         avatar_hue,
         project_id,
         model_selection_json,
+        review_model_selection_json,
         plan_gate,
         review_gate,
         runtime_mode,
@@ -412,6 +419,13 @@ const make = Effect.gen(function* () {
     task: BotTask,
     completion: TaskCompletion,
   ) {
+    const receipt = completion.outcomeDetail;
+    // The review is a fresh enqueue, so it freezes the reviewer setting as it stands when the
+    // verdict is owed. Null copies the writer task's freeze; a configured selection is copied
+    // verbatim. Neither path substitutes another account when the chosen target is unavailable.
+    const reviewBot = yield* loadBot(task.botId);
+    const reviewModelSelection = reviewBot.reviewModelSelection ?? task.modelSelection;
+
     // Outcome lands with the park, not with the verdict: the writer's claims are part of what
     // the reviewer judges, and a crash before the verdict never erases them.
     yield* sql`
@@ -429,7 +443,6 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    const receipt = completion.outcomeDetail;
     const reviewId = BotTaskId.make(`bot-task:${yield* random.uuidV4().pipe(Effect.orDie)}`);
     const now = yield* isoNow;
     yield* sql`
@@ -473,7 +486,7 @@ const make = Effect.gen(function* () {
         NULL,
         ${task.reviewRound},
         ${task.id},
-        ${task.modelSelection === undefined ? null : encodeNullOrModelSelectionJson(task.modelSelection)},
+        ${reviewModelSelection === undefined ? null : encodeNullOrModelSelectionJson(reviewModelSelection)},
         ${now},
         NULL
       FROM bot_tasks
@@ -1237,6 +1250,7 @@ const make = Effect.gen(function* () {
         r.outcome_detail_json AS review_detail_json
       FROM bot_tasks t
       JOIN bot_tasks r ON r.review_for_task_id = t.task_id
+        AND r.review_round = t.review_round
       WHERE t.status = 'reviewing'
         AND r.status IN ('done', 'failed', 'cancelled')
     `.pipe(

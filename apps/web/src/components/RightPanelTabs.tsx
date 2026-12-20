@@ -534,15 +534,15 @@ function RightPanelEmptyState(props: {
         props.open ? availableActions.map((action) => action.shortcut).join("") : undefined
       }
       className={cn(
-        "scrollbar-gutter-both flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 outline-none",
+        "scrollbar-gutter-both flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-4 outline-none sm:px-6",
         "pb-(--workspace-topbar-height)",
       )}
     >
-      <div className="w-full max-w-xs py-6">
-        <h3 className="mb-3 text-center font-medium text-foreground text-sm">
+      <div className="w-full max-w-72 py-8">
+        <h3 className="mb-4 text-center font-medium text-foreground text-sm">
           <T>Open a surface</T>
         </h3>
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-1">
           {actions.map((action) =>
             action.available ? (
               <div
@@ -561,8 +561,8 @@ function RightPanelEmptyState(props: {
                   onFocus={"onPreload" in action ? action.onPreload : undefined}
                   onClick={action.onClick}
                   className={cn(
-                    "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm transition-colors group-hover:bg-accent/60",
-                    isHighlighted(action) && "bg-accent/60",
+                    "flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-3 text-left text-sm outline-none transition-colors group-hover:bg-secondary/75 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    isHighlighted(action) && "bg-foreground/10",
                   )}
                 >
                   {actionIcon(action, "size-4")}
@@ -611,7 +611,7 @@ function RightPanelEmptyState(props: {
                   <div
                     tabIndex={0}
                     aria-disabled="true"
-                    className="flex h-8 w-full cursor-default items-center gap-2.5 rounded-(--control-radius) px-2.5 text-left text-sm opacity-50"
+                    className="flex h-9 w-full cursor-default items-center gap-2.5 rounded-(--control-radius) px-3 text-left text-sm opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
                     {actionIcon(action, "size-4")}
                     <span className="min-w-0 flex-1 truncate">{messages(action.label)}</span>
@@ -1109,7 +1109,7 @@ function RightPanelTab(
           render={
             <button
               type="button"
-              className="cursor-pointer flex size-4 shrink-0 items-center justify-center rounded-sm hover:bg-muted"
+              className="cursor-pointer flex size-4 shrink-0 items-center justify-center rounded-md hover:bg-background/70"
               aria-label={audio === "muted" ? gt`Unmute ${{ title }}` : gt`Mute ${{ title }}`}
               onClick={(event) => {
                 event.stopPropagation();
@@ -1209,13 +1209,13 @@ function RightPanelTab(
       ref={setNodeRef}
       style={{ transform: translation, transition }}
       className={cn(
-        "cursor-pointer group/tab relative isolate flex h-6 max-w-36 shrink-0 items-center gap-0.5 rounded-md pr-2 pl-1.5 text-xs",
+        "cursor-pointer group/tab relative isolate flex h-7 max-w-36 shrink-0 items-center gap-1 rounded-lg pr-2.5 pl-1.5 text-xs transition-colors",
         props.ownsDesktopTitleBar && "[-webkit-app-region:no-drag]",
         props.active
-          ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          ? "bg-foreground/10 text-foreground forced-colors:outline forced-colors:outline-1 forced-colors:-outline-offset-1"
+          : "text-muted-foreground hover:bg-secondary/70 hover:text-foreground",
         props.selected &&
-          "bg-primary/15 text-foreground ring-1 ring-inset ring-primary/50 hover:bg-primary/20",
+          "bg-primary/10 text-foreground ring-1 ring-inset ring-primary/35 hover:bg-primary/15 forced-colors:outline forced-colors:outline-1 forced-colors:-outline-offset-1",
         props.selected &&
           !isDragging &&
           "in-data-dragging-selection:relative in-data-dragging-selection:z-10 in-data-dragging-selection:transform-(--selected-tab-drag-transform)! in-data-dragging-selection:transition-none!",
@@ -1662,13 +1662,15 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     >
       <div
         className={cn(
-          "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
-          props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-3",
-          ownsDesktopTitleBar && "drag-region",
+          "flex h-10 min-h-10 shrink-0 items-center gap-1.5 border-b border-border/60 pl-2",
+          props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-2.5",
+          ownsDesktopTitleBar &&
+            "drag-region h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)]",
           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}
         data-right-panel-tabbar
+        data-surface-subheader
       >
         <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
           <ScrollArea
@@ -1687,7 +1689,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
               clearSelection();
             }}
           >
-            <div className="flex h-full w-max min-w-full items-center gap-1 in-data-dragging-selection:overflow-x-clip">
+            <div className="flex h-full w-max min-w-full items-center gap-0.5 px-0.5 in-data-dragging-selection:overflow-x-clip">
               <SortableTabList
                 key={props.selectionScope}
                 surfaces={props.surfaces}
@@ -1750,7 +1752,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       <Button
                         aria-label={gt`Add panel surface`}
                         className="shrink-0"
-                        size="icon-xs"
+                        size="icon-xs-pill"
                         variant="ghost-muted"
                       />
                     }
@@ -1833,7 +1835,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       disabled={!tabScrollState.canScrollLeft}
                       onClick={() => scrollTabs(-1)}
                       size="icon-xs"
-                      variant="ghost"
+                      variant="ghost-muted"
                     >
                       <ChevronLeft />
                     </Button>
@@ -1853,7 +1855,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       disabled={!tabScrollState.canScrollRight}
                       onClick={() => scrollTabs(1)}
                       size="icon-xs"
-                      variant="ghost"
+                      variant="ghost-muted"
                     >
                       <ChevronRight />
                     </Button>

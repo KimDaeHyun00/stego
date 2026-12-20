@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  BotId,
   type McpServerConfig,
   type ResolvedMcpServer,
   ProjectId,
@@ -424,6 +425,42 @@ it.effect("signs a server in and out from Settings, and only while T3 can serve 
       (yield* off.gatewayServers).servers.find((s) => s.name === "logs")?.unavailable,
       "labs-off",
     );
+  }),
+);
+
+it.effect("keeps bot-scoped servers sign-in capable while Labs is off", () =>
+  Effect.gen(function* () {
+    const bot = BotId.make("bot-a");
+    const transport = {
+      type: "http" as const,
+      url: "https://logs.example/mcp",
+      headers: [],
+    };
+    const environmentScoped = yield* toolsHarness(false, {
+      extraServers: {
+        logs: { enabled: true, transport, allowedBots: [bot] },
+      },
+    }).signIn;
+    assert.strictEqual(
+      (yield* environmentScoped.gatewayServers).servers.find((server) => server.name === "logs")
+        ?.unavailable,
+      undefined,
+    );
+    yield* environmentScoped.gatewaySignInStart({ server: McpServerName.make("logs") });
+
+    const projectScoped = yield* toolsHarness(false, {
+      projectSettingsOverrides: {
+        [ProjectId.make("project-a")]: {
+          mcpServers: { logs: { enabled: true, allowedBots: [bot] } },
+        },
+      },
+    }).signIn;
+    assert.strictEqual(
+      (yield* projectScoped.gatewayServers).servers.find((server) => server.name === "logs")
+        ?.unavailable,
+      undefined,
+    );
+    yield* projectScoped.gatewaySignInStart({ server: McpServerName.make("logs") });
   }),
 );
 

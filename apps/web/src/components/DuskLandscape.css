@@ -1,0 +1,268 @@
+[data-stego-dusk-art] {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: none;
+  overflow: hidden;
+  container-type: inline-size;
+  pointer-events: none;
+  user-select: none;
+  contain: layout paint;
+  --dusk-sky-top-base: light-dark(#f7fcff, #08090c);
+  --dusk-sky-mid-base: light-dark(#eaf5ff, #101216);
+  --dusk-sky-low-base: light-dark(#dceeff, #17191e);
+  --dusk-sky-top: var(--dusk-sky-top-base);
+  --dusk-sky-mid: var(--dusk-sky-mid-base);
+  --dusk-sky-low: var(--dusk-sky-low-base);
+  --dusk-sun-haze: light-dark(rgb(31 102 214 / 12%), rgb(67 140 255 / 14%));
+  --dusk-horizon-haze: light-dark(rgb(31 102 214 / 10%), rgb(67 140 255 / 8%));
+  --dusk-far-lit: light-dark(#4f8ecb, #2f7dcc);
+  --dusk-far-mid: light-dark(#326da6, #1f579c);
+  --dusk-far-shadow: light-dark(#173e6b, #0c284f);
+  --dusk-mid-lit: light-dark(#67b4f2, #55a9ff);
+  --dusk-mid-mid: light-dark(#2f83d9, #438cff);
+  --dusk-mid-shadow: light-dark(#0f4b8a, #173d75);
+  --dusk-near-lit: light-dark(#83c9ff, #84d1ff);
+  --dusk-near-mid: light-dark(#4395e8, #54aaff);
+  --dusk-near-shadow: light-dark(#0b3567, #123b70);
+  --dusk-shore-lit: light-dark(#bdeaff, #c9f1ff);
+  --dusk-shore-mid: light-dark(#55aef5, #78c9ff);
+  --dusk-shore-shadow: light-dark(#0a2b52, #1b4f91);
+  --dusk-far-ground: light-dark(rgb(177 211 238 / 74%), rgb(20 23 29 / 78%));
+  --dusk-mid-ground: light-dark(rgb(116 167 214 / 80%), rgb(16 18 22 / 86%));
+  --dusk-near-ground: light-dark(rgb(55 108 162 / 86%), rgb(10 13 18 / 92%));
+  --dusk-shore-ground: light-dark(rgb(7 24 43 / 92%), rgb(4 6 9 / 96%));
+  --dusk-sun-core: light-dark(#c9efff, #f2fcff);
+  --dusk-sun-mid: light-dark(#58aef4, #8fd8ff);
+  --dusk-sun-edge: light-dark(#1765c4, #438cff);
+  --dusk-sun-mist: light-dark(rgb(47 133 232 / 44%), rgb(114 204 255 / 68%));
+  --dusk-haze-azure: light-dark(rgb(31 102 214 / 34%), rgb(67 140 255 / 38%));
+  --dusk-haze-low: light-dark(rgb(21 80 160 / 24%), rgb(14 47 96 / 28%));
+  background-image:
+    radial-gradient(32% 26% at 82% 72%, var(--dusk-sun-haze) 0%, transparent 68%),
+    linear-gradient(
+      180deg,
+      transparent 0%,
+      transparent 78%,
+      var(--dusk-horizon-haze) 91%,
+      transparent 100%
+    ),
+    linear-gradient(
+      180deg,
+      var(--dusk-sky-top) 0%,
+      var(--dusk-sky-mid) 56%,
+      var(--dusk-sky-low) 100%
+    );
+  background-repeat: no-repeat;
+}
+
+html[data-stego-dusk="true"] [data-stego-horizon="hero"] [data-stego-dusk-art] {
+  display: block;
+}
+
+html[data-stego-dusk="true"] [data-stego-horizon="hero"] > [data-stego-horizon-art] {
+  display: none;
+}
+
+[data-dusk-sun],
+[data-dusk-scene] {
+  --dusk-band-height: min(13.5vw, 145px);
+}
+
+[data-dusk-sun] {
+  position: absolute;
+  z-index: 1;
+  left: 82%;
+  bottom: calc(var(--dusk-band-height) * 0.23);
+  width: 6.5vw;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+}
+
+[data-dusk-sun] svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+[data-dusk-scene] {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  bottom: 0;
+  height: var(--dusk-band-height);
+  overflow: hidden;
+}
+
+svg[data-dusk-scene] {
+  display: block;
+  width: 100%;
+}
+
+@supports (width: 1cqw) {
+  [data-dusk-sun],
+  [data-dusk-scene] {
+    --dusk-band-height: min(13.5cqw, 145px);
+  }
+
+  [data-dusk-sun] {
+    width: 6.5cqw;
+  }
+}
+
+[data-stego-dusk-art] [data-dusk-stop="sun-mist"] {
+  stop-color: var(--dusk-sun-mist);
+}
+
+[data-stego-dusk-art] [data-dusk-stop="haze-clear"],
+[data-stego-dusk-art] [data-dusk-stop="haze-azure"] {
+  stop-color: var(--dusk-haze-azure);
+}
+
+[data-stego-dusk-art] [data-dusk-stop="haze-low"] {
+  stop-color: var(--dusk-haze-low);
+}
+
+[data-stego-dusk-art] [data-dusk-fill="shore-lit"] {
+  fill: var(--dusk-shore-lit);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="far-lit"] {
+  stroke: var(--dusk-far-lit);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="far-mid"] {
+  stroke: var(--dusk-far-mid);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="far-shadow"] {
+  stroke: var(--dusk-far-shadow);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="mid-lit"] {
+  stroke: var(--dusk-mid-lit);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="mid-mid"] {
+  stroke: var(--dusk-mid-mid);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="mid-shadow"] {
+  stroke: var(--dusk-mid-shadow);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="near-lit"] {
+  stroke: var(--dusk-near-lit);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="near-mid"] {
+  stroke: var(--dusk-near-mid);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="near-shadow"] {
+  stroke: var(--dusk-near-shadow);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="shore-lit"] {
+  stroke: var(--dusk-shore-lit);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="shore-mid"] {
+  stroke: var(--dusk-shore-mid);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="shore-shadow"] {
+  stroke: var(--dusk-shore-shadow);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="sun-core"] {
+  stroke: var(--dusk-sun-core);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="sun-mid"] {
+  stroke: var(--dusk-sun-mid);
+}
+
+[data-stego-dusk-art] [data-dusk-stroke="sun-edge"] {
+  stroke: var(--dusk-sun-edge);
+}
+
+[data-stego-dusk-art] [data-dusk-fill="far-ground"] {
+  fill: var(--dusk-far-ground);
+}
+
+[data-stego-dusk-art] [data-dusk-fill="mid-ground"] {
+  fill: var(--dusk-mid-ground);
+}
+
+[data-stego-dusk-art] [data-dusk-fill="near-ground"] {
+  fill: var(--dusk-near-ground);
+}
+
+[data-stego-dusk-art] [data-dusk-fill="shore-ground"] {
+  fill: var(--dusk-shore-ground);
+}
+
+html[data-stego-frosted="true"] [data-stego-dusk-art] {
+  --dusk-sky-top: color-mix(in srgb, var(--dusk-sky-top-base) 72%, transparent);
+  --dusk-sky-mid: color-mix(in srgb, var(--dusk-sky-mid-base) 76%, transparent);
+  --dusk-sky-low: color-mix(in srgb, var(--dusk-sky-low-base) 84%, transparent);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html[data-stego-frosted="true"] [data-stego-dusk-art] {
+    --dusk-sky-top: var(--dusk-sky-top-base);
+    --dusk-sky-mid: var(--dusk-sky-mid-base);
+    --dusk-sky-low: var(--dusk-sky-low-base);
+  }
+}
+
+@media (max-width: 42rem) {
+  [data-stego-dusk-art] {
+    background-image:
+      radial-gradient(38% 26% at 82% 72%, var(--dusk-sun-haze) 0%, transparent 70%),
+      linear-gradient(
+        180deg,
+        transparent 0%,
+        transparent 76%,
+        var(--dusk-horizon-haze) 90%,
+        transparent 100%
+      ),
+      linear-gradient(
+        180deg,
+        var(--dusk-sky-top) 0%,
+        var(--dusk-sky-mid) 56%,
+        var(--dusk-sky-low) 100%
+      );
+  }
+}
+
+@media (forced-colors: active) {
+  [data-stego-dusk-art] {
+    --dusk-sky-top: Canvas;
+    --dusk-sky-mid: Canvas;
+    --dusk-sky-low: Canvas;
+    --dusk-far-lit: CanvasText;
+    --dusk-far-mid: CanvasText;
+    --dusk-far-shadow: CanvasText;
+    --dusk-mid-lit: CanvasText;
+    --dusk-mid-mid: CanvasText;
+    --dusk-mid-shadow: CanvasText;
+    --dusk-near-lit: CanvasText;
+    --dusk-near-mid: CanvasText;
+    --dusk-near-shadow: CanvasText;
+    --dusk-shore-lit: CanvasText;
+    --dusk-shore-mid: CanvasText;
+    --dusk-shore-shadow: CanvasText;
+    --dusk-far-ground: Canvas;
+    --dusk-mid-ground: Canvas;
+    --dusk-near-ground: Canvas;
+    --dusk-shore-ground: Canvas;
+    --dusk-sun-core: CanvasText;
+    --dusk-sun-mid: CanvasText;
+    --dusk-sun-edge: CanvasText;
+    background-image: none;
+    opacity: 0.42;
+  }
+}

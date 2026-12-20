@@ -1,0 +1,436 @@
+import {
+  BotId,
+  BotTaskId,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  type Bot,
+  type BotTask,
+} from "@stego-dev/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import { render, type Screen } from "../../../test/render";
+import { botComposerDraftKey, getBotDraft, patchBotDraft } from "~/state/bots";
+import { BotDetailView } from "./BotDetailView";
+
+const environmentId = EnvironmentId.make("env-test");
+const botId = BotId.make("bot-master");
+const projectId = ProjectId.make("project-test");
+const instanceId = ProviderInstanceId.make("codex");
+const taskId = BotTaskId.make("task-work");
+
+const state = vi.hoisted(() => ({
+  botsLiveRequest: { query: "botsLive" },
+  config: null as unknown,
+  providers: [] as ReadonlyArray<never> | undefined,
+  enqueuePermission: true,
+  startPermission: true,
+  updatePermission: true,
+  tasks: [] as BotTask[],
+  project: null as unknown,
+  swarmCanOperate: null as boolean | null,
+}));
+
+vi.mock(import("@effect/atom-react"), async (original) => ({
+  ...(await original()),
+  useAtomValue: (atom: unknown) => {
+    const key = (atom as { readonly atomKey?: string }).atomKey;
+    if (key === "enqueue") return state.enqueuePermission;
+    if (key === "start") return state.startPermission;
+    if (key === "update") return state.updatePermission;
+    if (key === "config") return state.config;
+    if (key === "providers") return state.providers;
+    return true;
+  },
+}));
+
+vi.mock("~/state/server", () => {
+  const command = (atomKey: string) => ({
+    permissionAtom: () => ({ atomKey }),
+  });
+  return {
+    EMPTY_SERVER_PROVIDERS: [],
+    serverEnvironment: {
+      enqueueBotTask: command("enqueue"),
+      cancelBotTask: command("cancel"),
+      approveBotTask: command("approve"),
+      rejectBotTask: command("reject"),
+      updateBot: command("update"),
+      startMasterSwarm: command("start"),
+      configValueAtom: () => ({ atomKey: "config" }),
+      providersValueAtom: () => ({ atomKey: "providers" }),
+      botsLive: () => state.botsLiveRequest,
+      providerPoolStates: () => ({ query: "providerPoolStates" }),
+    },
+  };
+});
+
+vi.mock("~/state/query", () => ({
+  useEnvironmentQuery: (request: unknown) => ({
+    data: request === state.botsLiveRequest ? { tasks: state.tasks, bots: [], routines: [] } : null,
+    dataUpdatedAt: 0,
+    error: null,
+    failure: null,
+    isPending: false,
+    isSuccess: true,
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("~/state/entities", () => ({
+  useProjects: () => [state.project],
+  useQuietThreadProjection: () => null,
+  useThreadShell: () => null,
+}));
+
+vi.mock("~/hooks/useSettings", () => ({
+  useEnvironmentSettings: () => ({ providerPools: {} }),
+}));
+
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => () => Promise.resolve({ _tag: "Success", value: undefined }),
+}));
+
+vi.mock("~/state/use-orchestration-command", () => ({
+  useOrchestrationCommand: () => () => Promise.resolve({ _tag: "Success", value: undefined }),
+}));
+
+vi.mock("~/state/threads", () => ({
+  threadEnvironment: { interruptTurn: {} },
+}));
+
+vi.mock("~/state/environments", () => ({
+  useConnectedEnvironmentIds: () => [environmentId],
+  usePrimaryEnvironmentId: () => environmentId,
+}));
+
+vi.mock("./BotConversation", () => ({
+  BotConversation: () => <div data-testid="conversation-stub" />,
+}));
+vi.mock("./BotRoutineSummary", () => ({ BotRoutineSummary: () => null }));
+vi.mock("./BotSettingsSheet", () => ({
+  BotSettingsSheet: () => <div data-testid="settings-sheet-stub" />,
+}));
+vi.mock("./BotSwarmPanel", () => ({
+  BotSwarmPanel: ({ canOperate }: { readonly canOperate: boolean }) => {
+    state.swarmCanOperate = canOperate;
+    return <div data-testid="swarm-panel-stub" style={{ width: 20, height: 20 }} />;
+  },
+}));
+vi.mock("./BotWorkPanel", () => ({
+  BotWorkPanel: () => <div data-testid="work-panel-stub" style={{ width: 20, height: 20 }} />,
+}));
+vi.mock("./BotComposer", () => ({ BotComposer: () => <div data-testid="composer-stub" /> }));
+vi.mock("./BotModelPicker", () => ({ BotModelPicker: () => null }));
+vi.mock("./BotCharacterPicker", () => ({ BotCharacterPicker: () => null }));
+vi.mock("./CreateBotDialog", () => ({ CreateBotDialog: () => null }));
+vi.mock("./BotAvatar", () => ({
+  BotAvatar: () => <span data-testid="bot-avatar-stub" />,
+}));
+vi.mock("./BotsPage", () => ({ rememberLastBotId: vi.fn() }));
+vi.mock("../RightPanelSheet", () => ({
+  RightPanelSheet: ({ children }: { readonly children?: ReactNode }) => (
+    <div data-testid="right-panel-sheet-stub">{children}</div>
+  ),
+}));
+vi.mock("~/panelAnimations", () => ({
+  usePanelAnimationSettings: () => ({ durationMs: 0 }),
+}));
+
+function makeBot(): Bot {
+  return {
+    id: botId,
+    name: "마스터",
+    purpose: "팀을 이끄는 총괄 봇",
+    avatarSeed: botId,
+    avatarHue: 210,
+    projectId,
+    role: "master",
+    modelSelection: { instanceId, model: "gpt-5.4" },
+    planGate: false,
+    reviewGate: false,
+    runtimeMode: "full-access",
+    lookAround: {
+      enabled: false,
+      every: "every-4h",
+      weekdaysOnly: true,
+      focus: "",
+      lastRunAt: null,
+      nextRunAt: null,
+    },
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    archivedAt: null,
+  };
+}
+
+function makeWorkTask(): BotTask {
+  return {
+    id: taskId,
+    botId,
+    ordinal: 1,
+    prompt: "split the work",
+    status: "active",
+    threadId: null,
+    plan: null,
+    outcome: null,
+    outcomeDetail: null,
+    kind: "task",
+    reviewRound: 0,
+    replyExcerpt: null,
+    failureDetail: null,
+    createdAt: "2026-01-02T00:00:00.000Z",
+    startedAt: "2026-01-02T00:00:00.000Z",
+    completedAt: null,
+  };
+}
+
+function serverConfig(workflowsEnabled: boolean) {
+  return {
+    environment: { capabilities: { botTaskReplies: true } },
+    settings: { workflowsEnabled },
+  };
+}
+
+function reset() {
+  state.config = serverConfig(true);
+  state.providers = [];
+  state.enqueuePermission = true;
+  state.startPermission = true;
+  state.updatePermission = true;
+  state.tasks = [];
+  state.project = {
+    id: projectId,
+    environmentId,
+    title: "테스트 프로젝트",
+    workspaceRoot: "C:\\repo",
+    isScratch: false,
+  };
+  state.swarmCanOperate = null;
+  patchBotDraft(botComposerDraftKey(environmentId, botId, "chat"), {
+    text: "",
+    cursor: 0,
+    attachments: [],
+    sending: false,
+    preparing: false,
+  });
+  localStorage.clear();
+  sessionStorage.clear();
+}
+
+const searchParam = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+async function mountDetail({
+  width = 390,
+  search = {},
+}: {
+  readonly width?: number;
+  readonly search?: { readonly task?: string; readonly panel?: "work" };
+} = {}): Promise<Screen> {
+  await page.viewport(width, 800);
+  const rootRoute = createRootRoute({ component: () => <Outlet /> });
+  const chatRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: "_chat",
+    component: () => <Outlet />,
+  });
+  const botsRoute = createRoute({
+    getParentRoute: () => chatRoute,
+    path: "bots",
+    validateSearch: (raw: Record<string, unknown>) => ({
+      environment: searchParam(raw.environment),
+      bot: searchParam(raw.bot),
+      task: searchParam(raw.task),
+      panel:
+        raw.panel === "work" || raw.panel === "changes" || raw.panel === "activity"
+          ? raw.panel
+          : undefined,
+      settings: raw.settings === true ? true : undefined,
+    }),
+    component: () => (
+      <div className="flex h-[700px] min-h-0 flex-col">
+        <BotDetailView bot={makeBot()} environmentId={environmentId} />
+      </div>
+    ),
+  });
+  const settingsRoute = createRoute({
+    getParentRoute: () => chatRoute,
+    path: "settings",
+    component: () => <Outlet />,
+  });
+  const labsRoute = createRoute({
+    getParentRoute: () => settingsRoute,
+    path: "labs",
+    component: () => <div>labs settings</div>,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      chatRoute.addChildren([botsRoute, settingsRoute.addChildren([labsRoute])]),
+    ]),
+    history: createMemoryHistory({
+      initialEntries: [
+        `/bots?${new URLSearchParams({
+          environment: environmentId,
+          bot: botId,
+          ...(search.task === undefined ? {} : { task: search.task }),
+          ...(search.panel === undefined ? {} : { panel: search.panel }),
+        }).toString()}`,
+      ],
+    }),
+    disableGlobalCatchBoundary: true,
+  });
+  await router.load();
+  const container = document.createElement("div");
+  container.style.width = `${width}px`;
+  const screen = await render(<RouterProvider router={router} />, {
+    container,
+    router: false,
+  });
+  return Object.assign(screen, { router }) as Screen;
+}
+
+describe("BotDetailView swarm availability", () => {
+  it("keeps the toggle usable when workflows are off and links to the workflows lab setting", async () => {
+    reset();
+    state.config = serverConfig(false);
+    await using screen = await mountDetail();
+    const user = userEvent.setup();
+
+    const swarmToggle = screen.getByRole("button", { name: "Swarm" });
+    const chatToggle = screen.getByRole("button", { name: "Chat" });
+    await expect.element(swarmToggle).toBeVisible();
+    await expect.element(chatToggle).toBeVisible();
+    expect(swarmToggle.element()).not.toBeDisabled();
+    expect(chatToggle.element()).not.toBeDisabled();
+
+    await user.click(swarmToggle);
+
+    await expect.element(screen.getByText("Workflows are off")).toBeVisible();
+    await expect.element(screen.getByText(/Settings → Labs → Workflows/)).toBeVisible();
+    expect(screen.container.textContent).toContain("nothing starts from here");
+    const link = screen.getByRole("link", { name: /Open Workflows settings/ });
+    await expect.element(link).toBeVisible();
+    const anchor = link.element();
+    if (!(anchor instanceof HTMLAnchorElement)) throw new Error("settings action is not a link");
+    const href = new URL(anchor.href);
+    expect(href.pathname).toBe("/settings/labs");
+    expect(href.searchParams.get("machine")).toBe(environmentId);
+    expect(href.hash).toBe("#workflows-beta");
+    expect(screen.container.querySelector("[data-testid='swarm-panel-stub']")).toBeNull();
+    expect(screen.container.textContent).not.toContain("Start swarm");
+  });
+
+  it("uses 44px touch targets for the narrow surface toggle", async () => {
+    reset();
+    state.config = serverConfig(false);
+    await using screen = await mountDetail({ width: 390 });
+
+    for (const name of ["Swarm", "Chat"] as const) {
+      const toggle = screen.getByRole("button", { name });
+      await expect.element(toggle).toBeVisible();
+      const rect = toggle.element().getBoundingClientRect();
+      expect(rect.height).toBeGreaterThanOrEqual(44);
+      expect(rect.width).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  it("does not expose the swarm composer while the server config is still loading", async () => {
+    reset();
+    state.config = null;
+    await using screen = await mountDetail();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Swarm" }));
+
+    await expect.element(screen.getByText("Loading workflow settings…")).toBeVisible();
+    expect(screen.container.querySelector("[data-testid='swarm-panel-stub']")).toBeNull();
+    expect(screen.container.textContent).not.toContain("Start swarm");
+  });
+
+  it("checks startMasterSwarm permission for the swarm surface rather than enqueueBotTask", async () => {
+    reset();
+    state.config = serverConfig(true);
+    state.enqueuePermission = false;
+    state.startPermission = true;
+    await using screen = await mountDetail();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Swarm" }));
+
+    await expect.element(screen.getByTestId("swarm-panel-stub")).toBeVisible();
+    expect(state.swarmCanOperate).toBe(true);
+  });
+
+  it("closes a stale work panel when switching to swarm without clearing the chat draft", async () => {
+    reset();
+    state.config = serverConfig(true);
+    state.tasks = [makeWorkTask()];
+    const draftKey = botComposerDraftKey(environmentId, botId, "chat");
+    patchBotDraft(draftKey, { text: "keep this draft", cursor: 15 });
+    await using screen = await mountDetail({
+      search: { task: taskId, panel: "work" },
+    });
+    const user = userEvent.setup();
+
+    await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Swarm" }));
+
+    await expect.element(screen.getByTestId("swarm-panel-stub")).toBeVisible();
+    await expect
+      .poll(() => screen.container.querySelector("[data-testid='work-panel-stub']"), {
+        timeout: 3000,
+      })
+      .toBeNull();
+    const router = (screen as Screen).router;
+    expect(router?.state.location.search).not.toHaveProperty("panel");
+    expect(getBotDraft(draftKey).text).toBe("keep this draft");
+  });
+
+  it("uses an inline work panel at a 696px detail container without overlapping chat", async () => {
+    reset();
+    state.tasks = [makeWorkTask()];
+    await using screen = await mountDetail({
+      width: 696,
+      search: { task: taskId, panel: "work" },
+    });
+
+    await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
+    expect(screen.container.querySelector("[data-testid='right-panel-sheet-stub']")).toBeNull();
+    const panel = screen.container.querySelector<HTMLElement>("[data-bot-work-panel]");
+    const main = screen.container.querySelector<HTMLElement>("[data-bot-detail-main]");
+    if (panel === null || main === null) throw new Error("inline work panel layout is missing");
+    const panelRect = panel.getBoundingClientRect();
+    const mainRect = main.getBoundingClientRect();
+    const composerRect = screen.getByTestId("composer-stub").element().getBoundingClientRect();
+    expect(panelRect.width).toBeGreaterThanOrEqual(280);
+    expect(mainRect.width).toBeGreaterThanOrEqual(400);
+    expect(panelRect.left).toBeGreaterThanOrEqual(mainRect.right - 0.5);
+    expect(composerRect.right).toBeLessThanOrEqual(panelRect.left + 0.5);
+  });
+
+  it("keeps the work panel as a sheet at a 390px detail container", async () => {
+    reset();
+    state.tasks = [makeWorkTask()];
+    await using screen = await mountDetail({
+      width: 390,
+      search: { task: taskId, panel: "work" },
+    });
+
+    await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
+    expect(screen.container.querySelector("[data-bot-work-panel]")).toBeNull();
+    expect(screen.container.querySelector("[data-testid='right-panel-sheet-stub']")).not.toBeNull();
+  });
+});

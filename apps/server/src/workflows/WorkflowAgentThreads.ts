@@ -24,6 +24,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { integrateSwarm as integrateSwarmGit } from "../harness/SwarmIntegration.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -36,6 +37,7 @@ import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
 import {
   isProjectPath,
   launchOnContinue,
+  type SwarmIntegrationInput,
   WorkflowAgentError,
   WorkflowAgents,
 } from "./WorkflowAgents.ts";
@@ -63,6 +65,8 @@ const failed = (reason: string) => (cause: unknown) =>
   new WorkflowAgentError({
     reason: `${reason}: ${refusalOf(cause) ?? (cause instanceof Error ? cause.message : String(cause))}`,
   });
+
+const quoted = (value: string) => `"${value}"`;
 
 const make = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -166,6 +170,106 @@ const make = Effect.gen(function* () {
       });
     }
     return found.value.id;
+  });
+
+  const integrationJob = Effect.fn("WorkflowAgentThreads.integrationJob")(function* (
+    input: SwarmIntegrationInput,
+    projectId: ProjectId,
+    job: SwarmIntegrationInput["jobs"][number],
+  ) {
+    if (job.environment !== undefined) {
+      return yield* new WorkflowAgentError({
+        reason: `Swarm job ${quoted(job.id)} names another environment, so its worktree is not trusted here.`,
+      });
+    }
+    if (job.id.trim().length === 0 || job.threadId.trim().length === 0) {
+      return yield* new WorkflowAgentError({
+        reason: "A swarm integration job needs a non-empty id and thread id.",
+      });
+    }
+    if (job.paths.length === 0 || job.paths.some((path) => path.trim().length === 0)) {
+      return yield* new WorkflowAgentError({
+        reason: `Swarm job ${quoted(job.id)} has no usable owned paths.`,
+      });
+    }
+    const shell = yield* threads
+      .getThreadShell(ThreadId.make(job.threadId))
+      .pipe(Effect.mapError(failed("Could not read the swarm worker thread")));
+    if (shell === null || shell.deletedAt !== null) {
+      return yield* new WorkflowAgentError({
+        reason: `Swarm job ${quoted(job.id)} names a thread that no longer exists.`,
+      });
+    }
+    if (shell.projectId !== projectId) {
+      return yield* new WorkflowAgentError({
+        reason: `Swarm job ${quoted(job.id)} does not belong to the trusted project.`,
+      });
+    }
+    const origin = shell.workflowRun;
+    if (
+      origin === undefined ||
+      origin.environmentId !== here ||
+      origin.runId !== input.runId ||
+      origin.workflow !== input.workflow
+    ) {
+      return yield* new WorkflowAgentError({
+        reason: `Swarm job ${quoted(job.id)} is not owned by this workflow run.`,
+      });
+    }
+    if (shell.worktreePath === null) {
+      return yield* new WorkflowAgentError({
+        reason: `Swarm job ${quoted(job.id)} did not run in its own worktree.`,
+      });
+    }
+    return { id: job.id, cwd: shell.worktreePath, paths: [...job.paths] };
+  });
+
+  const integrateSwarm = Effect.fn("WorkflowAgentThreads.integrateSwarm")(function* (
+    input: SwarmIntegrationInput,
+  ) {
+    if (
+      input.runId.trim().length === 0 ||
+      input.workflow.trim().length === 0 ||
+      input.project.trim().length === 0 ||
+      input.baseRef.trim().length === 0
+    ) {
+      return yield* new WorkflowAgentError({
+        reason: "Swarm integration needs a non-empty run id, workflow, project and base ref.",
+      });
+    }
+    if (input.jobs.length === 0) {
+      return yield* new WorkflowAgentError({ reason: "Swarm integration needs at least one job." });
+    }
+    const threadIds = new Set<string>();
+    for (const job of input.jobs) {
+      if (threadIds.has(job.threadId)) {
+        return yield* new WorkflowAgentError({
+          reason: `Swarm jobs must not share worker thread ${quoted(job.threadId)}.`,
+        });
+      }
+      threadIds.add(job.threadId);
+    }
+    const projectId = yield* projectIdOf(input.project);
+    const project = yield* projects
+      .getById(projectId)
+      .pipe(Effect.mapError(failed("Could not read the project")));
+    if (Option.isNone(project)) {
+      return yield* new WorkflowAgentError({ reason: `Project ${projectId} was not found.` });
+    }
+    const jobs = yield* Effect.forEach(input.jobs, (job) => integrationJob(input, projectId, job));
+    return yield* Effect.tryPromise({
+      try: () =>
+        integrateSwarmGit({
+          runId: input.runId,
+          projectRoot: project.value.workspaceRoot,
+          baseRef: input.baseRef,
+          jobs,
+        }),
+      catch: (cause) =>
+        new WorkflowAgentError({
+          reason: `Could not integrate the swarm: ${cause instanceof Error ? cause.message : String(cause)}`,
+        }),
+    });
   });
 
   const agents = WorkflowAgents.of({
@@ -367,6 +471,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(failed("Could not stop the thread")));
       return stopped.type === "interrupt_requested" ? ("stopped" as const) : ("ended" as const);
     }),
+    integrateSwarm,
   });
   // Thread launches and sends are user work, not engine bookkeeping, so they are never sampled.
   return WorkflowAgents.of({
@@ -378,6 +483,9 @@ const make = Effect.gen(function* () {
     }),
     interrupt: Effect.fnUntraced(function* (target, options) {
       return yield* withoutRoutineSpans(agents.interrupt(target, options));
+    }),
+    integrateSwarm: Effect.fnUntraced(function* (input) {
+      return yield* withoutRoutineSpans(integrateSwarm(input));
     }),
   });
 });

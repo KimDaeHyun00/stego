@@ -106,6 +106,14 @@ export const Bot = Schema.Struct({
    * the selection's own fields. Null rides the project and thread defaults at dispatch.
    */
   modelSelection: Schema.NullOr(ModelSelection),
+  /**
+   * Where the fresh-thread reviewer runs when the review gate is on. Null keeps the writer task's
+   * frozen selection; a set value is pinned exactly rather than falling back to another account.
+   * The key is structurally optional for pre-upgrade fixtures while decoding still fills null.
+   */
+  reviewModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   /** Opt-in gate: tasks must win owner approval of their plan before execution. */
   planGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   reviewGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -364,6 +372,8 @@ export const BotCreateInput = Schema.Struct({
   /** Missing binds the bot to the scratch project. */
   projectId: Schema.optional(ProjectId),
   modelSelection: Schema.optional(ModelSelection),
+  /** Missing or null keeps each review on the writer task's frozen selection. */
+  reviewModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   /** Missing keeps the zero-config path: tasks execute without a plan approval gate. */
   planGate: Schema.optional(Schema.Boolean),
   /** Missing completes work without a fresh-thread review verdict. */
@@ -385,6 +395,8 @@ export const BotUpdateInput = Schema.Struct({
   archived: Schema.optional(Schema.Boolean),
   /** Null clears the override; absent keeps it. */
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
+  /** Null restores same-model reviews; absent keeps the current review override. */
+  reviewModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   planGate: Schema.optional(Schema.Boolean),
   reviewGate: Schema.optional(Schema.Boolean),
   runtimeMode: Schema.optional(RuntimeMode),

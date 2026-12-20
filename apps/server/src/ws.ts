@@ -163,6 +163,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "./bots/BotService.ts";
+import * as MasterSwarmService from "./bots/MasterSwarmService.ts";
 import * as BotRoutineService from "./bots/BotRoutineService.ts";
 import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
 import * as Workflows from "./workflows/Workflows.ts";
@@ -3130,6 +3131,8 @@ export const layerWsRpc = (
           workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsAbout]: (input) =>
           workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
+        [WS_METHODS.workflowsStartMasterSwarm]: (input) =>
+          MasterSwarmService.startMasterSwarm(input),
         [WS_METHODS.workflowsAnswer]: (input) =>
           serverAuth.listClientSessions(currentSessionId).pipe(
             Effect.map((sessions) =>

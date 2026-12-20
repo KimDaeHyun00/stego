@@ -1,4 +1,9 @@
-import type { ThemeAppearance } from "./themePalettes.js";
+import {
+  T3_CODE_DARK_THEME_COLORS,
+  T3_CODE_LIGHT_THEME_COLORS,
+  type ThemeAppearance,
+  type ThemeColors,
+} from "./themePalettes.js";
 
 export type ThemePreviewColors = Readonly<{
   canvas: string;
@@ -6,19 +11,32 @@ export type ThemePreviewColors = Readonly<{
   messageAction: string;
 }>;
 
-export const STANDARD_THEME_PREVIEW_COLORS: Readonly<Record<ThemeAppearance, ThemePreviewColors>> =
-  {
-    light: {
-      canvas: "#fcfcfc",
-      accent: "#f4f4f5",
-      messageAction: "#4f46e5",
-    },
-    dark: {
-      canvas: "#0a0a0a",
-      accent: "#1c1c1f",
-      messageAction: "#8b9cff",
-    },
+export type StandardThemePreviewColors = ThemePreviewColors &
+  Readonly<{
+    sidebar: string;
+    surface: string;
+    accentSurface: string;
+    messageSurface: string;
+  }>;
+
+function standardThemePreviewColors(colors: ThemeColors): StandardThemePreviewColors {
+  return {
+    canvas: colors.canvas,
+    accent: colors.accent,
+    messageAction: colors.messageAction,
+    sidebar: colors.sidebar,
+    surface: colors.surface,
+    accentSurface: colors.accentSurface,
+    messageSurface: colors.messageSurface,
   };
+}
+
+export const STANDARD_THEME_PREVIEW_COLORS: Readonly<
+  Record<ThemeAppearance, StandardThemePreviewColors>
+> = {
+  light: standardThemePreviewColors(T3_CODE_LIGHT_THEME_COLORS),
+  dark: standardThemePreviewColors(T3_CODE_DARK_THEME_COLORS),
+};
 
 export type ThemePreviewRenderSpec = Readonly<{
   baseTarget: string;

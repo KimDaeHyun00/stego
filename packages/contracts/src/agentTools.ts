@@ -7,6 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { BotId } from "./bot.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 /**
@@ -104,9 +105,20 @@ export type McpHttpTransport = typeof McpHttpTransport.Type;
 export const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransport]);
 export type McpServerTransport = typeof McpServerTransport.Type;
 
+/** Bots a server may be issued to. Empty means none; `null` explicitly clears a saved restriction. */
+export const McpServerAllowedBots = Schema.Array(BotId);
+export type McpServerAllowedBots = typeof McpServerAllowedBots.Type;
+
 export const McpServerConfig = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
+  /**
+   * Optional server-side assignment. Absent or null keeps the legacy default: every thread may
+   * receive the server. Once set, only threads the server itself attributes to one of these bots
+   * may receive it; an empty array denies every bot. `null` exists so a whole-entry writer can
+   * explicitly clear the restriction while omitted security fields are preserved.
+   */
+  allowedBots: Schema.optionalKey(Schema.NullOr(McpServerAllowedBots)),
 });
 export type McpServerConfig = typeof McpServerConfig.Type;
 
@@ -118,6 +130,8 @@ export type McpServerConfig = typeof McpServerConfig.Type;
 export const McpServerProjectOverride = Schema.Struct({
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: Schema.optionalKey(McpServerTransport),
+  /** An additional restriction only: the effective assignment is its intersection with the environment's. */
+  allowedBots: Schema.optionalKey(Schema.NullOr(McpServerAllowedBots)),
 });
 export type McpServerProjectOverride = typeof McpServerProjectOverride.Type;
 
@@ -160,6 +174,8 @@ export type ThreadToolOverrides = typeof ThreadToolOverrides.Type;
 export interface ResolvedMcpServer {
   readonly name: McpServerName;
   readonly transport: McpServerTransport;
+  /** Present when an assignment restricted issuance; the gateway uses it to keep control of HTTP transport. */
+  readonly allowedBots?: ReadonlyArray<BotId> | undefined;
 }
 
 /** Variables as a provider needs them; a redacted value that never materialized is dropped. */

@@ -34,6 +34,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { watchDirectoryPath } from "../watchDirectoryReplacements.ts";
+import { builtinWorkflows } from "./masterSwarm.ts";
 import { engineTag, text, type WorkflowDefinition } from "./workflow.ts";
 import type * as WorkflowEngine from "./WorkflowEngine.ts";
 import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
@@ -339,9 +340,12 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   >,
   where: string,
   kept: Effect.Effect<boolean>,
+  builtins: ReadonlyArray<WorkflowDefinition> = [],
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const builtinNames = new Set(builtins.map((definition) => definition.name));
+  const userRun = (run: { readonly workflow: string }) => !builtinNames.has(run.workflow);
   const target = path.resolve(where);
   const single = DEFINITION_FILE.test(path.basename(target));
   const directory = single ? path.dirname(target) : target;
@@ -489,6 +493,16 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     if (definitions._tag === "Failure") {
       return { problem: loadProblem(definitions.failure, from, name), helpers } as const;
     }
+    const reserved = definitions.success.find((definition) => builtinNames.has(definition.name));
+    if (reserved !== undefined) {
+      return {
+        problem: {
+          message: `${reserved.name} is a trusted built-in workflow. User definitions cannot use that name.`,
+          file: name,
+        },
+        helpers,
+      } as const;
+    }
     // Alone and with no runs to keep, a file can only be wrong by defining a version twice.
     const twice = definitionProblems([{ name, definitions: definitions.success }], [])[0];
     return twice === undefined
@@ -576,7 +590,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         if (definitions === null) next.delete(name);
         else next.set(name, definitions);
       }
-      problems = definitionProblems(gathered(next), runs, good);
+      problems = definitionProblems(gathered(next), runs.filter(userRun), good);
       for (const { problem, files: involved, clash } of problems) {
         const changing = involved.filter((name) => pending.has(name) && !held.has(name));
         // Between new files that define the same workflow, the first in the folder's order stays.
@@ -605,7 +619,10 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       yield* report;
       return true;
     }
-    const failed = yield* boot(gathered(next).flatMap((file) => file.definitions));
+    const failed = yield* boot([
+      ...builtins,
+      ...gathered(next).flatMap((file) => file.definitions),
+    ]);
     unstarted = failed !== null;
     // Kept pending until an engine runs them, so a retry still checks them against the runs of
     // the definitions that came back.
@@ -637,7 +654,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
 
   yield* lock.withPermits(1)(reload());
   // No file defines anything yet, though runs kept from before may still be read.
-  if (!(yield* Deferred.isDone(ready))) yield* boot([]);
+  if (!(yield* Deferred.isDone(ready))) yield* boot(builtins);
 
   // The folder, not a file: an editor that saves by renaming replaces the file it was watching.
   // Its subfolders too, where shared helpers live, so a helper edit alone reaches the rescan.
@@ -781,7 +798,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   ) {
     const files = new Map(good);
     change(files);
-    return definitionProblems(gathered(files), yield* unfinished, good).map(
+    return definitionProblems(gathered(files), (yield* unfinished).filter(userRun), good).map(
       (entry) => entry.problem,
     );
   });
@@ -1083,6 +1100,7 @@ export const layer = Layer.effectContext(
           Effect.map((rows) => rows.length > 0),
           Effect.orElseSucceed(() => true),
         ),
+        builtinWorkflows,
       ),
       where,
     );

@@ -19,6 +19,7 @@ import {
   type ThreadEnvMode,
   type WorktreeCleanupRules,
 } from "@stego-dev/contracts";
+import { mergeMcpServerAllowedBots } from "./mcpBotAccess.ts";
 import { readCustomModelEntries } from "./model.ts";
 import { isWindowsAbsolutePath, normalizeProjectPathForComparison } from "./path.ts";
 import { fallbackTextGenerationModelSelection } from "./serverSettings.ts";
@@ -213,12 +214,14 @@ function mergeProjectMcpServers(
   if (project === undefined) return environment;
   const merged: Record<string, McpServerConfig> = { ...environment };
   for (const [name, entry] of Object.entries(project)) {
+    const inherited = Object.hasOwn(environment, name) ? environment[name] : undefined;
+    const allowedBots = mergeMcpServerAllowedBots(inherited?.allowedBots, entry.allowedBots);
+    const access = allowedBots === undefined ? {} : { allowedBots };
     if (entry.transport !== undefined) {
-      merged[name] = { enabled: entry.enabled, transport: entry.transport };
+      merged[name] = { enabled: entry.enabled, transport: entry.transport, ...access };
       continue;
     }
-    const inherited = Object.hasOwn(environment, name) ? environment[name] : undefined;
-    if (inherited !== undefined) merged[name] = { ...inherited, enabled: entry.enabled };
+    if (inherited !== undefined) merged[name] = { ...inherited, enabled: entry.enabled, ...access };
   }
   return merged as McpServers;
 }

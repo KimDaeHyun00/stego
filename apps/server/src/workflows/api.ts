@@ -25,3 +25,11 @@ export {
   workflow,
 } from "./workflow.ts";
 export { agent, ask } from "./workflowAgent.ts";
+export {
+  swarm,
+  type SwarmJobOutcome,
+  type SwarmJobPlan,
+  type SwarmOptions,
+  type SwarmPlanInput,
+  type SwarmResult,
+} from "./swarm.ts";

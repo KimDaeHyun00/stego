@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  applyThemePalette,
   getThemeColorsForMode,
   getThemeModes,
   getCustomThemes,
+  getStandardThemeColors,
   getStoredCustomThemeCollection,
   invalidateCustomThemes,
   installCustomTheme,
@@ -35,6 +37,14 @@ function canonical(value: string): string {
   return color;
 }
 
+function channels(value: string): [number, number, number] {
+  return [1, 3, 5].map((index) => Number.parseInt(asHex(value).slice(index, index + 2), 16)) as [
+    number,
+    number,
+    number,
+  ];
+}
+
 function contrastRatio(first: string, second: string): number {
   const toRgb = (value: string) => {
     const hex = asHex(value).slice(1);
@@ -51,6 +61,120 @@ function contrastRatio(first: string, second: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+describe("standard Stego palettes", () => {
+  it.each(["light", "dark"] as const)(
+    "keeps %s mode readable with one action accent",
+    (appearance) => {
+      const colors = getStandardThemeColors(appearance);
+      expect(asHex(colors.canvas)).toBe(appearance === "light" ? "#f4f7fb" : "#08090c");
+      expect(asHex(colors.surface)).toBe(appearance === "light" ? "#fbfdff" : "#101216");
+      expect(asHex(colors.sidebar)).toBe(appearance === "light" ? "#edf2f7" : "#101216");
+      expect(asHex(colors.accent)).toBe("#438cff");
+      expect(Object.values(colors).map(asHex)).not.toContain("#000000");
+      expect(colors.focus).toBe(colors.accent);
+      expect(colors.messageAction).toBe(colors.accent);
+      expect(colors.update).toBe(colors.accent);
+      expect(colors.terminalCursor).toBe(colors.accent);
+
+      expect(contrastRatio(colors.text, colors.canvas)).toBeGreaterThanOrEqual(7);
+      expect(contrastRatio(colors.textMuted, colors.canvas)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(colors.textMuted, colors.canvas)).toBeLessThan(
+        contrastRatio(colors.text, colors.canvas),
+      );
+      expect(contrastRatio(colors.sidebarMutedForeground, colors.sidebar)).toBeLessThan(
+        contrastRatio(colors.sidebarForeground, colors.sidebar),
+      );
+      const readablePairs = [
+        ["toolbarForeground", "toolbar"],
+        ["toolbarControlForeground", "toolbarControl"],
+        ["text", "surface"],
+        ["textMuted", "canvas"],
+        ["mutedForeground", "muted"],
+        ["placeholder", "surfaceRaised"],
+        ["secondaryForeground", "secondary"],
+        ["accentForeground", "accent"],
+        ["updateForeground", "updateSurface"],
+        ["accentSurfaceForeground", "accentSurface"],
+        ["messageForeground", "messageSurface"],
+        ["messageActionForeground", "messageAction"],
+        ["codeForeground", "codeBackground"],
+        ["searchMatchForeground", "searchMatchBackground"],
+        ["searchMatchActiveForeground", "searchMatchActiveBackground"],
+        ["sidebarForeground", "sidebar"],
+        ["sidebarMutedForeground", "sidebar"],
+        ["sidebarMutedForeground", "sidebarRowSelected"],
+        ["terminalForeground", "terminalBackground"],
+        ["errorForeground", "errorSurface"],
+        ["warningForeground", "warningSurface"],
+      ] as const;
+      for (const [foreground, surface] of readablePairs) {
+        expect(contrastRatio(colors[foreground], colors[surface])).toBeGreaterThanOrEqual(4.5);
+      }
+
+      expect(
+        new Set([
+          colors.sidebar,
+          colors.sidebarRowHover,
+          colors.sidebarRowActive,
+          colors.sidebarRowSelected,
+        ]).size,
+      ).toBe(4);
+      expect(contrastRatio(colors.sidebarRowActive, colors.sidebar)).toBeGreaterThan(
+        contrastRatio(colors.sidebarRowHover, colors.sidebar),
+      );
+      expect(contrastRatio(colors.sidebarRowSelected, colors.sidebar)).toBeGreaterThan(
+        contrastRatio(colors.sidebarRowActive, colors.sidebar),
+      );
+      const [errorRed, errorGreen, errorBlue] = channels(colors.error);
+      expect(errorRed).toBeGreaterThan(errorGreen * 2);
+      expect(errorRed).toBeGreaterThan(errorBlue * 2);
+      const [warningRed, warningGreen, warningBlue] = channels(colors.warning);
+      expect(warningRed).toBeGreaterThan(warningBlue);
+      expect(warningGreen).toBeGreaterThan(warningBlue);
+    },
+  );
+
+  it("paints standard colors through the app theme token API", () => {
+    const properties = new Map<string, string>();
+    const documentElement = {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty: (name: string, value: string) => {
+          properties.set(name, value);
+        },
+        removeProperty: (name: string) => {
+          properties.delete(name);
+        },
+      },
+    };
+    vi.stubGlobal("document", { documentElement });
+    vi.stubGlobal("window", {
+      localStorage: { getItem: () => null },
+    });
+
+    try {
+      applyThemePalette("system", "dark");
+      expect(documentElement.dataset.themeId).toBe("dark");
+      expect(properties.get("--app-theme-canvas")).toBe(getStandardThemeColors("dark").canvas);
+      expect(properties.get("--app-theme-accent")).toBe(getStandardThemeColors("dark").accent);
+      expect(properties.get("--app-theme-sidebar-row-selected")).toBe(
+        getStandardThemeColors("dark").sidebarRowSelected,
+      );
+
+      applyThemePalette("system", "light");
+      expect(documentElement.dataset.themeId).toBe("light");
+      expect(properties.get("--app-theme-canvas")).toBe(getStandardThemeColors("light").canvas);
+      expect(properties.get("--app-theme-accent")).toBe(getStandardThemeColors("light").accent);
+      expect(properties.get("--app-theme-sidebar-row-selected")).toBe(
+        getStandardThemeColors("light").sidebarRowSelected,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      invalidateCustomThemes();
+    }
+  });
+});
+
 describe("theme files", () => {
   it("gives canonically equivalent names the same id", () => {
     expect(themeIdFromName("Cafe\u0301 Noir")).toBe(themeIdFromName("Caf\u00e9 Noir"));
@@ -66,12 +190,6 @@ describe("theme files", () => {
       ["light", "#111827", "#8ab4f8"],
       ["dark", "#f5ecf5", "#a84370"],
     ];
-    const channels = (value: string) =>
-      [1, 3, 5].map((index) => Number.parseInt(asHex(value).slice(index, index + 2), 16)) as [
-        number,
-        number,
-        number,
-      ];
     for (const [appearance, canvas, accent] of seeds) {
       const colors = createVividThemeColors(appearance, canvas, accent);
       expect(colors.canvas).toMatch(/^oklch\(/);

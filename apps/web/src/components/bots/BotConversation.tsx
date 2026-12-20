@@ -122,7 +122,7 @@ function RuntimeRequestCards({
       {requests.pendingApprovals.map((approval) => (
         <section
           key={approval.requestId}
-          className="self-start rounded-xl border border-warning/35 bg-warning-surface px-3 py-2.5"
+          className="self-start rounded-lg border border-warning/30 bg-warning-surface px-3 py-2"
         >
           <p className="text-xs font-medium text-warning-foreground">
             {gt`The bot is asking for permission`}
@@ -146,7 +146,7 @@ function RuntimeRequestCards({
       ))}
       {pending && question && progress ? (
         <form
-          className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3"
+          className="flex min-w-0 flex-col gap-2 rounded-xl border border-border/70 p-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (canOperate && !busy) requests.onAdvanceActivePendingUserInput();
@@ -263,7 +263,7 @@ function UserBubble({
   if (text.trim().length === 0 && (attachments === undefined || attachments.length === 0))
     return null;
   return (
-    <div className="group flex max-w-[85%] items-start gap-1.5 self-end">
+    <div className="group flex max-w-[88%] items-start gap-1.5 self-end">
       {viewWork !== undefined ? (
         <BubbleAction
           label={viewWork.label}
@@ -279,8 +279,8 @@ function UserBubble({
       ) : null}
       <div
         className={cn(
-          "min-w-0 rounded-2xl bg-muted px-3.5 py-2",
-          "text-sm leading-relaxed whitespace-pre-wrap text-foreground",
+          "min-w-0 rounded-2xl bg-message px-3.5 py-2",
+          "text-sm leading-relaxed whitespace-pre-wrap text-message-foreground",
         )}
       >
         {text}
@@ -289,7 +289,7 @@ function UserBubble({
             {attachments.map((attachment) => (
               <span
                 key={attachment.id}
-                className="inline-flex max-w-full items-center gap-1 rounded-md bg-background/60 px-1.5 py-0.5 text-xs text-muted-foreground"
+                className="inline-flex max-w-full items-center gap-1 rounded-md border border-border/50 bg-background/45 px-1.5 py-0.5 text-xs text-muted-foreground"
               >
                 <PaperclipIcon className="size-3 shrink-0" aria-hidden />
                 <span className="truncate">{attachment.name}</span>
@@ -305,7 +305,7 @@ function UserBubble({
 function BotMarkdown({ text, streaming }: { readonly text: string; readonly streaming: boolean }) {
   if (text.trim().length === 0) return null;
   return (
-    <div className="max-w-[85%] self-start text-sm leading-relaxed text-foreground/95">
+    <div className="max-w-[92%] self-start text-sm leading-relaxed text-foreground/95">
       <ChatMarkdown
         text={text}
         previewMarkdownFences
@@ -372,7 +372,7 @@ function StreamingChatText({
 }
 
 function StatusLine({ children }: { readonly children: ReactNode }) {
-  return <p className="self-start text-xs text-muted-foreground/80 italic">{children}</p>;
+  return <p className="self-start text-xs leading-5 text-muted-foreground">{children}</p>;
 }
 
 const PINNED_THRESHOLD_PX = 80;
@@ -570,7 +570,7 @@ export function BotConversation({
     >
       <div
         ref={contentRef}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-5 py-4 sm:px-6"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-3 py-4 sm:px-5"
       >
         {tasks.map((task) => {
           const artifact = (() => {
@@ -641,7 +641,7 @@ export function BotConversation({
                           <button
                             type="button"
                             onClick={() => onReply(task)}
-                            className="cursor-pointer rounded-md border border-border/70 px-2 py-0.5 text-xs font-medium text-foreground transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-hidden"
+                            className="cursor-pointer rounded-md border border-primary/30 px-2 py-0.5 text-xs font-medium text-primary transition-colors motion-reduce:transition-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-hidden"
                           >
                             {gt`Reply`}
                           </button>
@@ -686,11 +686,7 @@ export function BotConversation({
           return (
             <div
               key={task.id}
-              className={
-                selectedTaskId === task.id
-                  ? "flex min-w-0 flex-col gap-3 rounded-xl ring-2 ring-stego-cobalt/50"
-                  : "flex min-w-0 flex-col gap-3 rounded-xl"
-              }
+              className="relative flex min-w-0 flex-col gap-2"
               data-bot-task-id={task.id}
             >
               <TaskProvenance

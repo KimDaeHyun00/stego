@@ -5,6 +5,7 @@ import type {
   BotTaskUsage,
   BotUsageSummary,
   EnvironmentId,
+  ModelSelection,
   RuntimeMode,
 } from "@stego-dev/contracts";
 import {
@@ -30,6 +31,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { serverEnvironment } from "~/state/server";
+import { usesWriterModelForReview } from "~/state/bots";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomValue } from "@effect/atom-react";
 
@@ -382,6 +384,7 @@ export function BotSettingsSheet({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
+  const [savingReviewModel, setSavingReviewModel] = useState(false);
 
   const reportFailure = (title: string, result: unknown) => {
     if (isAtomCommandInterrupted(result as never)) return;
@@ -579,6 +582,17 @@ export function BotSettingsSheet({
     });
     setSavingModel(false);
     if (result._tag !== "Success") reportFailure(gt`Could not update the model.`, result);
+  };
+
+  const setReviewModel = async (selection: ModelSelection | null) => {
+    if (savingReviewModel) return;
+    setSavingReviewModel(true);
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, reviewModelSelection: selection },
+    });
+    setSavingReviewModel(false);
+    if (result._tag !== "Success") reportFailure(gt`Could not update the review model.`, result);
   };
 
   const setMaster = async (master: boolean) => {
@@ -865,6 +879,32 @@ export function BotSettingsSheet({
                       value={bot.modelSelection}
                       disabled={!editable || savingModel}
                       onChange={(selection) => void setModel(selection)}
+                    />
+                  </span>
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-3 px-3 py-2.5">
+                  <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
+                    <ScanSearchIcon aria-hidden className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm leading-5 break-words text-foreground">
+                      <T>Review model</T>
+                    </span>
+                    <span className="block text-xs leading-4 break-words text-muted-foreground">
+                      {usesWriterModelForReview(bot) ? (
+                        <T>Same as the writer, in a fresh thread</T>
+                      ) : (
+                        <T>Pinned for every fresh-thread review</T>
+                      )}
+                    </span>
+                  </span>
+                  <span className="ml-auto flex min-w-0 max-w-full items-center">
+                    <BotModelPicker
+                      environmentId={environmentId}
+                      projectId={bot.projectId}
+                      value={bot.reviewModelSelection ?? null}
+                      disabled={!editable || savingReviewModel}
+                      onChange={(selection) => void setReviewModel(selection)}
                     />
                   </span>
                 </div>

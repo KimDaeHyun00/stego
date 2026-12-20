@@ -12,12 +12,16 @@ import { ArrowUpIcon, ChevronDownIcon, CircleCheckIcon, XIcon } from "lucide-rea
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 import { botRuntimeWaits, pendingBotRequests, type BotWaitShell } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { isAtomCommandInterrupted } from "@stego-dev/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
+import { StegoMark } from "../StegoMark";
+import { StegoHorizon } from "../StegoHorizon";
+import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { Spinner } from "../ui/spinner";
@@ -74,9 +78,9 @@ function HomeTaskRow({
       <button
         type="button"
         onClick={() => onOpen(task)}
-        className="flex w-full cursor-pointer items-start gap-3 px-3 py-2.5 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset"
+        className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset active:bg-muted"
       >
-        <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-7" />
+        <BotAvatar hue={bot.avatarHue} still className="size-8" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
@@ -85,7 +89,11 @@ function HomeTaskRow({
             <span
               className={cn(
                 "max-w-32 shrink-0 truncate text-xs",
-                attention ? "font-medium text-foreground" : "sr-only",
+                attention
+                  ? task.status === "awaiting_approval"
+                    ? "font-medium text-warning-foreground"
+                    : "font-medium text-info-foreground"
+                  : "sr-only",
               )}
             >
               {statusLabel}
@@ -118,8 +126,8 @@ function HomeTaskSection({
   if (tasks.length === 0) return null;
   const ordered = tasks.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
   return (
-    <section className="flex flex-col gap-1.5">
-      <div className="flex items-baseline gap-2 px-3">
+    <section className="flex flex-col gap-2 border-t border-border/70 pt-4">
+      <div className="flex items-baseline gap-2 px-2">
         <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
         <span className="text-xs text-muted-foreground/70 tabular-nums">{tasks.length}</span>
       </div>
@@ -203,8 +211,8 @@ function HomeSuggestionsSection({
   };
 
   return (
-    <section className="flex flex-col gap-1.5">
-      <div className="flex items-baseline gap-2 px-3">
+    <section className="flex flex-col gap-2 border-t border-border/70 pt-4">
+      <div className="flex items-baseline gap-2 px-2">
         <h2 className="text-xs font-medium text-muted-foreground">
           <T>Up next</T>
         </h2>
@@ -219,9 +227,9 @@ function HomeSuggestionsSection({
             <li key={suggestion.id} className="list-none">
               <div
                 aria-busy={busy}
-                className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-3 transition-colors motion-reduce:transition-none hover:bg-muted/50"
+                className="flex flex-wrap items-start gap-x-3 gap-y-2 rounded-xl px-2 py-3 transition-colors motion-reduce:transition-none hover:bg-muted/60"
               >
-                <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-7" />
+                <BotAvatar hue={bot.avatarHue} still className="mt-0.5 size-8" />
                 <div className="min-w-36 flex-1 sm:min-w-0">
                   <p className="truncate text-sm font-medium text-foreground">{bot.name}</p>
                   <p className="mt-0.5 line-clamp-2 break-words text-sm leading-5 text-foreground/85">
@@ -241,23 +249,24 @@ function HomeSuggestionsSection({
                   </details>
                 </div>
                 <div className="ml-auto flex shrink-0 items-center gap-1">
-                  <button
+                  <Button
                     type="button"
+                    size="sm"
                     disabled={busy}
                     onClick={() => void act(suggestion, "start")}
-                    className="flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-full px-2.5 text-xs font-medium text-foreground/80 outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:min-w-7"
                   >
                     <T>Start</T>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="ghost-muted"
+                    size="icon-sm"
                     disabled={busy}
                     aria-label={gt`Dismiss the suggestion`}
                     onClick={() => void act(suggestion, "dismiss")}
-                    className="flex size-11 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40 sm:size-7"
                   >
                     <XIcon className="size-3.5" aria-hidden />
-                  </button>
+                  </Button>
                 </div>
               </div>
             </li>,
@@ -343,8 +352,8 @@ function HomeBurnSection({
   if (rows.length === 0 && totalTokens === 0) return null;
 
   return (
-    <section className="flex flex-col gap-1.5">
-      <div className="flex items-baseline gap-2 px-1">
+    <section className="flex flex-col gap-2 border-t border-border/70 pt-4">
+      <div className="flex items-baseline gap-2 px-2">
         <h2 className="text-xs font-medium text-muted-foreground">
           <T>Burn, last 14 days</T>
         </h2>
@@ -355,7 +364,7 @@ function HomeBurnSection({
           {formatBoardWall(totalWallMs)}
         </span>
       </div>
-      <div className="rounded-2xl border border-border bg-card px-3 py-3">
+      <div className="rounded-xl border border-border/70 bg-card px-4 py-4">
         <div
           role="img"
           aria-label={gt`Daily cost over the last 14 days`}
@@ -373,10 +382,10 @@ function HomeBurnSection({
                     "w-full rounded-sm",
                     day.costUsd > 0
                       ? day.unratedTurnCount > 0
-                        ? "bg-stego-cobalt/45"
-                        : "bg-stego-cobalt/80 group-hover:bg-stego-cobalt"
+                        ? "bg-primary/45"
+                        : "bg-primary/80 group-hover:bg-primary"
                       : unpricedActivity
-                        ? "bg-stego-cobalt/25"
+                        ? "bg-primary/25"
                         : "bg-foreground/10",
                   )}
                   style={{ height: `${Math.round(height)}px` }}
@@ -435,6 +444,7 @@ export function BotsHome({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
+  const showDefaultHorizon = useEnvironmentIdentificationMode() === "artwork";
   const activeBots = bots.filter((bot) => bot.archivedAt === null);
   const botsById = new Map(bots.map((bot) => [bot.id, bot] as const));
   const activeBotIds = new Set(activeBots.map((bot) => bot.id));
@@ -501,24 +511,48 @@ export function BotsHome({
   const inputDisabled = !canEnqueue || pickedBot === undefined || sending;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-gutter-both">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-7 px-4 py-8 sm:gap-8 sm:px-6 sm:py-12">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-balance text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-            <T>Hand it off.</T>
-            <br />
-            <span className="text-stego-cobalt">
-              <T>Come back to answers.</T>
-            </span>
-          </h1>
-          <p className="max-w-md text-sm leading-6 text-muted-foreground">
-            <T>Your bots work through their queues in parallel. The answers wait here.</T>
-          </p>
-        </div>
+    <div
+      data-bots-home=""
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background scrollbar-gutter-both max-md:pt-(--workspace-topbar-height)"
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-6 sm:px-8 sm:py-10">
+        <header
+          className={cn(
+            "flex flex-col gap-2",
+            showDefaultHorizon
+              ? "relative min-h-36 justify-end overflow-hidden rounded-3xl border border-border/70 bg-card px-4 py-5 sm:min-h-[200px] sm:px-6"
+              : "border-b border-border/70 pb-6",
+          )}
+        >
+          {showDefaultHorizon ? (
+            <div className="pointer-events-none absolute inset-0 max-sm:bottom-auto max-sm:aspect-[4/1] max-sm:[-webkit-mask-image:linear-gradient(to_bottom,black_0%,black_62%,transparent_100%)] max-sm:[mask-image:linear-gradient(to_bottom,black_0%,black_62%,transparent_100%)]">
+              <StegoHorizon variant="banner" />
+            </div>
+          ) : null}
+          <div
+            className={cn(
+              "relative z-10 flex flex-col gap-2",
+              showDefaultHorizon && "sm:max-w-[58%]",
+            )}
+          >
+            <div className="flex items-center gap-2">
+              <StegoMark className="size-5 shrink-0 text-muted-foreground" />
+              <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                <T>Bots</T>
+              </h1>
+            </div>
+            <p className="max-w-xl break-keep text-sm leading-6 text-foreground/85">
+              <T>
+                Bots are named teammates you hand work to. Each one runs its tasks one at a time, in
+                the order you send them.
+              </T>
+            </p>
+          </div>
+        </header>
 
         <form
           aria-busy={sending}
-          className="flex flex-wrap items-center gap-1.5 rounded-3xl border border-border bg-card p-1.5 shadow-composer focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring dark:shadow-composer-dark sm:gap-2"
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-card p-2 shadow-composer focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring dark:shadow-composer-dark"
           onSubmit={(event) => {
             event.preventDefault();
             void send();
@@ -531,7 +565,7 @@ export function BotsHome({
                   type="button"
                   disabled={activeBots.length === 0}
                   aria-label={pickerOpen ? gt`Close the bot picker` : gt`Choose the bot to assign`}
-                  className="flex h-11 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-muted/70 pl-1.5 pr-2 text-sm font-medium text-foreground outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-auto sm:max-w-44"
+                  className="flex h-11 w-full min-w-0 cursor-pointer items-center gap-2 rounded-xl bg-muted/60 px-2 text-sm font-medium text-foreground outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:w-auto sm:max-w-44"
                 />
               }
             >
@@ -563,7 +597,7 @@ export function BotsHome({
                     </span>
                   </span>
                   {bot.id === pickedBotId ? (
-                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-foreground" />
+                    <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
                   ) : null}
                 </MenuItem>
               ))}
@@ -576,16 +610,17 @@ export function BotsHome({
             onChange={(event) => setDraft(event.currentTarget.value)}
             placeholder={gt`What should happen?`}
             aria-label={gt`Describe the work to assign`}
-            className="h-11 min-w-0 flex-1 bg-transparent text-base text-foreground outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:text-sm"
+            className="h-11 min-w-0 flex-1 bg-transparent px-1 text-base text-foreground outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 sm:text-sm"
           />
-          <button
+          <Button
             type="submit"
+            size="icon-xl"
             disabled={inputDisabled || draft.trim() === ""}
             aria-label={gt`Assign the work`}
-            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground text-background outline-hidden ring-ring transition-opacity motion-reduce:transition-none hover:opacity-85 focus-visible:ring-2 focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-40 sm:size-10"
+            className="shrink-0"
           >
             {sending ? <Spinner size="md" /> : <ArrowUpIcon className="size-4" aria-hidden />}
-          </button>
+          </Button>
         </form>
 
         <div className="flex flex-col gap-6">
@@ -619,11 +654,15 @@ export function BotsHome({
             statusLabel={() => gt`In line`}
             onOpen={openTask}
           />
-          {groups.needsYou.length === 0 &&
-          groups.inProgress.length === 0 &&
-          groups.queued.length === 0 &&
-          !hasPendingSuggestions ? (
-            <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground/80">
+          {activeBots.length === 0 ? (
+            <p className="border-t border-border/70 pt-4 text-xs leading-5 text-muted-foreground">
+              <T>No active bots. Unarchive one or create a new bot to assign work.</T>
+            </p>
+          ) : groups.needsYou.length === 0 &&
+            groups.inProgress.length === 0 &&
+            groups.queued.length === 0 &&
+            !hasPendingSuggestions ? (
+            <p className="flex items-center gap-2 border-t border-border/70 pt-4 text-xs text-muted-foreground/80">
               <CircleCheckIcon className="size-3.5" aria-hidden />
               <T>Nothing in flight. Assign something above.</T>
             </p>

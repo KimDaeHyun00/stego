@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
+  type CSSProperties,
   type DragEvent as ReactDragEvent,
   type RefObject,
 } from "react";
@@ -454,8 +455,10 @@ export function BotComposer({
   const placeholder = gt`Message ${{ bot: bot.name }}`;
 
   return (
-    <ComposerSurface.Shell>
-      <ComposerSurface.Host>
+    <ComposerSurface.Shell
+      style={{ "--chat-composer-glass-surface": "var(--card)" } as CSSProperties}
+    >
+      <ComposerSurface.Host className="focus-within:after:border-primary/60">
         {attachmentsEnabled ? (
           <ComposerAttachInput ref={fileInputRef} onPickFiles={(files) => void stageFiles(files)} />
         ) : null}
@@ -473,15 +476,32 @@ export function BotComposer({
           }}
         >
           <div data-chat-composer-main-surface="true">
-            <div data-chat-composer-surface="true" className="rounded-2xl">
+            <div
+              data-chat-composer-surface="true"
+              className="rounded-2xl"
+              data-inline-prompt={
+                (replyTo === null &&
+                  !draft.text.includes("\n") &&
+                  draft.attachments.length === 0 &&
+                  !draft.preparing &&
+                  !speech.blocksSubmission &&
+                  !speech.freezesEditor) ||
+                undefined
+              }
+            >
               <ComposerSurface.Body
                 ref={(node) => {
                   setComposerMenuAnchor(node);
                 }}
-                className="px-4 pt-4 pb-2.5 sm:px-5 sm:pt-5"
+                className="px-3.5 sm:px-4"
               >
                 {replyTo !== null ? (
-                  <div className="mb-2 flex items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5">
+                  <div
+                    className={cn(
+                      "mb-2 flex items-center gap-2 rounded-lg py-1 pr-1 pl-2.5",
+                      replyStale ? "bg-warning-surface" : "bg-foreground/5",
+                    )}
+                  >
                     <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
                       {replyStale
                         ? gt`Answered elsewhere. Cancel to write a normal message.`
@@ -537,6 +557,7 @@ export function BotComposer({
                   contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
                   skills={[]}
                   disabled={locked || speech.freezesEditor}
+
                   placeholder={placeholder}
                   ariaLabel={placeholder}
                   suggestionListId={menuOpen ? listId : undefined}
@@ -550,13 +571,15 @@ export function BotComposer({
                   onCommandKeyDown={onCommandKeyDown}
                 />
               </ComposerSurface.Body>
-              <ComposerSurface.Footer className="gap-1 px-2 pt-1 pb-2.5 @max-[26rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3 sm:pb-3">
+              <ComposerSurface.Footer className="gap-1 px-2 @max-[26rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3">
                 {attachmentsEnabled ? (
-                  <ComposerAttachButton
-                    onOpenPicker={() => {
-                      if (!locked) fileInputRef.current?.click();
-                    }}
-                  />
+                  <div data-composer-attach="">
+                    <ComposerAttachButton
+                      onOpenPicker={() => {
+                        if (!locked) fileInputRef.current?.click();
+                      }}
+                    />
+                  </div>
                 ) : null}
                 {replyTo === null ? (
                   <Menu>
@@ -609,9 +632,9 @@ export function BotComposer({
                     </MenuPopup>
                   </Menu>
                 ) : null}
-                <span className="min-w-0 flex-1" />
+                <span data-composer-spacer="" className="min-w-0 flex-1" />
                 {canSetModel ? (
-                  <span className="flex min-w-0 shrink items-center @max-[26rem]:shrink-0 @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-14">
+                  <span className="flex min-w-0 shrink items-center @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker]]:max-w-20 @max-[18rem]:[&_[data-chat-provider-model-picker]]:max-w-14">
                     <BotModelPicker
                       environmentId={environmentId}
                       projectId={bot.projectId}

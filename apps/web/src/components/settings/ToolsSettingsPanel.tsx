@@ -68,8 +68,8 @@ const SUBGRID_ROW =
   "@min-[42rem]/tools-table:col-span-full @min-[42rem]/tools-table:grid-cols-subgrid @min-[42rem]/tools-table:gap-x-4";
 
 /**
- * Settings → Tools: the environment's own MCP servers, which every agent there gets, the sign-ins
- * T3 holds for them, and the servers agents load from their own configs, ready to add.
+ * Settings → Tools: the environment's own MCP servers, the sign-ins T3 holds for them, and the
+ * servers agents load from their own configs, ready to add.
  */
 export function ToolsSettingsPanel() {
   const gt = useGT();
@@ -703,12 +703,12 @@ function mcpServerNoteCopy(
     case "headers":
       return {
         label: gt({ context: "MCP server authenticates via custom HTTP headers" })`Uses headers`,
-        detail: gt`Uses the headers set here. Every agent gets it.`,
+        detail: gt`Uses the headers set here.`,
       };
     case "no-sign-in":
       return {
         label: gt({ context: "MCP server needs no OAuth sign-in" })`No sign-in`,
-        detail: gt`Needs no sign-in. Every agent gets it.`,
+        detail: gt`Needs no sign-in.`,
       };
     case "local":
       return {
@@ -875,7 +875,7 @@ function AgentMcpServerRows({
         <SelectTrigger aria-label={gt`Show servers from`} className="min-w-40" size="sm">
           <SelectValue>
             {shown === "all" ? (
-              <T>All agents</T>
+              <T>All sources</T>
             ) : (
               <AgentOption source={agents.find((source) => source.driver === shown)} />
             )}
@@ -883,7 +883,7 @@ function AgentMcpServerRows({
         </SelectTrigger>
         <SelectPopup>
           <SelectItem value="all">
-            <T>All agents</T>
+            <T>All sources</T>
           </SelectItem>
           {agents.map((source) => (
             <SelectItem key={source.driver} value={source.driver}>

@@ -37,14 +37,71 @@ export interface WorkflowDiagramWindow {
   readonly hiddenSteps: number;
 }
 
+export interface WorkflowDiagramSwarmState {
+  readonly tone: WorkflowDiagramTone;
+  readonly count: number;
+  readonly retries: number;
+  readonly key: string;
+  readonly wave: number;
+}
+
 // Past this many waves the middle of the run folds away; both ends of the story stay visible.
 const WAVES_SHOWN = 12;
 const HEAD_WAVES = 4;
 const TAIL_WAVES = 6;
+const SWARM_ORDER: ReadonlyArray<WorkflowDiagramTone> = [
+  "working",
+  "quiet",
+  "input",
+  "failed",
+  "done",
+];
+const MASTER_SWARM_JOB_STEP_PREFIX = "dispatch/job/";
+
+export function masterSwarmJobIdFromStepName(name: string): string | null {
+  if (!name.startsWith(MASTER_SWARM_JOB_STEP_PREFIX)) return null;
+  const encoded = name.slice(MASTER_SWARM_JOB_STEP_PREFIX.length);
+  if (encoded === "") return null;
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
+}
+
+export function workflowDiagramIsMasterSwarm(
+  rows: ReadonlyArray<WorkflowFeedRow>,
+  loose: ReadonlyArray<{ readonly kind?: string | undefined }> = [],
+): boolean {
+  if (loose.some((question) => question.kind === "master-swarm-plan")) return true;
+  let plan = false;
+  let validation = false;
+  const see = (name: string, kind: string) => {
+    plan ||= name === "plan" && kind === "agent";
+    validation ||= plan && name === "validate-plan" && kind === "step";
+  };
+  for (const row of rows) {
+    if (row.kind === "quick") {
+      for (const step of row.steps) see(step.name, step.kind);
+      continue;
+    }
+    const beats = row.kind === "together" ? row.beats : [row];
+    for (const beat of beats) see(beat.name, beat.kind);
+  }
+  return validation;
+}
 
 const wholeSeconds = (ms: number) => Math.max(1000, Math.round(ms / 1000) * 1000);
 
-const toneOf = (beat: WorkflowBeat, asks: boolean): WorkflowDiagramTone => {
+const stepKey = (name: string) => `step:${name}`;
+const quickKey = (steps: ReadonlyArray<{ readonly name: string }>) =>
+  `quick:${steps[0]?.name ?? "quick"}`;
+const questionKey = (name: string) => `question:${name}`;
+
+const toneOf = (
+  beat: Pick<WorkflowBeat, "kind" | "status">,
+  asks: boolean,
+): WorkflowDiagramTone => {
   if (beat.status === "failed") return "failed";
   if (beat.status !== "running") return "done";
   if (asks || beat.kind === "ask") return "input";
@@ -55,7 +112,7 @@ const toneOf = (beat: WorkflowBeat, asks: boolean): WorkflowDiagramTone => {
 const nodeOf = (beat: WorkflowBeat, asks: boolean): WorkflowDiagramNode => {
   const live = beat.status === "running";
   return {
-    key: `step:${beat.name}`,
+    key: stepKey(beat.name),
     kind: beat.kind,
     name: beat.name,
     names: [beat.name],
@@ -87,13 +144,13 @@ export function workflowDiagramWaves(input: {
   const waves: WorkflowDiagramWave[] = [];
   for (const row of input.rows) {
     if (row.kind === "quick") {
-      const first = row.steps[0]?.name ?? "quick";
+      const key = quickKey(row.steps);
       waves.push({
-        key: `quick:${first}`,
+        key,
         parallel: false,
         nodes: [
           {
-            key: `quick:${first}`,
+            key,
             kind: "quick",
             name: row.steps.map((step) => step.name).join(" · "),
             names: row.steps.map((step) => step.name),
@@ -130,7 +187,7 @@ export function workflowDiagramWaves(input: {
       nodes: input.loose.map((question) => {
         const startMs = Date.parse(question.askedAt);
         return {
-          key: `question:${question.name}`,
+          key: questionKey(question.name),
           kind: "ask" as const,
           name: question.name,
           names: [question.name],
@@ -146,6 +203,50 @@ export function workflowDiagramWaves(input: {
     });
   }
   return waves;
+}
+
+export function workflowDiagramSwarm(input: {
+  readonly rows: ReadonlyArray<WorkflowFeedRow>;
+  readonly questions: ReadonlyArray<string>;
+  readonly loose: ReadonlyArray<{ readonly name: string }>;
+}): ReadonlyArray<WorkflowDiagramSwarmState> {
+  const open = new Set(input.questions);
+  const states = new Map<WorkflowDiagramTone, WorkflowDiagramSwarmState>();
+  const note = (tone: WorkflowDiagramTone, key: string, wave: number, attempts: number): void => {
+    const retries = Math.max(0, attempts - 1);
+    const state = states.get(tone);
+    if (state === undefined) {
+      states.set(tone, { tone, count: 1, retries, key, wave });
+      return;
+    }
+    states.set(tone, {
+      tone,
+      count: state.count + 1,
+      retries: state.retries + retries,
+      key,
+      wave,
+    });
+  };
+  input.rows.forEach((row, wave) => {
+    if (row.kind === "quick") {
+      const key = quickKey(row.steps);
+      for (const step of row.steps) {
+        note(toneOf(step, open.has(step.name)), key, wave, step.attempts);
+      }
+      return;
+    }
+    const beats = row.kind === "together" ? row.beats : [row];
+    for (const beat of beats) {
+      note(toneOf(beat, open.has(beat.name)), stepKey(beat.name), wave, beat.attempts);
+    }
+  });
+  for (const question of input.loose) {
+    note("input", questionKey(question.name), input.rows.length, 1);
+  }
+  return SWARM_ORDER.flatMap((tone) => {
+    const state = states.get(tone);
+    return state === undefined ? [] : [state];
+  });
 }
 
 /**

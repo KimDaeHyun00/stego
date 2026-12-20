@@ -135,7 +135,8 @@ export class TaskFolders extends Context.Service<
     }) => Effect.Effect<TaskFolderPlan | null, TaskFolderError>;
     /**
      * Creates the folder and every worktree on one branch name, which is `branch` unless a
-     * selected repository already has it. A failure removes what this call created.
+     * selected repository already has it. A failure removes clean checkouts this call positively
+     * owns and keeps dirty or conflicting artifacts in place.
      */
     readonly create: (input: {
       readonly plan: TaskFolderPlan;
@@ -936,8 +937,8 @@ const make = Effect.gen(function* () {
   const removeLocked = Effect.fn("TaskFolders.remove")(function* (
     taskFolder: TaskFolder,
     input: Omit<Parameters<TaskFolders["Service"]["remove"]>[0], "root">,
-    /** Repositories whose `deleteBranch` is not this folder's to delete. */
-    keepBranchIn: ReadonlySet<string> = new Set(),
+    /** Repositories whose branch existed before creation; their checkouts and branches are not this folder's to remove. */
+    unownedBranchIn: ReadonlySet<string> = new Set(),
     /** False when the folder's layout command never started: nothing to tear down. */
     laidOut = !neverLaidOut.has(taskFolder.root),
   ) {
@@ -1014,11 +1015,14 @@ const make = Effect.gen(function* () {
         kept.push({ path: checkout.worktreePath, reason: keep });
         return false;
       }
-      return yield* removeCheckout(
-        checkout,
-        force,
-        keepBranchIn.has(checkout.repositoryPath) ? undefined : input.deleteBranch,
-      ).pipe(
+      if (unownedBranchIn.has(checkout.repositoryPath)) {
+        kept.push({
+          path: checkout.worktreePath,
+          reason: "is on a branch this folder did not make",
+        });
+        return false;
+      }
+      return yield* removeCheckout(checkout, force, input.deleteBranch).pipe(
         Effect.as(true),
         Effect.tap(() => Effect.sync(() => removed.push(checkout.worktreePath))),
         Effect.catch((cause) =>
@@ -1398,7 +1402,7 @@ const make = Effect.gen(function* () {
               removeLocked(
                 current(),
                 {
-                  force: true,
+                  force: false,
                   forget: true,
                   deleteBranch: branch,
                   projectCommands: input.projectCommands,
@@ -1413,9 +1417,9 @@ const make = Effect.gen(function* () {
                 : Effect.logWarning("A failed task folder was not fully removed", { root, kept }),
             ),
             Effect.ignoreCause({ log: true }),
-            // A checkout the layout command made and this service refused was deleted as files.
-            // Only then: a prune can delete a concurrent `git worktree add`'s folder before Git
-            // locks it, failing the creation that won the branch.
+            // A checkout the layout command made and this service refused stays in place.
+            // A prune can delete a concurrent `git worktree add`'s folder before Git locks it,
+            // failing the creation that won the branch.
             Effect.andThen(
               layoutStarted
                 ? Effect.forEach(

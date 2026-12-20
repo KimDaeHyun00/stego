@@ -79,4 +79,30 @@ describe("WebSocket RPC contracts", () => {
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
   });
+
+  it("validates master swarm start input at the RPC boundary", () => {
+    const startMasterSwarm = WsRpcGroup.requests.get(WS_METHODS.workflowsStartMasterSwarm);
+    if (startMasterSwarm === undefined) {
+      throw new Error("workflows.startMasterSwarm is not registered");
+    }
+    const decode = Schema.decodeUnknownExit(startMasterSwarm.payloadSchema);
+    const request = {
+      botId: "bot:master",
+      request: "Split the migration.",
+      baseRef: "main",
+      idempotencyKey: "swarm-key",
+    };
+
+    expect(Exit.isSuccess(decode(request))).toBe(true);
+    for (const patch of [
+      { request: " " },
+      { baseRef: " " },
+      { idempotencyKey: " " },
+      { request: "" },
+      { baseRef: "" },
+      { idempotencyKey: "" },
+    ]) {
+      expect(Exit.isFailure(decode({ ...request, ...patch }))).toBe(true);
+    }
+  });
 });

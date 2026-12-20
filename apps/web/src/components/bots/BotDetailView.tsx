@@ -21,10 +21,12 @@ import {
   ChevronRightIcon,
   CircleStopIcon,
   CircleXIcon,
+  MessageSquareIcon,
   MoreHorizontalIcon,
   PanelRightIcon,
   PencilIcon,
   SettingsIcon,
+  WaypointsIcon,
 } from "lucide-react";
 import {
   useEffect,
@@ -33,12 +35,14 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
 import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotSettingsSheet } from "./BotSettingsSheet";
+import { BotSwarmPanel } from "./BotSwarmPanel";
 import { BotWorkPanel } from "./BotWorkPanel";
+import { readBotDetailSurface, rememberBotDetailSurface } from "./masterSwarm.logic";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { usePanelAnimationSettings } from "~/panelAnimations";
 
@@ -59,7 +63,6 @@ import {
   patchBotDraft,
 } from "~/state/bots";
 import { workspaceRelativeFilePath } from "@stego-dev/shared/path";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { rememberLastBotId, type BotsSearch } from "./BotsPage";
 import { useProjects, useQuietThreadProjection, useThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
@@ -75,6 +78,14 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../ui/empty";
 import {
   Menu,
   MenuCheckboxItem,
@@ -107,9 +118,9 @@ function reportBotActionFailure(result: AtomCommandResult<unknown, unknown>, fal
   });
 }
 
-const INLINE_WORK_PANEL_MIN_WIDTH = 320;
+const INLINE_WORK_PANEL_MIN_WIDTH = 280;
 const INLINE_WORK_PANEL_MAX_WIDTH = 448;
-const INLINE_WORK_PANEL_CHAT_MIN_WIDTH = 470;
+const INLINE_WORK_PANEL_CHAT_MIN_WIDTH = 400;
 const INLINE_WORK_PANEL_LAYOUT_MIN_WIDTH =
   INLINE_WORK_PANEL_MIN_WIDTH + INLINE_WORK_PANEL_CHAT_MIN_WIDTH;
 const INLINE_WORK_PANEL_WIDTH_RATIO = 0.34;
@@ -137,7 +148,7 @@ function QueuedTaskRow({
 }) {
   const gt = useGT();
   return (
-    <li className="flex items-center gap-2 rounded-lg bg-muted/35 px-2.5 py-1.5">
+    <li className="flex items-center gap-2 px-1.5 py-2">
       <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">{task.prompt}</span>
       <Button
         variant="ghost"
@@ -163,7 +174,7 @@ function ActiveTaskRow({
 }) {
   const gt = useGT();
   return (
-    <div className="flex items-center gap-2 rounded-lg bg-muted/45 px-2.5 py-1.5">
+    <div className="flex items-center gap-2 px-1.5 py-2">
       <Spinner size="sm" tone="muted" />
       <span className="min-w-0 flex-1 truncate text-sm text-foreground">
         {task.status === "planning"
@@ -206,7 +217,7 @@ function AwaitingApprovalTaskRow({
   const planChanged = trimmedEdit !== plan;
 
   return (
-    <section className="rounded-xl border border-warning/35 bg-warning-surface px-3 py-2.5">
+    <section className="rounded-lg border border-warning/30 bg-warning-surface px-3 py-2">
       <Collapsible open={expanded} onOpenChange={setExpanded}>
         <div className="flex items-center gap-2">
           <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -238,7 +249,7 @@ function AwaitingApprovalTaskRow({
               className="mt-2"
             />
           ) : (
-            <p className="mt-2 max-h-56 overflow-y-auto rounded-md bg-background/55 px-3 py-2 text-xs whitespace-pre-wrap text-foreground/85">
+            <p className="mt-2 max-h-56 overflow-y-auto border-l border-warning/30 py-1 pr-1 pl-3 text-xs whitespace-pre-wrap text-foreground/85">
               {plan}
             </p>
           )}
@@ -378,7 +389,7 @@ function FinishedTaskRow({ task }: { readonly task: BotTask }) {
         </div>
         {receipt !== null ? (
           <CollapsiblePanel animate={false}>
-            <div className="mt-2 ms-6 flex flex-col gap-2 rounded-md bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+            <div className="mt-2 ms-6 flex flex-col gap-2 border-l border-border/60 py-1 pr-1 pl-3 text-xs text-muted-foreground">
               <p className="whitespace-pre-wrap text-foreground/85">{receipt.summary}</p>
               {receipt.verification !== null ? (
                 <p className="whitespace-pre-wrap">
@@ -404,6 +415,59 @@ function FinishedTaskRow({ task }: { readonly task: BotTask }) {
   );
 }
 
+function SwarmWorkflowsDisabled({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const settingsLink = (
+    <Link to="/settings/labs" search={{ machine: environmentId }} hash="workflows-beta" />
+  );
+  return (
+    <div className="scrollbar-gutter-both flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-8 sm:px-6">
+      <Empty size="compact" className="flex-none">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <WaypointsIcon />
+          </EmptyMedia>
+          <EmptyTitle>
+            <T>Workflows are off</T>
+          </EmptyTitle>
+          <EmptyDescription>
+            <T>
+              Swarm coordination uses workflows, which are off for this server. Turn them on
+              yourself in Settings → Labs → Workflows; nothing starts from here.
+            </T>
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button variant="outline" size="sm-touch" render={settingsLink}>
+            <SettingsIcon aria-hidden />
+            <T>Open Workflows settings</T>
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </div>
+  );
+}
+
+function SwarmWorkflowsLoading() {
+  return (
+    <div
+      role="status"
+      className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-5 py-8 text-center"
+    >
+      <Spinner size="sm" />
+      <p className="text-sm text-muted-foreground">
+        <T>Loading workflow settings…</T>
+      </p>
+    </div>
+  );
+}
+
+function surfaceTabClassName(active: boolean) {
+  return cn(
+    "relative flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-8 sm:min-w-0 sm:px-2.5",
+    active ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:text-foreground",
+  );
+}
+
 /**
  * The chat metaphor: the composer is the only way to hand work over, what waits for the bot is a
  * FIFO strip right above it, and what the bot already finished collapses into history.
@@ -420,7 +484,6 @@ export function BotDetailView({
   const search = useSearch({ from: "/_chat/bots" });
   const selectedTaskId = search.task ?? null;
   const openPanel = search.panel ?? null;
-  const isDesktopViewport = useMediaQuery("lg");
   const detailLayoutRef = useRef<HTMLDivElement | null>(null);
   const [detailLayoutWidth, setDetailLayoutWidth] = useState<number | null>(null);
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- measures the detail container so the work panel layout follows its real width rather than the viewport
@@ -431,18 +494,18 @@ export function BotDetailView({
     measure();
     return observeResize(detailLayout, measure);
   }, []);
-  const isDesktopPanel =
-    isDesktopViewport &&
-    detailLayoutWidth !== null &&
-    detailLayoutWidth >= INLINE_WORK_PANEL_LAYOUT_MIN_WIDTH;
-  const desktopPanelWidth =
+  const isInlinePanel =
+    detailLayoutWidth !== null && detailLayoutWidth >= INLINE_WORK_PANEL_LAYOUT_MIN_WIDTH;
+  const inlinePanelWidth =
     detailLayoutWidth === null
       ? INLINE_WORK_PANEL_MIN_WIDTH
       : inlineWorkPanelWidth(detailLayoutWidth);
   const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
   const [selectedRoutineId, setSelectedRoutineId] = useState<BotRoutineId | null>(null);
-  const viewWorkButtonRef = useRef<HTMLButtonElement | null>(null);
+  const headerWorkButtonRef = useRef<HTMLButtonElement | null>(null);
+  const workPanelOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const restoreWorkPanelFocusRef = useRef(false);
   // Feedback moves focus to the composer itself, so closing the panel must not yank it back.
   const editorRef = useRef<ComposerPromptEditorHandle | null>(null);
   const [savingModel, setSavingModel] = useState(false);
@@ -454,6 +517,12 @@ export function BotDetailView({
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const isMaster = bot.role === "master";
+  // Chat stays the default surface; the swarm control surface is an explicit, remembered pick.
+  const [surface, setSurface] = useState<"chat" | "swarm">(
+    () => readBotDetailSurface(environmentId, bot.id) ?? "chat",
+  );
+  const swarmSurface = isMaster && surface === "swarm";
   const enqueueTask = useAtomCommand(serverEnvironment.enqueueBotTask, {
     label: "bot task enqueue",
     reportFailure: false,
@@ -475,6 +544,9 @@ export function BotDetailView({
     reportFailure: false,
   });
   const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
+  const canStartMasterSwarm = useAtomValue(
+    serverEnvironment.startMasterSwarm.permissionAtom(environmentId),
+  );
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const repliesEnabled = serverConfig?.environment.capabilities.botTaskReplies === true;
   const canReply = canOperate && repliesEnabled && bot.archivedAt === null;
@@ -606,6 +678,11 @@ export function BotDetailView({
       },
       replace: true,
     });
+  };
+  const pickSurface = (next: "chat" | "swarm") => {
+    setSurface(next);
+    rememberBotDetailSurface(environmentId, bot.id, next);
+    if (next === "swarm" && (openPanel !== null || search.settings === true)) closePanel();
   };
   // Settings and the work panel never share the screen: opening one navigates the other away,
   // and closePanel's search drops both params, so it closes whichever surface is open.
@@ -746,17 +823,29 @@ ${starter}`,
   };
 
   const closePanelWithFocusRestore = () => {
+    restoreWorkPanelFocusRef.current = true;
     closePanel();
-    const button = viewWorkButtonRef.current;
-    if (button !== null && button.isConnected) {
-      requestAnimationFrame(() => button.focus());
-    }
   };
 
-  // Esc closes the desktop panel unless the keystroke belongs to a menu, a modal or an IME.
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- restores DOM focus only after the router has committed the panel close
+  useEffect(() => {
+    if (openPanel !== null || !restoreWorkPanelFocusRef.current) return;
+    restoreWorkPanelFocusRef.current = false;
+    const opener = workPanelOpenerRef.current;
+    workPanelOpenerRef.current = null;
+    const fallback = headerWorkButtonRef.current;
+    const target = opener !== null && opener.isConnected ? opener : fallback;
+    if (target === null || !target.isConnected) return;
+    const frame = requestAnimationFrame(() => {
+      if (target.isConnected) target.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openPanel]);
+
+  // Esc closes the inline panel unless the keystroke belongs to a menu, a modal or an IME.
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- subscribes a window key listener while the panel is open
   useEffect(() => {
-    if (openPanel === null || !isDesktopPanel) return;
+    if (openPanel === null || !isInlinePanel) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) {
@@ -768,7 +857,7 @@ ${starter}`,
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openPanel, isDesktopPanel, closePanelWithFocusRestore]);
+  }, [openPanel, isInlinePanel, closePanelWithFocusRestore]);
 
   const cancel = async (task: BotTask) => {
     if (cancellingId !== null) return;
@@ -868,6 +957,13 @@ ${starter}`,
         : queued.length > 0
           ? gt`In line`
           : null;
+  const activityTone = archived
+    ? "muted"
+    : activity.pending !== null
+      ? "warning"
+      : activityLabel !== null
+        ? "primary"
+        : "muted";
 
   const avatar = (
     <BotAvatar
@@ -875,16 +971,21 @@ ${starter}`,
       activity={activity}
       switched={runningSwitchedAccount}
       still={archived}
-      className="size-8"
+      className="size-7"
     />
   );
 
   return (
-    <div ref={detailLayoutRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    <div
+      ref={detailLayoutRef}
+      data-bot-detail-layout=""
+      className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
+    >
+      <div data-bot-detail-main="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header
           className={cn(
-            "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-2.5 px-3 sm:px-4",
+            "surface-glass flex h-10 min-h-10 shrink-0 items-center gap-2 px-3 sm:px-4",
+            !isMaster && "border-b border-border/60",
             !isElectron && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
           )}
         >
@@ -892,7 +993,7 @@ ${starter}`,
             <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
               <PopoverTrigger
                 render={
-                  <Button variant="ghost" size="icon-lg" aria-label={gt`Change bot character`} />
+                  <Button variant="ghost" size="icon-sm" aria-label={gt`Change bot character`} />
                 }
               >
                 {avatar}
@@ -952,7 +1053,18 @@ ${starter}`,
               {/* The default purpose is an agent instruction, not owner-written copy — never a subtitle. */}
               {editingIdentity === "purpose" || activityLabel === null ? null : (
                 <>
-                  <span className="text-foreground/75">{activityLabel}</span>
+                  <span
+                    className={cn(
+                      "font-medium",
+                      activityTone === "warning"
+                        ? "text-warning"
+                        : activityTone === "primary"
+                          ? "text-primary"
+                          : "text-muted-foreground",
+                    )}
+                  >
+                    {activityLabel}
+                  </span>
                   {" · "}
                 </>
               )}
@@ -992,14 +1104,17 @@ ${starter}`,
           <div className="flex shrink-0 items-center gap-0.5">
             {headerTask !== null ? (
               <Button
-                ref={viewWorkButtonRef}
+                ref={headerWorkButtonRef}
                 variant={openPanel !== null ? "secondary" : "ghost-muted"}
                 size="icon-sm"
                 aria-label={gt`View work detail`}
                 aria-pressed={openPanel !== null}
                 onClick={() => {
                   if (openPanel !== null) closePanel();
-                  else openPanelForTask((urlSelectedTask ?? headerTask).id, "work");
+                  else {
+                    workPanelOpenerRef.current = headerWorkButtonRef.current;
+                    openPanelForTask((urlSelectedTask ?? headerTask).id, "work");
+                  }
                 }}
               >
                 <PanelRightIcon className="size-4" />
@@ -1092,187 +1207,235 @@ ${starter}`,
           </div>
         </header>
 
-        {finished.length > 0 ? (
-          <div className="shrink-0 px-4 sm:px-6">
-            <CollapsibleSectionHeader
-              variant="panel"
-              expanded={historyExpanded}
-              onClick={() => setHistoryExpanded((value) => !value)}
-              accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
-            >
-              {gt({ context: "bot detail section" })`History`}
-            </CollapsibleSectionHeader>
-            {historyExpanded ? (
-              <ul className="flex max-h-64 flex-col divide-y divide-border/50 overflow-y-auto">
-                {finished.map((task) => (
-                  <FinishedTaskRow key={task.id} task={task} />
-                ))}
-              </ul>
+        {isMaster || (!swarmSurface && finished.length > 0) ? (
+          <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border/60 px-3 py-1">
+            {isMaster ? (
+              <div role="group" aria-label={gt`Bot surface`} className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-pressed={surface === "swarm"}
+                  onClick={() => pickSurface("swarm")}
+                  className={surfaceTabClassName(surface === "swarm")}
+                >
+                  <WaypointsIcon aria-hidden className="size-3.5" />
+                  <T>Swarm</T>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={surface === "chat"}
+                  onClick={() => pickSurface("chat")}
+                  className={surfaceTabClassName(surface === "chat")}
+                >
+                  <MessageSquareIcon aria-hidden className="size-3.5" />
+                  <T>Chat</T>
+                </button>
+              </div>
+            ) : null}
+            {!swarmSurface && finished.length > 0 ? (
+              <div className="ms-auto min-w-0 max-w-full">
+                <CollapsibleSectionHeader
+                  variant="panel"
+                  expanded={historyExpanded}
+                  onClick={() => setHistoryExpanded((value) => !value)}
+                  accessory={<span className="font-normal tabular-nums">{finished.length}</span>}
+                >
+                  {gt({ context: "bot detail section" })`History`}
+                </CollapsibleSectionHeader>
+              </div>
             ) : null}
           </div>
         ) : null}
-
-        {tasksQuery.isPending && tasksQuery.data === null ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
-            <Spinner size="sm" />
-          </div>
-        ) : botTasks.length > 0 ? (
-          <BotConversation
-            tasks={botTasks}
-            environmentId={environmentId}
-            botId={bot.id}
-            roster={tasksQuery.data?.bots ?? []}
-            allTasks={tasksQuery.data?.tasks ?? []}
-            selectedTaskId={selectedTaskId}
-            canReply={canReply}
-            onReply={(task) => {
-              setReplyTarget(task);
-              if (openPanel !== null) closePanel();
-              requestAnimationFrame(() => editorRef.current?.focusAtEnd());
-            }}
-            onPromoteToTask={(task) => void promoteToTask(task)}
-            onViewWork={(task, opener) => {
-              viewWorkButtonRef.current = opener;
-              openPanelForTask(task.id, "work");
-            }}
-            renderApprovalCard={(task) => (
-              <div className="self-stretch">
-                <AwaitingApprovalTaskRow
-                  task={task}
-                  approving={approvingId === task.id}
-                  rejecting={rejectingId === task.id}
-                  onApprove={(next, editedPlan) => void approve(next, editedPlan)}
-                  onReject={(next) => void reject(next)}
-                />
-              </div>
-            )}
-          />
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-5 sm:px-6">
-            <BotAvatar
-              hue={bot.avatarHue}
-              activity={activity}
-              still={archived}
-              className="size-20"
-              large
-            />
-            <p className="text-center text-sm text-muted-foreground">
-              {archived ? (
-                <T>This bot is archived. Unarchive it to hand it work.</T>
-              ) : (
-                gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
-              )}
-            </p>
-            <div className="w-full max-w-md empty:hidden">
-              <BotRoutineSummary
-                environmentId={environmentId}
-                botId={bot.id}
-                onOpenRoutine={openRoutineSettings}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-6">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-            {archived ? (
-              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                <T>
-                  This bot is archived. Unarchive it from the menu to continue the conversation.
-                </T>
-              </p>
-            ) : !canOperate ? (
-              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                <T>You do not have permission to run bots on this environment.</T>
-              </p>
-            ) : noModelsConnected ? (
-              <p className="rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                <T>
-                  No models are connected, so this bot cannot run yet. Connect or enable a provider
-                  in settings, then send.
-                </T>{" "}
-                <button
-                  type="button"
-                  className="font-medium text-foreground underline underline-offset-2"
-                  onClick={() =>
-                    void navigate({ to: "/settings/providers", search: { environmentId } })
-                  }
-                >
-                  <T>Open provider settings</T>
-                </button>
-              </p>
-            ) : null}
-            {!archived && poolWarning !== null ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warning/40 bg-warning-surface px-3 py-2 text-xs text-warning-foreground">
-                <span className="min-w-0">
-                  {poolWarning === "disabled" ? (
-                    <T>Disabled</T>
-                  ) : poolWarning === "failover-off" ? (
-                    <>
-                      <T>Automatic failover</T>
-                      {": "}
-                      <T>Disabled</T>
-                    </>
-                  ) : (
-                    gt`${{ eligible: availability?.eligible ?? 0 }} of ${{ total: availability?.total ?? 0 }} accounts available`
-                  )}
-                </span>
-                <BotModelPicker
-                  environmentId={environmentId}
-                  projectId={bot.projectId}
-                  value={bot.modelSelection}
-                  disabled={!canUpdateBot || savingModel}
-                  onChange={(selection) => void setModel(selection)}
-                />
-              </p>
-            ) : null}
-            {actives.map((task) => (
-              <ActiveTaskRow
-                key={task.id}
-                task={task}
-                onInterrupt={interrupt}
-                interrupting={interruptingId === task.id}
-              />
-            ))}
-            {queued.length > 0 ? (
-              <ul className="flex flex-col gap-1.5">
-                {queued.map((task) => (
-                  <QueuedTaskRow
-                    key={task.id}
-                    task={task}
-                    cancelling={cancellingId === task.id}
-                    onCancel={(next) => void cancel(next)}
-                  />
-                ))}
-              </ul>
-            ) : null}
-            <BotComposer
+        {swarmSurface ? (
+          serverConfig == null ? (
+            <SwarmWorkflowsLoading />
+          ) : serverConfig.settings.workflowsEnabled === true ? (
+            <BotSwarmPanel
               bot={bot}
               environmentId={environmentId}
-              cwd={
-                workspaceProject !== undefined && workspaceProject.isScratch !== true
-                  ? (workspaceProject.workspaceRoot ?? null)
-                  : null
-              }
-              disabled={
-                !canOperate || archived || !providersLoaded || noModelsConnected || savingModel
-              }
-              canSetModel={canUpdateBot}
-              onSetModel={setModel}
-              onSend={send}
-              editorRef={editorRef}
-              replyTo={replyTarget}
-              replyStale={replyTarget !== null && !replyTargetOpen}
-              onCancelReply={() => setReplyTarget(null)}
+              workspaceProject={workspaceProject}
+              canOperate={canStartMasterSwarm}
+              providersLoaded={providersLoaded}
+              noModelsConnected={noModelsConnected}
             />
-          </div>
-        </div>
+          ) : (
+            <SwarmWorkflowsDisabled environmentId={environmentId} />
+          )
+        ) : (
+          <>
+            {historyExpanded && finished.length > 0 ? (
+              <div className="shrink-0 px-3 sm:px-5">
+                <ul className="flex max-h-64 flex-col divide-y divide-border/50 overflow-y-auto">
+                  {finished.map((task) => (
+                    <FinishedTaskRow key={task.id} task={task} />
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {tasksQuery.isPending && tasksQuery.data === null ? (
+              <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
+                <Spinner size="sm" />
+              </div>
+            ) : botTasks.length > 0 ? (
+              <BotConversation
+                tasks={botTasks}
+                environmentId={environmentId}
+                botId={bot.id}
+                roster={tasksQuery.data?.bots ?? []}
+                allTasks={tasksQuery.data?.tasks ?? []}
+                selectedTaskId={selectedTaskId}
+                canReply={canReply}
+                onReply={(task) => {
+                  setReplyTarget(task);
+                  if (openPanel !== null) closePanel();
+                  requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+                }}
+                onPromoteToTask={(task) => void promoteToTask(task)}
+                onViewWork={(task, opener) => {
+                  workPanelOpenerRef.current = opener;
+                  openPanelForTask(task.id, "work");
+                }}
+                renderApprovalCard={(task) => (
+                  <div className="self-stretch">
+                    <AwaitingApprovalTaskRow
+                      task={task}
+                      approving={approvingId === task.id}
+                      rejecting={rejectingId === task.id}
+                      onApprove={(next, editedPlan) => void approve(next, editedPlan)}
+                      onReject={(next) => void reject(next)}
+                    />
+                  </div>
+                )}
+              />
+            ) : (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-5 sm:px-6">
+                <BotAvatar
+                  hue={bot.avatarHue}
+                  activity={activity}
+                  still={archived}
+                  className="size-16"
+                  large
+                />
+                <p className="text-center text-sm text-muted-foreground">
+                  {archived ? (
+                    <T>This bot is archived. Unarchive it to hand it work.</T>
+                  ) : (
+                    gt`No work yet. Send ${{ bot: bot.name }} its first task below.`
+                  )}
+                </p>
+                <div className="w-full max-w-md empty:hidden">
+                  <BotRoutineSummary
+                    environmentId={environmentId}
+                    botId={bot.id}
+                    onOpenRoutine={openRoutineSettings}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="shrink-0 px-3 pt-2 pb-3 sm:px-5 sm:pb-4">
+              <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+                {archived ? (
+                  <p className="border-l border-border/70 px-3 py-1 text-xs leading-5 text-muted-foreground">
+                    <T>
+                      This bot is archived. Unarchive it from the menu to continue the conversation.
+                    </T>
+                  </p>
+                ) : !canOperate ? (
+                  <p className="border-l border-border/70 px-3 py-1 text-xs leading-5 text-muted-foreground">
+                    <T>You do not have permission to run bots on this environment.</T>
+                  </p>
+                ) : noModelsConnected ? (
+                  <p className="border-l border-border/70 px-3 py-1 text-xs leading-5 text-muted-foreground">
+                    <T>
+                      No models are connected, so this bot cannot run yet. Connect or enable a
+                      provider in settings, then send.
+                    </T>{" "}
+                    <button
+                      type="button"
+                      className="font-medium text-foreground underline underline-offset-2"
+                      onClick={() =>
+                        void navigate({ to: "/settings/providers", search: { environmentId } })
+                      }
+                    >
+                      <T>Open provider settings</T>
+                    </button>
+                  </p>
+                ) : null}
+                {!archived && poolWarning !== null ? (
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-l border-warning/50 px-3 py-1 text-xs leading-5 text-warning-foreground">
+                    <span className="min-w-0">
+                      {poolWarning === "disabled" ? (
+                        <T>Disabled</T>
+                      ) : poolWarning === "failover-off" ? (
+                        <>
+                          <T>Automatic failover</T>
+                          {": "}
+                          <T>Disabled</T>
+                        </>
+                      ) : (
+                        gt`${{ eligible: availability?.eligible ?? 0 }} of ${{ total: availability?.total ?? 0 }} accounts available`
+                      )}
+                    </span>
+                    <BotModelPicker
+                      environmentId={environmentId}
+                      projectId={bot.projectId}
+                      value={bot.modelSelection}
+                      disabled={!canUpdateBot || savingModel}
+                      onChange={(selection) => void setModel(selection)}
+                    />
+                  </p>
+                ) : null}
+                {actives.map((task) => (
+                  <ActiveTaskRow
+                    key={task.id}
+                    task={task}
+                    onInterrupt={interrupt}
+                    interrupting={interruptingId === task.id}
+                  />
+                ))}
+                {queued.length > 0 ? (
+                  <ul className="flex flex-col gap-1.5">
+                    {queued.map((task) => (
+                      <QueuedTaskRow
+                        key={task.id}
+                        task={task}
+                        cancelling={cancellingId === task.id}
+                        onCancel={(next) => void cancel(next)}
+                      />
+                    ))}
+                  </ul>
+                ) : null}
+                <BotComposer
+                  bot={bot}
+                  environmentId={environmentId}
+                  cwd={
+                    workspaceProject !== undefined && workspaceProject.isScratch !== true
+                      ? (workspaceProject.workspaceRoot ?? null)
+                      : null
+                  }
+                  disabled={
+                    !canOperate || archived || !providersLoaded || noModelsConnected || savingModel
+                  }
+                  canSetModel={canUpdateBot}
+                  onSetModel={setModel}
+                  onSend={send}
+                  editorRef={editorRef}
+                  replyTo={replyTarget}
+                  replyStale={replyTarget !== null && !replyTargetOpen}
+                  onCancelReply={() => setReplyTarget(null)}
+                />
+              </div>
+            </div>
+          </>
+        )}
       </div>
       {openPanel !== null && panelTask !== null && detailLayoutWidth !== null ? (
-        isDesktopPanel ? (
+        isInlinePanel ? (
           <aside
+            data-bot-work-panel=""
             className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-l border-border/60"
-            style={{ width: desktopPanelWidth }}
+            style={{ width: inlinePanelWidth }}
           >
             <BotWorkPanel
               task={panelTask}
