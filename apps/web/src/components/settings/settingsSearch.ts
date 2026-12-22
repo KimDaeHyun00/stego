@@ -27,6 +27,7 @@ export type SettingsPath =
   | "/settings/diffs"
   | "/settings/keybindings"
   | "/settings/snap-shot"
+  | "/settings/accounts"
   | "/settings/providers"
   | "/settings/tools"
   | "/settings/threads"
@@ -109,6 +110,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
+  "/settings/accounts": msg("AI Provider Accounts"),
   "/settings/providers": msg("Providers"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
@@ -158,6 +160,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("Agents"),
     paths: [
+      "/settings/accounts",
       "/settings/providers",
       "/settings/tools",
       "/settings/threads",
@@ -1172,6 +1175,52 @@ const SETTINGS_SEARCH_ITEMS = [
     targetId: "snap-shot-enabled",
   },
   {
+    id: "ai-provider-accounts",
+    title: msg("AI Provider Accounts"),
+    to: "/settings/accounts",
+    searchTerms: [
+      msg(
+        "claude codex antigravity agy multi account accounts login import switch isolated profile pool chatgpt google",
+      ),
+    ],
+  },
+  {
+    id: "accounts-claude",
+    title: msg("Claude accounts"),
+    to: "/settings/accounts",
+    searchTerms: [
+      msg("claude anthropic multi account login switch isolated profile periodic usage checks"),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
+    id: "accounts-codex",
+    title: msg("Codex accounts"),
+    to: "/settings/accounts",
+    searchTerms: [msg("codex openai chatgpt cli multi account login switch isolated shadow home")],
+    providerSettingsOnly: true,
+  },
+  {
+    id: "accounts-antigravity",
+    title: msg("Antigravity accounts"),
+    to: "/settings/accounts",
+    searchTerms: [
+      msg(
+        "antigravity agy google gemini multi account import local login switch periodic usage checks",
+      ),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
+    id: "account-switch-running-sessions",
+    title: msg("When switching accounts while sessions are running"),
+    to: "/settings/accounts",
+    searchTerms: [
+      msg("account switch running sessions restart idle keep ask prompt claude codex antigravity"),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "providers",
     title: msg("Providers"),
     to: "/settings/providers",
@@ -1677,6 +1726,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/diffs": null,
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
+  "/settings/accounts": null,
   "/settings/providers": null,
   "/settings/threads": null,
   "/settings/browser": null,

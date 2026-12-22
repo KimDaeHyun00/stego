@@ -3,6 +3,17 @@ import type * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  ProjectId,
+  ProviderFailoverChainId,
+  ProviderInstanceId,
+  ProviderPoolId,
+  RunId,
+  ThreadId,
+  type Project,
+} from "@stego-dev/contracts";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,10 +31,21 @@ import { workflow, type WorkflowDefinition } from "./workflow.ts";
 import * as api from "./api.ts";
 import { swarm, type SwarmJobPlan, type SwarmOptions } from "./swarm.ts";
 import { type AgentResult, WorkflowAgentError, WorkflowAgents } from "./WorkflowAgents.ts";
+import * as WorkflowAgentThreads from "./WorkflowAgentThreads.ts";
 import * as WorkflowEngine from "./WorkflowEngine.ts";
 import { unavailable, WorkflowForge } from "./WorkflowForge.ts";
 import * as Workflows from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { notifyHostPressureRecheck } from "../harness/HostPressure.ts";
+import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
 import WorkflowSkippedRunsMigration from "../persistence/Migrations/113_WorkflowSkippedRuns.ts";
 import WorkflowRunTagsMigration from "../persistence/Migrations/115_WorkflowRunTags.ts";
@@ -180,13 +202,27 @@ const harness = Effect.fnUntraced(function* () {
   );
   const agents = fakeAgents();
   const stores: Array<WorkflowStore.WorkflowStore["Service"]> = [];
+  const storeRunCalls = new Map<string, number>();
+  const admitStoreRunCalls = new Map<string, number>();
   const storeLayer = Layer.effect(
     WorkflowStore.WorkflowStore,
-    Effect.tap(WorkflowStore.make, (store) =>
-      Effect.sync(() => {
-        stores.push(store);
-      }),
-    ),
+    Effect.map(WorkflowStore.make, (rawStore) => {
+      const store: WorkflowStore.WorkflowStore["Service"] = {
+        ...rawStore,
+        run: (runId) => {
+          const fromSwarm = (new Error().stack ?? "").includes("swarm.ts");
+          return Effect.suspend(() => {
+            storeRunCalls.set(runId, (storeRunCalls.get(runId) ?? 0) + 1);
+            if (fromSwarm) {
+              admitStoreRunCalls.set(runId, (admitStoreRunCalls.get(runId) ?? 0) + 1);
+            }
+            return rawStore.run(runId);
+          });
+        },
+      };
+      stores.push(store);
+      return store;
+    }),
   );
   const engineOf = (registered: ReadonlyArray<WorkflowDefinition>) =>
     WorkflowEngine.layer(registered, storeLayer).pipe(
@@ -209,7 +245,9 @@ const harness = Effect.fnUntraced(function* () {
     if (store === undefined) throw new Error("the workflow store is not built yet");
     return store;
   };
-  return { agents, boot, clock, database, workflowStore };
+  const storeRunCount = (runId: string) => storeRunCalls.get(runId) ?? 0;
+  const admitStoreRunCount = (runId: string) => admitStoreRunCalls.get(runId) ?? 0;
+  return { agents, admitStoreRunCount, boot, clock, database, storeRunCount, workflowStore };
 });
 
 const placeCounts = (database: ReturnType<typeof NodeSqliteClient.layer>) =>
@@ -853,6 +891,81 @@ it.effect("swarm holds new launches under host pressure and the hold is cancella
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.effect(
+  "swarm wakes multiple pressure-held jobs immediately on notifyHostPressureRecheck without redundant DB run reads while idle",
+  () =>
+    Effect.gen(function* () {
+      const { agents, admitStoreRunCount, boot, clock, database, storeRunCount, workflowStore } =
+        yield* harness();
+      host.totalmem = 8 * GiB;
+      host.freemem = 200 * MiB;
+      const definition = definitionFor(
+        "swarm-pressure-batch-wake",
+        optionsFor([job("one"), job("two"), job("three"), job("four")], 4),
+      );
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const run = yield* workflows.start(
+            "swarm-pressure-batch-wake",
+            {},
+            { idempotencyKey: "pressure-batch-wake" },
+          );
+          yield* waitForPlaceCounts(database, workflowStore(), [run.runId], ["swarm:occupied 4"]);
+          for (const queueStep of [
+            "@pool:swarm",
+            "@pool:swarm#2",
+            "@pool:swarm#3",
+            "@pool:swarm#4",
+          ]) {
+            yield* waitForStepStatus(workflowStore(), run.runId, queueStep, "completed");
+          }
+          // Let all four fibers finish their initial admitNewLaunch check and park on the shared waiter.
+          yield* Effect.sleep("2 seconds");
+          assert.equal(admitStoreRunCount(run.runId), 4);
+          // Remain held across multiple 5-second intervals; idle jobs must not re-read store.run.
+          yield* Effect.sleep("25 seconds");
+          assert.lengthOf(agents.starts, 0);
+          assert.equal(admitStoreRunCount(run.runId), 4);
+          const totalReadsAfterSweep = storeRunCount(run.runId);
+          yield* Effect.sleep("25 seconds");
+          assert.lengthOf(agents.starts, 0);
+          assert.equal(admitStoreRunCount(run.runId), 4);
+          assert.equal(storeRunCount(run.runId), totalReadsAfterSweep);
+
+          // Pause TestClock completely and verify a single notifyHostPressureRecheck wakes all jobs immediately.
+          yield* clock.close;
+          host.freemem = 4 * GiB;
+          notifyHostPressureRecheck();
+
+          yield* agents.started(run.runId, firstTurn("dispatch", "one"));
+          yield* agents.started(run.runId, firstTurn("dispatch", "two"));
+          yield* agents.started(run.runId, firstTurn("dispatch", "three"));
+          yield* agents.started(run.runId, firstTurn("dispatch", "four"));
+          assert.lengthOf(agents.starts, 4);
+          assert.equal(admitStoreRunCount(run.runId), 8);
+
+          yield* clock.open;
+          for (const id of ["one", "two", "three", "four"]) {
+            yield* agents.end(run.runId, firstTurn("dispatch", id), { reply: `${id} done` });
+          }
+          const done = yield* workflows.waitFor(run.runId, status("completed"));
+          const result = decodeSwarmResult(done.result);
+          assert.deepStrictEqual(
+            result.jobs.map(({ id, outcome }) => ({ id, outcome })),
+            [
+              { id: "one", outcome: "done" },
+              { id: "two", outcome: "done" },
+              { id: "three", outcome: "done" },
+              { id: "four", outcome: "done" },
+            ],
+          );
+        }),
+        [definition],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.effect("swarm restart replays completed jobs without launching them again", () =>
   Effect.gen(function* () {
     const { boot, agents, workflowStore } = yield* harness();
@@ -919,4 +1032,330 @@ it.effect("swarm restart replays completed jobs without launching them again", (
       [definition],
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("swarm preserves pool and failover chain model fields for parallel wave jobs", () =>
+  Effect.gen(function* () {
+    const { boot, agents } = yield* harness();
+    const pooledModel = {
+      instanceId: "devin",
+      model: "swe-2-1-max",
+      options: [{ id: "reasoning", value: "high" }],
+      poolId: "workers",
+      chainId: "careful",
+      chainHopIndex: 1,
+    } as const;
+    const definition = definitionFor("swarm-pooled-wave", {
+      ...optionsFor([job("one"), job("two")], 2),
+      model: pooledModel,
+    });
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const run = yield* workflows.start("swarm-pooled-wave", {}, { idempotencyKey: "pooled" });
+        const first = yield* agents.started(run.runId, firstTurn("dispatch", "one"));
+        const second = yield* agents.started(run.runId, firstTurn("dispatch", "two"));
+
+        assert.notEqual(first.key, second.key);
+        assert.notEqual(first.origin.step, second.origin.step);
+        assert.deepStrictEqual(first.model, pooledModel);
+        assert.deepStrictEqual(second.model, pooledModel);
+
+        yield* agents.end(run.runId, firstTurn("dispatch", "one"), { reply: "one done" });
+        yield* agents.end(run.runId, firstTurn("dispatch", "two"), { reply: "two done" });
+
+        const done = yield* workflows.waitFor(run.runId, status("completed"));
+        const result = decodeSwarmResult(done.result);
+        const threadIds = result.jobs.map(
+          (entry) => (entry.thread as { readonly threadId?: string } | undefined)?.threadId,
+        );
+        assert.lengthOf(new Set(threadIds), 2);
+      }),
+      [definition],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("swarm rejects invalid pool or failover chain model fields before starting any job", () =>
+  Effect.gen(function* () {
+    const { boot, agents } = yield* harness();
+    const valid = optionsFor([job("one")], 1);
+    const cases = [
+      [
+        "swarm-blank-pool-id",
+        runtimeInvalidOptions({ ...valid, model: { ...model, poolId: "  " } }),
+        "blank-pool-id",
+      ],
+      [
+        "swarm-blank-chain-id",
+        runtimeInvalidOptions({ ...valid, model: { ...model, chainId: "" } }),
+        "blank-chain-id",
+      ],
+      [
+        "swarm-negative-chain-hop",
+        runtimeInvalidOptions({ ...valid, model: { ...model, chainHopIndex: -1 } }),
+        "negative-chain-hop",
+      ],
+      [
+        "swarm-fractional-chain-hop",
+        runtimeInvalidOptions({ ...valid, model: { ...model, chainHopIndex: 1.5 } }),
+        "fractional-chain-hop",
+      ],
+    ] as const;
+    const definitions = cases.map(([name, options]) => definitionFor(name, options));
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        for (const [name, , key] of cases) {
+          const run = yield* workflows.start(name, {}, { idempotencyKey: key });
+          const paused = yield* workflows.waitFor(run.runId, status("paused"));
+          assert.isString(paused.detail);
+          assert.deepStrictEqual((yield* workflows.get(run.runId)).steps, []);
+        }
+        assert.lengthOf(agents.starts, 0);
+      }),
+      definitions,
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "WorkflowAgentThreads preserves poolId, chainId, and chainHopIndex on thread launch",
+  () =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const project: Project = {
+        id: ProjectId.make("project-one"),
+        title: "Project One",
+        workspaceRoot: "/work/project-one",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        deletedAt: null,
+      };
+      const layer = WorkflowAgentThreads.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            NodeCrypto.layer,
+            Layer.succeed(WorkflowForge, unavailable),
+            Layer.mock(ServerEnvironment.ServerEnvironment)({
+              getEnvironmentId: Effect.succeed(EnvironmentId.make("env-local")),
+            }),
+            Layer.mock(PeerMcpClient.PeerMcpClient)({}),
+            Layer.mock(PeerLinks.PeerLinks)({}),
+            Layer.mock(ThreadManagement.ThreadManagementService)({}),
+            Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+            Layer.mock(ProjectService.ProjectService)({
+              getById: () => Effect.succeedSome(project),
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+            }),
+            Layer.mock(ThreadLaunch.ThreadLaunchService)({
+              launch: (input) =>
+                Effect.sync(() => {
+                  launched.push(input);
+                  const threadId = input.threadId ?? ThreadId.make(`thread-${launched.length}`);
+                  return {
+                    threadId,
+                    resumed: false,
+                    projection: {
+                      runs: [
+                        {
+                          id: RunId.make(`turn-${launched.length}`),
+                          userMessageId: input.initialMessage?.messageId,
+                        },
+                      ],
+                    } as unknown as ThreadLaunch.ThreadLaunchResult["projection"],
+                  };
+                }),
+            }),
+          ),
+        ),
+      );
+
+      const [first, second] = yield* Effect.flatMap(WorkflowAgents, (agents) =>
+        Effect.all([
+          agents.start({
+            key: "run-1/dispatch/job/one/0",
+            origin: { runId: "run-1", workflow: "swarm", step: "dispatch/job/one" },
+            title: "swarm: dispatch/job/one",
+            prompt: "Implement one.",
+            outputSchema: undefined,
+            model: {
+              instanceId: "devin",
+              model: "swe-2-1-max",
+              options: [{ id: "reasoning", value: "high" }],
+              poolId: "workers",
+              chainId: "careful",
+              chainHopIndex: 2,
+            },
+            project: project.id,
+            environment: undefined,
+            thread: undefined,
+          }),
+          agents.start({
+            key: "run-1/dispatch/job/two/0",
+            origin: { runId: "run-1", workflow: "swarm", step: "dispatch/job/two" },
+            title: "swarm: dispatch/job/two",
+            prompt: "Implement two.",
+            outputSchema: undefined,
+            model: {
+              instanceId: "devin",
+              model: "swe-2-1-max",
+              options: [{ id: "reasoning", value: "high" }],
+              poolId: "workers",
+              chainId: "careful",
+              chainHopIndex: 2,
+            },
+            project: project.id,
+            environment: undefined,
+            thread: undefined,
+          }),
+        ]),
+      ).pipe(Effect.provide(layer), Effect.scoped);
+
+      assert.lengthOf(launched, 2);
+      assert.notEqual(first.threadId, second.threadId);
+      assert.notEqual(launched[0]?.threadId, launched[1]?.threadId);
+      for (const call of launched) {
+        assert.deepStrictEqual(call.modelSelection, {
+          instanceId: ProviderInstanceId.make("devin"),
+          model: "swe-2-1-max",
+          options: [{ id: "reasoning", value: "high" }],
+          poolId: ProviderPoolId.make("workers"),
+          chainId: ProviderFailoverChainId.make("careful"),
+          chainHopIndex: 2,
+        });
+      }
+    }),
+);
+
+it.effect("swarm dispatches parallel jobs in a wave using distinct modelsByRoute pools", () =>
+  Effect.gen(function* () {
+    const { boot, agents } = yield* harness();
+    const claudePool = {
+      instanceId: "claudeAgent",
+      model: "claude-opus-4-6",
+      options: [{ id: "reasoning", value: "high" }],
+      poolId: "claude-pool",
+      chainId: "deep-chain",
+      chainHopIndex: 0,
+    } as const;
+    const codexPool = {
+      instanceId: "codex",
+      model: "gpt-5.4",
+      poolId: "codex-pool",
+    } as const;
+    const definition = definitionFor("swarm-heterogeneous-routes", {
+      ...optionsFor(
+        [{ ...job("one"), route: "claude" }, { ...job("two"), route: "codex" }, job("three")],
+        3,
+      ),
+      modelsByRoute: {
+        claude: claudePool,
+        codex: codexPool,
+      },
+    });
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const run = yield* workflows.start(
+          "swarm-heterogeneous-routes",
+          {},
+          { idempotencyKey: "heterogeneous-wave" },
+        );
+        const first = yield* agents.started(run.runId, firstTurn("dispatch", "one"));
+        const second = yield* agents.started(run.runId, firstTurn("dispatch", "two"));
+        const third = yield* agents.started(run.runId, firstTurn("dispatch", "three"));
+
+        assert.deepStrictEqual(first.model, claudePool);
+        assert.deepStrictEqual(second.model, codexPool);
+        assert.deepStrictEqual(third.model, model);
+
+        yield* agents.end(run.runId, firstTurn("dispatch", "one"), { reply: "claude done" });
+        yield* agents.end(run.runId, firstTurn("dispatch", "two"), { reply: "codex done" });
+        yield* agents.end(run.runId, firstTurn("dispatch", "three"), { reply: "default done" });
+
+        const done = yield* workflows.waitFor(run.runId, status("completed"));
+        const result = decodeSwarmResult(done.result);
+        assert.deepStrictEqual(
+          result.jobs.map(({ id, outcome, value }) => ({ id, outcome, value })),
+          [
+            { id: "one", outcome: "done", value: "claude done" },
+            { id: "two", outcome: "done", value: "codex done" },
+            { id: "three", outcome: "done", value: "default done" },
+          ],
+        );
+      }),
+      [definition],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "swarm rejects unknown job routes and invalid modelsByRoute before starting any job",
+  () =>
+    Effect.gen(function* () {
+      const { boot, agents } = yield* harness();
+      const valid = optionsFor([job("one")], 1);
+      const cases = [
+        [
+          "swarm-unknown-route",
+          {
+            ...optionsFor([{ ...job("one"), route: "missing" }], 1),
+            modelsByRoute: {
+              codex: { instanceId: "codex", model: "gpt-5.4", poolId: "codex-pool" },
+            },
+          },
+          "unknown-route",
+        ],
+        [
+          "swarm-prototype-route",
+          {
+            ...optionsFor([{ ...job("one"), route: "toString" }], 1),
+            modelsByRoute: {
+              codex: { instanceId: "codex", model: "gpt-5.4" },
+            },
+          },
+          "prototype-route",
+        ],
+        [
+          "swarm-invalid-route-model-pool",
+          runtimeInvalidOptions({
+            ...valid,
+            modelsByRoute: {
+              codex: { instanceId: "codex", model: "gpt-5.4", poolId: "  " },
+            },
+          }),
+          "invalid-route-model-pool",
+        ],
+        [
+          "swarm-blank-route-key",
+          runtimeInvalidOptions({
+            ...valid,
+            modelsByRoute: {
+              "  ": { instanceId: "codex", model: "gpt-5.4" },
+            },
+          }),
+          "blank-route-key",
+        ],
+      ] as const;
+      const definitions = cases.map(([name, options]) => definitionFor(name, options));
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          for (const [name, , key] of cases) {
+            const run = yield* workflows.start(name, {}, { idempotencyKey: key });
+            const paused = yield* workflows.waitFor(run.runId, status("paused"));
+            assert.isString(paused.detail);
+            assert.deepStrictEqual((yield* workflows.get(run.runId)).steps, []);
+          }
+          assert.lengthOf(agents.starts, 0);
+        }),
+        definitions,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

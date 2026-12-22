@@ -142,6 +142,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly usageAccess?: Effect.Effect<boolean>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+    readonly readProfileEmail?: Effect.Effect<string | undefined>;
   } = {},
 ) {
   const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
@@ -162,6 +163,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
+      ...(options.readProfileEmail ? { readProfileEmail: options.readProfileEmail } : {}),
       rememberRuntimeModes: (modes) => Ref.update(savedRuntimeModes, (saved) => [...saved, modes]),
       probe: Ref.update(probeCalls, (count) => count + 1).pipe(
         Effect.andThen(Ref.get(probe)),
@@ -445,6 +447,62 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         "Connect with Gemini API key to use Antigravity and load models.",
       );
       expect(refreshed.supportsTextGeneration).toBe(false);
+    }),
+  );
+
+  it.effect("populates auth.email on check and session start and clears it on sign-out", () =>
+    Effect.gen(function* () {
+      const email = yield* Ref.make<string | undefined>("alice@gmail.com");
+      const harness = yield* makeHarness({
+        auth: { type: "oauth-personal", label: "Google account" },
+        readProfileEmail: Ref.get(email),
+      });
+
+      yield* harness.initialize;
+      const checked = yield* harness.provider.snapshot.getSnapshot;
+      expect(checked.auth).toEqual({
+        status: "unknown",
+        type: "oauth-personal",
+        email: "alice@gmail.com",
+      });
+
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      const authenticated = yield* harness.provider.snapshot.getSnapshot;
+      expect(authenticated.auth).toEqual({
+        status: "authenticated",
+        type: "oauth-personal",
+        label: "Google account",
+        email: "alice@gmail.com",
+      });
+
+      // Account switch updates the email on sign-in and session start.
+      yield* Ref.set(email, "bob@gmail.com");
+      yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
+      yield* harness.provider.onSignedIn;
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.email).toBe("bob@gmail.com");
+
+      // Sign-out clears email and a subsequent refresh while unauthenticated does not restore it.
+      yield* harness.provider.onSignedOut;
+      expect((yield* harness.provider.snapshot.getSnapshot).auth).toEqual({
+        status: "unauthenticated",
+      });
+      const refreshedWhileSignedOut = yield* harness.provider.snapshot.refresh;
+      expect(refreshedWhileSignedOut.auth).toEqual({
+        status: "unauthenticated",
+      });
+      expect("email" in refreshedWhileSignedOut.auth).toBe(false);
+
+      // Missing email leaves auth.email absent after authentication.
+      yield* Ref.set(email, undefined);
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      const noEmail = yield* harness.provider.snapshot.getSnapshot;
+      expect(noEmail.auth).toEqual({
+        status: "authenticated",
+        type: "oauth-personal",
+        label: "Google account",
+      });
+      expect("email" in noEmail.auth).toBe(false);
     }),
   );
 

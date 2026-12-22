@@ -6072,8 +6072,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
-            AND json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
-            AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
+            AND (
+              (
+                json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
+                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
+              )
+              OR (
+                json_extract(item.payload_json, '$.failure.resetAt') IS NULL
+                AND json_extract(t.payload_json, '$.botId') IS NULL
+                AND (
+                  json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
+                  OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
+                )
+              )
+            )
             AND (
               (
                 json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
@@ -6097,6 +6109,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   OR (
                     julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
                     AND (${booleanInt(options.snooze)} OR json_extract(t.payload_json, '$.botId') IS NULL)
+                  )
+                  OR (
+                    json_extract(item.payload_json, '$.failure.resetAt') IS NULL
+                    AND json_extract(t.payload_json, '$.botId') IS NULL
+                    AND (
+                      json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
+                      OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
+                    )
                   )
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.

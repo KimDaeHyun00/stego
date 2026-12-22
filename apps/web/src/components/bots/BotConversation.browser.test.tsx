@@ -1,0 +1,369 @@
+import * as DateTime from "effect/DateTime";
+import {
+  BotId,
+  BotTaskId,
+  EnvironmentId,
+  ThreadId,
+  type BotTask,
+  type ScopedThreadRef,
+} from "@stego-dev/contracts";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import "~/index.css";
+
+import { render } from "../../../test/render";
+import { BotConversation } from "./BotConversation";
+
+const environmentId = EnvironmentId.make("env-test");
+const botId = BotId.make("bot-routine");
+const workThreadId = ThreadId.make("thread-work");
+const reviewThreadId = ThreadId.make("thread-review");
+
+const state = vi.hoisted(() => ({
+  projections: new Map<string, unknown>(),
+}));
+
+vi.mock("@tanstack/react-router", async (original) => await original());
+
+vi.mock(import("@effect/atom-react"), async (original) => ({
+  ...(await original()),
+  useAtomValue: () => null,
+}));
+
+vi.mock("~/state/server", () => ({
+  serverEnvironment: {
+    configValueAtom: () => ({ atomKey: "config" }),
+  },
+}));
+
+vi.mock("~/state/session", async (original) => ({
+  ...(await original<typeof import("~/state/session")>()),
+  useEnvironmentScope: () => true,
+  readEnvironmentScope: () => true,
+}));
+
+vi.mock("./BotAttachments", () => ({
+  BotQuestionAttachments: () => null,
+}));
+
+vi.mock("~/state/use-atom-command", () => ({
+  useAtomCommand: () => () => Promise.resolve({ _tag: "Success", value: undefined }),
+}));
+
+vi.mock("~/state/use-orchestration-command", () => ({
+  useOrchestrationCommand: () => () => Promise.resolve({ _tag: "Success", value: undefined }),
+}));
+
+vi.mock("~/state/threads", () => ({
+  threadEnvironment: {
+    respondToApproval: {},
+    respondToUserInput: {},
+    dismissUserInput: {},
+  },
+}));
+
+vi.mock("~/state/entities", () => ({
+  useQuietThreadProjection: (threadRef: ScopedThreadRef | null) =>
+    threadRef === null ? null : (state.projections.get(threadRef.threadId) ?? null),
+  useTimelineVisibleTurnItems: () => [],
+  useAssistantMessageText: () => null,
+}));
+
+vi.mock("~/hooks/useSettings", async () => {
+  const { DEFAULT_CLIENT_SETTINGS } = await import("@stego-dev/contracts/settings");
+  return {
+    useClientSettings: <T,>(selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => T) =>
+      selector ? selector(DEFAULT_CLIENT_SETTINGS) : DEFAULT_CLIENT_SETTINGS,
+  };
+});
+
+vi.mock("../ChatMarkdown", () => ({
+  default: ({ text }: { readonly text: string }) => <div data-testid="bot-markdown">{text}</div>,
+}));
+
+vi.mock("../chat/ComposerPendingApprovalActions", () => ({
+  ComposerPendingApprovalActions: ({ requestId }: { readonly requestId: string }) => (
+    <button type="button" data-testid={`approval-action-${requestId}`}>
+      Approve
+    </button>
+  ),
+}));
+
+vi.mock("../chat/ComposerPendingUserInputPanel", () => ({
+  ComposerPendingUserInputPanel: () => null,
+}));
+
+vi.mock("../chat/ComposerPrimaryActions", () => ({
+  ComposerPrimaryActions: () => null,
+}));
+
+function makeTask(overrides: Partial<BotTask> & { readonly id: BotTask["id"] }): BotTask {
+  return {
+    botId,
+    ordinal: 1,
+    prompt: "Reply with ROUTINE041_OK only.",
+    status: "done",
+    threadId: null,
+    plan: null,
+    outcome: null,
+    outcomeDetail: null,
+    kind: "task",
+    reviewRound: 0,
+    replyExcerpt: null,
+    failureDetail: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    startedAt: "2026-01-01T00:00:00.000Z",
+    completedAt: "2026-01-01T00:01:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeApprovalProjection(input: {
+  readonly threadId: ThreadId;
+  readonly taskId: string;
+  readonly runId: string;
+  readonly requestId: string;
+  readonly detail: string;
+}) {
+  return {
+    projection: {
+      thread: { id: input.threadId },
+      runs: [
+        {
+          id: input.runId,
+          userMessageId: `bot-task-message:${input.taskId}`,
+          status: "waiting",
+        },
+      ],
+      nodes: [
+        {
+          id: `node:${input.requestId}`,
+          runId: input.runId,
+        },
+      ],
+      turnItems: [
+        {
+          id: `item:${input.requestId}`,
+          runId: input.runId,
+          type: "approval_request",
+          requestId: input.requestId,
+          status: "pending",
+          prompt: input.detail,
+        },
+      ],
+      runtimeRequests: [
+        {
+          id: input.requestId,
+          nodeId: `node:${input.requestId}`,
+          kind: "command_execution",
+          status: "pending",
+          createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+          responseCapability: { type: "live" },
+        },
+      ],
+    },
+  };
+}
+
+async function mountConversation(tasks: ReadonlyArray<BotTask>) {
+  await page.viewport(800, 800);
+  const rootRoute = createRootRoute({
+    component: () => (
+      <div className="flex h-[700px] min-h-0 flex-col">
+        <BotConversation tasks={tasks} environmentId={environmentId} botId={botId} />
+      </div>
+    ),
+  });
+  const botsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/bots",
+    component: () => null,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([botsRoute]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  await router.load();
+  return render(<RouterProvider router={router} />, { router: false });
+}
+
+describe("BotConversation review rendering", () => {
+  it("groups review tasks under their parent task without rendering review prompts as user bubbles", async () => {
+    state.projections.clear();
+    const workTask = makeTask({
+      id: BotTaskId.make("task-work"),
+      ordinal: 1,
+      prompt: "Reply with ROUTINE041_OK only.",
+      status: "done",
+      outcome: "verified",
+      outcomeDetail: {
+        outcome: "verified",
+        summary: "Replied ROUTINE041_OK.",
+        verification: "Matched exact output.",
+        remainingRisks: null,
+      },
+    });
+    const reviewRound1 = makeTask({
+      id: BotTaskId.make("task-review-1"),
+      ordinal: 2,
+      kind: "review",
+      reviewForTaskId: workTask.id,
+      reviewRound: 0,
+      prompt: "Review finished work you did not write. Internal reviewer instructions.",
+      status: "done",
+      outcome: "failed",
+      outcomeDetail: {
+        outcome: "failed",
+        summary: "Missing verification details.",
+        verification: null,
+        remainingRisks: null,
+      },
+    });
+    const reviewRound2 = makeTask({
+      id: BotTaskId.make("task-review-2"),
+      ordinal: 3,
+      kind: "review",
+      reviewForTaskId: workTask.id,
+      reviewRound: 1,
+      prompt: "Review finished work you did not write. Second round prompt.",
+      status: "done",
+      outcome: "verified",
+      outcomeDetail: {
+        outcome: "verified",
+        summary: "Verified response-only routine.",
+        verification: "Confirmed no unintended changes.",
+        remainingRisks: null,
+      },
+    });
+
+    await using screen = await mountConversation([workTask, reviewRound1, reviewRound2]);
+
+    expect(screen.container.textContent).not.toContain("Review finished work you did not write");
+    expect(screen.container.querySelectorAll(".bg-message")).toHaveLength(1);
+    const parentRow = screen.container.querySelector('[data-bot-task-id="task-work"]');
+    expect(parentRow).not.toBeNull();
+    expect(parentRow?.textContent).toContain("Reply with ROUTINE041_OK only.");
+    expect(parentRow?.querySelector('[data-bot-review-task-id="task-review-1"]')).not.toBeNull();
+    expect(parentRow?.querySelector('[data-bot-review-task-id="task-review-2"]')).not.toBeNull();
+    expect(parentRow?.textContent).toContain("Review round 1");
+    expect(parentRow?.textContent).toContain("Sent back");
+    expect(parentRow?.textContent).toContain("Missing verification details.");
+    expect(parentRow?.textContent).toContain("Review round 2");
+    expect(parentRow?.textContent).toContain("Passed");
+    expect(parentRow?.textContent).toContain("Verified response-only routine.");
+    expect(parentRow?.textContent).toContain("Verified: Confirmed no unintended changes.");
+  });
+
+  it("renders orphan review tasks as system review cards instead of user bubbles", async () => {
+    state.projections.clear();
+    const orphanReview = makeTask({
+      id: BotTaskId.make("task-orphan-review"),
+      ordinal: 5,
+      kind: "review",
+      reviewForTaskId: BotTaskId.make("missing-parent"),
+      reviewRound: 0,
+      prompt: "Review finished work you did not write. Orphan prompt.",
+      status: "done",
+      outcome: "verified",
+      outcomeDetail: {
+        outcome: "verified",
+        summary: "Orphan review passed.",
+        verification: "Checked directly.",
+        remainingRisks: null,
+      },
+    });
+
+    await using screen = await mountConversation([orphanReview]);
+
+    expect(screen.container.querySelectorAll(".bg-message")).toHaveLength(0);
+    expect(screen.container.textContent).not.toContain("Review finished work you did not write");
+    const reviewCard = screen.container.querySelector(
+      '[data-bot-review-task-id="task-orphan-review"]',
+    );
+    expect(reviewCard).not.toBeNull();
+    expect(reviewCard?.textContent).toContain("Review round 1");
+    expect(reviewCard?.textContent).toContain("Passed");
+    expect(reviewCard?.textContent).toContain("Orphan review passed.");
+  });
+
+  it("keeps live RuntimeRequestCards visible for both active work tasks and active review tasks", async () => {
+    state.projections.clear();
+    const activeWork = makeTask({
+      id: BotTaskId.make("task-active-work"),
+      ordinal: 1,
+      prompt: "Run the migration",
+      status: "active",
+      threadId: workThreadId,
+      completedAt: null,
+    });
+    const activeReview = makeTask({
+      id: BotTaskId.make("task-active-review"),
+      ordinal: 2,
+      kind: "review",
+      reviewForTaskId: activeWork.id,
+      reviewRound: 0,
+      prompt: "Review finished work you did not write.",
+      status: "active",
+      threadId: reviewThreadId,
+      completedAt: null,
+    });
+
+    state.projections.set(
+      workThreadId,
+      makeApprovalProjection({
+        threadId: workThreadId,
+        taskId: activeWork.id,
+        runId: "run-work",
+        requestId: "req-work",
+        detail: "Approve work command",
+      }),
+    );
+    state.projections.set(
+      reviewThreadId,
+      makeApprovalProjection({
+        threadId: reviewThreadId,
+        taskId: activeReview.id,
+        runId: "run-review",
+        requestId: "req-review",
+        detail: "Approve review command",
+      }),
+    );
+
+    await using screen = await mountConversation([activeWork, activeReview]);
+
+    await expect.element(screen.getByTestId("approval-action-req-work")).toBeVisible();
+    await expect.element(screen.getByTestId("approval-action-req-review")).toBeVisible();
+    expect(screen.container.textContent).toContain("Approve work command");
+    expect(screen.container.textContent).toContain("Approve review command");
+    expect(screen.container.textContent).not.toContain("Review finished work you did not write");
+  });
+
+  it("splits legacy appended review feedback out of the user bubble", async () => {
+    state.projections.clear();
+    const legacyTask = makeTask({
+      id: BotTaskId.make("task-legacy"),
+      ordinal: 1,
+      prompt:
+        "Reply with ROUTINE041_OK only.\n\nReview round 1 sent this back: No command evidence found.",
+      status: "done",
+      outcome: "completed_unverified",
+      reviewRound: 1,
+    });
+
+    await using screen = await mountConversation([legacyTask]);
+
+    const bubble = screen.container.querySelector(".bg-message");
+    expect(bubble?.textContent).toBe("Reply with ROUTINE041_OK only.");
+    expect(screen.container.textContent).toContain("Review round 1");
+    expect(screen.container.textContent).toContain("No command evidence found.");
+  });
+});

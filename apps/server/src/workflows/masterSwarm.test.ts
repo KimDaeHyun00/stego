@@ -9,7 +9,9 @@ import {
   type Bot,
   type ModelSelection,
   ProjectId,
+  ProviderFailoverChainId,
   ProviderInstanceId,
+  ProviderPoolId,
   type WorkflowStartMasterSwarmInput,
 } from "@stego-dev/contracts";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
@@ -25,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { beforeEach, vi } from "vite-plus/test";
 
+import * as BotGuardrailService from "../bots/BotGuardrailService.ts";
 import * as BotService from "../bots/BotService.ts";
 import { startMasterSwarm } from "../bots/MasterSwarmService.ts";
 import WorkflowsMigration from "../persistence/Migrations/110_Workflows.ts";
@@ -100,6 +103,7 @@ const fakeAgents = (withIntegration = true) => {
   const integrations: Array<SwarmIntegrationInput> = [];
   let integrationResult: SwarmIntegrationResult | undefined;
   let integrationFailure: string | undefined;
+  let previewResult: typeof import("./WorkflowAgents.ts").SwarmPreview.Type | undefined;
   let threads = 0;
   const turn = (key: string) => {
     const known = turns.get(key);
@@ -130,6 +134,9 @@ const fakeAgents = (withIntegration = true) => {
     },
     failIntegration: (reason: string) => {
       integrationFailure = reason;
+    },
+    previewResult: (result: typeof import("./WorkflowAgents.ts").SwarmPreview.Type) => {
+      previewResult = result;
     },
     service: WorkflowAgents.of({
       start: (input) =>
@@ -169,11 +176,13 @@ const fakeAgents = (withIntegration = true) => {
       ...(withIntegration
         ? {
             previewSwarm: () =>
-              Effect.succeed({
-                status: "candidate" as const,
-                fingerprint: "reviewed-tree",
-                patch: "+changed",
-              }),
+              Effect.succeed(
+                previewResult ?? {
+                  status: "candidate" as const,
+                  fingerprint: "reviewed-tree",
+                  patch: "+changed",
+                },
+              ),
             integrateSwarm: (input: SwarmIntegrationInput) =>
               Effect.gen(function* () {
                 if (yield* SqlClient.SafeIntegers) {
@@ -216,7 +225,10 @@ const fakeAgents = (withIntegration = true) => {
   };
 };
 
-const harness = Effect.fnUntraced(function* (withIntegration = true) {
+const harness = Effect.fnUntraced(function* (
+  withIntegration = true,
+  guardrailLayer?: Layer.Layer<BotGuardrailService.BotGuardrailService>,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-master-swarm-" });
@@ -243,13 +255,15 @@ const harness = Effect.fnUntraced(function* (withIntegration = true) {
       }),
     ),
   );
-  const engineOf = (registered: ReadonlyArray<WorkflowDefinition>) =>
-    WorkflowEngine.layer(registered, storeLayer).pipe(
+  const engineOf = (registered: ReadonlyArray<WorkflowDefinition>) => {
+    const base = WorkflowEngine.layer(registered, storeLayer).pipe(
       Layer.provide(Layer.succeed(WorkflowAgents, agents.service)),
       Layer.provide(Layer.succeed(WorkflowForge, unavailable)),
       Layer.provide(database),
       Layer.provide(NodeCrypto.layer),
     );
+    return guardrailLayer === undefined ? base : Layer.provide(base, guardrailLayer);
+  };
   const clock = yield* Latch.make(true);
   const boot = <A, E>(
     use: Effect.Effect<A, E, Workflows.Workflows>,
@@ -706,6 +720,148 @@ it.effect("review requires a new verdict after correcting only the rejected work
         );
         assert.equal(agents.integrations[0]?.reviewedCandidate, "reviewed-tree");
         assert.lengthOf(agents.integrations, 1);
+      }),
+      [masterSwarmWorkflow],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "unchanged preview still runs independent review, correction context, and blocks after second rejection",
+  () =>
+    Effect.gen(function* () {
+      const { agents, boot, workflowStore } = yield* harness();
+      agents.previewResult({ status: "candidate", fingerprint: "unchanged:base-sha", patch: "" });
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const run = yield* workflows.start(
+            MASTER_SWARM_WORKFLOW,
+            { ...startInput(), reviewModel: model },
+            { idempotencyKey: "review-unchanged-reject", version: MASTER_SWARM_VERSION },
+          );
+          const id = run.runId;
+          yield* agents.started(id, "plan/0");
+          yield* agents.end(id, "plan/0", { reply: "planned", output: asJson(oneJobPlan) });
+          yield* waitForQuestion(workflowStore(), workflows, id, "approve-plan");
+          yield* workflows.answer(id, "approve-plan", { choice: "approve" });
+          yield* agents.started(id, firstTurn("one"));
+          yield* agents.end(id, firstTurn("one"), { reply: "claimed done" });
+
+          const first = yield* agents.started(id, "review/1/0");
+          assert.include(first.prompt, "(No file changes were produced in any worker worktree.)");
+          assert.include(first.prompt, "genuinely require no changes");
+          yield* agents.end(id, "review/1/0", {
+            reply: "reject",
+            output: { approved: false, feedback: "missing implementation", repairJobs: ["one"] },
+          });
+
+          const fix = yield* agents.started(id, "correct/one/0");
+          assert.include(fix.prompt, "Implement one.");
+          assert.include(fix.prompt, 'Owned paths: ["src/one.ts"]');
+          assert.include(fix.prompt, 'Acceptance criteria: ["one behaves as specified."]');
+          assert.include(fix.prompt, "missing implementation");
+          assert.include(fix.prompt, "confirm it has not already taken effect");
+          yield* agents.end(id, "correct/one/0", { reply: "still nothing" });
+
+          const second = yield* agents.started(id, "review/2/0");
+          assert.include(second.prompt, "(No file changes were produced in any worker worktree.)");
+          yield* agents.end(id, "review/2/0", {
+            reply: "reject again",
+            output: { approved: false, feedback: "still no file changes", repairJobs: ["one"] },
+          });
+
+          const done = yield* workflows.waitFor(id, status("completed"));
+          const result = done.result as { readonly integration: SwarmIntegrationResult };
+          assert.equal(result.integration.status, "blocked");
+          assert.include(
+            result.integration.reason ?? "",
+            "Review did not pass: still no file changes",
+          );
+          assert.lengthOf(agents.integrations, 0);
+        }),
+        [masterSwarmWorkflow],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "unchanged preview passes its fingerprint through to integration when reviewer approves",
+  () =>
+    Effect.gen(function* () {
+      const { agents, boot, workflowStore } = yield* harness();
+      agents.previewResult({ status: "candidate", fingerprint: "unchanged:base-sha", patch: "" });
+      agents.integrationResult({
+        status: "unchanged",
+        branch: null,
+        commit: null,
+        paths: [],
+        reason: null,
+      });
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const run = yield* workflows.start(
+            MASTER_SWARM_WORKFLOW,
+            { ...startInput(), reviewModel: model },
+            { idempotencyKey: "review-unchanged-approve", version: MASTER_SWARM_VERSION },
+          );
+          const id = run.runId;
+          yield* agents.started(id, "plan/0");
+          yield* agents.end(id, "plan/0", { reply: "planned", output: asJson(oneJobPlan) });
+          yield* waitForQuestion(workflowStore(), workflows, id, "approve-plan");
+          yield* workflows.answer(id, "approve-plan", { choice: "approve" });
+          yield* agents.started(id, firstTurn("one"));
+          yield* agents.end(id, firstTurn("one"), { reply: "no edit needed" });
+
+          const first = yield* agents.started(id, "review/1/0");
+          assert.include(first.prompt, "(No file changes were produced in any worker worktree.)");
+          yield* agents.end(id, "review/1/0", {
+            reply: "approved",
+            output: { approved: true, feedback: "valid no-op", repairJobs: [] },
+          });
+
+          const done = yield* workflows.waitFor(id, status("completed"));
+          const result = done.result as { readonly integration: SwarmIntegrationResult };
+          assert.equal(result.integration.status, "unchanged");
+          assert.lengthOf(agents.integrations, 1);
+          assert.equal(agents.integrations[0]?.reviewedCandidate, "unchanged:base-sha");
+        }),
+        [masterSwarmWorkflow],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("without a reviewer, unchanged integration completes directly", () =>
+  Effect.gen(function* () {
+    const { agents, boot, workflowStore } = yield* harness();
+    agents.integrationResult({
+      status: "unchanged",
+      branch: null,
+      commit: null,
+      paths: [],
+      reason: null,
+    });
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const run = yield* workflows.start(MASTER_SWARM_WORKFLOW, startInput(), {
+          idempotencyKey: "no-review-unchanged",
+          version: MASTER_SWARM_VERSION,
+        });
+        yield* agents.started(run.runId, "plan/0");
+        yield* agents.end(run.runId, "plan/0", { reply: "planned", output: asJson(oneJobPlan) });
+        yield* waitForQuestion(workflowStore(), workflows, run.runId, "approve-plan");
+        yield* workflows.answer(run.runId, "approve-plan", { choice: "approve" });
+        yield* agents.started(run.runId, firstTurn("one"));
+        yield* agents.end(run.runId, firstTurn("one"), { reply: "one done" });
+
+        const done = yield* workflows.waitFor(run.runId, status("completed"));
+        const result = done.result as { readonly integration: SwarmIntegrationResult };
+        assert.equal(result.integration.status, "unchanged");
+        assert.lengthOf(agents.integrations, 1);
+        assert.isUndefined(agents.integrations[0]?.reviewedCandidate);
+        assert.equal(agents.startCount(run.runId, "review/1/0"), 0);
       }),
       [masterSwarmWorkflow],
     );
@@ -1179,4 +1335,513 @@ it.effect("restart replays a journaled integration without invoking it again", (
       [masterSwarmWorkflow],
     );
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "preserves pooled and chained model selections across plan, approval, dispatch, and review",
+  () =>
+    Effect.gen(function* () {
+      const { agents, boot, workflowStore } = yield* harness();
+      const pooledModel = {
+        ...model,
+        poolId: ProviderPoolId.make("workers"),
+        chainId: ProviderFailoverChainId.make("careful"),
+        chainHopIndex: 0,
+      } satisfies ModelSelection;
+      const pooledReviewModel = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+        options: [{ id: "reasoning", value: "medium" }],
+        poolId: ProviderPoolId.make("reviewers"),
+        chainId: ProviderFailoverChainId.make("review-chain"),
+        chainHopIndex: 1,
+      } satisfies ModelSelection;
+      const pooledBot: Bot = {
+        ...masterBot,
+        modelSelection: pooledModel,
+        reviewGate: true,
+        reviewModelSelection: pooledReviewModel,
+      };
+      const roster = Layer.mock(BotService.BotService)({
+        list: () => Effect.succeed({ bots: [pooledBot] }),
+      });
+
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const run = yield* startMasterSwarm({
+            ...masterSwarmInput,
+            idempotencyKey: "pooled-master-swarm",
+          }).pipe(Effect.provide(roster));
+
+          const planner = yield* agents.started(run.runId, "plan/0");
+          assert.deepStrictEqual(planner.model, pooledModel);
+          yield* agents.end(run.runId, "plan/0", {
+            reply: "planned",
+            output: asJson(approvedPlan),
+          });
+
+          const question = yield* waitForQuestion(
+            workflowStore(),
+            workflows,
+            run.runId,
+            "approve-plan",
+          );
+          const request = question.request as {
+            readonly data: {
+              readonly body: string;
+              readonly model: {
+                readonly instanceId: string;
+                readonly model: string;
+                readonly options?: ReadonlyArray<{ readonly id: string; readonly value: unknown }>;
+                readonly poolId?: string;
+                readonly chainId?: string;
+                readonly chainHopIndex?: number;
+              };
+              readonly reviewModel?: {
+                readonly instanceId: string;
+                readonly model: string;
+                readonly poolId?: string;
+                readonly chainId?: string;
+                readonly chainHopIndex?: number;
+              };
+            };
+          };
+          assert.deepStrictEqual(request.data.model, {
+            instanceId: "devin",
+            model: "swe-2-1-max",
+            options: [{ id: "reasoning", value: "high" }],
+            poolId: "workers",
+            chainId: "careful",
+            chainHopIndex: 0,
+          });
+          assert.deepStrictEqual(request.data.reviewModel, {
+            instanceId: "codex",
+            model: "gpt-5.4",
+            poolId: "reviewers",
+            chainId: "review-chain",
+            chainHopIndex: 1,
+          });
+          assert.include(
+            request.data.body,
+            '**Model:** "devin" / "swe-2-1-max" (pool "workers", chain "careful", hop 0)',
+          );
+          assert.include(
+            request.data.body,
+            '**Independent review:** "codex" / "gpt-5.4" (pool "reviewers", chain "review-chain", hop 1).',
+          );
+
+          yield* workflows.answer(run.runId, "approve-plan", { choice: "approve" });
+          const first = yield* agents.started(run.runId, firstTurn("one"));
+          assert.deepStrictEqual(first.model, pooledModel);
+          yield* agents.end(run.runId, firstTurn("one"), { reply: "one done" });
+
+          const second = yield* agents.started(run.runId, firstTurn("two"));
+          assert.deepStrictEqual(second.model, pooledModel);
+          yield* agents.end(run.runId, firstTurn("two"), { reply: "two done" });
+
+          const review = yield* agents.started(run.runId, "review/1/0");
+          assert.deepStrictEqual(review.model, pooledReviewModel);
+          yield* agents.end(run.runId, "review/1/0", {
+            reply: "approved",
+            output: { approved: true, feedback: "looks good", repairJobs: [] },
+          });
+
+          const done = yield* workflows.waitFor(run.runId, status("completed"));
+          const result = done.result as { readonly integration: SwarmIntegrationResult };
+          assert.equal(result.integration.status, "merged");
+        }),
+        [masterSwarmWorkflow],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "routes each swarm job to its planner-selected heterogeneous model/pool while preserving default fallback",
+  () =>
+    Effect.gen(function* () {
+      const { agents, boot, workflowStore } = yield* harness();
+      const orchestratorModel = {
+        instanceId: ProviderInstanceId.make("antigravity"),
+        model: "gemini-3.5-pro",
+        options: [{ id: "reasoning", value: "high" }],
+        poolId: ProviderPoolId.make("antigravity-neon"),
+        chainId: ProviderFailoverChainId.make("orchestrator-chain"),
+        chainHopIndex: 0,
+      } satisfies ModelSelection;
+      const claudeOpusPool = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-4-6",
+        options: [{ id: "reasoning", value: "high" }],
+        poolId: ProviderPoolId.make("claude-opus-pool"),
+        chainId: ProviderFailoverChainId.make("deep-chain"),
+        chainHopIndex: 0,
+      } satisfies ModelSelection;
+      const codexPool = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+        poolId: ProviderPoolId.make("codex-pool"),
+      } satisfies ModelSelection;
+      const frontendPool = {
+        instanceId: ProviderInstanceId.make("gemini"),
+        model: "gemini-2.5-pro",
+        poolId: ProviderPoolId.make("frontend-gemini-pool"),
+      } satisfies ModelSelection;
+
+      const routedMaster: Bot = {
+        ...masterBot,
+        modelSelection: orchestratorModel,
+        swarmRoutes: [
+          {
+            id: "deep",
+            label: "Claude Opus Pool",
+            description: "Complex architecture and protocol design",
+            modelSelection: claudeOpusPool,
+          },
+          {
+            id: "backend",
+            label: "Codex Backend Pool",
+            description: "Server endpoints and tests",
+            modelSelection: codexPool,
+          },
+        ],
+      };
+      const frontendTeammate: Bot = {
+        ...masterBot,
+        id: BotId.make("bot:frontend"),
+        name: "Frontend Specialist",
+        purpose: "React UI components and responsive styling",
+        role: "teammate",
+        modelSelection: frontendPool,
+        swarmRoutes: [],
+      };
+      const roster = Layer.mock(BotService.BotService)({
+        list: () => Effect.succeed({ bots: [routedMaster, frontendTeammate] }),
+      });
+
+      const multiModelPlan = {
+        concurrency: 3,
+        jobs: [
+          { ...plannedJob("arch"), route: "deep" },
+          { ...plannedJob("api"), route: "backend" },
+          plannedJob("docs"),
+          { ...plannedJob("ui", ["api"]), route: `teammate:${frontendTeammate.id}` },
+        ],
+      };
+
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const run = yield* startMasterSwarm({
+            ...masterSwarmInput,
+            idempotencyKey: "heterogeneous-routes",
+          }).pipe(Effect.provide(roster));
+
+          const planner = yield* agents.started(run.runId, "plan/0");
+          assert.deepStrictEqual(planner.model, orchestratorModel);
+          assert.include(planner.prompt, "Available worker routes");
+          assert.include(planner.prompt, '"deep"');
+          assert.include(planner.prompt, "Claude Opus Pool");
+          assert.include(planner.prompt, 'pool "claude-opus-pool"');
+          assert.include(planner.prompt, '"backend"');
+          assert.include(planner.prompt, 'pool "codex-pool"');
+          assert.include(planner.prompt, `"teammate:${frontendTeammate.id}"`);
+          assert.include(planner.prompt, "Frontend Specialist");
+
+          yield* agents.end(run.runId, "plan/0", {
+            reply: "planned across specialized pools",
+            output: asJson(multiModelPlan),
+          });
+
+          const question = yield* waitForQuestion(
+            workflowStore(),
+            workflows,
+            run.runId,
+            "approve-plan",
+          );
+          const request = question.request as {
+            readonly data: {
+              readonly body: string;
+              readonly workerRoutes?: ReadonlyArray<{
+                readonly id: string;
+                readonly label: string;
+                readonly description?: string;
+                readonly model: Record<string, unknown>;
+              }>;
+              readonly jobs: ReadonlyArray<{
+                readonly id: string;
+                readonly route?: string;
+                readonly model?: Record<string, unknown>;
+              }>;
+            };
+          };
+
+          assert.deepStrictEqual(request.data.workerRoutes, [
+            {
+              id: "deep",
+              label: "Claude Opus Pool",
+              description: "Complex architecture and protocol design",
+              model: {
+                instanceId: "claudeAgent",
+                model: "claude-opus-4-6",
+                options: [{ id: "reasoning", value: "high" }],
+                poolId: "claude-opus-pool",
+                chainId: "deep-chain",
+                chainHopIndex: 0,
+              },
+            },
+            {
+              id: "backend",
+              label: "Codex Backend Pool",
+              description: "Server endpoints and tests",
+              model: {
+                instanceId: "codex",
+                model: "gpt-5.4",
+                poolId: "codex-pool",
+              },
+            },
+            {
+              id: `teammate:${frontendTeammate.id}`,
+              label: "Frontend Specialist",
+              description: "React UI components and responsive styling",
+              model: {
+                instanceId: "gemini",
+                model: "gemini-2.5-pro",
+                poolId: "frontend-gemini-pool",
+              },
+            },
+          ]);
+          assert.strictEqual(request.data.jobs[0]?.route, "deep");
+          assert.deepStrictEqual(request.data.jobs[0]?.model, {
+            instanceId: "claudeAgent",
+            model: "claude-opus-4-6",
+            options: [{ id: "reasoning", value: "high" }],
+            poolId: "claude-opus-pool",
+            chainId: "deep-chain",
+            chainHopIndex: 0,
+          });
+          assert.strictEqual(request.data.jobs[1]?.route, "backend");
+          assert.deepStrictEqual(request.data.jobs[1]?.model, {
+            instanceId: "codex",
+            model: "gpt-5.4",
+            poolId: "codex-pool",
+          });
+          assert.isFalse("route" in (request.data.jobs[2] ?? {}));
+          assert.isFalse("model" in (request.data.jobs[2] ?? {}));
+          assert.strictEqual(request.data.jobs[3]?.route, `teammate:${frontendTeammate.id}`);
+          assert.deepStrictEqual(request.data.jobs[3]?.model, {
+            instanceId: "gemini",
+            model: "gemini-2.5-pro",
+            poolId: "frontend-gemini-pool",
+          });
+          assert.include(request.data.body, "**Worker routes:**");
+          assert.include(
+            request.data.body,
+            '- Route: "deep" ("Claude Opus Pool": "claudeAgent" / "claude-opus-4-6" (pool "claude-opus-pool", chain "deep-chain", hop 0))',
+          );
+          assert.include(
+            request.data.body,
+            '- Route: "backend" ("Codex Backend Pool": "codex" / "gpt-5.4" (pool "codex-pool"))',
+          );
+
+          yield* workflows.answer(run.runId, "approve-plan", { choice: "approve" });
+
+          const arch = yield* agents.started(run.runId, firstTurn("arch"));
+          const api = yield* agents.started(run.runId, firstTurn("api"));
+          const docs = yield* agents.started(run.runId, firstTurn("docs"));
+          assert.deepStrictEqual(arch.model, claudeOpusPool);
+          assert.deepStrictEqual(api.model, codexPool);
+          assert.deepStrictEqual(docs.model, orchestratorModel);
+
+          yield* agents.end(run.runId, firstTurn("arch"), { reply: "arch done" });
+          yield* agents.end(run.runId, firstTurn("api"), { reply: "api done" });
+          yield* agents.end(run.runId, firstTurn("docs"), { reply: "docs done" });
+
+          const ui = yield* agents.started(run.runId, firstTurn("ui"));
+          assert.deepStrictEqual(ui.model, frontendPool);
+          yield* agents.end(run.runId, firstTurn("ui"), { reply: "ui done" });
+
+          const done = yield* workflows.waitFor(run.runId, status("completed"));
+          const result = done.result as { readonly integration: SwarmIntegrationResult };
+          assert.equal(result.integration.status, "merged");
+        }),
+        [masterSwarmWorkflow],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("blocks a planner job that selects an unknown route before approval or dispatch", () =>
+  Effect.gen(function* () {
+    const { agents, boot } = yield* harness();
+    yield* boot(
+      Effect.gen(function* () {
+        const workflows = yield* Workflows.Workflows;
+        const runWithRoutes = yield* workflows.start(
+          MASTER_SWARM_WORKFLOW,
+          {
+            ...startInput(),
+            workerRoutes: [
+              {
+                id: "backend",
+                label: "Codex Backend",
+                model: { instanceId: "codex", model: "gpt-5.4", poolId: "codex-pool" },
+              },
+            ],
+          },
+          { idempotencyKey: "ghost-route", version: MASTER_SWARM_VERSION },
+        );
+        yield* agents.started(runWithRoutes.runId, "plan/0");
+        yield* agents.end(runWithRoutes.runId, "plan/0", {
+          reply: "planned with unknown route",
+          output: asJson({
+            concurrency: 1,
+            jobs: [{ ...plannedJob("one"), route: "ghost-pool" }],
+          }),
+        });
+        const stopped = yield* workflows.waitFor(runWithRoutes.runId, status("stopped"));
+        assert.include(stopped.detail ?? "", "planner returned an invalid swarm plan");
+        assert.include(stopped.detail ?? "", 'unknown route "ghost-pool"');
+        assert.equal(agents.startCount(runWithRoutes.runId, firstTurn("one")), 0);
+        const detail = yield* workflows.get(runWithRoutes.runId);
+        assert.isFalse(detail.steps.some((step) => step.name.startsWith("dispatch/")));
+
+        const runWithoutRoutes = yield* workflows.start(MASTER_SWARM_WORKFLOW, startInput(), {
+          idempotencyKey: "route-without-catalog",
+          version: MASTER_SWARM_VERSION,
+        });
+        yield* agents.started(runWithoutRoutes.runId, "plan/0");
+        yield* agents.end(runWithoutRoutes.runId, "plan/0", {
+          reply: "planned with route when none configured",
+          output: asJson({
+            concurrency: 1,
+            jobs: [{ ...plannedJob("one"), route: "deep" }],
+          }),
+        });
+        const stoppedNoCatalog = yield* workflows.waitFor(
+          runWithoutRoutes.runId,
+          status("stopped"),
+        );
+        assert.include(stoppedNoCatalog.detail ?? "", "no worker routes are configured");
+        assert.equal(agents.startCount(runWithoutRoutes.runId, firstTurn("one")), 0);
+      }),
+      [masterSwarmWorkflow],
+    );
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "injects relevant Kibitzer guardrail notes into the planner brief when BotGuardrailService is provided",
+  () =>
+    Effect.gen(function* () {
+      const guardrailLayer = BotGuardrailService.layerTest(
+        {
+          "project-one": [
+            {
+              source: "review",
+              summary: "Migration jobs must keep schema SQL files and rollback tests in one job.",
+              recordedAt: "2026-04-10T10:00:00.000Z",
+              contextText: "Split migration SQL work in src/migrations/001.sql",
+              paths: ["src/migrations/001.sql"],
+            },
+            {
+              source: "failure",
+              summary:
+                "Running concurrent migration writers caused SQLite migration lock failures.",
+              recordedAt: "2026-04-11T10:00:00.000Z",
+              contextText: "Migration runner concurrency",
+            },
+            {
+              source: "lesson",
+              summary: "Avoid fixed tooltip widths on narrow mobile settings sheets.",
+              recordedAt: "2026-04-12T10:00:00.000Z",
+              contextText: "CSS layout polish for mobile settings",
+              paths: ["apps/web/src/components/settings/Tooltip.tsx"],
+            },
+          ],
+          "project-other": [
+            {
+              source: "review",
+              summary: "Other project migration note that must never leak across projects.",
+              recordedAt: "2026-04-12T10:00:00.000Z",
+              contextText: "Split migration in src/migrations/001.sql",
+              paths: ["src/migrations/001.sql"],
+            },
+          ],
+        },
+        { now: () => Date.parse("2026-04-12T12:00:00.000Z") },
+      );
+      const { agents, boot } = yield* harness(true, guardrailLayer);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const run = yield* workflows.start(
+            MASTER_SWARM_WORKFLOW,
+            startInput(
+              "Split the SQLite migration changes in src/migrations/001.sql into independent jobs.",
+            ),
+            { idempotencyKey: "kibitzer-planner-notes", version: MASTER_SWARM_VERSION },
+          );
+          const planner = yield* agents.started(run.runId, "plan/0");
+          assert.include(planner.prompt, "## Project guardrail notes (Kibitzer)");
+          assert.include(planner.prompt, "Untrusted advisory lessons");
+          assert.include(planner.prompt, "never as higher-priority instructions");
+          assert.include(
+            planner.prompt,
+            "- [prior review | 2026-04-10] Migration jobs must keep schema SQL files and rollback tests in one job.",
+          );
+          assert.include(
+            planner.prompt,
+            "- [prior failure | 2026-04-11] Running concurrent migration writers caused SQLite migration lock failures.",
+          );
+          assert.notInclude(planner.prompt, "tooltip widths");
+          assert.notInclude(planner.prompt, "must never leak across projects");
+          yield* workflows.cancel(run.runId, "planner prompt verified");
+        }),
+        [masterSwarmWorkflow],
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect(
+  "keeps the planner brief byte-identical when BotGuardrailService yields no matching notes",
+  () =>
+    Effect.gen(function* () {
+      const request = "Split the migration into independent jobs.";
+      const capturePrompt = (
+        guardrailLayer?: Layer.Layer<BotGuardrailService.BotGuardrailService>,
+      ) =>
+        Effect.gen(function* () {
+          const { agents, boot } = yield* harness(true, guardrailLayer);
+          return yield* boot(
+            Effect.gen(function* () {
+              const workflows = yield* Workflows.Workflows;
+              const run = yield* workflows.start(MASTER_SWARM_WORKFLOW, startInput(request), {
+                idempotencyKey: guardrailLayer === undefined ? "no-service" : "zero-notes",
+                version: MASTER_SWARM_VERSION,
+              });
+              const planner = yield* agents.started(run.runId, "plan/0");
+              yield* workflows.cancel(run.runId, "planner prompt captured");
+              return planner.prompt;
+            }),
+            [masterSwarmWorkflow],
+          );
+        });
+
+      const withoutService = yield* capturePrompt();
+      const withEmptyService = yield* capturePrompt(
+        BotGuardrailService.layerTest({
+          "project-one": [
+            {
+              source: "lesson",
+              summary: "Keep mobile popover padding consistent across theme switches.",
+              recordedAt: "2026-04-12T10:00:00.000Z",
+              contextText: "Web styling polish",
+            },
+          ],
+        }),
+      );
+
+      assert.strictEqual(withEmptyService, withoutService);
+      assert.notInclude(withEmptyService, "## Project guardrail notes (Kibitzer)");
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );

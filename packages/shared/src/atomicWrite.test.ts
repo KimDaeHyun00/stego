@@ -77,13 +77,144 @@ it.layer(NodeServices.layer)("writeFileStringAtomically", (it) => {
         Effect.forkChild,
       );
       yield* Deferred.await(firstAttempt);
-      yield* writeFileStringAtomically({ filePath, contents: "newer" });
+      // Simulate an external OS process replacing the target while this rename is blocked.
+      yield* fs.writeFileString(filePath, "newer");
 
       yield* TestClock.adjust("100 millis");
       assert.isTrue(Exit.isFailure(yield* Fiber.join(stale)));
       assert.strictEqual(yield* fs.readFileString(filePath), "newer");
       assert.deepStrictEqual(yield* fs.readDirectory(root), ["settings.json"]);
     }),
+  );
+
+  it.effect(
+    "retries transient Windows share locks with bounded backoff when target is unchanged",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-atomic-write-" });
+        const filePath = path.join(root, "settings.json");
+        yield* fs.writeFileString(filePath, "before");
+
+        const transientCodes = ["EBUSY", "EPERM", "EACCES"] as const;
+        const attemptGates = yield* Effect.forEach(transientCodes, () => Deferred.make<void>());
+        let attempts = 0;
+        const transientLockFs = FileSystem.make({
+          ...fs,
+          rename: (from, to) =>
+            Effect.suspend(() => {
+              const index = attempts;
+              attempts += 1;
+              const code = transientCodes[index];
+              const gate = attemptGates[index];
+              return code !== undefined && gate !== undefined
+                ? Deferred.succeed(gate, undefined).pipe(
+                    Effect.andThen(Effect.fail(renameError(code, to))),
+                  )
+                : fs.rename(from, to);
+            }),
+        });
+
+        const writeFiber = yield* writeFileStringAtomically({
+          filePath,
+          contents: "after-lock",
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, transientLockFs),
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.forkChild,
+        );
+
+        // Synchronize on each failed rename before advancing TestClock across 25ms -> 50ms -> 75ms.
+        const backoffDelays = ["25 millis", "50 millis", "75 millis"] as const;
+        for (let index = 0; index < attemptGates.length; index += 1) {
+          yield* Deferred.await(attemptGates[index]!);
+          yield* TestClock.adjust(backoffDelays[index]!);
+        }
+        yield* Fiber.join(writeFiber);
+
+        assert.strictEqual(attempts, 4);
+        assert.strictEqual(yield* fs.readFileString(filePath), "after-lock");
+        assert.deepStrictEqual(yield* fs.readDirectory(root), ["settings.json"]);
+      }),
+  );
+
+  it.effect("fails immediately on Windows without retrying when target is read-only", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-atomic-write-" });
+      const filePath = path.join(root, "readonly.json");
+      yield* fs.writeFileString(filePath, "locked");
+
+      let attempts = 0;
+      const readOnlyFs = FileSystem.make({
+        ...fs,
+        stat: (target) =>
+          fs
+            .stat(target)
+            .pipe(
+              Effect.map((info) =>
+                target === filePath ? { ...info, mode: info.mode & ~0o222 } : info,
+              ),
+            ),
+        rename: (_from, to) =>
+          Effect.suspend(() => {
+            attempts += 1;
+            return Effect.fail(renameError("EPERM", to));
+          }),
+      });
+
+      const exit = yield* writeFileStringAtomically({ filePath, contents: "blocked" }).pipe(
+        Effect.provideService(FileSystem.FileSystem, readOnlyFs),
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.exit,
+      );
+
+      assert.isTrue(Exit.isFailure(exit));
+      assert.strictEqual(attempts, 1);
+      assert.strictEqual(yield* fs.readFileString(filePath), "locked");
+      assert.deepStrictEqual(yield* fs.readDirectory(root), ["readonly.json"]);
+    }),
+  );
+
+  it.effect(
+    "serializes 20-way concurrent writes to the same file with zero failures or temp leaks",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-atomic-write-stress-" });
+        const filePath = path.join(root, "state.json");
+
+        const payloads = Array.from({ length: 20 }, (_, index) =>
+          JSON.stringify({
+            writer: index,
+            marker: `payload-${index}`,
+            blob: "x".repeat(4_096 + index * 37),
+          }),
+        );
+
+        const exits = yield* Effect.forEach(
+          payloads,
+          (contents) => Effect.exit(writeFileStringAtomically({ filePath, contents })),
+          { concurrency: "unbounded" },
+        );
+
+        for (const exit of exits) {
+          assert.isTrue(Exit.isSuccess(exit));
+        }
+
+        const finalRaw = yield* fs.readFileString(filePath);
+        const parsed = JSON.parse(finalRaw) as { writer: number; marker: string; blob: string };
+        assert.isTrue(Number.isInteger(parsed.writer) && parsed.writer >= 0 && parsed.writer < 20);
+        assert.strictEqual(parsed.marker, `payload-${parsed.writer}`);
+        assert.strictEqual(finalRaw, payloads[parsed.writer]);
+
+        const entries = yield* fs.readDirectory(root);
+        assert.deepStrictEqual(entries, ["state.json"]);
+        assert.isFalse(entries.some((entry) => entry.startsWith("t3-write-")));
+      }),
   );
 
   // Read-only and unreadable targets still save, since the mode lands after the temp file opens.

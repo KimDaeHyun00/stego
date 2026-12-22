@@ -4,7 +4,7 @@ export const zh: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego 是在同一个地方使用 Claude Code、Codex 和 Gemini CLI 的本地工作区:账户池与明确的故障转移、经过实测的 Rust 加速性能,以及机器人工作区。",
+      "Stego 是在同一个地方使用 Claude Code、Codex 和 Antigravity 的本地工作区:统一 AI 提供商账户管理与自动故障转移池、经过实测的 Rust 加速性能,以及机器人工作区。",
     socialImageAlt: "星空下的 Stego 和六个毛毡机器人",
     homeLabel: "Stego 首页",
     language: "语言",
@@ -26,10 +26,10 @@ export const zh: Messages = {
   home: {
     title: "Stego | 众多智能体,一个工作台。",
     description:
-      "在同一个地方使用 Claude Code、Codex 和 Gemini CLI 的本地工作区 Stego。具备账户池、带上下文交接的故障转移、经过实测的 Rust 加速性能,以及机器人工作区。",
+      "在同一个地方使用 Claude Code、Codex 和 Antigravity 的本地工作区 Stego。具备统一 AI 提供商账户管理、带上下文交接的自动故障转移池、经过实测的 Rust 加速性能,以及机器人工作区。",
     heroTitle: ["众多智能体,", "一个工作台。"],
     heroSub: [
-      "在同一个地方使用 Claude Code、Codex 和 Gemini CLI。",
+      "在同一个地方使用 Claude Code、Codex 和 Antigravity。",
       "在 Code 中编写代码，或将任务交给 Bots。",
     ],
     heroPrimary: "下载 Stego",
@@ -116,9 +116,9 @@ export const zh: Messages = {
     featureSearchPlaceholder: "搜索功能",
     features: [
       {
-        name: "管理多个账户",
-        body: "为每个提供商添加多个账户,在一个列表中统一管理。各 CLI 配置文件相互隔离,登录均通过官方 CLI 完成。",
-        detail: "隔离的配置文件 · 官方 CLI 登录",
+        name: "AI 提供商账户管理",
+        body: "一键添加自动隔离的 Claude、Codex 和 Antigravity 账户，直接导入本地 agy CLI 登录，并在保护运行中会话的同时安全切换空闲会话。",
+        detail: "自动隔离配置 · 本地 agy 导入 · 一键故障转移池",
       },
       {
         name: "跨账户继续工作",

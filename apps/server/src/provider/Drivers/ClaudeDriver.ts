@@ -67,6 +67,7 @@ import {
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
+  resolveIsolatedClaudeHomePath,
 } from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -96,7 +97,11 @@ export type ClaudeDriverEnv =
   | ProviderEventLoggers.ProviderEventLoggers
   | ServerConfig.ServerConfig;
 
-export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.Path> = {
+export const ClaudeDriver: ProviderDriver<
+  ClaudeSettings,
+  ClaudeDriverEnv,
+  Path.Path | ServerConfig.ServerConfig
+> = {
   driverKind: DRIVER_KIND,
   metadata: {
     displayName: "Claude",
@@ -128,8 +133,34 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const modelCatalog = catalogService
       .current(DRIVER_KIND)
       .pipe(Effect.map(resolveClaudeModelCatalog));
+    const isolatedHomePath =
+      config.profileMode === "isolated" && config.homePath.trim().length === 0
+        ? yield* resolveIsolatedClaudeHomePath(stateDir, instanceId)
+        : undefined;
+    if (isolatedHomePath !== undefined) {
+      yield* fileSystem.makeDirectory(isolatedHomePath, { recursive: true, mode: 0o700 }).pipe(
+        Effect.andThen(
+          HostProcess.Platform.pipe(
+            Effect.flatMap((platform) =>
+              platform === "win32" ? Effect.void : fileSystem.chmod(isolatedHomePath, 0o700),
+            ),
+          ),
+        ),
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver: DRIVER_KIND,
+              instanceId,
+              detail: `Failed to prepare isolated Claude profile directory '${isolatedHomePath}'.`,
+              cause,
+            }),
+        ),
+      );
+    }
+    const resolvedConfig: ClaudeSettings =
+      isolatedHomePath === undefined ? config : { ...config, homePath: isolatedHomePath };
     const processEnv = yield* mergeClaudeProcessEnvironment(
-      { ...config, enabled },
+      { ...resolvedConfig, enabled },
       environment,
       process.env,
     );
@@ -139,9 +170,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     });
     const homeDirectory = yield* HostProcess.HomeDirectory;
     const effectiveConfig = {
-      ...config,
+      ...resolvedConfig,
       enabled,
-      binaryPath: expandHomePath(config.binaryPath, homeDirectory),
+      binaryPath: expandHomePath(resolvedConfig.binaryPath, homeDirectory),
     } satisfies ClaudeSettings;
     const resolveMaintenance = yield* makeClaudeMaintenanceResolution({
       binaryPath: effectiveConfig.binaryPath,
@@ -202,7 +233,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         accentColor,
         environment,
         enabled,
-        config,
+        config: resolvedConfig,
       },
       {
         scopedLimitNames,

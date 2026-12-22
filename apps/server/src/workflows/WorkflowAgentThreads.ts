@@ -4,7 +4,9 @@ import {
   MessageId,
   type ModelSelection,
   ProjectId,
+  ProviderFailoverChainId,
   ProviderInstanceId,
+  ProviderPoolId,
   type RunId,
   ThreadId,
 } from "@stego-dev/contracts";
@@ -352,6 +354,15 @@ const make = Effect.gen(function* () {
               instanceId: ProviderInstanceId.make(input.model.instanceId),
               model: input.model.model,
               ...(input.model.options === undefined ? {} : { options: input.model.options }),
+              ...(input.model.poolId === undefined
+                ? {}
+                : { poolId: ProviderPoolId.make(input.model.poolId) }),
+              ...(input.model.chainId === undefined
+                ? {}
+                : { chainId: ProviderFailoverChainId.make(input.model.chainId) }),
+              ...(input.model.chainHopIndex === undefined
+                ? {}
+                : { chainHopIndex: input.model.chainHopIndex }),
             };
       if (modelSelection === undefined) {
         return yield* new WorkflowAgentError({

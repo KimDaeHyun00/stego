@@ -4,7 +4,7 @@ export const ko: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego는 Claude Code, Codex, Gemini CLI를 한곳에서 쓰는 로컬 작업 공간입니다. 계정 풀과 명확한 페일오버, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
+      "Stego는 Claude Code, Codex, Antigravity를 한곳에서 쓰는 로컬 작업 공간입니다. AI 공급자 계정 관리와 자동 장애 조치 풀, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
     socialImageAlt: "별이 빛나는 밤하늘 아래 Stego와 펠트 봇 여섯 마리",
     homeLabel: "Stego 홈",
     language: "언어",
@@ -26,10 +26,10 @@ export const ko: Messages = {
   home: {
     title: "Stego | 여러 코딩 에이전트, 하나의 작업 공간.",
     description:
-      "Claude Code, Codex, Gemini CLI를 한곳에서 쓰는 로컬 작업 공간 Stego입니다. 계정 풀, 컨텍스트를 이어 주는 페일오버, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
+      "Claude Code, Codex, Antigravity를 한곳에서 쓰는 로컬 작업 공간 Stego입니다. AI 공급자 계정 관리, 컨텍스트를 이어 주는 자동 페일오버, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
     heroTitle: ["여러 코딩 에이전트,", "하나의 작업 공간."],
     heroSub: [
-      "Claude Code, Codex, Gemini CLI를 한곳에서 쓰세요.",
+      "Claude Code, Codex, Antigravity를 한곳에서 쓰세요.",
       "Code에서 직접 코딩하고, Bots에 작업을 맡기세요.",
     ],
     heroPrimary: "Stego 다운로드",
@@ -121,9 +121,9 @@ export const ko: Messages = {
     featureSearchPlaceholder: "기능 검색",
     features: [
       {
-        name: "여러 계정 관리",
-        body: "제공자마다 계정을 여러 개 추가해 한 목록에서 관리하세요. 각 CLI 프로필은 서로 격리되고, 로그인은 공식 CLI를 통해 이루어집니다.",
-        detail: "격리된 프로필 · 공식 CLI 로그인",
+        name: "AI 공급자 계정 관리",
+        body: "Claude, Codex, Antigravity 계정을 전용 화면에서 원클릭으로 추가하고 빠르게 전환하세요. 각 계정은 자동으로 격리되며, 로컬 agy 로그인도 한 번에 가져올 수 있습니다. 실행 중인 세션을 보호하며 유휴 세션만 안전하게 전환합니다.",
+        detail: "자동 격리 프로필 · 로컬 agy 가져오기 · 원클릭 풀",
       },
       {
         name: "작업 이어받기",

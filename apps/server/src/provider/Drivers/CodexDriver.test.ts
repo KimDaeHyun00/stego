@@ -46,6 +46,7 @@ import {
 } from "@stego-dev/provider-core/server/maintenanceResolver";
 import { codexAppServerArgs } from "../codexLaunchArgs.ts";
 import { CodexDriver } from "./CodexDriver.ts";
+import { resolveIsolatedCodexShadowHomePath } from "./CodexHomeLayout.ts";
 import * as CodexAdapterV2 from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
@@ -112,6 +113,9 @@ const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 const noSpawn = ChildProcessSpawner.make(() =>
   Effect.die("Disabled Codex must not spawn a process"),
 );
+const isCodexAppServerCommand = (command: ChildProcess.Command): boolean =>
+  ChildProcess.isStandardCommand(command) &&
+  (command.args.includes("app-server") || command.command.includes("app-server"));
 const encodeCredentials = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 // An adjust waits for the work its timers wake, so an event sent from a timer reaches the
@@ -724,10 +728,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) =>
-            (ChildProcess.isStandardCommand(command) && command.args.includes("app-server")
-              ? Queue.offer(probes, undefined)
-              : Effect.void
-            ).pipe(
+            (isCodexAppServerCommand(command) ? Queue.offer(probes, undefined) : Effect.void).pipe(
               Effect.andThen(
                 PlatformError.badArgument({
                   module: "ChildProcessSpawner",
@@ -780,10 +781,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) =>
-            (ChildProcess.isStandardCommand(command) && command.args.includes("app-server")
-              ? Queue.offer(probes, undefined)
-              : Effect.void
-            ).pipe(
+            (isCodexAppServerCommand(command) ? Queue.offer(probes, undefined) : Effect.void).pipe(
               Effect.andThen(
                 PlatformError.badArgument({
                   module: "ChildProcessSpawner",
@@ -866,10 +864,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           ChildProcessSpawner.make((command) =>
-            (ChildProcess.isStandardCommand(command) && command.args.includes("app-server")
-              ? Queue.offer(probes, registered)
-              : Effect.void
-            ).pipe(
+            (isCodexAppServerCommand(command) ? Queue.offer(probes, registered) : Effect.void).pipe(
               Effect.andThen(
                 PlatformError.badArgument({
                   module: "ChildProcessSpawner",
@@ -894,5 +889,224 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* TestClock.adjust("250 millis");
       expect(yield* Queue.take(probes)).toBe(true);
     }),
+  );
+
+  it.effect(
+    "isolates two profileMode=isolated Codex instances into separate shadow homes without touching ~/.codex/auth.json",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "stegox-isolated-codex-" });
+        const sharedCodexHome = NodePath.join(fakeHome, ".codex");
+        const sharedAuthPath = NodePath.join(sharedCodexHome, "auth.json");
+        yield* fs.makeDirectory(sharedCodexHome, { recursive: true });
+        yield* fs.writeFileString(sharedAuthPath, '{"account":"system-default"}\n');
+
+        const firstId = ProviderInstanceId.make("codex-isolated-work");
+        const secondId = ProviderInstanceId.make("codex-isolated-personal");
+        const expectedFirstShadow = yield* resolveIsolatedCodexShadowHomePath(stateDir, firstId);
+        const expectedSecondShadow = yield* resolveIsolatedCodexShadowHomePath(stateDir, secondId);
+        expect(expectedFirstShadow).not.toBe(expectedSecondShadow);
+
+        const launchesByInstance = new Map<
+          ProviderInstanceId,
+          Array<Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]>
+        >();
+        const watchedPaths: Array<string> = [];
+
+        const createIsolated = (instanceId: ProviderInstanceId) =>
+          Effect.gen(function* () {
+            const launches: Array<
+              Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]
+            > = [];
+            launchesByInstance.set(instanceId, launches);
+            const watchedReady = yield* Deferred.make<void>();
+            const instance = yield* CodexDriver.create({
+              instanceId,
+              displayName: instanceId,
+              enabled: true,
+              environment: [],
+              config: {
+                ...CodexDriver.defaultConfig(),
+                profileMode: "isolated",
+              },
+            }).pipe(
+              Effect.provideService(HostProcess.HomeDirectory, fakeHome),
+              Effect.provideService(FileSystem.FileSystem, {
+                ...fs,
+                watch: (path, options) =>
+                  Stream.unwrap(
+                    Effect.sync(() => {
+                      watchedPaths.push(path);
+                      options?.onReady?.();
+                      return Stream.never;
+                    }).pipe(Effect.tap(() => Deferred.succeed(watchedReady, undefined))),
+                  ),
+              }),
+              Effect.provideService(
+                CodexAdapterV2.CodexAppServerClientFactory,
+                CodexAdapterV2.CodexAppServerClientFactory.of({
+                  open: (launch) =>
+                    Effect.sync(() => launches.push(launch)).pipe(
+                      Effect.andThen(Effect.die("The fixture stops after recording the launch")),
+                    ),
+                }),
+              ),
+              Effect.provideService(
+                ChildProcessSpawner.ChildProcessSpawner,
+                ChildProcessSpawner.make(() =>
+                  PlatformError.badArgument({
+                    module: "ChildProcessSpawner",
+                    method: "spawn",
+                    description: "The fixture has no Codex executable",
+                  }),
+                ),
+              ),
+            );
+            yield* Deferred.await(watchedReady);
+            yield* instance.orchestrationAdapter
+              .openSession({
+                threadId: ThreadId.make(`thread-${instanceId}`),
+                providerSessionId: ProviderSessionId.make(`session-${instanceId}`),
+                modelSelection: { instanceId, model: "gpt-5.4" },
+                runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  cwd: fakeHome,
+                }),
+              })
+              .pipe(Effect.scoped, Effect.exit);
+            return instance;
+          });
+
+        const first = yield* createIsolated(firstId);
+        const second = yield* createIsolated(secondId);
+
+        expect(yield* fs.exists(expectedFirstShadow)).toBe(true);
+        expect(yield* fs.exists(expectedSecondShadow)).toBe(true);
+        expect(yield* fs.exists(NodePath.join(expectedFirstShadow, "auth.json"))).toBe(false);
+        expect(yield* fs.exists(NodePath.join(expectedSecondShadow, "auth.json"))).toBe(false);
+        expect(yield* fs.readFileString(sharedAuthPath)).toBe('{"account":"system-default"}\n');
+
+        expect(watchedPaths).toContain(expectedFirstShadow);
+        expect(watchedPaths).toContain(expectedSecondShadow);
+        expect(watchedPaths).not.toContain(sharedCodexHome);
+
+        const firstLaunch = launchesByInstance.get(firstId)?.[0];
+        const secondLaunch = launchesByInstance.get(secondId)?.[0];
+        expect(firstLaunch?.settings.homePath).toBe(expectedFirstShadow);
+        expect(secondLaunch?.settings.homePath).toBe(expectedSecondShadow);
+        expect(codexAppServerArgs(firstLaunch?.settings.launchArgs ?? "")).toContain(
+          `marketplaces.openai-bundled.source=${JSON.stringify(
+            NodePath.join(expectedFirstShadow, ".tmp", "bundled-marketplaces", "openai-bundled"),
+          )}`,
+        );
+        expect(codexAppServerArgs(secondLaunch?.settings.launchArgs ?? "")).toContain(
+          `marketplaces.openai-bundled.source=${JSON.stringify(
+            NodePath.join(expectedSecondShadow, ".tmp", "bundled-marketplaces", "openai-bundled"),
+          )}`,
+        );
+        expect(first.continuationIdentity.continuationKey).toBe(`codex:home:${sharedCodexHome}`);
+        expect(second.continuationIdentity.continuationKey).toBe(`codex:home:${sharedCodexHome}`);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "preserves default, explicit shadowHomePath, and managed Codex behavior without auto-injecting isolated shadow paths",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "stegox-default-codex-" });
+        const explicitShadow = NodePath.join(fakeHome, "custom-shadow");
+
+        const openAndRecord = (
+          instanceId: ProviderInstanceId,
+          config: ReturnType<typeof CodexDriver.defaultConfig>,
+        ) =>
+          Effect.gen(function* () {
+            const launches: Array<
+              Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]
+            > = [];
+            const instance = yield* CodexDriver.create({
+              instanceId,
+              displayName: instanceId,
+              enabled: false,
+              environment: [],
+              config,
+            }).pipe(
+              Effect.provideService(HostProcess.HomeDirectory, fakeHome),
+              Effect.provideService(
+                CodexAdapterV2.CodexAppServerClientFactory,
+                CodexAdapterV2.CodexAppServerClientFactory.of({
+                  open: (launch) =>
+                    Effect.sync(() => launches.push(launch)).pipe(
+                      Effect.andThen(Effect.die("The fixture stops after recording the launch")),
+                    ),
+                }),
+              ),
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
+            );
+            yield* instance.orchestrationAdapter
+              .openSession({
+                threadId: ThreadId.make(`thread-${instanceId}`),
+                providerSessionId: ProviderSessionId.make(`session-${instanceId}`),
+                modelSelection: { instanceId, model: "gpt-5.4" },
+                runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                  runtimeMode: "full-access",
+                  interactionMode: "default",
+                  cwd: fakeHome,
+                }),
+              })
+              .pipe(Effect.scoped, Effect.exit);
+            return launches[0];
+          });
+
+        const defaultId = ProviderInstanceId.make("codex-default-mode");
+        const explicitId = ProviderInstanceId.make("codex-explicit-shadow");
+        const managedId = ProviderInstanceId.make("codex-managed-isolated");
+
+        const defaultLaunch = yield* openAndRecord(defaultId, {
+          ...CodexDriver.defaultConfig(),
+          profileMode: "default",
+        });
+        expect(defaultLaunch?.settings.homePath).toBe("");
+        expect(
+          yield* fs.exists(yield* resolveIsolatedCodexShadowHomePath(stateDir, defaultId)),
+        ).toBe(false);
+
+        const explicitLaunch = yield* openAndRecord(explicitId, {
+          ...CodexDriver.defaultConfig(),
+          profileMode: "isolated",
+          shadowHomePath: explicitShadow,
+        });
+        expect(explicitLaunch?.settings.homePath).toBe(explicitShadow);
+        expect(
+          yield* fs.exists(yield* resolveIsolatedCodexShadowHomePath(stateDir, explicitId)),
+        ).toBe(false);
+
+        const managedInstance = yield* CodexDriver.create({
+          instanceId: managedId,
+          displayName: "Managed Codex",
+          enabled: false,
+          environment: [],
+          config: {
+            ...CodexDriver.defaultConfig(),
+            setupMode: "managed",
+            profileMode: "isolated",
+          },
+        }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, fakeHome),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
+        );
+        const managedSnapshot = yield* managedInstance.snapshot.getSnapshot;
+        expect(managedSnapshot.runtimePaths?.shadowHomePath).toContain(
+          NodePath.join("providers", "codex", managedId, "shadow"),
+        );
+        expect(
+          yield* fs.exists(yield* resolveIsolatedCodexShadowHomePath(stateDir, managedId)),
+        ).toBe(false);
+      }).pipe(Effect.scoped),
   );
 });

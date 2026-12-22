@@ -25,6 +25,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -50,6 +51,10 @@ import { knownProviderFailureMessage } from "@stego-dev/provider-core/server/fai
 import { resolveProviderCompatibility } from "../providerCompatibility.ts";
 import { writeProviderStatusCache } from "../providerStatusCache.ts";
 import { AntigravityDriver } from "./AntigravityDriver.ts";
+import {
+  ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+  NO_LOCAL_AGY_LOGIN_MESSAGE,
+} from "../AntigravityNativeLogin.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
@@ -1431,5 +1436,172 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       expect(usageArgs()).toEqual([["usage", "--json"]]);
       yield* h.assertClosed;
     }),
+  );
+
+  const makeVerifiedTokenJson = (email: string) => {
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" }), "utf8").toString(
+      "base64url",
+    );
+    const payload = Buffer.from(
+      JSON.stringify({
+        iss: "https://accounts.google.com",
+        sub: `sub-${email}`,
+        email,
+        email_verified: true,
+      }),
+      "utf8",
+    ).toString("base64url");
+    const idToken = `${header}.${payload}.sig`;
+    return JSON.stringify({
+      auth_method: "oauth-personal",
+      token: {
+        access_token: "ya29.driver-test-token",
+        refresh_token: "1//driver-test-refresh",
+        id_token: idToken,
+        expiry: "2030-01-01T00:00:00Z",
+      },
+      id_token: idToken,
+      id_token_email: email,
+    });
+  };
+
+  it.effect(
+    "exposes oauth-personal and import-local-agy methods only for oauth-personal and reads profile email on check",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const personalAuth = yield* h.instance
+          .auth!.subscribe("client-1")
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        expect(personalAuth.methods).toEqual([
+          {
+            id: "oauth-personal",
+            name: "Sign in with Google",
+            description: "Sign in to a Google account in an isolated Antigravity profile.",
+            type: "agent",
+          },
+          {
+            id: ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+            name: "Import current agy CLI login",
+            description:
+              "Copy your existing local agy CLI sign-in into this isolated profile without browser OAuth.",
+            type: "agent",
+          },
+        ]);
+
+        const tokenPath = h.path.join(
+          h.profileDirectory,
+          "antigravity-acp",
+          "antigravity-oauth-token",
+        );
+        yield* h.fs.makeDirectory(h.path.dirname(tokenPath), { recursive: true });
+        yield* h.fs.writeFileString(tokenPath, makeVerifiedTokenJson("driver-user@gmail.com"));
+
+        yield* h.instance.snapshot.refresh;
+        const checked = yield* h.instance.snapshot.getSnapshot;
+        expect(checked.auth.email).toBe("driver-user@gmail.com");
+
+        // Non-oauth-personal auth methods do not expose import-local-agy or read OAuth profile emails.
+        const apiKeyHarness = yield* makeHarness({
+          config: { authMethod: "gemini-api-key", apiKey: "test-key" },
+        });
+        const apiKeyAuth = yield* apiKeyHarness.instance
+          .auth!.subscribe("client-2")
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        expect(apiKeyAuth.methods).toBeUndefined();
+        const apiTokenPath = apiKeyHarness.path.join(
+          apiKeyHarness.profileDirectory,
+          "antigravity-acp",
+          "antigravity-oauth-token",
+        );
+        yield* apiKeyHarness.fs.makeDirectory(apiKeyHarness.path.dirname(apiTokenPath), {
+          recursive: true,
+        });
+        yield* apiKeyHarness.fs.writeFileString(
+          apiTokenPath,
+          makeVerifiedTokenJson("should-not-appear@gmail.com"),
+        );
+        yield* apiKeyHarness.instance.snapshot.refresh;
+        expect((yield* apiKeyHarness.instance.snapshot.getSnapshot).auth.email).toBeUndefined();
+      }),
+  );
+
+  it.effect("fails import-local-agy with a clear message when no local agy login exists", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const emptyHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-empty-home-" });
+      const h = yield* makeHarness({
+        environment: [
+          { name: "HOME", value: emptyHome },
+          { name: "USERPROFILE", value: emptyHome },
+          { name: "SSH_CONNECTION", value: "127.0.0.1 1 127.0.0.1 2" },
+        ],
+      });
+      yield* h.instance.auth!.start(
+        "client-import",
+        Effect.void,
+        ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+      );
+      const failed = yield* h.instance.auth!.subscribe("client-import").pipe(
+        Stream.filter((state) => state.phase === "failed"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(failed.message).toBe(NO_LOCAL_AGY_LOGIN_MESSAGE);
+    }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "imports local agy login into isolated profile and verifies session, models, and email",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-import-home-" });
+        const sourceTokenPath = path.join(
+          fakeHome,
+          ".gemini",
+          "antigravity-cli",
+          "antigravity-oauth-token",
+        );
+        const tokenContents = makeVerifiedTokenJson("local-cli@gmail.com");
+        yield* fs.makeDirectory(path.dirname(sourceTokenPath), { recursive: true });
+        yield* fs.writeFileString(sourceTokenPath, tokenContents);
+
+        const h = yield* makeHarness({
+          environment: [{ name: "HOME", value: fakeHome }],
+        });
+        yield* h.instance.auth!.start(
+          "client-import",
+          Effect.void,
+          ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+        );
+        const succeeded = yield* h.instance.auth!.subscribe("client-import").pipe(
+          Stream.filter((state) => state.phase === "succeeded"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        expect(succeeded.message).toContain("local-cli@gmail.com");
+
+        const profileTokenPath = path.join(
+          h.profileDirectory,
+          "antigravity-acp",
+          "antigravity-oauth-token",
+        );
+        expect(yield* fs.readFileString(profileTokenPath)).toBe(tokenContents);
+
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.status).toBe("ready");
+        expect(snapshot.auth).toMatchObject({
+          status: "authenticated",
+          type: "oauth-personal",
+          email: "local-cli@gmail.com",
+        });
+        expect(snapshot.models.map((model) => model.slug)).toEqual([
+          "gemini-test-low",
+          "gemini-test-high",
+        ]);
+        yield* h.assertClosed;
+      }),
   );
 });

@@ -87,6 +87,20 @@ function humanizeInstanceId(instanceId: ProviderInstanceId): string {
   return humanized.length > 0 ? humanized : String(instanceId);
 }
 
+const DEFAULT_EXHAUSTION_THRESHOLD_PERCENT = 95;
+const MIN_EXHAUSTION_THRESHOLD_PERCENT = 50;
+const MAX_EXHAUSTION_THRESHOLD_PERCENT = 100;
+
+function parseExhaustionThresholdPercent(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number.parseInt(trimmed, 10);
+  if (parsed < MIN_EXHAUSTION_THRESHOLD_PERCENT || parsed > MAX_EXHAUSTION_THRESHOLD_PERCENT) {
+    return null;
+  }
+  return parsed;
+}
+
 function Field({
   label,
   description,
@@ -151,6 +165,13 @@ export function ProviderPoolEditorDialog({
   );
   const [autoFailover, setAutoFailover] = useState(() => editing?.autoFailover ?? true);
   const [stickyThread, setStickyThread] = useState(() => editing?.stickyThread ?? true);
+  const [exhaustionThresholdText, setExhaustionThresholdText] = useState(() =>
+    String(
+      Math.round(
+        (editing?.exhaustionThreshold ?? DEFAULT_EXHAUSTION_THRESHOLD_PERCENT / 100) * 100,
+      ),
+    ),
+  );
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
@@ -222,13 +243,21 @@ export function ProviderPoolEditorDialog({
 
   const membersError = memberIds.length === 0 ? gt`Select at least one account.` : null;
   const showMembersError = hasAttemptedSubmit && membersError !== null;
+  const parsedThresholdPercent = parseExhaustionThresholdPercent(exhaustionThresholdText);
+  const thresholdError =
+    parsedThresholdPercent === null ? gt`Enter a whole number between 50 and 100.` : null;
+  const showThresholdError = hasAttemptedSubmit && thresholdError !== null;
 
   const handleSave = async () => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving) return;
     setHasAttemptedSubmit(true);
-    if (poolIdError !== null || membersError !== null) return;
+    if (poolIdError !== null || membersError !== null || parsedThresholdPercent === null) return;
     const trimmedName = displayName.trim();
+    const shouldPersistThreshold =
+      parsedThresholdPercent !== DEFAULT_EXHAUSTION_THRESHOLD_PERCENT ||
+      editing?.exhaustionThreshold !== undefined;
+    const exhaustionThreshold = Number((parsedThresholdPercent / 100).toFixed(2));
     const pool: ProviderPoolConfig = {
       driver,
       ...(trimmedName.length > 0 && trimmedName !== poolId ? { displayName: trimmedName } : {}),
@@ -238,9 +267,7 @@ export function ProviderPoolEditorDialog({
       autoFailover,
       stickyThread,
       enabled: editing?.enabled ?? true,
-      ...(editing?.exhaustionThreshold !== undefined
-        ? { exhaustionThreshold: editing.exhaustionThreshold }
-        : {}),
+      ...(shouldPersistThreshold ? { exhaustionThreshold } : {}),
     };
     setIsSaving(true);
     const result = await persistPool({
@@ -423,6 +450,34 @@ export function ProviderPoolEditorDialog({
                 </Select>
               </Field>
 
+              <Field
+                label={gt`Rotation threshold`}
+                description={gt`Treat an account as exhausted once its quota usage reaches this percentage (50–100%). Default is 95%.`}
+              >
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_EXHAUSTION_THRESHOLD_PERCENT}
+                    max={MAX_EXHAUSTION_THRESHOLD_PERCENT}
+                    step={1}
+                    value={exhaustionThresholdText}
+                    aria-label={gt`Rotation threshold`}
+                    aria-invalid={showThresholdError || undefined}
+                    className="w-24"
+                    onChange={(event) => setExhaustionThresholdText(event.target.value)}
+                  />
+                  <span aria-hidden className="text-xs text-muted-foreground">
+                    %
+                  </span>
+                </div>
+                {showThresholdError ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {thresholdError}
+                  </p>
+                ) : null}
+              </Field>
+
               <div className="flex items-center justify-between gap-4">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-foreground">
@@ -446,7 +501,8 @@ export function ProviderPoolEditorDialog({
                   </span>
                   <p className="text-xs text-muted-foreground">
                     <T>
-                      Keep a thread on one account while it stays eligible, preserving prompt cache.
+                      Keep a thread on one account while it stays eligible to preserve prompt cache.
+                      Turn off to re-select by pool policy on each turn or worker.
                     </T>
                   </p>
                 </div>

@@ -93,6 +93,34 @@ export const BOT_LOOK_AROUND_DEFAULT: BotLookAround = {
   nextRunAt: null,
 };
 
+const BOT_SWARM_ROUTE_ID_MAX_LENGTH = 64;
+const BOT_SWARM_ROUTE_LABEL_MAX_LENGTH = 80;
+const BOT_SWARM_ROUTE_DESCRIPTION_MAX_LENGTH = 240;
+const BOT_SWARM_ROUTES_MAX_COUNT = 16;
+
+/** Safe slug identifying a per-job model/pool/chain route inside a master swarm. */
+export const BotSwarmRouteId = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_SWARM_ROUTE_ID_MAX_LENGTH),
+  Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/),
+);
+export type BotSwarmRouteId = typeof BotSwarmRouteId.Type;
+
+/** One explicit role/profile route a master bot exposes to its swarm planner. */
+export const BotSwarmRoute = Schema.Struct({
+  id: BotSwarmRouteId,
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SWARM_ROUTE_LABEL_MAX_LENGTH)),
+  description: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SWARM_ROUTE_DESCRIPTION_MAX_LENGTH)),
+  ),
+  modelSelection: ModelSelection,
+});
+export type BotSwarmRoute = typeof BotSwarmRoute.Type;
+
+export const BotSwarmRoutes = Schema.Array(BotSwarmRoute).check(
+  Schema.isMaxLength(BOT_SWARM_ROUTES_MAX_COUNT),
+);
+export type BotSwarmRoutes = typeof BotSwarmRoutes.Type;
+
 export const Bot = Schema.Struct({
   id: BotId,
   name: TrimmedNonEmptyString,
@@ -113,6 +141,13 @@ export const Bot = Schema.Struct({
    */
   reviewModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /**
+   * Explicit per-job model/pool/chain routes offered to the master-swarm planner.
+   * Structurally optional for pre-upgrade fixtures while decoding still fills an empty list.
+   */
+  swarmRoutes: Schema.optionalKey(BotSwarmRoutes).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
   ),
   /** Opt-in gate: tasks must win owner approval of their plan before execution. */
   planGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -374,6 +409,8 @@ export const BotCreateInput = Schema.Struct({
   modelSelection: Schema.optional(ModelSelection),
   /** Missing or null keeps each review on the writer task's frozen selection. */
   reviewModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
+  /** Explicit per-job model/pool/chain routes for master-swarm planning. */
+  swarmRoutes: Schema.optional(BotSwarmRoutes),
   /** Missing keeps the zero-config path: tasks execute without a plan approval gate. */
   planGate: Schema.optional(Schema.Boolean),
   /** Missing completes work without a fresh-thread review verdict. */
@@ -397,6 +434,8 @@ export const BotUpdateInput = Schema.Struct({
   modelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   /** Null restores same-model reviews; absent keeps the current review override. */
   reviewModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
+  /** Replaces the bot's explicit master-swarm job routes; absent keeps the current list. */
+  swarmRoutes: Schema.optional(BotSwarmRoutes),
   planGate: Schema.optional(Schema.Boolean),
   reviewGate: Schema.optional(Schema.Boolean),
   runtimeMode: Schema.optional(RuntimeMode),

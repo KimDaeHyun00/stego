@@ -491,4 +491,125 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)("PooldClient", () =
       expect(selection.accountId).toBe("account-a");
     }).pipe(Effect.provide(makeLayer())),
   );
+
+  it.live("re-selects without pinning affinity when stickyThread is false", () =>
+    Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const client = yield* PooldClient.PooldClient;
+      yield* client.configure([{ ...pool, stickyThread: false }], [accountA, accountB]);
+      yield* client.reportUsage({
+        accountId: "account-a",
+        windows: [{ kind: "fiveHour", usedFraction: 0.1 }],
+        observedAtMs: nowMs,
+      });
+      yield* client.reportUsage({
+        accountId: "account-b",
+        windows: [{ kind: "fiveHour", usedFraction: 0.6 }],
+        observedAtMs: nowMs,
+      });
+
+      const first = yield* client.select("pool-1", "thread-non-sticky");
+      expect(first.accountId).toBe("account-a");
+      expect(first.reason).toBe("policy");
+
+      yield* client.reportUsage({
+        accountId: "account-a",
+        windows: [{ kind: "fiveHour", usedFraction: 0.8 }],
+        observedAtMs: nowMs + 1_000,
+      });
+      yield* client.reportUsage({
+        accountId: "account-b",
+        windows: [{ kind: "fiveHour", usedFraction: 0.1 }],
+        observedAtMs: nowMs + 1_000,
+      });
+
+      const second = yield* client.select("pool-1", "thread-non-sticky");
+      expect(second.accountId).toBe("account-b");
+      expect(second.reason).toBe("policy");
+
+      const exported = yield* client.exportState();
+      expect(
+        exported.affinity.find((entry) => entry.threadId === "thread-non-sticky"),
+      ).toBeUndefined();
+
+      const snapshot = yield* client.snapshot("pool-1");
+      expect(snapshot.pool.stickyThread).toBe(false);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("spreads concurrent turns across accounts via acquireTurn/releaseTurn", () =>
+    Effect.gen(function* () {
+      const client = yield* PooldClient.PooldClient;
+      const accountC: PooldClient.PoolAccountInput = {
+        id: "account-c",
+        provider: "claude",
+        enabled: true,
+        priority: 3,
+      };
+      yield* client.configure(
+        [{ ...pool, accounts: ["account-a", "account-b", "account-c"] }],
+        [accountA, accountB, accountC],
+      );
+
+      const s1 = yield* client.select("pool-1", "swarm-1");
+      yield* client.acquireTurn(s1.accountId, "swarm-1");
+      const s2 = yield* client.select("pool-1", "swarm-2");
+      yield* client.acquireTurn(s2.accountId, "swarm-2");
+      const s3 = yield* client.select("pool-1", "swarm-3");
+      yield* client.acquireTurn(s3.accountId, "swarm-3");
+
+      expect([s1.accountId, s2.accountId, s3.accountId].sort()).toEqual([
+        "account-a",
+        "account-b",
+        "account-c",
+      ]);
+
+      const during = yield* client.snapshot("pool-1");
+      expect(during.accounts["account-a"]?.inFlight).toBe(1);
+      expect(during.accounts["account-b"]?.inFlight).toBe(1);
+      expect(during.accounts["account-c"]?.inFlight).toBe(1);
+
+      yield* client.releaseTurn("swarm-2");
+      const afterRelease = yield* client.snapshot("pool-1");
+      expect(afterRelease.accounts[s2.accountId]?.inFlight).toBe(0);
+
+      const s4 = yield* client.select("pool-1", "swarm-4");
+      expect(s4.accountId).toBe(s2.accountId);
+    }).pipe(Effect.provide(makeLayer())),
+  );
+
+  it.live("isolates model-scoped windows when model is supplied to select", () =>
+    Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const client = yield* PooldClient.PooldClient;
+      yield* client.configure([pool], [accountA, accountB]);
+      yield* client.reportUsage({
+        accountId: "account-a",
+        windows: [
+          { kind: "fiveHour", usedFraction: 0.1 },
+          { kind: "seven_day_opus", usedFraction: 1.0 },
+          { kind: "seven_day_sonnet", usedFraction: 0.1 },
+        ],
+        observedAtMs: nowMs,
+      });
+      yield* client.reportUsage({
+        accountId: "account-b",
+        windows: [
+          { kind: "fiveHour", usedFraction: 0.2 },
+          { kind: "seven_day_opus", usedFraction: 0.2 },
+          { kind: "seven_day_sonnet", usedFraction: 0.99 },
+        ],
+        observedAtMs: nowMs,
+      });
+
+      const opus = yield* client.select("pool-1", "thread-opus", "claude-opus-4-6");
+      expect(opus.accountId).toBe("account-b");
+
+      const sonnet = yield* client.select("pool-1", "thread-sonnet", "claude-sonnet-4-6");
+      expect(sonnet.accountId).toBe("account-a");
+
+      const generic = yield* client.select("pool-1", "thread-generic");
+      expect(generic.accountId).toBe("account-a");
+    }).pipe(Effect.provide(makeLayer())),
+  );
 });

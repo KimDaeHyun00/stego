@@ -143,9 +143,6 @@ export function decidePoolFailover(input: {
   if (input.poolId !== undefined && !input.autoFailover) {
     return { type: "none", reason: "auto_failover_disabled" };
   }
-  if (input.providerResetAtMs === undefined) {
-    return { type: "none", reason: "missing_provider_reset" };
-  }
 
   if (
     input.resolution.type === "resolved" &&
@@ -209,17 +206,28 @@ export function decidePoolFailover(input: {
     }
   }
 
-  let waitUntilMs = input.providerResetAtMs;
+  let waitUntilMs: number | undefined =
+    input.providerResetAtMs !== undefined && Number.isFinite(input.providerResetAtMs)
+      ? input.providerResetAtMs
+      : undefined;
   let waitSource: Extract<PoolFailoverDecision, { readonly type: "reset_wait" }>["waitSource"] =
     "provider_reset";
-  if (currentPoolNextAvailableAtMs !== null && currentPoolNextAvailableAtMs < waitUntilMs) {
+  if (
+    currentPoolNextAvailableAtMs !== null &&
+    Number.isFinite(currentPoolNextAvailableAtMs) &&
+    (waitUntilMs === undefined || currentPoolNextAvailableAtMs < waitUntilMs)
+  ) {
     waitUntilMs = currentPoolNextAvailableAtMs;
     waitSource = "pool_availability";
   }
   for (const chainWait of chainWaits) {
-    if (chainWait >= waitUntilMs) continue;
+    if (!Number.isFinite(chainWait)) continue;
+    if (waitUntilMs !== undefined && chainWait >= waitUntilMs) continue;
     waitUntilMs = chainWait;
     waitSource = "chain_availability";
+  }
+  if (waitUntilMs === undefined) {
+    return { type: "none", reason: "missing_provider_reset" };
   }
   return { type: "reset_wait", waitUntilMs, waitSource };
 }

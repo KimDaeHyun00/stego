@@ -112,15 +112,18 @@ function BotSidebarRow({
   const gt = useGT();
   const working = activity?.working === true;
   const needsPlan = activity?.pending?.status === "awaiting_approval";
-  const needsApproval = needsPlan || activity?.pendingPermission === true;
-  const answerNeeded = !needsApproval && (activity?.pending ?? null) !== null;
+  const needsApproval =
+    needsPlan || activity?.pendingPermission === true || activity?.needsApproval === true;
+  const answerNeeded =
+    !needsApproval &&
+    ((activity?.pending ?? null) !== null || (activity?.standaloneWait ?? null) !== null);
   const masterTitle =
     bot.role === "master" ? gt({ context: "bot sidebar master role" })`master` : null;
   const masterSuffix = masterTitle === null ? "" : `, ${masterTitle}`;
   const label =
     (archived
       ? gt`${{ bot: bot.name }} (archived)`
-      : activity?.pendingPermission
+      : activity?.pendingPermission || activity?.needsApproval
         ? [bot.name, gt({ context: "bot sidebar row status" })`Needs approval`].join(" · ")
         : needsPlan
           ? gt`${{ bot: bot.name }} (needs plan approval)`
@@ -446,20 +449,28 @@ export function BotSidebar({
     if (list) list.push(task);
     else tasksByBotId.set(task.botId, [task]);
   }
+  const bots = rosterQuery.data?.bots ?? [];
   const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
   const activityByBotId = new Map(
-    [...tasksByBotId].map(([id, tasks]) => [id, botActivity(tasks, waits)] as const),
+    bots.map(
+      (bot) => [bot.id, botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id)] as const,
+    ),
   );
 
   const query = searchQuery.trim().toLowerCase();
   const matchesSearch = (bot: Bot) => query === "" || bot.name.toLowerCase().includes(query);
 
-  const bots = rosterQuery.data?.bots ?? [];
   const activeBots = bots.filter((bot) => bot.archivedAt === null);
   const archivedBots = bots.filter((bot) => bot.archivedAt !== null);
-  const needingYou = activeBots.filter(
-    (bot) => matchesSearch(bot) && (activityByBotId.get(bot.id)?.pending ?? null) !== null,
-  );
+  const needingYou = activeBots.filter((bot) => {
+    if (!matchesSearch(bot)) return false;
+    const activity = activityByBotId.get(bot.id);
+    return (
+      (activity?.pending ?? null) !== null ||
+      activity?.needsApproval === true ||
+      (activity?.standaloneWait ?? null) !== null
+    );
+  });
   const needingYouIds = new Set(needingYou.map((bot) => bot.id));
   // The master fronts its team: the roster reads coordinator first, then every teammate.
   const listedActive = activeBots

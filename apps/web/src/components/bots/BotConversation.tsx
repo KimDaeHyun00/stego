@@ -8,6 +8,9 @@ import {
   PanelRightIcon,
   CornerDownRightIcon,
   InboxIcon,
+  ShieldCheckIcon,
+  ShieldAlertIcon,
+  LoaderCircleIcon,
 } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
@@ -375,6 +378,191 @@ function StatusLine({ children }: { readonly children: ReactNode }) {
   return <p className="self-start text-xs leading-5 text-muted-foreground">{children}</p>;
 }
 
+const LEGACY_REVIEW_FEEDBACK_PATTERN = /\n\nReview round (\d+) sent this back: ([\s\S]*)$/;
+
+function splitLegacyReviewFeedback(prompt: string): {
+  readonly prompt: string;
+  readonly legacyFeedbacks: ReadonlyArray<{ readonly round: string; readonly summary: string }>;
+} {
+  const feedbacks: Array<{ readonly round: string; readonly summary: string }> = [];
+  let remaining = prompt;
+  while (true) {
+    const match = LEGACY_REVIEW_FEEDBACK_PATTERN.exec(remaining);
+    if (match === null) break;
+    const round = match[1];
+    const summary = match[2];
+    if (round === undefined || summary === undefined) break;
+    feedbacks.unshift({ round, summary: summary.trim() });
+    remaining = remaining.slice(0, match.index);
+  }
+  if (feedbacks.length === 0 || remaining.trim().length === 0) {
+    return { prompt, legacyFeedbacks: [] };
+  }
+  return { prompt: remaining, legacyFeedbacks: feedbacks };
+}
+
+function ReviewEntryCard({
+  review,
+  environmentId,
+  failureClassLabels,
+  renderApprovalCard,
+}: {
+  readonly review: BotTask;
+  readonly environmentId: EnvironmentId;
+  readonly failureClassLabels: Record<string, string>;
+  readonly renderApprovalCard?: ((task: BotTask) => ReactNode) | undefined;
+}) {
+  const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const round = review.reviewRound + 1;
+  const statusInfo = (() => {
+    switch (review.status) {
+      case "queued":
+        return {
+          label: gt`Queued`,
+          icon: (
+            <LoaderCircleIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          ),
+          tone: "text-muted-foreground",
+        };
+      case "planning":
+      case "active":
+      case "awaiting_approval":
+      case "reviewing":
+        return {
+          label: gt`In review`,
+          icon: (
+            <LoaderCircleIcon
+              className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+              aria-hidden
+            />
+          ),
+          tone: "text-muted-foreground",
+        };
+      case "done":
+        if (review.outcome === "verified") {
+          return {
+            label: gt`Passed`,
+            icon: <ShieldCheckIcon className="size-3.5 shrink-0 text-foreground" aria-hidden />,
+            tone: "text-foreground",
+          };
+        }
+        if (review.outcome === "failed" || review.outcome === "needs_input") {
+          return {
+            label: gt`Sent back`,
+            icon: (
+              <ShieldAlertIcon className="size-3.5 shrink-0 text-warning-foreground" aria-hidden />
+            ),
+            tone: "text-warning-foreground",
+          };
+        }
+        return {
+          label: gt`Unverified`,
+          icon: <ShieldAlertIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+          tone: "text-muted-foreground",
+        };
+      case "failed":
+        return {
+          label: gt`Failed`,
+          icon: <ShieldAlertIcon className="size-3.5 shrink-0 text-destructive" aria-hidden />,
+          tone: "text-destructive",
+        };
+      case "cancelled":
+        return {
+          label: gt`Cancelled`,
+          icon: <ShieldAlertIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />,
+          tone: "text-muted-foreground",
+        };
+    }
+  })();
+
+  return (
+    <section
+      data-bot-task-id={review.id}
+      data-bot-review-task-id={review.id}
+      className="flex min-w-0 flex-col gap-1.5 self-start rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        {statusInfo.icon}
+        <span className="font-medium text-foreground">
+          {gt`Review round ${{ round: String(round) }}`}
+        </span>
+        <span className={cn("font-medium", statusInfo.tone)}>{statusInfo.label}</span>
+      </div>
+      {review.outcomeDetail !== null ? (
+        <div className="flex flex-col gap-1 text-foreground/90">
+          <p className="leading-5 whitespace-pre-wrap">{review.outcomeDetail.summary}</p>
+          {review.outcomeDetail.verification !== null ? (
+            <p className="leading-5 whitespace-pre-wrap text-muted-foreground">
+              {gt`Verified: ${{ detail: review.outcomeDetail.verification }}`}
+            </p>
+          ) : null}
+        </div>
+      ) : review.status === "done" && review.outcome === "malformed_completion" ? (
+        <p className="leading-5 text-muted-foreground">
+          {gt`Finished, but its review report was malformed.`}
+        </p>
+      ) : review.status === "done" && review.outcome === "completed_unverified" ? (
+        <p className="leading-5 text-muted-foreground">
+          {gt`Finished without a verification report.`}
+        </p>
+      ) : review.status === "failed" ? (
+        <div className="flex flex-col gap-1 text-muted-foreground">
+          <p className="leading-5">{gt`Review failed.`}</p>
+          {review.failureDetail !== null ? (
+            <>
+              <p className="leading-5">
+                {failureClassLabels[review.failureDetail.class] ?? gt`Error`}
+                {": "}
+                {review.failureDetail.message}
+              </p>
+              {review.failureDetail.class === "usage_limit" &&
+              review.failureDetail.resetAt != null ? (
+                <p className="leading-5">
+                  {gt`Retry after ${{
+                    resetTime: `${formatUpcomingTimestamp(review.failureDetail.resetAt, timestampFormat, undefined, timeZone)} (${timeZone})`,
+                  }}.`}
+                </p>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : review.status === "cancelled" ? (
+        <p className="leading-5 text-muted-foreground">{gt`Cancelled.`}</p>
+      ) : null}
+      {(review.status === "active" || review.status === "planning") && review.threadId !== null ? (
+        <RuntimeRequestCards
+          key={review.threadId}
+          threadRef={scopeThreadRef(environmentId, review.threadId)}
+          taskId={review.id}
+        />
+      ) : null}
+      {review.status === "awaiting_approval" ? (renderApprovalCard?.(review) ?? null) : null}
+    </section>
+  );
+}
+
+function LegacyReviewFeedbackCard({
+  round,
+  summary,
+}: {
+  readonly round: string;
+  readonly summary: string;
+}) {
+  const gt = useGT();
+  return (
+    <section className="flex min-w-0 flex-col gap-1 self-start rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs">
+      <div className="flex items-center gap-1.5">
+        <ShieldAlertIcon className="size-3.5 shrink-0 text-warning-foreground" aria-hidden />
+        <span className="font-medium text-foreground">{gt`Review round ${{ round }}`}</span>
+        <span className="font-medium text-warning-foreground">{gt`Sent back`}</span>
+      </div>
+      <p className="leading-5 whitespace-pre-wrap text-foreground/90">{summary}</p>
+    </section>
+  );
+}
+
 const PINNED_THRESHOLD_PX = 80;
 // The reader's spot, remembered per bot: null means pinned to the newest message, a number is
 // the exact scroll offset they left at. Returning to a bot restores precisely one of the two.
@@ -554,6 +742,33 @@ export function BotConversation({
     permission_error: gt`Permission error`,
     validation_error: gt`Validation error`,
   };
+  const nonReviewTaskIds = new Set(
+    tasks.filter((task) => task.kind !== "review").map((task) => task.id),
+  );
+  const reviewsByTaskId = new Map<string, Array<BotTask>>();
+  const displayItems: Array<
+    | { readonly type: "task"; readonly task: BotTask }
+    | { readonly type: "orphan-review"; readonly task: BotTask }
+  > = [];
+  for (const task of tasks) {
+    if (task.kind === "review") {
+      if (task.reviewForTaskId !== undefined && nonReviewTaskIds.has(task.reviewForTaskId)) {
+        const list = reviewsByTaskId.get(task.reviewForTaskId);
+        if (list === undefined) {
+          reviewsByTaskId.set(task.reviewForTaskId, [task]);
+        } else {
+          list.push(task);
+        }
+      } else {
+        displayItems.push({ type: "orphan-review", task });
+      }
+      continue;
+    }
+    displayItems.push({ type: "task", task });
+  }
+  for (const list of reviewsByTaskId.values()) {
+    list.sort((a, b) => a.reviewRound - b.reviewRound || a.ordinal - b.ordinal);
+  }
   return (
     <div
       ref={scrollRef}
@@ -572,7 +787,21 @@ export function BotConversation({
         ref={contentRef}
         className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-3 py-4 sm:px-5"
       >
-        {tasks.map((task) => {
+        {displayItems.map((item) => {
+          if (item.type === "orphan-review") {
+            return (
+              <ReviewEntryCard
+                key={item.task.id}
+                review={item.task}
+                environmentId={environmentId}
+                failureClassLabels={failureClassLabels}
+                renderApprovalCard={renderApprovalCard}
+              />
+            );
+          }
+          const task = item.task;
+          const attachedReviews = reviewsByTaskId.get(task.id) ?? [];
+          const { prompt: displayPrompt, legacyFeedbacks } = splitLegacyReviewFeedback(task.prompt);
           const artifact = (() => {
             switch (task.status) {
               case "queued":
@@ -596,14 +825,14 @@ export function BotConversation({
               case "awaiting_approval":
                 return renderApprovalCard?.(task) ?? null;
               case "reviewing":
-                // The writer's claims are already in; the verdict is not. Show both honestly:
-                // the report stays visible, marked as still unconfirmed.
                 return (
                   <>
                     {task.outcomeDetail !== null ? (
                       <BotMarkdown text={task.outcomeDetail.summary} streaming={false} />
                     ) : null}
-                    <StatusLine>{gt`Being checked by a fresh reviewer.`}</StatusLine>
+                    {attachedReviews.length === 0 ? (
+                      <StatusLine>{gt`Being checked by a fresh reviewer.`}</StatusLine>
+                    ) : null}
                   </>
                 );
               case "done":
@@ -696,7 +925,7 @@ export function BotConversation({
                 environmentId={environmentId}
               />
               <UserBubble
-                text={task.prompt}
+                text={displayPrompt}
                 attachments={task.attachments}
                 viewWork={
                   task.kind === "task" && onViewWork !== undefined
@@ -716,6 +945,29 @@ export function BotConversation({
                 }
               />
               {artifact}
+              {attachedReviews.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {attachedReviews.map((review) => (
+                    <ReviewEntryCard
+                      key={review.id}
+                      review={review}
+                      environmentId={environmentId}
+                      failureClassLabels={failureClassLabels}
+                      renderApprovalCard={renderApprovalCard}
+                    />
+                  ))}
+                </div>
+              ) : legacyFeedbacks.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {legacyFeedbacks.map((feedback) => (
+                    <LegacyReviewFeedbackCard
+                      key={`${task.id}-legacy-review-${feedback.round}-${feedback.summary}`}
+                      round={feedback.round}
+                      summary={feedback.summary}
+                    />
+                  ))}
+                </div>
+              ) : null}
             </div>
           );
         })}

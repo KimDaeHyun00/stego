@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { Atom } from "effect/reactivity";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -17,8 +18,15 @@ import {
 import { secondTick } from "@stego-dev/client-runtime/clock";
 import type { EnvironmentProject } from "@stego-dev/client-runtime/state/models";
 import {
+  EnvironmentId,
+  ThreadId,
   type Bot,
-  type EnvironmentId,
+  type ProviderDriverKind,
+  type ProviderFailoverChainConfig,
+  type ProviderInstanceConfig,
+  type ProviderInstanceId,
+  type ProviderPoolConfig,
+  type ProviderPoolId,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowStep,
@@ -51,12 +59,17 @@ import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { poolDisplayName } from "~/providerPools";
+import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { environmentThreadShells } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import ChatMarkdown from "../ChatMarkdown";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -80,6 +93,7 @@ import {
   readSwarmRunResult,
   type SwarmIntegrationView,
   type SwarmPlanDataView,
+  type SwarmPlanModelView,
   type SwarmRunJobCounts,
   recordSwarmRunId,
   rememberSelectedSwarmRunId,
@@ -182,17 +196,98 @@ function swarmComposerBlock(input: {
   if (!input.hasProject) return "project";
   if (!input.providersLoaded) return "models-loading";
   if (input.noModelsConnected) return "no-models";
-  // The server refuses a pool or chain here: dispatch must resolve one concrete account.
-  if (
-    input.modelSelection === null ||
-    input.modelSelection === undefined ||
-    input.modelSelection.poolId !== undefined ||
-    input.modelSelection.chainId !== undefined
-  ) {
+  if (input.modelSelection === null || input.modelSelection === undefined) {
     return "model-selection";
   }
   return null;
 }
+
+function resolvePoolLabel(
+  poolId: string,
+  pools: Readonly<Record<string, ProviderPoolConfig>>,
+): string {
+  const pool = pools[poolId];
+  return pool !== undefined ? poolDisplayName(poolId as ProviderPoolId, pool) : poolId;
+}
+
+function resolveFailoverChainLabel(
+  chainId: string,
+  chains: Readonly<Record<string, ProviderFailoverChainConfig>>,
+): string {
+  const displayName = chains[chainId]?.displayName?.trim();
+  return displayName ? displayName : chainId;
+}
+
+function formatSwarmModelTargetLabel(
+  model:
+    | Pick<SwarmPlanModelView, "model" | "poolId" | "chainId">
+    | Bot["modelSelection"]
+    | null
+    | undefined,
+  pools: Readonly<Record<string, ProviderPoolConfig>>,
+  chains: Readonly<Record<string, ProviderFailoverChainConfig>>,
+): string | null {
+  if (model === null || model === undefined) return null;
+  const modelName = formatModelSlugName(model.model);
+  if (model.chainId !== undefined) {
+    const chainName = resolveFailoverChainLabel(model.chainId, chains);
+    if (model.poolId !== undefined) {
+      return `${chainName} · ${resolvePoolLabel(model.poolId, pools)} · ${modelName}`;
+    }
+    return `${chainName} · ${modelName}`;
+  }
+  if (model.poolId !== undefined) {
+    return `${resolvePoolLabel(model.poolId, pools)} · ${modelName}`;
+  }
+  return modelName;
+}
+
+function resolveWorkerAccount(
+  instanceId: ProviderInstanceId,
+  poolId: ProviderPoolId | undefined,
+  instances: Readonly<Record<string, ProviderInstanceConfig>>,
+  pools: Readonly<Record<string, ProviderPoolConfig>>,
+): {
+  readonly displayName: string;
+  readonly driverKind: ProviderDriverKind;
+  readonly accentColor?: string | undefined;
+} {
+  const instance = Object.hasOwn(instances, instanceId) ? instances[instanceId] : undefined;
+  const poolDriver =
+    poolId !== undefined && Object.hasOwn(pools, poolId) ? pools[poolId]?.driver : undefined;
+  const displayName = instance?.displayName?.trim() || String(instanceId);
+  const driverKind =
+    instance?.driver ?? poolDriver ?? (instanceId as unknown as ProviderDriverKind);
+  return {
+    displayName,
+    driverKind,
+    ...(instance?.accentColor !== undefined ? { accentColor: instance.accentColor } : {}),
+  };
+}
+
+const EMPTY_SWARM_JOB_ACCOUNT_COUNT_ATOM = Atom.make(0).pipe(
+  Atom.withLabel("web-swarm-job-account-count:empty"),
+);
+
+// Reads only already-loaded client thread shells so the summary triggers zero extra RPCs or polling.
+const swarmJobAccountCountAtom = Atom.family((serializedRefs: string) =>
+  Atom.make((get) => {
+    const entries = JSON.parse(serializedRefs) as ReadonlyArray<readonly [string, string]>;
+    const instanceIds = new Set<string>();
+    for (const [envId, threadId] of entries) {
+      const shell = get(
+        environmentThreadShells.quietThreadShellAtom({
+          environmentId: EnvironmentId.make(envId),
+          threadId: ThreadId.make(threadId),
+        }),
+      );
+      if (shell?.providerInstanceId) {
+        instanceIds.add(shell.providerInstanceId);
+      }
+    }
+    return instanceIds.size;
+  }).pipe(Atom.withLabel(`web-swarm-job-account-count:${serializedRefs}`)),
+);
 
 /**
  * The master bot's control surface in place of its chat: a compact list of the swarm runs that
@@ -342,6 +437,7 @@ export function BotSwarmPanel({
                 key={selectedRunId}
                 environmentId={environmentId}
                 botName={bot.name}
+                botModelInstanceId={bot.modelSelection?.instanceId ?? null}
                 row={shownRun}
                 detail={detailQuery}
                 owned={detailOwned || detailRun === null}
@@ -393,6 +489,9 @@ function SwarmComposer({
   readonly onStarted: (runId: string) => void;
 }) {
   const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  const pools = settings?.providerPools ?? {};
+  const chains = settings?.providerFailoverChains ?? {};
   const [request, setRequest] = useState("");
   const [baseRef, setBaseRef] = useState(() => readRememberedBaseRef(environmentId, bot.id));
   // One key per draft attempt: a retry of the same send reuses it, so the server never starts
@@ -433,15 +532,7 @@ function SwarmComposer({
     reportSwarmFailure(result, gt`Could not start the swarm.`);
   };
 
-  const model = bot.modelSelection;
-  const modelLabel =
-    model === null || model === undefined
-      ? null
-      : model.poolId !== undefined
-        ? gt`a model pool`
-        : model.chainId !== undefined
-          ? gt`a failover chain`
-          : formatModelSlugName(model.model);
+  const modelLabel = formatSwarmModelTargetLabel(bot.modelSelection, pools, chains);
 
   return (
     <form
@@ -504,7 +595,7 @@ function SwarmComposer({
               </T>
             ) : block === "model-selection" ? (
               <T>
-                The master bot needs a concrete model, not a pool or failover chain. Pick one for
+                The master bot needs a model selection. Pick a model, pool, or failover chain for
                 this bot first.
               </T>
             ) : null}
@@ -656,6 +747,7 @@ type DetailQuery = {
 function SwarmRunDetail({
   environmentId,
   botName,
+  botModelInstanceId,
   row,
   detail,
   owned,
@@ -666,6 +758,7 @@ function SwarmRunDetail({
 }: {
   readonly environmentId: EnvironmentId;
   readonly botName: string;
+  readonly botModelInstanceId: ProviderInstanceId | null;
   readonly row: WorkflowRun | null;
   readonly detail: DetailQuery;
   readonly owned: boolean;
@@ -681,6 +774,29 @@ function SwarmRunDetail({
   const ended = run?.endedAt != null;
   const nowMs = useRunNowMs(!(ended ?? true));
   const [focusStep, setFocusStep] = useState<string | null>(null);
+  const jobSteps = (steps ?? []).filter(
+    (stepEntry) => swarmJobIdFromStepName(stepEntry.name) !== null,
+  );
+  const jobThreadRefs: Array<readonly [string, string]> = [];
+  if (owned && run !== null) {
+    const seenJobThreadKeys = new Set<string>();
+    for (const stepEntry of jobSteps) {
+      if (stepEntry.threadId === null) continue;
+      const stepEnvId = stepEntry.environmentId ?? environmentId;
+      const key = `${stepEnvId}\u0000${stepEntry.threadId}`;
+      if (seenJobThreadKeys.has(key)) continue;
+      seenJobThreadKeys.add(key);
+      jobThreadRefs.push([stepEnvId, stepEntry.threadId]);
+    }
+    jobThreadRefs.sort(
+      (left, right) => left[0].localeCompare(right[0]) || left[1].localeCompare(right[1]),
+    );
+  }
+  const workerAccountCount = useAtomValue(
+    jobThreadRefs.length === 0
+      ? EMPTY_SWARM_JOB_ACCOUNT_COUNT_ATOM
+      : swarmJobAccountCountAtom(JSON.stringify(jobThreadRefs)),
+  );
 
   if (!owned) {
     return (
@@ -744,9 +860,6 @@ function SwarmRunDetail({
   const plannedTotalJobs = planned !== null && planned.jobs.length > 0 ? planned.jobs.length : null;
   const resultCounts = run.status === "completed" ? readSwarmRunJobCounts(run.result) : null;
   const integration = run.status === "completed" ? readSwarmRunIntegration(run.result) : null;
-  const jobSteps = (steps ?? []).filter(
-    (stepEntry) => swarmJobIdFromStepName(stepEntry.name) !== null,
-  );
   const totalJobs = resultCounts?.total ?? plannedTotalJobs;
   const jobsDone =
     resultCounts?.done ?? jobSteps.filter((stepEntry) => stepEntry.status === "completed").length;
@@ -807,6 +920,12 @@ function SwarmRunDetail({
                   {jobsBlocked > 0 ? gt` · ${{ count: jobsBlocked }} blocked` : null}
                 </span>
               ) : null}
+              {workerAccountCount >= 2 ? (
+                <span className="tabular-nums">
+                  {"· "}
+                  {gt`across ${{ count: workerAccountCount }} accounts`}
+                </span>
+              ) : null}
             </div>
           </div>
           <SwarmRunActions environmentId={environmentId} run={run} canOperate={canOperate} />
@@ -850,6 +969,7 @@ function SwarmRunDetail({
               <SwarmStepRow
                 key={stepEntry.name}
                 environmentId={environmentId}
+                botModelInstanceId={botModelInstanceId}
                 step={stepEntry}
                 nowMs={nowMs}
                 highlighted={focus === `step:${stepEntry.name}`}
@@ -981,13 +1101,69 @@ function SwarmAutoIntegrateApprovalDisclosure() {
   );
 }
 
+function SwarmPlanModelValue({
+  model,
+  pools,
+  chains,
+}: {
+  readonly model: SwarmPlanModelView;
+  readonly pools: Readonly<Record<string, ProviderPoolConfig>>;
+  readonly chains: Readonly<Record<string, ProviderFailoverChainConfig>>;
+}) {
+  const gt = useGT();
+  const chainLabel =
+    model.chainId !== undefined ? resolveFailoverChainLabel(model.chainId, chains) : null;
+  const poolLabel = model.poolId !== undefined ? resolvePoolLabel(model.poolId, pools) : null;
+
+  if (chainLabel === null && poolLabel === null) {
+    return (
+      <span className="font-mono break-words">
+        {model.instanceId}
+        {" / "}
+        {model.model}
+      </span>
+    );
+  }
+
+  const routeParts: Array<string> = [];
+  if (chainLabel !== null) {
+    routeParts.push(gt`Failover chain: ${{ name: chainLabel }}`);
+  }
+  if (poolLabel !== null) {
+    routeParts.push(gt`Pool: ${{ name: poolLabel }}`);
+  }
+
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5 break-words">
+      <span>{routeParts.join(" · ")}</span>
+      <span className="font-mono text-muted-foreground break-words">
+        {model.instanceId}
+        {" / "}
+        {model.model}
+      </span>
+    </span>
+  );
+}
+
 function SwarmPlanApprovalData({
+  environmentId,
   plan,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly plan: Extract<SwarmPlanDataView, { complete: true }>;
 }) {
   const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  const pools = settings?.providerPools ?? {};
+  const chains = settings?.providerFailoverChains ?? {};
   const jobsById = new Map(plan.jobs.map((job) => [job.id, job]));
+  const workerRoutes = plan.workerRoutes ?? [];
+  const workerRoutesById = new Map(workerRoutes.map((route) => [route.id, route]));
+  const usedRouteIds = new Set(
+    plan.jobs.flatMap((job) => (job.route !== undefined ? [job.route] : [])),
+  );
+  const usedRoutes = workerRoutes.filter((route) => usedRouteIds.has(route.id));
+  const summaryRoutes = usedRoutes.length > 0 ? usedRoutes : workerRoutes;
   const modelOptions = plan.model.options
     .map((option) => `${option.id}: ${option.value}`)
     .join(", ");
@@ -1005,25 +1181,46 @@ function SwarmPlanApprovalData({
           <span className="font-mono break-all">{plan.baseRef}</span>
         </SwarmPlanFact>
         <SwarmPlanFact label={<T>Model</T>}>
-          <span className="font-mono break-words">
-            {plan.model.instanceId}
-            {" / "}
-            {plan.model.model}
-          </span>
+          <SwarmPlanModelValue model={plan.model} pools={pools} chains={chains} />
         </SwarmPlanFact>
         {plan.reviewModel ? (
           <SwarmPlanFact label={<T>Review model</T>}>
-            <span className="font-mono break-words">
-              {plan.reviewModel.instanceId}
-              {" / "}
-              {plan.reviewModel.model}
-            </span>
+            <SwarmPlanModelValue model={plan.reviewModel} pools={pools} chains={chains} />
           </SwarmPlanFact>
         ) : null}
         <SwarmPlanFact label={<T>Model options</T>}>
           {modelOptions === "" ? <T>Default</T> : modelOptions}
         </SwarmPlanFact>
         <SwarmPlanFact label={<T>Concurrency</T>}>{plan.concurrency}</SwarmPlanFact>
+        {summaryRoutes.length > 0 ? (
+          <div className="min-w-0 sm:col-span-2">
+            <dt className="text-2xs text-muted-foreground">
+              <T>Worker routes</T>
+            </dt>
+            <dd className="mt-1 min-w-0">
+              <ul className="flex min-w-0 flex-col gap-1 text-xs text-foreground">
+                {summaryRoutes.map((route) => {
+                  const targetLabel = formatSwarmModelTargetLabel(route.model, pools, chains);
+                  return (
+                    <li
+                      key={route.id}
+                      className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5"
+                    >
+                      <Badge variant="outline" size="sm" className="max-w-full">
+                        <span className="truncate">{route.label}</span>
+                      </Badge>
+                      {targetLabel !== null ? (
+                        <span className="min-w-0 break-words text-muted-foreground">
+                          {targetLabel}
+                        </span>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {plan.autoIntegrate ? (
         <SwarmAutoIntegrateApprovalDisclosure />
@@ -1045,20 +1242,42 @@ function SwarmPlanApprovalData({
               {wave.map((jobId) => {
                 const job = jobsById.get(jobId);
                 if (job === undefined) return null;
+                const matchedRoute =
+                  job.route !== undefined ? workerRoutesById.get(job.route) : undefined;
+                const routeLabel =
+                  job.route !== undefined ? (matchedRoute?.label ?? job.route) : null;
+                const jobModel = job.model ?? matchedRoute?.model ?? null;
+                const jobModelLabel = formatSwarmModelTargetLabel(jobModel, pools, chains);
                 return (
                   <li
                     key={jobId}
                     className="flex min-w-0 flex-col gap-2 rounded-md border border-border/60 bg-background/60 px-2.5 py-2"
                   >
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="min-w-0 text-xs font-medium break-words">{job.id}</span>
-                      <span className="text-2xs break-words text-muted-foreground">
-                        {job.dependsOn.length > 0 ? (
-                          gt`after ${{ depends: job.dependsOn.join(", ") }}`
-                        ) : (
-                          <T>no dependencies</T>
-                        )}
-                      </span>
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="min-w-0 text-xs font-medium break-words">{job.id}</span>
+                        <span className="text-2xs break-words text-muted-foreground">
+                          {job.dependsOn.length > 0 ? (
+                            gt`after ${{ depends: job.dependsOn.join(", ") }}`
+                          ) : (
+                            <T>no dependencies</T>
+                          )}
+                        </span>
+                      </div>
+                      {routeLabel !== null || jobModelLabel !== null ? (
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                          {routeLabel !== null ? (
+                            <Badge variant="secondary" size="sm" className="max-w-full">
+                              <span className="truncate">{routeLabel}</span>
+                            </Badge>
+                          ) : null}
+                          {jobModelLabel !== null ? (
+                            <span className="min-w-0 text-2xs break-words text-muted-foreground">
+                              {jobModelLabel}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="min-w-0">
                       <h5 className="text-2xs font-medium text-muted-foreground">
@@ -1163,7 +1382,9 @@ function SwarmApprovalCard({
           {isPlanApproval ? <T>Plan approval</T> : view.title}
         </h3>
       </div>
-      {completePlan !== null ? <SwarmPlanApprovalData plan={completePlan} /> : null}
+      {completePlan !== null ? (
+        <SwarmPlanApprovalData environmentId={environmentId} plan={completePlan} />
+      ) : null}
       {completePlan === null && view.body !== null ? (
         <div className="text-sm break-words [&_pre]:overflow-x-auto">
           <ChatMarkdown text={view.body} cwd={undefined} />
@@ -1218,11 +1439,13 @@ function SwarmApprovalCard({
 /** One step of the run as a row: what it is, how long it took, and where its evidence lives. */
 function SwarmStepRow({
   environmentId,
+  botModelInstanceId,
   step,
   nowMs,
   highlighted,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly botModelInstanceId: ProviderInstanceId | null;
   readonly step: WorkflowStep;
   readonly nowMs: number;
   readonly highlighted: boolean;
@@ -1231,12 +1454,49 @@ function SwarmStepRow({
   const m = useMessages();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const stepEnvId =
+    step.environmentId !== null ? (step.environmentId as EnvironmentId) : environmentId;
+  const shell = useQuietThreadShell(
+    step.threadId !== null
+      ? { environmentId: stepEnvId, threadId: step.threadId as ThreadId }
+      : null,
+  );
+  const settings = useEnvironmentSettings(stepEnvId);
   const role = masterSwarmStepRole(step.name);
   const jobId = swarmJobIdFromStepName(step.name);
   const running = step.status === "running";
   const startMs = Date.parse(step.startedAt);
   const endMs = step.endedAt === null ? nowMs : Date.parse(step.endedAt);
   const duration = workflowStepTime(Math.max(0, endMs - startMs), m, locale);
+
+  const workerAccount =
+    shell !== null && shell.providerInstanceId
+      ? resolveWorkerAccount(
+          shell.providerInstanceId,
+          shell.modelSelection?.poolId,
+          settings?.providerInstances ?? {},
+          settings?.providerPools ?? {},
+        )
+      : null;
+  const chainHopNumber =
+    shell?.modelSelection?.chainHopIndex !== undefined && shell.modelSelection.chainHopIndex > 0
+      ? shell.modelSelection.chainHopIndex + 1
+      : null;
+  const instanceDiverged =
+    shell !== null &&
+    shell.modelSelection !== undefined &&
+    shell.modelSelection.instanceId !== shell.providerInstanceId;
+  const poolDistributed =
+    shell !== null &&
+    shell.modelSelection?.poolId !== undefined &&
+    botModelInstanceId !== null &&
+    shell.providerInstanceId !== botModelInstanceId;
+  const routedStatus =
+    instanceDiverged || poolDistributed
+      ? shell?.modelSelection?.poolId !== undefined
+        ? "pool"
+        : "failover"
+      : null;
 
   const label =
     role === "planner"
@@ -1297,6 +1557,34 @@ function SwarmStepRow({
           </Button>
         ) : null}
       </div>
+      {workerAccount !== null ? (
+        <div className="flex flex-wrap items-center gap-1.5 pl-4">
+          <Badge variant="outline" size="sm" className="max-w-full">
+            <ProviderInstanceIcon
+              driverKind={workerAccount.driverKind}
+              displayName={workerAccount.displayName}
+              accentColor={workerAccount.accentColor}
+              className="size-3.5"
+              iconClassName="size-3.5"
+            />
+            <span className="truncate">{workerAccount.displayName}</span>
+          </Badge>
+          {chainHopNumber !== null ? (
+            <Badge variant="warning" size="sm">
+              <span className="tabular-nums">{gt`Hop #${{ number: chainHopNumber }}`}</span>
+            </Badge>
+          ) : null}
+          {routedStatus === "pool" ? (
+            <Badge variant="info" size="sm">
+              <T>Pool routed</T>
+            </Badge>
+          ) : routedStatus === "failover" ? (
+            <Badge variant="info" size="sm">
+              <T>Failover</T>
+            </Badge>
+          ) : null}
+        </div>
+      ) : null}
       {step.status === "failed" && step.detail !== null ? (
         <p className="pl-4 text-xs break-words text-destructive" role="alert">
           {step.detail}

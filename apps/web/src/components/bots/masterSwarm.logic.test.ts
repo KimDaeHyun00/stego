@@ -258,6 +258,219 @@ describe("readSwarmPlanData", () => {
     expect(view?.fallbackJson).toBe('{\n  "unexpected": true\n}');
     expect(readSwarmPlanData({ body: "plan" })?.fallbackJson).toBeNull();
   });
+
+  it("preserves optional pool and failover chain routing fields on model and reviewModel", () => {
+    const view = readSwarmPlanData({
+      ...canonicalData(),
+      model: {
+        instanceId: "codex",
+        model: "gpt-5.4",
+        poolId: "pool-team",
+        chainId: "chain-primary",
+        chainHopIndex: 0,
+        options: [{ id: "reasoning", value: "high" }],
+      },
+      reviewModel: {
+        instanceId: "claude",
+        model: "claude-sonnet-4",
+        poolId: "pool-review",
+      },
+    });
+    expect(view?.complete).toBe(true);
+    if (view?.complete) {
+      expect(view.model).toEqual({
+        instanceId: "codex",
+        model: "gpt-5.4",
+        poolId: "pool-team",
+        chainId: "chain-primary",
+        chainHopIndex: 0,
+        options: [{ id: "reasoning", value: "high" }],
+      });
+      expect(view.reviewModel).toEqual({
+        instanceId: "claude",
+        model: "claude-sonnet-4",
+        poolId: "pool-review",
+        options: [],
+      });
+    }
+  });
+
+  it("ignores blank or invalid optional routing metadata on plan models", () => {
+    const view = readSwarmPlanData({
+      ...canonicalData(),
+      model: {
+        instanceId: "codex",
+        model: "gpt-5.4",
+        poolId: "   ",
+        chainId: 42,
+        chainHopIndex: -1,
+      },
+    });
+    expect(view?.complete).toBe(true);
+    if (view?.complete) {
+      expect(view.model).toEqual({
+        instanceId: "codex",
+        model: "gpt-5.4",
+        options: [],
+      });
+    }
+  });
+
+  it("preserves optional workerRoutes and per-job route/model assignments", () => {
+    const view = readSwarmPlanData({
+      ...canonicalData(),
+      workerRoutes: [
+        {
+          id: "deep-arch",
+          label: "Deep architecture",
+          description: "Complex refactoring and design",
+          model: {
+            instanceId: "claude",
+            model: "claude-opus-4-6",
+            poolId: "claude-opus-pool",
+            options: [{ id: "effort", value: "high" }],
+          },
+        },
+        {
+          id: "backend",
+          label: "Backend coding",
+          model: {
+            instanceId: "codex",
+            model: "gpt-5.4",
+            poolId: "codex-pool",
+            chainId: "chain-primary",
+            chainHopIndex: 0,
+          },
+        },
+        // Duplicate id and malformed entries are ignored cleanly.
+        {
+          id: "deep-arch",
+          label: "Duplicate ignored",
+          model: { instanceId: "claude", model: "claude-sonnet-4" },
+        },
+        { id: "missing-model", label: "Broken" },
+        null,
+      ],
+      jobs: [
+        {
+          id: "api",
+          instruction: "build the api",
+          paths: ["apps/server"],
+          acceptanceCriteria: ["tests pass"],
+          dependsOn: [],
+          route: "deep-arch",
+          model: {
+            instanceId: "claude",
+            model: "claude-opus-4-6",
+            poolId: "claude-opus-pool",
+            options: [{ id: "effort", value: "high" }],
+          },
+        },
+        {
+          id: "web",
+          instruction: "build the web ui",
+          paths: ["apps/web"],
+          acceptanceCriteria: ["browser tests pass"],
+          dependsOn: ["api"],
+          route: "backend",
+          model: {
+            instanceId: "codex",
+            model: "gpt-5.4",
+            poolId: "codex-pool",
+          },
+        },
+      ],
+    });
+
+    expect(view?.complete).toBe(true);
+    if (view?.complete) {
+      expect(view.workerRoutes).toEqual([
+        {
+          id: "deep-arch",
+          label: "Deep architecture",
+          description: "Complex refactoring and design",
+          model: {
+            instanceId: "claude",
+            model: "claude-opus-4-6",
+            poolId: "claude-opus-pool",
+            options: [{ id: "effort", value: "high" }],
+          },
+        },
+        {
+          id: "backend",
+          label: "Backend coding",
+          model: {
+            instanceId: "codex",
+            model: "gpt-5.4",
+            poolId: "codex-pool",
+            chainId: "chain-primary",
+            chainHopIndex: 0,
+            options: [],
+          },
+        },
+      ]);
+      expect(view.jobs[0]).toEqual({
+        id: "api",
+        instruction: "build the api",
+        paths: ["apps/server"],
+        acceptanceCriteria: ["tests pass"],
+        dependsOn: [],
+        route: "deep-arch",
+        model: {
+          instanceId: "claude",
+          model: "claude-opus-4-6",
+          poolId: "claude-opus-pool",
+          options: [{ id: "effort", value: "high" }],
+        },
+      });
+      expect(view.jobs[1]).toEqual({
+        id: "web",
+        instruction: "build the web ui",
+        paths: ["apps/web"],
+        acceptanceCriteria: ["browser tests pass"],
+        dependsOn: ["api"],
+        route: "backend",
+        model: {
+          instanceId: "codex",
+          model: "gpt-5.4",
+          poolId: "codex-pool",
+          options: [],
+        },
+      });
+    }
+  });
+
+  it("omits route, job model, and workerRoutes keys when absent or invalid", () => {
+    const view = readSwarmPlanData({
+      ...canonicalData(),
+      workerRoutes: [{ id: "   ", label: "Blank", model: { instanceId: "a", model: "b" } }],
+      jobs: [
+        {
+          id: "api",
+          instruction: "build the api",
+          paths: ["apps/server"],
+          acceptanceCriteria: ["tests pass"],
+          dependsOn: [],
+          route: "   ",
+          model: { instanceId: "only-instance" },
+        },
+        {
+          id: "web",
+          instruction: "build the web ui",
+          paths: ["apps/web"],
+          acceptanceCriteria: ["browser tests pass"],
+          dependsOn: ["api"],
+        },
+      ],
+    });
+
+    expect(view?.complete).toBe(true);
+    if (view?.complete) {
+      expect("workerRoutes" in view).toBe(false);
+      expect("route" in view.jobs[0]!).toBe(false);
+      expect("model" in view.jobs[0]!).toBe(false);
+    }
+  });
 });
 
 describe("readSwarmRunResult", () => {

@@ -11,10 +11,14 @@ import {
 import { ProviderPoolId } from "./providerPool.ts";
 import { ProviderFailoverChainId } from "./providerFailoverChain.ts";
 import {
+  AccountSwitchRunningSessionsPolicy,
   ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
+  DEFAULT_UNIFIED_SETTINGS,
+  ProviderProfileMode,
   requiredScopesForProjectMutation,
   requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
@@ -41,6 +45,11 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
+const decodeAccountSwitchRunningSessionsPolicy = Schema.decodeSync(
+  AccountSwitchRunningSessionsPolicy,
+);
+const decodeProviderProfileMode = Schema.decodeSync(ProviderProfileMode);
 
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
@@ -466,3 +475,46 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("provider profileMode and account switch running sessions policy", () => {
+  it("defaults accountSwitchRunningSessions to restart-idle for existing settings and round-trips patches", () => {
+    expect(DEFAULT_UNIFIED_SETTINGS.accountSwitchRunningSessions).toBe("restart-idle");
+    expect(decodeClientSettings({}).accountSwitchRunningSessions).toBe("restart-idle");
+
+    for (const policy of ["restart-idle", "keep-running", "prompt"] as const) {
+      expect(decodeAccountSwitchRunningSessionsPolicy(policy)).toBe(policy);
+      const settings = decodeClientSettings({ accountSwitchRunningSessions: policy });
+      expect(settings.accountSwitchRunningSessions).toBe(policy);
+      expect(
+        decodeClientSettings(encodeClientSettings(settings)).accountSwitchRunningSessions,
+      ).toBe(policy);
+      expect(decodeClientSettingsPatch({ accountSwitchRunningSessions: policy })).toEqual({
+        accountSwitchRunningSessions: policy,
+      });
+    }
+
+    expect(() => decodeClientSettings({ accountSwitchRunningSessions: "invalid" })).toThrow();
+    expect(() => decodeClientSettingsPatch({ accountSwitchRunningSessions: "invalid" })).toThrow();
+  });
+
+  it("keeps profileMode optional, hidden in form metadata, and validated on Claude and Codex settings", () => {
+    expect(decodeClaudeSettings({}).profileMode).toBeUndefined();
+    expect(decodeCodexSettings({}).profileMode).toBeUndefined();
+
+    for (const mode of ["default", "isolated"] as const) {
+      expect(decodeProviderProfileMode(mode)).toBe(mode);
+      expect(decodeClaudeSettings({ profileMode: mode }).profileMode).toBe(mode);
+      expect(decodeCodexSettings({ profileMode: mode }).profileMode).toBe(mode);
+    }
+
+    expect(() => decodeClaudeSettings({ profileMode: "custom" })).toThrow();
+    expect(() => decodeCodexSettings({ profileMode: "custom" })).toThrow();
+
+    expect(
+      Schema.resolveAnnotationsKey(ClaudeSettings.fields.profileMode)?.providerSettingsForm?.hidden,
+    ).toBe(true);
+    expect(
+      Schema.resolveAnnotationsKey(CodexSettings.fields.profileMode)?.providerSettingsForm?.hidden,
+    ).toBe(true);
+  });
+});

@@ -13,7 +13,7 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   MessageId,
   ModelSelection,
-  type ProjectId,
+  ProjectId,
   OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   type RunId,
@@ -35,6 +35,7 @@ import * as Exit from "effect/Exit";
 import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -50,7 +51,12 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { renderBotPreamble, type BotTaskProvenance } from "./botPreamble.ts";
+import {
+  renderBotPreamble,
+  type BotPreambleReviewFeedback,
+  type BotTaskProvenance,
+} from "./botPreamble.ts";
+import { BotGuardrailService, makeBotGuardrailService } from "./BotGuardrailService.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 
@@ -164,6 +170,8 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
+  const providedGuardrails = yield* Effect.serviceOption(BotGuardrailService);
+  const guardrails = Option.getOrElse(providedGuardrails, () => makeBotGuardrailService(sql));
   const watcherFibers = yield* FiberSet.make<void>();
   const watchedTasks = yield* Ref.make(new Set<BotTaskId>());
 
@@ -381,6 +389,7 @@ const make = Effect.gen(function* () {
     taskId: BotTaskId,
     status: "done" | "failed" | "cancelled",
     completion: TaskCompletion,
+    projectId: ProjectId,
   ) {
     const now = yield* isoNow;
     yield* sql`
@@ -394,6 +403,16 @@ const make = Effect.gen(function* () {
       WHERE task_id = ${taskId}
         AND status IN ('planning', 'active')
     `.pipe(Effect.mapError((cause) => botError("Could not finish bot task.", { taskId, cause })));
+    const hasGuardrailSignal =
+      status === "failed" ||
+      (completion.outcome !== null &&
+        completion.outcome !== "verified" &&
+        completion.outcome !== "cancelled") ||
+      (completion.outcomeDetail?.remainingRisks !== null &&
+        completion.outcomeDetail?.remainingRisks !== undefined);
+    if (hasGuardrailSignal) {
+      yield* guardrails.invalidateProject(projectId);
+    }
     yield* changeEvents.notify;
   });
 
@@ -718,6 +737,60 @@ const make = Effect.gen(function* () {
                 : ({ kind: "report", fromName: name } as const),
             )
           : ({ kind: "owner" } as const);
+    const reviewFeedbacks: ReadonlyArray<BotPreambleReviewFeedback> =
+      task.reviewRound > 0
+        ? yield* sql<{
+            readonly review_round: number;
+            readonly outcome: string | null;
+            readonly outcome_detail_json: string | null;
+          }>`
+            SELECT review_round, outcome, outcome_detail_json
+            FROM bot_tasks
+            WHERE review_for_task_id = ${task.id}
+              AND kind = 'review'
+              AND status IN ('done', 'failed', 'cancelled')
+            ORDER BY review_round ASC
+          `.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.mapError((cause) =>
+              botError("Could not load prior review feedback.", {
+                botId: bot.id,
+                taskId: task.id,
+                cause,
+              }),
+            ),
+            Effect.flatMap((rows) =>
+              Effect.forEach(rows, (row) =>
+                Effect.gen(function* () {
+                  const receipt =
+                    row.outcome_detail_json === null
+                      ? null
+                      : yield* decodeCompletionReceiptJson(row.outcome_detail_json).pipe(
+                          Effect.orElseSucceed(() => null),
+                        );
+                  return {
+                    round: row.review_round + 1,
+                    outcome: row.outcome,
+                    summary:
+                      receipt === null
+                        ? "The review ended without a verdict receipt; treat the work as unverified and finish it properly."
+                        : receipt.summary,
+                  };
+                }),
+              ),
+            ),
+          )
+        : [];
+    const guardrailNotes =
+      task.kind === "task"
+        ? yield* guardrails
+            .selectForTask({
+              projectId: bot.projectId,
+              prompt: task.prompt,
+              excludeTaskId: task.id,
+            })
+            .pipe(Effect.orElseSucceed(() => []))
+        : [];
     const renderedInput = renderBotPreamble({
       bot,
       task: inputTask,
@@ -728,6 +801,8 @@ const make = Effect.gen(function* () {
       approvedPlan: mode === "execute" ? task.plan : null,
       teammates,
       provenance,
+      ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
+      ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
     });
     yield* botTaskInputs
       .put({
@@ -1083,7 +1158,12 @@ const make = Effect.gen(function* () {
             ? parkTaskForApproval(task.id, terminal.artifact.plan)
             : reviewable
               ? parkTaskForReview(task, terminal.artifact.completion)
-              : completeTask(task.id, terminal.artifact.status, terminal.artifact.completion);
+              : completeTask(
+                  task.id,
+                  terminal.artifact.status,
+                  terminal.artifact.completion,
+                  bot.projectId,
+                );
         const terminalWritten = yield* recordTerminal.pipe(
           Effect.as(true),
           Effect.catchCauseIf(
@@ -1176,10 +1256,12 @@ const make = Effect.gen(function* () {
     }
     lines.push(
       "",
-      "Verify the claims against reality: read the changed code, run the checks the task implies, and look for what the report does not mention. Do not take the summary at its word.",
+      "Verify the claims against reality rather than taking the summary at its word:",
+      "- If the assignment asks for code or file changes, read the changed code, run the checks the task implies, and look for what the report does not mention.",
+      "- If the assignment is a response-only, read-only, lookup, or analysis task (or forbids file edits or running commands), judge whether the requested output and constraints were satisfied and no unintended repository changes were introduced; do not reject it just because no commands were run.",
       "",
       "End with a completion receipt of your own:",
-      "- outcome verified means the work truly finishes the assignment; your verification names what you checked yourself.",
+      "- outcome verified means the work truly finishes the assignment under the criteria above; your verification names what you checked yourself.",
       "- outcome failed means something is wrong or missing; your summary lists exactly what must change, concrete enough to act on without asking you.",
     );
     return lines.join("\n");
@@ -1231,10 +1313,10 @@ const make = Effect.gen(function* () {
   interface OwedReviewRow {
     readonly task_id: string;
     readonly bot_id: string;
+    readonly project_id: string;
     readonly review_round: number;
     readonly review_task_id: string;
     readonly review_outcome: string | null;
-    readonly review_detail_json: string | null;
   }
 
   // Reviews decide their task exactly once: the scan keys on the parked 'reviewing' state, so a
@@ -1244,11 +1326,12 @@ const make = Effect.gen(function* () {
       SELECT
         t.task_id,
         t.bot_id,
+        b.project_id,
         t.review_round,
         r.task_id AS review_task_id,
-        r.outcome AS review_outcome,
-        r.outcome_detail_json AS review_detail_json
+        r.outcome AS review_outcome
       FROM bot_tasks t
+      JOIN bots b ON b.bot_id = t.bot_id
       JOIN bot_tasks r ON r.review_for_task_id = t.task_id
         AND r.review_round = t.review_round
       WHERE t.status = 'reviewing'
@@ -1260,15 +1343,11 @@ const make = Effect.gen(function* () {
     if (owed.length === 0) return;
     const now = yield* isoNow;
     const woken = new Set<BotId>();
+    const invalidatedProjects = new Set<ProjectId>();
     for (const row of owed) {
       const botId = BotId.make(row.bot_id);
       const taskId = BotTaskId.make(row.task_id);
-      const receipt =
-        row.review_detail_json === null
-          ? null
-          : yield* decodeCompletionReceiptJson(row.review_detail_json).pipe(
-              Effect.orElseSucceed(() => null),
-            );
+      const reviewProjectId = ProjectId.make(row.project_id);
       if (row.review_outcome === "verified") {
         yield* sql`
           UPDATE bot_tasks
@@ -1283,6 +1362,7 @@ const make = Effect.gen(function* () {
         );
         continue;
       }
+      invalidatedProjects.add(reviewProjectId);
       const nextRound = row.review_round + 1;
       if (nextRound >= MAX_REVIEW_ROUNDS) {
         // The rounds are spent: closing unverified is honest about a verdict the work never
@@ -1301,16 +1381,9 @@ const make = Effect.gen(function* () {
         );
         continue;
       }
-      const feedback =
-        receipt === null
-          ? "The review ended without a verdict receipt; treat the work as unverified and finish it properly."
-          : receipt.summary;
       yield* sql`
         UPDATE bot_tasks
         SET status = 'queued',
-            prompt = prompt || ${`
-
-Review round ${nextRound} sent this back: ${feedback}`},
             review_round = ${nextRound},
             outcome = NULL,
             outcome_detail_json = NULL,
@@ -1325,6 +1398,9 @@ Review round ${nextRound} sent this back: ${feedback}`},
         ),
       );
       woken.add(botId);
+    }
+    for (const reviewProjectId of invalidatedProjects) {
+      yield* guardrails.invalidateProject(reviewProjectId);
     }
     yield* changeEvents.notify;
     for (const reviewBotId of woken) {
@@ -1483,12 +1559,17 @@ Review round ${nextRound} sent this back: ${feedback}`},
           taskId: task.id,
           cause: dispatched.cause,
         });
-        yield* completeTask(task.id, "failed", {
-          outcome: "failed",
-          outcomeDetail: null,
-          replyExcerpt: null,
-          failureDetail: null,
-        });
+        yield* completeTask(
+          task.id,
+          "failed",
+          {
+            outcome: "failed",
+            outcomeDetail: null,
+            replyExcerpt: null,
+            failureDetail: null,
+          },
+          bot.projectId,
+        );
         if (active !== undefined) continue;
         continue;
       }

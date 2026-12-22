@@ -14,6 +14,8 @@ import {
 } from "@stego-dev/contracts";
 import { it, assert } from "@effect/vitest";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -26,8 +28,10 @@ import * as PoolService from "./PoolService.ts";
 
 const repoRoot = NodePath.resolve(import.meta.dirname, "../../../..");
 const binaryExistsAtTestStart = ["debug", "release"].some((profile) =>
-  ["stego-poold.exe", "stego-poold"].some((name) =>
-    NodeFS.existsSync(NodePath.join(repoRoot, "crates", "pool-core", "target", profile, name)),
+  ["stego-poold.exe", "stego-poold"].some(
+    (name) =>
+      NodeFS.existsSync(NodePath.join(repoRoot, "crates", "target", profile, name)) ||
+      NodeFS.existsSync(NodePath.join(repoRoot, "crates", "pool-core", "target", profile, name)),
   ),
 );
 const cargoAvailable =
@@ -81,10 +85,14 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
 const layerPoolService = (
   settings: typeof baseSettings = baseSettings,
   getProviders: Effect.Effect<ReadonlyArray<ServerProvider>> = Effect.succeed([]),
+  options: PoolService.PoolServiceOptions = { enableBackgroundProber: false },
+  registryOverrides: Partial<ProviderRegistry.ProviderRegistry["Service"]> = {},
 ) =>
-  PoolService.layer().pipe(
+  PoolService.layer(options).pipe(
     Layer.provideMerge(ServerSettingsModule.layerTest(settings as never)),
-    Layer.provideMerge(Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders })),
+    Layer.provideMerge(
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders, ...registryOverrides }),
+    ),
     Layer.provideMerge(layerServerConfig),
     Layer.provideMerge(NodeServices.layer),
   );
@@ -105,7 +113,20 @@ describe("deriveDaemonConfig", () => {
         assert.equal(defaultAccount?.priority, 0);
         assert.equal(workAccount?.priority, 1);
         assert.equal(derived.pools[0]?.policy, "priority");
+        assert.equal(derived.pools[0]?.stickyThread, true);
       }),
+  );
+
+  it.effect("forwards stickyThread: false to daemon config", () =>
+    Effect.sync(() => {
+      const derived = PoolService.deriveDaemonConfig({
+        ...baseSettings,
+        providerPools: {
+          [poolId]: { ...poolConfig([instanceDefault, instanceWork]), stickyThread: false },
+        },
+      });
+      assert.equal(derived.pools[0]?.stickyThread, false);
+    }),
   );
 
   it.effect("drops members that are unknown or of another driver, and skips disabled pools", () =>
@@ -132,6 +153,109 @@ describe("deriveDaemonConfig", () => {
       assert.deepEqual(derived.pools[0]?.accounts, [instanceDefault]);
       assert.equal(derived.dropped.length, 2);
       assert.equal(derived.pools.length, 1);
+    }),
+  );
+});
+
+describe("background prober planning and backoff", () => {
+  it.effect("deduplicates enabled members sharing a home directory and skips WSL UNC paths", () =>
+    Effect.sync(() => {
+      const dupDefault = ProviderInstanceId.make("claudeAgent_dup_default");
+      const workAlias = ProviderInstanceId.make("claudeAgent_work_alias");
+      const wslInstance = ProviderInstanceId.make("claudeAgent_wsl");
+      const disabledInstance = ProviderInstanceId.make("claudeAgent_disabled");
+
+      const targets = PoolService.planBackgroundProbeTargets({
+        providerInstances: {
+          [dupDefault]: { driver: claude, config: {} },
+          [instanceWork]: {
+            driver: claude,
+            config: { claudeConfigDir: "C:\\Users\\Dev\\.claude-work\\" },
+          },
+          [workAlias]: {
+            driver: claude,
+            config: { env: { CLAUDE_CONFIG_DIR: "c:/users/dev/.claude-work" } },
+          },
+          [wslInstance]: {
+            driver: claude,
+            config: { claudeConfigDir: "\\\\wsl.localhost\\Ubuntu\\home\\dev\\.claude" },
+          },
+          [disabledInstance]: {
+            driver: claude,
+            enabled: false,
+            config: { claudeConfigDir: "C:\\Users\\Dev\\.claude-disabled" },
+          },
+        },
+        providerPools: {
+          [poolId]: poolConfig([
+            instanceDefault,
+            dupDefault,
+            instanceWork,
+            workAlias,
+            wslInstance,
+            disabledInstance,
+          ]),
+        },
+      });
+
+      assert.deepEqual(targets, [instanceDefault, instanceWork]);
+      assert.isTrue(PoolService.isWslUncPath("\\\\wsl$\\Ubuntu\\home\\dev\\.claude"));
+      assert.isTrue(PoolService.isWslUncPath("\\\\wsl.localhost\\Ubuntu\\home\\dev\\.codex"));
+      assert.isFalse(PoolService.isWslUncPath("C:\\Users\\dev\\.claude"));
+    }),
+  );
+
+  it.effect("computes adaptive interval and exponential failure backoff capped at 30 minutes", () =>
+    Effect.sync(() => {
+      const fiveMin = 5 * 60_000;
+      const oneMin = 60_000;
+      const thirtyMin = 30 * 60_000;
+
+      assert.equal(
+        PoolService.computeNextProbeDelayMs({
+          baseIntervalMs: fiveMin,
+          highPressure: false,
+          cooldownSoon: false,
+          consecutiveFailures: 0,
+        }),
+        fiveMin,
+      );
+      assert.equal(
+        PoolService.computeNextProbeDelayMs({
+          baseIntervalMs: fiveMin,
+          highPressure: true,
+          cooldownSoon: false,
+          consecutiveFailures: 0,
+        }),
+        oneMin,
+      );
+      assert.equal(
+        PoolService.computeNextProbeDelayMs({
+          baseIntervalMs: fiveMin,
+          highPressure: false,
+          cooldownSoon: true,
+          consecutiveFailures: 0,
+        }),
+        oneMin,
+      );
+      assert.equal(
+        PoolService.computeNextProbeDelayMs({
+          baseIntervalMs: fiveMin,
+          highPressure: true,
+          cooldownSoon: true,
+          consecutiveFailures: 1,
+        }),
+        10 * 60_000,
+      );
+      assert.equal(
+        PoolService.computeNextProbeDelayMs({
+          baseIntervalMs: fiveMin,
+          highPressure: false,
+          cooldownSoon: false,
+          consecutiveFailures: 5,
+        }),
+        thirtyMin,
+      );
     }),
   );
 });
@@ -292,6 +416,241 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)(
           }).pipe(Effect.provide(layerPoolService(soloSettings))),
         );
       }),
+    );
+
+    it.live("re-selects per turn when stickyThread is false", () => {
+      let defaultUsed = 10;
+      let workUsed = 60;
+      const sessionWindow = (usedPercent: number): ServerProviderUsageWindow => ({
+        id: "five_hour",
+        kind: "session",
+        label: "5h",
+        usedPercent,
+      });
+      const makeProvider = (
+        instanceId: ProviderInstanceId,
+        windows: ReadonlyArray<ServerProviderUsageWindow>,
+      ): ServerProvider =>
+        ({
+          instanceId,
+          driver: claude,
+          usageLimits: {
+            checkedAt: "2026-12-17T00:00:00.000Z",
+            windows,
+          },
+        }) as unknown as ServerProvider;
+      const getProviders = Effect.sync(() => [
+        makeProvider(instanceDefault, [sessionWindow(defaultUsed)]),
+        makeProvider(instanceWork, [sessionWindow(workUsed)]),
+      ]);
+      const nonStickySettings = {
+        ...baseSettings,
+        providerPools: {
+          [poolId]: {
+            ...poolConfig([instanceDefault, instanceWork]),
+            strategy: "leastUsed" as const,
+            stickyThread: false,
+          },
+        },
+      };
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const pools = yield* PoolService.PoolService;
+          const first = yield* pools.resolveInstance({ poolId, threadId: "thread-floating" });
+          assert.equal(first.instanceId, instanceDefault);
+          assert.equal(first.reason, "policy");
+
+          defaultUsed = 80;
+          workUsed = 15;
+          const second = yield* pools.resolveInstance({ poolId, threadId: "thread-floating" });
+          assert.equal(second.instanceId, instanceWork);
+          assert.equal(second.reason, "policy");
+        }).pipe(Effect.provide(layerPoolService(nonStickySettings as never, getProviders))),
+      );
+    });
+
+    it.live(
+      "spreads concurrent turns across members via acquireTurn/releaseTurn and surfaces inFlight",
+      () => {
+        const instanceThird = ProviderInstanceId.make("claudeAgent_third");
+        const threeMemberSettings = {
+          ...baseSettings,
+          providerInstances: {
+            [instanceWork]: { driver: claude, config: {} },
+            [instanceThird]: { driver: claude, config: {} },
+          },
+          providerPools: {
+            [poolId]: {
+              ...poolConfig([instanceDefault, instanceWork, instanceThird]),
+              strategy: "leastUsed" as const,
+            },
+          },
+        };
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const pools = yield* PoolService.PoolService;
+            const s1 = yield* pools.resolveInstance({ poolId, threadId: "wave-1" });
+            yield* pools.acquireTurn!({ instanceId: s1.instanceId, threadId: "wave-1" });
+            const s2 = yield* pools.resolveInstance({ poolId, threadId: "wave-2" });
+            yield* pools.acquireTurn!({ instanceId: s2.instanceId, threadId: "wave-2" });
+            const s3 = yield* pools.resolveInstance({ poolId, threadId: "wave-3" });
+            yield* pools.acquireTurn!({ instanceId: s3.instanceId, threadId: "wave-3" });
+
+            assert.deepEqual(
+              [s1.instanceId, s2.instanceId, s3.instanceId].sort(),
+              [instanceDefault, instanceWork, instanceThird].sort(),
+            );
+
+            const duringStates = yield* pools.listPoolStates;
+            const duringMembers = duringStates.pools[0]?.members ?? [];
+            assert.equal(duringMembers.length, 3);
+            for (const member of duringMembers) {
+              assert.equal(member.inFlight, 1);
+            }
+
+            yield* pools.releaseTurn!({ threadId: "wave-2" });
+            const afterStates = yield* pools.listPoolStates;
+            const releasedMember = afterStates.pools[0]?.members.find(
+              (member) => member.instanceId === s2.instanceId,
+            );
+            assert.equal(releasedMember?.inFlight, 0);
+
+            const s4 = yield* pools.resolveInstance({ poolId, threadId: "wave-4" });
+            assert.equal(s4.instanceId, s2.instanceId);
+          }).pipe(Effect.provide(layerPoolService(threeMemberSettings as never))),
+        );
+      },
+    );
+
+    it.live("routes per model when model-scoped windows are saturated on one account", () => {
+      const makeWindow = (
+        id: string,
+        kind: ServerProviderUsageWindow["kind"],
+        label: string,
+        usedPercent: number,
+      ): ServerProviderUsageWindow => ({ id, kind, label, usedPercent });
+      const makeProvider = (
+        instanceId: ProviderInstanceId,
+        windows: ReadonlyArray<ServerProviderUsageWindow>,
+      ): ServerProvider =>
+        ({
+          instanceId,
+          driver: claude,
+          usageLimits: {
+            checkedAt: "2026-12-17T00:00:00.000Z",
+            windows,
+          },
+        }) as unknown as ServerProvider;
+      const getProviders = Effect.succeed<ReadonlyArray<ServerProvider>>([
+        makeProvider(instanceDefault, [
+          makeWindow("five_hour", "session", "5h", 10),
+          makeWindow("seven_day_opus", "weekly", "Opus", 100),
+          makeWindow("seven_day_sonnet", "weekly", "Sonnet", 10),
+        ]),
+        makeProvider(instanceWork, [
+          makeWindow("five_hour", "session", "5h", 20),
+          makeWindow("seven_day_opus", "weekly", "Opus", 20),
+          makeWindow("seven_day_sonnet", "weekly", "Sonnet", 100),
+        ]),
+      ]);
+      const leastUsedSettings = {
+        ...baseSettings,
+        providerPools: {
+          [poolId]: {
+            ...poolConfig([instanceDefault, instanceWork]),
+            strategy: "leastUsed" as const,
+          },
+        },
+      };
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const pools = yield* PoolService.PoolService;
+          const opus = yield* pools.resolveInstance({
+            poolId,
+            threadId: "thread-opus",
+            model: "claude-opus-4-6",
+          });
+          assert.equal(opus.instanceId, instanceWork);
+
+          const sonnet = yield* pools.resolveInstance({
+            poolId,
+            threadId: "thread-sonnet",
+            model: "claude-sonnet-4-6",
+          });
+          assert.equal(sonnet.instanceId, instanceDefault);
+        }).pipe(Effect.provide(layerPoolService(leastUsedSettings as never, getProviders))),
+      );
+    });
+
+    it.live(
+      "background prober deduplicates instances by home directory and skips WSL UNC paths",
+      () =>
+        Effect.gen(function* () {
+          const dupDefault = ProviderInstanceId.make("claudeAgent_dup_default");
+          const workAlias = ProviderInstanceId.make("claudeAgent_work_alias");
+          const wslInstance = ProviderInstanceId.make("claudeAgent_wsl");
+          const probeSettings = {
+            ...baseSettings,
+            providerInstances: {
+              [dupDefault]: { driver: claude, config: {} },
+              [instanceWork]: {
+                driver: claude,
+                config: { claudeConfigDir: "C:\\Users\\Dev\\.claude-work" },
+              },
+              [workAlias]: {
+                driver: claude,
+                config: { env: { CLAUDE_CONFIG_DIR: "c:/users/dev/.claude-work/" } },
+              },
+              [wslInstance]: {
+                driver: claude,
+                config: { claudeConfigDir: "\\\\wsl$\\Ubuntu\\home\\dev\\.claude" },
+              },
+            },
+            providerPools: {
+              [poolId]: poolConfig([
+                instanceDefault,
+                dupDefault,
+                instanceWork,
+                workAlias,
+                wslInstance,
+              ]),
+            },
+          };
+          const probed: Array<ProviderInstanceId> = [];
+          const firstCycleDone = yield* Deferred.make<void>();
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              yield* PoolService.PoolService;
+              yield* Deferred.await(firstCycleDone).pipe(Effect.timeout(Duration.seconds(5)));
+              assert.deepEqual(probed.slice(0, 2), [instanceDefault, instanceWork]);
+              assert.isFalse(probed.includes(dupDefault));
+              assert.isFalse(probed.includes(workAlias));
+              assert.isFalse(probed.includes(wslInstance));
+            }).pipe(
+              Effect.provide(
+                layerPoolService(
+                  probeSettings as never,
+                  Effect.succeed([]),
+                  {
+                    enableBackgroundProber: true,
+                    probeInterval: Duration.millis(25),
+                  },
+                  {
+                    refreshUsageLimits: (instanceId) =>
+                      Effect.gen(function* () {
+                        if (instanceId !== undefined) {
+                          probed.push(instanceId);
+                        }
+                        if (probed.length >= 2) {
+                          yield* Deferred.succeed(firstCycleDone, undefined);
+                        }
+                      }),
+                  },
+                ),
+              ),
+            ),
+          );
+        }),
     );
   },
 );

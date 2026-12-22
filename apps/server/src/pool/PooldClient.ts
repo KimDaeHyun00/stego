@@ -95,6 +95,7 @@ export const Pool = Schema.Struct({
   accounts: Schema.Array(Schema.String),
   policy: SelectionPolicy,
   exhaustionThreshold: Schema.Number,
+  stickyThread: Schema.optionalKey(Schema.Boolean),
 });
 export type Pool = typeof Pool.Type;
 
@@ -104,6 +105,7 @@ export interface PoolInput {
   readonly accounts: ReadonlyArray<string>;
   readonly policy?: SelectionPolicy;
   readonly exhaustionThreshold?: number;
+  readonly stickyThread?: boolean;
 }
 
 export const SelectionReason = Schema.Literals([
@@ -128,6 +130,7 @@ export const AccountView = Schema.Struct({
   cooldown: Schema.NullOr(Cooldown),
   effectiveUsedFraction: Schema.Number,
   eligible: Schema.Boolean,
+  inFlight: Schema.optionalKey(Schema.Number),
 });
 export type AccountView = typeof AccountView.Type;
 
@@ -951,7 +954,16 @@ export interface PooldCommandSurface {
     untilMs?: number,
   ) => Effect.Effect<void, PooldClientError>;
   readonly reportSuccess: (accountId: string) => Effect.Effect<void, PooldClientError>;
-  readonly select: (poolId: string, threadId: string) => Effect.Effect<Selection, PooldClientError>;
+  readonly select: (
+    poolId: string,
+    threadId: string,
+    model?: string,
+  ) => Effect.Effect<Selection, PooldClientError>;
+  readonly acquireTurn: (
+    accountId: string,
+    threadId: string,
+  ) => Effect.Effect<void, PooldClientError>;
+  readonly releaseTurn: (threadId: string) => Effect.Effect<void, PooldClientError>;
   readonly releaseAffinity: (threadId: string) => Effect.Effect<void, PooldClientError>;
   readonly snapshot: (poolId: string) => Effect.Effect<PoolStateSnapshot, PooldClientError>;
   readonly snapshotAll: () => Effect.Effect<ReadonlyArray<PoolStateSnapshot>, PooldClientError>;
@@ -1123,6 +1135,8 @@ type PooldOperation =
   | "reportRateLimited"
   | "reportSuccess"
   | "select"
+  | "acquireTurn"
+  | "releaseTurn"
   | "releaseAffinity"
   | "snapshot"
   | "snapshotAll"
@@ -1349,9 +1363,14 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
       }),
     reportSuccess: (accountId) =>
       requestOk(session, "reportSuccess", { type: "reportSuccess", accountId }),
-    select: (poolId, threadId) =>
+    select: (poolId, threadId, model) =>
       withRequestTimeout(
-        requestOnSession(session, "select", { type: "select", poolId, threadId }),
+        requestOnSession(session, "select", {
+          type: "select",
+          poolId,
+          threadId,
+          ...(model !== undefined ? { model } : {}),
+        }),
         "select",
       ).pipe(
         Effect.flatMap((response) =>
@@ -1360,6 +1379,9 @@ function makeCommandSurface(session: PooldSessionTransport): PooldCommandSurface
             : unexpectedResponse("select", "selected", response),
         ),
       ),
+    acquireTurn: (accountId, threadId) =>
+      requestOk(session, "acquireTurn", { type: "acquireTurn", accountId, threadId }),
+    releaseTurn: (threadId) => requestOk(session, "releaseTurn", { type: "releaseTurn", threadId }),
     releaseAffinity: (threadId) =>
       requestOk(session, "releaseAffinity", { type: "releaseAffinity", threadId }),
     snapshot: (poolId) =>
@@ -2090,9 +2112,23 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
   });
 
   const select: PooldClient["Service"]["select"] = Effect.fn("PooldClient.select")(
-    function* (poolId, threadId) {
+    function* (poolId, threadId, model) {
       const session = yield* acquireSession;
-      return yield* session.commands.select(poolId, threadId);
+      return yield* session.commands.select(poolId, threadId, model);
+    },
+  );
+
+  const acquireTurn: PooldClient["Service"]["acquireTurn"] = Effect.fn("PooldClient.acquireTurn")(
+    function* (accountId, threadId) {
+      const session = yield* acquireSession;
+      return yield* session.commands.acquireTurn(accountId, threadId);
+    },
+  );
+
+  const releaseTurn: PooldClient["Service"]["releaseTurn"] = Effect.fn("PooldClient.releaseTurn")(
+    function* (threadId) {
+      const session = yield* acquireSession;
+      return yield* session.commands.releaseTurn(threadId);
     },
   );
 
@@ -2268,6 +2304,8 @@ export const make = Effect.fn("pool.pooldClient.make")(function* (input: PooldCl
     reportRateLimited,
     reportSuccess,
     select,
+    acquireTurn,
+    releaseTurn,
     releaseAffinity,
     snapshot,
     snapshotAll,

@@ -227,10 +227,20 @@ const make = Effect.gen(function* () {
         terminal = waited.run;
         break;
       }
+      if (waited.timedOut) {
+        yield* Effect.logWarning("bot look-around scan wait slice timed out", {
+          botId: bot.id,
+          threadId: launched.threadId,
+          runId: run.id,
+          status: waited.run.status,
+        });
+      }
     }
     if (terminal.status !== "completed") {
       yield* Effect.logWarning("bot look-around scan ended without completing", {
         botId: bot.id,
+        threadId: launched.threadId,
+        runId: terminal.id,
         status: terminal.status,
       });
       return;
@@ -296,6 +306,9 @@ const make = Effect.gen(function* () {
     yield* scanBot(bot).pipe(
       Effect.catch((error) =>
         Effect.logWarning("Bot look-around scan failed", { botId: bot.id, error }),
+      ),
+      Effect.onInterrupt(() =>
+        Effect.logInfo("Bot look-around scan interrupted", { botId: bot.id }),
       ),
       Effect.ensuring(
         Effect.sync(() => {

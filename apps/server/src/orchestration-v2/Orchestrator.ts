@@ -1798,6 +1798,15 @@ const hasRunningDelegatedTasks = (subagents: ReadonlyArray<OrchestrationV2Subage
  * at dispatch time so the concrete instance persisted on the thread/run is the
  * account that actually serves that turn.
  */
+const releasePoolTurn = (threadId: string) =>
+  Effect.serviceOption(PoolService.PoolService).pipe(
+    Effect.flatMap((poolService) =>
+      Option.isSome(poolService)
+        ? (poolService.value.releaseTurn?.({ threadId }) ?? Effect.void)
+        : Effect.void,
+    ),
+  );
+
 const resolvePoolModelSelection = Effect.fn("orchestrationV2.resolvePoolModelSelection")(
   function* (input: { readonly modelSelection: ModelSelection; readonly threadId: string }) {
     const poolId = input.modelSelection.poolId;
@@ -1811,7 +1820,14 @@ const resolvePoolModelSelection = Effect.fn("orchestrationV2.resolvePoolModelSel
     const resolved = yield* poolService.value.resolveInstance({
       poolId,
       threadId: input.threadId,
+      model: input.modelSelection.model,
     });
+    yield* (
+      poolService.value.acquireTurn?.({
+        instanceId: resolved.instanceId,
+        threadId: input.threadId,
+      }) ?? Effect.void
+    );
     return {
       ...input.modelSelection,
       instanceId: resolved.instanceId,
@@ -2891,10 +2907,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           options?.userStarted === true ? undefined : yield* DateTime.now,
         )
       ) {
+        if (modelSelection.poolId !== undefined) yield* releasePoolTurn(threadId);
         return;
       }
       // Waits without a hold: lowering the thread's mode starts the queue again.
       if (isRuntimeModeAbove(projection.thread.runtimeMode, runtimeModeCeiling?.maxRuntimeMode)) {
+        if (modelSelection.poolId !== undefined) yield* releasePoolTurn(threadId);
         return;
       }
       // Failed worktree creation would run queued work in the project checkout; wait for the user.
@@ -2952,6 +2970,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               payload: { ...run, queueHeld: true },
             })),
         );
+        if (modelSelection.poolId !== undefined) yield* releasePoolTurn(threadId);
         return wakes.length > 0;
       }
       // Move queued ordinals after runs that started while they waited to preserve transcript and checkpoint order.
@@ -18306,16 +18325,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandThreadId: commandThreadId(command),
       });
     }
-    if (
+    const shouldReleasePoolAffinity =
       command.type === "thread.archive" ||
       command.type === "thread.delete" ||
       ((command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
-        command.modelSelection.poolId === undefined)
-    ) {
+        command.modelSelection.poolId === undefined);
+    const shouldReleasePoolTurn =
+      shouldReleasePoolAffinity ||
+      command.type === "run.interrupt" ||
+      command.type === "thread.stop" ||
+      command.type === "thread.interrupt.unresponsive" ||
+      command.type === "prepared-run.fail";
+    if (shouldReleasePoolTurn) {
       const poolService = yield* Effect.serviceOption(PoolService.PoolService);
       if (Option.isSome(poolService)) {
         for (const threadId of [commandThreadId(command), ...cascadeIds]) {
-          yield* poolService.value.releaseAffinity({ threadId });
+          if (shouldReleasePoolAffinity) {
+            yield* poolService.value.releaseAffinity({ threadId });
+          }
+          yield* poolService.value.releaseTurn?.({ threadId }) ?? Effect.void;
         }
       }
     }

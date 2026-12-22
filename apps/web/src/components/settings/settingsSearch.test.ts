@@ -208,4 +208,29 @@ describe("searchSettings", () => {
       expect(isSettingsSearchScopeAvailable(scope, "checkout")).toBe(true);
     }
   });
+
+  it("places AI Provider Accounts at the top of Agents and indexes provider account keywords", () => {
+    const agentsGroup = settingsNavGroups(true, true).find((group) =>
+      group.paths.includes("/settings/providers"),
+    );
+    expect(agentsGroup?.paths[0]).toBe("/settings/accounts");
+    expect(agentsGroup?.paths[1]).toBe("/settings/providers");
+
+    for (const query of [
+      "ai provider accounts",
+      "claude",
+      "codex",
+      "antigravity",
+      "agy",
+      "multi account",
+      "import",
+      "switch",
+    ]) {
+      const matches = searchSettings(query);
+      expect(
+        matches.some((item) => item.to === "/settings/accounts"),
+        `query "${query}" should match /settings/accounts`,
+      ).toBe(true);
+    }
+  });
 });

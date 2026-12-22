@@ -4,6 +4,7 @@ import {
   OrchestrationV2DomainEvent,
   OrchestrationV2StoredEvent,
   type OrchestrationV2PlanArtifact,
+  type OrchestrationV2ProviderFailure,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -86,6 +87,46 @@ export const ProviderEventIngestorV2Error = Schema.Union([
   ProviderEventPublishError,
 ]);
 export type ProviderEventIngestorV2Error = typeof ProviderEventIngestorV2Error.Type;
+
+const RPM_RATE_LIMIT_WINDOW_MS = 5 * 60_000;
+
+const RPM_FAILURE_CODE_PATTERN =
+  /(?:^|[-_])(?:rate[-_]?limit(?:ed)?|rpm[-_]?limit|tpm[-_]?limit|429)(?:$|[-_])|^api_error_429$/i;
+const RPM_FAILURE_MESSAGE_PATTERN =
+  /\b(429|too many requests|rate[- ]?limit|requests per minute|tokens per minute|rpm|tpm)\b/i;
+const QUOTA_EXHAUSTION_CODE_PATTERN =
+  /(?:^|[-_])(?:quota[-_]?exhausted|usage[-_]?limit(?:[-_]?reached)?|insufficient[-_]?quota)(?:$|[-_])/i;
+const QUOTA_EXHAUSTION_MESSAGE_PATTERN =
+  /\b(quota[- ]?exhausted|usage limit|out of (?:extra )?usage|spending cap|quota limit|credits? exhausted)\b/i;
+
+function parseUsageLimitResetAtMs(resetAt: string | null | undefined): number | undefined {
+  if (resetAt == null) return undefined;
+  const parsed = Date.parse(resetAt);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function isRpmRateLimitFailure(
+  failure: Pick<OrchestrationV2ProviderFailure, "resetAt" | "retryable" | "code" | "message">,
+  nowMs: number,
+): boolean {
+  const resetAtMs = parseUsageLimitResetAtMs(failure.resetAt);
+  if (resetAtMs !== undefined) {
+    return resetAtMs - nowMs <= RPM_RATE_LIMIT_WINDOW_MS;
+  }
+  const hasExplicitRpmSignal =
+    (failure.code != null && RPM_FAILURE_CODE_PATTERN.test(failure.code.trim())) ||
+    RPM_FAILURE_MESSAGE_PATTERN.test(failure.message);
+  if (hasExplicitRpmSignal) {
+    return true;
+  }
+  const hasExplicitQuotaSignal =
+    (failure.code != null && QUOTA_EXHAUSTION_CODE_PATTERN.test(failure.code.trim())) ||
+    QUOTA_EXHAUSTION_MESSAGE_PATTERN.test(failure.message);
+  if (hasExplicitQuotaSignal) {
+    return false;
+  }
+  return failure.retryable === true;
+}
 
 type TodoListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;
 
@@ -833,23 +874,40 @@ export const layer: Layer.Layer<
             effect.pipe(
               Effect.tap((storedEvents) =>
                 Effect.gen(function* () {
-                  if (storedEvents.length === 0 || input.event.type !== "turn.terminal") return;
+                  if (input.event.type !== "turn.terminal") return;
+                  if (input.event.status === "failed" && storedEvents.length === 0) return;
                   const poolService = yield* Effect.serviceOption(PoolService.PoolService);
                   if (Option.isSome(poolService)) {
+                    yield* (
+                      poolService.value.releaseTurn?.({ threadId: input.threadId }) ?? Effect.void
+                    );
                     if (
                       input.event.status === "failed" &&
                       input.event.failure.class === "usage_limit"
                     ) {
-                      const resetAtMs =
-                        input.event.failure.resetAt == null
-                          ? undefined
-                          : Number.isFinite(Date.parse(input.event.failure.resetAt))
-                            ? Date.parse(input.event.failure.resetAt)
-                            : undefined;
-                      yield* poolService.value.reportUsageLimit({
-                        instanceId: input.providerInstanceId,
-                        ...(resetAtMs === undefined ? {} : { resetAtMs }),
-                      });
+                      const storedErrorEvent = storedEvents.find(
+                        (stored) =>
+                          stored.event.type === "turn-item.updated" &&
+                          stored.event.payload.type === "error",
+                      )?.event;
+                      const failure =
+                        storedErrorEvent?.type === "turn-item.updated" &&
+                        storedErrorEvent.payload.type === "error"
+                          ? storedErrorEvent.payload.failure
+                          : input.event.failure;
+                      const resetAtMs = parseUsageLimitResetAtMs(failure.resetAt);
+                      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+                      if (isRpmRateLimitFailure(failure, nowMs)) {
+                        yield* poolService.value.reportRpmLimit({
+                          instanceId: input.providerInstanceId,
+                          ...(resetAtMs === undefined ? {} : { untilMs: resetAtMs }),
+                        });
+                      } else {
+                        yield* poolService.value.reportUsageLimit({
+                          instanceId: input.providerInstanceId,
+                          ...(resetAtMs === undefined ? {} : { resetAtMs }),
+                        });
+                      }
                     } else if (input.event.status === "completed") {
                       yield* poolService.value.reportSuccess({
                         instanceId: input.providerInstanceId,

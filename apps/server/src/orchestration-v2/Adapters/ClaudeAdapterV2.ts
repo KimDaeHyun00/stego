@@ -219,6 +219,7 @@ import {
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
+  resolveIsolatedClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -17246,21 +17247,28 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     const serverConfig = yield* ServerConfig.ServerConfig;
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
+    const resolvedConfig: ClaudeSettings =
+      config.profileMode === "isolated" && config.homePath.trim().length === 0
+        ? {
+            ...config,
+            homePath: yield* resolveIsolatedClaudeHomePath(serverConfig.stateDir, instanceId),
+          }
+        : config;
     const baseEnvironment = yield* mergeClaudeProcessEnvironment(
-      { ...config, enabled },
+      { ...resolvedConfig, enabled },
       environment,
       hostEnvironment,
     );
-    const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
+    const claudeEnvironment = yield* makeClaudeEnvironment(resolvedConfig, baseEnvironment);
     const path = yield* Path.Path;
     const random = yield* SecureRandom.SecureRandom;
     const binaryPath = yield* resolveClaudeSdkExecutablePath(
-      expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
+      expandHomePath(resolvedConfig.binaryPath, yield* HostProcess.HomeDirectory),
       claudeEnvironment,
     );
     return yield* makeClaudeAdapterV2({
       instanceId,
-      settings: { ...config, enabled, binaryPath },
+      settings: { ...resolvedConfig, enabled, binaryPath },
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,

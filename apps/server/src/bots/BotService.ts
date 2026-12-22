@@ -6,6 +6,8 @@ import {
   BotError,
   BOT_LOOK_AROUND_DEFAULT,
   BotId,
+  type BotSwarmRoute,
+  BotSwarmRoutes,
   BotTask,
   BotTaskAttachments,
   BotTaskId,
@@ -175,6 +177,7 @@ interface BotRow {
   readonly project_id: string;
   readonly model_selection_json: string | null;
   readonly review_model_selection_json: string | null;
+  readonly swarm_routes_json: string | null;
   readonly plan_gate: number;
   readonly review_gate: number;
   readonly runtime_mode: string;
@@ -227,6 +230,49 @@ const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSel
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
 const encodeOptionalModelSelectionJson = (selection: ModelSelection | null | undefined) =>
   selection === null || selection === undefined ? null : encodeModelSelectionJson(selection);
+const BotSwarmRoutesJson = Schema.fromJsonString(BotSwarmRoutes);
+const decodeSwarmRoutes = Schema.decodeUnknownEffect(BotSwarmRoutes);
+const decodeSwarmRoutesJson = Schema.decodeUnknownEffect(BotSwarmRoutesJson);
+const encodeSwarmRoutesJson = Schema.encodeSync(BotSwarmRoutesJson);
+const encodeOptionalSwarmRoutesJson = (routes: ReadonlyArray<BotSwarmRoute> | undefined) =>
+  routes === undefined || routes.length === 0 ? null : encodeSwarmRoutesJson(routes);
+
+const dedupeSwarmRoutes = (routes: ReadonlyArray<BotSwarmRoute>): ReadonlyArray<BotSwarmRoute> => {
+  const seen = new Set<string>();
+  const unique: Array<BotSwarmRoute> = [];
+  for (const route of routes) {
+    if (seen.has(route.id)) continue;
+    seen.add(route.id);
+    unique.push(route);
+  }
+  return unique;
+};
+
+const validateSwarmRoutesInput = Effect.fn("BotService.validateSwarmRoutesInput")(function* (
+  routes: ReadonlyArray<BotSwarmRoute> | undefined,
+  botId?: BotId,
+) {
+  if (routes === undefined) return [];
+  const decoded = yield* decodeSwarmRoutes(routes).pipe(
+    Effect.mapError((cause) =>
+      botError("Invalid swarm routes.", {
+        ...(botId === undefined ? {} : { botId }),
+        cause,
+      }),
+    ),
+  );
+  const seen = new Set<string>();
+  for (const route of decoded) {
+    if (seen.has(route.id)) {
+      return yield* botError(
+        `Duplicate swarm route id "${route.id}".`,
+        botId === undefined ? undefined : { botId },
+      );
+    }
+    seen.add(route.id);
+  }
+  return decoded;
+});
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -254,6 +300,10 @@ const make = Effect.gen(function* () {
         row.review_model_selection_json === null
           ? null
           : yield* decodeModelSelectionJson(row.review_model_selection_json);
+      const swarmRoutes =
+        row.swarm_routes_json === null
+          ? []
+          : dedupeSwarmRoutes(yield* decodeSwarmRoutesJson(row.swarm_routes_json));
       return yield* decodeBot({
         id: row.bot_id,
         name: row.name,
@@ -264,6 +314,7 @@ const make = Effect.gen(function* () {
         role: row.role,
         modelSelection,
         reviewModelSelection,
+        swarmRoutes,
         planGate: row.plan_gate !== 0,
         reviewGate: row.review_gate !== 0,
         runtimeMode: row.runtime_mode,
@@ -350,6 +401,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         review_model_selection_json,
+        swarm_routes_json,
         plan_gate,
         review_gate,
         runtime_mode,
@@ -388,6 +440,7 @@ const make = Effect.gen(function* () {
         project_id,
         model_selection_json,
         review_model_selection_json,
+        swarm_routes_json,
         plan_gate,
         review_gate,
         runtime_mode,
@@ -435,6 +488,7 @@ const make = Effect.gen(function* () {
     );
     const role =
       input.role ?? ((activeCount[0]?.n ?? 0) === 0 ? ("master" as const) : ("teammate" as const));
+    const swarmRoutes = yield* validateSwarmRoutesInput(input.swarmRoutes, id);
     const bot: Bot = {
       id,
       name: input.name.trim(),
@@ -448,6 +502,7 @@ const make = Effect.gen(function* () {
       role,
       modelSelection: input.modelSelection ?? null,
       reviewModelSelection: input.reviewModelSelection ?? null,
+      swarmRoutes,
       planGate: input.planGate ?? false,
       reviewGate: input.reviewGate ?? false,
       runtimeMode: input.runtimeMode ?? "full-access",
@@ -485,6 +540,7 @@ const make = Effect.gen(function* () {
             model_selection_json:
               bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection),
             review_model_selection_json: encodeOptionalModelSelectionJson(bot.reviewModelSelection),
+            swarm_routes_json: encodeOptionalSwarmRoutesJson(bot.swarmRoutes),
             plan_gate: bot.planGate ? 1 : 0,
             review_gate: bot.reviewGate ? 1 : 0,
             runtime_mode: bot.runtimeMode,
@@ -553,6 +609,10 @@ const make = Effect.gen(function* () {
             const next = nextLookAroundRunAt(lookAroundSettings, zoned);
             return next === null ? null : DateTime.formatIso(DateTime.toUtc(next));
           })();
+    const swarmRoutes =
+      input.swarmRoutes === undefined
+        ? (existing.swarmRoutes ?? [])
+        : yield* validateSwarmRoutesInput(input.swarmRoutes, existing.id);
     const bot: Bot = {
       ...existing,
       lookAround: {
@@ -574,6 +634,7 @@ const make = Effect.gen(function* () {
         input.reviewModelSelection === undefined
           ? (existing.reviewModelSelection ?? null)
           : input.reviewModelSelection,
+      swarmRoutes,
       planGate: input.planGate ?? existing.planGate,
       reviewGate: input.reviewGate ?? existing.reviewGate,
       runtimeMode: input.runtimeMode ?? existing.runtimeMode,
@@ -605,6 +666,7 @@ const make = Effect.gen(function* () {
               role = ${bot.role},
               model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
               review_model_selection_json = ${encodeOptionalModelSelectionJson(bot.reviewModelSelection)},
+              swarm_routes_json = ${encodeOptionalSwarmRoutesJson(bot.swarmRoutes)},
               plan_gate = ${bot.planGate ? 1 : 0},
               review_gate = ${bot.reviewGate ? 1 : 0},
               runtime_mode = ${bot.runtimeMode},

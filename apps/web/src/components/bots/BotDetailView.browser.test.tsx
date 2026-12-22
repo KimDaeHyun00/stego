@@ -56,13 +56,16 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
   },
 }));
 
-vi.mock("~/state/server", () => {
+vi.mock("~/state/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("~/state/server")>();
   const command = (atomKey: string) => ({
     permissionAtom: () => ({ atomKey }),
   });
   return {
+    ...original,
     EMPTY_SERVER_PROVIDERS: [],
     serverEnvironment: {
+      ...original.serverEnvironment,
       enqueueBotTask: command("enqueue"),
       cancelBotTask: command("cancel"),
       approveBotTask: command("approve"),
@@ -92,6 +95,7 @@ vi.mock("~/state/query", () => ({
 vi.mock("~/state/entities", () => ({
   useProjects: () => [state.project],
   useQuietThreadProjection: () => null,
+  useQuietThreadShells: () => [],
   useThreadShell: () => null,
 }));
 

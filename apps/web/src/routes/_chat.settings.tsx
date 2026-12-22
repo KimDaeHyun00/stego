@@ -143,6 +143,7 @@ function SettingsContentLayout() {
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
   const contentScopeKey =
+    pathname === "/settings/accounts" ||
     pathname === "/settings/diagnostics" ||
     pathname === "/settings/providers" ||
     pathname === "/settings/tools"
@@ -186,6 +187,7 @@ function SettingsRouteLayout() {
     <SettingsScopeProvider
       search={rawSearch}
       singleEnvironment={
+        pathname === "/settings/accounts" ||
         pathname === "/settings/providers" ||
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools"

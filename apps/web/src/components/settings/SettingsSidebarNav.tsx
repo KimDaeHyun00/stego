@@ -33,6 +33,7 @@ import {
   Settings2Icon,
   ShieldCheckIcon,
   SmartphoneIcon,
+  UserCogIcon,
   WrenchIcon,
   XIcon,
 } from "lucide-react";
@@ -111,6 +112,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/projects": PanelsTopLeftIcon,
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
+  "/settings/accounts": UserCogIcon,
   "/settings/providers": BotIcon,
   "/settings/tools": PlugIcon,
   "/settings/threads": MessagesSquareIcon,
@@ -448,7 +450,12 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           <span className="flex size-4 shrink-0 items-center justify-center">
             <SettingsSectionIcon to={to} active={isActive} />
           </span>
-          <span className="truncate">{m(SETTINGS_NAV_LABELS[to])}</span>
+          <span className="min-w-0 flex-1 truncate">{m(SETTINGS_NAV_LABELS[to])}</span>
+          {to === "/settings/accounts" ? (
+            <span className="ms-auto shrink-0 rounded-full border border-sidebar-border/80 bg-sidebar-control-surface px-1.5 py-0.5 text-3xs font-medium leading-none text-sidebar-muted-foreground">
+              <T>Optional</T>
+            </span>
+          ) : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
     );

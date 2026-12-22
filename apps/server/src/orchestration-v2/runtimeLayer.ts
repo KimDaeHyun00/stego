@@ -45,6 +45,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as MemoryPressureTrimmer from "./MemoryPressureTrimmer.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
 import * as ProviderSwitchService from "./ProviderSwitchService.ts";
@@ -173,6 +174,10 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       ThreadCommandExecutor.layer,
     ),
   ),
+);
+
+const layerMemoryPressureTrimmerProvided = MemoryPressureTrimmer.layer.pipe(
+  Layer.provide(layerProviderSessionManagerProvided),
 );
 
 const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
@@ -522,6 +527,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProviderContinuationWorkerProvided,
+  layerMemoryPressureTrimmerProvided,
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
   // Terminal launch restores through it, so turn start still runs setup.

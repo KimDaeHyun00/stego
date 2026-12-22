@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -203,12 +204,77 @@ function nonRepositoryListRefs(): VcsListRefsResult {
 const detectionDetail = (cause: VcsError, fallback: string) =>
   cause._tag === "VcsRepositoryDetectionError" ? cause.detail : fallback;
 
+const MISSING_WORKTREE_TTL_MS = 15_000;
+const MISSING_WORKTREE_MAX_ENTRIES = 1_024;
+
+function missingWorktreeKey(cwd: string): string {
+  const trimmed = cwd.trim();
+  const normalized = trimmed.replaceAll("\\", "/").replace(/\/+$/, "");
+  const key = normalized.length === 0 ? trimmed : normalized;
+  return /^[a-zA-Z]:(?:\/|$)/.test(key) || key.startsWith("//") ? key.toLowerCase() : key;
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const gitManager = yield* GitManager.GitManager;
   const fileSystem = yield* FileSystem.FileSystem;
+
+  // Bounded negative TTL cache prevents deleted worktrees from repeatedly spawning git.
+  const missingWorktrees = new Map<string, number>();
+
+  const pruneExpiredMissingWorktrees = (nowMs: number) => {
+    for (const [entryKey, expiresAtMs] of missingWorktrees) {
+      if (nowMs >= expiresAtMs) {
+        missingWorktrees.delete(entryKey);
+      }
+    }
+  };
+
+  const rememberMissingWorktree = (cwd: string, nowMs: number) => {
+    const key = missingWorktreeKey(cwd);
+    missingWorktrees.delete(key);
+    if (missingWorktrees.size >= MISSING_WORKTREE_MAX_ENTRIES) {
+      pruneExpiredMissingWorktrees(nowMs);
+    }
+    while (missingWorktrees.size >= MISSING_WORKTREE_MAX_ENTRIES) {
+      const oldestKey = missingWorktrees.keys().next().value;
+      if (oldestKey === undefined) break;
+      missingWorktrees.delete(oldestKey);
+    }
+    missingWorktrees.set(key, nowMs + MISSING_WORKTREE_TTL_MS);
+  };
+
+  const invalidateMissingWorktree = (cwd: string) => {
+    const key = missingWorktreeKey(cwd);
+    const prefix = `${key}/`;
+    for (const entryKey of missingWorktrees.keys()) {
+      if (entryKey === key || entryKey.startsWith(prefix)) {
+        missingWorktrees.delete(entryKey);
+      }
+    }
+  };
+
+  const isMissingWorktree = Effect.fn("GitWorkflowService.isMissingWorktree")(function* (
+    cwd: string,
+  ) {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const key = missingWorktreeKey(cwd);
+    const cachedExpiresAtMs = missingWorktrees.get(key);
+    if (cachedExpiresAtMs !== undefined) {
+      if (nowMs < cachedExpiresAtMs) {
+        return true;
+      }
+      missingWorktrees.delete(key);
+    }
+    const exists = yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true));
+    if (!exists) {
+      rememberMissingWorktree(cwd, nowMs);
+      return true;
+    }
+    return false;
+  });
 
   // Nested projects and path aliases must share the checkout's branch-mutation lease.
   const withCheckoutLease = <A, E, R>(rootPath: string, effect: Effect.Effect<A, E, R>) =>
@@ -262,6 +328,9 @@ export const make = Effect.gen(function* () {
 
   const detectGitRepositoryForStatus = Effect.fn("GitWorkflowService.detectGitRepositoryForStatus")(
     function* (operation: string, cwd: string) {
+      if (yield* isMissingWorktree(cwd)) {
+        return false;
+      }
       const handle = yield* registry.detect({ cwd }).pipe(
         Effect.mapError(
           (cause) =>
@@ -283,6 +352,9 @@ export const make = Effect.gen(function* () {
   const detectGitRepositoryForCommand = Effect.fn(
     "GitWorkflowService.detectGitRepositoryForCommand",
   )(function* (operation: string, cwd: string) {
+    if (yield* isMissingWorktree(cwd)) {
+      return false;
+    }
     const handle = yield* registry.detect({ cwd }).pipe(
       Effect.mapError(
         (cause) =>
@@ -310,8 +382,11 @@ export const make = Effect.gen(function* () {
       ensureGit(operation, input.cwd).pipe(Effect.andThen(run(input)));
 
   return GitWorkflowService.of({
-    repositoryRoot: Effect.fn("GitWorkflowService.repositoryRoot")(function (cwd) {
-      return registry.detect({ cwd }).pipe(
+    repositoryRoot: Effect.fn("GitWorkflowService.repositoryRoot")(function* (cwd) {
+      if (yield* isMissingWorktree(cwd)) {
+        return null;
+      }
+      return yield* registry.detect({ cwd }).pipe(
         Effect.map((handle) => (handle?.kind === "git" ? handle.repository.rootPath : null)),
         Effect.mapError(
           (cause) =>
@@ -400,6 +475,9 @@ export const make = Effect.gen(function* () {
       });
     }),
     upstreamDivergence: Effect.fn("GitWorkflowService.upstreamDivergence")(function* (cwd) {
+      if (yield* isMissingWorktree(cwd)) {
+        return null;
+      }
       const details = yield* git.statusDetailsRemote(cwd, { refreshUpstream: false });
       return details.hasUpstream && details.branch !== null
         ? {
@@ -417,15 +495,24 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    invalidateLocalStatus: gitManager.invalidateLocalStatus,
-    invalidateRemoteStatus: gitManager.invalidateRemoteStatus,
+    invalidateLocalStatus: Effect.fn("GitWorkflowService.invalidateLocalStatus")(function* (cwd) {
+      invalidateMissingWorktree(cwd);
+      return yield* gitManager.invalidateLocalStatus(cwd);
+    }),
+    invalidateRemoteStatus: Effect.fn("GitWorkflowService.invalidateRemoteStatus")(function* (cwd) {
+      invalidateMissingWorktree(cwd);
+      return yield* gitManager.invalidateRemoteStatus(cwd);
+    }),
     readStatusRefreshRefs: git.readStatusRefreshRefs,
     readStatusPoll: git.readStatusPoll,
     readRefSnapshot: git.readRefSnapshot,
-    invalidateStatus: gitManager.invalidateStatus,
+    invalidateStatus: Effect.fn("GitWorkflowService.invalidateStatus")(function* (cwd) {
+      invalidateMissingWorktree(cwd);
+      return yield* gitManager.invalidateStatus(cwd);
+    }),
     headPath: Effect.fn("GitWorkflowService.headPath")(function* (cwd) {
       // Clients keep watching threads whose worktree was removed; spawning there fails noisily.
-      if (!(yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true)))) return null;
+      if (yield* isMissingWorktree(cwd)) return null;
       return yield* git
         .execute({
           operation: "GitWorkflowService.headPath",
@@ -478,10 +565,15 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function (input, options) {
-      return ensureGitCommand("GitWorkflowService.createWorktree", input.cwd).pipe(
-        Effect.andThen(gitManager.createWorktree(input, options)),
-      );
+    createWorktree: Effect.fn("GitWorkflowService.createWorktree")(function* (input, options) {
+      invalidateMissingWorktree(input.cwd);
+      if (input.path !== null) {
+        invalidateMissingWorktree(input.path);
+      }
+      yield* ensureGitCommand("GitWorkflowService.createWorktree", input.cwd);
+      const result = yield* gitManager.createWorktree(input, options);
+      invalidateMissingWorktree(result.worktree.path);
+      return result;
     }),
     updateWorktreeSubmodules: Effect.fn("GitWorkflowService.updateWorktreeSubmodules")(
       function (input) {
@@ -553,7 +645,10 @@ export const make = Effect.gen(function* () {
       },
     ),
     // A bare project has no work tree to resolve; the driver checks the worktree belongs to `cwd`.
-    removeWorktree: git.removeWorktree,
+    removeWorktree: Effect.fn("GitWorkflowService.removeWorktree")(function* (input) {
+      yield* git.removeWorktree(input);
+      rememberMissingWorktree(input.path, yield* Clock.currentTimeMillis);
+    }),
     pruneWorktrees: Effect.fn("GitWorkflowService.pruneWorktrees")(function (input) {
       return ensureGitCommand("GitWorkflowService.pruneWorktrees", input.cwd).pipe(
         Effect.andThen(git.pruneWorktrees(input)),

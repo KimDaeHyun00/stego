@@ -179,6 +179,17 @@ pub(crate) enum Command {
         id: u64,
         pool_id: PoolId,
         thread_id: ThreadId,
+        #[serde(default)]
+        model: Option<String>,
+    },
+    AcquireTurn {
+        id: u64,
+        account_id: AccountId,
+        thread_id: ThreadId,
+    },
+    ReleaseTurn {
+        id: u64,
+        thread_id: ThreadId,
     },
     ReleaseAffinity {
         id: u64,
@@ -646,7 +657,8 @@ fn handle_pool_command(engine: &mut PoolEngine, command: Command) -> Response {
             id,
             pool_id,
             thread_id,
-        } => match engine.select(&pool_id, &thread_id, now_ms()) {
+            model,
+        } => match engine.select_with_model(&pool_id, &thread_id, model.as_deref(), now_ms()) {
             Ok(selection) => Response::Selected { id, selection },
             Err(crate::engine::SelectError::Exhausted(x)) => Response::Exhausted {
                 id,
@@ -659,6 +671,18 @@ fn handle_pool_command(engine: &mut PoolEngine, command: Command) -> Response {
                 message: format!("unknown pool: {p}"),
             },
         },
+        Command::AcquireTurn {
+            id,
+            account_id,
+            thread_id,
+        } => {
+            engine.acquire_turn(&account_id, &thread_id, now_ms());
+            Response::Ok { id }
+        }
+        Command::ReleaseTurn { id, thread_id } => {
+            engine.release_turn(&thread_id);
+            Response::Ok { id }
+        }
         Command::ReleaseAffinity { id, thread_id } => {
             engine.release_affinity(&thread_id);
             Response::Ok { id }
@@ -749,6 +773,8 @@ fn command_id(command: &Command) -> u64 {
         | Command::ReportRateLimited { id, .. }
         | Command::ReportSuccess { id, .. }
         | Command::Select { id, .. }
+        | Command::AcquireTurn { id, .. }
+        | Command::ReleaseTurn { id, .. }
         | Command::ReleaseAffinity { id, .. }
         | Command::Snapshot { id, .. }
         | Command::SnapshotAll { id }
@@ -2678,6 +2704,8 @@ fn dispatch(command: Command) -> Dispatch {
         | Command::ReportRateLimited { .. }
         | Command::ReportSuccess { .. }
         | Command::Select { .. }
+        | Command::AcquireTurn { .. }
+        | Command::ReleaseTurn { .. }
         | Command::ReleaseAffinity { .. }
         | Command::Snapshot { .. }
         | Command::SnapshotAll { .. }
@@ -3334,5 +3362,49 @@ mod tests {
             "usageFlush without open errors"
         );
         assert!(types.contains(&"stateAll".to_owned()));
+    }
+
+    #[test]
+    fn pool_turn_lease_and_model_select_wire_round_trip() {
+        let input = concat!(
+            r#"{"type":"configure","id":1,"pools":[{"id":"p","provider":"claude","accounts":["a","b"],"policy":"leastUsed","stickyThread":false}],"accounts":[{"id":"a","provider":"claude","enabled":true,"priority":0},{"id":"b","provider":"claude","enabled":true,"priority":1}]}"#,
+            "\n",
+            r#"{"type":"reportUsage","id":2,"snapshot":{"accountId":"a","windows":[{"kind":"seven_day_opus","usedFraction":1.0}],"observedAtMs":1000}}"#,
+            "\n",
+            r#"{"type":"select","id":3,"poolId":"p","threadId":"t1","model":"claude-opus-4-6"}"#,
+            "\n",
+            r#"{"type":"acquireTurn","id":4,"accountId":"b","threadId":"t1"}"#,
+            "\n",
+            r#"{"type":"snapshot","id":5,"poolId":"p"}"#,
+            "\n",
+            r#"{"type":"releaseTurn","id":6,"threadId":"t1"}"#,
+            "\n",
+            r#"{"type":"snapshot","id":7,"poolId":"p"}"#,
+            "\n"
+        );
+        let mut output = Vec::new();
+        let read =
+            run_kernel(std::io::Cursor::new(input.as_bytes()), &mut output).expect("kernel runs");
+        assert_eq!(read, 7);
+        let text = String::from_utf8(output).expect("utf8");
+        let parsed: Vec<Value> = text
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("valid json"))
+            .collect();
+        assert_eq!(parsed.len(), 7);
+        let by_id = |target: u64| {
+            parsed
+                .iter()
+                .find(|v| v["id"].as_u64() == Some(target))
+                .cloned()
+                .expect("response id present")
+        };
+        assert_eq!(by_id(3)["type"], "selected");
+        assert_eq!(by_id(3)["selection"]["accountId"], "b");
+        assert_eq!(by_id(4)["type"], "ok");
+        assert_eq!(by_id(5)["snapshot"]["pool"]["stickyThread"], false);
+        assert_eq!(by_id(5)["snapshot"]["accounts"]["b"]["inFlight"], 1);
+        assert_eq!(by_id(6)["type"], "ok");
+        assert_eq!(by_id(7)["snapshot"]["accounts"]["b"]["inFlight"], 0);
     }
 }

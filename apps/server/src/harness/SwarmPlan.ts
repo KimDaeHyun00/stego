@@ -6,6 +6,7 @@ export interface SwarmJobPlan {
   readonly paths: ReadonlyArray<string>;
   readonly acceptanceCriteria: ReadonlyArray<string>;
   readonly dependsOn?: ReadonlyArray<string>;
+  readonly route?: string;
 }
 
 export interface SwarmPlanInput {
@@ -19,6 +20,7 @@ export interface SwarmJob {
   readonly paths: ReadonlyArray<string>;
   readonly acceptanceCriteria: ReadonlyArray<string>;
   readonly dependsOn: ReadonlyArray<string>;
+  readonly route?: string;
 }
 
 export interface SwarmPlan {
@@ -60,7 +62,7 @@ export interface SwarmReadyWave {
 }
 
 const PLAN_OPTIONS = ["jobs", "concurrency"];
-const JOB_OPTIONS = ["id", "instruction", "paths", "acceptanceCriteria", "dependsOn"];
+const JOB_OPTIONS = ["id", "instruction", "paths", "acceptanceCriteria", "dependsOn", "route"];
 const JOB_STATUSES = new Set<SwarmJobStatus>([
   "pending",
   "running",
@@ -208,6 +210,9 @@ export const buildSwarmPlan = (input: SwarmPlanInput): SwarmPlan => {
     ) {
       throw new Error(`${where}'s \`dependsOn\` must be a list of job ids.`);
     }
+    if (given.route !== undefined && !nonBlank(given.route)) {
+      throw new Error(`${where}'s \`route\` must be a non-empty string when set.`);
+    }
 
     const paths = given.paths.map((path) => normalizeOwnedPath(where, path));
     const owned = new Set<string>();
@@ -234,6 +239,7 @@ export const buildSwarmPlan = (input: SwarmPlanInput): SwarmPlan => {
       paths,
       acceptanceCriteria: Array.from(given.acceptanceCriteria),
       dependsOn,
+      ...(given.route === undefined ? {} : { route: given.route.trim() }),
     };
   });
 

@@ -12719,4 +12719,246 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
     );
   });
+
+  describe("nativeTurnKept", () => {
+    const nativeThreadId = "codex-kept-thread";
+    const userItem = {
+      type: "userMessage",
+      id: "user-1",
+      content: [{ type: "text", text: "original request", text_elements: [] }],
+    };
+    const agentItem = {
+      type: "agentMessage",
+      id: "agent-1",
+      text: "working",
+    };
+
+    const makeKeptHarness = (
+      scenario: string,
+      extraEntries: ReadonlyArray<CodexReplay.CodexAppServerReplayEntry>,
+    ) =>
+      makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused-turn",
+              prompt: "unused",
+            }).slice(0, 5),
+            ...extraEntries,
+          ],
+        }),
+      );
+
+    it.effect.each([
+      {
+        name: "returns true when the turn contains a userMessage item",
+        nativeTurnId: "turn-with-prompt",
+        turns: [{ id: "turn-with-prompt", status: "interrupted", items: [userItem] }],
+        expected: true,
+      },
+      {
+        name: "returns false when the turn stopped before recording a userMessage",
+        nativeTurnId: "turn-cut-early",
+        turns: [{ id: "turn-cut-early", status: "interrupted", items: [] }],
+        expected: false,
+      },
+      {
+        name: "returns false when the turn id is absent from a legacy thread",
+        nativeTurnId: "turn-missing",
+        turns: [{ id: "other-turn", status: "completed", items: [userItem] }],
+        expected: false,
+      },
+    ])("$name", ({ nativeTurnId, turns, expected }) =>
+      Effect.gen(function* () {
+        const base = codexReplayThreadResult({ nativeThreadId, forkedFromId: null });
+        const harness = yield* makeKeptHarness("native-turn-kept-direct", [
+          {
+            type: "expect_outbound",
+            label: "thread/read",
+            frame: {
+              id: 3,
+              method: "thread/read",
+              params: { threadId: nativeThreadId, includeTurns: true },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "thread/read",
+            frame: { id: 3, result: { thread: { ...base.thread, turns } } },
+          },
+        ]);
+        const kept = yield* harness.runtime.nativeTurnKept!({
+          providerThread: harness.providerThread,
+          nativeTurnId,
+        });
+        assert.equal(kept, expected);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
+    it.effect("pages thread/items/list when the matched turn only loaded a summary", () =>
+      Effect.gen(function* () {
+        const base = codexReplayThreadResult({ nativeThreadId, forkedFromId: null });
+        const harness = yield* makeKeptHarness("native-turn-kept-items-list", [
+          {
+            type: "expect_outbound",
+            label: "thread/read",
+            frame: {
+              id: 3,
+              method: "thread/read",
+              params: { threadId: nativeThreadId, includeTurns: true },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "thread/read",
+            frame: {
+              id: 3,
+              result: {
+                thread: {
+                  ...base.thread,
+                  historyMode: "paginated",
+                  turns: [
+                    {
+                      id: "summary-turn",
+                      status: "interrupted",
+                      itemsView: "summary",
+                      items: [agentItem],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          {
+            type: "expect_outbound",
+            label: "thread/items/list",
+            frame: {
+              id: 4,
+              method: "thread/items/list",
+              params: {
+                threadId: nativeThreadId,
+                turnId: "summary-turn",
+                cursor: null,
+                limit: 100,
+                sortDirection: "asc",
+              },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "thread/items/list",
+            frame: {
+              id: 4,
+              result: {
+                data: [{ turnId: "summary-turn", item: userItem }],
+                nextCursor: null,
+              },
+            },
+          },
+        ]);
+        const kept = yield* harness.runtime.nativeTurnKept!({
+          providerThread: harness.providerThread,
+          nativeTurnId: "summary-turn",
+        });
+        assert.isTrue(kept);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
+    it.effect("pages thread/turns/list when a paginated thread/read omits turns", () =>
+      Effect.gen(function* () {
+        const base = codexReplayThreadResult({ nativeThreadId, forkedFromId: null });
+        const harness = yield* makeKeptHarness("native-turn-kept-paginated-turns", [
+          {
+            type: "expect_outbound",
+            label: "thread/read",
+            frame: {
+              id: 3,
+              method: "thread/read",
+              params: { threadId: nativeThreadId, includeTurns: true },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "thread/read",
+            frame: {
+              id: 3,
+              result: {
+                thread: {
+                  ...base.thread,
+                  historyMode: "paginated",
+                  status: { type: "notLoaded" },
+                  turns: [],
+                },
+              },
+            },
+          },
+          {
+            type: "expect_outbound",
+            label: "thread/turns/list",
+            frame: {
+              id: 4,
+              method: "thread/turns/list",
+              params: {
+                threadId: nativeThreadId,
+                cursor: null,
+                limit: 100,
+                sortDirection: "desc",
+                itemsView: "full",
+              },
+            },
+          },
+          {
+            type: "emit_inbound",
+            label: "thread/turns/list",
+            frame: {
+              id: 4,
+              result: {
+                data: [
+                  { id: "paged-turn", status: "interrupted", itemsView: "full", items: [userItem] },
+                ],
+                nextCursor: null,
+              },
+            },
+          },
+        ]);
+        const kept = yield* harness.runtime.nativeTurnKept!({
+          providerThread: harness.providerThread,
+          nativeTurnId: "paged-turn",
+        });
+        assert.isTrue(kept);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+  });
 });

@@ -1,7 +1,15 @@
-import { BotId, BotTaskId, type BotTask } from "@stego-dev/contracts";
+import { BotId, BotTaskId, EnvironmentId, ThreadId, type BotTask } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { botActivity, botComposerDraftKey, botComposerReplyKey, pendingBotRequests } from "./bots";
+import {
+  botActivity,
+  botComposerDraftKey,
+  botComposerReplyKey,
+  botRuntimeWaits,
+  botStandaloneScanShells,
+  pendingBotRequests,
+  type BotWaitShell,
+} from "./bots";
 
 let sequence = 0;
 function task(overrides: Partial<BotTask> & { readonly ordinal: number }): BotTask {
@@ -22,6 +30,21 @@ function task(overrides: Partial<BotTask> & { readonly ordinal: number }): BotTa
     completedAt: null,
     ...overrides,
   } as BotTask;
+}
+
+function shell(overrides: Partial<BotWaitShell> & { readonly id: ThreadId }): BotWaitShell {
+  return {
+    environmentId: EnvironmentId.make("env-1"),
+    botId: BotId.make("bot:a"),
+    title: "Ada: looking around",
+    latestRun: { status: "waiting" } as BotWaitShell["latestRun"],
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+    updatedAt: "2026-06-01T08:00:00.000Z",
+    archivedAt: null,
+    deletedAt: null,
+    ...overrides,
+  };
 }
 
 describe("pendingBotRequests", () => {
@@ -78,6 +101,120 @@ describe("botActivity pending", () => {
     const question = task({ ordinal: 1, status: "done", outcome: "needs_input" });
     const answer = task({ ordinal: 2, status: "queued", replyToTaskId: question.id });
     expect(botActivity([question, answer]).pending).toBeNull();
+  });
+
+  it("surfaces approval waits from standalone look-around scan shells even with no tasks", () => {
+    const envId = EnvironmentId.make("env-1");
+    const botId = BotId.make("bot:a");
+    const scanShell = shell({
+      id: ThreadId.make("thread:scan-1"),
+      botId,
+      hasPendingApprovals: true,
+      latestRun: { status: "running" } as BotWaitShell["latestRun"],
+    });
+    const waits = botRuntimeWaits([scanShell], envId);
+    const activity = botActivity([], waits, botId);
+    expect(activity.working).toBe(true);
+    expect(activity.needsApproval).toBe(true);
+    expect(activity.pendingPermission).toBe(true);
+    expect(activity.standaloneWait?.id).toBe(scanShell.id);
+  });
+
+  it("surfaces standalone waits alongside unrelated bot tasks without affecting other bots", () => {
+    const envId = EnvironmentId.make("env-1");
+    const botA = BotId.make("bot:a");
+    const botB = BotId.make("bot:b");
+    const scanA = shell({
+      id: ThreadId.make("thread:scan-a"),
+      botId: botA,
+      hasPendingApprovals: true,
+    });
+    const scanB = shell({
+      id: ThreadId.make("thread:scan-b"),
+      botId: botB,
+      hasPendingUserInput: true,
+    });
+    const waits = botRuntimeWaits([scanA, scanB], envId);
+    const activityA = botActivity(
+      [task({ ordinal: 1, botId: botA, threadId: ThreadId.make("thread:task-a") })],
+      waits,
+    );
+    expect(activityA.needsApproval).toBe(true);
+    expect(activityA.pendingPermission).toBe(true);
+    expect(activityA.standaloneWaits.map((entry) => entry.id)).toEqual([scanA.id]);
+
+    const activityB = botActivity([], waits, botB);
+    expect(activityB.needsApproval).toBe(false);
+    expect(activityB.pendingPermission).toBe(false);
+    expect(activityB.working).toBe(true);
+    expect(activityB.standaloneWait?.id).toBe(scanB.id);
+  });
+
+  it("ignores terminal, archived, and deleted shells in botRuntimeWaits", () => {
+    const envId = EnvironmentId.make("env-1");
+    const waits = botRuntimeWaits(
+      [
+        shell({
+          id: ThreadId.make("thread:done"),
+          hasPendingApprovals: true,
+          latestRun: { status: "completed" } as BotWaitShell["latestRun"],
+        }),
+        shell({
+          id: ThreadId.make("thread:archived"),
+          hasPendingApprovals: true,
+          archivedAt: "2026-06-01T09:00:00.000Z",
+        }),
+        shell({
+          id: ThreadId.make("thread:deleted"),
+          hasPendingApprovals: true,
+          deletedAt: "2026-06-01T09:00:00.000Z",
+        }),
+      ],
+      envId,
+    );
+    expect(waits.size).toBe(0);
+  });
+});
+
+describe("botStandaloneScanShells", () => {
+  it("excludes task threads and sorts waiting/active scans ahead of recent finished ones", () => {
+    const envId = EnvironmentId.make("env-1");
+    const botId = BotId.make("bot:a");
+    const taskThreadId = ThreadId.make("thread:task");
+    const finished = shell({
+      id: ThreadId.make("thread:scan-finished"),
+      latestRun: { status: "interrupted" } as BotWaitShell["latestRun"],
+      updatedAt: "2026-06-01T12:00:00.000Z",
+    });
+    const active = shell({
+      id: ThreadId.make("thread:scan-active"),
+      latestRun: { status: "running" } as BotWaitShell["latestRun"],
+      updatedAt: "2026-06-01T10:00:00.000Z",
+    });
+    const waiting = shell({
+      id: ThreadId.make("thread:scan-waiting"),
+      hasPendingApprovals: true,
+      latestRun: { status: "waiting" } as BotWaitShell["latestRun"],
+      updatedAt: "2026-06-01T09:00:00.000Z",
+    });
+    const ownedByTask = shell({
+      id: taskThreadId,
+      hasPendingApprovals: true,
+    });
+    const ordered = botStandaloneScanShells(
+      [finished, active, ownedByTask, waiting],
+      [{ threadId: taskThreadId }],
+      envId,
+      { botId },
+    );
+    expect(ordered.map((entry) => entry.id)).toEqual([waiting.id, active.id, finished.id]);
+    const activeOnly = botStandaloneScanShells(
+      [finished, active, ownedByTask, waiting],
+      [{ threadId: taskThreadId }],
+      envId,
+      { botId, includeInactive: false },
+    );
+    expect(activeOnly.map((entry) => entry.id)).toEqual([waiting.id, active.id]);
   });
 });
 

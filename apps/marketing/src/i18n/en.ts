@@ -4,7 +4,7 @@ export const en = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego brings Claude Code, Codex, and Gemini CLI together in one local workspace: account pools with explicit failover, measured Rust-accelerated performance, and the Bots workspace.",
+      "Stego brings Claude Code, Codex, and Antigravity together in one local workspace: unified AI provider accounts, automatic failover pools, measured Rust-accelerated performance, and the Bots workspace.",
     socialImageAlt: "Stego and six felt bots under a starry sky",
     homeLabel: "Stego home",
     language: "Language",
@@ -26,10 +26,10 @@ export const en = {
   home: {
     title: "Stego | Many agents. One workspace.",
     description:
-      "Use Claude Code, Codex, and Gemini CLI together in Stego, a local workspace with account pools, context-carrying failover, measured Rust-accelerated performance, and the Bots workspace.",
+      "Use Claude Code, Codex, and Antigravity together in Stego, a local workspace with unified AI provider accounts, context-carrying failover pools, measured Rust-accelerated performance, and the Bots workspace.",
     heroTitle: ["Many agents.", "One workspace."],
     heroSub: [
-      "Use Claude Code, Codex, and Gemini CLI together.",
+      "Use Claude Code, Codex, and Antigravity together.",
       "Write code in Code or hand off tasks to Bots.",
     ],
     heroPrimary: "Download Stego",
@@ -124,9 +124,9 @@ export const en = {
     featureSearchPlaceholder: "Search features",
     features: [
       {
-        name: "Manage several accounts",
-        body: "Add more than one account per provider and see them all in one list. Each CLI profile stays isolated, and sign-in goes through the official CLIs, so nothing is resold or proxied.",
-        detail: "isolated profiles · official CLI sign-in",
+        name: "AI Provider Accounts",
+        body: "Add isolated Claude, Codex, and Antigravity accounts in one click, import your local agy CLI sign-in without browser OAuth, and switch accounts while keeping running sessions safe.",
+        detail: "auto-isolated profiles · local agy import · one-click pools",
       },
       {
         name: "Continue work across accounts",

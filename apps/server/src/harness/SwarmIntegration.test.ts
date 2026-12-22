@@ -323,6 +323,42 @@ describe("integrateSwarm", () => {
     });
   });
 
+  it("fingerprints unchanged previews and blocks integration when files appear or base changes", async () => {
+    await withFixture(async (fixture) => {
+      const input = inputFor(fixture, "unchanged-review");
+      const preview = await previewSwarm(input);
+      expect(preview).toEqual({
+        status: "candidate",
+        fingerprint: `unchanged:${fixture.baseCommit}`,
+        patch: "",
+      });
+      if (preview.status !== "candidate") throw new Error("expected unchanged candidate");
+
+      const confirmed = await integrateSwarm({ ...input, reviewedCandidate: preview.fingerprint });
+      expect(confirmed).toEqual({
+        status: "unchanged",
+        branch: null,
+        commit: null,
+        paths: [],
+        reason: null,
+      });
+
+      const bare = await integrateSwarm({ ...input, reviewedCandidate: "unchanged" });
+      expect(bare.status).toBe("blocked");
+
+      const staleBase = await integrateSwarm({
+        ...input,
+        reviewedCandidate: `unchanged:${"0".repeat(fixture.baseCommit.length)}`,
+      });
+      expect(staleBase.status).toBe("blocked");
+
+      write(fixture.workerOne, "owned/one/late.txt", "late edit\n");
+      const changed = await integrateSwarm({ ...input, reviewedCandidate: preview.fingerprint });
+      expect(changed.status).toBe("blocked");
+      expect(git(fixture, fixture.repo, ["for-each-ref", "refs/heads/stego"])).toBe("");
+    });
+  });
+
   it("reports overlapping edits as a conflict and creates nothing", async () => {
     await withFixture(async (fixture) => {
       write(fixture.workerOne, "shared.txt", "one side\n");

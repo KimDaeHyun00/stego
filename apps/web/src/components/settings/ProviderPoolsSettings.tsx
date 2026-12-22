@@ -35,6 +35,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
@@ -97,24 +98,29 @@ function instanceDisplayName(
     : String(instanceId);
 }
 
+const DEFAULT_EXHAUSTION_THRESHOLD_PERCENT = 95;
+
 function MemberStatusRow({
   instanceId,
   instance,
   member,
   providers,
   driver,
+  exhaustionThresholdPercent,
 }: {
   readonly instanceId: ProviderInstanceId;
   readonly instance: ProviderInstanceConfig | undefined;
   readonly member: PoolMemberState | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly driver: ProviderPoolConfig["driver"];
+  readonly exhaustionThresholdPercent: number;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const name = instanceDisplayName(instanceId, instance, providers);
   const usedPercent = member !== undefined ? Math.round(member.effectiveUsedFraction * 100) : null;
+  const warningThresholdPercent = Math.max(0, exhaustionThresholdPercent - 15);
   // The daemon drops elapsed cooldowns and the atom polls, so a reported cooldown is live.
   const cooledDownUntil = member?.cooldown;
   return (
@@ -145,6 +151,11 @@ function MemberStatusRow({
         </span>
       ) : (
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+          {member.inFlight !== undefined && member.inFlight > 0 ? (
+            <Badge variant="info" size="sm">
+              <span className="tabular-nums">{gt`${{ count: member.inFlight }} active`}</span>
+            </Badge>
+          ) : null}
           {cooledDownUntil ? (
             <span className="text-warning-foreground">
               {gt`${{ kind: cooldownKindLabel(cooledDownUntil.kind, m) }} cooldown until ${{ until: formatClockTime(cooledDownUntil.untilMs, locale) }}`}
@@ -160,9 +171,9 @@ function MemberStatusRow({
                 <span
                   className={cn(
                     "absolute inset-y-0 left-0 rounded-full",
-                    usedPercent >= 95
+                    usedPercent >= exhaustionThresholdPercent
                       ? "bg-destructive"
-                      : usedPercent >= 80
+                      : usedPercent >= warningThresholdPercent
                         ? "bg-warning"
                         : "bg-success",
                   )}
@@ -210,6 +221,12 @@ function PoolRow({
   const name = poolDisplayName(poolId, pool);
   const availability = poolAvailabilitySummary(pool, memberStates);
   const members = poolMemberViews(pool, memberStates);
+  const exhaustionThresholdPercent = Math.round(
+    (pool.exhaustionThreshold ?? DEFAULT_EXHAUSTION_THRESHOLD_PERCENT / 100) * 100,
+  );
+  const hasCustomThreshold =
+    pool.exhaustionThreshold !== undefined &&
+    exhaustionThresholdPercent !== DEFAULT_EXHAUSTION_THRESHOLD_PERCENT;
 
   const toggleEnabled = async (enabled: boolean) => {
     const result = await persistPool({
@@ -259,6 +276,10 @@ function PoolRow({
             <span className="truncate text-xs text-muted-foreground">
               {[
                 `${driverDisplayLabel(pool.driver)} · ${poolStrategyLabel(pool.strategy, m)}`,
+                pool.stickyThread === false ? gt`Non-sticky` : null,
+                hasCustomThreshold
+                  ? gt`Rotate at ${{ percent: exhaustionThresholdPercent }}%`
+                  : null,
                 availability !== null
                   ? gt`${{ eligible: availability.eligible }} of ${{ total: availability.total }} accounts available`
                   : liveStateUnavailable
@@ -310,6 +331,7 @@ function PoolRow({
               member={member}
               providers={providers}
               driver={pool.driver}
+              exhaustionThresholdPercent={exhaustionThresholdPercent}
             />
           ))}
           {members.length === 0 ? (

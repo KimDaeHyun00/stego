@@ -1,9 +1,22 @@
 // @effect-diagnostics nodeBuiltinImport:off - Admission needs the host's own inexpensive memory and CPU counters.
 import * as NodeOS from "node:os";
 
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+
 export interface HostPressureDecision {
   readonly hold: boolean;
   readonly reason: string | null;
+}
+
+export interface HostPressureDetails extends HostPressureDecision {
+  readonly freeBytes: number;
+  readonly totalBytes: number;
+  readonly freeRatio: number;
+  readonly heapUsedBytes: number;
+  readonly rssBytes: number;
+  readonly cpuBusyRatio: number | null;
 }
 
 const MiB = 1024 ** 2;
@@ -19,6 +32,7 @@ const MIN_FREE_MEMORY_RATIO = 0.04;
 const CPU_BUSY_ENTER = 0.95;
 const CPU_BUSY_EXIT = 0.85;
 const CPU_SAMPLE_MAX_AGE_MS = 30_000;
+const DEFAULT_WAIT_CHECK_INTERVAL_MS = 5_000;
 
 interface CpuCounters {
   readonly at: number;
@@ -31,11 +45,14 @@ interface CpuMonitor {
   baseline: CpuCounters | null;
   /** The freshest measured busy ratio while the hysteresis latch is held; null when unheld. */
   heldBusy: number | null;
+  /** Latest valid CPU-time busy ratio (0..1), or null until a fresh delta exists. */
+  lastBusy: number | null;
 }
 
 const cpuMonitor: CpuMonitor = {
   baseline: null,
   heldBusy: null,
+  lastBusy: null,
 };
 
 function readCpuCounters(at: number): CpuCounters | null {
@@ -57,6 +74,7 @@ function readCpuCounters(at: number): CpuCounters | null {
 function resetCpuMonitor(baseline: CpuCounters | null) {
   cpuMonitor.baseline = baseline;
   cpuMonitor.heldBusy = null;
+  cpuMonitor.lastBusy = null;
 }
 
 function updateCpuPressure(at: number) {
@@ -94,18 +112,20 @@ function updateCpuPressure(at: number) {
   const idleDelta = current.idle - previous.idle;
   const busy = Math.min(1, Math.max(0, 1 - idleDelta / totalDelta));
   cpuMonitor.baseline = current;
+  cpuMonitor.lastBusy = busy;
   if (busy >= CPU_BUSY_ENTER) cpuMonitor.heldBusy = busy;
   else if (busy <= CPU_BUSY_EXIT) cpuMonitor.heldBusy = null;
   else if (cpuMonitor.heldBusy !== null) cpuMonitor.heldBusy = busy;
 }
 
-interface MemoryPressure {
+interface MemoryMetrics {
   readonly freeBytes: number;
   readonly freeRatio: number;
   readonly totalBytes: number;
+  readonly low: boolean;
 }
 
-function readMemoryPressure(): MemoryPressure | null {
+function readMemoryMetrics(): MemoryMetrics {
   const totalBytes = NodeOS.totalmem();
   const freeBytes = NodeOS.freemem();
   if (
@@ -114,11 +134,11 @@ function readMemoryPressure(): MemoryPressure | null {
     totalBytes <= 0 ||
     freeBytes < 0
   ) {
-    return null;
+    return { freeBytes: 0, freeRatio: 0, totalBytes: 0, low: false };
   }
   const freeRatio = freeBytes / totalBytes;
-  if (freeBytes >= MIN_FREE_MEMORY_BYTES || freeRatio >= MIN_FREE_MEMORY_RATIO) return null;
-  return { freeBytes, freeRatio, totalBytes };
+  const low = freeBytes < MIN_FREE_MEMORY_BYTES && freeRatio < MIN_FREE_MEMORY_RATIO;
+  return { freeBytes, freeRatio, totalBytes, low };
 }
 
 const formatBytes = (bytes: number) =>
@@ -126,18 +146,17 @@ const formatBytes = (bytes: number) =>
 
 const formatPercent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
-/**
- * Reads the execution host once and decides only whether new work should be held. It never
- * acts on running work. CPU pressure uses cumulative processor-time deltas: os.loadavg() is
- * intentionally not a fallback because Windows reports zero for it and Unix load also counts
- * non-CPU waits. A first, zero, unsupported, or stale CPU reading therefore means no CPU hold.
- */
-export function readHostPressure(): HostPressureDecision {
+function evaluateHostPressure(): {
+  readonly hold: boolean;
+  readonly reason: string | null;
+  readonly memory: MemoryMetrics;
+  readonly cpuBusyRatio: number | null;
+} {
   updateCpuPressure(NodeOS.uptime() * 1000);
 
   const reasons: Array<string> = [];
-  const memory = readMemoryPressure();
-  if (memory !== null) {
+  const memory = readMemoryMetrics();
+  if (memory.low) {
     reasons.push(
       `free RAM is ${formatBytes(memory.freeBytes)} (${formatPercent(memory.freeRatio)} of ${formatBytes(memory.totalBytes)}), below both the ${formatBytes(MIN_FREE_MEMORY_BYTES)} and ${formatPercent(MIN_FREE_MEMORY_RATIO)} admission floors`,
     );
@@ -148,7 +167,173 @@ export function readHostPressure(): HostPressureDecision {
     );
   }
 
-  return reasons.length === 0
-    ? { hold: false, reason: null }
-    : { hold: true, reason: reasons.join("; ") };
+  return {
+    hold: reasons.length > 0,
+    reason: reasons.length === 0 ? null : reasons.join("; "),
+    memory,
+    cpuBusyRatio: cpuMonitor.heldBusy ?? cpuMonitor.lastBusy,
+  };
 }
+
+/**
+ * Reads the execution host once and decides only whether new work should be held. It never
+ * acts on running work. CPU pressure uses cumulative processor-time deltas: os.loadavg() is
+ * intentionally not a fallback because Windows reports zero for it and Unix load also counts
+ * non-CPU waits. A first, zero, unsupported, or stale CPU reading therefore means no CPU hold.
+ */
+export function readHostPressure(): HostPressureDecision {
+  const { hold, reason } = evaluateHostPressure();
+  return { hold, reason };
+}
+
+export function readHostPressureDetails(): HostPressureDetails {
+  const { hold, reason, memory, cpuBusyRatio } = evaluateHostPressure();
+  const processMemory = process.memoryUsage();
+  return {
+    hold,
+    reason,
+    freeBytes: memory.freeBytes,
+    totalBytes: memory.totalBytes,
+    freeRatio: memory.freeRatio,
+    heapUsedBytes: processMemory.heapUsed,
+    rssBytes: processMemory.rss,
+    cpuBusyRatio,
+  };
+}
+
+interface PressureWaiter {
+  readonly readPressure: () => HostPressureDecision;
+  readonly isDefaultReader: boolean;
+  readonly checkIntervalMs: number;
+  readonly wake: () => void;
+}
+
+const pressureWaiters = new Set<PressureWaiter>();
+let monitorTimer: ReturnType<typeof setTimeout> | null = null;
+let monitorIntervalMs: number | null = null;
+
+function stopMonitor() {
+  if (monitorTimer !== null) {
+    clearTimeout(monitorTimer);
+    monitorTimer = null;
+  }
+  monitorIntervalMs = null;
+}
+
+function desiredMonitorIntervalMs(): number {
+  let minimum = DEFAULT_WAIT_CHECK_INTERVAL_MS;
+  for (const waiter of pressureWaiters) {
+    if (waiter.checkIntervalMs < minimum) {
+      minimum = waiter.checkIntervalMs;
+    }
+  }
+  return minimum;
+}
+
+function scheduleMonitor() {
+  if (pressureWaiters.size === 0) {
+    stopMonitor();
+    return;
+  }
+  const nextInterval = desiredMonitorIntervalMs();
+  if (monitorTimer !== null && monitorIntervalMs === nextInterval) {
+    return;
+  }
+  stopMonitor();
+  monitorIntervalMs = nextInterval;
+  // @effect-diagnostics-next-line globalTimers:off - Single process-wide waiter monitor coordinates synchronous notifyHostPressureRecheck calls with zero timers when idle.
+  monitorTimer = setTimeout(() => {
+    monitorTimer = null;
+    monitorIntervalMs = null;
+    recheckPressureWaiters();
+  }, nextInterval);
+  monitorTimer.unref?.();
+}
+
+function recheckPressureWaiters() {
+  if (pressureWaiters.size === 0) {
+    stopMonitor();
+    return;
+  }
+  // Share a single OS sample across default-reader waiters so N blocked jobs do not skew CPU deltas.
+  let cachedDefaultDecision: HostPressureDecision | undefined;
+  const cleared: Array<PressureWaiter> = [];
+  for (const waiter of pressureWaiters) {
+    let decision: HostPressureDecision;
+    try {
+      if (waiter.isDefaultReader) {
+        cachedDefaultDecision ??= readHostPressure();
+        decision = cachedDefaultDecision;
+      } else {
+        decision = waiter.readPressure();
+      }
+    } catch {
+      decision = { hold: false, reason: null };
+    }
+    if (!decision.hold) {
+      cleared.push(waiter);
+    }
+  }
+  for (const waiter of cleared) {
+    pressureWaiters.delete(waiter);
+    waiter.wake();
+  }
+  if (pressureWaiters.size === 0) {
+    stopMonitor();
+  } else {
+    scheduleMonitor();
+  }
+}
+
+/**
+ * Triggers an immediate re-evaluation for any fiber parked in `waitForHostPressureClear`.
+ * No-op with zero OS reads when no waiters are registered.
+ */
+export function notifyHostPressureRecheck(): void {
+  if (pressureWaiters.size === 0) return;
+  recheckPressureWaiters();
+}
+
+/**
+ * Parks the caller until host pressure clears using a single process-wide monitor timer that
+ * consumes zero timers and zero CPU whenever no waiters are parked.
+ */
+export const waitForHostPressureClear: (options?: {
+  readonly checkIntervalMs?: number;
+  readonly readPressure?: () => HostPressureDecision;
+}) => Effect.Effect<void> = Effect.fn("HostPressure.waitForHostPressureClear")(function* (options) {
+  const isDefaultReader = options?.readPressure === undefined;
+  const readPressure = options?.readPressure ?? readHostPressure;
+  if (!readPressure().hold) {
+    return;
+  }
+  const checkIntervalMs = Math.max(
+    1,
+    Math.floor(options?.checkIntervalMs ?? DEFAULT_WAIT_CHECK_INTERVAL_MS),
+  );
+  const cleared = yield* Deferred.make<void>();
+  const waiter: PressureWaiter = {
+    readPressure,
+    isDefaultReader,
+    checkIntervalMs,
+    wake: () => {
+      Deferred.doneUnsafe(cleared, Exit.void);
+    },
+  };
+  yield* Effect.acquireUseRelease(
+    Effect.sync(() => {
+      pressureWaiters.add(waiter);
+      scheduleMonitor();
+    }),
+    () => Deferred.await(cleared),
+    () =>
+      Effect.sync(() => {
+        pressureWaiters.delete(waiter);
+        if (pressureWaiters.size === 0) {
+          stopMonitor();
+        } else {
+          scheduleMonitor();
+        }
+      }),
+  );
+});

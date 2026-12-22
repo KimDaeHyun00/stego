@@ -128,6 +128,9 @@ type ProviderRetryItem = ProviderErrorItem & {
 };
 /** Suggestions outlive their sessions, so keep only the most recently updated threads. */
 const MAX_PROMPT_SUGGESTIONS = 256;
+const SOFT_PROMPT_SUGGESTION_LIMIT = 64;
+const DEFAULT_SETTLED_SUGGESTION_IDLE_MS = DEFAULT_IDLE_TIMEOUT_MS;
+const DEFAULT_ORPHAN_SUBSCRIBER_IDLE_MS = 60 * 1000;
 const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "starting",
@@ -259,6 +262,17 @@ export const ProviderSessionManagerV2Error = Schema.Union([
 ]);
 export type ProviderSessionManagerV2Error = typeof ProviderSessionManagerV2Error.Type;
 
+export interface ReleaseSettledMemoryOptions {
+  readonly aggressive?: boolean;
+  readonly minIdleMs?: number;
+}
+
+export interface ReleaseSettledMemoryResult {
+  readonly releasedSessions: number;
+  readonly clearedSuggestions: number;
+  readonly prunedSubscribers: number;
+}
+
 export interface ProviderSessionManagerV2Shape {
   readonly shutdown: Effect.Effect<void>;
   readonly open: (input: {
@@ -342,12 +356,25 @@ export interface ProviderSessionManagerV2Shape {
   readonly subscribePromptSuggestion: (
     threadId: ThreadId,
   ) => Stream.Stream<OrchestrationV2PromptSuggestion>;
+  /**
+   * Reclaims settled sessions, stale prompt suggestions, and closed or orphaned event subscriber
+   * queues without disrupting busy turns or pending runtime work.
+   */
+  readonly releaseSettledMemory?: (
+    options?: ReleaseSettledMemoryOptions,
+  ) => Effect.Effect<ReleaseSettledMemoryResult>;
 }
 
 export class ProviderSessionManagerV2 extends Context.Service<
   ProviderSessionManagerV2,
   ProviderSessionManagerV2Shape
 >()("stego/orchestration-v2/ProviderSessionManager/ProviderSessionManagerV2") {}
+
+interface EventSubscriberEntry {
+  readonly queue: Queue.Queue<ProviderSessionEventSignal, Cause.Done>;
+  readonly createdAtMs: number;
+  consumerStarted: boolean;
+}
 
 interface LiveSessionEntry {
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
@@ -360,9 +387,7 @@ interface LiveSessionEntry {
   readonly supportsMultipleProviderThreads: boolean;
   readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
   readonly exposedRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
-  readonly eventSubscribers: Ref.Ref<
-    ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-  >;
+  readonly eventSubscribers: Ref.Ref<ReadonlyMap<number, EventSubscriberEntry>>;
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
@@ -371,6 +396,7 @@ interface LiveSessionEntry {
   readonly busyTurns: ReadonlySet<string>;
   readonly idleFiber: Fiber.Fiber<void, never> | null;
   readonly pinnedSinceMs: number | null;
+  readonly lastActivityAtMs: number;
   /** Keyed by native thread: a fresh session leaves the replaced one to unload on its own timer. */
   readonly idleThreadUnloads: ReadonlyMap<ProviderThreadId, IdleThreadUnload>;
 }
@@ -538,6 +564,7 @@ export const layerWithOptions = (
       const promptSuggestionStore = yield* SubscriptionRef.make<
         ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
       >(new Map());
+      const promptSuggestionUpdatedAt = new Map<ThreadId, number>();
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -923,17 +950,51 @@ export const layerWithOptions = (
       >();
 
       const publishToSubscribers = (
-        subscribers: Ref.Ref<
-          ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-        >,
+        subscribers: Ref.Ref<ReadonlyMap<number, EventSubscriberEntry>>,
         signal: ProviderSessionEventSignal,
       ) =>
         Ref.get(subscribers).pipe(
-          Effect.flatMap((current) =>
-            Effect.forEach(current.values(), (queue) => Queue.offer(queue, signal), {
-              discard: true,
-            }),
-          ),
+          Effect.flatMap((current) => {
+            if (current.size === 0) return Effect.void;
+            const staleIds: Array<number> = [];
+            return Effect.forEach(
+              current.entries(),
+              ([subscriberId, subscriber]) => {
+                if (subscriber.queue.state._tag !== "Open") {
+                  staleIds.push(subscriberId);
+                  return Effect.void;
+                }
+                return Queue.offer(subscriber.queue, signal).pipe(
+                  Effect.flatMap((accepted) =>
+                    accepted
+                      ? Effect.void
+                      : Effect.sync(() => {
+                          staleIds.push(subscriberId);
+                        }),
+                  ),
+                );
+              },
+              { discard: true },
+            ).pipe(
+              Effect.andThen(
+                staleIds.length === 0
+                  ? Effect.void
+                  : Ref.update(subscribers, (latest) => {
+                      let changed = false;
+                      const updated = new Map(latest);
+                      for (const subscriberId of staleIds) {
+                        const existing = updated.get(subscriberId);
+                        if (existing !== undefined && existing.queue.state._tag !== "Open") {
+                          updated.delete(subscriberId);
+                          subscriberReleaseCleanup.delete(existing.queue);
+                          changed = true;
+                        }
+                      }
+                      return changed ? updated : latest;
+                    }),
+              ),
+            );
+          }),
         );
 
       const failSubscribers = Effect.fn("ProviderSessionManager.failSubscribers")(function* (
@@ -953,7 +1014,7 @@ export const layerWithOptions = (
         const subscribers = yield* Ref.getAndSet(entry.eventSubscribers, new Map());
         yield* Effect.forEach(
           subscribers.values(),
-          (queue) => {
+          ({ queue }) => {
             subscriberReleaseCleanup.set(queue, afterDrain);
             return Queue.offer(queue, {
               type: "failure",
@@ -972,7 +1033,10 @@ export const layerWithOptions = (
           const subscribers = yield* Ref.getAndSet(entry.eventSubscribers, new Map());
           yield* Effect.forEach(
             subscribers.values(),
-            (queue) => Queue.clear(queue).pipe(Effect.andThen(Queue.interrupt(queue))),
+            ({ queue }) => {
+              subscriberReleaseCleanup.delete(queue);
+              return Queue.clear(queue).pipe(Effect.andThen(Queue.interrupt(queue)));
+            },
             { discard: true },
           );
         },
@@ -987,7 +1051,7 @@ export const layerWithOptions = (
         const subscribers = yield* Ref.getAndSet(entry.eventSubscribers, new Map());
         yield* Effect.forEach(
           subscribers.values(),
-          (queue) => {
+          ({ queue }) => {
             subscriberReleaseCleanup.set(queue, afterDrain);
             return Queue.end(queue);
           },
@@ -2023,6 +2087,7 @@ export const layerWithOptions = (
         }
 
         yield* cancelIdleFiber(entry.idleFiber);
+        const nowMs = yield* Clock.currentTimeMillis;
         const generation = entry.idleGeneration + 1;
         const idleFiber = yield* Effect.sleep(Duration.millis(idleTimeoutFor(entry.runtime))).pipe(
           Effect.andThen(releaseIfStillIdle({ providerSessionId, generation })),
@@ -2038,6 +2103,7 @@ export const layerWithOptions = (
             ...latestEntry,
             idleGeneration: generation,
             idleFiber,
+            lastActivityAtMs: nowMs,
             ...(options?.providerActivity === true ? { pinnedSinceMs: null } : {}),
           });
           return updated;
@@ -2290,6 +2356,7 @@ export const layerWithOptions = (
           providerSessionId,
           Effect.gen(function* () {
             const key = sessionKey(providerSessionId);
+            const nowMs = yield* Clock.currentTimeMillis;
             const marked = yield* Ref.modify(sessions, (current) => {
               const entry = current.get(key);
               if (entry === undefined || entry.runtime !== runtime) {
@@ -2301,6 +2368,7 @@ export const layerWithOptions = (
                 busyTurns: new Set(entry.busyTurns).add(turnKey),
                 idleFiber: null,
                 pinnedSinceMs: null,
+                lastActivityAtMs: nowMs,
               });
               return [{ idleFiber: entry.idleFiber }, updated] as const;
             });
@@ -2319,6 +2387,7 @@ export const layerWithOptions = (
           providerSessionId,
           Effect.gen(function* () {
             const key = sessionKey(providerSessionId);
+            const nowMs = yield* Clock.currentTimeMillis;
             yield* Ref.update(sessions, (current) => {
               const entry = current.get(key);
               if (entry === undefined) {
@@ -2330,6 +2399,7 @@ export const layerWithOptions = (
               updated.set(key, {
                 ...entry,
                 busyTurns,
+                lastActivityAtMs: nowMs,
               });
               return updated;
             });
@@ -2864,15 +2934,19 @@ export const layerWithOptions = (
 
       const makeEventSubscription = Effect.fn("ProviderSessionManager.makeEventSubscription")(
         function* (
-          subscribers: Ref.Ref<
-            ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-          >,
+          subscribers: Ref.Ref<ReadonlyMap<number, EventSubscriberEntry>>,
         ): Effect.fn.Return<ProviderAdapter.ProviderAdapterV2EventSubscription> {
           const queue = yield* Queue.unbounded<ProviderSessionEventSignal, Cause.Done>();
+          const createdAtMs = yield* Clock.currentTimeMillis;
           const subscriberId = yield* Ref.getAndUpdate(nextSubscriberId, (value) => value + 1);
+          const subscriberEntry: EventSubscriberEntry = {
+            queue,
+            createdAtMs,
+            consumerStarted: false,
+          };
           yield* Ref.update(subscribers, (current) => {
             const updated = new Map(current);
-            updated.set(subscriberId, queue);
+            updated.set(subscriberId, subscriberEntry);
             return updated;
           });
           const close = Ref.modify(subscribers, (current) => {
@@ -2883,10 +2957,8 @@ export const layerWithOptions = (
             updated.delete(subscriberId);
             return [true, updated] as const;
           }).pipe(
-            Effect.flatMap((removed) =>
-              removed
-                ? Queue.clear(queue).pipe(Effect.andThen(Queue.end(queue)), Effect.asVoid)
-                : Effect.void,
+            Effect.andThen(
+              Queue.clear(queue).pipe(Effect.andThen(Queue.end(queue)), Effect.asVoid),
             ),
             // Detached so the consumer's run failure is not ordered behind release cleanup.
             Effect.andThen(
@@ -2897,23 +2969,23 @@ export const layerWithOptions = (
               }),
             ),
           );
-          const events = Stream.fromQueue(queue).pipe(
-            Stream.mapEffect((signal) =>
-              signal.type === "event"
-                ? Effect.succeed(signal.event)
-                : Effect.failCause(signal.cause),
-            ),
-            Stream.ensuring(close),
-          );
+          const events = Stream.suspend(() => {
+            subscriberEntry.consumerStarted = true;
+            return Stream.fromQueue(queue).pipe(
+              Stream.mapEffect((signal) =>
+                signal.type === "event"
+                  ? Effect.succeed(signal.event)
+                  : Effect.failCause(signal.cause),
+              ),
+            );
+          }).pipe(Stream.ensuring(close));
           return { events, close } satisfies ProviderAdapter.ProviderAdapterV2EventSubscription;
         },
       );
 
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
-        eventSubscribers: Ref.Ref<
-          ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-        >,
+        eventSubscribers: Ref.Ref<ReadonlyMap<number, EventSubscriberEntry>>,
       ): ProviderAdapter.ProviderAdapterV2SessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
         const subscribeEvents = makeEventSubscription(eventSubscribers);
@@ -3009,7 +3081,9 @@ export const layerWithOptions = (
           },
           subscribeEvents,
           events: Stream.unwrap(
-            subscribeEvents.pipe(Effect.map((subscription) => subscription.events)),
+            Effect.acquireRelease(subscribeEvents, (subscription) => subscription.close).pipe(
+              Effect.map((subscription) => subscription.events),
+            ),
           ),
           ensureThread: (input) =>
             observeActivity(
@@ -3402,6 +3476,16 @@ export const layerWithOptions = (
             }).pipe(Effect.forkChild({ startImmediately: true }));
             stallTimers.set(item.providerTurnId, timer);
           }),
+          clear: Effect.fnUntraced(function* () {
+            const timers = [...stallTimers.values()];
+            stallTimers.clear();
+            runningRetries.clear();
+            stalledRetries.clear();
+            activeSinceCheck.clear();
+            yield* Effect.forEach(timers, (fiber) => Fiber.interrupt(fiber).pipe(Effect.ignore), {
+              discard: true,
+            });
+          }),
         };
       };
 
@@ -3439,19 +3523,23 @@ export const layerWithOptions = (
               );
             }
             if (nativeEvent.type === "prompt_suggestion.updated") {
-              return SubscriptionRef.update(promptSuggestionStore, (current) => {
-                const next = new Map(current);
-                next.delete(nativeEvent.threadId);
-                next.set(nativeEvent.threadId, {
-                  runId: nativeEvent.runId,
-                  text: nativeEvent.text,
-                });
-                for (const threadId of next.keys()) {
-                  if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                  next.delete(threadId);
-                }
-                return next;
-              });
+              return Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
+                SubscriptionRef.update(promptSuggestionStore, (current) => {
+                  const next = new Map(current);
+                  next.delete(nativeEvent.threadId);
+                  next.set(nativeEvent.threadId, {
+                    runId: nativeEvent.runId,
+                    text: nativeEvent.text,
+                  });
+                  promptSuggestionUpdatedAt.set(nativeEvent.threadId, nowMs);
+                  for (const threadId of next.keys()) {
+                    if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
+                    next.delete(threadId);
+                    promptSuggestionUpdatedAt.delete(threadId);
+                  }
+                  return next;
+                }),
+              );
             }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
@@ -3555,6 +3643,7 @@ export const layerWithOptions = (
               ),
             );
           }),
+          Effect.ensuring(retryStalls.clear()),
           Effect.exit,
           Effect.flatMap((exit) =>
             Effect.gen(function* () {
@@ -3652,6 +3741,8 @@ export const layerWithOptions = (
             ),
           { concurrency: "unbounded", discard: true },
         );
+        yield* SubscriptionRef.set(promptSuggestionStore, new Map());
+        promptSuggestionUpdatedAt.clear();
       }).pipe(Effect.withSpan("ProviderSessionManager.shutdown"));
       yield* Effect.addFinalizer(() =>
         shutdown.pipe(
@@ -3821,10 +3912,11 @@ export const layerWithOptions = (
                     attributes: { provider: adapter.driver, operation: "open" },
                   }),
                 );
-              const eventSubscribers = yield* Ref.make<
-                ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
-              >(new Map());
+              const eventSubscribers = yield* Ref.make<ReadonlyMap<number, EventSubscriberEntry>>(
+                new Map(),
+              );
               const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
+              const openedAtMs = yield* Clock.currentTimeMillis;
               const entry: LiveSessionEntry = {
                 attachedThreadIds: new Set([input.threadId]),
                 loadedProviderThreadKeyByThread: new Map(),
@@ -3847,6 +3939,7 @@ export const layerWithOptions = (
                 busyTurns: new Set(),
                 idleFiber: null,
                 pinnedSinceMs: null,
+                lastActivityAtMs: openedAtMs,
                 idleThreadUnloads: new Map(),
               };
               // Publish the entry and its generation in one step, so an interruption cannot leave a
@@ -4242,6 +4335,194 @@ export const layerWithOptions = (
             ),
             Stream.changes,
           ),
+        releaseSettledMemory: Effect.fn("ProviderSessionManagerV2.releaseSettledMemory")(
+          function* (releaseOptions) {
+            const aggressive = releaseOptions?.aggressive === true;
+            const nowMs = yield* Clock.currentTimeMillis;
+            const orphanSubscriberIdleMs =
+              releaseOptions?.minIdleMs ?? (aggressive ? 0 : DEFAULT_ORPHAN_SUBSCRIBER_IDLE_MS);
+            let prunedSubscribers = 0;
+            let releasedSessions = 0;
+
+            const snapshotEntries = [...(yield* Ref.get(sessions)).entries()];
+            for (const [, entry] of snapshotEntries) {
+              const prunedQueues = yield* Ref.modify(entry.eventSubscribers, (current) => {
+                if (current.size === 0) {
+                  return [
+                    [] as Array<Queue.Queue<ProviderSessionEventSignal, Cause.Done>>,
+                    current,
+                  ] as const;
+                }
+                const pruned: Array<Queue.Queue<ProviderSessionEventSignal, Cause.Done>> = [];
+                let updated: Map<number, EventSubscriberEntry> | undefined;
+                for (const [subscriberId, subscriber] of current) {
+                  const isClosed = subscriber.queue.state._tag !== "Open";
+                  const isOrphan =
+                    !isClosed &&
+                    entry.busyTurns.size === 0 &&
+                    !subscriber.consumerStarted &&
+                    subscriber.queue.state._tag === "Open" &&
+                    subscriber.queue.state.takers.size === 0 &&
+                    nowMs - subscriber.createdAtMs >= orphanSubscriberIdleMs;
+                  if (!isClosed && !isOrphan) continue;
+                  updated ??= new Map(current);
+                  updated.delete(subscriberId);
+                  pruned.push(subscriber.queue);
+                }
+                return [pruned, updated ?? current] as const;
+              });
+              if (prunedQueues.length > 0) {
+                prunedSubscribers += prunedQueues.length;
+                yield* Effect.forEach(
+                  prunedQueues,
+                  (queue) => {
+                    subscriberReleaseCleanup.delete(queue);
+                    return Queue.clear(queue).pipe(Effect.andThen(Queue.end(queue)), Effect.asVoid);
+                  },
+                  { discard: true },
+                );
+              }
+            }
+
+            if (aggressive) {
+              const minSessionIdleMs = Math.max(0, releaseOptions?.minIdleMs ?? 0);
+              for (const [key, entry] of snapshotEntries) {
+                if (entry.busyTurns.size > 0) continue;
+                if (nowMs - entry.lastActivityAtMs < minSessionIdleMs) continue;
+                const providerSessionId = entry.runtime.providerSessionId;
+                const probedRuntime = entry.runtime;
+                const hasPendingRuntimeWork =
+                  probedRuntime.hasPendingBackgroundWork === undefined
+                    ? false
+                    : yield* probedRuntime.hasPendingBackgroundWork.pipe(
+                        Effect.catchCause(() => Effect.succeed(true)),
+                      );
+                const runtimeProcessBound =
+                  hasPendingRuntimeWork && probedRuntime.backgroundTasksEndWithProcess === true;
+                const hasListeningAgentServer = runtimeProcessBound
+                  ? false
+                  : yield* hasListeningAgentServerFor(entry.attachedThreadIds);
+                const hasAwaitingDelegatedChild = Option.isSome(
+                  yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
+                    delegatedChildArchive(threadId).pipe(
+                      Effect.map((child) => child === "awaiting_delivery"),
+                    ),
+                  ),
+                );
+                const hasPendingWork =
+                  hasPendingRuntimeWork || hasListeningAgentServer || hasAwaitingDelegatedChild;
+                if (hasPendingWork) {
+                  const processBound = runtimeProcessBound || hasListeningAgentServer;
+                  if (
+                    processBound ||
+                    entry.pinnedSinceMs === null ||
+                    nowMs - entry.pinnedSinceMs < maxIdlePinMs
+                  ) {
+                    continue;
+                  }
+                }
+                const hasUnfinishedRecords = Effect.forEach(entry.attachedThreadIds, (threadId) =>
+                  projectionStore.getThreadRecords(
+                    threadId,
+                    ["runtimeRequests", "providerThreads", "runs"],
+                    { runtimeRequestStatuses: ["pending"] },
+                  ),
+                ).pipe(
+                  Effect.map((projections) =>
+                    projections.some(
+                      (projection) =>
+                        projection.runtimeRequests.some(
+                          (request) =>
+                            request.responseCapability.type === "live" &&
+                            request.responseCapability.providerSessionId === providerSessionId,
+                        ) ||
+                        projection.providerThreads.some(
+                          (providerThread) =>
+                            providerThread.providerSessionId === providerSessionId &&
+                            (providerThread.pendingBackgroundTasks ?? []).length > 0,
+                        ) ||
+                        projection.runs.some((run) => WORKING_RUN_STATUSES.has(run.status)),
+                    ),
+                  ),
+                  Effect.orElseSucceed(() => true),
+                );
+                yield* Effect.forEach(
+                  entry.idleThreadUnloads,
+                  ([providerThreadId, pending]) =>
+                    unloadIdleThread({
+                      providerSessionId,
+                      threadId: pending.threadId,
+                      providerThreadId,
+                      generation: pending.generation,
+                      archiveOnly: true,
+                    }),
+                  { discard: true },
+                );
+                yield* releaseEntry({
+                  providerSessionId,
+                  reason: "idle_timeout",
+                  detail: "host_memory_pressure",
+                  onlyIfIdleGeneration: entry.idleGeneration,
+                  keepIf: hasUnfinishedRecords,
+                }).pipe(logReleaseFailure(providerSessionId));
+                const afterEntry = (yield* Ref.get(sessions)).get(key);
+                if (afterEntry?.scope !== entry.scope) {
+                  releasedSessions += 1;
+                }
+              }
+            }
+
+            const activeThreadIds = new Set<ThreadId>();
+            for (const entry of (yield* Ref.get(sessions)).values()) {
+              for (const threadId of entry.attachedThreadIds) {
+                activeThreadIds.add(threadId);
+              }
+            }
+            const suggestionIdleMs = Math.max(
+              0,
+              releaseOptions?.minIdleMs ?? DEFAULT_SETTLED_SUGGESTION_IDLE_MS,
+            );
+            const clearedSuggestions = yield* SubscriptionRef.modify(
+              promptSuggestionStore,
+              (current) => {
+                if (current.size === 0) return [0, current] as const;
+                let removed = 0;
+                let next: Map<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>> | undefined;
+                for (const threadId of current.keys()) {
+                  if (activeThreadIds.has(threadId)) continue;
+                  const updatedAt = promptSuggestionUpdatedAt.get(threadId) ?? 0;
+                  if (aggressive || nowMs - updatedAt >= suggestionIdleMs) {
+                    next ??= new Map(current);
+                    next.delete(threadId);
+                    promptSuggestionUpdatedAt.delete(threadId);
+                    removed += 1;
+                  }
+                }
+                if (!aggressive) {
+                  const candidate = next ?? current;
+                  if (candidate.size > SOFT_PROMPT_SUGGESTION_LIMIT) {
+                    const trimmed = next ?? new Map(current);
+                    for (const threadId of trimmed.keys()) {
+                      if (trimmed.size <= SOFT_PROMPT_SUGGESTION_LIMIT) break;
+                      if (activeThreadIds.has(threadId)) continue;
+                      trimmed.delete(threadId);
+                      promptSuggestionUpdatedAt.delete(threadId);
+                      removed += 1;
+                    }
+                    next = trimmed;
+                  }
+                }
+                return [removed, next ?? current] as const;
+              },
+            );
+
+            return {
+              releasedSessions,
+              clearedSuggestions,
+              prunedSubscribers,
+            } satisfies ReleaseSettledMemoryResult;
+          },
+        ),
       } satisfies ProviderSessionManagerV2Shape);
     }),
   );

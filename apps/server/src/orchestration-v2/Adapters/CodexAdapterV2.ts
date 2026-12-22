@@ -10196,6 +10196,93 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ),
               ),
           ),
+          nativeTurnKept: Effect.fn("CodexAdapterV2.nativeTurnKept")(
+            function* (keptInput) {
+              const threadId = yield* getNativeThreadId(keptInput.providerThread);
+              const response = yield* ensureInitialized.pipe(
+                Effect.andThen(client.request("thread/read", { threadId, includeTurns: true })),
+                withAppServerDeadline("thread/read"),
+              );
+              const hasUserMessage = (items: ReadonlyArray<{ readonly type: string }>) =>
+                items.some((item) => item.type === "userMessage");
+              const repeatedCursor = (method: "thread/turns/list" | "thread/items/list") =>
+                CodexErrors.CodexAppServerRequestError.internalError(
+                  "Thread history pagination repeated a cursor.",
+                  undefined,
+                  { method, operation: "decode-payload" },
+                );
+              const turnHasUserMessage = Effect.fnUntraced(function* (turn: {
+                readonly id: string;
+                readonly items: ReadonlyArray<{ readonly type: string }>;
+                readonly itemsView?: "notLoaded" | "summary" | "full";
+              }) {
+                if (hasUserMessage(turn.items)) return true;
+                if (turn.itemsView !== "notLoaded" && turn.itemsView !== "summary") {
+                  return false;
+                }
+                let cursor: string | null = null;
+                const visited = new Set<string | null>();
+                while (true) {
+                  if (visited.has(cursor)) return yield* repeatedCursor("thread/items/list");
+                  visited.add(cursor);
+                  const page: CodexSchema.V2ThreadItemsListResponse = yield* client
+                    .request("thread/items/list", {
+                      threadId,
+                      turnId: turn.id,
+                      cursor,
+                      limit: 100,
+                      sortDirection: "asc",
+                    })
+                    .pipe(withAppServerDeadline("thread/items/list"));
+                  if (page.data.some((entry) => entry.item.type === "userMessage")) {
+                    return true;
+                  }
+                  cursor = page.nextCursor ?? null;
+                  if (cursor === null) return false;
+                }
+              });
+
+              const direct = response.thread.turns.find(
+                (turn) => turn.id === keptInput.nativeTurnId,
+              );
+              if (direct !== undefined) return yield* turnHasUserMessage(direct);
+
+              if (response.thread.historyMode === "paginated") {
+                let cursor: string | null = null;
+                const visited = new Set<string | null>();
+                while (true) {
+                  if (visited.has(cursor)) return yield* repeatedCursor("thread/turns/list");
+                  visited.add(cursor);
+                  const page: CodexSchema.V2ThreadTurnsListResponse = yield* client
+                    .request("thread/turns/list", {
+                      threadId,
+                      cursor,
+                      limit: 100,
+                      sortDirection: "desc",
+                      itemsView: "full",
+                    })
+                    .pipe(withAppServerDeadline("thread/turns/list"));
+                  const paged = page.data.find((turn) => turn.id === keptInput.nativeTurnId);
+                  if (paged !== undefined) return yield* turnHasUserMessage(paged);
+                  cursor = page.nextCursor ?? null;
+                  if (cursor === null) return false;
+                }
+              }
+
+              return false;
+            },
+            (effect, keptInput) =>
+              effect.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterReadThreadSnapshotError({
+                      driver: CODEX_PROVIDER,
+                      providerThreadId: keptInput.providerThread.id,
+                      cause,
+                    }),
+                ),
+              ),
+          ),
           rollbackThread: Effect.fn("CodexAdapterV2.rollbackThread")(
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.providerThread);

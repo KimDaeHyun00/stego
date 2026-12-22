@@ -1,5 +1,8 @@
 import type * as NodeOS from "node:os";
 
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const host = vi.hoisted(() => ({
@@ -178,4 +181,164 @@ describe("readHostPressure", () => {
     advance(100);
     expect(readHostPressure().hold).toBe(true);
   });
+});
+
+describe("readHostPressureDetails", () => {
+  it("reports memory, process heap/rss, and cpu busy metrics alongside the hold decision", async () => {
+    host.totalmem = 8 * GiB;
+    host.freemem = 200 * MiB;
+    host.cpuSnapshots = [cpuSnapshot(1_000, 0), cpuSnapshot(1_000, 100)];
+    const { readHostPressureDetails } = await importHostPressure();
+
+    const warmup = readHostPressureDetails();
+    expect(warmup.hold).toBe(true);
+    expect(warmup.freeBytes).toBe(200 * MiB);
+    expect(warmup.totalBytes).toBe(8 * GiB);
+    expect(warmup.freeRatio).toBeCloseTo((200 * MiB) / (8 * GiB), 6);
+    expect(warmup.heapUsedBytes).toBeGreaterThan(0);
+    expect(warmup.rssBytes).toBeGreaterThan(0);
+    expect(warmup.cpuBusyRatio).toBeNull();
+
+    advance(100);
+    const saturated = readHostPressureDetails();
+    expect(saturated.hold).toBe(true);
+    expect(saturated.cpuBusyRatio).toBe(1);
+    expect(saturated.reason).toContain("free RAM");
+    expect(saturated.reason).toContain("CPU was 100.0% busy");
+  });
+});
+
+describe("waitForHostPressureClear", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  effectIt.effect(
+    "uses zero timers when unheld or idle and wakes all waiters immediately on notifyHostPressureRecheck",
+    () =>
+      Effect.gen(function* () {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const { notifyHostPressureRecheck, waitForHostPressureClear } =
+          yield* Effect.promise(importHostPressure);
+
+        let held = false;
+        let reads = 0;
+        const readPressure = () => {
+          reads += 1;
+          return { hold: held, reason: held ? "memory pressure" : null };
+        };
+
+        // Zero waiters means zero timers and zero extra reads on recheck notifications.
+        notifyHostPressureRecheck();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(reads).toBe(0);
+
+        yield* waitForHostPressureClear({ checkIntervalMs: 5_000, readPressure });
+        expect(vi.getTimerCount()).toBe(0);
+        expect(reads).toBe(1);
+
+        held = true;
+        const waiterA = yield* waitForHostPressureClear({
+          checkIntervalMs: 5_000,
+          readPressure,
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+        const waiterB = yield* waitForHostPressureClear({
+          checkIntervalMs: 5_000,
+          readPressure,
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+
+        // Multiple waiters share a single lightweight monitor timer.
+        expect(vi.getTimerCount()).toBe(1);
+        expect(waiterA.pollUnsafe()).toBeUndefined();
+        expect(waiterB.pollUnsafe()).toBeUndefined();
+
+        // Recheck while still held keeps waiters parked.
+        notifyHostPressureRecheck();
+        yield* Effect.yieldNow;
+        expect(waiterA.pollUnsafe()).toBeUndefined();
+        expect(waiterB.pollUnsafe()).toBeUndefined();
+        expect(vi.getTimerCount()).toBe(1);
+
+        // Clearing pressure and calling notifyHostPressureRecheck wakes all waiters immediately without waiting for timers.
+        held = false;
+        notifyHostPressureRecheck();
+        yield* Fiber.join(waiterA);
+        yield* Fiber.join(waiterB);
+
+        expect(vi.getTimerCount()).toBe(0);
+      }),
+  );
+
+  effectIt.effect(
+    "cleans up waiters and stops the monitor timer immediately upon fiber interruption with zero leaks",
+    () =>
+      Effect.gen(function* () {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const { notifyHostPressureRecheck, waitForHostPressureClear } =
+          yield* Effect.promise(importHostPressure);
+
+        let readsA = 0;
+        let readsB = 0;
+        const readA = () => {
+          readsA += 1;
+          return { hold: true, reason: "held-a" };
+        };
+        const readB = () => {
+          readsB += 1;
+          return { hold: true, reason: "held-b" };
+        };
+
+        const fiberA = yield* waitForHostPressureClear({
+          checkIntervalMs: 1_000,
+          readPressure: readA,
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+        const fiberB = yield* waitForHostPressureClear({
+          checkIntervalMs: 2_000,
+          readPressure: readB,
+        }).pipe(Effect.forkChild({ startImmediately: true }));
+
+        expect(vi.getTimerCount()).toBe(1);
+        expect(readsA).toBe(1);
+        expect(readsB).toBe(1);
+
+        yield* Fiber.interrupt(fiberA);
+        expect(vi.getTimerCount()).toBe(1);
+
+        yield* Fiber.interrupt(fiberB);
+        expect(vi.getTimerCount()).toBe(0);
+
+        // Advancing timers and sending recheck signals must not invoke any interrupted waiter.
+        vi.advanceTimersByTime(60_000);
+        notifyHostPressureRecheck();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(readsA).toBe(1);
+        expect(readsB).toBe(1);
+      }),
+  );
+
+  effectIt.effect(
+    "shares a single host pressure read across concurrent default-reader waiters",
+    () =>
+      Effect.gen(function* () {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        host.totalmem = 8 * GiB;
+        host.freemem = 200 * MiB;
+        const { waitForHostPressureClear } = yield* Effect.promise(importHostPressure);
+
+        const waiter1 = yield* waitForHostPressureClear({ checkIntervalMs: 1_000 }).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const waiter2 = yield* waitForHostPressureClear({ checkIntervalMs: 1_000 }).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+        expect(vi.getTimerCount()).toBe(1);
+
+        host.freemem = 4 * GiB;
+        vi.advanceTimersByTime(1_000);
+
+        yield* Fiber.join(waiter1);
+        yield* Fiber.join(waiter2);
+        expect(vi.getTimerCount()).toBe(0);
+      }),
+  );
 });

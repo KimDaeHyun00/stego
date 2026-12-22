@@ -94,6 +94,7 @@ export const PoolMemberState = Schema.Struct({
   effectiveUsedFraction: Schema.Number,
   windows: Schema.Array(PoolMemberUsageWindow).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   cooldown: Schema.optionalKey(PoolMemberCooldown),
+  inFlight: Schema.optionalKey(Schema.Number),
 });
 export type PoolMemberState = typeof PoolMemberState.Type;
 

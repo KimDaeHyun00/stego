@@ -1,4 +1,10 @@
-import type { ClaudeSettings, ProviderInstanceEnvironment } from "@stego-dev/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Synchronous SHA-256 digest for deterministic case-insensitive-safe profile paths.
+import * as NodeCrypto from "node:crypto";
+import type {
+  ClaudeSettings,
+  ProviderInstanceEnvironment,
+  ProviderInstanceId,
+} from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -15,6 +21,16 @@ import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
+
+/** Hashes the instance ID so case-only differences stay separate on case-insensitive filesystems. */
+export const resolveIsolatedClaudeHomePath = Effect.fn("resolveIsolatedClaudeHomePath")(function* (
+  stateDir: string,
+  instanceId: ProviderInstanceId,
+): Effect.fn.Return<string, never, Path.Path> {
+  const path = yield* Path.Path;
+  const key = NodeCrypto.createHash("sha256").update(instanceId, "utf8").digest("hex");
+  return path.resolve(path.join(stateDir, "providers", "claude", key));
+});
 
 export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,

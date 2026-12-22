@@ -3,6 +3,7 @@ import {
   ANTIGRAVITY_DEFAULT_MODEL,
   AntigravitySettings,
   ProviderDriverKind,
+  type ProviderAuthMethod,
   type ProviderInstallState,
   ProviderSetupError,
   RuntimeMode,
@@ -51,6 +52,12 @@ import {
   makeAntigravityTextGeneration,
 } from "../../textGeneration/AntigravityTextGeneration.ts";
 import { makeAntigravityAuth, type AntigravityAuth } from "../AntigravityAuth.ts";
+import {
+  ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+  clearProfileAntigravityTokens,
+  importLocalAgyLoginIntoProfile,
+  readProfileAntigravityEmail,
+} from "../AntigravityNativeLogin.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { isLauncherExecutable } from "../localBinaryProbe.ts";
 import { brokenRuntimeError } from "../providerCompatibility.ts";
@@ -123,6 +130,22 @@ const encodeRememberedRuntimeModes = Schema.encodeSync(RememberedRuntimeModes);
 const REFRESH_FAILED =
   "Could not refresh Antigravity models. The previous model list is unchanged.";
 const PYTHON_SOCKS_REQUIRED = "python-socks is required to use a SOCKS proxy";
+
+const ANTIGRAVITY_PERSONAL_AUTH_METHODS: ReadonlyArray<ProviderAuthMethod> = [
+  {
+    id: "oauth-personal",
+    name: "Sign in with Google",
+    description: "Sign in to a Google account in an isolated Antigravity profile.",
+    type: "agent",
+  },
+  {
+    id: ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+    name: "Import current agy CLI login",
+    description:
+      "Copy your existing local agy CLI sign-in into this isolated profile without browser OAuth.",
+    type: "agent",
+  },
+];
 
 const INSTALLING_PHASES: ReadonlySet<ProviderInstallState["phase"]> = new Set([
   "downloading",
@@ -940,9 +963,32 @@ export const AntigravityDriver: ProviderDriver<
         Effect.suspend(() => provider.onSignedIn).pipe(
           Effect.andThen(publishCatalog(started, runtime)),
         ),
-      onSignedOut: Effect.suspend(() => provider.onSignedOut),
+      onSignedOut: Effect.suspend(() =>
+        clearProfileAntigravityTokens(profileDirectory).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.andThen(provider.onSignedOut),
+        ),
+      ),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
+      ...(auth.authMethod === "oauth-personal"
+        ? {
+            methods: ANTIGRAVITY_PERSONAL_AUTH_METHODS,
+            importLocalLogin: () =>
+              importLocalAgyLoginIntoProfile({
+                instanceId,
+                profileDirectory,
+                userHome,
+                platform: hostPlatform,
+                env: processEnvironment,
+              }).pipe(
+                Effect.provideService(FileSystem.FileSystem, fileSystem),
+                Effect.provideService(Path.Path, path),
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              ),
+          }
+        : {}),
     });
 
     // Health checks must not open an ACP session; PATH agy only runs a cached --version / acp --help probe.
@@ -1122,6 +1168,14 @@ export const AntigravityDriver: ProviderDriver<
           Effect.catch(() => Effect.logWarning("Could not save Antigravity permission modes.")),
         ),
       ...(rememberedMetadata ? { rememberedMetadata } : {}),
+      ...(antigravityAuthUsesBrowser(auth.authMethod)
+        ? {
+            readProfileEmail: readProfileAntigravityEmail(profileDirectory).pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            ),
+          }
+        : {}),
       supportsTextGeneration: isAntigravityTextGenerationAvailable(profileDirectory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),

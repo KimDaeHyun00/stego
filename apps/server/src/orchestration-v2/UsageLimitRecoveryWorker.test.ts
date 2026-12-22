@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   ProviderDriverKind,
   ProviderFailoverChainId,
@@ -137,6 +138,8 @@ it.effect("a pooled thread continues on a sibling after its snooze, with auto-re
         Queue.offer(resolutions, input).pipe(
           Effect.as({ instanceId: targetInstanceId, reason: "policy" as const }),
         ),
+      acquireTurn: () => Effect.void,
+      releaseTurn: () => Effect.void,
       reportUsageLimit: (input) => Queue.offer(reports, input).pipe(Effect.asVoid),
       reportRpmLimit: () => Effect.void,
       reportSuccess: () => Effect.void,
@@ -217,6 +220,8 @@ it.effect("exhausted pooled recovery advances a cross-provider chain with a hand
               : Effect.succeed({ instanceId: targetInstanceId, reason: "policy" as const }),
           ),
         ),
+      acquireTurn: () => Effect.void,
+      releaseTurn: () => Effect.void,
       reportUsageLimit: () => Effect.void,
       reportRpmLimit: () => Effect.void,
       reportSuccess: () => Effect.void,
@@ -290,6 +295,84 @@ it.effect("exhausted pooled recovery advances a cross-provider chain with a hand
       });
     }).pipe(Effect.provide(layer));
   }),
+);
+
+it.effect(
+  "a pooled thread without usageLimitResetAt reports rpm cooldown and switches to a sibling",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      const targetInstanceId = ProviderInstanceId.make("claudeAgent_work");
+      const thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
+        ...failedThread(0, -HOUR_MS),
+        usageLimitResetAt: null,
+      };
+      const rpmReports = yield* Queue.unbounded<{
+        readonly instanceId: ProviderInstanceId;
+        readonly untilMs?: number;
+      }>();
+      const quotaReports = yield* Queue.unbounded<{
+        readonly instanceId: ProviderInstanceId;
+        readonly resetAtMs?: number;
+      }>();
+      const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+      const poolService = PoolService.PoolService.of({
+        resolveInstance: () =>
+          Effect.succeed({ instanceId: targetInstanceId, reason: "policy" as const }),
+        acquireTurn: () => Effect.void,
+        releaseTurn: () => Effect.void,
+        reportUsageLimit: (input) => Queue.offer(quotaReports, input).pipe(Effect.asVoid),
+        reportRpmLimit: (input) => Queue.offer(rpmReports, input).pipe(Effect.asVoid),
+        reportSuccess: () => Effect.void,
+        releaseAffinity: () => Effect.void,
+        listPoolStates: Effect.succeed({ pools: [] }),
+      });
+      const layer = UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Scheduler.layer,
+            Layer.succeed(PoolService.PoolService, poolService),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getLimitRecoveryCandidates: () => Effect.succeed([thread]),
+              getLimitRecoveryWakeAt: () => Effect.succeed(null),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: (command) =>
+                Queue.offer(dispatched, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed({
+                autoResumeLimitedThreads: false,
+                snoozeLimitedThreads: false,
+                providerPools: {
+                  [thread.modelSelection!.poolId!]: {
+                    enabled: true,
+                    autoFailover: true,
+                    driver: ProviderDriverKind.make("claudeAgent"),
+                  },
+                },
+              } as never),
+              streamChanges: Stream.never,
+            }),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        yield* TestClock.adjust("5 seconds");
+        const command = yield* Queue.take(dispatched);
+        assert.equal(command.type, "message.dispatch");
+        if (command.type !== "message.dispatch") return;
+        assert.equal(command.usageLimitContinuationOfRunId, thread.latestRunId);
+        assert.equal(command.modelSelection?.instanceId, targetInstanceId);
+        assert.equal(command.modelSelection?.poolId, thread.modelSelection?.poolId);
+        assert.include(command.commandId, ":no-reset:");
+        assert.deepEqual(yield* Queue.take(rpmReports), {
+          instanceId: thread.latestRunProviderInstanceId!,
+        });
+        assert.equal(yield* Queue.size(quotaReports), 0);
+      }).pipe(Effect.provide(layer));
+    }),
 );
 
 describe("limitRecoveryCommand arming", () => {
@@ -563,4 +646,198 @@ describe("decidePoolFailover", () => {
     });
     assert.equal(decision.type, "reset_wait");
   });
+
+  it("switches to a pool sibling even when providerResetAtMs is missing", () => {
+    const decision = decidePoolFailover({
+      ...base,
+      providerResetAtMs: undefined,
+      resolution: { type: "resolved", instanceId: instanceB },
+      continuationKeyMatches: true,
+    });
+    assert.deepEqual(decision, {
+      type: "switch",
+      transition: "restart_and_resume",
+      targetModelSelection: { ...modelSelection, instanceId: instanceB },
+    });
+  });
+
+  it("advances to the next chain hop when providerResetAtMs is missing and current pool is exhausted", () => {
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const codexInstance = ProviderInstanceId.make("codex");
+    const chainId = ProviderFailoverChainId.make("chain_no_reset");
+    const decision = decidePoolFailover({
+      ...base,
+      providerResetAtMs: undefined,
+      resolution: { type: "exhausted", nextAvailableAtMs: null },
+      continuationKeyMatches: undefined,
+      chain: {
+        chainId,
+        enabled: true,
+        currentHopIndex: 0,
+        hops: [{ poolId }, { poolId: codexPoolId }],
+        resolutions: [
+          {
+            type: "resolved",
+            hopIndex: 1,
+            instanceId: codexInstance,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5-codex",
+            poolId: codexPoolId,
+          },
+        ],
+      },
+    });
+    assert.deepEqual(decision, {
+      type: "switch",
+      transition: "create_with_handoff",
+      targetModelSelection: {
+        instanceId: codexInstance,
+        model: "gpt-5-codex",
+        poolId: codexPoolId,
+        chainId,
+        chainHopIndex: 1,
+      },
+    });
+  });
+
+  it("waits on pool availability when providerResetAtMs is missing and pool reports nextAvailableAtMs", () => {
+    const decision = decidePoolFailover({
+      ...base,
+      providerResetAtMs: undefined,
+      resolution: { type: "exhausted", nextAvailableAtMs: nowMs + 15_000 },
+      continuationKeyMatches: undefined,
+    });
+    assert.deepEqual(decision, {
+      type: "reset_wait",
+      waitUntilMs: nowMs + 15_000,
+      waitSource: "pool_availability",
+    });
+  });
+
+  it("returns missing_provider_reset only when providerResetAtMs and every fallback wait are absent", () => {
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    const decision = decidePoolFailover({
+      ...base,
+      providerResetAtMs: undefined,
+      resolution: { type: "exhausted", nextAvailableAtMs: null },
+      continuationKeyMatches: undefined,
+      chain: {
+        chainId: ProviderFailoverChainId.make("chain_no_wait"),
+        enabled: true,
+        currentHopIndex: 0,
+        hops: [{ poolId }, { poolId: codexPoolId }],
+        resolutions: [{ type: "unavailable", hopIndex: 1, nextAvailableAtMs: null }],
+      },
+    });
+    assert.deepEqual(decision, {
+      type: "none",
+      reason: "missing_provider_reset",
+    });
+  });
+
+  it.effect(
+    "fails over an Antigravity pooled thread to a sibling account when QUOTA_EXHAUSTED hits",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(nowMs);
+        const antigravityPoolId = ProviderPoolId.make("antigravity_pool");
+        const primaryAccount = ProviderInstanceId.make("antigravity");
+        const secondaryAccount = ProviderInstanceId.make("antigravity_account_2");
+        const failedAt = DateTime.makeUnsafe(nowMs);
+        const resetAtIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs + 5 * HOUR_MS));
+        const modelSelection = {
+          instanceId: primaryAccount,
+          model: ANTIGRAVITY_DEFAULT_MODEL,
+          poolId: antigravityPoolId,
+        } as const;
+        const thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
+          id: ThreadId.make("thread:antigravity-limited"),
+          status: "failed",
+          lastErrorClass: "usage_limit",
+          usageLimitResetAt: resetAtIso,
+          latestRunId: RunId.make("run:antigravity-quota"),
+          providerInstanceId: primaryAccount,
+          modelSelection,
+          latestRunProviderInstanceId: primaryAccount,
+          latestRunModelSelection: modelSelection,
+          latestRunCompletedAt: failedAt,
+          updatedAt: failedAt,
+          archivedAt: null,
+          settledOverride: null,
+          pendingRuntimeRequest: null,
+          limitRecovery: null,
+          snoozedUntil: null,
+        };
+        const quotaReports = yield* Queue.unbounded<{
+          readonly instanceId: ProviderInstanceId;
+          readonly resetAtMs?: number;
+        }>();
+        const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+        const poolService = PoolService.PoolService.of({
+          resolveInstance: (input) =>
+            input.poolId === antigravityPoolId
+              ? Effect.succeed({ instanceId: secondaryAccount, reason: "policy" as const })
+              : Effect.fail(
+                  new PooldClient.PoolExhausted({
+                    poolId: input.poolId,
+                    threadId: input.threadId,
+                    nextAvailableAtMs: null,
+                  }),
+                ),
+          acquireTurn: () => Effect.void,
+          releaseTurn: () => Effect.void,
+          reportUsageLimit: (input) => Queue.offer(quotaReports, input).pipe(Effect.asVoid),
+          reportRpmLimit: () => Effect.void,
+          reportSuccess: () => Effect.void,
+          releaseAffinity: () => Effect.void,
+          listPoolStates: Effect.succeed({ pools: [] }),
+        });
+        const layer = UsageLimitRecoveryWorker.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Scheduler.layer,
+              Layer.succeed(PoolService.PoolService, poolService),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getLimitRecoveryCandidates: () => Effect.succeed([thread]),
+                getLimitRecoveryWakeAt: () => Effect.succeed(null),
+              }),
+              Layer.mock(ThreadManagement.ThreadManagementService)({
+                dispatch: (command) =>
+                  Queue.offer(dispatched, command).pipe(
+                    Effect.as({ sequence: 1, storedEvents: [] }),
+                  ),
+              }),
+              Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+              Layer.mock(ServerSettings.ServerSettingsService)({
+                getSettings: Effect.succeed({
+                  autoResumeLimitedThreads: false,
+                  snoozeLimitedThreads: false,
+                  providerPools: {
+                    [antigravityPoolId]: {
+                      enabled: true,
+                      autoFailover: true,
+                      driver: ProviderDriverKind.make("antigravity"),
+                    },
+                  },
+                } as never),
+                streamChanges: Stream.never,
+              }),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          yield* TestClock.adjust("5 seconds");
+          const report = yield* Queue.take(quotaReports);
+          assert.equal(report.instanceId, primaryAccount);
+          assert.equal(report.resetAtMs, Date.parse(resetAtIso));
+          const command = yield* Queue.take(dispatched);
+          assert.equal(command.type, "message.dispatch");
+          if (command.type !== "message.dispatch") return;
+          assert.equal(command.usageLimitContinuationOfRunId, thread.latestRunId);
+          assert.equal(command.modelSelection?.instanceId, secondaryAccount);
+          assert.equal(command.modelSelection?.poolId, antigravityPoolId);
+          assert.equal(command.modelSelection?.model, ANTIGRAVITY_DEFAULT_MODEL);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
 });

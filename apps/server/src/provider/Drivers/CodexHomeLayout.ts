@@ -1,4 +1,10 @@
-import { ProviderDriverKind, type CodexSettings } from "@stego-dev/contracts";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Synchronous SHA-256 digest for deterministic case-insensitive-safe profile paths.
+import * as NodeCrypto from "node:crypto";
+import {
+  ProviderDriverKind,
+  type CodexSettings,
+  type ProviderInstanceId,
+} from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -52,6 +58,18 @@ function resolveHomePath(path: Path.Path, home: string, value: string | undefine
     value && value.trim().length > 0 ? expandHomePath(value, home) : path.join(home, ".codex");
   return path.resolve(expanded);
 }
+
+/** Hashes the instance ID so case-only differences stay separate on case-insensitive filesystems. */
+export const resolveIsolatedCodexShadowHomePath = Effect.fn("resolveIsolatedCodexShadowHomePath")(
+  function* (
+    stateDir: string,
+    instanceId: ProviderInstanceId,
+  ): Effect.fn.Return<string, never, Path.Path> {
+    const path = yield* Path.Path;
+    const key = NodeCrypto.createHash("sha256").update(instanceId, "utf8").digest("hex");
+    return path.resolve(path.join(stateDir, "providers", "codex", key));
+  },
+);
 
 export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(function* (
   config: CodexSettings,

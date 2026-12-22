@@ -432,6 +432,13 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
+export const AccountSwitchRunningSessionsPolicy = Schema.Literals([
+  "restart-idle",
+  "keep-running",
+  "prompt",
+]);
+export type AccountSwitchRunningSessionsPolicy = typeof AccountSwitchRunningSessionsPolicy.Type;
+
 export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
@@ -651,6 +658,9 @@ export const ClientSettingsSchema = Schema.Struct({
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
   mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  accountSwitchRunningSessions: AccountSwitchRunningSessionsPolicy.pipe(
+    Schema.withDecodingDefault(Effect.succeed("restart-idle" as const)),
+  ),
 });
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
@@ -759,9 +769,15 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
   );
 }
 
+export const ProviderProfileMode = Schema.Literals(["default", "isolated"]);
+export type ProviderProfileMode = typeof ProviderProfileMode.Type;
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    profileMode: Schema.optionalKey(ProviderProfileMode).pipe(
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     enabled: Schema.Boolean.pipe(
@@ -840,6 +856,9 @@ const InstanceIdleCompaction = Schema.Literals(
 
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
+    profileMode: Schema.optionalKey(ProviderProfileMode).pipe(
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
@@ -2552,5 +2571,6 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
+  accountSwitchRunningSessions: Schema.optionalKey(AccountSwitchRunningSessionsPolicy),
 });
 export type ClientSettingsPatch = typeof ClientSettingsPatch.Type;

@@ -170,3 +170,36 @@ it("keeps Korean settings navigation discoverable at narrow widths", async () =>
   expect(document.activeElement).toBe(search.element());
   await expect.element(screen.getByRole("button", { name: "일반" })).toBeVisible();
 });
+
+it("renders AI Provider Accounts with an Optional badge above Providers", async () => {
+  await page.viewport(1024, 700);
+  setup([]);
+  await using screen = await render(
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/accounts" />
+    </SidebarProvider>,
+    { router: "/settings/accounts" },
+  );
+
+  const accountsButton = screen.container.querySelector<HTMLElement>(
+    "[data-settings-section='/settings/accounts']",
+  );
+  const providersButton = screen.container.querySelector<HTMLElement>(
+    "[data-settings-section='/settings/providers']",
+  );
+  expect(accountsButton).not.toBeNull();
+  expect(providersButton).not.toBeNull();
+  expect(accountsButton?.textContent).toContain("AI Provider Accounts");
+  expect(accountsButton?.textContent).toContain("Optional");
+  expect(accountsButton?.getAttribute("aria-current")).toBe("page");
+  expect(
+    Boolean(
+      accountsButton &&
+      providersButton &&
+      (accountsButton.compareDocumentPosition(providersButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0,
+    ),
+  ).toBe(true);
+  expect(accountsButton!.scrollWidth).toBeLessThanOrEqual(accountsButton!.clientWidth + 1);
+});

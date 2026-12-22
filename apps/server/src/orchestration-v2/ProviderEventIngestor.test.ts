@@ -32,6 +32,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
@@ -47,6 +48,7 @@ import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as PoolService from "../pool/PoolService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 import { makeProviderFailure } from "@stego-dev/provider-core/server/failure";
@@ -2067,4 +2069,299 @@ it.effect.each([
     assert.isTrue(Exit.isSuccess(exit));
     assert.deepEqual(persisted, route === "write" ? [providerTurnId] : []);
   }).pipe(Effect.provide(layerFailingWrites([lockTimeout, lockTimeout]))),
+);
+
+it("classifies short-window and 429/retryable usage_limit failures as RPM limits", () => {
+  const nowMs = Date.parse("2026-10-19T12:00:00.000Z");
+  assert.isTrue(
+    ProviderEventIngestor.isRpmRateLimitFailure(
+      {
+        message: "Limit reached",
+        code: null,
+        retryable: false,
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000)),
+      },
+      nowMs,
+    ),
+  );
+  assert.isFalse(
+    ProviderEventIngestor.isRpmRateLimitFailure(
+      {
+        message: "Rate limit reached; try again in 5 hours",
+        code: "rate_limited",
+        retryable: true,
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 5 * 60 * 60_000)),
+      },
+      nowMs,
+    ),
+  );
+  assert.isTrue(
+    ProviderEventIngestor.isRpmRateLimitFailure(
+      {
+        message: "Temporary limit",
+        code: null,
+        retryable: true,
+        resetAt: null,
+      },
+      nowMs,
+    ),
+  );
+  assert.isTrue(
+    ProviderEventIngestor.isRpmRateLimitFailure(
+      {
+        message: "Slow down",
+        code: "api_error_429",
+        retryable: false,
+        resetAt: null,
+      },
+      nowMs,
+    ),
+  );
+  assert.isTrue(
+    ProviderEventIngestor.isRpmRateLimitFailure(
+      {
+        message: "HTTP 429 Too Many Requests: exceeded requests per minute",
+        code: null,
+        retryable: false,
+        resetAt: null,
+      },
+      nowMs,
+    ),
+  );
+  assert.isFalse(
+    ProviderEventIngestor.isRpmRateLimitFailure(
+      {
+        message: "Weekly plan quota exhausted.",
+        code: "quota_exceeded",
+        retryable: false,
+        resetAt: null,
+      },
+      nowMs,
+    ),
+  );
+});
+
+it.effect(
+  "routes turn.terminal pool signals to releaseTurn, reportRpmLimit, reportUsageLimit, and reportSuccess",
+  () =>
+    Effect.gen(function* () {
+      const released = yield* Queue.unbounded<{ readonly threadId: string }>();
+      const rpmReports = yield* Queue.unbounded<{
+        readonly instanceId: ProviderInstanceId;
+        readonly untilMs?: number;
+      }>();
+      const quotaReports = yield* Queue.unbounded<{
+        readonly instanceId: ProviderInstanceId;
+        readonly resetAtMs?: number;
+      }>();
+      const successes = yield* Queue.unbounded<{ readonly instanceId: ProviderInstanceId }>();
+
+      const poolService = PoolService.PoolService.of({
+        resolveInstance: () =>
+          Effect.succeed({ instanceId: modelSelection.instanceId, reason: "policy" as const }),
+        acquireTurn: () => Effect.void,
+        releaseTurn: (input) => Queue.offer(released, input).pipe(Effect.asVoid),
+        reportRpmLimit: (input) => Queue.offer(rpmReports, input).pipe(Effect.asVoid),
+        reportUsageLimit: (input) => Queue.offer(quotaReports, input).pipe(Effect.asVoid),
+        reportSuccess: (input) => Queue.offer(successes, input).pipe(Effect.asVoid),
+        releaseAffinity: () => Effect.void,
+        listPoolStates: Effect.succeed({ pools: [] }),
+      });
+
+      const layerWithPool = Layer.mergeAll(
+        layerTest,
+        Layer.succeed(PoolService.PoolService, poolService),
+      );
+
+      yield* Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const nowMs = DateTime.toEpochMillis(now);
+        const eventSink = yield* EventSink.EventSinkV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const threadEvent = yield* threadCreatedEvent(now);
+        const threadId = threadEvent.threadId;
+        yield* eventSink.write({ events: [threadEvent] });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        const providerThreadId = idAllocator.derive.providerThread({
+          driver: CODEX_DRIVER,
+          nativeThreadId: "native-pool-signals",
+        });
+        const makeTurnId = (suffix: string) =>
+          idAllocator.derive.providerTurn({
+            driver: CODEX_DRIVER,
+            nativeTurnId: `turn-pool-signals-${suffix}`,
+          });
+
+        // 1. Short-window usage_limit (<= 5 min) -> releaseTurn + reportRpmLimit
+        const shortResetAt = DateTime.formatIso(DateTime.makeUnsafe(nowMs + 90_000));
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "turn.terminal",
+            driver: CODEX_DRIVER,
+            providerThreadId,
+            providerTurnId: makeTurnId("rpm-short"),
+            runOrdinal: 1,
+            failureItemOrdinal: 101,
+            status: "failed",
+            failure: makeProviderFailure({
+              message: "Rate limit hit",
+              code: "rate_limited",
+              class: "usage_limit",
+              resetAt: shortResetAt,
+            }),
+            threadDisposition: "reusable",
+          },
+        });
+        assert.deepEqual(yield* Queue.take(released), { threadId });
+        assert.deepEqual(yield* Queue.take(rpmReports), {
+          instanceId: modelSelection.instanceId,
+          untilMs: Date.parse(shortResetAt),
+        });
+        assert.equal(yield* Queue.size(quotaReports), 0);
+
+        // 2. Missing resetAt + 429 message -> releaseTurn + reportRpmLimit (no untilMs)
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "turn.terminal",
+            driver: CODEX_DRIVER,
+            providerThreadId,
+            providerTurnId: makeTurnId("rpm-429"),
+            runOrdinal: 2,
+            failureItemOrdinal: 102,
+            status: "failed",
+            failure: makeProviderFailure({
+              message: "HTTP 429 Too Many Requests",
+              code: null,
+              class: "usage_limit",
+              retryable: false,
+            }),
+            threadDisposition: "reusable",
+          },
+        });
+        assert.deepEqual(yield* Queue.take(released), { threadId });
+        assert.deepEqual(yield* Queue.take(rpmReports), {
+          instanceId: modelSelection.instanceId,
+        });
+        assert.equal(yield* Queue.size(quotaReports), 0);
+
+        // 3. Long-horizon quota exhaustion (5 hours) -> releaseTurn + reportUsageLimit
+        const longResetAt = DateTime.formatIso(DateTime.makeUnsafe(nowMs + 5 * 60 * 60_000));
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "turn.terminal",
+            driver: CODEX_DRIVER,
+            providerThreadId,
+            providerTurnId: makeTurnId("quota-long"),
+            runOrdinal: 3,
+            failureItemOrdinal: 103,
+            status: "failed",
+            failure: makeProviderFailure({
+              message: "5-hour plan usage limit reached",
+              code: "usage_limit_reached",
+              class: "usage_limit",
+              resetAt: longResetAt,
+            }),
+            threadDisposition: "reusable",
+          },
+        });
+        assert.deepEqual(yield* Queue.take(released), { threadId });
+        assert.deepEqual(yield* Queue.take(quotaReports), {
+          instanceId: modelSelection.instanceId,
+          resetAtMs: Date.parse(longResetAt),
+        });
+        assert.equal(yield* Queue.size(rpmReports), 0);
+
+        // 4. Completed turn (no pending user_input, storedEvents empty) -> releaseTurn + reportSuccess
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "turn.terminal",
+            driver: CODEX_DRIVER,
+            providerThreadId,
+            providerTurnId: makeTurnId("completed"),
+            runOrdinal: 4,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        });
+        assert.deepEqual(yield* Queue.take(released), { threadId });
+        assert.deepEqual(yield* Queue.take(successes), {
+          instanceId: modelSelection.instanceId,
+        });
+
+        // 5. Interrupted turn -> releaseTurn only
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          event: {
+            type: "turn.terminal",
+            driver: CODEX_DRIVER,
+            providerThreadId,
+            providerTurnId: makeTurnId("interrupted"),
+            runOrdinal: 5,
+            status: "interrupted",
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        });
+        assert.deepEqual(yield* Queue.take(released), { threadId });
+        assert.equal(yield* Queue.size(successes), 0);
+        assert.equal(yield* Queue.size(rpmReports), 0);
+        assert.equal(yield* Queue.size(quotaReports), 0);
+
+        // 6. Antigravity QUOTA_EXHAUSTED without resetAt (retryable: true) -> reportUsageLimit, not RPM
+        const antigravityInstanceId = ProviderInstanceId.make("antigravity");
+        const antigravityDriver = ProviderDriverKind.make("antigravity");
+        const antigravityThreadId = idAllocator.derive.providerThread({
+          driver: antigravityDriver,
+          nativeThreadId: "native-antigravity-quota",
+        });
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: antigravityInstanceId,
+          threadId,
+          event: {
+            type: "turn.terminal",
+            driver: antigravityDriver,
+            providerThreadId: antigravityThreadId,
+            providerTurnId: idAllocator.derive.providerTurn({
+              driver: antigravityDriver,
+              nativeTurnId: "turn-antigravity-quota-no-reset",
+            }),
+            runOrdinal: 6,
+            failureItemOrdinal: 106,
+            status: "failed",
+            failure: makeProviderFailure({
+              message: "Antigravity model quota exhausted for this account.",
+              code: "QUOTA_EXHAUSTED",
+              class: "usage_limit",
+              retryable: true,
+            }),
+            threadDisposition: "reusable",
+          },
+        });
+        assert.deepEqual(yield* Queue.take(released), { threadId });
+        assert.deepEqual(yield* Queue.take(quotaReports), {
+          instanceId: antigravityInstanceId,
+        });
+        assert.equal(yield* Queue.size(rpmReports), 0);
+      }).pipe(Effect.provide(Layer.fresh(layerWithPool)));
+    }),
 );

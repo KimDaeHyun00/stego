@@ -1,9 +1,11 @@
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
+import * as Semaphore from "effect/Semaphore";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import { resolveSymlinkTarget } from "@stego-dev/shared/symlink";
 
@@ -13,10 +15,52 @@ export const isWindowsRenameLock = (error: PlatformError.PlatformError) => {
   return code === "EBUSY" || code === "EPERM" || code === "EACCES";
 };
 
-// Bound denial delays to about two seconds because settings saves hold their write lock.
+// Bound denial delays to under two seconds because settings saves hold their write lock.
 const LOCKED_RENAME_RETRIES = 20;
-const LOCKED_RENAME_RETRY_DELAY = "100 millis";
+const LOCKED_RENAME_BASE_DELAY_MS = 25;
+const LOCKED_RENAME_MAX_DELAY_MS = 100;
 const CHUNK_WRITE_LENGTH = 1 << 20;
+
+const lockedRenameRetryDelay = (retry: number): Duration.Duration =>
+  Duration.millis(Math.min(LOCKED_RENAME_MAX_DELAY_MS, LOCKED_RENAME_BASE_DELAY_MS * (retry + 1)));
+
+interface PathLockEntry {
+  readonly semaphore: Semaphore.Semaphore;
+  users: number;
+}
+
+// Per-path in-process mutex prevents same-process concurrent saves from racing on Windows renames.
+// Entries are deleted as soon as the last queued writer finishes so the map cannot leak.
+const pathWriteLocks = new Map<string, PathLockEntry>();
+
+const withPathWriteLock = <A, E, R>(
+  lockKey: string,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.acquireUseRelease(
+    Effect.flatMap(Semaphore.make(1), (candidate) =>
+      Effect.sync(() => {
+        const existing = pathWriteLocks.get(lockKey);
+        if (existing !== undefined) {
+          existing.users += 1;
+          return existing.semaphore;
+        }
+        pathWriteLocks.set(lockKey, { semaphore: candidate, users: 1 });
+        return candidate;
+      }),
+    ),
+    (semaphore) => semaphore.withPermit(effect),
+    () =>
+      Effect.sync(() => {
+        const existing = pathWriteLocks.get(lockKey);
+        if (existing === undefined) return;
+        if (existing.users <= 1) {
+          pathWriteLocks.delete(lockKey);
+        } else {
+          existing.users -= 1;
+        }
+      }),
+  );
 
 // Saves keep the replaced file's mode and create new files owner-only; chmod, since the umask narrows an open mode.
 const replacedMode = (fs: FileSystem.FileSystem, targetPath: string) =>
@@ -34,99 +78,117 @@ const isUnsupportedSync = (error: PlatformError.PlatformError) => {
 };
 
 /** Resolves symlink targets before renaming so writes preserve the link. Iterable contents stream in bounded batches. */
-export const writeFileStringAtomically = (input: {
-  readonly filePath: string;
-  readonly contents: string | Iterable<string>;
-}) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const platform = yield* HostProcess.Platform;
-      const targetPath = yield* resolveSymlinkTarget(input.filePath);
-      const targetDirectory = path.dirname(targetPath);
+export const writeFileStringAtomically = Effect.fn("atomicWrite.writeFileStringAtomically")(
+  function* (input: { readonly filePath: string; readonly contents: string | Iterable<string> }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const platform = yield* HostProcess.Platform;
+    const targetPath = yield* resolveSymlinkTarget(input.filePath);
+    const resolvedTarget = path.resolve(targetPath);
+    const lockKey = platform === "win32" ? resolvedTarget.toLowerCase() : resolvedTarget;
 
-      yield* fs.makeDirectory(targetDirectory, { recursive: true });
-      // Cleanup failure must not fail a write that already landed.
-      const tempDirectory = yield* Effect.acquireRelease(
-        fs.makeTempDirectory({
-          directory: targetDirectory,
-          prefix: "t3-write-",
-        }),
-        (directory) => fs.remove(directory, { recursive: true }).pipe(Effect.ignore({ log: true })),
-      );
-      const tempPath = path.join(tempDirectory, "contents.tmp");
-
-      // One write-only handle: a reopen fails when the umask or the chmod drops access.
-      // Without the sync, a crash soon after the rename can leave the target empty.
-      // Closed before the rename, which Windows refuses for open files.
-      yield* Effect.scoped(
+    return yield* withPathWriteLock(
+      lockKey,
+      Effect.scoped(
         Effect.gen(function* () {
-          const file = yield* fs.open(tempPath, { flag: "w" });
-          const encoder = new TextEncoder();
-          const contents = input.contents;
-          if (typeof contents === "string") {
-            yield* file.writeAll(encoder.encode(contents));
-          } else {
-            let batch: string[] = [];
-            let batchLength = 0;
-            for (const chunk of contents) {
-              batch.push(chunk);
-              batchLength += chunk.length;
-              if (batchLength < CHUNK_WRITE_LENGTH) continue;
-              yield* file.writeAll(encoder.encode(batch.join("")));
-              batch = [];
-              batchLength = 0;
-            }
-            if (batchLength > 0) yield* file.writeAll(encoder.encode(batch.join("")));
-          }
-          if (platform !== "win32") {
-            yield* fs.chmod(tempPath, yield* replacedMode(fs, targetPath));
-          }
-          yield* file.sync;
-        }),
-      );
-      if (platform !== "win32") {
-        yield* fs.rename(tempPath, targetPath);
-        // Persists the rename. A directory without read access cannot be opened to sync, and
-        // replacing in one needs only write and search access, so that save stands.
-        return yield* fs.open(targetDirectory, { flag: "r" }).pipe(
-          Effect.flatMap((directory) => directory.sync),
-          Effect.scoped,
-          Effect.catchIf(
-            (error) => error.reason._tag === "PermissionDenied" || isUnsupportedSync(error),
-            (error) => Effect.logWarning(error),
-          ),
-        );
-      }
+          const targetDirectory = path.dirname(targetPath);
 
-      // Stop retrying if another save changes the target; read-only targets also return permanent EPERM.
-      const targetVersion = fs.stat(targetPath).pipe(
-        Effect.map((info) => ({
-          id: `${Option.getOrUndefined(info.ino)}:${info.size}:${Option.getOrUndefined(info.mtime)?.getTime()}`,
-          readOnly: (info.mode & 0o200) === 0,
-        })),
-        Effect.catchIf(
-          (error) => error.reason._tag === "NotFound",
-          () => Effect.succeed({ id: "missing", readOnly: false }),
-        ),
-        Effect.option,
-      );
-      const before = yield* targetVersion;
-      const firstAttempt = yield* Effect.result(fs.rename(tempPath, targetPath));
-      if (Result.isSuccess(firstAttempt)) return;
-      const lockError = firstAttempt.failure;
-      if (!isWindowsRenameLock(lockError) || Option.isNone(before) || before.value.readOnly) {
-        return yield* lockError;
-      }
-      for (let retry = 0; retry < LOCKED_RENAME_RETRIES; retry += 1) {
-        yield* Effect.sleep(LOCKED_RENAME_RETRY_DELAY);
-        const current = yield* targetVersion;
-        if (Option.isNone(current) || current.value.id !== before.value.id) break;
-        const attempt = yield* Effect.result(fs.rename(tempPath, targetPath));
-        if (Result.isSuccess(attempt)) return;
-        if (!isWindowsRenameLock(attempt.failure)) return yield* attempt.failure;
-      }
-      return yield* lockError;
-    }),
-  );
+          yield* fs.makeDirectory(targetDirectory, { recursive: true });
+          // Cleanup failure must not fail a write that already landed.
+          const tempDirectory = yield* Effect.acquireRelease(
+            fs.makeTempDirectory({
+              directory: targetDirectory,
+              prefix: "t3-write-",
+            }),
+            (directory) =>
+              fs.remove(directory, { recursive: true }).pipe(Effect.ignore({ log: true })),
+          );
+          const tempPath = path.join(tempDirectory, "contents.tmp");
+
+          // One write-only handle: a reopen fails when the umask or the chmod drops access.
+          // Without the sync, a crash soon after the rename can leave the target empty.
+          // Closed before the rename, which Windows refuses for open files.
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const file = yield* fs.open(tempPath, { flag: "w" });
+              const encoder = new TextEncoder();
+              const contents = input.contents;
+              if (typeof contents === "string") {
+                yield* file.writeAll(encoder.encode(contents));
+              } else {
+                let batch: string[] = [];
+                let batchLength = 0;
+                for (const chunk of contents) {
+                  batch.push(chunk);
+                  batchLength += chunk.length;
+                  if (batchLength < CHUNK_WRITE_LENGTH) continue;
+                  yield* file.writeAll(encoder.encode(batch.join("")));
+                  batch = [];
+                  batchLength = 0;
+                }
+                if (batchLength > 0) yield* file.writeAll(encoder.encode(batch.join("")));
+              }
+              if (platform !== "win32") {
+                yield* fs.chmod(tempPath, yield* replacedMode(fs, targetPath));
+              }
+              yield* file.sync;
+            }),
+          );
+          if (platform !== "win32") {
+            yield* fs.rename(tempPath, targetPath);
+            // Persists the rename. A directory without read access cannot be opened to sync, and
+            // replacing in one needs only write and search access, so that save stands.
+            return yield* fs.open(targetDirectory, { flag: "r" }).pipe(
+              Effect.flatMap((directory) => directory.sync),
+              Effect.scoped,
+              Effect.catchIf(
+                (error) => error.reason._tag === "PermissionDenied" || isUnsupportedSync(error),
+                (error) => Effect.logWarning(error),
+              ),
+            );
+          }
+
+          // Stop retrying if an external writer replaced the target or it became read-only.
+          const targetVersion = fs.stat(targetPath).pipe(
+            Effect.map((info) => ({
+              id: `${Option.getOrUndefined(info.ino)}:${info.size}:${Option.getOrUndefined(info.mtime)?.getTime()}`,
+              readOnly: (info.mode & 0o200) === 0,
+            })),
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound",
+              () => Effect.succeed({ id: "missing", readOnly: false }),
+            ),
+            Effect.option,
+          );
+          const before = yield* targetVersion;
+          const firstAttempt = yield* Effect.result(fs.rename(tempPath, targetPath));
+          if (Result.isSuccess(firstAttempt)) return;
+          let lastLockError = firstAttempt.failure;
+          if (
+            !isWindowsRenameLock(lastLockError) ||
+            Option.isNone(before) ||
+            before.value.readOnly
+          ) {
+            return yield* lastLockError;
+          }
+          for (let retry = 0; retry < LOCKED_RENAME_RETRIES; retry += 1) {
+            yield* Effect.sleep(lockedRenameRetryDelay(retry));
+            const current = yield* targetVersion;
+            if (
+              Option.isNone(current) ||
+              current.value.readOnly ||
+              current.value.id !== before.value.id
+            ) {
+              break;
+            }
+            const attempt = yield* Effect.result(fs.rename(tempPath, targetPath));
+            if (Result.isSuccess(attempt)) return;
+            if (!isWindowsRenameLock(attempt.failure)) return yield* attempt.failure;
+            lastLockError = attempt.failure;
+          }
+          return yield* lastLockError;
+        }),
+      ),
+    );
+  },
+);

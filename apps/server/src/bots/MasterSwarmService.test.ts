@@ -177,21 +177,202 @@ it.effect("scopes duplicate idempotency keys by bot", () =>
   }),
 );
 
-it.effect("rejects automatic, pooled, and chained model selections", () =>
+it.effect("rejects a master bot without a model selection", () =>
   Effect.gen(function* () {
-    const selections: ReadonlyArray<ModelSelection | null> = [
-      null,
-      { ...concreteModel, poolId: ProviderPoolId.make("workers") },
-      { ...concreteModel, chainId: ProviderFailoverChainId.make("careful") },
-      { ...concreteModel, chainHopIndex: 0 },
-    ];
-    for (const modelSelection of selections) {
-      const bot = makeBot({ modelSelection });
-      const harness = makeHarness([bot]);
-      const error = yield* Effect.flip(harness.start(inputFor(bot)));
-      assert.strictEqual(error._tag, "WorkflowRequestError");
-      assert.include(error.message, "concrete model selection");
-      assert.lengthOf(harness.starts, 0);
-    }
+    const bot = makeBot({ modelSelection: null });
+    const harness = makeHarness([bot]);
+    const error = yield* Effect.flip(harness.start(inputFor(bot)));
+    assert.strictEqual(error._tag, "WorkflowRequestError");
+    assert.include(error.message, "model selection");
+    assert.lengthOf(harness.starts, 0);
   }),
+);
+
+it.effect("allows pooled and chained model selections for master and reviewer bots", () =>
+  Effect.gen(function* () {
+    const pooledModel = {
+      ...concreteModel,
+      poolId: ProviderPoolId.make("workers"),
+    } satisfies ModelSelection;
+    const chainedModel = {
+      ...concreteModel,
+      chainId: ProviderFailoverChainId.make("careful"),
+      chainHopIndex: 0,
+    } satisfies ModelSelection;
+    const pooledAndChainedReviewer = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+      options: [{ id: "reasoning", value: "medium" }],
+      poolId: ProviderPoolId.make("reviewers"),
+      chainId: ProviderFailoverChainId.make("review-chain"),
+      chainHopIndex: 1,
+    } satisfies ModelSelection;
+
+    for (const [index, selection] of [
+      pooledModel,
+      chainedModel,
+      { ...pooledModel, chainId: ProviderFailoverChainId.make("careful"), chainHopIndex: 2 },
+    ].entries()) {
+      const bot = makeBot({
+        modelSelection: selection,
+        reviewGate: true,
+        reviewModelSelection: null,
+      });
+      const harness = makeHarness([bot]);
+      yield* harness.start(inputFor(bot, `inherited-${index}`));
+      assert.lengthOf(harness.starts, 1);
+      assert.deepStrictEqual(harness.starts[0]?.input, {
+        botId: bot.id,
+        botName: bot.name,
+        reviewModel: selection,
+        request: "Split and dispatch the migration.",
+        project: bot.projectId,
+        baseRef: "main",
+        model: selection,
+      });
+    }
+
+    const botWithSeparateReviewer = makeBot({
+      modelSelection: pooledModel,
+      reviewGate: true,
+      reviewModelSelection: pooledAndChainedReviewer,
+    });
+    const harness = makeHarness([botWithSeparateReviewer]);
+    yield* harness.start(inputFor(botWithSeparateReviewer, "separate-reviewer"));
+    assert.lengthOf(harness.starts, 1);
+    assert.deepStrictEqual(harness.starts[0]?.input, {
+      botId: botWithSeparateReviewer.id,
+      botName: botWithSeparateReviewer.name,
+      reviewModel: pooledAndChainedReviewer,
+      request: "Split and dispatch the migration.",
+      project: botWithSeparateReviewer.projectId,
+      baseRef: "main",
+      model: pooledModel,
+    });
+  }),
+);
+
+it.effect(
+  "synthesizes workerRoutes from explicit bot swarmRoutes and eligible same-project teammates",
+  () =>
+    Effect.gen(function* () {
+      const claudePool = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus-4-6",
+        options: [{ id: "reasoning", value: "high" }],
+        poolId: ProviderPoolId.make("claude-opus-pool"),
+        chainId: ProviderFailoverChainId.make("deep-chain"),
+        chainHopIndex: 0,
+      } satisfies ModelSelection;
+      const codexPool = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+        poolId: ProviderPoolId.make("codex-pool"),
+      } satisfies ModelSelection;
+      const geminiPool = {
+        instanceId: ProviderInstanceId.make("gemini"),
+        model: "gemini-2.5-pro",
+        poolId: ProviderPoolId.make("gemini-pool"),
+      } satisfies ModelSelection;
+      const overrideModel = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4-mini",
+        poolId: ProviderPoolId.make("override-pool"),
+      } satisfies ModelSelection;
+
+      const collidingTeammateId = BotId.make("bot:colliding");
+      const master = makeBot({
+        swarmRoutes: [
+          {
+            id: "deep",
+            label: "Deep Opus",
+            description: "Complex architecture work",
+            modelSelection: claudePool,
+          },
+          {
+            id: `teammate:${collidingTeammateId}`,
+            label: "Explicit override",
+            description: "Takes precedence over auto-synthesized teammate route",
+            modelSelection: overrideModel,
+          },
+        ],
+      });
+      const activeBackendTeammate = makeBot({
+        id: BotId.make("bot:backend"),
+        name: "Backend Engineer",
+        purpose: "Server APIs and SQL migrations",
+        role: "teammate",
+        modelSelection: codexPool,
+      });
+      const collidingTeammate = makeBot({
+        id: collidingTeammateId,
+        name: "Colliding Teammate",
+        purpose: "Should yield to explicit route with the same id",
+        role: "teammate",
+        modelSelection: geminiPool,
+      });
+      const archivedTeammate = makeBot({
+        id: BotId.make("bot:archived"),
+        name: "Archived Worker",
+        purpose: "Must be excluded",
+        role: "teammate",
+        modelSelection: geminiPool,
+        archivedAt: "2026-01-03T00:00:00.000Z",
+      });
+      const otherProjectTeammate = makeBot({
+        id: BotId.make("bot:other-project"),
+        name: "Other Project Worker",
+        purpose: "Must be excluded",
+        projectId: ProjectId.make("project:other"),
+        role: "teammate",
+        modelSelection: geminiPool,
+      });
+      const automaticTeammate = makeBot({
+        id: BotId.make("bot:auto"),
+        name: "Automatic Worker",
+        purpose: "Has no pinned model",
+        role: "teammate",
+        modelSelection: null,
+      });
+
+      const harness = makeHarness([
+        master,
+        activeBackendTeammate,
+        collidingTeammate,
+        archivedTeammate,
+        otherProjectTeammate,
+        automaticTeammate,
+      ]);
+      yield* harness.start(inputFor(master, "routes-synthesis"));
+
+      assert.lengthOf(harness.starts, 1);
+      assert.deepStrictEqual(harness.starts[0]?.input, {
+        botId: master.id,
+        botName: master.name,
+        workerRoutes: [
+          {
+            id: "deep",
+            label: "Deep Opus",
+            description: "Complex architecture work",
+            model: claudePool,
+          },
+          {
+            id: `teammate:${collidingTeammateId}`,
+            label: "Explicit override",
+            description: "Takes precedence over auto-synthesized teammate route",
+            model: overrideModel,
+          },
+          {
+            id: `teammate:${activeBackendTeammate.id}`,
+            label: "Backend Engineer",
+            description: "Server APIs and SQL migrations",
+            model: codexPool,
+          },
+        ],
+        request: "Split and dispatch the migration.",
+        project: master.projectId,
+        baseRef: "main",
+        model: concreteModel,
+      });
+    }),
 );

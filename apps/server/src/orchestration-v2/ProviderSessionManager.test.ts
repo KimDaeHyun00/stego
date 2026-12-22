@@ -5509,3 +5509,194 @@ it.effect(
       );
     }),
 );
+
+it.effect(
+  "ProviderSessionManagerV2.releaseSettledMemory reclaims settled sessions, suggestions, and orphan subscribers while protecting busy turns and pending runtime requests",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const projectId = yield* idAllocator.allocate.project({
+          fixtureName: "provider-session-manager-release-settled",
+        });
+
+        const idleThreadId = yield* idAllocator.allocate.thread({
+          fixtureName: "release-settled-idle",
+          projectId,
+        });
+        const pendingReqThreadId = yield* idAllocator.allocate.thread({
+          fixtureName: "release-settled-pending-request",
+          projectId,
+        });
+        const busyThreadId = yield* idAllocator.allocate.thread({
+          fixtureName: "release-settled-busy",
+          projectId,
+        });
+
+        const idleSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: idleThreadId,
+        });
+        const pendingReqSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: pendingReqThreadId,
+        });
+        const busySessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId: busyThreadId,
+        });
+
+        const pendingRequestId = yield* idAllocator.allocate.runtimeRequest({
+          driver: CODEX_DRIVER,
+          nativeRequestId: "pending-approval-req",
+        });
+        const pendingRequestNodeId = idAllocator.derive.approvalNode({
+          requestId: pendingRequestId,
+        });
+
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: idleThreadId, now, projectId }),
+            yield* makeThreadCreatedEvent({
+              idAllocator,
+              threadId: pendingReqThreadId,
+              now,
+              projectId,
+            }),
+            yield* makeThreadCreatedEvent({ idAllocator, threadId: busyThreadId, now, projectId }),
+            {
+              id: yield* idAllocator.allocate.event({
+                threadId: pendingReqThreadId,
+                providerSessionId: pendingReqSessionId,
+              }),
+              type: "runtime-request.updated",
+              threadId: pendingReqThreadId,
+              nodeId: pendingRequestNodeId,
+              driver: CODEX_DRIVER,
+              occurredAt: now,
+              payload: {
+                id: pendingRequestId,
+                nodeId: pendingRequestNodeId,
+                providerTurnId: null,
+                nativeRequestRef: {
+                  driver: CODEX_DRIVER,
+                  nativeId: "pending-approval-req",
+                  strength: "strong",
+                },
+                kind: "command",
+                status: "pending",
+                responseCapability: {
+                  type: "live",
+                  providerSessionId: pendingReqSessionId,
+                },
+                createdAt: now,
+                resolvedAt: null,
+              },
+            },
+          ],
+        });
+
+        const idleRuntime = yield* manager.open({
+          threadId: idleThreadId,
+          providerSessionId: idleSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        yield* manager.open({
+          threadId: pendingReqThreadId,
+          providerSessionId: pendingReqSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const busyRuntime = yield* manager.open({
+          threadId: busyThreadId,
+          providerSessionId: busySessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+
+        // Start an active turn on busySessionId.
+        const busyProviderThread = makeProviderThread({
+          idAllocator,
+          threadId: busyThreadId,
+          providerSessionId: busySessionId,
+          nativeThreadId: "native-busy-settled",
+          now,
+        });
+        const busyRunId = idAllocator.derive.run({ threadId: busyThreadId, ordinal: 1 });
+        yield* busyRuntime.startTurn({
+          appThread: (yield* projectionStore.getThreadProjection(busyThreadId)).thread,
+          threadId: busyThreadId,
+          runId: busyRunId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId: busyRunId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId: busyRunId }),
+          providerThread: busyProviderThread,
+          message: {
+            createdBy: "user",
+            creationSource: "server",
+            messageId: yield* idAllocator.allocate.message({ threadId: busyThreadId, ordinal: 1 }),
+            text: "Working",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+        });
+
+        // Create an orphan subscriber and cache a prompt suggestion on idleSessionId.
+        yield* idleRuntime.subscribeEvents!;
+        const idleEventQueue = (yield* Ref.get(state)).eventQueues.get(String(idleSessionId))!;
+        yield* Queue.offer(idleEventQueue, {
+          type: "prompt_suggestion.updated",
+          driver: CODEX_DRIVER,
+          threadId: idleThreadId,
+          runId: idAllocator.derive.run({ threadId: idleThreadId, ordinal: 1 }),
+          text: "Try running tests",
+        });
+        const cachedBefore = yield* manager.subscribePromptSuggestion(idleThreadId).pipe(
+          Stream.filter((suggestion) => suggestion !== null),
+          Stream.runHead,
+        );
+        assert.isTrue(Option.isSome(cachedBefore));
+
+        // Non-aggressive trim with fresh age keeps active sessions and fresh suggestions intact.
+        const gentle = yield* manager.releaseSettledMemory!({
+          aggressive: false,
+          minIdleMs: 60_000,
+        });
+        assert.equal(gentle.releasedSessions, 0);
+        assert.equal(gentle.clearedSuggestions, 0);
+        assert.equal(gentle.prunedSubscribers, 0);
+
+        // Aggressive trim releases only the settled idle session, prunes its orphan subscriber,
+        // and clears its settled suggestion while keeping both busy and pending-request sessions live.
+        const aggressive = yield* manager.releaseSettledMemory!({ aggressive: true });
+        assert.equal(aggressive.releasedSessions, 1);
+        assert.equal(aggressive.prunedSubscribers, 1);
+        assert.equal(aggressive.clearedSuggestions, 1);
+        assert.isFalse(yield* manager.isLive(idleSessionId));
+        assert.isTrue(yield* manager.isLive(pendingReqSessionId));
+        assert.isTrue(yield* manager.isLive(busySessionId));
+
+        const cachedAfter = yield* manager
+          .subscribePromptSuggestion(idleThreadId)
+          .pipe(Stream.runHead);
+        assert.isTrue(Option.isSome(cachedAfter) && cachedAfter.value === null);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+            idleTimeoutMs: 60 * 60_000,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);

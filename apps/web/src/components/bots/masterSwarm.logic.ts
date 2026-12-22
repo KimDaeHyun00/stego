@@ -84,6 +84,8 @@ export interface SwarmPlanJobView {
   readonly paths: ReadonlyArray<string>;
   readonly acceptanceCriteria: ReadonlyArray<string>;
   readonly dependsOn: ReadonlyArray<string>;
+  readonly route?: string;
+  readonly model?: SwarmPlanModelView;
 }
 
 export interface SwarmPlanModelOptionView {
@@ -95,6 +97,16 @@ export interface SwarmPlanModelView {
   readonly instanceId: string;
   readonly model: string;
   readonly options: ReadonlyArray<SwarmPlanModelOptionView>;
+  readonly poolId?: string;
+  readonly chainId?: string;
+  readonly chainHopIndex?: number;
+}
+
+export interface SwarmPlanWorkerRouteView {
+  readonly id: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly model: SwarmPlanModelView;
 }
 
 interface SwarmPlanDataShared {
@@ -114,6 +126,7 @@ export type SwarmPlanDataView = SwarmPlanDataShared &
         readonly baseRef: string;
         readonly model: SwarmPlanModelView;
         readonly reviewModel?: SwarmPlanModelView;
+        readonly workerRoutes?: ReadonlyArray<SwarmPlanWorkerRouteView>;
         readonly concurrency: number;
         readonly fallbackJson: null;
       }
@@ -147,12 +160,32 @@ function jobView(value: unknown): SwarmPlanJobView | null {
   const id = textOf(record.id);
   const instruction = textOf(record.instruction);
   if (id === null || instruction === null) return null;
+  const route = textOf(record.route);
+  const model = modelView(record.model);
   return {
     id,
     instruction,
     paths: stringList(record.paths),
     acceptanceCriteria: stringList(record.acceptanceCriteria),
     dependsOn: stringList(record.dependsOn),
+    ...(route !== null ? { route } : {}),
+    ...(model !== null ? { model } : {}),
+  };
+}
+
+function workerRouteView(value: unknown): SwarmPlanWorkerRouteView | null {
+  const record = recordOf(value);
+  if (record === null) return null;
+  const id = textOf(record.id);
+  const label = textOf(record.label);
+  const model = modelView(record.model);
+  if (id === null || label === null || model === null) return null;
+  const description = textOf(record.description);
+  return {
+    id,
+    label,
+    ...(description !== null ? { description } : {}),
+    model,
   };
 }
 
@@ -168,13 +201,24 @@ const optionValueText = (value: unknown): string | null => {
   }
 };
 
+const nonNegativeIntOf = (value: unknown): number | null =>
+  typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
+
 function modelView(value: unknown): SwarmPlanModelView | null {
   const record = recordOf(value);
   if (record === null) return null;
   const instanceId = textOf(record.instanceId);
   const model = textOf(record.model);
   if (instanceId === null || model === null) return null;
-  if (record.options === undefined) return { instanceId, model, options: [] };
+  const poolId = textOf(record.poolId);
+  const chainId = textOf(record.chainId);
+  const chainHopIndex = nonNegativeIntOf(record.chainHopIndex);
+  const routing = {
+    ...(poolId !== null ? { poolId } : {}),
+    ...(chainId !== null ? { chainId } : {}),
+    ...(chainHopIndex !== null ? { chainHopIndex } : {}),
+  };
+  if (record.options === undefined) return { instanceId, model, options: [], ...routing };
   if (!Array.isArray(record.options)) return null;
   const options = record.options.flatMap((entry) => {
     const option = recordOf(entry);
@@ -183,7 +227,9 @@ function modelView(value: unknown): SwarmPlanModelView | null {
     const optionValue = optionValueText(option.value);
     return id === null || optionValue === null ? [] : [{ id, value: optionValue }];
   });
-  return options.length === record.options.length ? { instanceId, model, options } : null;
+  return options.length === record.options.length
+    ? { instanceId, model, options, ...routing }
+    : null;
 }
 
 const nonBlankStringArray = (value: unknown, requireEntries: boolean): boolean =>
@@ -218,6 +264,15 @@ export function readSwarmPlanData(data: unknown): SwarmPlanDataView | null {
   const baseRef = textOf(record.baseRef);
   const model = modelView(record.model);
   const reviewModel = modelView(record.reviewModel);
+  const rawWorkerRoutes = Array.isArray(record.workerRoutes) ? record.workerRoutes : [];
+  const seenRouteIds = new Set<string>();
+  const workerRoutes: Array<SwarmPlanWorkerRouteView> = [];
+  for (const entry of rawWorkerRoutes) {
+    const view = workerRouteView(entry);
+    if (view === null || seenRouteIds.has(view.id)) continue;
+    seenRouteIds.add(view.id);
+    workerRoutes.push(view);
+  }
   const concurrency = typeof record.concurrency === "number" ? record.concurrency : null;
   const rawJobs = Array.isArray(record.jobs) ? record.jobs : null;
   const jobs = (rawJobs ?? []).flatMap((job) => {
@@ -263,6 +318,7 @@ export function readSwarmPlanData(data: unknown): SwarmPlanDataView | null {
       baseRef,
       model,
       ...(reviewModel ? { reviewModel } : {}),
+      ...(workerRoutes.length > 0 ? { workerRoutes } : {}),
       concurrency,
       jobs,
       waves,

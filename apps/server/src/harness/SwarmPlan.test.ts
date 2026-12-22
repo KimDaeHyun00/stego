@@ -98,6 +98,19 @@ describe("buildSwarmPlan", () => {
       }),
     ).toThrow(/acceptanceCriteria/);
   });
+
+  it("preserves optional trimmed routes, omits route keys when unset, and rejects blank routes", () => {
+    const plan = planWith(
+      [{ ...job("routed", ["src/a.ts"]), route: "  deep  " }, job("default-model", ["src/b.ts"])],
+      2,
+    );
+
+    expect(plan.jobs[0]?.route).toBe("deep");
+    expect("route" in (plan.jobs[1] ?? {})).toBe(false);
+    expect(() => planWith([{ ...job("blank-route", ["src/c.ts"]), route: "   " }], 1)).toThrow(
+      /`route` must be a non-empty string/,
+    );
+  });
 });
 
 describe("selectReadyWave", () => {

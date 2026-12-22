@@ -1,5 +1,6 @@
 import {
   ProviderSetupError,
+  type ProviderAuthMethod,
   type ProviderAuthState,
   type ProviderInstanceId,
 } from "@stego-dev/contracts";
@@ -22,9 +23,11 @@ import * as AcpErrors from "effect-acp/errors";
 import type * as AcpSessionRuntime from "@stego-dev/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityLoginResponse,
+  isAntigravitySignInRequiredError,
   parseAntigravityAuthorizationUrl,
   type AntigravityAuthorizationUrl,
 } from "./antigravityAuthSupport.ts";
+import { ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID } from "./AntigravityNativeLogin.ts";
 import {
   forwardAntigravityCallback,
   validateAntigravityCallbackUrl,
@@ -62,6 +65,8 @@ interface AuthFlow {
   readonly id: string;
   readonly ownerSessionId: string;
   readonly expiresAtMillis: number;
+  readonly importLocal: boolean;
+  importedEmail: string | undefined;
   state: ProviderAuthState;
   pending: AntigravityAuthorizationUrl | undefined;
   initialized: boolean;
@@ -121,6 +126,11 @@ export interface AntigravityAuthOptions<
     AcpErrors.AcpError | ProviderSetupError,
     Scope.Scope
   >;
+  readonly importLocalLogin?: () => Effect.Effect<
+    { readonly email?: string | undefined },
+    ProviderSetupError
+  >;
+  readonly methods?: ReadonlyArray<ProviderAuthMethod>;
 }
 
 function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): ProviderAuthState {
@@ -138,7 +148,11 @@ function visibleSnapshot(snapshot: AuthSnapshot, ownerSessionId: string): Provid
   };
 }
 
-function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): string {
+function safeAuthFailure(
+  cause: Cause.Cause<unknown>,
+  usesBrowser: boolean,
+  importLocal = false,
+): string {
   const error = Cause.findErrorOption(cause);
   if (Option.isSome(error)) {
     if (isSetupError(error.value)) {
@@ -147,6 +161,9 @@ function safeAuthFailure(cause: Cause.Cause<unknown>, usesBrowser: boolean): str
     // The driver wraps a refused runtime's update instruction in a transport error.
     if (isAcpTransportError(error.value) && isSetupError(error.value.cause)) {
       return error.value.cause.detail;
+    }
+    if (importLocal && isAntigravitySignInRequiredError(error.value)) {
+      return 'The imported local agy CLI login was not accepted. Sign in with `agy` in your terminal first, or use "Sign in with Google".';
     }
     if (isAcpProcessExitedError(error.value)) {
       const { code, signal } = error.value;
@@ -188,6 +205,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const usesBrowser = options.usesBrowser ?? true;
   const lock = yield* Semaphore.make(1);
   const closed = yield* Deferred.make<void>();
+  const methods = options.methods && options.methods.length > 0 ? options.methods : undefined;
   const emptyState: ProviderAuthState = {
     instanceId: options.instanceId,
     phase: "idle",
@@ -195,6 +213,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
     authorizationUrl: null,
     expiresAt: null,
     message: null,
+    ...(methods ? { methods } : {}),
   };
   const snapshot = yield* SubscriptionRef.make<AuthSnapshot>({
     ownerSessionId: null,
@@ -285,10 +304,14 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
           authorizationUrl: null,
           expiresAt: null,
           message: Exit.isSuccess(result)
-            ? usesBrowser
-              ? "Signed in with Google."
-              : "Connected to Antigravity."
-            : safeAuthFailure(result.cause, usesBrowser),
+            ? flow.importLocal
+              ? flow.importedEmail
+                ? `Imported local agy CLI login (${flow.importedEmail}).`
+                : "Imported local agy CLI login."
+              : usesBrowser
+                ? "Signed in with Google."
+                : "Connected to Antigravity."
+            : safeAuthFailure(result.cause, usesBrowser, flow.importLocal),
         });
       }),
     );
@@ -338,19 +361,32 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   const runSignIn = Effect.fn("AntigravityAuth.runSignIn")(
     function* (flow: AuthFlow, stopSessions: Effect.Effect<void, ProviderSetupError>) {
       yield* stopSessions.pipe(Effect.ensuring(stopOwnedProcesses));
-      const signedIn = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const login = yield* (
-            options.codeLogin?.({
-              onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "code"),
-            }) ?? Effect.undefined
+      let signedIn = false;
+      if (flow.importLocal) {
+        if (!options.importLocalLogin) {
+          return yield* setupError(
+            "start",
+            "Importing local agy CLI login is not available for this authentication method.",
           );
-          if (login === undefined) return false;
-          flow.submitCode = login.submit;
-          yield* login.completed;
-          return true;
-        }),
-      );
+        }
+        const imported = yield* options.importLocalLogin();
+        flow.importedEmail = imported.email;
+        signedIn = true;
+      } else {
+        signedIn = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const login = yield* (
+              options.codeLogin?.({
+                onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "code"),
+              }) ?? Effect.undefined
+            );
+            if (login === undefined) return false;
+            flow.submitCode = login.submit;
+            yield* login.completed;
+            return true;
+          }),
+        );
+      }
       const runtime = yield* options.makeRuntime(
         signedIn
           ? {}
@@ -446,7 +482,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
   });
 
   const controller: ProviderAuthController = {
-    start: (ownerSessionId, stopSessions = Effect.void) =>
+    start: (ownerSessionId, stopSessions = Effect.void, methodId) =>
       lock.withPermits(1)(
         Effect.uninterruptible(
           Effect.gen(function* () {
@@ -455,6 +491,20 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             }
             if (operation !== "idle") {
               return yield* setupError("start", "Antigravity setup is already in progress.");
+            }
+            const importLocal = methodId === ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID;
+            if (importLocal && !options.importLocalLogin) {
+              return yield* setupError(
+                "start",
+                "Importing local agy CLI login is not available for this authentication method.",
+              );
+            }
+            if (
+              methodId !== undefined &&
+              methods !== undefined &&
+              !methods.some((method) => method.id === methodId)
+            ) {
+              return yield* setupError("start", "Unsupported Antigravity sign-in method.");
             }
             const flowId = yield* random
               .uuidV4()
@@ -469,12 +519,18 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               phase: "starting",
               flowId,
               expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAtMillis)),
-              message: usesBrowser ? "Starting Google sign-in." : "Checking credentials.",
+              message: importLocal
+                ? "Importing local agy CLI login."
+                : usesBrowser
+                  ? "Starting Google sign-in."
+                  : "Checking credentials.",
             };
             const flow: AuthFlow = {
               id: flowId,
               ownerSessionId,
               expiresAtMillis,
+              importLocal,
+              importedEmail: undefined,
               state,
               pending: undefined,
               initialized: false,
@@ -667,6 +723,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
           const state = visibleSnapshot(value, ownerSessionId);
           return {
             ...state,
+            ...(methods ? { methods } : {}),
             credentialOwner: "provider" as const,
             interaction:
               state.phase === "waiting" && state.authorizationUrl && state.flowId

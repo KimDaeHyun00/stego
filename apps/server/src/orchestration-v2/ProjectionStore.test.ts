@@ -19,7 +19,9 @@ import {
   PlanId,
   ProjectId,
   ProviderDriverKind,
+  ProviderFailoverChainId,
   ProviderInstanceId,
+  ProviderPoolId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -8854,6 +8856,116 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* applyRun("failed", NodeId.make("new-attempt-root"));
       yield* assertSummary(null, null);
     }),
+  );
+
+  it.effect(
+    "lists usage-limit candidates without resetAt only for non-bot pooled or chained threads",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const seedNoResetFailure = Effect.fnUntraced(function* (
+          suffix: string,
+          selection: ModelSelection,
+          botId?: string,
+        ) {
+          const threadId = yield* addRolledBackRecoveryCandidate(suffix);
+          const projection = yield* store.getThreadProjection(threadId);
+          const original = projection.runs[0]!;
+          yield* store.apply({
+            id: EventId.make(`event:${suffix}:selection`),
+            type: "thread.model-selection-updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              ...projection.thread,
+              modelSelection: selection,
+              updatedAt: now,
+            },
+          });
+          if (botId !== undefined) {
+            yield* sql`UPDATE orchestration_v2_projection_threads
+              SET payload_json = json_set(payload_json, '$.botId', ${botId})
+              WHERE thread_id = ${threadId}`;
+          }
+          yield* store.apply({
+            id: EventId.make(`event:${suffix}:error`),
+            type: "turn-item.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make(`${suffix}:error`),
+              threadId,
+              runId: original.id,
+              nodeId: original.rootNodeId,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              status: "failed",
+              title: "Rate limit reached",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "error",
+              failure: {
+                class: "usage_limit",
+                message: "429 Too Many Requests",
+                resetAt: null,
+                code: "rate_limited",
+                retryable: true,
+              },
+            },
+          });
+          yield* store.apply({
+            id: EventId.make(`event:${suffix}:run-failed`),
+            type: "run.updated",
+            threadId,
+            occurredAt: now,
+            payload: {
+              ...original,
+              modelSelection: selection,
+              status: "failed",
+              completedAt: now,
+            },
+          });
+          return threadId;
+        });
+
+        const pooledThreadId = yield* seedNoResetFailure("no-reset-pooled", {
+          ...modelSelection,
+          poolId: ProviderPoolId.make("codex-pool"),
+        });
+        const chainedThreadId = yield* seedNoResetFailure("no-reset-chained", {
+          ...modelSelection,
+          chainId: ProviderFailoverChainId.make("chain-codex"),
+        });
+        const singleAccountThreadId = yield* seedNoResetFailure("no-reset-single", modelSelection);
+        const botPooledThreadId = yield* seedNoResetFailure(
+          "no-reset-bot-pooled",
+          {
+            ...modelSelection,
+            poolId: ProviderPoolId.make("codex-pool"),
+          },
+          "bot:worker",
+        );
+
+        for (const autoResume of [false, true]) {
+          const candidates = yield* store.getLimitRecoveryCandidates({
+            now,
+            autoResume,
+            snooze: false,
+          });
+          const pooledCandidate = candidates.find((row) => row.id === pooledThreadId);
+          assert.isDefined(pooledCandidate);
+          assert.isNull(pooledCandidate?.usageLimitResetAt);
+          assert.isDefined(candidates.find((row) => row.id === chainedThreadId));
+          assert.isUndefined(candidates.find((row) => row.id === singleAccountThreadId));
+          assert.isUndefined(candidates.find((row) => row.id === botPooledThreadId));
+        }
+      }),
   );
 
   it.effect("projects one shared provider session into multiple thread bindings", () =>

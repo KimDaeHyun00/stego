@@ -22,6 +22,7 @@ fn make_pool(n: usize, policy: SelectionPolicy) -> Pool {
         accounts: (0..n).map(|i| format!("acc-{i}")).collect(),
         policy,
         exhaustion_threshold: 0.95,
+        sticky_thread: true,
     }
 }
 

@@ -2,6 +2,7 @@ import type {
   Bot,
   BotFileKind,
   BotRoutineId,
+  BotSwarmRoute,
   BotTaskUsage,
   BotUsageSummary,
   EnvironmentId,
@@ -25,7 +26,9 @@ import {
   GaugeIcon,
   NotebookPenIcon,
   PencilIcon,
+  PlusIcon,
   ScanSearchIcon,
+  Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -70,6 +73,22 @@ const FILE_LABEL: Record<BotFileKind, string> = {
   soul: "SOUL.md",
   memory: "MEMORY.md",
 };
+
+const BOT_SWARM_ROUTE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/;
+const BOT_SWARM_ROUTE_ID_MAX_LENGTH = 64;
+const BOT_SWARM_ROUTE_LABEL_MAX_LENGTH = 80;
+const BOT_SWARM_ROUTE_DESCRIPTION_MAX_LENGTH = 240;
+const BOT_SWARM_ROUTES_MAX_COUNT = 16;
+
+function deriveSwarmRouteId(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.:-]+/g, "-")
+    .replace(/^[^a-z0-9]+/, "")
+    .replace(/-+$/, "")
+    .slice(0, BOT_SWARM_ROUTE_ID_MAX_LENGTH);
+}
 
 type SheetPage = "root" | BotFileKind | "routines" | "routine-editor" | "usage" | "look-around";
 
@@ -328,6 +347,319 @@ function SettingsToggleRow({
   );
 }
 
+function BotWorkerRoutingSection({
+  environmentId,
+  bot,
+  editable,
+  saving,
+  onSaveRoutes,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly bot: Bot;
+  readonly editable: boolean;
+  readonly saving: boolean;
+  readonly onSaveRoutes: (routes: ReadonlyArray<BotSwarmRoute>) => Promise<boolean>;
+}) {
+  const gt = useGT();
+  const routes = bot.swarmRoutes ?? [];
+  const existingIds = new Set(routes.map((route) => route.id));
+  const atLimit = routes.length >= BOT_SWARM_ROUTES_MAX_COUNT;
+
+  const [adding, setAdding] = useState(false);
+  const [labelDraft, setLabelDraft] = useState("");
+  const [idDraft, setIdDraft] = useState("");
+  const [idEdited, setIdEdited] = useState(false);
+  const [descriptionDraft, setDescriptionDraft] = useState("");
+  const [modelDraft, setModelDraft] = useState<ModelSelection | null>(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const resetForm = () => {
+    setAdding(false);
+    setLabelDraft("");
+    setIdDraft("");
+    setIdEdited(false);
+    setDescriptionDraft("");
+    setModelDraft(null);
+    setSubmitAttempted(false);
+  };
+
+  const trimmedLabel = labelDraft.trim();
+  const trimmedId = idDraft.trim();
+  const trimmedDescription = descriptionDraft.trim();
+
+  const labelError = submitAttempted && trimmedLabel.length === 0 ? gt`Enter a route name.` : null;
+  const idError =
+    trimmedId.length === 0
+      ? submitAttempted
+        ? gt`Enter a route ID.`
+        : null
+      : !BOT_SWARM_ROUTE_ID_PATTERN.test(trimmedId)
+        ? gt`Route ID must start with a letter or number and use only letters, numbers, ".", "_", ":", or "-".`
+        : existingIds.has(trimmedId)
+          ? gt`A route with ID "${{ id: trimmedId }}" already exists.`
+          : null;
+  const modelError =
+    submitAttempted && modelDraft === null
+      ? gt`Choose a model, pool, or failover chain for this route.`
+      : null;
+
+  const submitRoute = async () => {
+    if (!editable || saving || atLimit) return;
+    if (
+      trimmedLabel.length === 0 ||
+      trimmedId.length === 0 ||
+      !BOT_SWARM_ROUTE_ID_PATTERN.test(trimmedId) ||
+      existingIds.has(trimmedId) ||
+      modelDraft === null
+    ) {
+      setSubmitAttempted(true);
+      return;
+    }
+    const nextRoute: BotSwarmRoute = {
+      id: trimmedId,
+      label: trimmedLabel,
+      ...(trimmedDescription.length > 0 ? { description: trimmedDescription } : {}),
+      modelSelection: modelDraft,
+    };
+    const saved = await onSaveRoutes([...routes, nextRoute]);
+    if (saved) resetForm();
+  };
+
+  const updateRouteModel = async (routeId: string, selection: ModelSelection | null) => {
+    if (!editable || saving) return;
+    if (selection === null) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Each worker route needs a model or pool.`,
+      });
+      return;
+    }
+    const nextRoutes = routes.map((route) =>
+      route.id === routeId ? { ...route, modelSelection: selection } : route,
+    );
+    await onSaveRoutes(nextRoutes);
+  };
+
+  const removeRoute = async (routeId: string) => {
+    if (!editable || saving) return;
+    const nextRoutes = routes.filter((route) => route.id !== routeId);
+    await onSaveRoutes(nextRoutes);
+  };
+
+  return (
+    <section>
+      <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">
+        <T>Worker routing</T>
+      </h3>
+      <SettingsGroup>
+        {routes.length === 0 && !adding ? (
+          <div className="px-3 py-2.5 text-xs text-muted-foreground">
+            <T>No custom routes yet.</T>
+          </div>
+        ) : null}
+        {routes.map((route) => (
+          <div
+            key={route.id}
+            data-swarm-route-id={route.id}
+            className="flex min-w-0 flex-col gap-2 px-3 py-2.5"
+          >
+            <div className="flex min-w-0 items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="min-w-0 text-sm font-medium break-words text-foreground">
+                    {route.label}
+                  </span>
+                  <span className="font-mono text-2xs break-all text-muted-foreground">
+                    {route.id}
+                  </span>
+                </div>
+                {route.description !== undefined ? (
+                  <p className="mt-0.5 text-xs leading-4 break-words text-muted-foreground">
+                    {route.description}
+                  </p>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant="ghost-destructive"
+                size="icon-xs"
+                aria-label={gt`Remove route ${{ label: route.label }}`}
+                disabled={!editable || saving}
+                onClick={() => void removeRoute(route.id)}
+                className="shrink-0"
+              >
+                <Trash2Icon aria-hidden />
+              </Button>
+            </div>
+            <div className="flex min-w-0 items-center justify-end">
+              <BotModelPicker
+                environmentId={environmentId}
+                projectId={bot.projectId}
+                value={route.modelSelection}
+                disabled={!editable || saving}
+                onChange={(selection) => void updateRouteModel(route.id, selection)}
+              />
+            </div>
+          </div>
+        ))}
+        {adding ? (
+          <form
+            aria-label={gt`Add worker route`}
+            className="flex min-w-0 flex-col gap-2.5 px-3 py-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitRoute();
+            }}
+          >
+            <div className="min-w-0">
+              <label
+                htmlFor="bot-swarm-route-label"
+                className="mb-1 block text-xs font-medium text-muted-foreground"
+              >
+                <T>Route name</T>
+              </label>
+              <Input
+                id="bot-swarm-route-label"
+                size="compact"
+                dir="auto"
+                maxLength={BOT_SWARM_ROUTE_LABEL_MAX_LENGTH}
+                placeholder={gt`Deep architecture`}
+                value={labelDraft}
+                disabled={!editable || saving}
+                aria-invalid={labelError !== null ? true : undefined}
+                onChange={(event) => {
+                  const nextLabel = event.currentTarget.value;
+                  setLabelDraft(nextLabel);
+                  if (!idEdited) {
+                    setIdDraft(deriveSwarmRouteId(nextLabel));
+                  }
+                }}
+              />
+              {labelError !== null ? (
+                <p role="alert" className="mt-1 text-xs break-words text-destructive">
+                  {labelError}
+                </p>
+              ) : null}
+            </div>
+            <div className="min-w-0">
+              <label
+                htmlFor="bot-swarm-route-id"
+                className="mb-1 block text-xs font-medium text-muted-foreground"
+              >
+                <T>Route ID</T>
+              </label>
+              <Input
+                id="bot-swarm-route-id"
+                size="compact"
+                font="mono"
+                maxLength={BOT_SWARM_ROUTE_ID_MAX_LENGTH}
+                placeholder={gt`deep-architecture`}
+                value={idDraft}
+                disabled={!editable || saving}
+                aria-invalid={idError !== null ? true : undefined}
+                onChange={(event) => {
+                  setIdEdited(true);
+                  setIdDraft(event.currentTarget.value);
+                }}
+              />
+              {idError !== null ? (
+                <p role="alert" className="mt-1 text-xs break-words text-destructive">
+                  {idError}
+                </p>
+              ) : null}
+            </div>
+            <div className="min-w-0">
+              <label
+                htmlFor="bot-swarm-route-description"
+                className="mb-1 block text-xs font-medium text-muted-foreground"
+              >
+                <T>Description (optional)</T>
+              </label>
+              <Input
+                id="bot-swarm-route-description"
+                size="compact"
+                dir="auto"
+                maxLength={BOT_SWARM_ROUTE_DESCRIPTION_MAX_LENGTH}
+                placeholder={gt`Complex refactoring and design`}
+                value={descriptionDraft}
+                disabled={!editable || saving}
+                onChange={(event) => setDescriptionDraft(event.currentTarget.value)}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-muted-foreground">
+                  <T>Model or pool</T>
+                </span>
+                <span className="flex min-w-0 max-w-full items-center">
+                  <BotModelPicker
+                    environmentId={environmentId}
+                    projectId={bot.projectId}
+                    value={modelDraft}
+                    disabled={!editable || saving}
+                    onChange={(selection) => {
+                      setModelDraft(selection);
+                      if (selection !== null) setSubmitAttempted(false);
+                    }}
+                  />
+                </span>
+              </div>
+              {modelError !== null ? (
+                <p role="alert" className="mt-1 text-xs break-words text-destructive">
+                  {modelError}
+                </p>
+              ) : modelDraft === null ? (
+                <p className="mt-1 text-xs break-words text-muted-foreground">
+                  <T>Choose a model, pool, or failover chain for this route.</T>
+                </p>
+              ) : null}
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-0.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={saving}
+                onClick={resetForm}
+              >
+                <T>Cancel</T>
+              </Button>
+              <Button type="submit" size="xs" disabled={!editable || saving}>
+                <T>Save route</T>
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2">
+            {atLimit ? (
+              <span className="text-xs text-muted-foreground">
+                <T>Up to 16 routes can be configured.</T>
+              </span>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={!editable || saving}
+                onClick={() => setAdding(true)}
+              >
+                <PlusIcon aria-hidden />
+                <T>Add route</T>
+              </Button>
+            )}
+          </div>
+        )}
+      </SettingsGroup>
+      <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
+        <T>
+          Lets the master planner assign jobs to different models, pools, or failover chains. Active
+          teammate bots in the same project with a model selection are also included automatically.
+        </T>
+      </p>
+    </section>
+  );
+}
+
 export function BotSettingsSheet({
   environmentId,
   bot,
@@ -385,6 +717,7 @@ export function BotSettingsSheet({
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
   const [savingReviewModel, setSavingReviewModel] = useState(false);
+  const [savingRoutes, setSavingRoutes] = useState(false);
 
   const reportFailure = (title: string, result: unknown) => {
     if (isAtomCommandInterrupted(result as never)) return;
@@ -593,6 +926,21 @@ export function BotSettingsSheet({
     });
     setSavingReviewModel(false);
     if (result._tag !== "Success") reportFailure(gt`Could not update the review model.`, result);
+  };
+
+  const saveSwarmRoutes = async (nextRoutes: ReadonlyArray<BotSwarmRoute>): Promise<boolean> => {
+    if (savingRoutes) return false;
+    setSavingRoutes(true);
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, swarmRoutes: [...nextRoutes] },
+    });
+    setSavingRoutes(false);
+    if (result._tag !== "Success") {
+      reportFailure(gt`Could not update worker routes.`, result);
+      return false;
+    }
+    return true;
   };
 
   const setMaster = async (master: boolean) => {
@@ -910,6 +1258,16 @@ export function BotSettingsSheet({
                 </div>
               </SettingsGroup>
             </section>
+
+            {bot.role === "master" ? (
+              <BotWorkerRoutingSection
+                environmentId={environmentId}
+                bot={bot}
+                editable={editable}
+                saving={savingRoutes}
+                onSaveRoutes={saveSwarmRoutes}
+              />
+            ) : null}
 
             <section>
               <h3 className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">

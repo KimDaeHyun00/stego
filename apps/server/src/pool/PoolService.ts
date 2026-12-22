@@ -1,14 +1,17 @@
 import {
+  type ProviderInstanceConfig,
   ProviderInstanceId,
   ProviderPoolError,
   ProviderPoolId,
   type ProviderPoolState,
+  type ServerProvider,
   type ServerSettings,
   isUnconfiguredDefaultInstanceEnabled,
   resolveProviderInstanceEnabled,
 } from "@stego-dev/contracts";
 import { writeFileStringAtomically } from "@stego-dev/shared/atomicWrite";
 import { accountUsageWindows } from "@stego-dev/shared/usageLimits";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -16,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -32,8 +36,113 @@ import * as PooldClient from "./PooldClient.ts";
 export const POOL_STATE_FILE_NAME = "pool-state-v1.json";
 
 const PERSIST_DEBOUNCE = Duration.seconds(2);
+const DEFAULT_PROBE_INTERVAL = Duration.minutes(5);
+const FAST_PROBE_INTERVAL_MS = Duration.toMillis(Duration.minutes(1));
+const MAX_PROBE_BACKOFF_MS = Duration.toMillis(Duration.minutes(30));
+const PROBE_TIMEOUT = Duration.seconds(10);
+const HIGH_USAGE_FRACTION_THRESHOLD = 0.8;
+
+// Model-scoped windows mirror packages/shared/src/usageLimits.ts so pool-core can evaluate them per model.
+const MODEL_WINDOW_ID = /^(seven_day_|gemini-|3p-|go_)|PercentUsed$/;
+const CREDIT_CAP_IDS: ReadonlySet<string> = new Set(["individual", "monthly_spend"]);
+const HOME_CONFIG_KEYS = ["codexHome", "claudeConfigDir", "homeDir", "configDir"] as const;
+const HOME_ENV_KEYS = ["CODEX_HOME", "CLAUDE_CONFIG_DIR", "CURSOR_CONFIG_DIR", "HOME"] as const;
 
 const isPoolExhausted = Schema.is(PooldClient.PoolExhausted);
+
+/** Windows WSL UNC paths (`\\wsl$` / `\\wsl.localhost\`) can auto-boot stopped distros on probe. */
+export function isWslUncPath(rawPath: string): boolean {
+  return /^(?:\\\\|\/\/)wsl(?:\$|\.localhost)(?:\\|\/)/i.test(rawPath.trim());
+}
+
+const nonEmptyString = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+
+function extractInstanceHomePath(instance: ProviderInstanceConfig | undefined): string | undefined {
+  if (instance === undefined) return undefined;
+  const config = instance.config;
+  if (typeof config === "object" && config !== null) {
+    const record = config as Record<string, unknown>;
+    for (const key of HOME_CONFIG_KEYS) {
+      const value = nonEmptyString(record[key]);
+      if (value !== undefined) return value;
+    }
+    const env = record.env;
+    if (typeof env === "object" && env !== null) {
+      const envRecord = env as Record<string, unknown>;
+      for (const key of HOME_ENV_KEYS) {
+        const value = nonEmptyString(envRecord[key]);
+        if (value !== undefined) return value;
+      }
+    }
+  }
+  if (instance.environment !== undefined) {
+    for (const key of HOME_ENV_KEYS) {
+      const match = instance.environment.find((entry) => entry.name === key);
+      const value = match !== undefined ? nonEmptyString(match.value) : undefined;
+      if (value !== undefined) return value;
+    }
+  }
+  return undefined;
+}
+
+function normalizeHomeKey(driver: string, homePath: string | undefined): string {
+  if (homePath === undefined) return `${driver}:default`;
+  const normalized = homePath.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+  const canonical =
+    /^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//")
+      ? normalized.toLowerCase()
+      : normalized;
+  return `${driver}:${canonical}`;
+}
+
+/**
+ * Plan one background probe sweep across enabled pool members:
+ * - deduplicate instances sharing the same normalized home directory (`readsByHome`),
+ * - skip Windows WSL UNC homes so stopped distros are never booted implicitly.
+ */
+export function planBackgroundProbeTargets(
+  settings: Pick<ServerSettings, "providerInstances" | "providerPools">,
+): ReadonlyArray<ProviderInstanceId> {
+  const config = deriveDaemonConfig(settings);
+  if (config.pools.length === 0) return [];
+  const seenHomes = new Set<string>();
+  const targets: Array<ProviderInstanceId> = [];
+  for (const account of config.accounts) {
+    if (!account.enabled) continue;
+    const instanceId = ProviderInstanceId.make(account.id);
+    const configured = Object.hasOwn(settings.providerInstances, instanceId)
+      ? settings.providerInstances[instanceId]
+      : undefined;
+    const homePath = extractInstanceHomePath(configured);
+    if (homePath !== undefined && isWslUncPath(homePath)) {
+      continue;
+    }
+    const homeKey = normalizeHomeKey(account.provider, homePath);
+    if (seenHomes.has(homeKey)) continue;
+    seenHomes.add(homeKey);
+    targets.push(instanceId);
+  }
+  return targets;
+}
+
+export function computeNextProbeDelayMs(input: {
+  readonly baseIntervalMs: number;
+  readonly highPressure: boolean;
+  readonly cooldownSoon: boolean;
+  readonly consecutiveFailures: number;
+}): number {
+  const base = Math.max(1, input.baseIntervalMs);
+  if (input.consecutiveFailures > 0) {
+    const shift = Math.min(input.consecutiveFailures, 6);
+    const backedOff = base * 2 ** shift;
+    return Math.min(backedOff, Math.max(base, MAX_PROBE_BACKOFF_MS));
+  }
+  if (input.highPressure || input.cooldownSoon) {
+    return Math.min(base, FAST_PROBE_INTERVAL_MS);
+  }
+  return base;
+}
 
 // The file is a rehydration seed, not a ledger: a corrupt or missing one only
 // costs cooldown memory, so reads stay forgiving and writes stay atomic.
@@ -105,6 +214,7 @@ export const deriveDaemonConfig = (
       provider: pool.driver,
       accounts: memberIds,
       policy: pool.strategy,
+      stickyThread: pool.stickyThread,
       ...(pool.exhaustionThreshold !== undefined
         ? { exhaustionThreshold: pool.exhaustionThreshold }
         : {}),
@@ -123,9 +233,48 @@ const isoToMs = (iso: string | undefined): number | undefined => {
   return Number.isNaN(ms) ? undefined : ms;
 };
 
+/**
+ * Normalize a provider's active usage windows for pool-core:
+ * - account-wide windows keep `window.kind` (preserving credit-cap and reset exclusions),
+ * - model-scoped windows carry `window.id` so pool-core can match them per requested model.
+ */
+const poolReportUsageWindows = (
+  provider: ServerProvider,
+  observedAtMs: number,
+): ReadonlyArray<PooldClient.WindowUsageInput> => {
+  const general = accountUsageWindows(provider, observedAtMs).map((window) => {
+    const resetAtMs = isoToMs(window.resetsAt);
+    return {
+      kind: window.kind,
+      usedFraction: window.usedPercent / 100,
+      ...(resetAtMs !== undefined ? { resetAtMs } : {}),
+    };
+  });
+  const modelScoped = (provider.usageLimits?.windows ?? [])
+    .filter(
+      (window) =>
+        MODEL_WINDOW_ID.test(window.id) &&
+        !CREDIT_CAP_IDS.has(window.id) &&
+        !(Date.parse(window.resetsAt ?? "") <= observedAtMs),
+    )
+    .map((window) => {
+      const resetAtMs = isoToMs(window.resetsAt);
+      return {
+        kind: window.id,
+        usedFraction: window.usedPercent / 100,
+        ...(resetAtMs !== undefined ? { resetAtMs } : {}),
+      };
+    });
+  return [...general, ...modelScoped];
+};
+
 export interface PoolServiceOptions {
   /** Test hook: shorten the state-file debounce. Defaults to two seconds. */
   readonly persistDebounce?: Duration.Duration;
+  /** Override base interval for background pool member usage probes. Defaults to 5 minutes. */
+  readonly probeInterval?: Duration.Duration;
+  /** Enable background usage probing for pool members. Defaults to true. */
+  readonly enableBackgroundProber?: boolean;
 }
 
 export class PoolService extends Context.Service<
@@ -139,6 +288,7 @@ export class PoolService extends Context.Service<
     readonly resolveInstance: (input: {
       readonly poolId: ProviderPoolId;
       readonly threadId: string;
+      readonly model?: string;
     }) => Effect.Effect<
       {
         readonly instanceId: ProviderInstanceId;
@@ -146,6 +296,15 @@ export class PoolService extends Context.Service<
       },
       PooldClient.PoolExhausted | ProviderPoolError
     >;
+
+    /** Acquire an active in-flight turn lease so concurrent selections spread across peers. */
+    readonly acquireTurn?: (input: {
+      readonly instanceId: ProviderInstanceId;
+      readonly threadId: string;
+    }) => Effect.Effect<void>;
+
+    /** Release an active in-flight turn lease once the turn finishes or aborts. */
+    readonly releaseTurn?: (input: { readonly threadId: string }) => Effect.Effect<void>;
 
     /** Quota wall hit on an instance: cool it down in every pool that holds it. */
     readonly reportUsageLimit: (input: {
@@ -315,16 +474,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
         if (!members.has(provider.instanceId)) continue;
         yield* client.reportUsage({
           accountId: provider.instanceId,
-          // The window's own kind label (session/weekly/monthly/other) is the most
-          // faithful label the daemon can carry; engine math does not key on it.
-          windows: accountUsageWindows(provider, observedAtMs).map((window) => {
-            const resetAtMs = isoToMs(window.resetsAt);
-            return {
-              kind: window.kind,
-              usedFraction: window.usedPercent / 100,
-              ...(resetAtMs !== undefined ? { resetAtMs } : {}),
-            };
-          }),
+          windows: poolReportUsageWindows(provider, observedAtMs),
           observedAtMs,
         });
       }
@@ -368,7 +518,106 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     Stream.runForEach(() => writePersistedState),
   );
 
-  const workers: ReadonlyArray<Effect.Effect<void, never>> = [
+  const runBackgroundProbeCycle = Effect.fn("pool.PoolService.runBackgroundProbeCycle")(function* (
+    baseIntervalMs: number,
+  ) {
+    const settings = yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined));
+    if (settings === undefined) {
+      return { attempted: 0, failed: 0, highPressure: false, cooldownSoon: false };
+    }
+    const config = deriveDaemonConfig(settings);
+    if (config.pools.length === 0) {
+      return { attempted: 0, failed: 0, highPressure: false, cooldownSoon: false };
+    }
+    const targets = planBackgroundProbeTargets(settings);
+    let attempted = 0;
+    let failed = 0;
+    const refreshUsageLimits = providerRegistry.refreshUsageLimits;
+    if (typeof refreshUsageLimits === "function") {
+      for (const instanceId of targets) {
+        attempted += 1;
+        const outcome = yield* Effect.suspend(() =>
+          refreshUsageLimits(instanceId, { fresh: false }),
+        ).pipe(Effect.timeoutOption(PROBE_TIMEOUT), Effect.exit);
+        if (Exit.isFailure(outcome)) {
+          if (Cause.hasInterruptsOnly(outcome.cause)) {
+            return yield* Effect.interrupt;
+          }
+          failed += 1;
+          yield* logWarning("pool background usage probe failed", {
+            instanceId,
+            detail: Cause.pretty(outcome.cause),
+          });
+        } else if (Option.isNone(outcome.value)) {
+          failed += 1;
+          yield* logWarning("pool background usage probe timed out", {
+            instanceId,
+            timeoutMs: Duration.toMillis(PROBE_TIMEOUT),
+          });
+        }
+      }
+    }
+
+    const enabledMemberIds = new Set(
+      config.accounts.filter((account) => account.enabled).map((account) => account.id),
+    );
+    const configured = yield* Ref.get(configuredRef);
+    if (configured && enabledMemberIds.size > 0) {
+      yield* reportUsage(enabledMemberIds);
+    }
+
+    const nowMs = yield* Clock.currentTimeMillis;
+    const providers = yield* providerRegistry.getProviders.pipe(Effect.orElseSucceed(() => []));
+    const highPressure = providers.some(
+      (provider) =>
+        enabledMemberIds.has(provider.instanceId) &&
+        poolReportUsageWindows(provider, nowMs).some(
+          (window) => (window.usedFraction ?? 0) >= HIGH_USAGE_FRACTION_THRESHOLD,
+        ),
+    );
+
+    let cooldownSoon = false;
+    if (configured) {
+      const snapshots = yield* client.snapshotAll().pipe(Effect.orElseSucceed(() => []));
+      const soonHorizonMs = Math.max(baseIntervalMs, FAST_PROBE_INTERVAL_MS * 2);
+      cooldownSoon = snapshots.some((snapshot) =>
+        Object.values(snapshot.accounts).some(
+          (view) =>
+            view.cooldown !== null &&
+            view.cooldown.untilMs > nowMs &&
+            view.cooldown.untilMs - nowMs <= soonHorizonMs,
+        ),
+      );
+    }
+
+    return { attempted, failed, highPressure, cooldownSoon };
+  });
+
+  const baseProbeIntervalMs = Math.max(
+    1,
+    Duration.toMillis(options.probeInterval ?? DEFAULT_PROBE_INTERVAL),
+  );
+  const backgroundProberWorker = Effect.gen(function* () {
+    let nextDelayMs = baseProbeIntervalMs;
+    let consecutiveFailures = 0;
+    for (;;) {
+      yield* Effect.sleep(Duration.millis(nextDelayMs));
+      const cycle = yield* runBackgroundProbeCycle(baseProbeIntervalMs);
+      if (cycle.attempted > 0 && cycle.failed === cycle.attempted) {
+        consecutiveFailures += 1;
+      } else {
+        consecutiveFailures = 0;
+      }
+      nextDelayMs = computeNextProbeDelayMs({
+        baseIntervalMs: baseProbeIntervalMs,
+        highPressure: cycle.highPressure,
+        cooldownSoon: cycle.cooldownSoon,
+        consecutiveFailures,
+      });
+    }
+  });
+
+  const workers: Array<Effect.Effect<void, never>> = [
     configSyncWorker.pipe(
       Effect.catchCause((cause) =>
         Effect.logError("pool config sync worker died", { detail: cause.toString() }),
@@ -380,6 +629,18 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
       ),
     ),
   ];
+  if (options.enableBackgroundProber !== false) {
+    workers.push(
+      backgroundProberWorker.pipe(
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt;
+          return Effect.logError("pool background prober worker died", {
+            detail: Cause.pretty(cause),
+          });
+        }),
+      ),
+    );
+  }
   for (const worker of workers) {
     yield* worker.pipe(Effect.forkIn(ownerScope));
   }
@@ -407,6 +668,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
   const resolveInstance = Effect.fn("pool.PoolService.resolveInstance")(function* (input: {
     readonly poolId: ProviderPoolId;
     readonly threadId: string;
+    readonly model?: string;
   }) {
     const settings = yield* serverSettings.getSettings.pipe(
       Effect.mapError(
@@ -421,7 +683,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     }
     yield* reportUsage(new Set(pool.memberInstanceIds));
     const selection = yield* client
-      .select(input.poolId, input.threadId)
+      .select(input.poolId, input.threadId, input.model)
       .pipe(
         Effect.mapError((error) => (isPoolExhausted(error) ? error : toPoolError("select")(error))),
       );
@@ -437,6 +699,30 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
       instanceId: ProviderInstanceId.make(selection.accountId),
       reason: selection.reason,
     };
+  });
+
+  const acquireTurn = Effect.fn("pool.PoolService.acquireTurn")(function* (input: {
+    readonly instanceId: ProviderInstanceId;
+    readonly threadId: string;
+  }) {
+    if (!(yield* isPoolMember(input.instanceId))) return;
+    yield* client
+      .acquireTurn(input.instanceId, input.threadId)
+      .pipe(
+        Effect.catch((error) => logWarning("pool acquireTurn failed", { detail: error.message })),
+      );
+  });
+
+  const releaseTurn = Effect.fn("pool.PoolService.releaseTurn")(function* (input: {
+    readonly threadId: string;
+  }) {
+    const configured = yield* Ref.get(configuredRef);
+    if (!configured) return;
+    yield* client
+      .releaseTurn(input.threadId)
+      .pipe(
+        Effect.catch((error) => logWarning("pool releaseTurn failed", { detail: error.message })),
+      );
   });
 
   const listPoolStates: PoolService["Service"]["listPoolStates"] = Effect.gen(function* () {
@@ -464,6 +750,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
                 },
               }
             : {}),
+          ...(view.inFlight !== undefined ? { inFlight: view.inFlight } : {}),
         }));
         // Earliest moment any saturated member comes back, when none is available now.
         const anyEligible = members.some((member) => member.eligible);
@@ -532,6 +819,8 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
 
   return PoolService.of({
     resolveInstance,
+    acquireTurn,
+    releaseTurn,
     reportUsageLimit,
     reportRpmLimit,
     reportSuccess,
@@ -548,6 +837,8 @@ export const layerTest = Layer.succeed(
   PoolService.of({
     resolveInstance: (input) =>
       new ProviderPoolError({ detail: `pool '${input.poolId}' is unknown or disabled` }),
+    acquireTurn: Effect.fn("pool.PoolService.test.acquireTurn")(() => Effect.void),
+    releaseTurn: Effect.fn("pool.PoolService.test.releaseTurn")(() => Effect.void),
     reportUsageLimit: Effect.fn("pool.PoolService.test.reportUsageLimit")(() => Effect.void),
     reportRpmLimit: Effect.fn("pool.PoolService.test.reportRpmLimit")(() => Effect.void),
     reportSuccess: Effect.fn("pool.PoolService.test.reportSuccess")(() => Effect.void),

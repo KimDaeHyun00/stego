@@ -26,6 +26,9 @@ export interface AgentModel {
   readonly model: string;
   /** The model's own options, such as reasoning effort, as `{ id, value }` pairs. */
   readonly options?: ModelSelection["options"];
+  readonly poolId?: string | undefined;
+  readonly chainId?: string | undefined;
+  readonly chainHopIndex?: number | undefined;
 }
 
 /** How a new thread starts, as `stego_thread_launch` takes it. Unset fields follow the project. */

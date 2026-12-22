@@ -1,4 +1,4 @@
-import type { Bot, BotTask, BotTaskKind, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotId, BotTask, BotTaskKind, EnvironmentId } from "@stego-dev/contracts";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import { useRouterState } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
@@ -100,7 +100,72 @@ export function pendingBotRequests(tasks: readonly BotTask[]): ReadonlyArray<Bot
 export type BotWaitShell = Pick<
   EnvironmentThreadShell,
   "id" | "environmentId" | "botId" | "latestRun" | "hasPendingApprovals" | "hasPendingUserInput"
->;
+> &
+  Partial<
+    Pick<EnvironmentThreadShell, "title" | "createdAt" | "updatedAt" | "archivedAt" | "deletedAt">
+  >;
+
+function isActiveRunStatus(status: string | undefined): boolean {
+  return (
+    status === "running" || status === "waiting" || status === "preparing" || status === "starting"
+  );
+}
+
+export function isBotShellActive(shell: Pick<BotWaitShell, "latestRun">): boolean {
+  return isActiveRunStatus(shell.latestRun?.status);
+}
+
+function isLookAroundScanTitle(title: string | undefined): boolean {
+  return title !== undefined && title.trimEnd().endsWith(": looking around");
+}
+
+function isStandaloneWaitShell(shell: BotWaitShell): boolean {
+  return (
+    (shell.hasPendingApprovals || shell.hasPendingUserInput) &&
+    isActiveRunStatus(shell.latestRun?.status)
+  );
+}
+
+/** Finds bot-owned threads not backed by a `bot_tasks` row, such as look-around scans. */
+export function botStandaloneScanShells<T extends BotWaitShell>(
+  shells: readonly T[],
+  tasks: readonly Pick<BotTask, "threadId">[],
+  environmentId: EnvironmentId | null,
+  options?: {
+    readonly botId?: BotId;
+    readonly includeInactive?: boolean;
+  },
+): ReadonlyArray<T> {
+  if (environmentId === null) return [];
+  const taskThreadIds = new Set<string>();
+  for (const task of tasks) {
+    if (task.threadId !== null) taskThreadIds.add(task.threadId);
+  }
+  const includeInactive = options?.includeInactive ?? true;
+  const matched: T[] = [];
+  for (const shell of shells) {
+    if (shell.environmentId !== environmentId || !shell.botId) continue;
+    if (options?.botId !== undefined && shell.botId !== options.botId) continue;
+    if (shell.deletedAt != null || shell.archivedAt != null) continue;
+    if (taskThreadIds.has(shell.id)) continue;
+    const active = isBotShellActive(shell);
+    const waiting = shell.hasPendingApprovals || shell.hasPendingUserInput;
+    const lookAround = isLookAroundScanTitle(shell.title);
+    if (!includeInactive && !active && !(waiting && active)) continue;
+    if (lookAround || (active && waiting)) matched.push(shell);
+  }
+  return matched.toSorted((left, right) => {
+    const leftWait = isStandaloneWaitShell(left) ? 0 : 1;
+    const rightWait = isStandaloneWaitShell(right) ? 0 : 1;
+    if (leftWait !== rightWait) return leftWait - rightWait;
+    const leftActive = isBotShellActive(left) ? 0 : 1;
+    const rightActive = isBotShellActive(right) ? 0 : 1;
+    if (leftActive !== rightActive) return leftActive - rightActive;
+    const leftTime = left.updatedAt ?? left.createdAt ?? "";
+    const rightTime = right.updatedAt ?? right.createdAt ?? "";
+    return rightTime.localeCompare(leftTime);
+  });
+}
 
 /** Live waits never land in the task table: a bot thread blocked on a permission or question
  * reads them off the lightweight shell its run already publishes. */
@@ -113,17 +178,12 @@ export function botRuntimeWaits(
     if (
       shell.environmentId !== environmentId ||
       !shell.botId ||
+      shell.deletedAt != null ||
+      shell.archivedAt != null ||
       (!shell.hasPendingApprovals && !shell.hasPendingUserInput)
     )
       continue;
-    const status = shell.latestRun?.status;
-    if (
-      status === "running" ||
-      status === "waiting" ||
-      status === "preparing" ||
-      status === "starting"
-    )
-      waits.set(shell.id, shell);
+    if (isActiveRunStatus(shell.latestRun?.status)) waits.set(shell.id, shell);
   }
   return waits;
 }
@@ -131,15 +191,18 @@ export function botRuntimeWaits(
 export function botActivity(
   tasks: readonly BotTask[],
   waits?: ReadonlyMap<BotWaitShell["id"], BotWaitShell>,
+  botId?: BotId,
 ) {
   let latest: BotTask | null = null;
   let pending: BotTask | null = pendingBotRequests(tasks)[0] ?? null;
   let working = false;
   let needsApproval = false;
   let pendingPermission = false;
+  const matchedThreadIds = new Set<string>();
   for (const task of tasks) {
     if (latest === null || task.ordinal > latest.ordinal) latest = task;
     if (task.status === "awaiting_approval") needsApproval = true;
+    if (task.threadId !== null) matchedThreadIds.add(task.threadId);
     if (task.status !== "active" && task.status !== "planning") continue;
     working = true;
     const wait = task.threadId === null ? undefined : waits?.get(task.threadId);
@@ -150,12 +213,27 @@ export function botActivity(
       pendingPermission = wait.hasPendingApprovals;
     }
   }
+  const effectiveBotId = botId ?? tasks[0]?.botId;
+  const standaloneWaits: BotWaitShell[] = [];
+  if (effectiveBotId !== undefined && waits !== undefined) {
+    for (const wait of waits.values()) {
+      if (wait.botId !== effectiveBotId || matchedThreadIds.has(wait.id)) continue;
+      standaloneWaits.push(wait);
+      working = true;
+      if (wait.hasPendingApprovals) {
+        needsApproval = true;
+        pendingPermission = true;
+      }
+    }
+  }
   return {
     latest,
     working,
     needsApproval,
     pending,
     pendingPermission,
+    standaloneWait: standaloneWaits[0] ?? null,
+    standaloneWaits,
   };
 }
 export type BotActivity = ReturnType<typeof botActivity>;

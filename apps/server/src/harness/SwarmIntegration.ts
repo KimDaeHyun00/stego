@@ -850,11 +850,15 @@ async function prepareIntegration(
       conflicted(`overlapping worker edits: ${overlap.examples.join("; ")}.`, overlap.paths);
     }
 
+    const unchangedCandidateId = "unchanged:" + baseCommit;
     const allPaths = uniqueSorted(changes.flatMap((worker) => worker.paths));
     if (allPaths.length === 0) {
-      if (input.reviewedCandidate !== undefined)
-        blocked("Reviewed changes disappeared before integration.");
       if (existing !== null) blocked(notReplayReason(branch));
+      if (preview) {
+        return { status: "candidate", fingerprint: unchangedCandidateId, patch: "" };
+      }
+      if (input.reviewedCandidate !== undefined && input.reviewedCandidate !== unchangedCandidateId)
+        blocked("Reviewed changes disappeared before integration.");
       return { status: "unchanged", branch: null, commit: null, paths: [], reason: null };
     }
 
@@ -896,14 +900,25 @@ async function prepareIntegration(
       blocked("git wrote an invalid integrated tree.");
     }
     const candidateId = baseCommit + ":" + tree;
+    if (tree === baseTree) {
+      if (existing !== null) blocked(notReplayReason(branch));
+      if (preview) {
+        return { status: "candidate", fingerprint: unchangedCandidateId, patch: "" };
+      }
+      if (
+        input.reviewedCandidate !== undefined &&
+        input.reviewedCandidate !== unchangedCandidateId
+      ) {
+        blocked(
+          "Changes or base commit differ from the reviewed candidate. Review again before integrating.",
+        );
+      }
+      return { status: "unchanged", branch: null, commit: null, paths: [], reason: null };
+    }
     if (input.reviewedCandidate !== undefined && input.reviewedCandidate !== candidateId) {
       blocked(
         "Changes or base commit differ from the reviewed candidate. Review again before integrating.",
       );
-    }
-    if (tree === baseTree) {
-      if (existing !== null) blocked(notReplayReason(branch));
-      return { status: "unchanged", branch: null, commit: null, paths: [], reason: null };
     }
     if (preview) {
       const { stdout: patch } = await runGit(

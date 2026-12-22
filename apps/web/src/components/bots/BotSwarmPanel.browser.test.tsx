@@ -1,11 +1,22 @@
-import { AsyncResult, Atom } from "effect/reactivity";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import * as Cause from "effect/Cause";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import {
   BotId,
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
+  ProviderFailoverChainId,
   ProviderInstanceId,
+  ProviderPoolId,
+  ThreadId,
   type Bot,
+  type ProviderFailoverChainConfig,
+  type ProviderInstanceConfig,
+  type ProviderPoolConfig,
+  type ServerSettings,
   type WorkflowQuestion,
   type WorkflowRun,
   type WorkflowStep,
@@ -23,6 +34,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { act, render, type Screen } from "../../../test/render";
+import { makeThreadFixture } from "../../test-fixtures";
 import { BotSwarmPanel } from "./BotSwarmPanel";
 import { masterSwarmBotTag } from "./masterSwarm.logic";
 
@@ -30,6 +42,34 @@ const environmentId = EnvironmentId.make("env-test");
 const botId = BotId.make("bot-master");
 const projectId = ProjectId.make("project-test");
 const instanceId = ProviderInstanceId.make("codex");
+const driverKind = ProviderDriverKind.make("codex");
+
+function makeSettingsAtom(
+  overrides: {
+    readonly providerInstances?: Record<string, ProviderInstanceConfig>;
+    readonly providerPools?: Record<string, ProviderPoolConfig>;
+    readonly providerFailoverChains?: Record<string, ProviderFailoverChainConfig>;
+  } = {},
+): Atom.Atom<ServerSettings | null> {
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    ...(overrides.providerInstances !== undefined
+      ? {
+          providerInstances: overrides.providerInstances as ServerSettings["providerInstances"],
+        }
+      : {}),
+    ...(overrides.providerPools !== undefined
+      ? { providerPools: overrides.providerPools as ServerSettings["providerPools"] }
+      : {}),
+    ...(overrides.providerFailoverChains !== undefined
+      ? {
+          providerFailoverChains:
+            overrides.providerFailoverChains as ServerSettings["providerFailoverChains"],
+        }
+      : {}),
+  };
+  return Atom.make<ServerSettings | null>(settings);
+}
 
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString();
 
@@ -54,8 +94,26 @@ const state = vi.hoisted(() => ({
   fail: null as string | null,
   confirmResult: true as boolean,
   confirmCalls: 0,
+  settingsAtom: null as Atom.Atom<ServerSettings | null> | null,
+  threadShells: {} as Record<string, EnvironmentThreadShell>,
 }));
 const canAct = Atom.make(true);
+const defaultSettingsAtom = Atom.make<ServerSettings | null>(null);
+
+vi.mock(import("../../state/threads"), async (original) => {
+  const actual = await original();
+  const quietShellByKey = Atom.family((key: string) =>
+    Atom.readable(() => state.threadShells[key] ?? null),
+  );
+  return {
+    ...actual,
+    environmentThreadShells: {
+      ...actual.environmentThreadShells,
+      quietThreadShellAtom: (ref: { readonly environmentId: string; readonly threadId: string }) =>
+        quietShellByKey(`${ref.environmentId}\u0000${ref.threadId}`),
+    },
+  };
+});
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
@@ -64,6 +122,7 @@ vi.mock(import("../../state/server"), async (original) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       workflowsLive: (() => state.live) as never,
+      settingsValueAtom: (() => state.settingsAtom ?? defaultSettingsAtom) as never,
       workflowRun: ((target: { readonly input: { readonly runId: string } }) =>
         target.input) as never,
       startMasterSwarm: {
@@ -370,11 +429,31 @@ async function mountAt(width: number, ui: (width: number) => React.ReactNode): P
   await router.load();
   const container = document.createElement("div");
   container.style.width = `${width}px`;
-  const screen = await render(<RouterProvider router={router} />, {
-    container,
-    router: false,
-  });
-  return Object.assign(screen, { router }) as Screen;
+  const registry = AtomRegistry.make();
+  const screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <RouterProvider router={router} />
+    </RegistryContext.Provider>,
+    {
+      container,
+      router: false,
+    },
+  );
+  const disposeScreen = screen[Symbol.asyncDispose].bind(screen);
+  return Object.assign(screen, {
+    router,
+    async [Symbol.asyncDispose]() {
+      try {
+        await disposeScreen();
+      } finally {
+        registry.dispose();
+      }
+    },
+  }) as Screen;
+}
+
+function setThreadShell(shell: EnvironmentThreadShell) {
+  state.threadShells[`${shell.environmentId}\u0000${shell.id}`] = shell;
 }
 
 function reset() {
@@ -384,6 +463,8 @@ function reset() {
   state.fail = null;
   state.confirmResult = true;
   state.confirmCalls = 0;
+  state.settingsAtom = null;
+  state.threadShells = {};
   localStorage.clear();
   sessionStorage.clear();
 }
@@ -1012,16 +1093,536 @@ describe("BotSwarmPanel", () => {
     await screen[Symbol.asyncDispose]();
   });
 
-  it("names why the composer cannot start when the model routes through a pool", async () => {
+  it("allows starting a swarm when the model routes through a pool", async () => {
     reset();
-    const pooled = {
+    const poolId = ProviderPoolId.make("pool-team");
+    state.settingsAtom = makeSettingsAtom({
+      providerPools: {
+        [poolId]: {
+          driver: driverKind,
+          displayName: "Team Codex Pool",
+          memberInstanceIds: [instanceId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      },
+    });
+    const pooled: Bot["modelSelection"] = {
       instanceId,
       model: "gpt-5.4",
-      poolId: "pool-team",
-    } as never;
+      poolId,
+    };
     await using screen = await mountPanel({ width: 390, bot: makeBot(pooled) });
-    await expect.element(screen.getByText(/needs a concrete model/)).toBeVisible();
+    const user = userEvent.setup();
+
+    await expect.element(screen.getByText(/Team Codex Pool · GPT-5\.4/)).toBeVisible();
+    expect(screen.container.textContent).not.toContain("needs a model selection");
+
+    await user.type(screen.getByLabelText("Swarm request"), "풀 계정으로 스웜을 시작해줘");
+    await user.type(screen.getByLabelText("Base ref"), "origin/main");
+    const startButton = screen.getByRole("button", { name: /Start swarm/ });
+    expect(startButton).not.toBeDisabled();
+    await user.click(startButton);
+
+    await expect.poll(() => state.commands.length, { timeout: 3000 }).toBe(1);
+    expect(state.commands[0]).toMatchObject({
+      botId,
+      request: "풀 계정으로 스웜을 시작해줘",
+      baseRef: "origin/main",
+    });
+  });
+
+  it("allows starting a swarm when the model routes through a failover chain and falls back to ids when settings are absent", async () => {
+    reset();
+    const chainId = ProviderFailoverChainId.make("chain-primary");
+    const poolId = ProviderPoolId.make("pool-team");
+    state.settingsAtom = makeSettingsAtom({
+      providerPools: {
+        [poolId]: {
+          driver: driverKind,
+          displayName: "Team Codex Pool",
+          memberInstanceIds: [instanceId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      },
+      providerFailoverChains: {
+        [chainId]: {
+          displayName: "Primary Failover",
+          hops: [{ poolId }],
+          enabled: true,
+          returnToPreferred: false,
+        },
+      },
+    });
+    const chained: Bot["modelSelection"] = {
+      instanceId,
+      model: "gpt-5.4",
+      poolId,
+      chainId,
+      chainHopIndex: 0,
+    };
+    {
+      await using screen = await mountPanel({ width: 390, bot: makeBot(chained) });
+      const user = userEvent.setup();
+
+      await expect
+        .element(screen.getByText(/Primary Failover · Team Codex Pool · GPT-5\.4/))
+        .toBeVisible();
+      await user.type(screen.getByLabelText("Swarm request"), "체인으로 스웜을 시작해줘");
+      await user.type(screen.getByLabelText("Base ref"), "origin/main");
+      const startButton = screen.getByRole("button", { name: /Start swarm/ });
+      expect(startButton).not.toBeDisabled();
+      await user.click(startButton);
+
+      await expect.poll(() => state.commands.length, { timeout: 3000 }).toBe(1);
+      expect(state.commands[0]).toMatchObject({
+        botId,
+        request: "체인으로 스웜을 시작해줘",
+        baseRef: "origin/main",
+      });
+    }
+
+    reset();
+    const fallbackChain: Bot["modelSelection"] = {
+      instanceId,
+      model: "gpt-5.4",
+      chainId: ProviderFailoverChainId.make("chain-unconfigured"),
+      chainHopIndex: 0,
+    };
+    await using fallbackScreen = await mountPanel({ width: 390, bot: makeBot(fallbackChain) });
+    await expect.element(fallbackScreen.getByText(/chain-unconfigured · GPT-5\.4/)).toBeVisible();
+  });
+
+  it("blocks the composer when the bot has no model selection", async () => {
+    reset();
+    await using screen = await mountPanel({ width: 390, bot: makeBot(null) });
+    const user = userEvent.setup();
+
+    await expect
+      .element(
+        screen.getByText(
+          /The master bot needs a model selection\. Pick a model, pool, or failover chain for this bot first\./,
+        ),
+      )
+      .toBeVisible();
+    await user.type(screen.getByLabelText("Swarm request"), "작업 요청");
+    await user.type(screen.getByLabelText("Base ref"), "origin/main");
     expect(screen.getByRole("button", { name: /Start swarm/ })).toBeDisabled();
+  });
+
+  it("displays pool and failover chain routing details in the plan approval card", async () => {
+    reset();
+    const poolId = ProviderPoolId.make("pool-team");
+    const chainId = ProviderFailoverChainId.make("chain-primary");
+    state.settingsAtom = makeSettingsAtom({
+      providerPools: {
+        [poolId]: {
+          driver: driverKind,
+          displayName: "Team Codex Pool",
+          memberInstanceIds: [instanceId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      },
+      providerFailoverChains: {
+        [chainId]: {
+          displayName: "Primary Failover",
+          hops: [{ poolId }],
+          enabled: true,
+          returnToPreferred: false,
+        },
+      },
+    });
+    const run = makeRun("run-approval-routed", {
+      title: "Master swarm for 마스터: 다계정 풀 승인 확인",
+      status: "waiting",
+      version: 2,
+      tags: [masterSwarmBotTag(botId)],
+    });
+    const question = approvalQuestion(
+      run.runId,
+      {
+        model: {
+          instanceId: "codex",
+          model: "gpt-5.4",
+          poolId: "pool-team",
+          chainId: "chain-primary",
+          chainHopIndex: 0,
+          options: [{ id: "reasoning", value: "high" }],
+        },
+        reviewModel: {
+          instanceId: "claude",
+          model: "claude-sonnet-4",
+          poolId: "pool-review-fallback",
+        },
+      },
+      2,
+    );
+    state.snapshot = { workflows: [], runs: [run], questions: [question] };
+    state.details = {
+      [run.runId]: {
+        run,
+        steps: [makeStep("approve-plan", { kind: "ask", status: "running", endedAt: null })],
+        references: [],
+        questions: [],
+        children: [],
+      },
+    };
+
+    await using screen = await mountPanel({ width: 390 });
+    const user = userEvent.setup();
+    await user.click(screen.getByText("다계정 풀 승인 확인"));
+
+    await expect.element(screen.getByRole("heading", { name: "Plan approval" })).toBeVisible();
+    const normalized = (screen.container.textContent ?? "").replace(/\s+/g, " ");
+    expect(normalized).toContain("Failover chain: Primary Failover");
+    expect(normalized).toContain("Pool: Team Codex Pool");
+    expect(normalized).toContain("codex / gpt-5.4");
+    expect(normalized).toContain("Review model");
+    expect(normalized).toContain("Pool: pool-review-fallback");
+    expect(normalized).toContain("claude / claude-sonnet-4");
+    expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth + 1);
+  });
+
+  it("displays heterogeneous per-job worker routes and pool names in the plan approval card", async () => {
+    reset();
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const claudeInstanceId = ProviderInstanceId.make("claude");
+    const claudePoolId = ProviderPoolId.make("claude-opus-pool");
+    const codexPoolId = ProviderPoolId.make("codex-pool");
+    state.settingsAtom = makeSettingsAtom({
+      providerPools: {
+        [claudePoolId]: {
+          driver: claudeDriver,
+          displayName: "Claude Opus Pool",
+          memberInstanceIds: [claudeInstanceId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+        [codexPoolId]: {
+          driver: driverKind,
+          displayName: "Team Codex Pool",
+          memberInstanceIds: [instanceId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      },
+    });
+    const run = makeRun("run-approval-heterogeneous-routes", {
+      title: "Master swarm for 마스터: 이기종 풀 역할 라우팅 승인",
+      status: "waiting",
+      version: 2,
+      tags: [masterSwarmBotTag(botId)],
+    });
+    const question = approvalQuestion(
+      run.runId,
+      {
+        workerRoutes: [
+          {
+            id: "deep-arch",
+            label: "Deep architecture",
+            description: "Complex refactoring and design",
+            model: {
+              instanceId: "claude",
+              model: "claude-opus-4-6",
+              poolId: "claude-opus-pool",
+            },
+          },
+          {
+            id: "backend",
+            label: "Backend coding",
+            description: "Server and API implementation",
+            model: {
+              instanceId: "codex",
+              model: "gpt-5.4",
+              poolId: "codex-pool",
+            },
+          },
+        ],
+        jobs: [
+          {
+            ...planResult.jobs[0]!,
+            route: "deep-arch",
+            model: {
+              instanceId: "claude",
+              model: "claude-opus-4-6",
+              poolId: "claude-opus-pool",
+            },
+          },
+          {
+            ...planResult.jobs[1]!,
+            route: "backend",
+            model: {
+              instanceId: "codex",
+              model: "gpt-5.4",
+              poolId: "codex-pool",
+            },
+          },
+          planResult.jobs[2]!,
+        ],
+      },
+      2,
+    );
+    state.snapshot = { workflows: [], runs: [run], questions: [question] };
+    state.details = {
+      [run.runId]: {
+        run,
+        steps: [makeStep("approve-plan", { kind: "ask", status: "running", endedAt: null })],
+        references: [],
+        questions: [],
+        children: [],
+      },
+    };
+
+    await using screen = await mountPanel({ width: 390 });
+    const user = userEvent.setup();
+    await user.click(screen.getByText("이기종 풀 역할 라우팅 승인"));
+
+    await expect.element(screen.getByRole("heading", { name: "Plan approval" })).toBeVisible();
+    const normalized = (screen.container.textContent ?? "").replace(/\s+/g, " ");
+    expect(normalized).toContain("Worker routes");
+    expect(normalized).toContain("Deep architecture");
+    expect(normalized).toContain("Claude Opus Pool · Claude Opus 4.6");
+    expect(normalized).toContain("Backend coding");
+    expect(normalized).toContain("Team Codex Pool · GPT-5.4");
+
+    const jobCards = [...screen.container.querySelectorAll("ol ol > li")];
+    const apiCard = jobCards.find((card) => card.textContent?.includes("api-정리"));
+    const webCard = jobCards.find((card) => card.textContent?.includes("web-화면"));
+    const batchCard = jobCards.find((card) => card.textContent?.includes("정산-배치"));
+    expect(apiCard?.textContent).toContain("Deep architecture");
+    expect(apiCard?.textContent).toContain("Claude Opus Pool · Claude Opus 4.6");
+    expect(apiCard?.textContent).not.toContain("Team Codex Pool");
+    expect(webCard?.textContent).toContain("Backend coding");
+    expect(webCard?.textContent).toContain("Team Codex Pool · GPT-5.4");
+    expect(webCard?.textContent).not.toContain("Claude Opus Pool");
+    expect(batchCard?.textContent).not.toContain("Deep architecture");
+    expect(batchCard?.textContent).not.toContain("Backend coding");
+    expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth + 1);
+  });
+
+  it("shows worker account badges and multi-account distribution summary from thread shells", async () => {
+    reset();
+    const workInstanceId = ProviderInstanceId.make("codex_work");
+    const poolId = ProviderPoolId.make("pool-team");
+    state.settingsAtom = makeSettingsAtom({
+      providerInstances: {
+        [instanceId]: {
+          driver: driverKind,
+          displayName: "Codex Primary",
+          accentColor: "#2563eb",
+        },
+        [workInstanceId]: {
+          driver: driverKind,
+          displayName: "Codex Work",
+          accentColor: "#059669",
+        },
+      },
+      providerPools: {
+        [poolId]: {
+          driver: driverKind,
+          displayName: "Team Codex Pool",
+          memberInstanceIds: [instanceId, workInstanceId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: false,
+          enabled: true,
+        },
+      },
+    });
+    setThreadShell(
+      makeThreadFixture({
+        environmentId,
+        id: ThreadId.make("thread-job-api"),
+        providerInstanceId: instanceId,
+        modelSelection: {
+          instanceId,
+          model: "gpt-5.4",
+          poolId,
+        },
+      }),
+    );
+    setThreadShell(
+      makeThreadFixture({
+        environmentId,
+        id: ThreadId.make("thread-job-web"),
+        providerInstanceId: workInstanceId,
+        modelSelection: {
+          instanceId,
+          model: "gpt-5.4",
+          poolId,
+        },
+      }),
+    );
+    const run = makeRun("run-multi-account", {
+      title: "Master swarm for 마스터: 다계정 병렬 분산",
+      status: "running",
+      tags: [masterSwarmBotTag(botId)],
+    });
+    state.snapshot = { workflows: [], runs: [run], questions: [] };
+    state.details = {
+      [run.runId]: {
+        run,
+        steps: [
+          makeStep("plan", { kind: "agent", result: planResult as never }),
+          makeStep(`dispatch/job/${encodeURIComponent("api-정리")}`, {
+            kind: "agent",
+            status: "running",
+            endedAt: null,
+            threadId: "thread-job-api",
+          }),
+          makeStep(`dispatch/job/${encodeURIComponent("web-화면")}`, {
+            kind: "agent",
+            status: "running",
+            endedAt: null,
+            threadId: "thread-job-web",
+          }),
+        ],
+        references: [],
+        questions: [],
+        children: [],
+      },
+    };
+
+    await using screen = await mountPanel({
+      width: 390,
+      bot: makeBot({ instanceId, model: "gpt-5.4", poolId }),
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText("다계정 병렬 분산"));
+
+    await expect.element(screen.getByText(/across 2 accounts/)).toBeVisible();
+
+    const apiRow = screen.container.querySelector(
+      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("api-정리")}`)}`,
+    );
+    const webRow = screen.container.querySelector(
+      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("web-화면")}`)}`,
+    );
+    expect(apiRow?.textContent).toContain("Codex Primary");
+    expect(apiRow?.textContent).not.toContain("Pool routed");
+    expect(apiRow?.textContent).not.toContain("Hop #");
+    expect(webRow?.textContent).toContain("Codex Work");
+    expect(webRow?.textContent).toContain("Pool routed");
+    expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth + 1);
+  });
+
+  it("shows a chain failover hop badge when a worker thread hopped to another chain tier", async () => {
+    reset();
+    const claudeDriver = ProviderDriverKind.make("claudeAgent");
+    const claudeBackupId = ProviderInstanceId.make("claude_backup");
+    const chainId = ProviderFailoverChainId.make("chain-primary");
+    const poolId = ProviderPoolId.make("pool-claude");
+    state.settingsAtom = makeSettingsAtom({
+      providerInstances: {
+        [instanceId]: {
+          driver: driverKind,
+          displayName: "Codex Primary",
+        },
+        [claudeBackupId]: {
+          driver: claudeDriver,
+          displayName: "Claude Backup",
+          accentColor: "#d97757",
+        },
+      },
+      providerPools: {
+        [poolId]: {
+          driver: claudeDriver,
+          displayName: "Claude Backup Pool",
+          memberInstanceIds: [claudeBackupId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      },
+    });
+    setThreadShell(
+      makeThreadFixture({
+        environmentId,
+        id: ThreadId.make("thread-job-primary"),
+        providerInstanceId: instanceId,
+        modelSelection: {
+          instanceId,
+          model: "gpt-5.4",
+          chainId,
+          chainHopIndex: 0,
+        },
+      }),
+    );
+    setThreadShell(
+      makeThreadFixture({
+        environmentId,
+        id: ThreadId.make("thread-job-hopped"),
+        providerInstanceId: claudeBackupId,
+        modelSelection: {
+          instanceId: claudeBackupId,
+          model: "claude-sonnet-4",
+          poolId,
+          chainId,
+          chainHopIndex: 1,
+        },
+      }),
+    );
+    const run = makeRun("run-chain-hop", {
+      title: "Master swarm for 마스터: 체인 페일오버 확인",
+      status: "running",
+      tags: [masterSwarmBotTag(botId)],
+    });
+    state.snapshot = { workflows: [], runs: [run], questions: [] };
+    state.details = {
+      [run.runId]: {
+        run,
+        steps: [
+          makeStep("plan", { kind: "agent", result: planResult as never }),
+          makeStep(`dispatch/job/${encodeURIComponent("api-정리")}`, {
+            kind: "agent",
+            status: "completed",
+            threadId: "thread-job-primary",
+          }),
+          makeStep(`dispatch/job/${encodeURIComponent("web-화면")}`, {
+            kind: "agent",
+            status: "running",
+            endedAt: null,
+            threadId: "thread-job-hopped",
+          }),
+        ],
+        references: [],
+        questions: [],
+        children: [],
+      },
+    };
+
+    await using screen = await mountPanel({
+      width: 390,
+      bot: makeBot({ instanceId, model: "gpt-5.4", chainId, chainHopIndex: 0 }),
+    });
+    const user = userEvent.setup();
+    await user.click(screen.getByText("체인 페일오버 확인"));
+
+    const primaryRow = screen.container.querySelector(
+      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("api-정리")}`)}`,
+    );
+    const hoppedRow = screen.container.querySelector(
+      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("web-화면")}`)}`,
+    );
+    expect(primaryRow?.textContent).toContain("Codex Primary");
+    expect(primaryRow?.textContent).not.toContain("Hop #");
+    expect(hoppedRow?.textContent).toContain("Claude Backup");
+    expect(hoppedRow?.textContent).toContain("Hop #2");
+    expect(hoppedRow?.textContent).toContain("Pool routed");
+    await expect.element(screen.getByText(/across 2 accounts/)).toBeVisible();
   });
 
   it("shows the empty state when the bot has no runs yet", async () => {

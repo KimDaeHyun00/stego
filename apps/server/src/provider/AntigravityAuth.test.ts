@@ -5,6 +5,7 @@ import { assert, it } from "@effect/vitest";
 import {
   ProviderInstanceId,
   ProviderSetupError,
+  type ProviderAuthMethod,
   type ProviderAuthState,
 } from "@stego-dev/contracts";
 import * as Deferred from "effect/Deferred";
@@ -23,6 +24,10 @@ import {
   type AntigravityAuth,
   type AntigravityAuthRuntime,
 } from "./AntigravityAuth.ts";
+import {
+  ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+  NO_LOCAL_AGY_LOGIN_MESSAGE,
+} from "./AntigravityNativeLogin.ts";
 import type * as AcpSessionRuntime from "@stego-dev/provider-acp/server/AcpSessionRuntime";
 
 const instanceId = ProviderInstanceId.make("antigravity-auth-test");
@@ -67,6 +72,11 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
     readonly beforeInitialize?: Effect.Effect<void>;
     readonly forwardCallback?: Effect.Effect<void, ProviderSetupError>;
     readonly codeLogin?: boolean;
+    readonly methods?: ReadonlyArray<ProviderAuthMethod>;
+    readonly importLocalLogin?: () => Effect.Effect<
+      { readonly email?: string | undefined },
+      ProviderSetupError
+    >;
   } = {},
 ) {
   const loginCodes: string[] = [];
@@ -156,6 +166,8 @@ const makeHarness = Effect.fn("makeAuthTestHarness")(function* (
           completed: Deferred.await(loginCode),
         };
       }),
+    ...(options.methods ? { methods: options.methods } : {}),
+    ...(options.importLocalLogin ? { importLocalLogin: options.importLocalLogin } : {}),
   });
   return {
     auth,
@@ -434,6 +446,115 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
       ]);
       assert.deepEqual(harness.catalog(), []);
       yield* harness.auth.withProcess(Effect.void, Effect.void).pipe(Effect.scoped);
+    }),
+  );
+
+  it.effect("publishes configured methods and imports local agy login without codeLogin", () =>
+    Effect.gen(function* () {
+      const methods: ReadonlyArray<ProviderAuthMethod> = [
+        {
+          id: "oauth-personal",
+          name: "Sign in with Google",
+          description: "Sign in to a Google account in an isolated Antigravity profile.",
+          type: "agent",
+        },
+        {
+          id: ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+          name: "Import current agy CLI login",
+          description:
+            "Copy your existing local agy CLI sign-in into this isolated profile without browser OAuth.",
+          type: "agent",
+        },
+      ];
+      let importCalls = 0;
+      const harness = yield* makeHarness({
+        codeLogin: true,
+        methods,
+        importLocalLogin: () =>
+          Effect.sync(() => {
+            importCalls += 1;
+            return { email: "imported@gmail.com" };
+          }),
+      });
+
+      const initial = yield* phase(harness.auth, "idle");
+      assert.deepEqual(initial.methods, methods);
+
+      yield* harness.auth.controller.start(owner, Effect.void, ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID);
+      yield* Deferred.succeed(harness.authenticated, undefined);
+      yield* Deferred.succeed(harness.discovered, undefined);
+      const succeeded = yield* phase(harness.auth, "succeeded");
+      assert.equal(importCalls, 1);
+      assert.include(succeeded.message ?? "", "imported@gmail.com");
+      assert.deepEqual(succeeded.methods, methods);
+      assert.deepEqual(harness.events, [
+        "process-open",
+        "initialize",
+        "authenticate",
+        "session-new",
+        "catalog-published",
+        "process-close",
+      ]);
+    }),
+  );
+
+  it.effect(
+    "reports a clear failure when local agy import finds no credential and keeps oauth-personal working",
+    () =>
+      Effect.gen(function* () {
+        const methods: ReadonlyArray<ProviderAuthMethod> = [
+          {
+            id: "oauth-personal",
+            name: "Sign in with Google",
+            description: "Sign in to a Google account in an isolated Antigravity profile.",
+            type: "agent",
+          },
+          {
+            id: ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+            name: "Import current agy CLI login",
+            description:
+              "Copy your existing local agy CLI sign-in into this isolated profile without browser OAuth.",
+            type: "agent",
+          },
+        ];
+        const harness = yield* makeHarness({
+          codeLogin: true,
+          methods,
+          importLocalLogin: () =>
+            Effect.fail(
+              new ProviderSetupError({
+                instanceId,
+                operation: "start",
+                detail: NO_LOCAL_AGY_LOGIN_MESSAGE,
+              }),
+            ),
+        });
+
+        yield* harness.auth.controller.start(
+          owner,
+          Effect.void,
+          ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID,
+        );
+        const failed = yield* phase(harness.auth, "failed");
+        assert.equal(failed.message, NO_LOCAL_AGY_LOGIN_MESSAGE);
+        assert.deepEqual(harness.events, []);
+
+        // Standard oauth-personal codeLogin flow remains intact afterward.
+        const state = yield* harness.auth.controller.start(owner, Effect.void, "oauth-personal");
+        const waiting = yield* phase(harness.auth, "waiting");
+        assert.equal(waiting.authorizationUrl, loginUrl);
+        assert.equal(waiting.interaction?.type, "credentials");
+        yield* harness.auth.controller.cancel(owner, state.flowId!);
+      }),
+  );
+
+  it.effect("rejects import-local-agy when importLocalLogin is not configured", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const result = yield* harness.auth.controller
+        .start(owner, Effect.void, ANTIGRAVITY_IMPORT_LOCAL_METHOD_ID)
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(result));
     }),
   );
 });

@@ -1,0 +1,46 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { EnvironmentId, ProviderInstanceId } from "@stego-dev/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
+
+import { ProviderAccountsPanel } from "../components/settings/ProviderAccountsPanel";
+import { useSettingsScope } from "../components/settings/SettingsScopeContext";
+
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
+
+function SettingsAccountsRoute() {
+  const target = Route.useSearch();
+  const { environment, scope } = useSettingsScope();
+  const gt = useGT();
+  if (!environment) {
+    return (
+      <p className="p-8 text-sm text-muted-foreground">
+        {scope.kind === "environment"
+          ? gt`Reconnect ${{ label: scope.label }} to manage its AI provider accounts.`
+          : gt`Connect an environment to manage AI provider accounts.`}
+      </p>
+    );
+  }
+  return (
+    <ProviderAccountsPanel
+      environmentId={environment.environmentId}
+      {...(target.instanceId ? { instanceId: target.instanceId } : {})}
+      scoped
+    />
+  );
+}
+
+export const Route = createFileRoute("/_chat/settings/accounts")({
+  validateSearch: (
+    raw: Record<string, unknown>,
+  ): { environmentId?: EnvironmentId; instanceId?: ProviderInstanceId | undefined } => {
+    const environmentId = Option.getOrUndefined(decodeEnvironmentId(raw.environmentId));
+    return {
+      ...(environmentId ? { environmentId } : {}),
+      instanceId: Option.getOrUndefined(decodeProviderInstanceId(raw.instanceId)),
+    };
+  },
+  component: SettingsAccountsRoute,
+});

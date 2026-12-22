@@ -4,12 +4,16 @@ import { assert, it } from "@effect/vitest";
 import {
   Bot,
   BotCreateInput,
+  type BotSwarmRoute,
   BotSuggestionId,
   BotTaskEnqueueInput,
   BotTaskId,
   BotUpdateInput,
   DEFAULT_BOT_PURPOSE,
   ProjectId,
+  ProviderFailoverChainId,
+  ProviderInstanceId,
+  ProviderPoolId,
 } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -728,4 +732,115 @@ it.effect("a write round-trips and a stale base is refused instead of losing eit
       .pipe(provide);
     assert.strictEqual(forced.conflict, false);
   }).pipe(Effect.provide(Layer.mergeAll(serviceLayer, NodeServices.layer))),
+);
+
+it.effect(
+  "swarmRoutes round-trip through create, list, update, and reject duplicate route ids",
+  () =>
+    Effect.gen(function* () {
+      const service = yield* BotService.BotService;
+      const sql = yield* SqlClient.SqlClient;
+
+      const claudeRoute = {
+        id: "deep",
+        label: "Deep reasoning",
+        description: "Architecture and difficult refactors",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-opus-4-6",
+          options: [{ id: "reasoning", value: "high" }],
+          poolId: ProviderPoolId.make("claude-opus-pool"),
+          chainId: ProviderFailoverChainId.make("deep-chain"),
+          chainHopIndex: 0,
+        },
+      } satisfies BotSwarmRoute;
+      const codexRoute = {
+        id: "backend",
+        label: "Backend pool",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+          poolId: ProviderPoolId.make("codex-pool"),
+        },
+      } satisfies BotSwarmRoute;
+
+      const created = yield* service.create(
+        yield* decodeCreate({
+          name: "Orchestrator",
+          projectId,
+          modelSelection: {
+            instanceId: "antigravity",
+            model: "gemini-3.5-pro",
+            poolId: "antigravity-neon",
+          },
+          swarmRoutes: [claudeRoute, codexRoute],
+        }),
+      );
+      assert.deepStrictEqual(created.bot.swarmRoutes, [claudeRoute, codexRoute]);
+
+      // Pre-upgrade bot payloads without `swarmRoutes` decode with an empty list.
+      const legacyBot = Object.fromEntries(
+        Object.entries(created.bot).filter(([key]) => key !== "swarmRoutes"),
+      );
+      const decodedLegacyBot = yield* decodeBot(legacyBot);
+      assert.deepStrictEqual(decodedLegacyBot.swarmRoutes, []);
+
+      const listed = yield* service.list();
+      assert.deepStrictEqual(listed.bots[0]?.swarmRoutes, [claudeRoute, codexRoute]);
+
+      // Unrelated updates preserve stored swarmRoutes untouched.
+      const renamed = yield* service.update(
+        yield* decodeUpdate({ id: created.bot.id, name: "Orchestrator v2" }),
+      );
+      assert.deepStrictEqual(renamed.bot.swarmRoutes, [claudeRoute, codexRoute]);
+
+      // Replacing swarmRoutes persists through list, and an empty array clears them.
+      const updated = yield* service.update(
+        yield* decodeUpdate({ id: created.bot.id, swarmRoutes: [codexRoute] }),
+      );
+      assert.deepStrictEqual(updated.bot.swarmRoutes, [codexRoute]);
+      assert.deepStrictEqual((yield* service.list()).bots[0]?.swarmRoutes, [codexRoute]);
+
+      // Duplicate route ids are refused on both create and update.
+      const duplicateCreateExit = yield* Effect.exit(
+        service.create(
+          yield* decodeCreate({
+            name: "Duplicate routes",
+            projectId,
+            swarmRoutes: [claudeRoute, { ...codexRoute, id: "deep" }],
+          }),
+        ),
+      );
+      assert.isTrue(Exit.isFailure(duplicateCreateExit));
+
+      const duplicateUpdateExit = yield* Effect.exit(
+        service.update(
+          yield* decodeUpdate({
+            id: created.bot.id,
+            swarmRoutes: [codexRoute, { ...claudeRoute, id: "backend" }],
+          }),
+        ),
+      );
+      assert.isTrue(Exit.isFailure(duplicateUpdateExit));
+
+      // Stored rows stay untouched after a rejected update.
+      assert.deepStrictEqual((yield* service.list()).bots[0]?.swarmRoutes, [codexRoute]);
+
+      const cleared = yield* service.update(
+        yield* decodeUpdate({ id: created.bot.id, swarmRoutes: [] }),
+      );
+      assert.deepStrictEqual(cleared.bot.swarmRoutes, []);
+      assert.deepStrictEqual((yield* service.list()).bots[0]?.swarmRoutes, []);
+
+      // Hand-edited legacy rows with duplicate route ids normalize safely on read, keeping first entry.
+      const rawDuplicateJson = JSON.stringify([
+        claudeRoute,
+        { ...codexRoute, id: "deep", label: "Shadowed duplicate" },
+      ]);
+      yield* sql`
+      UPDATE bots SET swarm_routes_json = ${rawDuplicateJson} WHERE bot_id = ${created.bot.id}
+    `;
+      const normalized = (yield* service.list()).bots.find((entry) => entry.id === created.bot.id);
+      assert.deepStrictEqual(normalized?.swarmRoutes, [claudeRoute]);
+    }).pipe(Effect.provide(serviceLayer)),
 );

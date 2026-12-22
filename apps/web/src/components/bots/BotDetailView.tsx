@@ -38,6 +38,7 @@ import {
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 
 import { BotConversation } from "./BotConversation";
+import { BotLookAroundScanCard } from "./BotLookAroundPage";
 import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotSettingsSheet } from "./BotSettingsSheet";
 import { BotSwarmPanel } from "./BotSwarmPanel";
@@ -53,6 +54,7 @@ import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import {
   botActivity,
   botRuntimeWaits,
+  botStandaloneScanShells,
   botComposerDraftKey,
   botComposerParentKey,
   botComposerReplyKey,
@@ -64,7 +66,12 @@ import {
 } from "~/state/bots";
 import { workspaceRelativeFilePath } from "@stego-dev/shared/path";
 import { rememberLastBotId, type BotsSearch } from "./BotsPage";
-import { useProjects, useQuietThreadProjection, useThreadShell } from "~/state/entities";
+import {
+  useProjects,
+  useQuietThreadProjection,
+  useQuietThreadShells,
+  useThreadShell,
+} from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
@@ -738,10 +745,15 @@ export function BotDetailView({
   const runningShell = useThreadShell(
     runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
   );
-  const activity = botActivity(
-    botTasks,
-    botRuntimeWaits(runningShell !== null ? [runningShell] : [], environmentId),
-  );
+  const allShells = useQuietThreadShells();
+  const waitShells = runningShell !== null ? [...allShells, runningShell] : allShells;
+  const activity = botActivity(botTasks, botRuntimeWaits(waitShells, environmentId), bot.id);
+  const waitingScanShells = botStandaloneScanShells(
+    allShells,
+    tasksQuery.data?.tasks ?? [],
+    environmentId,
+    { botId: bot.id, includeInactive: false },
+  ).filter((shell) => shell.hasPendingApprovals || shell.hasPendingUserInput);
   const runningInstance =
     runningShell !== null
       ? (instanceEntries.find((entry) => entry.instanceId === runningShell.providerInstanceId) ??
@@ -952,14 +964,18 @@ ${starter}`,
       ? activity.pending.status === "awaiting_approval" || activity.pendingPermission
         ? gt`Waiting on approval`
         : gt`Answer needed`
-      : activity.working
-        ? gt`Working`
-        : queued.length > 0
-          ? gt`In line`
-          : null;
+      : activity.pendingPermission || activity.needsApproval
+        ? gt`Waiting on approval`
+        : activity.standaloneWait !== null
+          ? gt`Answer needed`
+          : activity.working
+            ? gt`Working`
+            : queued.length > 0
+              ? gt`In line`
+              : null;
   const activityTone = archived
     ? "muted"
-    : activity.pending !== null
+    : activity.pending !== null || activity.needsApproval || activity.standaloneWait !== null
       ? "warning"
       : activityLabel !== null
         ? "primary"
@@ -1386,6 +1402,13 @@ ${starter}`,
                     />
                   </p>
                 ) : null}
+                {waitingScanShells.map((shell) => (
+                  <BotLookAroundScanCard
+                    key={shell.id}
+                    environmentId={environmentId}
+                    shell={shell}
+                  />
+                ))}
                 {actives.map((task) => (
                   <ActiveTaskRow
                     key={task.id}

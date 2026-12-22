@@ -83,6 +83,9 @@ export function ProviderAuthenticationSection({
   const usesCredentials =
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");
+  const hasImportLocalAgyMethod =
+    provider.driver === "antigravity" &&
+    auth?.methods?.some((method) => method.id === "import-local-agy") === true;
   const accountDescription = active
     ? auth?.phase === "starting"
       ? (auth.message ?? (usesCredentials ? gt`Connecting…` : gt`Starting sign-in…`))
@@ -304,35 +307,58 @@ export function ProviderAuthenticationSection({
                 <T>Cancel</T>
               </Button>
             ) : !active && !needsExternalSetup && provider.setup?.canAuthenticate !== false ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled || !provider.enabled || !provider.installed || !auth}
-                onClick={() =>
-                  void run(() =>
-                    start({
-                      environmentId,
-                      input: {
-                        instanceId,
-                        callbackMode: readProviderAuthCallbackMode(environmentId),
-                        ...(methodId && auth?.methods?.some((method) => method.id === methodId)
-                          ? { methodId }
-                          : {}),
-                      },
-                    }),
-                  )
-                }
-              >
-                {signedIn
-                  ? gt`Change account`
-                  : auth?.phase === "failed" || auth?.phase === "cancelled"
-                    ? usesCredentials
-                      ? gt`Retry connection`
-                      : gt`Retry sign-in`
-                    : usesCredentials
-                      ? gt`Connect`
-                      : gt`Sign in`}
-              </Button>
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled || !provider.enabled || !provider.installed || !auth}
+                  onClick={() =>
+                    void run(() =>
+                      start({
+                        environmentId,
+                        input: {
+                          instanceId,
+                          callbackMode: readProviderAuthCallbackMode(environmentId),
+                          ...(methodId && auth?.methods?.some((method) => method.id === methodId)
+                            ? { methodId }
+                            : {}),
+                        },
+                      }),
+                    )
+                  }
+                >
+                  {signedIn
+                    ? gt`Change account`
+                    : auth?.phase === "failed" || auth?.phase === "cancelled"
+                      ? usesCredentials
+                        ? gt`Retry connection`
+                        : gt`Retry sign-in`
+                      : usesCredentials
+                        ? gt`Connect`
+                        : gt`Sign in`}
+                </Button>
+                {!signedIn && hasImportLocalAgyMethod ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={disabled || !provider.enabled || !provider.installed || !auth}
+                    onClick={() =>
+                      void run(() =>
+                        start({
+                          environmentId,
+                          input: {
+                            instanceId,
+                            callbackMode: readProviderAuthCallbackMode(environmentId),
+                            methodId: "import-local-agy",
+                          },
+                        }),
+                      )
+                    }
+                  >
+                    <T>Import agy login</T>
+                  </Button>
+                ) : null}
+              </>
             ) : null}
             {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button

@@ -12,6 +12,9 @@ import {
 } from "@stego-dev/provider-core/server/usage";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 
+import * as ServerConfig from "../../config.ts";
+import { resolveIsolatedClaudeHomePath } from "./ClaudeHome.ts";
+
 // Claude Code uses this model for local placeholders that never reached the API.
 export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
 
@@ -132,18 +135,31 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
   parseProjected: (projected) => parseClaudeRecord(projected),
 };
 
-export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, Path.Path> = {
+export const claudeUsageReader: ProviderUsageReader<
+  ClaudeSettings,
+  Path.Path | ServerConfig.ServerConfig
+> = {
   kind: "transcripts",
   provider: "claude",
   format: claudeUsageFormat,
-  directories: Effect.fn("claudeUsageReader.directories")(function* ({ config, environment }) {
+  directories: Effect.fn("claudeUsageReader.directories")(function* ({
+    instanceId,
+    config,
+    environment,
+  }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
     const homeDirectory = yield* HostProcess.HomeDirectory;
     const configured = config.homePath.trim();
-    const home = configured
-      ? expandHomePath(configured, homeDirectory)
-      : environment.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDirectory, ".claude");
+    const home =
+      configured.length > 0
+        ? expandHomePath(configured, homeDirectory)
+        : config.profileMode === "isolated"
+          ? yield* resolveIsolatedClaudeHomePath(
+              (yield* ServerConfig.ServerConfig).stateDir,
+              instanceId,
+            )
+          : environment.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDirectory, ".claude");
     return [{ dir: path.resolve(home, "projects") }];
   }),
 };

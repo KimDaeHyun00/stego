@@ -131,13 +131,17 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     yield* HostProcess.Platform,
     input.environment,
   );
-  const tokenPath = path.join(input.profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+  const tokenFileNames = ["antigravity-oauth-token-unified", "antigravity-oauth-token"] as const;
+  const profileTokenPaths = tokenFileNames.map((fileName) =>
+    path.join(input.profileDirectory, "antigravity-acp", fileName),
+  );
   const usageHome = path.join(input.profileDirectory, "usage-home");
-  const usageTokenPath = path.join(
-    usageHome,
-    ".gemini",
-    "antigravity-cli",
-    "antigravity-oauth-token",
+  const usageTokenDir = path.join(usageHome, ".gemini", "antigravity-cli");
+  const usageTokenPaths = tokenFileNames.map((fileName) => path.join(usageTokenDir, fileName));
+  const clearUsageTokens = Effect.forEach(
+    usageTokenPaths,
+    (usageTokenPath) => fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    { discard: true },
   );
 
   const read = Effect.gen(function* () {
@@ -146,8 +150,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
-    if (!(yield* fs.exists(tokenPath))) {
-      yield* fs.remove(usageTokenPath, { force: true });
+    let sourceTokenPath: string | undefined;
+    for (const candidate of profileTokenPaths) {
+      if (yield* fs.exists(candidate)) {
+        sourceTokenPath = candidate;
+        break;
+      }
+    }
+    if (sourceTokenPath === undefined) {
+      yield* clearUsageTokens;
       return makeUnavailableUsageLimits({
         checkedAt,
         reason: "unsupported",
@@ -166,9 +177,11 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       });
     }
     // Copy each time so the read follows the instance's current sign-in, not an older account.
-    yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
-    yield* fs.copyFile(tokenPath, usageTokenPath);
-    yield* fs.chmod(usageTokenPath, 0o600);
+    yield* fs.makeDirectory(usageTokenDir, { recursive: true, mode: 0o700 });
+    for (const usageTokenPath of usageTokenPaths) {
+      yield* fs.copyFile(sourceTokenPath, usageTokenPath);
+      yield* fs.chmod(usageTokenPath, 0o600);
+    }
     const env = antigravityUsageEnvironment(input.environment, usageHome, caBundlePath);
     const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
       env,
@@ -230,6 +243,6 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ),
     ),
     // Sign-out removes the copied credential with the instance's own.
-    clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    clear: clearUsageTokens,
   };
 });

@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reference SHA-256 verification in unit test.
+import * as NodeCrypto from "node:crypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -5,12 +7,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { CodexSettings } from "@stego-dev/contracts";
+import { CodexSettings, ProviderInstanceId } from "@stego-dev/contracts";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  resolveIsolatedCodexShadowHomePath,
 } from "./CodexHomeLayout.ts";
 import { symlinksSupported } from "@stego-dev/shared/testing/symlinks";
 const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
@@ -61,6 +64,42 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           continuationKey: `codex:home:${sharedHome}`,
         });
       }),
+    );
+
+    it.effect(
+      "resolves deterministic SHA-256 isolated Codex shadow paths without case collisions",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const stateDir = yield* makeTempDir("stego-codex-state-");
+          const lowerId = ProviderInstanceId.make("codex-work");
+          const upperId = ProviderInstanceId.make("codex-Work");
+
+          const lowerPath = yield* resolveIsolatedCodexShadowHomePath(stateDir, lowerId);
+          const upperPath = yield* resolveIsolatedCodexShadowHomePath(stateDir, upperId);
+
+          const expectedLower = path.resolve(
+            path.join(
+              stateDir,
+              "providers",
+              "codex",
+              NodeCrypto.createHash("sha256").update(lowerId, "utf8").digest("hex"),
+            ),
+          );
+          const expectedUpper = path.resolve(
+            path.join(
+              stateDir,
+              "providers",
+              "codex",
+              NodeCrypto.createHash("sha256").update(upperId, "utf8").digest("hex"),
+            ),
+          );
+
+          expect(lowerPath).toBe(expectedLower);
+          expect(upperPath).toBe(expectedUpper);
+          expect(lowerPath).not.toBe(upperPath);
+          expect(lowerPath.toLowerCase()).not.toBe(upperPath.toLowerCase());
+        }),
     );
   });
 

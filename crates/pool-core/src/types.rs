@@ -108,6 +108,9 @@ pub struct Pool {
     /// in-flight turns.
     #[serde(default = "default_threshold")]
     pub exhaustion_threshold: f64,
+    /// Keep a thread pinned to its assigned account while eligible (prompt-cache friendly).
+    #[serde(default = "default_true")]
+    pub sticky_thread: bool,
 }
 
 fn default_threshold() -> f64 {
@@ -157,4 +160,7 @@ pub struct AccountView {
     pub effective_used_fraction: f64,
     /// Whether the account is enabled, not cooling down, and below the threshold.
     pub eligible: bool,
+    /// Active non-expired in-flight turn leases currently assigned to this account.
+    #[serde(default)]
+    pub in_flight: u32,
 }

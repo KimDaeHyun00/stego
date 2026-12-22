@@ -234,6 +234,8 @@ interface AntigravityProviderOptions {
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
   /** Last saved values, because passive health checks do not open an ACP session to observe slash commands or unversioned overrides. */
   readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands">;
+  /** Reads the Google email stored in the isolated profile token file without touching OS keychains. */
+  readonly readProfileEmail?: Effect.Effect<string | undefined>;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
@@ -404,6 +406,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     if (changed) yield* (yield* Deferred.await(applyUsageLimits))(denied);
   });
 
+  const readProfileEmail = (options.readProfileEmail ?? Effect.undefined).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
     if (!settings.enabled) return yield* getSnapshot;
     const before = yield* SubscriptionRef.get(metadata);
@@ -432,6 +437,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
               : `Antigravity did not respond to its local health check within ${timeoutMs / 1_000} seconds.`;
     const supportsTextGeneration =
       initialized !== undefined ? yield* options.supportsTextGeneration : false;
+    const profileEmail =
+      initialized !== undefined && !missingInstallation ? yield* readProfileEmail : undefined;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const applyCheck = (state: AntigravityProviderState) => {
       if (state.authRevision !== before.authRevision) return state;
@@ -439,6 +446,14 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const previousVersion =
         initialized?.invalidatedVersion === draft.version ? null : draft.version;
       const authenticated = draft.auth.status === "authenticated";
+      const nextAuth =
+        initialized !== undefined && !missingInstallation && draft.auth.status !== "unauthenticated"
+          ? profileEmail
+            ? { ...draft.auth, email: profileEmail }
+            : options.readProfileEmail
+              ? (({ email: _removed, ...rest }) => rest)(draft.auth)
+              : draft.auth
+          : draft.auth;
       const message =
         errorMessage ??
         (authenticated
@@ -450,6 +465,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         ...state,
         draft: {
           ...draft,
+          auth: nextAuth,
           installed: !missingInstallation,
           // Lightweight custom-launcher probes lack versions; preserve the real handshake's version.
           version: version === "unknown" ? previousVersion : version || previousVersion,
@@ -530,6 +546,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     observeThinkingLevels(started.sessionSetupResult.configOptions, authoritative);
     const before = yield* SubscriptionRef.get(metadata);
     const supportsTextGeneration = yield* options.supportsTextGeneration;
+    const profileEmail = yield* readProfileEmail;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const supportedRuntimeModes = antigravityRuntimeModes(started.sessionSetupResult);
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => {
@@ -554,6 +571,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             status: "authenticated",
             type: options.auth?.type ?? "oauth-personal",
             label: options.auth?.label ?? "Google account",
+            ...(profileEmail ? { email: profileEmail } : {}),
           },
           checkedAt: updatedAt,
           models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
@@ -737,7 +755,8 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       Effect.andThen(
         SubscriptionRef.update(metadata, (state) => {
           const { usageLimits: _previousAccount, ...draft } = state.draft;
-          return { ...state, draft };
+          const { email: _previousEmail, ...authWithoutEmail } = draft.auth;
+          return { ...state, draft: { ...draft, auth: authWithoutEmail } };
         }),
       ),
       Effect.andThen(

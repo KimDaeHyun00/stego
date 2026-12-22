@@ -35,6 +35,7 @@ import {
 import { routineSpan } from "@stego-dev/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
+const RPM_RATE_LIMIT_WINDOW_MS = 5 * 60_000;
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
@@ -165,7 +166,6 @@ const makeSweep = Effect.gen(function* () {
       latestRunModelSelection === undefined ||
       currentInstanceId === undefined ||
       thread.latestRunId === null ||
-      thread.usageLimitResetAt == null ||
       latestRunModelSelection.poolId !== modelSelection.poolId ||
       latestRunModelSelection.chainId !== modelSelection.chainId ||
       latestRunModelSelection.chainHopIndex !== modelSelection.chainHopIndex ||
@@ -190,21 +190,30 @@ const makeSweep = Effect.gen(function* () {
     }
     const poolService = yield* Effect.serviceOption(PoolService.PoolService);
     if (Option.isNone(poolService)) return { type: "none" };
-    const providerResetAtMs = Date.parse(thread.usageLimitResetAt);
-    if (!Number.isFinite(providerResetAtMs)) return { type: "none" };
+    const parsedResetAtMs =
+      thread.usageLimitResetAt == null ? Number.NaN : Date.parse(thread.usageLimitResetAt);
+    const providerResetAtMs = Number.isFinite(parsedResetAtMs) ? parsedResetAtMs : undefined;
     // A snoozed thread refuses the continuation, and its command id would then be used up.
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const snoozedUntilMs =
       thread.snoozedUntil == null ? 0 : DateTime.toEpochMillis(thread.snoozedUntil);
-    if (snoozedUntilMs > DateTime.toEpochMillis(yield* DateTime.now)) {
+    if (snoozedUntilMs > nowMs) {
       return { type: "wait", waitUntilMs: snoozedUntilMs };
     }
 
     // Ingestion normally reports this already; reporting here as well makes the
     // re-resolution deterministic even when recovery starts from a rebuilt event log.
-    yield* poolService.value.reportUsageLimit({
-      instanceId: currentInstanceId,
-      resetAtMs: providerResetAtMs,
-    });
+    if (providerResetAtMs === undefined || providerResetAtMs - nowMs <= RPM_RATE_LIMIT_WINDOW_MS) {
+      yield* poolService.value.reportRpmLimit({
+        instanceId: currentInstanceId,
+        ...(providerResetAtMs !== undefined ? { untilMs: providerResetAtMs } : {}),
+      });
+    } else {
+      yield* poolService.value.reportUsageLimit({
+        instanceId: currentInstanceId,
+        resetAtMs: providerResetAtMs,
+      });
+    }
     const resolvePool = (targetPoolId: ProviderPoolId) =>
       poolService.value.resolveInstance({ poolId: targetPoolId, threadId: thread.id }).pipe(
         Effect.map((selection) => ({
@@ -397,7 +406,7 @@ const makeSweep = Effect.gen(function* () {
       return { type: "wait", waitUntilMs: decision.waitUntilMs };
     }
 
-    const identity = `${thread.id}:${thread.latestRunId}:${providerResetAtMs}:${decision.targetModelSelection.instanceId}`;
+    const identity = `${thread.id}:${thread.latestRunId}:${providerResetAtMs ?? "no-reset"}:${decision.targetModelSelection.instanceId}`;
     const command = {
       type: "message.dispatch",
       commandId: CommandId.make(`limit-pool-resume:${identity}`),
@@ -422,7 +431,7 @@ const makeSweep = Effect.gen(function* () {
         }).pipe(
           Effect.as({
             type: "wait",
-            waitUntilMs: providerResetAtMs,
+            waitUntilMs: providerResetAtMs ?? nowMs + 60_000,
           } satisfies PoolFailoverSweepResult),
         ),
       ),

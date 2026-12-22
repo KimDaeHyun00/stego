@@ -13,7 +13,13 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
-import { botRuntimeWaits, pendingBotRequests, type BotWaitShell } from "~/state/bots";
+import {
+  botRuntimeWaits,
+  botStandaloneScanShells,
+  isBotShellActive,
+  pendingBotRequests,
+  type BotWaitShell,
+} from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -144,6 +150,72 @@ function HomeTaskSection({
               attention={attention}
               onOpen={onOpen}
             />,
+          ];
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function HomeScanSection({
+  title,
+  scans,
+  botsById,
+  statusLabel,
+  attention = false,
+  onOpenBot,
+}: {
+  readonly title: string;
+  readonly scans: readonly BotWaitShell[];
+  readonly botsById: ReadonlyMap<BotId, Bot>;
+  readonly statusLabel: (shell: BotWaitShell) => string;
+  readonly attention?: boolean;
+  readonly onOpenBot: (botId: BotId) => void;
+}) {
+  const gt = useGT();
+  if (scans.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2 border-t border-border/70 pt-4">
+      <div className="flex items-baseline gap-2 px-2">
+        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+        <span className="text-xs text-muted-foreground/70 tabular-nums">{scans.length}</span>
+      </div>
+      <ul className="flex flex-col divide-y divide-border/60">
+        {scans.flatMap((shell) => {
+          const bot = shell.botId == null ? undefined : botsById.get(shell.botId);
+          if (bot === undefined) return [];
+          return [
+            <li key={shell.id} className="list-none">
+              <button
+                type="button"
+                onClick={() => onOpenBot(bot.id)}
+                className="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset active:bg-muted"
+              >
+                <BotAvatar hue={bot.avatarHue} still className="size-8" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                      {bot.name}
+                    </span>
+                    <span
+                      className={cn(
+                        "max-w-36 shrink-0 truncate text-xs",
+                        attention
+                          ? shell.hasPendingApprovals
+                            ? "font-medium text-warning-foreground"
+                            : "font-medium text-info-foreground"
+                          : "sr-only",
+                      )}
+                    >
+                      {statusLabel(shell)}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 line-clamp-2 break-words text-sm leading-5 text-foreground/80">
+                    {shell.title || gt`Look around scan`}
+                  </span>
+                </span>
+              </button>
+            </li>,
           ];
         })}
       </ul>
@@ -498,9 +570,25 @@ export function BotsHome({
       search: { environment: environmentId, bot: task.botId, task: task.id },
     });
   };
+  const openBot = (botId: BotId) => {
+    void navigate({
+      to: "/bots",
+      search: { environment: environmentId, bot: botId },
+    });
+  };
 
-  const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
+  const shells = useQuietThreadShells();
+  const waits = botRuntimeWaits(shells, environmentId);
   const groups = homeTaskGroups(tasks, activeBotIds, waits);
+  const standaloneScans = botStandaloneScanShells(shells, tasks, environmentId, {
+    includeInactive: false,
+  }).filter((shell) => shell.botId != null && activeBotIds.has(shell.botId));
+  const waitingStandaloneScans = standaloneScans.filter(
+    (shell) => shell.hasPendingApprovals || shell.hasPendingUserInput,
+  );
+  const activeStandaloneScans = standaloneScans.filter(
+    (shell) => isBotShellActive(shell) && !shell.hasPendingApprovals && !shell.hasPendingUserInput,
+  );
   const hasPendingSuggestions = suggestions.some(
     (suggestion) => suggestion.status === "pending" && activeBotIds.has(suggestion.botId),
   );
@@ -630,6 +718,16 @@ export function BotsHome({
             attention
             onOpen={openTask}
           />
+          <HomeScanSection
+            title={gt`Look around needs you`}
+            scans={waitingStandaloneScans}
+            botsById={botsById}
+            statusLabel={(shell) =>
+              shell.hasPendingApprovals ? gt`Waiting on approval` : gt`Answer needed`
+            }
+            attention
+            onOpenBot={openBot}
+          />
           <HomeSuggestionsSection
             environmentId={environmentId}
             suggestions={suggestions}
@@ -642,6 +740,13 @@ export function BotsHome({
             botsById={botsById}
             statusLabel={() => gt`Working`}
             onOpen={openTask}
+          />
+          <HomeScanSection
+            title={gt`Scanning`}
+            scans={activeStandaloneScans}
+            botsById={botsById}
+            statusLabel={() => gt`Working`}
+            onOpenBot={openBot}
           />
           <HomeTaskSection
             title={gt`Queued`}
@@ -657,6 +762,8 @@ export function BotsHome({
           ) : groups.needsYou.length === 0 &&
             groups.inProgress.length === 0 &&
             groups.queued.length === 0 &&
+            waitingStandaloneScans.length === 0 &&
+            activeStandaloneScans.length === 0 &&
             !hasPendingSuggestions ? (
             <p className="flex items-center gap-2 border-t border-border/70 pt-4 text-xs text-muted-foreground/80">
               <CircleCheckIcon className="size-3.5" aria-hidden />

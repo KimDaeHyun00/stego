@@ -1,9 +1,12 @@
 import { CommandId } from "@stego-dev/contracts";
 import { randomUuidV4 } from "@stego-dev/provider-core/server/randomUuid";
 import * as KeyedLock from "@stego-dev/shared/KeyedLock";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import type * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as GitWorkflowService from "../git/GitWorkflowService.ts";
@@ -12,24 +15,86 @@ import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
+const MISSING_WORKTREE_TTL_MS = 15_000;
+const MISSING_WORKTREE_MAX_ENTRIES = 1_024;
+
+function missingWorktreeKey(worktreePath: string): string {
+  const trimmed = worktreePath.trim();
+  const normalized = trimmed.replaceAll("\\", "/").replace(/\/+$/, "");
+  const key = normalized.length === 0 ? trimmed : normalized;
+  return /^[a-zA-Z]:(?:\/|$)/.test(key) || key.startsWith("//") ? key.toLowerCase() : key;
+}
+
+function isMissingPathError(error: PlatformError.PlatformError): boolean {
+  if (error.reason._tag === "NotFound") return true;
+  const code = (error.reason.cause as NodeJS.ErrnoException | undefined)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 export const makeReconcile = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const git = yield* GitWorkflowService.GitWorkflowService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fs = yield* FileSystem.FileSystem;
+
+  // Bounded negative TTL cache skips repeated fs.realPath calls on deleted worktrees.
+  const missingWorktrees = new Map<string, number>();
+
+  const pruneExpiredMissingWorktrees = (nowMs: number) => {
+    for (const [entryKey, expiresAtMs] of missingWorktrees) {
+      if (nowMs >= expiresAtMs) {
+        missingWorktrees.delete(entryKey);
+      }
+    }
+  };
+
+  const rememberMissingWorktree = (worktreePath: string, nowMs: number) => {
+    const key = missingWorktreeKey(worktreePath);
+    missingWorktrees.delete(key);
+    if (missingWorktrees.size >= MISSING_WORKTREE_MAX_ENTRIES) {
+      pruneExpiredMissingWorktrees(nowMs);
+    }
+    while (missingWorktrees.size >= MISSING_WORKTREE_MAX_ENTRIES) {
+      const oldestKey = missingWorktrees.keys().next().value;
+      if (oldestKey === undefined) break;
+      missingWorktrees.delete(oldestKey);
+    }
+    missingWorktrees.set(key, nowMs + MISSING_WORKTREE_TTL_MS);
+  };
+
+  const invalidateMissingWorktree = (worktreePath: string) => {
+    missingWorktrees.delete(missingWorktreeKey(worktreePath));
+  };
+
   return Effect.fn("WorktreeBranchSync.reconcile")(function* (input: {
     readonly cwd: string;
     readonly refName: string | null;
   }) {
     if (input.refName === null) return;
+    const nowMs = yield* Clock.currentTimeMillis;
+    invalidateMissingWorktree(input.cwd);
     const paths = yield* projections.getThreadWorktreePaths({ includeArchived: true });
+    if (paths.length === 0) return;
     const matchingPaths = new Set<string>();
     for (const worktreePath of new Set(paths.map((thread) => thread.worktreePath))) {
-      const realPath =
-        worktreePath === input.cwd
-          ? worktreePath
-          : yield* fs.realPath(worktreePath).pipe(Effect.orElseSucceed(() => null));
-      if (realPath === input.cwd) matchingPaths.add(worktreePath);
+      if (worktreePath === input.cwd) {
+        matchingPaths.add(worktreePath);
+        continue;
+      }
+      const key = missingWorktreeKey(worktreePath);
+      const cachedExpiresAtMs = missingWorktrees.get(key);
+      if (cachedExpiresAtMs !== undefined) {
+        if (nowMs < cachedExpiresAtMs) continue;
+        missingWorktrees.delete(key);
+      }
+      const resolved = yield* Effect.result(fs.realPath(worktreePath));
+      if (Result.isFailure(resolved)) {
+        if (isMissingPathError(resolved.failure)) {
+          rememberMissingWorktree(worktreePath, nowMs);
+        }
+        continue;
+      }
+      if (resolved.success === input.cwd) matchingPaths.add(worktreePath);
     }
     const matchingThreads = new Map(
       paths
