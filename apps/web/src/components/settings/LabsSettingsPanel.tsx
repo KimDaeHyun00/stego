@@ -116,7 +116,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt`Share a thread with a guest who watches live in a browser and sends messages you approve. Sign in to Stego Connect to use guest links.`}
+      description={gt`Invite someone to watch a thread live in their browser and send messages for you to approve. Sign in to Stego Connect to create guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>
@@ -150,12 +150,12 @@ function GuestLinksRow() {
       managed={settings.guestSharingEnabled ? undefined : connectDenial}
       description={
         <T>
-          Share a thread with a guest who watches live in a browser and sends messages you approve.
-          Needs Stego Connect: sign in and link this machine in{" "}
+          Invite someone to watch a thread live and send messages you approve. Needs Stego Connect:
+          link this computer in{" "}
           <Link to="/settings/access" className="underline underline-offset-2">
             Sharing & access
           </Link>
-          . Turning it off stops every guest link.
+          . Turning off closes active links.
         </T>
       }
       control={
@@ -182,12 +182,12 @@ function LinkedEnvironmentsRow() {
       settingKeys={["linkedEnvironmentsEnabled"]}
       description={
         <T>
-          Let agents here work on your other machines, and theirs here. Turn it on for each machine,
-          then link them in{" "}
+          Let agents run tasks across your other computers. Turn on for each computer, then link
+          them in{" "}
           <Link to="/settings/connections" className="underline underline-offset-2">
             Connections
           </Link>
-          . While off, nothing new starts over a link; running tasks finish.
+          . Turning off stops new remote tasks while running ones finish.
         </T>
       }
       control={
@@ -214,7 +214,7 @@ function WorkflowsRow() {
       serverScoped
       {...searchableSetting("workflows-beta")}
       settingKeys={["workflowsEnabled"]}
-      description={gt`Powers Master Swarm parallel orchestration and multi-step workflows from the workflows folder of this server's Stego home. Open them from the command palette. While off, Master Swarm and folder workflows stay paused.`}
+      description={gt`Run multi-agent Master Swarms and multi-step workflows from your Stego workflows folder. Open them from the command palette. Turning off pauses Master Swarms and folder workflows.`}
       control={
         <ScopedSwitch
           settingKeys={["workflowsEnabled"]}
@@ -242,11 +242,11 @@ function WorkflowSkippedRunsRow() {
       serverScoped
       {...searchableSetting("workflow-skipped-runs")}
       settingKeys={["workflowSkippedRunsKept"]}
-      description={gt`How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.`}
+      description={gt`How many empty scheduled checks to keep per workflow. Older skipped checks are deleted automatically; runs that actually did work are always kept.`}
       resetAction={
         mixed || kept !== DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT ? (
           <SettingResetButton
-            ariaLabel={gt`Reset skipped runs kept to default`}
+            ariaLabel={gt`Reset empty check history limit to default`}
             onClick={() =>
               updateSettings({ workflowSkippedRunsKept: DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT })
             }
@@ -268,7 +268,7 @@ function WorkflowSkippedRunsRow() {
           >
             <NumberFieldGroup>
               <NumberFieldInput
-                aria-label={gt`Skipped runs kept`}
+                aria-label={gt`Empty check history limit`}
                 placeholder={mixed ? gt`Mixed` : undefined}
                 onKeyDown={commitNumberFieldOnEnter}
               />
@@ -290,7 +290,7 @@ function PromptSuggestionsRow() {
       serverScoped
       {...searchableSetting("prompt-suggestions-beta")}
       settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
+      description={gt`Suggest a follow-up message in the input box after Claude or Codex replies. Press Tab to use it. Uses one cached request per suggestion (needs Codex 0.165+; Claude updates on restart).`}
       control={
         <ScopedSwitch
           settingKeys={["promptSuggestionsEnabled"]}
@@ -315,7 +315,7 @@ function McpGatewayRow() {
       serverScoped
       {...searchableSetting("mcp-gateway-beta")}
       settingKeys={["mcpGatewayEnabled"]}
-      description={gt`Agents reach HTTP MCP servers through Stego, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.`}
+      description={gt`Let Stego handle sign-in for HTTP MCP tools so credentials stay out of agent config files. Tools signed in elsewhere sign in again here; open threads update on restart.`}
       control={
         <ScopedSwitch
           settingKeys={["mcpGatewayEnabled"]}

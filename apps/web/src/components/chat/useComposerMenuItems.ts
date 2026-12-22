@@ -57,6 +57,7 @@ import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
+import { HARNESS_SLASH_COMMANDS, isHarnessSlashCommand } from "./harnessSlashCommands";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -265,7 +266,18 @@ export function useComposerMenuItems({
       ];
     }
     if (composerTrigger.kind === "slash-command") {
+      const harnessSlashCommandItems =
+        composerTrigger.rangeStart === 0
+          ? HARNESS_SLASH_COMMANDS.map((entry) => ({
+              id: `slash:${entry.command}`,
+              type: "slash-command" as const,
+              command: entry.command,
+              label: entry.slashLabel,
+              description: messages(entry.description),
+            }))
+          : [];
       const builtInSlashCommandItems = [
+        ...harnessSlashCommandItems,
         {
           id: "slash:model",
           type: "slash-command",
@@ -330,11 +342,12 @@ export function useComposerMenuItems({
           skill.description ??
           (skill.scope ? gt`${{ scope: skill.scope }} skill` : ""),
       }));
-      // T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live.
+      // T3's `/clear` and built-in harness commands replace provider commands with the same name.
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
-          (item.command.name !== "clear" || !freshSessionAvailable),
+          (item.command.name !== "clear" || !freshSessionAvailable) &&
+          !isHarnessSlashCommand(item.command.name),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
         [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],

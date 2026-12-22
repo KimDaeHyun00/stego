@@ -19,7 +19,7 @@ import {
 } from "@stego-dev/client-runtime/provider-instance-ids";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, Trash2Icon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { m as resolveNow } from "../../i18n/messages";
@@ -35,6 +35,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   Dialog,
   DialogDescription,
@@ -129,19 +130,18 @@ export function ProviderFailoverChainEditorDialog({
       .map(String),
   );
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const existingIds = new Set(
     Object.keys(chains).filter((id) => target.mode !== "edit" || id !== String(target.chainId)),
   );
   const defaultName = gt`Fallback chain`;
-  const chainId =
+  const rawChainId =
     target.mode === "edit" && target.chainId !== undefined
-      ? target.chainId
-      : ProviderFailoverChainId.make(
-          chainIdOverride ?? deriveChainId(displayName.trim() || defaultName, existingIds),
-        );
-  const chainIdError = target.mode === "edit" ? null : validateChainId(chainId, existingIds, m);
+      ? (target.chainId as string)
+      : (chainIdOverride ?? deriveChainId(displayName.trim() || defaultName, existingIds));
+  const chainIdError = target.mode === "edit" ? null : validateChainId(rawChainId, existingIds, m);
   const showChainIdError = hasAttemptedSubmit && chainIdError !== null;
 
   const poolEntries = Object.entries(pools);
@@ -201,7 +201,14 @@ export function ProviderFailoverChainEditorDialog({
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving) return;
     setHasAttemptedSubmit(true);
+    if (chainIdError !== null) {
+      setAdvancedOpen(true);
+    }
     if (chainIdError !== null || hopsError !== null || primaryError !== null) return;
+    const resolvedChainId =
+      target.mode === "edit" && target.chainId !== undefined
+        ? target.chainId
+        : ProviderFailoverChainId.make(rawChainId);
     const trimmedName = displayName.trim();
     const config: ProviderFailoverChainConfig = {
       ...(trimmedName.length > 0 ? { displayName: trimmedName } : {}),
@@ -212,7 +219,7 @@ export function ProviderFailoverChainEditorDialog({
     setIsSaving(true);
     const result = await updateSettings({
       environmentId,
-      input: { patch: { providerFailoverChains: { [chainId]: config } } },
+      input: { patch: { providerFailoverChains: { [resolvedChainId]: config } } },
     });
     if (result._tag === "Failure") {
       setIsSaving(false);
@@ -257,9 +264,9 @@ export function ProviderFailoverChainEditorDialog({
           </DialogTitle>
           <DialogDescription>
             <T>
-              Continue a thread on the next account pool when the pool before it runs out on{" "}
-              <Var>{environmentLabel}</Var>. The first pool is the primary route; switching
-              providers uses a full-context handoff and consumes tokens.
+              Continue a conversation on the next account pool when the previous one runs out on{" "}
+              <Var>{environmentLabel}</Var>. Start on the first pool to use this chain; switching to
+              a different provider sends the conversation history and uses extra tokens.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -273,22 +280,9 @@ export function ProviderFailoverChainEditorDialog({
               />
             </Field>
 
-            {target.mode === "create" ? (
-              <Field label={gt`Chain ID`}>
-                <Input
-                  value={chainIdOverride ?? chainId}
-                  aria-invalid={showChainIdError || undefined}
-                  onChange={(event) => setChainIdOverride(event.target.value)}
-                />
-                {showChainIdError ? (
-                  <p className="text-xs text-destructive">{chainIdError}</p>
-                ) : null}
-              </Field>
-            ) : null}
-
             <Field
               label={gt`Fallback order`}
-              description={gt`The first pool is primary. Later pools may use other providers.`}
+              description={gt`The first pool is used first. Later pools can belong to other providers.`}
             >
               <div className="flex flex-col gap-1">
                 {orderedSelected.map(([poolId, pool], index) => (
@@ -325,6 +319,40 @@ export function ProviderFailoverChainEditorDialog({
                 <p className="text-xs text-destructive">{hopsError ?? primaryError}</p>
               ) : null}
             </Field>
+
+            {target.mode === "create" ? (
+              <div className="border-t border-border/60 pt-3">
+                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                  <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+                    />
+                    <T>Advanced settings</T>
+                  </CollapsibleTrigger>
+                  <CollapsiblePanel>
+                    <div className="flex flex-col gap-5 pt-4">
+                      <Field
+                        label={gt`Chain ID`}
+                        description={gt`Internal identifier used in settings. Generated automatically from the name.`}
+                      >
+                        <Input
+                          value={chainIdOverride ?? rawChainId}
+                          aria-label={gt`Chain ID`}
+                          aria-invalid={showChainIdError || undefined}
+                          onChange={(event) => setChainIdOverride(event.target.value)}
+                        />
+                        {showChainIdError ? (
+                          <p role="alert" className="text-xs text-destructive">
+                            {chainIdError}
+                          </p>
+                        ) : null}
+                      </Field>
+                    </div>
+                  </CollapsiblePanel>
+                </Collapsible>
+              </div>
+            ) : null}
           </div>
         </DialogPanel>
         <DialogFooter>

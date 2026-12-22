@@ -1,3 +1,4 @@
+import type { BotId, BotTask } from "@stego-dev/contracts";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {
@@ -10,12 +11,17 @@ import {
   StoreIcon,
 } from "lucide-react";
 import { useHiddenNavigationEntries } from "~/hooks/useHiddenNavigationEntries";
+import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "~/state/bots";
+import { useQuietThreadShells } from "~/state/entities";
+import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
 import { StegoMark } from "../StegoMark";
 import { UsageRail } from "../usage/UsageRail";
 import { useSidebar } from "../ui/sidebar";
 import { AgentInboxRail } from "./AgentInboxRail";
 import { NavigationRailTooltipButton } from "./AgentInboxRailPrimitives";
 import { useNavigateToBots, useNavigateToMainApp } from "./mainAppLocation";
+import { classifyBotStatus } from "./SidebarBotsSection";
 import { sidebarNavigationAreaForPathname, useSidebarNavigationLabels } from "./sidebarNavigation";
 
 export const GLOBAL_NAVIGATION_RAIL_WIDTH_PX = 48;
@@ -43,6 +49,36 @@ export function GlobalNavigationRail({
   const [hiddenEntries] = useHiddenNavigationEntries();
   const usageEntryVisible = !hiddenEntries.includes("usage");
   const navigationLabels = useSidebarNavigationLabels();
+  const botsEnvironmentId = useBotsEnvironmentId();
+  const botsQuery = useEnvironmentQuery(
+    botsEnvironmentId === null
+      ? null
+      : serverEnvironment.botsLive({ environmentId: botsEnvironmentId, input: {} }),
+  );
+  const threadShells = useQuietThreadShells();
+  let botRailStatus: "approval" | "answer" | "working" | null = null;
+  if (botsEnvironmentId !== null && botsQuery.data !== null) {
+    const tasksByBotId = new Map<BotId, BotTask[]>();
+    for (const task of botsQuery.data.tasks) {
+      const list = tasksByBotId.get(task.botId);
+      if (list) list.push(task);
+      else tasksByBotId.set(task.botId, [task]);
+    }
+    const waits = botRuntimeWaits(threadShells, botsEnvironmentId);
+    for (const bot of botsQuery.data.bots) {
+      if (bot.archivedAt !== null) continue;
+      const status = classifyBotStatus(botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id));
+      if (status === "approval") {
+        botRailStatus = "approval";
+        break;
+      }
+      if (status === "answer") {
+        botRailStatus = "answer";
+      } else if (status === "working" && botRailStatus === null) {
+        botRailStatus = "working";
+      }
+    }
+  }
   const botsLocationSearch = location.search as {
     readonly environment?: unknown;
     readonly bot?: unknown;
@@ -156,7 +192,31 @@ export function GlobalNavigationRail({
           label={navigationLabels.bots}
           onClick={openBots}
         >
-          <BotIcon aria-hidden className="size-[1.125rem]" />
+          <span className="relative flex size-[1.125rem] items-center justify-center">
+            <BotIcon aria-hidden className="size-[1.125rem]" />
+            {botRailStatus === "approval" ? (
+              <span
+                aria-hidden="true"
+                data-bot-rail-status="approval"
+                className="absolute -top-1 -right-1 size-2 rounded-full bg-warning ring-2 ring-sidebar-control-surface"
+              />
+            ) : botRailStatus === "answer" ? (
+              <span
+                aria-hidden="true"
+                data-bot-rail-status="answer"
+                className="absolute -top-1 -right-1 size-2 rounded-full bg-info ring-2 ring-sidebar-control-surface"
+              />
+            ) : botRailStatus === "working" ? (
+              <span
+                aria-hidden="true"
+                data-bot-rail-status="working"
+                className="absolute -top-1 -right-1 flex size-2 items-center justify-center"
+              >
+                <span className="absolute inset-0 rounded-full bg-success/55 animate-status-ping motion-reduce:hidden" />
+                <span className="relative size-2 rounded-full bg-success ring-2 ring-sidebar-control-surface" />
+              </span>
+            ) : null}
+          </span>
         </NavigationRailTooltipButton>
         {tasksAvailable ? (
           <>

@@ -124,19 +124,19 @@ export const en = {
     featureSearchPlaceholder: "Search features",
     features: [
       {
-        name: "AI Provider Accounts",
-        body: "Add isolated Claude, Codex, and Antigravity accounts in one click, import your local agy CLI sign-in without browser OAuth, and switch accounts while keeping running sessions safe.",
-        detail: "auto-isolated profiles · local agy import · one-click account pools",
+        name: "AI Provider Account Pools & Unified Model Picker",
+        body: "Add isolated Claude, Codex, and Antigravity accounts in one click, import local agy logins without browser OAuth, and switch accounts cleanly inside a provider-grouped picker with full reasoning effort and Fast mode across both Code and Bots.",
+        detail: "provider-grouped picker · unified reasoning effort · local agy import",
       },
       {
         name: "Continue work across accounts",
         body: "When one account hits its limit, the next account in the pool takes over. If you allow it, the conversation history can move to a new session on another provider.",
-        detail: "explicit handoffs · you choose the chain",
+        detail: "auto-switch on limit · configurable fallback chains",
       },
       {
-        name: "Hand tasks to bots",
-        body: "Ask a question in chat, then send the same message as a task without retyping. Turn on plan approval to edit the proposed plan before work starts.",
-        detail: "Bots · plan approval",
+        name: "Sidebar Bots & One-Line /swarm",
+        body: "See active and waiting bots right above your thread list, launch parallel multi-agent swarms with /swarm from chat, and use built-in /grill-me, /plan, and /review commands without patching official CLIs.",
+        detail: "sidebar bots · /swarm · /grill-me · /plan · /review",
       },
       {
         name: "Analyze usage history",

@@ -1,26 +1,193 @@
 import type { EnvironmentId, ModelSelection, ProjectId } from "@stego-dev/contracts";
 import { pickModelSelection } from "@stego-dev/shared/model";
-import { T, useGT } from "gt-react";
-import { Link2Icon, RotateCcwIcon } from "lucide-react";
-import { useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { CheckIcon, ChevronUpIcon, LayersIcon, Link2Icon, RotateCcwIcon } from "lucide-react";
+import { useRef, useState } from "react";
 
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
-  Menu,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "../ui/menu";
-import { Button } from "../ui/button";
+  ComposerEffortColumn,
+  ComposerSpeedControls,
+  describeComposerEffort,
+  hasComposerSpeedControls,
+} from "../chat/ComposerModelEffort";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { useBotModelOptions } from "./botModelOptions";
+import type { TraitsSelectionInput } from "../chat/TraitsPicker";
+import { type BotChainPick, useBotModelOptions } from "./botModelOptions";
+
+const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
+const FOOTER_BUTTON =
+  "flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground";
+
+function BotFallbackChainsMenu({
+  chains,
+  value,
+  chainLabel,
+  activeChainUnavailable,
+  onChange,
+}: {
+  readonly chains: ReadonlyArray<BotChainPick>;
+  readonly value: ModelSelection | null;
+  readonly chainLabel: string | null;
+  readonly activeChainUnavailable: boolean;
+  readonly onChange: (selection: ModelSelection) => void;
+}) {
+  const gt = useGT();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  return (
+    <Menu open={menuOpen} modal={false} onOpenChange={setMenuOpen}>
+      <MenuTrigger
+        render={
+          <button
+            ref={triggerRef}
+            type="button"
+            aria-label={
+              chainLabel !== null
+                ? gt`Fallback chains: ${{ name: chainLabel }}`
+                : gt`Fallback chains`
+            }
+            className={`${FOOTER_BUTTON} max-w-44`}
+          />
+        }
+      >
+        <Link2Icon aria-hidden className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate">{chainLabel ?? <T>Fallback chains</T>}</span>
+        {activeChainUnavailable ? (
+          <span className="shrink-0 text-warning-foreground">
+            <T>Unavailable</T>
+          </span>
+        ) : null}
+        <ChevronUpIcon aria-hidden className="size-3 shrink-0" />
+      </MenuTrigger>
+      <MenuPopup
+        side="top"
+        align="end"
+        onBlur={(event) => {
+          const container = event.currentTarget.parentElement ?? event.currentTarget;
+          if (
+            event.relatedTarget instanceof Node &&
+            !container.contains(event.relatedTarget) &&
+            !triggerRef.current?.contains(event.relatedTarget)
+          ) {
+            setMenuOpen(false);
+          }
+        }}
+      >
+        <MenuGroup>
+          <MenuGroupLabel>
+            <T>Fallback chains</T>
+          </MenuGroupLabel>
+          {chains.length > 0 ? (
+            chains.map((chain) => {
+              const isActive = value?.chainId === chain.chainId;
+              return (
+                <MenuItem
+                  key={chain.chainId}
+                  disabled={chain.selection === null}
+                  onClick={() => {
+                    if (chain.selection === null) return;
+                    // Re-picking the chain already running on the same account and model keeps
+                    // its tuned options; a genuinely different target starts clean.
+                    const sameTarget =
+                      value !== null &&
+                      value.instanceId === chain.selection.instanceId &&
+                      value.model === chain.selection.model;
+                    onChange(
+                      sameTarget && value?.options !== undefined
+                        ? { ...chain.selection, options: value.options }
+                        : chain.selection,
+                    );
+                    setMenuOpen(false);
+                  }}
+                >
+                  <Link2Icon aria-hidden className="text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{chain.displayName}</span>
+                  {isActive ? (
+                    <>
+                      <span className="text-xs text-muted-foreground">
+                        <T>Active</T>
+                      </span>
+                      <CheckIcon aria-hidden className="size-3.5 shrink-0" />
+                    </>
+                  ) : chain.selection === null ? (
+                    <span className="text-xs text-muted-foreground">
+                      <T>Unavailable</T>
+                    </span>
+                  ) : null}
+                </MenuItem>
+              );
+            })
+          ) : chainLabel !== null ? (
+            <MenuItem disabled>
+              <Link2Icon aria-hidden className="text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">{chainLabel}</span>
+              <span className="text-xs text-muted-foreground">
+                <T>Unavailable</T>
+              </span>
+            </MenuItem>
+          ) : null}
+        </MenuGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function BotPickerFooter({
+  traits,
+  chains,
+  value,
+  chainLabel,
+  activeChainUnavailable,
+  onSelectChain,
+  onUseAutomatic,
+}: {
+  readonly traits: TraitsSelectionInput | null;
+  readonly chains: ReadonlyArray<BotChainPick>;
+  readonly value: ModelSelection | null;
+  readonly chainLabel: string | null;
+  readonly activeChainUnavailable: boolean;
+  readonly onSelectChain: (selection: ModelSelection) => void;
+  readonly onUseAutomatic: () => void;
+}) {
+  const showChains = chains.length > 0 || chainLabel !== null;
+  const showAutomatic = value !== null;
+
+  return (
+    <div
+      data-bot-model-picker-footer="true"
+      className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2"
+    >
+      <ComposerSpeedControls traits={traits} />
+      {showChains || showAutomatic ? (
+        <div className="ms-auto flex min-w-0 items-center gap-1">
+          {showChains ? (
+            <BotFallbackChainsMenu
+              chains={chains}
+              value={value}
+              chainLabel={chainLabel}
+              activeChainUnavailable={activeChainUnavailable}
+              onChange={onSelectChain}
+            />
+          ) : null}
+          {showAutomatic ? (
+            <button type="button" className={FOOTER_BUTTON} onClick={onUseAutomatic}>
+              <RotateCcwIcon aria-hidden className="size-3.5 shrink-0" />
+              <T>Use automatic</T>
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /**
- * The bot model picker: accounts and pools through the shared ProviderModelPicker, failover
- * chains and the automatic reset in one compact overflow menu. The running account at runtime is
- * the dispatcher's shell decision — this control only edits the bot's stored selection.
+ * The bot model picker: accounts, pools, reasoning effort, speed options, failover chains, and
+ * the automatic reset unified into the same docked ProviderModelPicker used by the code composer.
+ * The running account at runtime is the dispatcher's shell decision — this control only edits the
+ * bot's stored selection.
  */
 export function BotModelPicker({
   environmentId,
@@ -40,18 +207,54 @@ export function BotModelPicker({
   readonly onChange: (selection: ModelSelection | null) => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const {
+    settings,
     instanceEntries,
     activeInstanceId,
     modelOptionsByInstance,
     poolEntries,
+    activePool,
     chains,
     activeChain,
     missingChainName,
   } = useBotModelOptions(environmentId, projectId, value);
-  const [overflowOpen, setOverflowOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isOpen = open ?? uncontrolledOpen;
+  const handleOpenChange = (next: boolean) => {
+    onOpenChange?.(next);
+    if (open === undefined) {
+      setUncontrolledOpen(next);
+    }
+  };
 
   if (activeInstanceId === null) return null;
+
+  const valueEntry =
+    value !== null
+      ? (instanceEntries.find((entry) => entry.instanceId === value.instanceId) ?? null)
+      : null;
+  const traitsInput: TraitsSelectionInput | null =
+    value !== null && valueEntry !== null
+      ? {
+          provider: valueEntry.driverKind,
+          instanceId: value.instanceId,
+          ...(value.poolId !== undefined ? { poolId: value.poolId } : {}),
+          models: valueEntry.models,
+          model: value.model,
+          modelOptions: value.options ?? [],
+          allowPromptInjectedEffort: false,
+          onModelOptionsChange: (nextOptions) => {
+            const { options: _previousOptions, ...rest } = value;
+            onChange(
+              nextOptions !== undefined && nextOptions.length > 0
+                ? { ...rest, options: nextOptions }
+                : rest,
+            );
+          },
+        }
+      : null;
+  const effort = describeComposerEffort(traitsInput, settings.effortDisplay, "sm", messages);
 
   const chainLabel =
     activeChain !== null
@@ -63,126 +266,89 @@ export function BotModelPicker({
   // it — is named but marked unavailable, so the mismatch is resettable instead of looking live.
   const activeChainUnavailable =
     missingChainName !== null || (activeChain !== null && activeChain.selection === null);
+  const poolLabel = chainLabel === null && activePool !== null ? activePool.displayName : null;
+
+  const triggerDetailParts = [effort.detail, chainLabel ?? poolLabel].filter(Boolean);
+  const triggerDetail = triggerDetailParts.length > 0 ? triggerDetailParts.join(" · ") : null;
+  const triggerSuffix =
+    effort.suffix || chainLabel !== null || poolLabel !== null ? (
+      <span className="flex min-w-0 shrink items-center gap-1.5">
+        {effort.suffix}
+        {chainLabel !== null ? (
+          <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <Link2Icon className="size-3 shrink-0" aria-hidden />
+            <span className="max-w-24 truncate">{chainLabel}</span>
+            {activeChainUnavailable ? (
+              <span className="shrink-0 text-xs">
+                <T>Unavailable</T>
+              </span>
+            ) : null}
+          </span>
+        ) : poolLabel !== null ? (
+          <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+            <LayersIcon className="size-3 shrink-0" aria-hidden />
+            <span className="max-w-24 truncate">{poolLabel}</span>
+          </span>
+        ) : null}
+      </span>
+    ) : undefined;
+
+  const hasFooter =
+    hasComposerSpeedControls(traitsInput, messages) ||
+    chains.length > 0 ||
+    chainLabel !== null ||
+    value !== null;
 
   return (
-    <span className="flex min-w-0 items-center">
-      <ProviderModelPicker
-        environmentId={environmentId}
-        activeInstanceId={activeInstanceId}
-        {...(value?.poolId !== undefined ? { activePoolId: value.poolId } : {})}
-        model={value?.model ?? ""}
-        lockedProvider={null}
-        instanceEntries={instanceEntries}
-        poolEntries={poolEntries}
-        modelOptionsByInstance={modelOptionsByInstance}
-        isComposerOwned={false}
-        compact
-        {...(disabled === true ? { disabled } : {})}
-        {...(open !== undefined ? { open } : {})}
-        {...(onOpenChange !== undefined ? { onOpenChange } : {})}
-        {...(value === null ? { triggerLabel: gt`Automatic` } : {})}
-        {...(chainLabel !== null
-          ? {
-              triggerDetail: chainLabel,
-              triggerSuffix: (
-                <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
-                  <Link2Icon className="size-3 shrink-0" aria-hidden />
-                  <span className="truncate">{chainLabel}</span>
-                  {activeChainUnavailable ? (
-                    <span className="shrink-0 text-xs">
-                      <T>Unavailable</T>
-                    </span>
-                  ) : null}
-                </span>
-              ),
-            }
-          : {})}
-        triggerClassName="min-w-0"
-        onInstanceModelChange={(instanceId, model, target) => {
-          // Re-picking the same model keeps its options; anything else starts clean. The pool
-          // target replaces any previous pool, and an explicit account pick clears the chain.
-          const picked = pickModelSelection(value, instanceId, model);
-          onChange({
-            instanceId,
-            model,
-            ...(picked.options !== undefined ? { options: picked.options } : {}),
-            ...(target?.poolId !== undefined ? { poolId: target.poolId } : {}),
-          });
-        }}
-      />
-      {chains.length > 0 || value !== null ? (
-        <Menu open={overflowOpen} onOpenChange={setOverflowOpen}>
-          <MenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                disabled={disabled}
-                aria-label={gt`Fallback chains`}
+    <ProviderModelPicker
+      environmentId={environmentId}
+      activeInstanceId={activeInstanceId}
+      {...(value?.poolId !== undefined ? { activePoolId: value.poolId } : {})}
+      model={value?.model ?? ""}
+      lockedProvider={null}
+      instanceEntries={instanceEntries}
+      poolEntries={poolEntries}
+      modelOptionsByInstance={modelOptionsByInstance}
+      isComposerOwned={false}
+      compact={false}
+      popupAlign="end"
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      {...(disabled === true ? { disabled } : {})}
+      {...(value === null ? { triggerLabel: gt`Automatic` } : {})}
+      {...(triggerDetail !== null ? { triggerDetail } : {})}
+      {...(triggerSuffix !== undefined ? { triggerSuffix } : {})}
+      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
+      {...(hasFooter
+        ? {
+            footer: (
+              <BotPickerFooter
+                traits={traitsInput}
+                chains={chains}
+                value={value}
+                chainLabel={chainLabel}
+                activeChainUnavailable={activeChainUnavailable}
+                onSelectChain={(selection) => onChange(selection)}
+                onUseAutomatic={() => {
+                  onChange(null);
+                  handleOpenChange(false);
+                }}
               />
-            }
-          >
-            <Link2Icon aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            {chains.length > 0 ? (
-              <MenuGroup>
-                <MenuGroupLabel>
-                  <T>Fallback chains</T>
-                </MenuGroupLabel>
-                {chains.map((chain) => (
-                  <MenuItem
-                    key={chain.chainId}
-                    disabled={chain.selection === null}
-                    onClick={() => {
-                      if (chain.selection === null) return;
-                      // Re-picking the chain already running on the same account and model keeps
-                      // its tuned options; a genuinely different target starts clean.
-                      const sameTarget =
-                        value !== null &&
-                        value.instanceId === chain.selection.instanceId &&
-                        value.model === chain.selection.model;
-                      onChange(
-                        sameTarget && value?.options !== undefined
-                          ? { ...chain.selection, options: value.options }
-                          : chain.selection,
-                      );
-                      setOverflowOpen(false);
-                    }}
-                  >
-                    <Link2Icon aria-hidden className="text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">{chain.displayName}</span>
-                    {value?.chainId === chain.chainId ? (
-                      <span className="text-xs text-muted-foreground">
-                        <T>Active</T>
-                      </span>
-                    ) : chain.selection === null ? (
-                      <span className="text-xs text-muted-foreground">
-                        <T>Unavailable</T>
-                      </span>
-                    ) : null}
-                  </MenuItem>
-                ))}
-              </MenuGroup>
-            ) : null}
-            {value !== null ? (
-              <>
-                {chains.length > 0 ? <MenuSeparator /> : null}
-                <MenuItem
-                  onClick={() => {
-                    onChange(null);
-                    setOverflowOpen(false);
-                  }}
-                >
-                  <RotateCcwIcon aria-hidden className="text-muted-foreground" />
-                  <T>Use automatic</T>
-                </MenuItem>
-              </>
-            ) : null}
-          </MenuPopup>
-        </Menu>
-      ) : null}
-    </span>
+            ),
+          }
+        : {})}
+      triggerClassName={`group/model-trigger min-w-0 max-w-64 sm:max-w-72 ${MODEL_TRIGGER_STATES}`}
+      onInstanceModelChange={(instanceId, model, target) => {
+        // Re-picking the same model keeps its options; anything else starts clean. The pool
+        // target replaces any previous pool, and an explicit account pick clears the chain.
+        const picked = pickModelSelection(value, instanceId, model);
+        onChange({
+          instanceId,
+          model,
+          ...(picked.options !== undefined ? { options: picked.options } : {}),
+          ...(target?.poolId !== undefined ? { poolId: target.poolId } : {}),
+        });
+      }}
+    />
   );
 }

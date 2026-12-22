@@ -250,7 +250,7 @@ describe("ProviderPoolsSettings", () => {
     expect(warningBar).not.toBeNull();
   });
 
-  it("validates exhaustionThreshold in the editor dialog and persists 0.85 when set to 85", async () => {
+  it("collapses advanced settings by default, auto-expands on threshold validation error, and persists 0.85 when set to 85", async () => {
     await setup();
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
@@ -284,8 +284,15 @@ describe("ProviderPoolsSettings", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit" }));
     await expect.element(page.getByRole("heading", { name: "Edit pool" })).toBeVisible();
+
+    const advancedTrigger = page.getByRole("button", { name: "Advanced settings" });
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "false");
+    expect(page.getByLabelText("Rotation threshold").query()).toBeNull();
+
+    await user.click(advancedTrigger);
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "true");
     await expect
-      .element(page.getByText(/re-select by pool policy on each turn or worker/))
+      .element(page.getByText(/pick a fresh account on each message or background worker/))
       .toBeVisible();
 
     const thresholdInput = page.getByLabelText("Rotation threshold");
@@ -293,13 +300,20 @@ describe("ProviderPoolsSettings", () => {
 
     await user.clear(thresholdInput);
     await user.type(thresholdInput, "10");
+
+    // Re-collapse advanced settings and submit to verify auto-expand on validation error.
+    await user.click(advancedTrigger);
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "false");
+
     await user.click(page.getByRole("button", { name: "Save pool" }));
 
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "true");
     await expect.element(page.getByText("Enter a whole number between 50 and 100.")).toBeVisible();
     expect(state.persistPool).not.toHaveBeenCalled();
 
-    await user.clear(thresholdInput);
-    await user.type(thresholdInput, "85");
+    const reopenedThresholdInput = page.getByLabelText("Rotation threshold");
+    await user.clear(reopenedThresholdInput);
+    await user.type(reopenedThresholdInput, "85");
     await user.click(page.getByRole("button", { name: "Save pool" }));
 
     await vi.waitFor(() => expect(state.persistPool).toHaveBeenCalledTimes(1));
@@ -317,5 +331,136 @@ describe("ProviderPoolsSettings", () => {
         exhaustionThreshold: 0.85,
       }),
     });
+  });
+
+  it("opens advanced settings automatically when editing a pool with custom threshold or non-sticky routing", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexPrimaryId]: {
+          driver: codexDriver,
+          displayName: "Codex Primary",
+          enabled: true,
+        },
+      },
+      providerPools: {
+        [poolId]: {
+          driver: codexDriver,
+          displayName: "Codex Team Pool",
+          memberInstanceIds: [codexPrimaryId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: false,
+          enabled: true,
+          exhaustionThreshold: 0.85,
+        },
+      },
+    };
+
+    await using screen = await mountPoolsSettings();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await expect.element(page.getByRole("heading", { name: "Edit pool" })).toBeVisible();
+
+    const advancedTrigger = page.getByRole("button", { name: "Advanced settings" });
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByLabelText("Rotation threshold")).toHaveValue(85);
+  });
+
+  it("collapses Pool ID in the create pool dialog and auto-expands advanced settings on validation error", async () => {
+    await setup();
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [codexPrimaryId]: {
+          driver: codexDriver,
+          displayName: "Codex Primary",
+          enabled: true,
+        },
+      },
+    };
+
+    await using screen = await mountPoolsSettings();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Create pool" }));
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("heading", { name: "Create pool" })).toBeVisible();
+
+    const advancedTrigger = dialog.getByRole("button", { name: "Advanced settings" });
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.getByLabelText("Pool ID").query()).toBeNull();
+
+    await user.click(advancedTrigger);
+    const poolIdInput = dialog.getByLabelText("Pool ID");
+    await user.clear(poolIdInput);
+    await user.type(poolIdInput, "123 bad");
+    await user.click(advancedTrigger);
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(dialog.getByRole("checkbox", { name: "Toggle Codex Primary" }));
+    await user.click(dialog.getByRole("button", { name: "Create pool" }));
+
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "true");
+    await expect.element(dialog.getByText(/Pool ID must start with a letter/)).toBeVisible();
+    expect(state.persistPool).not.toHaveBeenCalled();
+  });
+
+  it("collapses Chain ID in the create fallback chain dialog and auto-expands on validation error", async () => {
+    await setup();
+    const secondaryPoolId = ProviderPoolId.make("codex_backup");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerPools: {
+        [poolId]: {
+          driver: codexDriver,
+          displayName: "Primary Pool",
+          memberInstanceIds: [codexPrimaryId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+        [secondaryPoolId]: {
+          driver: codexDriver,
+          displayName: "Backup Pool",
+          memberInstanceIds: [codexWorkId],
+          strategy: "leastUsed",
+          autoFailover: true,
+          stickyThread: true,
+          enabled: true,
+        },
+      },
+    };
+
+    await using screen = await mountPoolsSettings();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Create chain" }));
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByRole("heading", { name: "Create fallback chain" }))
+      .toBeVisible();
+
+    const advancedTrigger = dialog.getByRole("button", { name: "Advanced settings" });
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.getByLabelText("Chain ID").query()).toBeNull();
+
+    await user.click(advancedTrigger);
+    const chainIdInput = dialog.getByLabelText("Chain ID");
+    await user.clear(chainIdInput);
+    await user.type(chainIdInput, "123 bad");
+    await user.click(advancedTrigger);
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(dialog.getByRole("checkbox", { name: "Toggle Primary Pool" }));
+    await user.click(dialog.getByRole("checkbox", { name: "Toggle Backup Pool" }));
+    await user.click(dialog.getByRole("button", { name: "Create chain" }));
+
+    await expect.element(advancedTrigger).toHaveAttribute("aria-expanded", "true");
+    await expect.element(dialog.getByText(/Chain ID must start with a letter/)).toBeVisible();
+    expect(state.updateSettings).not.toHaveBeenCalled();
   });
 });

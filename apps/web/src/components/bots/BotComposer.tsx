@@ -9,9 +9,16 @@ import type {
 } from "@stego-dev/contracts";
 import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
 import { clampFileAttachmentUploadBytes } from "@stego-dev/client-runtime/state/attachments";
+import { settlePromise, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
 import { useGT, useMessages } from "gt-react";
-import { ChevronDownIcon, ClipboardListIcon, MessageSquareIcon, XIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ClipboardListIcon,
+  MessageSquareIcon,
+  WaypointsIcon,
+  XIcon,
+} from "lucide-react";
 import {
   useRef,
   useState,
@@ -26,6 +33,7 @@ import {
   composerSubmissionIntentForKey,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
+  extendReplacementRangeForTrailingSpace,
   isPathSuggestionCurrent,
   type ComposerTrigger,
 } from "~/composer-logic";
@@ -74,6 +82,12 @@ import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttac
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import { composerFloatingLayerProps } from "../chat/composerEventScope";
+import {
+  HARNESS_SLASH_COMMANDS,
+  expandHarnessSlashCommand,
+  isHarnessSlashCommand,
+  parseSwarmSlashCommand,
+} from "../chat/harnessSlashCommands";
 import { BotAttachmentPreviews, prepareBotAttachments } from "./BotAttachments";
 import { BotModelPicker } from "./BotModelPicker";
 
@@ -86,6 +100,7 @@ export function BotComposer({
   canSetModel,
   onSetModel,
   onSend,
+  onStartSwarm,
   editorRef,
   replyTo = null,
   replyStale = false,
@@ -98,6 +113,7 @@ export function BotComposer({
   readonly canSetModel: boolean;
   readonly onSetModel: (value: ModelSelection | null) => Promise<void>;
   readonly onSend: (input: BotTaskEnqueueInput) => Promise<boolean>;
+  readonly onStartSwarm?: ((goal: string) => Promise<boolean>) | undefined;
   readonly editorRef: RefObject<ComposerPromptEditorHandle | null>;
   /** The waiting question this composer answers; null composes a plain chat or task. */
   readonly replyTo?: BotTask | null;
@@ -107,10 +123,15 @@ export function BotComposer({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const isMaster = bot.role === "master";
+  const canStartSwarm = isMaster && onStartSwarm !== undefined;
   const parentKey = botComposerParentKey(environmentId, bot.id);
   const [selectedKind, setKind] = useBotComposerKind(parentKey);
+  const [swarmModeBotId, setSwarmModeBotId] = useState<string | null>(null);
+  const isSwarmMode = replyTo === null && canStartSwarm && swarmModeBotId === bot.id;
   // An answer is always tracked work: kind switching does not exist while the question is open.
   const kind = replyTo !== null ? ("task" as const) : selectedKind;
+  const composerMode: "chat" | "task" | "swarm" = isSwarmMode ? "swarm" : kind;
   const draftKey =
     replyTo !== null
       ? botComposerReplyKey(environmentId, bot.id, replyTo.id)
@@ -163,7 +184,31 @@ export function BotComposer({
       }));
     }
     if (trigger.kind === "slash-command") {
-      const builtins = [
+      const promptStartItems: Array<Extract<ComposerCommandItem, { type: "slash-command" }>> =
+        replyTo === null && trigger.rangeStart === 0
+          ? [
+              ...(canStartSwarm
+                ? [
+                    {
+                      id: "slash:swarm",
+                      type: "slash-command" as const,
+                      command: "swarm" as const,
+                      label: "/swarm",
+                      description: gt`Start a parallel multi-agent swarm from this message`,
+                    },
+                  ]
+                : []),
+              ...HARNESS_SLASH_COMMANDS.map((entry) => ({
+                id: `slash:${entry.command}`,
+                type: "slash-command" as const,
+                command: entry.command,
+                label: entry.slashLabel,
+                description: messages(entry.description),
+              })),
+            ]
+          : [];
+      const builtins: Array<Extract<ComposerCommandItem, { type: "slash-command" }>> = [
+        ...promptStartItems,
         {
           id: "slash:model",
           type: "slash-command" as const,
@@ -191,7 +236,8 @@ export function BotComposer({
         (item) =>
           (query.length === 0 ||
             item.label.slice(1).startsWith(query) ||
-            item.label.slice(1).includes(query)) &&
+            item.label.slice(1).includes(query) ||
+            item.description.toLowerCase().includes(query)) &&
           (item.command !== "model" || canSetModel) &&
           ((item.command !== "task" && item.command !== "chat") || replyTo === null),
       );
@@ -213,9 +259,18 @@ export function BotComposer({
     setHighlightedItemId(null);
   };
 
-  const switchKind = (next: "chat" | "task") => {
-    if (next === kind) return;
-    setKind(next);
+  const switchMode = (next: "chat" | "task" | "swarm") => {
+    if (next === "swarm") {
+      if (!canStartSwarm || replyTo !== null) return;
+      setSwarmModeBotId(bot.id);
+      setTrigger(null);
+      setHighlightedItemId(null);
+      return;
+    }
+    setSwarmModeBotId(null);
+    if (next !== kind) {
+      setKind(next);
+    }
     setTrigger(null);
     setHighlightedItemId(null);
   };
@@ -242,13 +297,24 @@ export function BotComposer({
     if (item.type === "slash-command") {
       if (latestTrigger?.kind !== "slash-command") return;
       const command = item.command;
+      if (command === "swarm" || isHarnessSlashCommand(command)) {
+        const replacement = `/${command} `;
+        const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+          latestText,
+          latestTrigger.rangeEnd,
+          replacement,
+        );
+        applyReplacement(latestTrigger.rangeStart, replacementRangeEnd, replacement);
+        requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+        return;
+      }
       // The trigger text is part of the original draft; it leaves with the command, and the
       // destination kind's own draft comes back untouched.
       applyReplacement(latestTrigger.rangeStart, latestTrigger.rangeEnd, "");
       if (command === "model") {
         setModelPickerOpen(true);
       } else if (command === "task" || command === "chat") {
-        switchKind(command);
+        switchMode(command);
       }
       requestAnimationFrame(() => editorRef.current?.focusAtEnd());
     }
@@ -326,23 +392,48 @@ export function BotComposer({
     const key = draftKey;
     const sendKind = kind;
     const snapshot = getBotDraft(key);
-    const prompt = (textOverride ?? snapshot.text).trim();
-    if (prompt.length === 0 || snapshot.sending || locked) return;
+    const rawPrompt = (textOverride ?? snapshot.text).trim();
+    if (rawPrompt.length === 0 || snapshot.sending || locked) return;
+    if (replyTo === null && canStartSwarm) {
+      const swarmSlash = parseSwarmSlashCommand(rawPrompt);
+      if (swarmSlash !== null || isSwarmMode) {
+        const goal = (swarmSlash !== null ? swarmSlash.goal : rawPrompt).trim();
+        if (goal.length === 0) {
+          toastManager.add({
+            type: "warning",
+            title: gt`Add a goal after /swarm to start a swarm.`,
+          });
+          return;
+        }
+        patchBotDraft(key, { sending: true });
+        const settled = await settlePromise(() => onStartSwarm(goal));
+        patchBotDraft(key, { sending: false });
+        if (settled._tag !== "Success" || !settled.value) return;
+        const current = getBotDraft(key);
+        if (current.text.trim() === rawPrompt && current.attachments === snapshot.attachments) {
+          patchBotDraft(key, { text: "", cursor: 0 });
+          setTrigger(null);
+        }
+        setSwarmModeBotId(null);
+        return;
+      }
+    }
     const attachments = snapshot.attachments;
     const limitError = getProviderAttachmentLimitError(attachments);
     if (limitError) {
       toastManager.add({ type: "error", title: limitError });
       return;
     }
+    const promptToSend = replyTo === null ? expandHarnessSlashCommand(rawPrompt) : rawPrompt;
     patchBotDraft(key, { sending: true });
-    await (async () => {
+    const settled = await settlePromise(async () => {
       let uploaded: Array<Extract<ChatAttachment, { type: "image" | "file" }>> = [];
       if (attachments.length > 0) {
         await refreshExpiredAttachmentUploads({ environmentId, images: attachments });
         await awaitAttachmentUploads(attachments.map((attachment) => attachment.id));
         const result = getUploadedAttachments({ environmentId, images: attachments });
         // Null means an upload failed: nothing sends, nothing clears — the rows keep their retry.
-        if (result === null) return;
+        if (result === null) return false;
         uploaded = result.filter(
           (attachment): attachment is Extract<ChatAttachment, { type: "image" | "file" }> =>
             attachment.type === "image" || attachment.type === "file",
@@ -350,15 +441,15 @@ export function BotComposer({
       }
       const accepted = await onSend({
         botId: bot.id,
-        prompt,
+        prompt: promptToSend,
         kind: sendKind,
         ...(replyTo !== null ? { replyToTaskId: replyTo.id } : {}),
         ...(uploaded.length > 0 ? { attachments: uploaded } : {}),
       });
-      if (!accepted) return;
+      if (!accepted) return false;
       // A draft the user edited mid-send keeps its new text; only the exact snapshot clears.
       const current = getBotDraft(key);
-      if (current.text.trim() === prompt && current.attachments === snapshot.attachments) {
+      if (current.text.trim() === rawPrompt && current.attachments === snapshot.attachments) {
         for (const attachment of snapshot.attachments) {
           releaseDraftAttachment(attachment);
           if (attachment.type === "image") URL.revokeObjectURL(attachment.previewUrl);
@@ -367,9 +458,16 @@ export function BotComposer({
         setTrigger(null);
       }
       if (replyTo !== null) onCancelReply?.();
-    })().finally(() => {
-      patchBotDraft(key, { sending: false });
+      return true;
     });
+    patchBotDraft(key, { sending: false });
+    if (settled._tag === "Failure") {
+      const failure = squashAtomCommandFailure(settled);
+      toastManager.add({
+        type: "error",
+        title: failure instanceof Error ? failure.message : gt`Could not send this message.`,
+      });
+    }
   });
 
   const submit = useStableCallback(() => {
@@ -452,7 +550,10 @@ export function BotComposer({
     }
   });
 
-  const placeholder = gt`Message ${{ bot: bot.name }}`;
+  const placeholder =
+    composerMode === "swarm"
+      ? gt`Describe a goal to run as a parallel swarm…`
+      : gt`Message ${{ bot: bot.name }}`;
 
   return (
     <ComposerSurface.Shell
@@ -594,7 +695,17 @@ export function BotComposer({
                         />
                       }
                     >
-                      {kind === "chat" ? (
+                      {composerMode === "swarm" ? (
+                        <>
+                          <WaypointsIcon
+                            aria-hidden
+                            className="hidden size-3.5 @max-[26rem]:block"
+                          />
+                          <span className="@max-[26rem]:hidden">
+                            {gt({ context: "bot composer compact mode" })`Swarm`}
+                          </span>
+                        </>
+                      ) : composerMode === "chat" ? (
                         <>
                           <MessageSquareIcon
                             aria-hidden
@@ -619,8 +730,8 @@ export function BotComposer({
                     </MenuTrigger>
                     <MenuPopup align="start" {...composerFloatingLayerProps}>
                       <MenuRadioGroup
-                        value={kind}
-                        onValueChange={(value) => switchKind(value as "chat" | "task")}
+                        value={composerMode}
+                        onValueChange={(value) => switchMode(value as "chat" | "task" | "swarm")}
                       >
                         <MenuRadioItem value="chat">
                           {gt({ context: "bot composer mode" })`Chat`}
@@ -628,6 +739,11 @@ export function BotComposer({
                         <MenuRadioItem value="task">
                           {gt({ context: "bot composer mode" })`Task`}
                         </MenuRadioItem>
+                        {canStartSwarm ? (
+                          <MenuRadioItem value="swarm">
+                            {gt({ context: "bot composer mode" })`Swarm`}
+                          </MenuRadioItem>
+                        ) : null}
                       </MenuRadioGroup>
                     </MenuPopup>
                   </Menu>
@@ -658,7 +774,13 @@ export function BotComposer({
                   isPreparingWorktree={false}
                   hasSendableContent={draft.text.trim().length > 0 || speech.blocksSubmission}
                   voiceInputActive={speech.blocksSubmission}
-                  submitAriaLabel={kind === "task" ? gt`Send task` : gt`Send message`}
+                  submitAriaLabel={
+                    composerMode === "swarm"
+                      ? gt`Start swarm`
+                      : kind === "task"
+                        ? gt`Send task`
+                        : gt`Send message`
+                  }
                 >
                   <TextFieldSpeechControls speech={speech} disabled={locked} />
                 </ComposerPrimaryActions>

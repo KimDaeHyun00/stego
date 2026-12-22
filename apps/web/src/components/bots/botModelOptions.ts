@@ -67,6 +67,10 @@ export function useBotModelOptions(
   // mismatch is resettable, never silently substituted.
   const missingChainName =
     value?.chainId !== undefined && activeChain === null ? value.chainId : null;
+  const activePool =
+    value?.poolId !== undefined
+      ? (poolEntries.find((pool) => pool.poolId === value.poolId) ?? null)
+      : null;
 
   return {
     settings,
@@ -75,6 +79,7 @@ export function useBotModelOptions(
     activeInstanceId,
     modelOptionsByInstance,
     poolEntries,
+    activePool,
     chains,
     activeChain,
     missingChainName,

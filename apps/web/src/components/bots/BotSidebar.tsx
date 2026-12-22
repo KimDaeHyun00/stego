@@ -9,15 +9,7 @@ import type {
 import * as Schema from "effect/Schema";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
-import {
-  CircleDashedIcon,
-  HomeIcon,
-  MessageCircleQuestionIcon,
-  PlusIcon,
-  SearchIcon,
-  ShieldQuestionIcon,
-  XIcon,
-} from "lucide-react";
+import { HomeIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -35,6 +27,12 @@ import { formatDateTimeTimestamp, formatTimeOfDay } from "~/timestampFormat";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomValue } from "@effect/atom-react";
 import type { BotSidebarSection } from "../sidebar/GlobalNavigationRail";
+import {
+  BotMasterBadge,
+  BotStatusDot,
+  classifyBotStatus,
+  compactBotPreviewText,
+} from "../sidebar/SidebarBotsSection";
 import { scheduleLabel, weekdayShortLabel } from "../settings/scheduledTasksSettings.logic";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
@@ -61,26 +59,6 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     botSidebarRoutineEditor?: BotRoutineEditorTarget;
   }
-}
-
-function compactPreviewText(text: string | null | undefined): string | null {
-  const compacted = text?.replace(/\s+/g, " ").trim() ?? "";
-  return compacted === "" ? null : compacted;
-}
-
-function BotRowStatusIcon({
-  needsApproval,
-  answerNeeded,
-  working,
-}: {
-  readonly needsApproval: boolean;
-  readonly answerNeeded: boolean;
-  readonly working: boolean;
-}) {
-  if (needsApproval) return <ShieldQuestionIcon aria-hidden className="size-3.5 shrink-0" />;
-  if (answerNeeded) return <MessageCircleQuestionIcon aria-hidden className="size-3.5 shrink-0" />;
-  if (working) return <CircleDashedIcon aria-hidden className="size-3.5 shrink-0" />;
-  return null;
 }
 
 function useRouteBotId(): BotId | null {
@@ -110,13 +88,11 @@ function BotSidebarRow({
   readonly onContextMenu: (bot: Bot, event: React.MouseEvent) => void;
 }) {
   const gt = useGT();
-  const working = activity?.working === true;
+  const status = archived || !statusKnown ? "idle" : classifyBotStatus(activity);
   const needsPlan = activity?.pending?.status === "awaiting_approval";
-  const needsApproval =
-    needsPlan || activity?.pendingPermission === true || activity?.needsApproval === true;
-  const answerNeeded =
-    !needsApproval &&
-    ((activity?.pending ?? null) !== null || (activity?.standaloneWait ?? null) !== null);
+  const needsApproval = status === "approval";
+  const answerNeeded = status === "answer";
+  const working = status === "working";
   const masterTitle =
     bot.role === "master" ? gt({ context: "bot sidebar master role" })`master` : null;
   const masterSuffix = masterTitle === null ? "" : `, ${masterTitle}`;
@@ -143,14 +119,13 @@ function BotSidebarRow({
             ? gt({ context: "bot sidebar row status" })`Working`
             : null;
   const latest = activity?.latest ?? null;
-  const preview = compactPreviewText(
+  const preview = compactBotPreviewText(
     latest?.replyExcerpt ?? latest?.outcomeDetail?.summary ?? latest?.prompt,
   );
   const secondaryText =
     statusText ??
     preview ??
     (!archived && statusKnown ? gt({ context: "bot sidebar row status" })`Idle` : null);
-  const attention = !archived && (needsApproval || answerNeeded);
   const row = (
     <button
       type="button"
@@ -162,36 +137,35 @@ function BotSidebarRow({
         onContextMenu(bot, event);
       }}
       className={cn(
-        "flex min-h-12 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl px-2 py-2 text-left outline-hidden transition-colors motion-reduce:transition-none pointer-coarse:min-h-[3.25rem]",
+        "flex min-h-11 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-2 py-1.5 text-left outline-hidden transition-colors motion-reduce:transition-none pointer-coarse:min-h-12",
         "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active",
-        "data-[active=true]:bg-sidebar-row-active data-[active=true]:text-sidebar-foreground dark:data-[active=true]:bg-sidebar-foreground/10",
+        "data-[active=true]:bg-sidebar-row-active data-[active=true]:text-sidebar-foreground data-[active=true]:ring-1 data-[active=true]:ring-inset data-[active=true]:ring-sidebar-border/60 dark:data-[active=true]:bg-sidebar-foreground/10 dark:data-[active=true]:ring-sidebar-foreground/10",
         archived && "opacity-55",
       )}
     >
-      <BotAvatar hue={bot.avatarHue} activity={activity} still={archived} className="size-8" />
+      <BotAvatar hue={bot.avatarHue} activity={activity} still={archived} className="size-7" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm leading-5 font-medium text-sidebar-foreground">
-          {bot.name}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-sm leading-4.5 font-medium text-sidebar-foreground">
+            {bot.name}
+          </span>
+          {bot.role === "master" ? <BotMasterBadge /> : null}
+          {!archived && statusKnown ? <BotStatusDot status={status} className="ml-auto" /> : null}
         </span>
         {secondaryText !== null ? (
           <span
             className={cn(
-              "mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4",
-              attention
-                ? needsApproval
-                  ? "font-medium text-warning-foreground"
-                  : "font-medium text-info-foreground"
-                : working
-                  ? "font-medium text-primary"
-                  : "text-sidebar-muted-foreground",
+              "mt-0.5 block truncate text-xs leading-4",
+              needsApproval
+                ? "font-medium text-warning-foreground"
+                : answerNeeded
+                  ? "font-medium text-info-foreground"
+                  : working
+                    ? "font-medium text-success-foreground"
+                    : "text-sidebar-muted-foreground",
             )}
           >
-            <BotRowStatusIcon
-              needsApproval={statusText !== null && needsApproval}
-              answerNeeded={statusText !== null && answerNeeded}
-              working={statusText !== null && working && !attention}
-            />
-            <span className="min-w-0 truncate">{secondaryText}</span>
+            {secondaryText}
           </span>
         ) : null}
       </span>
@@ -611,8 +585,8 @@ export function BotSidebar({
               ) : null}
               {effectiveSection === "bots" ? (
                 <>
-                  <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-sidebar-border/70 bg-sidebar-control-surface px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground transition-colors motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-                    <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+                  <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-sidebar-border/70 bg-sidebar-control-surface px-2 py-1 text-sm font-medium text-sidebar-muted-foreground transition-colors motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+                    <SearchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color)" />
                     <SidebarInput
                       nativeInput
                       type="search"
@@ -635,14 +609,20 @@ export function BotSidebar({
                       </Button>
                     ) : null}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={gt`Create a bot`}
-                    onClick={() => setCreating(true)}
+                  <SharedTooltipTrigger
+                    label={gt`Create a bot`}
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={gt`Create a bot`}
+                        className="size-7 shrink-0"
+                        onClick={() => setCreating(true)}
+                      />
+                    }
                   >
                     <PlusIcon className="size-3.5" />
-                  </Button>
+                  </SharedTooltipTrigger>
                 </>
               ) : null}
             </div>
@@ -677,26 +657,28 @@ export function BotSidebar({
                       expanded={needsYouExpanded}
                       onClick={() => setNeedsYouExpanded((value) => !value)}
                       accessory={
-                        <span className="font-normal tabular-nums">{needingYou.length}</span>
+                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning/15 px-1.5 text-3xs leading-none font-semibold text-warning-foreground tabular-nums">
+                          {needingYou.length}
+                        </span>
                       }
                     >
                       {gt({ context: "bot sidebar section" })`Needs you`}
                     </CollapsibleSectionHeader>
                     {needsYouExpanded ? (
-                      <ul className="flex flex-col gap-px">
+                      <ul className="mt-0.5 flex flex-col gap-0.5">
                         {needingYou.map((bot) => renderRow(bot, false))}
                       </ul>
                     ) : null}
                   </div>
                 ) : null}
                 {bots.length === 0 && !rosterQuery.isPending && query === "" ? (
-                  <div className="px-2 pt-1 pb-2">
+                  <div className="px-1 pt-1 pb-2">
                     <button
                       type="button"
                       onClick={() => setCreating(true)}
-                      className="flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-xl border border-dashed border-sidebar-border px-3 py-2 text-xs font-medium text-sidebar-muted-foreground transition-colors motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                      className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-sidebar-border/80 px-2.5 text-xs font-medium text-sidebar-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:border-sidebar-foreground/25 hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     >
-                      <PlusIcon className="-mx-0.5 size-3" />
+                      <PlusIcon className="size-3.5 shrink-0" />
                       <T>Create your first bot</T>
                     </button>
                   </div>
@@ -705,7 +687,7 @@ export function BotSidebar({
                     {gt({ context: "bot sidebar search empty" })`No bots match.`}
                   </p>
                 ) : (
-                  <ul className="flex flex-col gap-px">
+                  <ul className="flex flex-col gap-0.5">
                     {listedActive.map((bot) => renderRow(bot, false))}
                     {listedArchived.length > 0 ? (
                       <li className="mt-2 list-none border-t border-sidebar-border/60 pt-2">
@@ -713,7 +695,7 @@ export function BotSidebar({
                           expanded={archivedExpanded}
                           onClick={() => setArchivedExpanded((value) => !value)}
                           accessory={
-                            <span className="font-normal tabular-nums">
+                            <span className="text-2xs font-normal text-sidebar-muted-foreground tabular-nums">
                               {listedArchived.length}
                             </span>
                           }
@@ -721,7 +703,7 @@ export function BotSidebar({
                           {gt({ context: "sidebar section, archived bots" })`Archived`}
                         </CollapsibleSectionHeader>
                         {archivedExpanded ? (
-                          <ul className="flex flex-col gap-px">
+                          <ul className="mt-0.5 flex flex-col gap-0.5">
                             {listedArchived.map((bot) => renderRow(bot, true))}
                           </ul>
                         ) : null}

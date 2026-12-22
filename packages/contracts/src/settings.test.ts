@@ -518,3 +518,20 @@ describe("provider profileMode and account switch running sessions policy", () =
     ).toBe(true);
   });
 });
+
+describe("ServerSettings workflowsEnabled default", () => {
+  it("defaults workflowsEnabled to true and preserves explicit false overrides", () => {
+    expect(DEFAULT_SERVER_SETTINGS.workflowsEnabled).toBe(true);
+    expect(decodeServerSettings({}).workflowsEnabled).toBe(true);
+
+    const disabled = decodeServerSettings({ workflowsEnabled: false });
+    expect(disabled.workflowsEnabled).toBe(false);
+    expect(decodeServerSettings(encodeServerSettings(disabled)).workflowsEnabled).toBe(false);
+    expect(decodeServerSettingsPatch({ workflowsEnabled: false })).toEqual({
+      workflowsEnabled: false,
+    });
+    expect(decodeServerSettingsPatch({ workflowsEnabled: true })).toEqual({
+      workflowsEnabled: true,
+    });
+  });
+});

@@ -1,5 +1,9 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { type ProviderInstanceId } from "@stego-dev/contracts";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@stego-dev/contracts";
 import type { PoolPickerEntry, PoolPickerKey } from "../../providerPools";
 import { poolPickerKey } from "../../providerPools";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
@@ -25,30 +29,126 @@ export type ModelPickerSidebarTarget =
     }
   | { readonly kind: "pool"; readonly key: PoolPickerKey; readonly pool: PoolPickerEntry };
 
-/** Pools close their driver group: direct accounts first, then the targets that route across them. */
+export interface ModelPickerSidebarGroup {
+  readonly key: string;
+  readonly driverKind: ProviderDriverKind;
+  readonly label: string;
+  readonly representativeEntry: ProviderInstanceEntry;
+  readonly instances: ReadonlyArray<ProviderInstanceEntry>;
+  readonly pools: ReadonlyArray<PoolPickerEntry>;
+  /** Pools first (recommended), then individual accounts. */
+  readonly targets: ReadonlyArray<ModelPickerSidebarTarget>;
+}
+
+/** One sidebar rail slot per provider driver (and per ACP registry agent id). */
+export function modelPickerProviderGroupKey(input: {
+  readonly driverKind: ProviderDriverKind;
+  readonly acpRegistryAgentId?: string | undefined;
+  readonly instanceId?: ProviderInstanceId | undefined;
+}): string {
+  if (input.driverKind === "acpRegistry") {
+    const agentId = input.acpRegistryAgentId?.trim();
+    if (agentId) return `acpRegistry:${agentId}`;
+    if (input.instanceId) return `acpRegistry:local:${input.instanceId}`;
+  }
+  return input.driverKind;
+}
+
+/** Groups accounts and pools by provider so the left rail shows one icon per provider. */
+export function deriveModelPickerSidebarGroups(input: {
+  readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly poolEntries: ReadonlyArray<PoolPickerEntry>;
+}): ReadonlyArray<ModelPickerSidebarGroup> {
+  const entryById = new Map(input.instanceEntries.map((entry) => [entry.instanceId, entry]));
+  const buckets = new Map<
+    string,
+    {
+      readonly key: string;
+      readonly driverKind: ProviderDriverKind;
+      readonly instances: ProviderInstanceEntry[];
+      readonly pools: PoolPickerEntry[];
+    }
+  >();
+
+  for (const entry of input.instanceEntries) {
+    const key = modelPickerProviderGroupKey({
+      driverKind: entry.driverKind,
+      acpRegistryAgentId: entry.acpRegistryAgentId,
+      instanceId: entry.instanceId,
+    });
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.instances.push(entry);
+    } else {
+      buckets.set(key, {
+        key,
+        driverKind: entry.driverKind,
+        instances: [entry],
+        pools: [],
+      });
+    }
+  }
+
+  for (const pool of input.poolEntries) {
+    const representative = entryById.get(pool.representativeInstanceId);
+    const key = representative
+      ? modelPickerProviderGroupKey({
+          driverKind: representative.driverKind,
+          acpRegistryAgentId: representative.acpRegistryAgentId,
+          instanceId: representative.instanceId,
+        })
+      : pool.driverKind;
+    const bucket = buckets.get(key);
+    if (bucket) {
+      bucket.pools.push(pool);
+    }
+  }
+
+  const groups: ModelPickerSidebarGroup[] = [];
+  for (const bucket of buckets.values()) {
+    const representativeEntry =
+      bucket.instances.find(isProviderInstancePickerReady) ?? bucket.instances[0];
+    if (!representativeEntry) continue;
+    const targets: ModelPickerSidebarTarget[] = [
+      ...bucket.pools.map((pool) => ({
+        kind: "pool" as const,
+        key: poolPickerKey(pool.poolId),
+        pool,
+      })),
+      ...bucket.instances.map((entry) => ({
+        kind: "instance" as const,
+        key: entry.instanceId,
+        entry,
+      })),
+    ];
+    const singleAccountOnly = bucket.instances.length === 1 && bucket.pools.length === 0;
+    const label = singleAccountOnly
+      ? representativeEntry.displayName
+      : bucket.driverKind === "acpRegistry"
+        ? representativeEntry.displayName
+        : (PROVIDER_DISPLAY_NAMES[bucket.driverKind] ?? representativeEntry.displayName);
+    groups.push({
+      key: bucket.key,
+      driverKind: bucket.driverKind,
+      label,
+      representativeEntry,
+      instances: bucket.instances,
+      pools: bucket.pools,
+      targets,
+    });
+  }
+  return groups;
+}
+
+/** Flat target order across provider groups: each provider's pools first, then its accounts. */
 export function deriveModelPickerSidebarTargets(input: {
   readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly poolEntries: ReadonlyArray<PoolPickerEntry>;
 }): ReadonlyArray<ModelPickerSidebarTarget> {
-  const out: ModelPickerSidebarTarget[] = [];
-  const poolsByDriver = new Map<PoolPickerEntry["driverKind"], PoolPickerEntry[]>();
-  for (const pool of input.poolEntries) {
-    const bucket = poolsByDriver.get(pool.driverKind) ?? [];
-    bucket.push(pool);
-    poolsByDriver.set(pool.driverKind, bucket);
-  }
-  input.instanceEntries.forEach((entry, index) => {
-    out.push({ kind: "instance", key: entry.instanceId, entry });
-    const next = input.instanceEntries[index + 1];
-    if (next?.driverKind === entry.driverKind) return;
-    for (const pool of poolsByDriver.get(entry.driverKind) ?? []) {
-      out.push({ kind: "pool", key: poolPickerKey(pool.poolId), pool });
-    }
-  });
-  return out;
+  return deriveModelPickerSidebarGroups(input).flatMap((group) => group.targets);
 }
 
-function describeUnavailableInstance(
+export function describeUnavailableInstance(
   entry: ProviderInstanceEntry,
   resolve: MessageResolver,
 ): string {
@@ -79,32 +179,83 @@ function describeUnavailableInstance(
   );
 }
 
+export function isModelPickerSidebarTargetDisabled(
+  target: ModelPickerSidebarTarget,
+  options: {
+    readonly disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+    readonly disabledPoolKeys: ReadonlySet<PoolPickerKey> | undefined;
+    readonly selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+  },
+): boolean {
+  if (target.kind === "pool") {
+    return options.disabledPoolKeys?.has(target.key) ?? false;
+  }
+  const isUnavailable = !isProviderInstancePickerReady(target.entry);
+  const isContextDisabled = options.disabledInstanceIds?.has(target.entry.instanceId) ?? false;
+  const unavailableSelectionIsReachable =
+    options.selectableUnavailableInstanceIds?.has(target.entry.instanceId) ?? false;
+  return (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
+}
+
 const PICKER_TOOLTIP_SIDE = "left" as const;
 const PICKER_TOOLTIP_SIDE_OFFSET = 8;
 
-const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
-  entry: ProviderInstanceEntry;
+const ModelPickerSidebarGroupItem = memo(function ModelPickerSidebarGroupItem(props: {
+  group: ModelPickerSidebarGroup;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  selectedInstanceId: ModelPickerSidebarTargetId;
   selected: boolean;
   hovered: boolean;
   disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+  disabledPoolKeys: ReadonlySet<PoolPickerKey> | undefined;
   selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
   getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
   messageResolver: MessageResolver;
-  onSelectInstance: (instanceId: ModelPickerSidebarTargetId) => void;
-  setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
+  onSelectGroup: (group: ModelPickerSidebarGroup) => void;
+  setHoveredGroupKey: Dispatch<SetStateAction<string | null>>;
 }) {
-  const isUnavailable = !isProviderInstancePickerReady(props.entry);
-  const isContextDisabled = props.disabledInstanceIds?.has(props.entry.instanceId) ?? false;
-  const unavailableSelectionIsReachable =
-    props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
-  const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
-  const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
-  const tooltip = isUnavailable
-    ? describeUnavailableInstance(props.entry, props.messageResolver)
-    : isContextDisabled
-      ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+  const { group } = props;
+  const entry = group.representativeEntry;
+  const isSingleAccountOnly = group.instances.length === 1 && group.pools.length === 0;
+  const isDisabled = group.targets.every((target) =>
+    isModelPickerSidebarTargetDisabled(target, {
+      disabledInstanceIds: props.disabledInstanceIds,
+      disabledPoolKeys: props.disabledPoolKeys,
+      selectableUnavailableInstanceIds: props.selectableUnavailableInstanceIds,
+    }),
+  );
+  const isContextDisabled = group.instances.every(
+    (instance) => props.disabledInstanceIds?.has(instance.instanceId) ?? false,
+  );
+  const hasPool = group.pools.length > 0;
+  const isMultiAccount = group.instances.length > 1;
+  const selectedPool = group.pools.find(
+    (pool) => poolPickerKey(pool.poolId) === props.selectedInstanceId,
+  );
+  const iconAccentColor = hasPool
+    ? (selectedPool?.accentColor ?? group.pools[0]?.accentColor)
+    : isSingleAccountOnly
+      ? entry.accentColor
+      : undefined;
+  const showSingleInstanceBadge =
+    isSingleAccountOnly && shouldShowInstanceBadge(entry, props.instanceEntries);
+  const showCountBadge = !hasPool && isMultiAccount;
+  const indicatorBackground =
+    props.hovered && !isDisabled
+      ? "var(--muted)"
+      : props.selected
+        ? "var(--background)"
+        : "color-mix(in oklab, var(--muted) 30%, transparent)";
+
+  const tooltip = isDisabled
+    ? isContextDisabled
+      ? (props.getDisabledInstanceTooltip?.(entry) ?? group.label)
+      : describeUnavailableInstance(entry, props.messageResolver)
+    : isSingleAccountOnly
+      ? group.label
+      : hasPool
+        ? `${group.label} · ${group.pools[0]!.displayName}`
+        : `${group.label} (${group.instances.length})`;
 
   const button = (
     <Toolbar.Button
@@ -112,51 +263,54 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none",
         isDisabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
       )}
-      data-provider-accent-color={props.entry.accentColor}
-      onClick={() => !isDisabled && props.onSelectInstance(props.entry.instanceId)}
-      onMouseEnter={() => props.setHoveredInstanceId(props.entry.instanceId)}
+      data-provider-accent-color={iconAccentColor}
+      onClick={() => !isDisabled && props.onSelectGroup(group)}
+      onMouseEnter={() => props.setHoveredGroupKey(group.key)}
       onMouseLeave={() =>
-        props.setHoveredInstanceId((current) =>
-          current === props.entry.instanceId ? null : current,
-        )
+        props.setHoveredGroupKey((current) => (current === group.key ? null : current))
       }
-      onFocus={() => props.setHoveredInstanceId(props.entry.instanceId)}
-      onBlur={() =>
-        props.setHoveredInstanceId((current) =>
-          current === props.entry.instanceId ? null : current,
-        )
-      }
+      onFocus={() => props.setHoveredGroupKey(group.key)}
+      onBlur={() => props.setHoveredGroupKey((current) => (current === group.key ? null : current))}
       disabled={isDisabled}
       focusableWhenDisabled={!isDisabled}
       aria-pressed={props.selected}
       type="button"
-      aria-label={isUnavailable || isContextDisabled ? tooltip : props.entry.displayName}
+      aria-label={isDisabled ? tooltip : group.label}
     >
-      <ProviderInstanceIcon
-        driverKind={props.entry.driverKind}
-        displayName={props.entry.displayName}
-        accentColor={props.entry.accentColor}
-        acpRegistryAgentId={props.entry.acpRegistryAgentId}
-        acpRegistryIconUrl={props.entry.acpRegistryIconUrl}
-        showBadge={showInstanceBadge}
-        className="size-6 z-30"
-        iconClassName="size-5"
-        indicatorBackground={
-          props.hovered && !isDisabled
-            ? "var(--muted)"
-            : props.selected
-              ? "var(--background)"
-              : "color-mix(in oklab, var(--muted) 30%, transparent)"
-        }
-        {...(props.entry.accentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
-      />
+      <span className="relative inline-flex size-6 items-center justify-center">
+        <ProviderInstanceIcon
+          driverKind={entry.driverKind}
+          displayName={
+            hasPool ? (selectedPool?.displayName ?? group.pools[0]!.displayName) : entry.displayName
+          }
+          accentColor={iconAccentColor}
+          acpRegistryAgentId={entry.acpRegistryAgentId}
+          acpRegistryIconUrl={entry.acpRegistryIconUrl}
+          showBadge={hasPool || showSingleInstanceBadge}
+          {...(hasPool ? { badgeContent: "pool" as const } : {})}
+          className="size-6 z-30"
+          iconClassName="size-5"
+          indicatorBackground={indicatorBackground}
+          {...(hasPool || iconAccentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
+        />
+        {showCountBadge ? (
+          <span
+            data-model-picker-group-count={group.instances.length}
+            className="pointer-events-none absolute right-0 bottom-0 z-40 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border bg-card px-0.5 text-5xs font-semibold leading-none text-muted-foreground shadow-sm tabular-nums"
+            style={{ borderColor: indicatorBackground }}
+            aria-hidden
+          >
+            {group.instances.length > 99 ? "99+" : group.instances.length}
+          </span>
+        ) : null}
+      </span>
     </Toolbar.Button>
   );
 
   const trigger = isDisabled ? <span className="relative block w-full">{button}</span> : button;
 
   return (
-    <div className="relative w-full" data-model-picker-provider={props.entry.instanceId}>
+    <div className="relative w-full" data-model-picker-provider={group.key}>
       <Tooltip>
         <TooltipTrigger render={trigger} />
         <TooltipPopup
@@ -171,65 +325,10 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   );
 });
 
-const ModelPickerSidebarPoolItem = memo(function ModelPickerSidebarPoolItem(props: {
-  pool: PoolPickerEntry;
-  targetKey: PoolPickerKey;
-  selected: boolean;
-  disabledPoolKeys: ReadonlySet<PoolPickerKey> | undefined;
-  onSelectInstance: (instanceId: ModelPickerSidebarTargetId) => void;
-}) {
-  const disabled = props.disabledPoolKeys?.has(props.targetKey) ?? false;
-  const button = (
-    <Toolbar.Button
-      className={cn(
-        "relative isolate flex w-full cursor-pointer aspect-square items-center justify-center rounded-md transition-colors hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none",
-        disabled && "opacity-50 cursor-not-allowed hover:bg-transparent",
-      )}
-      data-provider-accent-color={props.pool.accentColor}
-      onClick={() => !disabled && props.onSelectInstance(props.targetKey)}
-      disabled={disabled}
-      focusableWhenDisabled={!disabled}
-      aria-pressed={props.selected}
-      type="button"
-      aria-label={props.pool.displayName}
-    >
-      <ProviderInstanceIcon
-        driverKind={props.pool.driverKind}
-        displayName={props.pool.displayName}
-        accentColor={props.pool.accentColor}
-        showBadge
-        badgeContent="pool"
-        className="size-6 z-30"
-        iconClassName="size-5"
-        indicatorBackground={
-          props.selected
-            ? "var(--background)"
-            : "color-mix(in oklab, var(--muted) 30%, transparent)"
-        }
-        badgeClassName="h-3 min-w-3 px-0.5 text-5xs"
-      />
-    </Toolbar.Button>
-  );
-  const trigger = disabled ? <span className="relative block w-full">{button}</span> : button;
-  return (
-    <div className="relative w-full" data-model-picker-provider={props.targetKey}>
-      <Tooltip>
-        <TooltipTrigger render={trigger} />
-        <TooltipPopup
-          side={PICKER_TOOLTIP_SIDE}
-          sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
-          align="center"
-        >
-          {props.pool.displayName}
-        </TooltipPopup>
-      </Tooltip>
-    </div>
-  );
-});
-
 export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   selectedInstanceId: ModelPickerSidebarTargetId;
   onSelectInstance: (instanceId: ModelPickerSidebarTargetId) => void;
+  onSelectGroup?: (group: ModelPickerSidebarGroup) => void;
   onFocusSearch: () => void;
   instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   poolEntries?: ReadonlyArray<PoolPickerEntry>;
@@ -241,18 +340,47 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
 }) {
   const m = useMessages();
   const showFavorites = props.showFavorites ?? true;
-  const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
+  const [hoveredGroupKey, setHoveredGroupKey] = useState<string | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement>(null);
   const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
+  const groups = deriveModelPickerSidebarGroups({
+    instanceEntries: props.instanceEntries,
+    poolEntries: props.poolEntries ?? [],
+  });
+  const selectedGroupKey =
+    props.selectedInstanceId === "favorites"
+      ? "favorites"
+      : (groups.find((group) =>
+          group.targets.some((target) => target.key === props.selectedInstanceId),
+        )?.key ?? null);
+
+  const handleSelectGroup = (group: ModelPickerSidebarGroup) => {
+    if (props.onSelectGroup) {
+      props.onSelectGroup(group);
+      return;
+    }
+    const firstEnabled = group.targets.find(
+      (target) =>
+        !isModelPickerSidebarTargetDisabled(target, {
+          disabledInstanceIds: props.disabledInstanceIds,
+          disabledPoolKeys: props.disabledPoolKeys,
+          selectableUnavailableInstanceIds: props.selectableUnavailableInstanceIds,
+        }),
+    );
+    const target = firstEnabled ?? group.targets[0];
+    if (target) props.onSelectInstance(target.key);
+  };
+
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
   useLayoutEffect(() => {
     const content = sidebarContentRef.current;
-    if (!content) {
+    if (!content || selectedGroupKey === null) {
+      setSelectedIndicatorTop(null);
       return;
     }
     const selectedItem = Array.from(
       content.querySelectorAll<HTMLElement>("[data-model-picker-provider]"),
-    ).find((item) => item.dataset.modelPickerProvider === props.selectedInstanceId);
+    ).find((item) => item.dataset.modelPickerProvider === selectedGroupKey);
     if (!selectedItem) {
       setSelectedIndicatorTop(null);
       return;
@@ -261,7 +389,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   }, [
     // Adding, removing or reordering providers moves the selected item, so the indicator re-measures.
     props.instanceEntries,
-    props.selectedInstanceId,
+    props.poolEntries,
+    selectedGroupKey,
     showFavorites,
   ]);
 
@@ -321,35 +450,23 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             </>
           ) : null}
 
-          {deriveModelPickerSidebarTargets({
-            instanceEntries: props.instanceEntries,
-            poolEntries: props.poolEntries ?? [],
-          }).map((target) =>
-            target.kind === "pool" ? (
-              <ModelPickerSidebarPoolItem
-                key={target.key}
-                pool={target.pool}
-                targetKey={target.key}
-                selected={props.selectedInstanceId === target.key}
-                disabledPoolKeys={props.disabledPoolKeys}
-                onSelectInstance={props.onSelectInstance}
-              />
-            ) : (
-              <ModelPickerSidebarItem
-                key={target.key}
-                entry={target.entry}
-                instanceEntries={props.instanceEntries}
-                selected={props.selectedInstanceId === target.key}
-                hovered={hoveredInstanceId === target.key}
-                disabledInstanceIds={props.disabledInstanceIds}
-                selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
-                getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
-                messageResolver={m}
-                onSelectInstance={props.onSelectInstance}
-                setHoveredInstanceId={setHoveredInstanceId}
-              />
-            ),
-          )}
+          {groups.map((group) => (
+            <ModelPickerSidebarGroupItem
+              key={group.key}
+              group={group}
+              instanceEntries={props.instanceEntries}
+              selectedInstanceId={props.selectedInstanceId}
+              selected={selectedGroupKey === group.key}
+              hovered={hoveredGroupKey === group.key}
+              disabledInstanceIds={props.disabledInstanceIds}
+              disabledPoolKeys={props.disabledPoolKeys}
+              selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
+              getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
+              messageResolver={m}
+              onSelectGroup={handleSelectGroup}
+              setHoveredGroupKey={setHoveredGroupKey}
+            />
+          ))}
         </div>
       </div>
     </Toolbar.Root>

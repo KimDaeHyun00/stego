@@ -3,9 +3,11 @@ import {
   BotTaskId,
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   type Bot,
   type BotTask,
+  type ServerProvider,
 } from "@stego-dev/contracts";
 import {
   createMemoryHistory,
@@ -16,14 +18,16 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import { render, type Screen } from "../../../test/render";
 import { botComposerDraftKey, getBotDraft, patchBotDraft } from "~/state/bots";
+import { toastManager } from "../ui/toast";
 import { BotDetailView } from "./BotDetailView";
+import { readRecordedSwarmRunIds, readSelectedSwarmRunId } from "./masterSwarm.logic";
 
 const environmentId = EnvironmentId.make("env-test");
 const botId = BotId.make("bot-master");
@@ -34,15 +38,18 @@ const taskId = BotTaskId.make("task-work");
 const state = vi.hoisted(() => ({
   botsLiveRequest: { query: "botsLive" },
   config: null as unknown,
-  providers: [] as ReadonlyArray<never> | undefined,
+  providers: [] as ReadonlyArray<ServerProvider> | undefined,
   enqueuePermission: true,
   startPermission: true,
   updatePermission: true,
   canWriteSettings: true,
   updateSettings: vi.fn(),
+  startMasterSwarm: vi.fn(),
   tasks: [] as BotTask[],
   project: null as unknown,
   swarmCanOperate: null as boolean | null,
+  onStartSwarm: undefined as ((goal: string) => Promise<boolean>) | undefined,
+  botOverrides: {} as Partial<Bot>,
 }));
 
 vi.mock(import("@effect/atom-react"), async (original) => ({
@@ -97,21 +104,27 @@ vi.mock("~/state/query", () => ({
 }));
 
 vi.mock("~/state/entities", () => ({
-  useProjects: () => [state.project],
+  useProjects: () => (state.project === null ? [] : [state.project]),
   useQuietThreadProjection: () => null,
   useQuietThreadShells: () => [],
   useThreadShell: () => null,
 }));
 
 vi.mock("~/hooks/useSettings", () => ({
-  useEnvironmentSettings: () => ({ providerPools: {} }),
+  useEnvironmentSettings: () => ({
+    providerPools: {},
+    providerInstances: {},
+    projectSettingsOverrides: {},
+  }),
 }));
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (cmd: { readonly atomKey?: string } | undefined) =>
     cmd?.atomKey === "updateSettings"
       ? (payload: unknown) => state.updateSettings(payload)
-      : () => Promise.resolve({ _tag: "Success", value: undefined }),
+      : cmd?.atomKey === "start"
+        ? (payload: unknown) => state.startMasterSwarm(payload)
+        : () => Promise.resolve({ _tag: "Success", value: undefined }),
 }));
 
 vi.mock("~/state/session", async (importOriginal) => ({
@@ -148,7 +161,16 @@ vi.mock("./BotSwarmPanel", () => ({
 vi.mock("./BotWorkPanel", () => ({
   BotWorkPanel: () => <div data-testid="work-panel-stub" style={{ width: 20, height: 20 }} />,
 }));
-vi.mock("./BotComposer", () => ({ BotComposer: () => <div data-testid="composer-stub" /> }));
+vi.mock("./BotComposer", () => ({
+  BotComposer: ({
+    onStartSwarm,
+  }: {
+    readonly onStartSwarm?: ((goal: string) => Promise<boolean>) | undefined;
+  }) => {
+    state.onStartSwarm = onStartSwarm;
+    return <div data-testid="composer-stub" />;
+  },
+}));
 vi.mock("./BotModelPicker", () => ({ BotModelPicker: () => null }));
 vi.mock("./BotCharacterPicker", () => ({ BotCharacterPicker: () => null }));
 vi.mock("./CreateBotDialog", () => ({ CreateBotDialog: () => null }));
@@ -189,6 +211,23 @@ function makeBot(): Bot {
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     archivedAt: null,
+    ...state.botOverrides,
+  };
+}
+
+function makeReadyProvider(): ServerProvider {
+  return {
+    driver: ProviderDriverKind.make("codex"),
+    instanceId,
+    enabled: true,
+    installed: true,
+    version: "1.0.0",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
   };
 }
 
@@ -228,6 +267,9 @@ function reset() {
   state.updatePermission = true;
   state.canWriteSettings = true;
   state.updateSettings.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+  state.startMasterSwarm
+    .mockReset()
+    .mockResolvedValue({ _tag: "Success", value: { runId: "run-swarm-1" } });
   state.tasks = [];
   state.project = {
     id: projectId,
@@ -237,6 +279,8 @@ function reset() {
     isScratch: false,
   };
   state.swarmCanOperate = null;
+  state.onStartSwarm = undefined;
+  state.botOverrides = {};
   patchBotDraft(botComposerDraftKey(environmentId, botId, "chat"), {
     text: "",
     cursor: 0,
@@ -474,5 +518,123 @@ describe("BotDetailView swarm availability", () => {
     await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
     expect(screen.container.querySelector("[data-bot-work-panel]")).toBeNull();
     expect(screen.container.querySelector("[data-testid='right-panel-sheet-stub']")).not.toBeNull();
+  });
+
+  it("auto-enables workflows before calling startMasterSwarm from master chat and switches to the swarm view", async () => {
+    reset();
+    state.config = serverConfig(false);
+    state.providers = [makeReadyProvider()];
+    const callOrder: string[] = [];
+    state.updateSettings.mockImplementation(async () => {
+      callOrder.push("updateSettings");
+      return { _tag: "Success", value: undefined };
+    });
+    state.startMasterSwarm.mockImplementation(async () => {
+      callOrder.push("startMasterSwarm");
+      return { _tag: "Success", value: { runId: "run-auto-1" } };
+    });
+
+    await using screen = await mountDetail();
+    expect(state.onStartSwarm).toBeTypeOf("function");
+
+    const started = await state.onStartSwarm!("병렬로 테스트 작성해줘");
+    expect(started).toBe(true);
+    expect(callOrder).toEqual(["updateSettings", "startMasterSwarm"]);
+    expect(state.updateSettings).toHaveBeenCalledWith({
+      environmentId,
+      input: { patch: { workflowsEnabled: true } },
+    });
+    expect(state.startMasterSwarm).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        botId,
+        request: "병렬로 테스트 작성해줘",
+        baseRef: "HEAD",
+        idempotencyKey: expect.any(String),
+      },
+    });
+    await expect.element(screen.getByTestId("swarm-panel-stub")).toBeVisible();
+    expect(readRecordedSwarmRunIds(environmentId, botId).has("run-auto-1")).toBe(true);
+    expect(readSelectedSwarmRunId(environmentId, botId)).toBe("run-auto-1");
+  });
+
+  it("reuses a remembered baseRef when starting a swarm from master chat", async () => {
+    reset();
+    state.config = serverConfig(true);
+    state.providers = [makeReadyProvider()];
+    localStorage.setItem(`t3code:bots:swarm-baseref:${environmentId}:${botId}`, "origin/main");
+
+    await using screen = await mountDetail();
+    const started = await state.onStartSwarm!("프론트엔드 리팩터링");
+    expect(started).toBe(true);
+    expect(state.updateSettings).not.toHaveBeenCalled();
+    expect(state.startMasterSwarm).toHaveBeenCalledWith({
+      environmentId,
+      input: {
+        botId,
+        request: "프론트엔드 리팩터링",
+        baseRef: "origin/main",
+        idempotencyKey: expect.any(String),
+      },
+    });
+    await expect.element(screen.getByTestId("swarm-panel-stub")).toBeVisible();
+  });
+
+  it("shows a warning toast instead of starting when workflows are off without settings write scope, project is unbound, or model is missing", async () => {
+    const toastSpy = vi.spyOn(toastManager, "add");
+    onTestFinished(() => {
+      toastSpy.mockRestore();
+    });
+
+    reset();
+    state.config = serverConfig(false);
+    state.providers = [makeReadyProvider()];
+    state.canWriteSettings = false;
+    {
+      await using _screen = await mountDetail();
+      expect(await state.onStartSwarm!("목표 1")).toBe(false);
+      expect(state.updateSettings).not.toHaveBeenCalled();
+      expect(state.startMasterSwarm).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "warning",
+          title: expect.stringContaining("Workflows are off"),
+        }),
+      );
+    }
+
+    toastSpy.mockClear();
+    reset();
+    state.config = serverConfig(true);
+    state.providers = [makeReadyProvider()];
+    state.project = null;
+    {
+      await using _screen = await mountDetail();
+      expect(await state.onStartSwarm!("목표 2")).toBe(false);
+      expect(state.startMasterSwarm).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "warning",
+          title: expect.stringContaining("not bound to a project"),
+        }),
+      );
+    }
+
+    toastSpy.mockClear();
+    reset();
+    state.config = serverConfig(true);
+    state.providers = [makeReadyProvider()];
+    state.botOverrides = { modelSelection: null };
+    {
+      await using _screen = await mountDetail();
+      expect(await state.onStartSwarm!("목표 3")).toBe(false);
+      expect(state.startMasterSwarm).not.toHaveBeenCalled();
+      expect(toastSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "warning",
+          title: expect.stringContaining("needs a model selection"),
+        }),
+      );
+    }
   });
 });

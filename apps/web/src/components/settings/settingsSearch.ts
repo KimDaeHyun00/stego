@@ -635,12 +635,12 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "workflow-skipped-runs",
-    title: msg("Skipped runs kept"),
+    title: msg("Empty check history limit"),
     to: "/settings/labs",
     // Shown only while workflows are on, so search lands on the switch that turns them on.
     targetId: "workflows-beta",
     scope: "environment-defaults",
-    searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
+    searchTerms: [msg("workflow history retention delete old skipped runs empty checks webhook")],
   },
   {
     id: "prompt-suggestions-beta",

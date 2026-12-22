@@ -29,19 +29,34 @@ export function resolveProviderInstanceDisplayName(
 // A letter with the combining marks after it, which NFC cannot always fold into one character.
 const glyphs = (word: string) => word.match(/\P{M}\p{M}*/gu) ?? [];
 
+// Extracts a trailing 1–2 digit account index ("1", "12", "계정1", "v2", "1번")
+// while leaving longer numbers such as years ("2026") alone.
+function extractTrailingAccountIndex(word: string, allowWholeWord: boolean): string | null {
+  if (allowWholeWord) {
+    const wholeMatch = /^(\d{1,2})(?:번|호)?$/u.exec(word);
+    if (wholeMatch) return wholeMatch[1]!;
+  }
+  const suffixMatch = /\D(\d{1,2})(?:번|호)?$/u.exec(word);
+  return suffixMatch ? suffixMatch[1]! : null;
+}
+
 export function providerInstanceInitials(label: string): string {
-  // Punctuation separates words so "Codex (hub)" reads CH, not C(. An apostrophe
-  // inside a word stays ("Theo's Codex" is TC); a quoting one does not
-  // ("Codex 'hub'" is CH). A single camel-case word splits at its humps, so
-  // "ClaudeProx" is CP, but "ClaudeProx Work" keeps its own words and is CW.
+  // Punctuation splits words ("Codex (hub)" -> CH); inner apostrophes stay ("Theo's Codex" -> TC).
+  // Trailing 1–2 digit account indices keep first letter + index ("Antigravity 계정 1" -> A1),
+  // and single camel-case words split at humps ("ClaudeProx" -> CP).
   const toWords = (text: string) =>
     text
       .split(/\s+/u)
       .map((word) => word.replace(/^['’]+|['’]+$/gu, ""))
       .filter(Boolean);
   let words = toWords(label.normalize("NFC").replace(/[^\P{P}'’]+/gu, " "));
-  if (words.length === 1) words = toWords(words[0]!.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
   if (words.length === 0) return "";
+  const firstGlyph = glyphs(words[0]!)[0]?.toUpperCase() ?? "";
+  const trailingIndex = extractTrailingAccountIndex(words[words.length - 1]!, words.length > 1);
+  if (firstGlyph && trailingIndex !== null) {
+    return `${firstGlyph}${trailingIndex}`;
+  }
+  if (words.length === 1) words = toWords(words[0]!.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2"));
   if (words.length === 1) return glyphs(words[0]!).slice(0, 2).join("").toUpperCase();
   return words
     .slice(0, 2)

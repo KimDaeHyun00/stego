@@ -249,6 +249,20 @@ describe("detectComposerTrigger", () => {
     expect(detectComposerTrigger(text, text.length)).toBeNull(),
   );
 
+  it.each([
+    ["/grill-me", "grill-me"],
+    ["/plan", "plan"],
+    ["/review", "review"],
+    ["/swarm", "swarm"],
+  ] as const)("detects built-in slash command %s at prompt start", (text, query) => {
+    expect(detectComposerTrigger(text, text.length)).toEqual({
+      kind: "slash-command",
+      query,
+      rangeStart: 0,
+      rangeEnd: text.length,
+    });
+  });
+
   it.each(["It costs $5", "raise $10k"])(
     "does not detect a skill trigger for the amount in %j",
     (text) => {

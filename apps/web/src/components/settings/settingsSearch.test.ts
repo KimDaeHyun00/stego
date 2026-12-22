@@ -233,4 +233,15 @@ describe("searchSettings", () => {
       ).toBe(true);
     }
   });
+
+  it("finds workflow-skipped-runs by both its updated friendly title and legacy skipped runs terms", () => {
+    for (const query of ["empty check history limit", "empty checks", "skipped runs"]) {
+      const match = searchSettings(query).find((item) => item.id === "workflow-skipped-runs");
+      expect(match, `query "${query}" should match workflow-skipped-runs`).toMatchObject({
+        id: "workflow-skipped-runs",
+        to: "/settings/labs",
+        targetId: "workflows-beta",
+      });
+    }
+  });
 });

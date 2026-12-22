@@ -116,19 +116,19 @@ export const zh: Messages = {
     featureSearchPlaceholder: "搜索功能",
     features: [
       {
-        name: "AI 提供商账户管理",
-        body: "一键添加自动隔离的 Claude、Codex 和 Antigravity 账户，直接导入本地 agy CLI 登录，并在保护运行中会话的同时安全切换空闲会话。",
-        detail: "自动隔离配置 · 本地 agy 导入 · 一键账户池",
+        name: "AI 提供商账户池与统一模型选择器",
+        body: "一键添加自动隔离的 Claude、Codex 和 Antigravity 账户，通过按提供商分组的侧栏与账户池切换条清晰选择；Code 与 Bots 统一支持推理强度、Fast 模式与自动切换链。",
+        detail: "分组模型选择器 · 推理强度统一 · 本地 agy 导入",
       },
       {
         name: "跨账户继续工作",
         body: "一个账户达到上限时,池中的下一个账户接管工作。如你允许,对话记录还可以转到另一提供商的新会话。",
-        detail: "明确的交接 · 链路由你配置",
+        detail: "达上限自动切换 · 自动切换链由你配置",
       },
       {
-        name: "把任务交给机器人",
-        body: "在对话中提问后,无需重新输入即可把同一条消息作为任务发送。开启计划审批后,可以在开始工作前编辑计划。",
-        detail: "机器人模式 · 计划审批",
+        name: "侧栏集成机器人 & 一句话 /swarm",
+        body: "在会话列表上方一眼查看机器人状态，在聊天框输入 /swarm 即可启动并行多智能体集群；内置 /grill-me、/plan、/review 指令，无需修改官方 CLI。",
+        detail: "侧栏集成机器人 · /swarm · /grill-me · /plan · /review",
       },
       {
         name: "分析使用记录",

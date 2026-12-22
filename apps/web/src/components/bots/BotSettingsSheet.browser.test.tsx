@@ -367,6 +367,7 @@ describe("BotSettingsSheet worker routing", () => {
       .querySelector<HTMLButtonElement>("[data-chat-provider-model-picker='true']");
     if (pickerTrigger === null) throw new Error("route model picker trigger is missing");
     await user.click(pickerTrigger);
+    await user.click(page.getByRole("button", { name: "Codex" }));
     await user.click(page.getByRole("button", { name: "Team Codex Pool" }));
     await user.click(page.getByRole("option", { name: /GPT-5\.4/ }));
 

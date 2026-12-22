@@ -309,6 +309,7 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
+import { SidebarBotsSection } from "./sidebar/SidebarBotsSection";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -3573,6 +3574,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarGroup className="flex-1" role="presentation">
+          {!isSearchingThreads ? <SidebarBotsSection /> : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext

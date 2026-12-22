@@ -521,7 +521,7 @@ export function ProviderPoolsSettings({
     <>
       <SettingsSection
         {...searchableSetting("provider-pools")}
-        description={gt`Account pools route threads across several accounts of one provider and switch automatically when one hits its usage limit. This is separate from the usage page, which only groups quota bars for reading.`}
+        description={gt`Account pools spread conversations across several accounts of the same provider and switch automatically when one reaches its usage limit. The Usage page only displays quota bars and does not switch accounts.`}
         headerAction={
           <div className="flex items-center gap-2">
             {poolEntries.length > 0 ? (
@@ -602,7 +602,7 @@ export function ProviderPoolsSettings({
       </SettingsSection>
       <SettingsSection
         {...searchableSetting("provider-failover-chains")}
-        description={gt`Fallback chains continue a thread on the next account pool when the previous pool runs out. Start on the chain's first pool to opt in; switching providers hands off full context and uses tokens.`}
+        description={gt`Fallback chains continue a conversation on the next account pool when the current pool runs out. Start on the chain's first pool to enable auto-switching; moving to a different provider sends the conversation history and uses extra tokens.`}
         headerAction={
           !readOnly ? (
             <Button
@@ -620,7 +620,7 @@ export function ProviderPoolsSettings({
         {chainEntries.length === 0 ? (
           <SettingsRow
             title={gt`No fallback chains configured.`}
-            description={gt`Create one after configuring pools for the providers you want to span.`}
+            description={gt`Set up at least two account pools first, then link them here.`}
           />
         ) : (
           chainEntries.map(([rawChainId, chain]) => (

@@ -16,7 +16,14 @@ import {
   isManagedDriverAllowed,
 } from "@stego-dev/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -36,6 +43,7 @@ import { useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   Dialog,
   DialogDescription,
@@ -165,12 +173,17 @@ export function ProviderPoolEditorDialog({
   );
   const [autoFailover, setAutoFailover] = useState(() => editing?.autoFailover ?? true);
   const [stickyThread, setStickyThread] = useState(() => editing?.stickyThread ?? true);
+  const initialThresholdPercent = Math.round(
+    (editing?.exhaustionThreshold ?? DEFAULT_EXHAUSTION_THRESHOLD_PERCENT / 100) * 100,
+  );
   const [exhaustionThresholdText, setExhaustionThresholdText] = useState(() =>
-    String(
-      Math.round(
-        (editing?.exhaustionThreshold ?? DEFAULT_EXHAUSTION_THRESHOLD_PERCENT / 100) * 100,
-      ),
-    ),
+    String(initialThresholdPercent),
+  );
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () =>
+      (editing?.exhaustionThreshold !== undefined &&
+        initialThresholdPercent !== DEFAULT_EXHAUSTION_THRESHOLD_PERCENT) ||
+      editing?.stickyThread === false,
   );
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -178,13 +191,11 @@ export function ProviderPoolEditorDialog({
 
   const existingIds = new Set(Object.keys(pools));
   const defaultName = `${driverDisplayLabel(driver)} pool`;
-  const poolId =
+  const rawPoolId =
     target.mode === "edit" && target.poolId !== undefined
-      ? target.poolId
-      : ProviderPoolId.make(
-          poolIdOverride ?? derivePoolId(driver, displayName.trim() || defaultName, existingIds),
-        );
-  const poolIdError = target.mode === "edit" ? null : validatePoolId(poolId, existingIds, m);
+      ? (target.poolId as string)
+      : (poolIdOverride ?? derivePoolId(driver, displayName.trim() || defaultName, existingIds));
+  const poolIdError = target.mode === "edit" ? null : validatePoolId(rawPoolId, existingIds, m);
   const showPoolIdError = hasAttemptedSubmit && poolIdError !== null;
 
   // The driver's default slot is a valid member even without a settings entry.
@@ -252,7 +263,14 @@ export function ProviderPoolEditorDialog({
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving) return;
     setHasAttemptedSubmit(true);
+    if (poolIdError !== null || parsedThresholdPercent === null) {
+      setAdvancedOpen(true);
+    }
     if (poolIdError !== null || membersError !== null || parsedThresholdPercent === null) return;
+    const resolvedPoolId =
+      target.mode === "edit" && target.poolId !== undefined
+        ? target.poolId
+        : ProviderPoolId.make(rawPoolId);
     const trimmedName = displayName.trim();
     const shouldPersistThreshold =
       parsedThresholdPercent !== DEFAULT_EXHAUSTION_THRESHOLD_PERCENT ||
@@ -260,7 +278,9 @@ export function ProviderPoolEditorDialog({
     const exhaustionThreshold = Number((parsedThresholdPercent / 100).toFixed(2));
     const pool: ProviderPoolConfig = {
       driver,
-      ...(trimmedName.length > 0 && trimmedName !== poolId ? { displayName: trimmedName } : {}),
+      ...(trimmedName.length > 0 && trimmedName !== resolvedPoolId
+        ? { displayName: trimmedName }
+        : {}),
       ...(editing?.accentColor !== undefined ? { accentColor: editing.accentColor } : {}),
       memberInstanceIds: memberIds,
       strategy,
@@ -272,7 +292,7 @@ export function ProviderPoolEditorDialog({
     setIsSaving(true);
     const result = await persistPool({
       operation: target.mode === "create" ? "create" : "upsert",
-      poolId,
+      poolId: resolvedPoolId,
       pool,
     });
     if (result._tag === "Failure") {
@@ -373,22 +393,9 @@ export function ProviderPoolEditorDialog({
                 />
               </Field>
 
-              {target.mode === "create" ? (
-                <Field label={gt`Pool ID`}>
-                  <Input
-                    value={poolIdOverride ?? poolId}
-                    aria-invalid={showPoolIdError || undefined}
-                    onChange={(event) => setPoolIdOverride(event.target.value)}
-                  />
-                  {showPoolIdError ? (
-                    <p className="text-xs text-destructive">{poolIdError}</p>
-                  ) : null}
-                </Field>
-              ) : null}
-
               <Field
                 label={gt`Accounts`}
-                description={gt`Members of one pool share the same provider. Order matters for the priority strategy.`}
+                description={gt`All accounts in a pool share the same provider. Order is used when Priority order is selected.`}
               >
                 <div className="flex flex-col gap-1">
                   {orderedSelected.map((row, index) => (
@@ -450,34 +457,6 @@ export function ProviderPoolEditorDialog({
                 </Select>
               </Field>
 
-              <Field
-                label={gt`Rotation threshold`}
-                description={gt`Treat an account as exhausted once its quota usage reaches this percentage (50–100%). Default is 95%.`}
-              >
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    min={MIN_EXHAUSTION_THRESHOLD_PERCENT}
-                    max={MAX_EXHAUSTION_THRESHOLD_PERCENT}
-                    step={1}
-                    value={exhaustionThresholdText}
-                    aria-label={gt`Rotation threshold`}
-                    aria-invalid={showThresholdError || undefined}
-                    className="w-24"
-                    onChange={(event) => setExhaustionThresholdText(event.target.value)}
-                  />
-                  <span aria-hidden className="text-xs text-muted-foreground">
-                    %
-                  </span>
-                </div>
-                {showThresholdError ? (
-                  <p role="alert" className="text-xs text-destructive">
-                    {thresholdError}
-                  </p>
-                ) : null}
-              </Field>
-
               <div className="flex items-center justify-between gap-4">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-foreground">
@@ -494,23 +473,86 @@ export function ProviderPoolEditorDialog({
                 />
               </div>
 
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium text-foreground">
-                    <T>Sticky threads</T>
-                  </span>
-                  <p className="text-xs text-muted-foreground">
-                    <T>
-                      Keep a thread on one account while it stays eligible to preserve prompt cache.
-                      Turn off to re-select by pool policy on each turn or worker.
-                    </T>
-                  </p>
-                </div>
-                <Switch
-                  checked={stickyThread}
-                  onCheckedChange={(checked) => setStickyThread(checked === true)}
-                  aria-label={gt`Sticky threads`}
-                />
+              <div className="border-t border-border/60 pt-3">
+                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                  <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+                    />
+                    <T>Advanced settings</T>
+                  </CollapsibleTrigger>
+                  <CollapsiblePanel>
+                    <div className="flex flex-col gap-5 pt-4">
+                      {target.mode === "create" ? (
+                        <Field
+                          label={gt`Pool ID`}
+                          description={gt`Internal identifier used in settings. Generated automatically from the name.`}
+                        >
+                          <Input
+                            value={poolIdOverride ?? rawPoolId}
+                            aria-label={gt`Pool ID`}
+                            aria-invalid={showPoolIdError || undefined}
+                            onChange={(event) => setPoolIdOverride(event.target.value)}
+                          />
+                          {showPoolIdError ? (
+                            <p role="alert" className="text-xs text-destructive">
+                              {poolIdError}
+                            </p>
+                          ) : null}
+                        </Field>
+                      ) : null}
+
+                      <Field
+                        label={gt`Rotation threshold`}
+                        description={gt`Switch away from an account once its usage reaches this percentage (50–100%). Default is 95%.`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={MIN_EXHAUSTION_THRESHOLD_PERCENT}
+                            max={MAX_EXHAUSTION_THRESHOLD_PERCENT}
+                            step={1}
+                            value={exhaustionThresholdText}
+                            aria-label={gt`Rotation threshold`}
+                            aria-invalid={showThresholdError || undefined}
+                            className="w-24"
+                            onChange={(event) => setExhaustionThresholdText(event.target.value)}
+                          />
+                          <span aria-hidden className="text-xs text-muted-foreground">
+                            %
+                          </span>
+                        </div>
+                        {showThresholdError ? (
+                          <p role="alert" className="text-xs text-destructive">
+                            {thresholdError}
+                          </p>
+                        ) : null}
+                      </Field>
+
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-sm font-medium text-foreground">
+                            <T>Keep threads on one account</T>
+                          </span>
+                          <p className="text-xs text-muted-foreground">
+                            <T>
+                              Stay on the same account throughout a conversation for faster replies
+                              and lower token use. Turn off to pick a fresh account on each message
+                              or background worker.
+                            </T>
+                          </p>
+                        </div>
+                        <Switch
+                          checked={stickyThread}
+                          onCheckedChange={(checked) => setStickyThread(checked === true)}
+                          aria-label={gt`Keep threads on one account`}
+                        />
+                      </div>
+                    </div>
+                  </CollapsiblePanel>
+                </Collapsible>
               </div>
             </div>
           </DialogPanel>

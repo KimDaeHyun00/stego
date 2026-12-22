@@ -262,6 +262,7 @@ import {
   isComposerSubmissionBlocked,
   submitComposerDraft,
 } from "./composerSubmission";
+import { expandHarnessSlashCommand, isHarnessSlashCommand } from "./harnessSlashCommands";
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { importComposerThreadAttachment } from "./composerThreadImport";
@@ -2272,6 +2273,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (applied) setComposerHighlightedItemId(null);
         return;
       }
+      if (isHarnessSlashCommand(item.command)) {
+        const replacement = `/${item.command} `;
+        const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+          snapshot.value,
+          trigger.rangeEnd,
+          replacement,
+        );
+        const applied = applyPromptReplacement(
+          trigger.rangeStart,
+          replacementRangeEnd,
+          replacement,
+          {
+            expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+          },
+        );
+        if (applied) setComposerHighlightedItemId(null);
+        return;
+      }
       return;
     }
     if (item.type === "provider-slash-command") {
@@ -2501,13 +2520,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           liveTarget !== null
             ? useComposerDraftStore.getState().getComposerDraft(liveTarget)
             : null;
+        const expandedTranscribedText =
+          capturedSubmissionTarget === "provider-turn"
+            ? expandHarnessSlashCommand(transcribedText)
+            : transcribedText;
         submitComposerDraft({
-          prompt: transcribedText,
+          prompt: expandedTranscribedText,
           submissionTarget: capturedSubmissionTarget,
           event: undefined,
           onSend: (sendEvent) => {
             capturedDetachedSend(sendEvent, resolvedDispatchMode, submissionIntent, undefined, {
-              prompt: transcribedText,
+              prompt: expandedTranscribedText,
               sendContext: {
                 ...capturedSendContext,
                 ...(latestDraft
@@ -2521,7 +2544,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       environmentContexts: latestDraft.environmentContexts,
                     }
                   : {}),
-                prompt: transcribedText,
+                prompt: expandedTranscribedText,
               },
             });
             return true;
@@ -2582,12 +2605,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onResume();
       return true;
     }
+    const rawPrompt = promptRef.current;
+    const expandedPrompt =
+      submissionTarget === "provider-turn" ? expandHarnessSlashCommand(rawPrompt) : rawPrompt;
     const submission = submitComposerDraft({
-      prompt: promptRef.current,
+      prompt: expandedPrompt,
       submissionTarget,
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
+        const didExpandHarness = expandedPrompt !== rawPrompt;
+        const syncPreparingDraft =
+          didExpandHarness && countPreparingComposerImages(attachmentTargetKey) > 0;
+        if (didExpandHarness) {
+          promptRef.current = expandedPrompt;
+          if (syncPreparingDraft) {
+            setPrompt(expandedPrompt);
+          }
+        }
         onSend(
           sendEvent,
           dispatchMode ??
@@ -2599,6 +2634,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             }),
           submissionIntent,
         );
+        if (providerInputRejectedRef.current && didExpandHarness) {
+          promptRef.current = rawPrompt;
+          if (syncPreparingDraft) {
+            setPrompt(rawPrompt);
+          }
+        }
         return !providerInputRejectedRef.current;
       },
     });

@@ -45,9 +45,16 @@ import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotSettingsSheet } from "./BotSettingsSheet";
 import { BotSwarmPanel } from "./BotSwarmPanel";
 import { BotWorkPanel } from "./BotWorkPanel";
-import { readBotDetailSurface, rememberBotDetailSurface } from "./masterSwarm.logic";
+import {
+  newSwarmIdempotencyKey,
+  readBotDetailSurface,
+  recordSwarmRunId,
+  rememberBotDetailSurface,
+  rememberSelectedSwarmRunId,
+} from "./masterSwarm.logic";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { usePanelAnimationSettings } from "~/panelAnimations";
+import { readWorktreeBaseBranch } from "~/worktreeRepositoryChoiceStore";
 
 import { isElectron } from "~/env";
 import { observeResize } from "~/lib/observeResize";
@@ -117,6 +124,16 @@ import { CreateBotDialog } from "./CreateBotDialog";
 import { BotModelPicker } from "./BotModelPicker";
 import { botCharacter } from "./botCharacters";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+
+function readRememberedSwarmBaseRef(environmentId: string, botId: string): string {
+  try {
+    return (
+      localStorage.getItem(`t3code:bots:swarm-baseref:${environmentId}:${botId}`)?.trim() ?? ""
+    );
+  } catch {
+    return "";
+  }
+}
 
 function reportBotActionFailure(result: AtomCommandResult<unknown, unknown>, fallback: string) {
   if (isAtomCommandInterrupted(result)) return;
@@ -604,11 +621,26 @@ export function BotDetailView({
     label: "bot update",
     reportFailure: false,
   });
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "enable workflows",
+    reportFailure: false,
+  });
+  const startMasterSwarm = useAtomCommand(serverEnvironment.startMasterSwarm, {
+    label: "master swarm start",
+    reportFailure: false,
+  });
   const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
   const canStartMasterSwarm = useAtomValue(
     serverEnvironment.startMasterSwarm.permissionAtom(environmentId),
   );
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const [optimisticWorkflowsEnabledConfig, setOptimisticWorkflowsEnabledConfig] = useState<
+    typeof serverConfig | null
+  >(null);
+  const workflowsEnabledForView =
+    serverConfig?.settings.workflowsEnabled === true ||
+    (serverConfig != null && serverConfig === optimisticWorkflowsEnabledConfig);
   const repliesEnabled = serverConfig?.environment.capabilities.botTaskReplies === true;
   const canReply = canOperate && repliesEnabled && bot.archivedAt === null;
   const workspaceProject = useProjects().find(
@@ -840,6 +872,134 @@ export function BotDetailView({
     if (result._tag === "Success") return true;
     reportBotActionFailure(result, gt`Could not hand the task to ${{ bot: bot.name }}.`);
     return false;
+  };
+
+  const startSwarmFromChat = async (goal: string): Promise<boolean> => {
+    const trimmedGoal = goal.trim();
+    if (trimmedGoal.length === 0) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Add a goal after /swarm to start a swarm.`,
+      });
+      return false;
+    }
+    if (archived) {
+      toastManager.add({
+        type: "warning",
+        title: gt`This bot is archived. Unarchive it to hand the swarm work.`,
+      });
+      return false;
+    }
+    if (!isMaster) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Only a master bot can start a swarm.`,
+      });
+      return false;
+    }
+    if (!canStartMasterSwarm) {
+      toastManager.add({
+        type: "warning",
+        title: gt`You do not have permission to start a swarm on this environment.`,
+      });
+      return false;
+    }
+    if (workspaceProject === undefined || workspaceProject.isScratch === true) {
+      toastManager.add({
+        type: "warning",
+        title: gt`This bot is not bound to a project, so the swarm has nowhere to work.`,
+      });
+      return false;
+    }
+    if (!providersLoaded) {
+      toastManager.add({
+        type: "info",
+        title: gt`Still loading available models. Try again in a moment.`,
+      });
+      return false;
+    }
+    if (noModelsConnected) {
+      toastManager.add({
+        type: "warning",
+        title: gt`No models are connected, so the swarm cannot run yet.`,
+      });
+      return false;
+    }
+    if (bot.modelSelection === null || bot.modelSelection === undefined) {
+      toastManager.add({
+        type: "warning",
+        title: gt`The master bot needs a model selection. Pick a model, account pool, or fallback chain for this bot first.`,
+      });
+      return false;
+    }
+    if (serverConfig == null) {
+      toastManager.add({
+        type: "info",
+        title: gt`Loading workflow settings…`,
+      });
+      return false;
+    }
+    if (!workflowsEnabledForView) {
+      if (!canWriteSettings) {
+        toastManager.add({
+          type: "warning",
+          title: gt`Workflows are off on this server.`,
+          description: gt`You do not have permission to turn on Workflows. Ask an admin to enable Settings → Labs → Workflows.`,
+        });
+        return false;
+      }
+      const enabledSettled = await settlePromise(() =>
+        updateSettings({
+          environmentId,
+          input: { patch: { workflowsEnabled: true } },
+        }),
+      );
+      if (enabledSettled._tag === "Failure") {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not turn on Workflows.`,
+        });
+        return false;
+      }
+      if (enabledSettled.value._tag !== "Success") {
+        reportBotActionFailure(enabledSettled.value, gt`Could not turn on Workflows.`);
+        return false;
+      }
+      setOptimisticWorkflowsEnabledConfig(serverConfig);
+    }
+    const baseRef =
+      readRememberedSwarmBaseRef(environmentId, bot.id) ||
+      readWorktreeBaseBranch(workspaceProject).trim() ||
+      "HEAD";
+    const startedSettled = await settlePromise(() =>
+      startMasterSwarm({
+        environmentId,
+        input: {
+          botId: bot.id,
+          request: trimmedGoal,
+          baseRef,
+          idempotencyKey: newSwarmIdempotencyKey(),
+        },
+      }),
+    );
+    if (startedSettled._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not start the swarm.`,
+      });
+      return false;
+    }
+    if (startedSettled.value._tag !== "Success") {
+      reportBotActionFailure(startedSettled.value, gt`Could not start the swarm.`);
+      return false;
+    }
+    const runId = startedSettled.value.value?.runId;
+    if (typeof runId === "string" && runId.length > 0) {
+      recordSwarmRunId(environmentId, bot.id, runId);
+      rememberSelectedSwarmRunId(environmentId, bot.id, runId);
+    }
+    pickSurface("swarm");
+    return true;
   };
 
   // Promotion of a chat message reuses the server-side attachments of the source chat task, so
@@ -1318,7 +1478,7 @@ ${starter}`,
         {swarmSurface ? (
           serverConfig == null ? (
             <SwarmWorkflowsLoading />
-          ) : serverConfig.settings.workflowsEnabled === true ? (
+          ) : workflowsEnabledForView ? (
             <BotSwarmPanel
               bot={bot}
               environmentId={environmentId}
@@ -1497,6 +1657,7 @@ ${starter}`,
                   canSetModel={canUpdateBot}
                   onSetModel={setModel}
                   onSend={send}
+                  onStartSwarm={isMaster ? startSwarmFromChat : undefined}
                   editorRef={editorRef}
                   replyTo={replyTarget}
                   replyStale={replyTarget !== null && !replyTargetOpen}

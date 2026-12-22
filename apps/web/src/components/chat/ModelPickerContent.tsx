@@ -28,11 +28,14 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, LayersIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import {
-  deriveModelPickerSidebarTargets,
+  deriveModelPickerSidebarGroups,
+  describeUnavailableInstance,
+  isModelPickerSidebarTargetDisabled,
   ModelPickerSidebar,
+  type ModelPickerSidebarGroup,
   type ModelPickerSidebarTargetId,
 } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
@@ -69,15 +72,17 @@ import {
 import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
-import { TooltipProvider } from "../ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { InlineButton } from "../ui/button";
 import { Badge } from "../ui/badge";
 import {
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
+  normalizeProviderAccentColor,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
+import type { MessageResolver } from "../../i18n/messages";
 import {
   parsePoolPickerKey,
   poolPickerKey,
@@ -200,6 +205,143 @@ const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
 const LIST_CHROME_UNITS = 15.5;
+const ACCOUNT_STRIP_UNITS = 11;
+
+function ModelPickerAccountStrip(props: {
+  group: ModelPickerSidebarGroup;
+  selectedTargetId: ProviderInstanceId | PoolPickerKey;
+  disabledInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+  disabledPoolKeys: ReadonlySet<PoolPickerKey> | undefined;
+  selectableUnavailableInstanceIds: ReadonlySet<ProviderInstanceId> | undefined;
+  getDisabledInstanceTooltip: ((entry: ProviderInstanceEntry) => string) | undefined;
+  messageResolver: MessageResolver;
+  onSelectTarget: (targetId: ProviderInstanceId | PoolPickerKey) => void;
+}) {
+  return (
+    <div
+      data-model-picker-account-strip="true"
+      role="group"
+      aria-label={props.group.label}
+      className="flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain border-b border-border/60 px-2.5 py-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      onWheel={(event) => {
+        if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+          event.currentTarget.scrollLeft += event.deltaY;
+        }
+      }}
+      onMouseDown={(event) => event.stopPropagation()}
+      onTouchStart={(event) => event.stopPropagation()}
+    >
+      {props.group.pools.map((pool) => {
+        const targetKey = poolPickerKey(pool.poolId);
+        const selected = props.selectedTargetId === targetKey;
+        const disabled = props.disabledPoolKeys?.has(targetKey) ?? false;
+        const accentColor = normalizeProviderAccentColor(pool.accentColor);
+        return (
+          <button
+            key={targetKey}
+            type="button"
+            disabled={disabled}
+            aria-pressed={selected}
+            aria-label={pool.displayName}
+            data-model-picker-target={targetKey}
+            data-model-picker-target-kind="pool"
+            data-provider-accent-color={accentColor}
+            onClick={() => !disabled && props.onSelectTarget(targetKey)}
+            className={cn(
+              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs leading-snug transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              selected
+                ? "border-primary/40 bg-primary/12 font-medium text-foreground"
+                : "border-border/70 bg-background/60 text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground",
+              disabled &&
+                "cursor-not-allowed opacity-50 hover:bg-background/60 hover:text-muted-foreground",
+            )}
+          >
+            <LayersIcon
+              aria-hidden="true"
+              className={cn("size-3 shrink-0", selected ? "text-primary" : "text-muted-foreground")}
+              style={accentColor ? { color: accentColor } : undefined}
+            />
+            <span className="max-w-36 truncate py-0.5">{pool.displayName}</span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "rounded-full px-1.5 py-0.5 text-4xs leading-none tabular-nums",
+                selected
+                  ? "bg-primary/15 text-foreground"
+                  : "bg-foreground/[0.07] text-muted-foreground",
+              )}
+            >
+              {pool.memberInstanceIds.length}
+            </span>
+          </button>
+        );
+      })}
+      {props.group.instances.map((entry) => {
+        const selected = props.selectedTargetId === entry.instanceId;
+        const isUnavailable = !isProviderInstancePickerReady(entry);
+        const isContextDisabled = props.disabledInstanceIds?.has(entry.instanceId) ?? false;
+        const unavailableReachable =
+          props.selectableUnavailableInstanceIds?.has(entry.instanceId) ?? false;
+        const disabled = (isUnavailable && !unavailableReachable) || isContextDisabled;
+        const accentColor = normalizeProviderAccentColor(entry.accentColor);
+        const tooltip = isUnavailable
+          ? describeUnavailableInstance(entry, props.messageResolver)
+          : isContextDisabled
+            ? (props.getDisabledInstanceTooltip?.(entry) ?? entry.displayName)
+            : entry.displayName;
+        const button = (
+          <button
+            key={entry.instanceId}
+            type="button"
+            disabled={disabled}
+            aria-pressed={selected}
+            aria-label={isUnavailable || isContextDisabled ? tooltip : entry.displayName}
+            data-model-picker-target={entry.instanceId}
+            data-model-picker-target-kind="instance"
+            data-provider-accent-color={accentColor}
+            onClick={() => !disabled && props.onSelectTarget(entry.instanceId)}
+            className={cn(
+              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs leading-snug transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+              selected
+                ? "border-primary/40 bg-primary/12 font-medium text-foreground"
+                : "border-border/70 bg-background/60 text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground",
+              disabled &&
+                "cursor-not-allowed opacity-50 hover:bg-background/60 hover:text-muted-foreground",
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                !accentColor &&
+                  (isUnavailable
+                    ? "bg-warning"
+                    : selected
+                      ? "bg-primary"
+                      : "bg-muted-foreground/45"),
+              )}
+              style={accentColor ? { backgroundColor: accentColor } : undefined}
+            />
+            <span className="max-w-36 truncate py-0.5">{entry.displayName}</span>
+          </button>
+        );
+        if (!isUnavailable && !isContextDisabled) {
+          return button;
+        }
+        return (
+          <Tooltip key={entry.instanceId}>
+            <TooltipTrigger
+              render={disabled ? <span className="inline-flex">{button}</span> : button}
+            />
+            <TooltipPopup side="bottom" align="center">
+              {tooltip}
+            </TooltipPopup>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}
 
 function ModelListSeparator() {
   return <div className="h-0.5" />;
@@ -424,6 +566,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const [searchQuery, setSearchQuery] = useState("");
   const modelListRef = useRef<LegendListRef | null>(null);
   const pickerContentRef = useRef<HTMLDivElement>(null);
+  const lastTargetByGroupRef = useRef(new Map<string, ProviderInstanceId | PoolPickerKey>());
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- publishes this picker's mount to global keydown handlers
   useLayoutEffect(() => registerModelPickerContent(), []);
   const highlightedModelKeyRef = useRef<string | null>(null);
@@ -731,33 +874,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   ]);
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
-  // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
-  const tallestTabUnits = (() => {
-    const unitsByTab = new Map<ProviderInstanceId | PoolPickerKey | "favorites", number>();
-    const addRow = (tab: ProviderInstanceId | PoolPickerKey | "favorites") => {
-      const previous = unitsByTab.get(tab);
-      unitsByTab.set(
-        tab,
-        previous === undefined ? ROW_UNITS : previous + ROW_SEPARATOR_UNITS + ROW_UNITS,
-      );
-    };
-    const tabsWithLegacyRow = new Set<ProviderInstanceId | PoolPickerKey>();
-    for (const model of flatModels) {
-      if (!matchesLockedProvider(model)) continue;
-      const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
-      if (isFavorite) addRow("favorites");
-      if (model.isLegacy && !isFavorite) {
-        tabsWithLegacyRow.add(model.targetId);
-      } else {
-        addRow(model.targetId);
-      }
-    }
-    for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
-    for (const [targetId, subProviders] of subProvidersByTarget) {
-      for (const _subProvider of subProviders) addRow(targetId);
-    }
-    return Math.max(0, ...unitsByTab.values());
-  })();
   const lockedDisabledInstanceIds = (() => {
     if (!isLocked) {
       return undefined;
@@ -798,12 +914,116 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const representative = entryByInstanceId.get(pool.representativeInstanceId);
     return representative !== undefined && sidebarInstanceEntries.includes(representative);
   });
-  const sidebarTargets = deriveModelPickerSidebarTargets({
+  const sidebarGroups = deriveModelPickerSidebarGroups({
     instanceEntries: sidebarInstanceEntries,
     poolEntries: sidebarPoolEntries,
   });
-  const showSidebar = !isSearching && sidebarTargets.length > 0;
+  const sidebarTargets = sidebarGroups.flatMap((group) => group.targets);
+  const groupKeyByTargetKey = new Map<ProviderInstanceId | PoolPickerKey, string>();
+  const multiTargetKeys = new Set<ProviderInstanceId | PoolPickerKey>();
+  for (const group of sidebarGroups) {
+    for (const target of group.targets) {
+      groupKeyByTargetKey.set(target.key, group.key);
+      if (group.targets.length >= 2) {
+        multiTargetKeys.add(target.key);
+      }
+    }
+  }
+  const selectedGroup =
+    selectedInstanceId === "favorites"
+      ? null
+      : (sidebarGroups.find((group) =>
+          group.targets.some((target) => target.key === selectedInstanceId),
+        ) ?? null);
+  const showAccountStrip =
+    !isSearching &&
+    selectedInstanceId !== "favorites" &&
+    selectedGroup !== null &&
+    selectedGroup.targets.length >= 2;
+
+  // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
+  const tallestTabUnits = (() => {
+    const unitsByTab = new Map<ProviderInstanceId | PoolPickerKey | "favorites", number>();
+    const addRow = (tab: ProviderInstanceId | PoolPickerKey | "favorites") => {
+      const previous = unitsByTab.get(tab);
+      unitsByTab.set(
+        tab,
+        previous === undefined ? ROW_UNITS : previous + ROW_SEPARATOR_UNITS + ROW_UNITS,
+      );
+    };
+    const tabsWithLegacyRow = new Set<ProviderInstanceId | PoolPickerKey>();
+    for (const model of flatModels) {
+      if (!matchesLockedProvider(model)) continue;
+      const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
+      if (isFavorite) addRow("favorites");
+      if (model.isLegacy && !isFavorite) {
+        tabsWithLegacyRow.add(model.targetId);
+      } else {
+        addRow(model.targetId);
+      }
+    }
+    for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
+    for (const [targetId, subProviders] of subProvidersByTarget) {
+      for (const _subProvider of subProviders) addRow(targetId);
+    }
+    for (const targetId of multiTargetKeys) {
+      const current = unitsByTab.get(targetId);
+      if (current !== undefined) {
+        unitsByTab.set(targetId, current + ACCOUNT_STRIP_UNITS);
+      }
+    }
+    return Math.max(0, ...unitsByTab.values());
+  })();
+  const showSidebar = !isSearching && sidebarGroups.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
+
+  const handleSelectTarget = (targetId: ModelPickerSidebarTargetId) => {
+    if (targetId !== "favorites") {
+      const groupKey = groupKeyByTargetKey.get(targetId);
+      if (groupKey !== undefined) {
+        lastTargetByGroupRef.current.set(groupKey, targetId);
+      }
+    }
+    handleSelectInstance(targetId);
+  };
+
+  const handleSelectGroup = (group: ModelPickerSidebarGroup) => {
+    if (
+      selectedInstanceId !== "favorites" &&
+      group.targets.some((target) => target.key === selectedInstanceId)
+    ) {
+      handleSelectTarget(selectedInstanceId);
+      return;
+    }
+    const disabledCheckOptions = {
+      disabledInstanceIds: lockedDisabledInstanceIds,
+      disabledPoolKeys: lockedDisabledPoolKeys,
+      selectableUnavailableInstanceIds,
+    };
+    const findEnabledTarget = (targetKey: ProviderInstanceId | PoolPickerKey | undefined) => {
+      if (targetKey === undefined) return undefined;
+      const candidate = group.targets.find((target) => target.key === targetKey);
+      if (!candidate) return undefined;
+      return isModelPickerSidebarTargetDisabled(candidate, disabledCheckOptions)
+        ? undefined
+        : candidate;
+    };
+    const preferred =
+      findEnabledTarget(lastTargetByGroupRef.current.get(group.key)) ??
+      findEnabledTarget(activeTargetId) ??
+      group.targets.find(
+        (target) => !isModelPickerSidebarTargetDisabled(target, disabledCheckOptions),
+      ) ??
+      group.targets[0];
+    if (preferred) {
+      handleSelectTarget(preferred.key);
+    }
+  };
+
+  const getDisabledInstanceTooltip = lockedDisabledInstanceIds
+    ? (entry: ProviderInstanceEntry) =>
+        gt`${{ provider: entry.displayName }} is unavailable in this thread. Start a new thread to switch providers.`
+    : undefined;
 
   const filteredModels = (() => {
     let result = flatModels;
@@ -1046,7 +1266,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         selectableUnavailableInstanceIds,
       });
       setSearchQuery("");
-      handleSelectInstance(next);
+      handleSelectTarget(next);
       const nextPoolId = next === "favorites" ? null : parsePoolPickerKey(next);
       const nextTargetName =
         next === "favorites"
@@ -1105,7 +1325,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         {showSidebar && (
           <ModelPickerSidebar
             selectedInstanceId={selectedInstanceId}
-            onSelectInstance={handleSelectInstance}
+            onSelectInstance={handleSelectTarget}
+            onSelectGroup={handleSelectGroup}
             onFocusSearch={focusSearchInput}
             instanceEntries={sidebarInstanceEntries}
             poolEntries={sidebarPoolEntries}
@@ -1113,12 +1334,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             {...(selectableUnavailableInstanceIds ? { selectableUnavailableInstanceIds } : {})}
             {...(lockedDisabledPoolKeys ? { disabledPoolKeys: lockedDisabledPoolKeys } : {})}
             {...(lockedDisabledInstanceIds
-              ? {
-                  disabledInstanceIds: lockedDisabledInstanceIds,
-                  getDisabledInstanceTooltip: (entry: ProviderInstanceEntry) =>
-                    gt`${{ provider: entry.displayName }} is unavailable in this thread. Start a new thread to switch providers.`,
-                }
+              ? { disabledInstanceIds: lockedDisabledInstanceIds }
               : {})}
+            {...(getDisabledInstanceTooltip ? { getDisabledInstanceTooltip } : {})}
           />
         )}
 
@@ -1265,6 +1483,19 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onMouseDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             />
+
+            {showAccountStrip && selectedGroup !== null && selectedInstanceId !== "favorites" ? (
+              <ModelPickerAccountStrip
+                group={selectedGroup}
+                selectedTargetId={selectedInstanceId}
+                disabledInstanceIds={lockedDisabledInstanceIds}
+                disabledPoolKeys={lockedDisabledPoolKeys}
+                selectableUnavailableInstanceIds={selectableUnavailableInstanceIds}
+                getDisabledInstanceTooltip={getDisabledInstanceTooltip}
+                messageResolver={messages}
+                onSelectTarget={handleSelectTarget}
+              />
+            ) : null}
 
             <ModelPickerList
               listRef={modelListRef}
