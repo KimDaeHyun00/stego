@@ -43,6 +43,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -80,14 +81,29 @@ const BOT_SWARM_ROUTE_LABEL_MAX_LENGTH = 80;
 const BOT_SWARM_ROUTE_DESCRIPTION_MAX_LENGTH = 240;
 const BOT_SWARM_ROUTES_MAX_COUNT = 16;
 
-function deriveSwarmRouteId(label: string): string {
-  return label
-    .trim()
+function deriveSwarmRouteId(label: string, existingIds?: ReadonlySet<string>): string {
+  const trimmed = label.trim();
+  if (trimmed.length === 0) return "";
+  const slug = trimmed
     .toLowerCase()
     .replace(/[^a-z0-9_.:-]+/g, "-")
     .replace(/^[^a-z0-9]+/, "")
     .replace(/-+$/, "")
     .slice(0, BOT_SWARM_ROUTE_ID_MAX_LENGTH);
+  if (slug.length > 0) {
+    if (!existingIds || !existingIds.has(slug)) return slug;
+    for (let suffix = 2; suffix <= BOT_SWARM_ROUTES_MAX_COUNT + 16; suffix += 1) {
+      const suffixText = `-${suffix}`;
+      const candidate = `${slug.slice(0, BOT_SWARM_ROUTE_ID_MAX_LENGTH - suffixText.length)}${suffixText}`;
+      if (!existingIds.has(candidate)) return candidate;
+    }
+    return slug;
+  }
+  for (let index = 1; index <= BOT_SWARM_ROUTES_MAX_COUNT + 16; index += 1) {
+    const candidate = `route-${index}`;
+    if (!existingIds || !existingIds.has(candidate)) return candidate;
+  }
+  return "route-1";
 }
 
 type SheetPage = "root" | BotFileKind | "routines" | "routine-editor" | "usage" | "look-around";
@@ -369,6 +385,7 @@ function BotWorkerRoutingSection({
   const [labelDraft, setLabelDraft] = useState("");
   const [idDraft, setIdDraft] = useState("");
   const [idEdited, setIdEdited] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [descriptionDraft, setDescriptionDraft] = useState("");
   const [modelDraft, setModelDraft] = useState<ModelSelection | null>(null);
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -378,6 +395,7 @@ function BotWorkerRoutingSection({
     setLabelDraft("");
     setIdDraft("");
     setIdEdited(false);
+    setAdvancedOpen(false);
     setDescriptionDraft("");
     setModelDraft(null);
     setSubmitAttempted(false);
@@ -405,14 +423,13 @@ function BotWorkerRoutingSection({
 
   const submitRoute = async () => {
     if (!editable || saving || atLimit) return;
-    if (
-      trimmedLabel.length === 0 ||
+    const hasIdProblem =
       trimmedId.length === 0 ||
       !BOT_SWARM_ROUTE_ID_PATTERN.test(trimmedId) ||
-      existingIds.has(trimmedId) ||
-      modelDraft === null
-    ) {
+      existingIds.has(trimmedId);
+    if (trimmedLabel.length === 0 || hasIdProblem || modelDraft === null) {
       setSubmitAttempted(true);
+      if (hasIdProblem && trimmedLabel.length > 0) setAdvancedOpen(true);
       return;
     }
     const nextRoute: BotSwarmRoute = {
@@ -531,40 +548,13 @@ function BotWorkerRoutingSection({
                   const nextLabel = event.currentTarget.value;
                   setLabelDraft(nextLabel);
                   if (!idEdited) {
-                    setIdDraft(deriveSwarmRouteId(nextLabel));
+                    setIdDraft(deriveSwarmRouteId(nextLabel, existingIds));
                   }
                 }}
               />
               {labelError !== null ? (
                 <p role="alert" className="mt-1 text-xs break-words text-destructive">
                   {labelError}
-                </p>
-              ) : null}
-            </div>
-            <div className="min-w-0">
-              <label
-                htmlFor="bot-swarm-route-id"
-                className="mb-1 block text-xs font-medium text-muted-foreground"
-              >
-                <T>Route ID</T>
-              </label>
-              <Input
-                id="bot-swarm-route-id"
-                size="compact"
-                font="mono"
-                maxLength={BOT_SWARM_ROUTE_ID_MAX_LENGTH}
-                placeholder={gt`deep-architecture`}
-                value={idDraft}
-                disabled={!editable || saving}
-                aria-invalid={idError !== null ? true : undefined}
-                onChange={(event) => {
-                  setIdEdited(true);
-                  setIdDraft(event.currentTarget.value);
-                }}
-              />
-              {idError !== null ? (
-                <p role="alert" className="mt-1 text-xs break-words text-destructive">
-                  {idError}
                 </p>
               ) : null}
             </div>
@@ -613,6 +603,54 @@ function BotWorkerRoutingSection({
                   <T>Choose a model, account pool, or fallback chain for this route.</T>
                 </p>
               ) : null}
+            </div>
+            <div className="min-w-0 border-t border-border/60 pt-2">
+              <Collapsible
+                open={advancedOpen || (idError !== null && trimmedLabel.length > 0)}
+                onOpenChange={setAdvancedOpen}
+              >
+                <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+                  <ChevronRightIcon
+                    aria-hidden
+                    className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+                  />
+                  <T>Advanced settings</T>
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <div className="pt-2">
+                    <label
+                      htmlFor="bot-swarm-route-id"
+                      className="mb-1 block text-xs font-medium text-muted-foreground"
+                    >
+                      <T>Route ID</T>
+                    </label>
+                    <Input
+                      id="bot-swarm-route-id"
+                      size="compact"
+                      font="mono"
+                      maxLength={BOT_SWARM_ROUTE_ID_MAX_LENGTH}
+                      placeholder={gt`deep-architecture`}
+                      value={idDraft}
+                      disabled={!editable || saving}
+                      aria-invalid={idError !== null ? true : undefined}
+                      onChange={(event) => {
+                        setIdEdited(true);
+                        setIdDraft(event.currentTarget.value);
+                      }}
+                    />
+                    <p className="mt-1 text-xs break-words text-muted-foreground">
+                      <T>
+                        Internal identifier used in settings. Generated automatically from the name.
+                      </T>
+                    </p>
+                    {idError !== null ? (
+                      <p role="alert" className="mt-1 text-xs break-words text-destructive">
+                        {idError}
+                      </p>
+                    ) : null}
+                  </div>
+                </CollapsiblePanel>
+              </Collapsible>
             </div>
             <div className="flex items-center justify-end gap-2 pt-0.5">
               <Button

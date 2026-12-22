@@ -553,7 +553,9 @@ export function BotComposer({
   const placeholder =
     composerMode === "swarm"
       ? gt`Describe a goal to run as a parallel swarm…`
-      : gt`Message ${{ bot: bot.name }}`;
+      : canStartSwarm
+        ? gt`Message ${{ bot: bot.name }} · /swarm, /grill-me, /plan`
+        : gt`Message ${{ bot: bot.name }} · /grill-me, /plan, /review`;
 
   return (
     <ComposerSurface.Shell

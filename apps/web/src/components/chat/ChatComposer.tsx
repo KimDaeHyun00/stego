@@ -4391,7 +4391,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
                     offeredPromptSuggestion
                   ) : (
-                    gt`Ask anything...`
+                    m(DEFAULT_COMPOSER_PLACEHOLDER)
                   )}
                 </button>
                 {collapsedComposerImagePreviews}

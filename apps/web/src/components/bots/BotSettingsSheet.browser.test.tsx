@@ -294,9 +294,8 @@ describe("BotSettingsSheet worker routing", () => {
     expect(state.updateCalls).toHaveLength(0);
 
     await user.type(screen.getByLabelText("Route name"), "Deep architecture");
-    expect((screen.getByLabelText("Route ID").element() as HTMLInputElement).value).toBe(
-      "deep-architecture",
-    );
+    // Route ID stays tucked inside Advanced settings until expanded.
+    expect(screen.getByLabelText("Route ID").query()).toBeNull();
     await user.type(
       screen.getByLabelText("Description (optional)"),
       "Complex refactoring and design",
@@ -337,6 +336,43 @@ describe("BotSettingsSheet worker routing", () => {
     });
   });
 
+  it("auto-generates a valid route ID for non-Latin names without opening Advanced settings", async () => {
+    reset();
+    await using screen = await mountSheet(makeBot());
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Add route" }));
+    const form = screen.getByRole("form", { name: "Add worker route" });
+    await user.type(screen.getByLabelText("Route name"), "화면 디자인");
+    expect(screen.getByLabelText("Route ID").query()).toBeNull();
+
+    const pickerTrigger = form
+      .element()
+      .querySelector<HTMLButtonElement>("[data-chat-provider-model-picker='true']");
+    if (pickerTrigger === null) throw new Error("route model picker trigger is missing");
+    await user.click(pickerTrigger);
+    await user.click(page.getByRole("button", { name: "Claude Opus Pool" }));
+    await user.click(page.getByRole("option", { name: /Claude Opus 4\.6/ }));
+
+    await user.click(screen.getByRole("button", { name: "Save route" }));
+
+    await expect.poll(() => state.updateCalls.length, { timeout: 3000 }).toBe(1);
+    expect(state.updateCalls[0]).toEqual({
+      id: botId,
+      swarmRoutes: [
+        {
+          id: "route-1",
+          label: "화면 디자인",
+          modelSelection: {
+            instanceId: claudeInstanceId,
+            model: "claude-opus-4-6",
+            poolId: claudePoolId,
+          },
+        },
+      ],
+    });
+  });
+
   it("rejects duplicate route IDs with an error and does not call updateBot", async () => {
     reset();
     const existing: BotSwarmRoute = {
@@ -353,6 +389,7 @@ describe("BotSettingsSheet worker routing", () => {
 
     await user.click(screen.getByRole("button", { name: "Add route" }));
     await user.type(screen.getByLabelText("Route name"), "Another architect");
+    await user.click(screen.getByRole("button", { name: "Advanced settings" }));
     const routeIdInput = screen.getByLabelText("Route ID");
     await user.clear(routeIdInput);
     await user.type(routeIdInput, "deep-arch");

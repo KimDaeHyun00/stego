@@ -168,3 +168,25 @@ it("opens math rendering details from the keyboard", async () => {
   await expect.element(page.getByText(/Typeset LaTeX math/)).toBeVisible();
   await expect.element(page.getByText(/composer keeps TeX source editable/)).toBeVisible();
 });
+
+it("toggles Conversation minimap and resets it to default", async () => {
+  using _settings = useRealClientSettings();
+  await page.viewport(390, 720);
+  await using screen = await render(appearancePanel());
+
+  const toggle = screen.getByRole("switch", { name: "Conversation minimap" });
+  await expect.element(screen.getByRole("heading", { name: "Conversation minimap" })).toBeVisible();
+  await expect.element(toggle).toBeChecked();
+
+  toggle.element().focus();
+  await userEvent.keyboard(" ");
+  await expect.element(toggle).not.toBeChecked();
+  await vi.waitFor(() => expect(readBrowserClientSettings()?.showTimelineMinimap).toBe(false));
+
+  const reset = screen.getByRole("button", { name: "Reset conversation minimap to default" });
+  await expect.element(reset).toBeVisible();
+  await userEvent.click(reset);
+  await expect.element(toggle).toBeChecked();
+  await vi.waitFor(() => expect(readBrowserClientSettings()?.showTimelineMinimap).toBe(true));
+  await expect.element(reset).not.toBeInTheDocument();
+});

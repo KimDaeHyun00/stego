@@ -571,6 +571,32 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...searchableSetting("timeline-minimap")}
+          details={gt`Show the turn navigation rail on the right edge of threads. Turn off for a cleaner minimal layout.`}
+          mobileInlineControl
+          resetAction={
+            settings.showTimelineMinimap !== DEFAULT_UNIFIED_SETTINGS.showTimelineMinimap ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset conversation minimap to default`}
+                onClick={() =>
+                  updateSettings({
+                    showTimelineMinimap: DEFAULT_UNIFIED_SETTINGS.showTimelineMinimap,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.showTimelineMinimap}
+              onCheckedChange={(checked) =>
+                updateSettings({ showTimelineMinimap: Boolean(checked) })
+              }
+              aria-label={gt`Conversation minimap`}
+            />
+          }
+        />
         <AdvancedSettings
           targetIds={[
             searchableSetting("panel-animations").id,
