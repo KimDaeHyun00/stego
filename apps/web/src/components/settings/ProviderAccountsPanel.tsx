@@ -1521,7 +1521,7 @@ export function EnvironmentProviderAccounts({
   const handleAddIsolatedAccount = async (driver: AccountProviderDriver) => {
     if (readOnly || busyDriver !== null) return;
     setBusyDriver(driver);
-    try {
+    await settlePromise(async () => {
       const payload = buildIsolatedAccountCreatePayload({
         driver,
         existingInstances: settings.providerInstances ?? {},
@@ -1546,15 +1546,14 @@ export function EnvironmentProviderAccounts({
       if (result._tag !== "Failure") {
         expandAuthPanel(payload.instanceId);
       }
-    } finally {
-      setBusyDriver(null);
-    }
+    });
+    setBusyDriver(null);
   };
 
   const handleImportCurrentAgyLogin = async () => {
     if (readOnly || busyDriver !== null) return;
     setBusyDriver(ANTIGRAVITY_DRIVER_KIND);
-    try {
+    await settlePromise(async () => {
       const target = resolveAntigravityImportTarget({
         settings,
         serverProviders,
@@ -1623,9 +1622,8 @@ export function EnvironmentProviderAccounts({
               : gt`Local agy login import failed.`,
         });
       }
-    } finally {
-      setBusyDriver(null);
-    }
+    });
+    setBusyDriver(null);
   };
 
   const applyAccountSwitch = async (
@@ -1635,7 +1633,7 @@ export function EnvironmentProviderAccounts({
     mode: "restart-idle" | "keep-running",
   ) => {
     setIsSwitchingAccount(true);
-    try {
+    await settlePromise(async () => {
       updateSettings({ defaultModelSelection: nextModelSelection });
       const accountName = accountCardDisplayLabel(card);
       const runningCount = impact.runningThreads.length;
@@ -1709,9 +1707,8 @@ export function EnvironmentProviderAccounts({
         title: gt`Switched active account to ${{ account: accountName }}`,
         ...(summaryParts.length > 0 ? { description: summaryParts.join(" ") } : {}),
       });
-    } finally {
-      setIsSwitchingAccount(false);
-    }
+    });
+    setIsSwitchingAccount(false);
   };
 
   const handleSelectCard = (card: ProviderAccountCardModel) => {
@@ -1756,7 +1753,7 @@ export function EnvironmentProviderAccounts({
       return;
     }
     setBusyDriver(section.driver);
-    try {
+    await settlePromise(async () => {
       const result = await persistProviderPool({
         operation: "create",
         poolId: payload.poolId,
@@ -1780,9 +1777,8 @@ export function EnvironmentProviderAccounts({
         title: gt`Failover pool created`,
         description: gt`Your ${{ provider: driverHeadingLabel(section.driver) }} accounts will rotate automatically when one hits a quota limit.`,
       });
-    } finally {
-      setBusyDriver(null);
-    }
+    });
+    setBusyDriver(null);
   };
 
   const handleStartRename = (card: ProviderAccountCardModel) => {
