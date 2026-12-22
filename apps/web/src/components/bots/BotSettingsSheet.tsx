@@ -400,7 +400,7 @@ function BotWorkerRoutingSection({
           : null;
   const modelError =
     submitAttempted && modelDraft === null
-      ? gt`Choose a model, pool, or failover chain for this route.`
+      ? gt`Choose a model, account pool, or fallback chain for this route.`
       : null;
 
   const submitRoute = async () => {
@@ -610,7 +610,7 @@ function BotWorkerRoutingSection({
                 </p>
               ) : modelDraft === null ? (
                 <p className="mt-1 text-xs break-words text-muted-foreground">
-                  <T>Choose a model, pool, or failover chain for this route.</T>
+                  <T>Choose a model, account pool, or fallback chain for this route.</T>
                 </p>
               ) : null}
             </div>
@@ -652,8 +652,9 @@ function BotWorkerRoutingSection({
       </SettingsGroup>
       <p className="mt-1.5 px-1 text-xs leading-relaxed text-muted-foreground">
         <T>
-          Lets the master planner assign jobs to different models, pools, or failover chains. Active
-          teammate bots in the same project with a model selection are also included automatically.
+          Lets the master planner assign jobs to different models, account pools, or fallback
+          chains. Active teammate bots in the same project with a model selection are also included
+          automatically.
         </T>
       </p>
     </section>

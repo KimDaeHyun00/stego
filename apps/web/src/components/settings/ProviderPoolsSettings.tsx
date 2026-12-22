@@ -385,7 +385,7 @@ function ChainRow({
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt`Could not update failover chain`,
+        title: gt`Could not update fallback chain`,
         description:
           error instanceof Error
             ? (thrownErrorMessage(error, resolveNow) ?? error.message)
@@ -414,7 +414,7 @@ function ChainRow({
                   size="sm"
                   checked={chain.enabled}
                   disabled={!canManage}
-                  aria-label={gt`Enable failover chain ${{ name }}`}
+                  aria-label={gt`Enable fallback chain ${{ name }}`}
                   onCheckedChange={(checked) => void toggleEnabled(checked === true)}
                 />
               </span>
@@ -505,7 +505,7 @@ export function ProviderPoolsSettings({
     toastManager.add({
       type: "success",
       title: gt`Pool created`,
-      description: gt`Threads can now fail over across your ${{ driver: driverDisplayLabel(driver) }} accounts. Pick the pool in the model picker to use it.`,
+      description: gt`Threads will now switch automatically across your ${{ driver: driverDisplayLabel(driver) }} accounts when one hits its limit. Pick the pool in the model picker to use it.`,
     });
   };
 
@@ -521,7 +521,7 @@ export function ProviderPoolsSettings({
     <>
       <SettingsSection
         {...searchableSetting("provider-pools")}
-        description={gt`Pools route a thread across several accounts of one provider and fail over when one hits its quota wall. This is separate from the usage page, which only groups quota bars for reading.`}
+        description={gt`Account pools route threads across several accounts of one provider and switch automatically when one hits its usage limit. This is separate from the usage page, which only groups quota bars for reading.`}
         headerAction={
           <div className="flex items-center gap-2">
             {poolEntries.length > 0 ? (
@@ -583,8 +583,8 @@ export function ProviderPoolsSettings({
           ? quickCreatable.map(({ driver, memberInstanceIds }) => (
               <SettingsRow
                 key={driver}
-                title={gt`Your ${{ driver: driverDisplayLabel(driver) }} accounts can fail over`}
-                description={gt`Create a pool from these accounts in one click.`}
+                title={gt`Auto-switch across your ${{ driver: driverDisplayLabel(driver) }} accounts`}
+                description={gt`Group these accounts into an account pool in one click.`}
                 control={
                   <Button
                     size="xs"
@@ -602,7 +602,7 @@ export function ProviderPoolsSettings({
       </SettingsSection>
       <SettingsSection
         {...searchableSetting("provider-failover-chains")}
-        description={gt`Chains continue a thread on the next provider pool when the pool before it is exhausted. A thread opts in by starting on the chain's first pool; crossing providers uses a full-context handoff and consumes tokens.`}
+        description={gt`Fallback chains continue a thread on the next account pool when the previous pool runs out. Start on the chain's first pool to opt in; switching providers hands off full context and uses tokens.`}
         headerAction={
           !readOnly ? (
             <Button
@@ -619,7 +619,7 @@ export function ProviderPoolsSettings({
       >
         {chainEntries.length === 0 ? (
           <SettingsRow
-            title={gt`No failover chains configured.`}
+            title={gt`No fallback chains configured.`}
             description={gt`Create one after configuring pools for the providers you want to span.`}
           />
         ) : (

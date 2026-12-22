@@ -286,7 +286,7 @@ describe("ProviderAccountsPanel", () => {
     await expect.element(page.getByText("System default: dev@openai.com")).toBeVisible();
     await expect.element(page.getByText("82%")).toBeVisible();
     await expect.element(page.getByText("65%")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Manage failover pools" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Manage account pools" })).toBeVisible();
   });
 
   it("filters managed accounts via the search bar and supports inline rename on Enter and cancel on Escape", async () => {
@@ -569,8 +569,8 @@ describe("ProviderAccountsPanel", () => {
 
     await using screen = await render(panel(), { router: "/settings/accounts" });
 
-    // 1. One-click failover pool creation from two enabled Claude accounts.
-    await userEvent.click(page.getByRole("button", { name: "Create failover pool" }));
+    // 1. One-click account pool creation from two enabled Claude accounts.
+    await userEvent.click(page.getByRole("button", { name: "Create account pool" }));
     expect(state.mutateProviderPool).toHaveBeenCalledWith(
       expect.objectContaining({
         operation: "create",

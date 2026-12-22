@@ -1206,7 +1206,7 @@ describe("BotSwarmPanel", () => {
     await expect
       .element(
         screen.getByText(
-          /The master bot needs a model selection\. Pick a model, pool, or failover chain for this bot first\./,
+          /The master bot needs a model selection\. Pick a model, account pool, or fallback chain for this bot first\./,
         ),
       )
       .toBeVisible();
@@ -1282,7 +1282,7 @@ describe("BotSwarmPanel", () => {
 
     await expect.element(screen.getByRole("heading", { name: "Plan approval" })).toBeVisible();
     const normalized = (screen.container.textContent ?? "").replace(/\s+/g, " ");
-    expect(normalized).toContain("Failover chain: Primary Failover");
+    expect(normalized).toContain("Fallback chain: Primary Failover");
     expect(normalized).toContain("Pool: Team Codex Pool");
     expect(normalized).toContain("codex / gpt-5.4");
     expect(normalized).toContain("Review model");

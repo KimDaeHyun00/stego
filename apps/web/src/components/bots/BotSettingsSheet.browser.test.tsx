@@ -289,7 +289,7 @@ describe("BotSettingsSheet worker routing", () => {
     await user.click(screen.getByRole("button", { name: "Save route" }));
     await expect.element(screen.getByText("Enter a route name.")).toBeVisible();
     await expect
-      .element(screen.getByText("Choose a model, pool, or failover chain for this route."))
+      .element(screen.getByText("Choose a model, account pool, or fallback chain for this route."))
       .toBeVisible();
     expect(state.updateCalls).toHaveLength(0);
 

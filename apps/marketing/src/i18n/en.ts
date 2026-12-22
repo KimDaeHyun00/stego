@@ -4,7 +4,7 @@ export const en = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego brings Claude Code, Codex, and Antigravity together in one local workspace: unified AI provider accounts, automatic failover pools, measured Rust-accelerated performance, and the Bots workspace.",
+      "Stego brings Claude Code, Codex, and Antigravity together in one local workspace: unified AI provider accounts, auto-switching account pools, measured Rust-accelerated performance, and the Bots workspace.",
     socialImageAlt: "Stego and six felt bots under a starry sky",
     homeLabel: "Stego home",
     language: "Language",
@@ -26,7 +26,7 @@ export const en = {
   home: {
     title: "Stego | Many agents. One workspace.",
     description:
-      "Use Claude Code, Codex, and Antigravity together in Stego, a local workspace with unified AI provider accounts, context-carrying failover pools, measured Rust-accelerated performance, and the Bots workspace.",
+      "Use Claude Code, Codex, and Antigravity together in Stego, a local workspace with unified AI provider accounts, context-carrying account pools, measured Rust-accelerated performance, and the Bots workspace.",
     heroTitle: ["Many agents.", "One workspace."],
     heroSub: [
       "Use Claude Code, Codex, and Antigravity together.",
@@ -94,7 +94,7 @@ export const en = {
       activeText: "active",
       waitingText: "waiting",
       exhaustedText: "exhausted",
-      poolLabel: "Failover pool",
+      poolLabel: "Account pool",
       steps: [
         {
           label: "Start with Claude A",
@@ -126,7 +126,7 @@ export const en = {
       {
         name: "AI Provider Accounts",
         body: "Add isolated Claude, Codex, and Antigravity accounts in one click, import your local agy CLI sign-in without browser OAuth, and switch accounts while keeping running sessions safe.",
-        detail: "auto-isolated profiles · local agy import · one-click pools",
+        detail: "auto-isolated profiles · local agy import · one-click account pools",
       },
       {
         name: "Continue work across accounts",

@@ -335,7 +335,7 @@ export function ProviderPoolEditorDialog({
             <DialogDescription>
               <T>
                 Route threads across several <Var>{environmentLabel}</Var> accounts of one provider.
-                When one account hits its quota wall, the thread fails over to another.
+                When one account hits its usage limit, the thread switches automatically to another.
               </T>
             </DialogDescription>
           </DialogHeader>
@@ -481,16 +481,16 @@ export function ProviderPoolEditorDialog({
               <div className="flex items-center justify-between gap-4">
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium text-foreground">
-                    <T>Automatic failover</T>
+                    <T>Auto-switch on limit</T>
                   </span>
                   <p className="text-xs text-muted-foreground">
-                    <T>Continue the thread on another account when one hits a quota wall.</T>
+                    <T>Continue the thread on another account when one reaches its usage limit.</T>
                   </p>
                 </div>
                 <Switch
                   checked={autoFailover}
                   onCheckedChange={(checked) => setAutoFailover(checked === true)}
-                  aria-label={gt`Automatic failover`}
+                  aria-label={gt`Auto-switch on limit`}
                 />
               </div>
 

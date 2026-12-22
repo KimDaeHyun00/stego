@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   isAtomCommandInterrupted,
+  settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@stego-dev/client-runtime/state/runtime";
 import {
+  AuthSettingsWriteScope,
   BOT_PLAN_MAX_LENGTH,
   DEFAULT_BOT_PURPOSE,
   type Bot,
@@ -74,6 +76,7 @@ import {
 } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "~/state/server";
+import { useEnvironmentScope } from "~/state/session";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { providerInstanceEntriesFor } from "~/providerInstances";
 import { poolAvailabilitySummary } from "~/providerPools";
@@ -423,9 +426,39 @@ function FinishedTaskRow({ task }: { readonly task: BotTask }) {
 }
 
 function SwarmWorkflowsDisabled({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "enable workflows",
+    reportFailure: false,
+  });
+  const [enabling, setEnabling] = useState(false);
   const settingsLink = (
     <Link to="/settings/labs" search={{ machine: environmentId }} hash="workflows-beta" />
   );
+
+  const handleEnableWorkflows = async () => {
+    if (!canWriteSettings || enabling) return;
+    setEnabling(true);
+    const settled = await settlePromise(() =>
+      updateSettings({
+        environmentId,
+        input: { patch: { workflowsEnabled: true } },
+      }),
+    );
+    setEnabling(false);
+    if (settled._tag === "Failure") {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not turn on Workflows.`,
+      });
+      return;
+    }
+    if (settled.value._tag !== "Success") {
+      reportBotActionFailure(settled.value, gt`Could not turn on Workflows.`);
+    }
+  };
+
   return (
     <div className="scrollbar-gutter-both flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-8 sm:px-6">
       <Empty size="compact" className="flex-none">
@@ -434,20 +467,41 @@ function SwarmWorkflowsDisabled({ environmentId }: { readonly environmentId: Env
             <WaypointsIcon />
           </EmptyMedia>
           <EmptyTitle>
-            <T>Workflows are off</T>
+            <T>Turn on Workflows to use Swarm</T>
           </EmptyTitle>
           <EmptyDescription>
-            <T>
-              Swarm coordination uses workflows, which are off for this server. Turn them on
-              yourself in Settings → Labs → Workflows; nothing starts from here.
-            </T>
+            {canWriteSettings ? (
+              <T>
+                Master Swarm runs on Stego&apos;s background workflow engine to plan tasks, run
+                multiple agents in parallel, and resume across steps. It is currently off for this
+                server.
+              </T>
+            ) : (
+              <T>
+                Master Swarm runs on Stego&apos;s background workflow engine to plan tasks, run
+                multiple agents in parallel, and resume across steps. Turn it on in Settings → Labs
+                → Workflows.
+              </T>
+            )}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
-          <Button variant="outline" size="sm-touch" render={settingsLink}>
-            <SettingsIcon aria-hidden />
-            <T>Open Workflows settings</T>
-          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {canWriteSettings ? (
+              <Button
+                size="sm-touch"
+                disabled={enabling}
+                onClick={() => void handleEnableWorkflows()}
+              >
+                {enabling ? <Spinner size="xs" /> : <WaypointsIcon aria-hidden />}
+                {enabling ? <T>Turning on Workflows…</T> : <T>Turn on Workflows</T>}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm-touch" render={settingsLink}>
+              <SettingsIcon aria-hidden />
+              <T>Open Workflows settings</T>
+            </Button>
+          </div>
         </EmptyContent>
       </Empty>
     </div>
@@ -1385,7 +1439,7 @@ ${starter}`,
                         <T>Disabled</T>
                       ) : poolWarning === "failover-off" ? (
                         <>
-                          <T>Automatic failover</T>
+                          <T>Auto-switch on limit</T>
                           {": "}
                           <T>Disabled</T>
                         </>

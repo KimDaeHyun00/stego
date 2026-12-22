@@ -976,7 +976,7 @@ function DriverAccountsSection({
       description={
         <T>
           Optional. Stego can use your normal login; add accounts to switch quickly or group them
-          into automatic failover pools.
+          into auto-switching account pools.
         </T>
       }
       headerAction={
@@ -1002,12 +1002,12 @@ function DriverAccountsSection({
               onClick={() => onCreateFailoverPool(section)}
             >
               <LayersIcon className="size-3.5" />
-              <T>Create failover pool</T>
+              <T>Create account pool</T>
             </Button>
           ) : (
             <Button size="xs" variant="outline" onClick={onOpenFailoverPools}>
               <LayersIcon className="size-3.5" />
-              {gt`Open failover pool`}
+              {gt`Open account pools`}
             </Button>
           )
         ) : null
@@ -1764,7 +1764,7 @@ export function EnvironmentProviderAccounts({
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt`Could not create failover pool`,
+          title: gt`Could not create account pool`,
           description:
             error instanceof Error
               ? (thrownErrorMessage(error, resolveNow) ?? error.message)
@@ -1774,7 +1774,7 @@ export function EnvironmentProviderAccounts({
       }
       toastManager.add({
         type: "success",
-        title: gt`Failover pool created`,
+        title: gt`Account pool created`,
         description: gt`Your ${{ provider: driverHeadingLabel(section.driver) }} accounts will rotate automatically when one hits a quota limit.`,
       });
     });
@@ -1838,7 +1838,7 @@ export function EnvironmentProviderAccounts({
         description={
           <T>
             Optional. Stego can use your normal login; add isolated accounts for quick switching or
-            automatic failover pools.
+            auto-switching account pools.
           </T>
         }
         headerAction={
@@ -1865,7 +1865,7 @@ export function EnvironmentProviderAccounts({
             />
             <Button size="xs" variant="outline" onClick={openFailoverPools}>
               <LayersIcon className="size-3.5" />
-              <T>Manage failover pools</T>
+              <T>Manage account pools</T>
             </Button>
           </div>
         }

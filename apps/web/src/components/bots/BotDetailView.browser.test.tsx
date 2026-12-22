@@ -38,6 +38,8 @@ const state = vi.hoisted(() => ({
   enqueuePermission: true,
   startPermission: true,
   updatePermission: true,
+  canWriteSettings: true,
+  updateSettings: vi.fn(),
   tasks: [] as BotTask[],
   project: null as unknown,
   swarmCanOperate: null as boolean | null,
@@ -59,6 +61,7 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
 vi.mock("~/state/server", async (importOriginal) => {
   const original = await importOriginal<typeof import("~/state/server")>();
   const command = (atomKey: string) => ({
+    atomKey,
     permissionAtom: () => ({ atomKey }),
   });
   return {
@@ -72,6 +75,7 @@ vi.mock("~/state/server", async (importOriginal) => {
       rejectBotTask: command("reject"),
       updateBot: command("update"),
       startMasterSwarm: command("start"),
+      updateSettings: command("updateSettings"),
       configValueAtom: () => ({ atomKey: "config" }),
       providersValueAtom: () => ({ atomKey: "providers" }),
       botsLive: () => state.botsLiveRequest,
@@ -104,7 +108,15 @@ vi.mock("~/hooks/useSettings", () => ({
 }));
 
 vi.mock("~/state/use-atom-command", () => ({
-  useAtomCommand: () => () => Promise.resolve({ _tag: "Success", value: undefined }),
+  useAtomCommand: (cmd: { readonly atomKey?: string } | undefined) =>
+    cmd?.atomKey === "updateSettings"
+      ? (payload: unknown) => state.updateSettings(payload)
+      : () => Promise.resolve({ _tag: "Success", value: undefined }),
+}));
+
+vi.mock("~/state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/session")>()),
+  useEnvironmentScope: () => state.canWriteSettings,
 }));
 
 vi.mock("~/state/use-orchestration-command", () => ({
@@ -214,6 +226,8 @@ function reset() {
   state.enqueuePermission = true;
   state.startPermission = true;
   state.updatePermission = true;
+  state.canWriteSettings = true;
+  state.updateSettings.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   state.tasks = [];
   state.project = {
     id: projectId,
@@ -322,9 +336,10 @@ describe("BotDetailView swarm availability", () => {
 
     await user.click(swarmToggle);
 
-    await expect.element(screen.getByText("Workflows are off")).toBeVisible();
-    await expect.element(screen.getByText(/Settings → Labs → Workflows/)).toBeVisible();
-    expect(screen.container.textContent).toContain("nothing starts from here");
+    await expect.element(screen.getByText("Turn on Workflows to use Swarm")).toBeVisible();
+    await expect.element(screen.getByText(/background workflow engine/)).toBeVisible();
+    const enableButton = screen.getByRole("button", { name: /Turn on Workflows/ });
+    await expect.element(enableButton).toBeVisible();
     const link = screen.getByRole("link", { name: /Open Workflows settings/ });
     await expect.element(link).toBeVisible();
     const anchor = link.element();
@@ -335,6 +350,29 @@ describe("BotDetailView swarm availability", () => {
     expect(href.hash).toBe("#workflows-beta");
     expect(screen.container.querySelector("[data-testid='swarm-panel-stub']")).toBeNull();
     expect(screen.container.textContent).not.toContain("Start swarm");
+
+    await user.click(enableButton);
+    expect(state.updateSettings).toHaveBeenCalledWith({
+      environmentId,
+      input: { patch: { workflowsEnabled: true } },
+    });
+  });
+
+  it("hides the one-click Workflows enable button when the session lacks settings write scope", async () => {
+    reset();
+    state.config = serverConfig(false);
+    state.canWriteSettings = false;
+    await using screen = await mountDetail();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Swarm" }));
+
+    await expect.element(screen.getByText("Turn on Workflows to use Swarm")).toBeVisible();
+    await expect.element(screen.getByText(/Settings → Labs → Workflows/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Turn on Workflows/ }).query()).toBeNull();
+    await expect
+      .element(screen.getByRole("link", { name: /Open Workflows settings/ }))
+      .toBeVisible();
   });
 
   it("uses 44px touch targets for the narrow surface toggle", async () => {

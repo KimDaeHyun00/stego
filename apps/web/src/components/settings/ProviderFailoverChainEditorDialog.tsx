@@ -66,7 +66,7 @@ function validateChainId(
       msg("Chain ID must start with a letter and use only letters, digits, '-', or '_'."),
     );
   }
-  if (existing.has(id)) return resolve(msg("A failover chain with this ID already exists."));
+  if (existing.has(id)) return resolve(msg("A fallback chain with this ID already exists."));
   return null;
 }
 
@@ -134,7 +134,7 @@ export function ProviderFailoverChainEditorDialog({
   const existingIds = new Set(
     Object.keys(chains).filter((id) => target.mode !== "edit" || id !== String(target.chainId)),
   );
-  const defaultName = gt`Provider failover chain`;
+  const defaultName = gt`Fallback chain`;
   const chainId =
     target.mode === "edit" && target.chainId !== undefined
       ? target.chainId
@@ -216,12 +216,12 @@ export function ProviderFailoverChainEditorDialog({
     });
     if (result._tag === "Failure") {
       setIsSaving(false);
-      reportFailure(result, gt`Could not save failover chain`);
+      reportFailure(result, gt`Could not save fallback chain`);
       return;
     }
     toastManager.add({
       type: "success",
-      title: target.mode === "create" ? gt`Failover chain created` : gt`Failover chain updated`,
+      title: target.mode === "create" ? gt`Fallback chain created` : gt`Fallback chain updated`,
     });
     onOpenChange(false);
   };
@@ -231,7 +231,7 @@ export function ProviderFailoverChainEditorDialog({
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     const confirmed = await settlePromise(() =>
       ensureLocalApi().dialogs.confirm(
-        `${gt`Remove this failover chain?`}\n${resolveNow(msg("The pools stay configured; only cross-provider failover stops."))}`,
+        `${gt`Remove this fallback chain?`}\n${resolveNow(msg("The account pools stay configured; only cross-provider auto-switching stops."))}`,
         { variant: "destructive" },
       ),
     );
@@ -241,10 +241,10 @@ export function ProviderFailoverChainEditorDialog({
       input: { patch: { providerFailoverChains: { [target.chainId]: null } } },
     });
     if (result._tag === "Failure") {
-      reportFailure(result, gt`Could not remove failover chain`);
+      reportFailure(result, gt`Could not remove fallback chain`);
       return;
     }
-    toastManager.add({ type: "success", title: gt`Failover chain removed` });
+    toastManager.add({ type: "success", title: gt`Fallback chain removed` });
     onOpenChange(false);
   };
 
@@ -253,11 +253,11 @@ export function ProviderFailoverChainEditorDialog({
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
-            {target.mode === "create" ? <T>Create failover chain</T> : <T>Edit failover chain</T>}
+            {target.mode === "create" ? <T>Create fallback chain</T> : <T>Edit fallback chain</T>}
           </DialogTitle>
           <DialogDescription>
             <T>
-              Continue a thread on the next provider pool when the pool before it is exhausted on{" "}
+              Continue a thread on the next account pool when the pool before it runs out on{" "}
               <Var>{environmentLabel}</Var>. The first pool is the primary route; switching
               providers uses a full-context handoff and consumes tokens.
             </T>

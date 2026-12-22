@@ -595,8 +595,8 @@ function SwarmComposer({
               </T>
             ) : block === "model-selection" ? (
               <T>
-                The master bot needs a model selection. Pick a model, pool, or failover chain for
-                this bot first.
+                The master bot needs a model selection. Pick a model, account pool, or fallback
+                chain for this bot first.
               </T>
             ) : null}
           </p>
@@ -1127,7 +1127,7 @@ function SwarmPlanModelValue({
 
   const routeParts: Array<string> = [];
   if (chainLabel !== null) {
-    routeParts.push(gt`Failover chain: ${{ name: chainLabel }}`);
+    routeParts.push(gt`Fallback chain: ${{ name: chainLabel }}`);
   }
   if (poolLabel !== null) {
     routeParts.push(gt`Pool: ${{ name: poolLabel }}`);
@@ -1580,7 +1580,7 @@ function SwarmStepRow({
             </Badge>
           ) : routedStatus === "failover" ? (
             <Badge variant="info" size="sm">
-              <T>Failover</T>
+              <T>Auto-switched</T>
             </Badge>
           ) : null}
         </div>

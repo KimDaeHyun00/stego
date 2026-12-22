@@ -119,7 +119,7 @@ export function BotModelPicker({
                 variant="ghost"
                 size="icon-sm"
                 disabled={disabled}
-                aria-label={gt`Failover chains`}
+                aria-label={gt`Fallback chains`}
               />
             }
           >
@@ -129,7 +129,7 @@ export function BotModelPicker({
             {chains.length > 0 ? (
               <MenuGroup>
                 <MenuGroupLabel>
-                  <T>Failover chains</T>
+                  <T>Fallback chains</T>
                 </MenuGroupLabel>
                 {chains.map((chain) => (
                   <MenuItem

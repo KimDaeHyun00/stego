@@ -214,7 +214,7 @@ function WorkflowsRow() {
       serverScoped
       {...searchableSetting("workflows-beta")}
       settingKeys={["workflowsEnabled"]}
-      description={gt`Run multi-step workflows from files in the workflows folder of this server's Stego home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
+      description={gt`Powers Master Swarm parallel orchestration and multi-step workflows from the workflows folder of this server's Stego home. Open them from the command palette. While off, Master Swarm and folder workflows stay paused.`}
       control={
         <ScopedSwitch
           settingKeys={["workflowsEnabled"]}

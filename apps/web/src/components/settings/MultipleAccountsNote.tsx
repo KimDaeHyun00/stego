@@ -36,8 +36,8 @@ export function MultipleAccountsNote({
       <AlertDescription>
         <p>
           <T>
-            Additional <Var>{providerName}</Var> accounts can be grouped into an automatic failover
-            pool in Settings → Provider Pools. Make sure your usage follows each provider&apos;s
+            Additional <Var>{providerName}</Var> accounts can be grouped into an auto-switching
+            account pool in Settings → Providers. Make sure your usage follows each provider&apos;s
             terms.{" "}
             <a
               href={MULTIPLE_ACCOUNTS_FAQ_URL}

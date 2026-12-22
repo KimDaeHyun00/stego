@@ -1233,22 +1233,22 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "provider-pools",
-    title: msg("Provider pools"),
+    title: msg("Account pools"),
     to: "/settings/providers",
     searchTerms: [
       msg(
-        "pool pools failover fail over multiple accounts routing least used round robin priority sticky threads quota rotation",
+        "account pool pools auto switch rotation failover fail over multiple accounts routing least used round robin priority sticky threads quota",
       ),
     ],
     providerSettingsOnly: true,
   },
   {
     id: "provider-failover-chains",
-    title: msg("Failover chains"),
+    title: msg("Fallback chains"),
     to: "/settings/providers",
     searchTerms: [
       msg(
-        "cross provider failover chain fallback claude codex pool exhausted handoff continuation",
+        "cross provider fallback auto switch chain failover claude codex pool exhausted handoff continuation",
       ),
     ],
     providerSettingsOnly: true,

@@ -4,7 +4,7 @@ export const ja: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "StegoはClaude Code、Codex、Antigravityをひとつの場所で使えるローカルワークスペースです。AIプロバイダーアカウント管理と自動フェイルオーバープール、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
+      "StegoはClaude Code、Codex、Antigravityをひとつの場所で使えるローカルワークスペースです。AIプロバイダーアカウント管理と自動切替アカウントプール、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
     socialImageAlt: "星空の下のStegoと6体のフェルトボット",
     homeLabel: "Stegoホーム",
     language: "言語",
@@ -26,7 +26,7 @@ export const ja: Messages = {
   home: {
     title: "Stego | 複数のAIを、ひとつの場に。",
     description:
-      "Claude Code、Codex、Antigravityをひとつの場所で使えるローカルワークスペースStegoです。AIプロバイダーアカウント管理、コンテキストを引き継ぐ自動フェイルオーバー、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
+      "Claude Code、Codex、Antigravityをひとつの場所で使えるローカルワークスペースStegoです。AIプロバイダーアカウント管理、コンテキストを引き継ぐ無停止アカウントプール、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
     heroTitle: ["複数のAIを、", "ひとつの場に。"],
     heroSub: [
       "Claude Code、Codex、Antigravityをまとめて使えます。",
@@ -92,7 +92,7 @@ export const ja: Messages = {
       activeText: "使用中",
       waitingText: "待機",
       exhaustedText: "枯渇",
-      poolLabel: "フェイルオーバープール",
+      poolLabel: "アカウントプール",
       steps: [
         {
           label: "Claude Aで開始",
