@@ -41,7 +41,7 @@ export interface ModelPickerSidebarGroup {
 }
 
 /** One sidebar rail slot per provider driver (and per ACP registry agent id). */
-export function modelPickerProviderGroupKey(input: {
+function modelPickerProviderGroupKey(input: {
   readonly driverKind: ProviderDriverKind;
   readonly acpRegistryAgentId?: string | undefined;
   readonly instanceId?: ProviderInstanceId | undefined;
@@ -138,14 +138,6 @@ export function deriveModelPickerSidebarGroups(input: {
     });
   }
   return groups;
-}
-
-/** Flat target order across provider groups: each provider's pools first, then its accounts. */
-export function deriveModelPickerSidebarTargets(input: {
-  readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  readonly poolEntries: ReadonlyArray<PoolPickerEntry>;
-}): ReadonlyArray<ModelPickerSidebarTarget> {
-  return deriveModelPickerSidebarGroups(input).flatMap((group) => group.targets);
 }
 
 export function describeUnavailableInstance(

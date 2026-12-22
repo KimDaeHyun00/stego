@@ -60,7 +60,7 @@ function botLatestTimestamp(bot: Bot, activity: BotActivity | undefined): string
   );
 }
 
-export function sortSidebarBots(
+function sortSidebarBots(
   bots: readonly Bot[],
   activityByBotId: ReadonlyMap<BotId, BotActivity>,
 ): readonly Bot[] {

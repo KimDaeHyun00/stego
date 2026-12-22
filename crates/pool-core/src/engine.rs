@@ -829,8 +829,14 @@ mod tests {
         let before_expiry = 10_000 + IN_FLIGHT_LEASE_TTL_MS - 1;
         let at_expiry = 10_000 + IN_FLIGHT_LEASE_TTL_MS;
 
-        assert_eq!(e.snapshot("p1", before_expiry).unwrap().accounts["a"].in_flight, 1);
-        assert_eq!(e.snapshot("p1", at_expiry).unwrap().accounts["a"].in_flight, 0);
+        assert_eq!(
+            e.snapshot("p1", before_expiry).unwrap().accounts["a"].in_flight,
+            1
+        );
+        assert_eq!(
+            e.snapshot("p1", at_expiry).unwrap().accounts["a"].in_flight,
+            0
+        );
 
         // Selection at expiry runs gc_in_flight and picks "a" again (alphabetical tiebreak).
         let sel = e.select("p1", "t-fresh", at_expiry).unwrap();
