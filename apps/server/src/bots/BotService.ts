@@ -1356,6 +1356,8 @@ const make = Effect.gen(function* () {
       if (row !== undefined) {
         const approved = yield* decodeTaskRow(row);
         yield* dispatcher.wake(approved.botId);
+        // The dispatcher only pulses once the work ends, so the approval has to announce itself.
+        yield* changeEvents.notify;
         return { task: yield* loadTask(input.id) } satisfies BotTaskMutationResult;
       }
 

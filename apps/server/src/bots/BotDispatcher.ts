@@ -997,27 +997,39 @@ const make = Effect.gen(function* () {
       // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work: the
       // task reads cancelled unless the turn itself failed.
       const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
+      const { turnItems } = yield* threadManagement
+        .getThreadRecords(threadId, ["turnItems"], {
+          messageRoles: [],
+          turnItemRunId: run.id,
+          turnItemTypes: ["assistant_message", "error"],
+        })
+        .pipe(Effect.orElseSucceed(() => ({ messages: [], turnItems: [], providerTurns: [] })));
       let failureDetail: OrchestrationV2ProviderFailure | null = null;
       if (run.status === "failed") {
         // The turn's error items carry the provider's structured, already-redacted failure; the
         // last one is what stopped the run, and the owner reads it instead of a bare "failed".
-        const records = yield* threadManagement
-          .getThreadRecords(threadId, ["turnItems"], {
-            messageRoles: [],
-            turnItemRunId: run.id,
-            turnItemTypes: ["error"],
-          })
-          .pipe(Effect.orElseSucceed(() => ({ messages: [], turnItems: [], providerTurns: [] })));
-        const errorItems = records.turnItems.filter(
+        const lastError = turnItems.findLast(
           (item) => item.type === "error" && item.status !== "cancelled",
         );
-        const lastError = errorItems.at(-1);
         failureDetail = lastError?.type === "error" ? lastError.failure : null;
       }
+      // The owner was reading these words when the turn ended, so they stay in the conversation.
+      // Undone work takes its words with it, and part of a plan is no answer.
+      const lastWords =
+        run.status === "rolled_back" || task.status === "planning"
+          ? undefined
+          : turnItems.findLast(
+              (item) => item.type === "assistant_message" && item.text.trim() !== "",
+            );
       return {
         type: "finish" as const,
         status: outcome === "failed" ? ("failed" as const) : ("cancelled" as const),
-        completion: { outcome, outcomeDetail: null, replyExcerpt: null, failureDetail },
+        completion: {
+          outcome,
+          outcomeDetail: null,
+          replyExcerpt: lastWords?.type === "assistant_message" ? botProse(lastWords.text) : null,
+          failureDetail,
+        },
       };
     }
 
@@ -1062,27 +1074,25 @@ const make = Effect.gen(function* () {
     }
 
     const extraction = completionReceipts.extract(text);
+    // The receipt grades the work; the words around it are the bot's actual answer to the owner.
+    const replyExcerpt = botProse(text);
     const completion =
       extraction.type === "receipt"
         ? {
             outcome: extraction.receipt.outcome,
             outcomeDetail: extraction.receipt,
-            replyExcerpt: null,
+            replyExcerpt,
             failureDetail: null,
           }
-        : extraction.type === "missing"
-          ? {
-              outcome: "completed_unverified" as const,
-              outcomeDetail: null,
-              replyExcerpt: null,
-              failureDetail: null,
-            }
-          : {
-              outcome: "malformed_completion" as const,
-              outcomeDetail: null,
-              replyExcerpt: null,
-              failureDetail: null,
-            };
+        : {
+            outcome:
+              extraction.type === "missing"
+                ? ("completed_unverified" as const)
+                : ("malformed_completion" as const),
+            outcomeDetail: null,
+            replyExcerpt,
+            failureDetail: null,
+          };
     return { type: "finish" as const, status: "done" as const, completion };
   });
 
@@ -1296,7 +1306,7 @@ const make = Effect.gen(function* () {
       }
     } else if (failure !== null) {
       lines.push(`Failure (${failure.code}): ${failure.message}`);
-    } else if (row.reply_excerpt !== null) {
+    } else if (row.kind === "chat" && row.status === "done" && row.reply_excerpt !== null) {
       lines.push(`Answer: ${row.reply_excerpt}`);
     } else if (row.status === "cancelled") {
       lines.push("Result: the task was cancelled before it finished.");
@@ -1619,9 +1629,44 @@ const make = Effect.gen(function* () {
     return yield* inBotOrder(botId, processBot(botId));
   });
 
+  // Finished work once kept its receipt and dropped the answer around it. The run that did the
+  // work still has those words, so a row without an answer takes them from there.
+  const restoreAnswers = Effect.fn("BotDispatcher.restoreAnswers")(function* () {
+    const restored = yield* sql<{ readonly task_id: string }>`
+      UPDATE bot_tasks
+      SET reply_excerpt = said.text
+      FROM (
+        SELECT
+          task.task_id,
+          json_extract(item.payload_json, '$.text') AS text,
+          row_number() OVER (PARTITION BY task.task_id ORDER BY item.ordinal DESC) AS place
+        FROM bot_tasks task
+        JOIN orchestration_v2_projection_messages asked
+          ON asked.message_id = 'bot-task-message:' || task.task_id
+            || iif(task.plan_text IS NULL, '', ':execute')
+            || iif(task.review_round = 0, '', ':r' || task.review_round)
+        JOIN orchestration_v2_projection_runs run
+          ON run.run_id = asked.run_id AND run.status = 'completed'
+        JOIN orchestration_v2_projection_turn_items item
+          ON item.run_id = run.run_id AND item.type = 'assistant_message'
+        WHERE task.kind = 'task'
+          AND task.status = 'done'
+          AND task.reply_excerpt IS NULL
+          AND trim(json_extract(item.payload_json, '$.text')) <> ''
+      ) said
+      WHERE said.place = 1
+        AND said.task_id = bot_tasks.task_id
+      RETURNING bot_tasks.task_id
+    `;
+    if (restored.length > 0) yield* changeEvents.notify;
+  });
+
   // Restart recovery is just another wake: deterministic command and message ids replay already
   // accepted work, while an unaccepted dispatch sends it now.
   const recover = Effect.gen(function* () {
+    yield* restoreAnswers().pipe(
+      Effect.catchCause((cause) => Effect.logWarning("bot answer restore failed", { cause })),
+    );
     yield* reconcileReports().pipe(
       Effect.catchCause((cause) =>
         Effect.logWarning("bot report reconciliation failed", { cause }),

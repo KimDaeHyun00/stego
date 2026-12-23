@@ -2807,9 +2807,7 @@ const make = Effect.gen(function* () {
             task.status === "done" || task.status === "failed" || task.status === "cancelled";
           const summary =
             task.outcomeDetail?.summary ??
-            (task.replyExcerpt !== null && task.replyExcerpt !== undefined
-              ? task.replyExcerpt
-              : null);
+            (task.kind === "chat" && task.status === "done" ? (task.replyExcerpt ?? null) : null);
           return {
             taskId: task.id,
             botId: task.botId,

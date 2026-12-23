@@ -219,7 +219,10 @@ export const BotTask = Schema.Struct({
   /** The validated completion receipt when the agent produced one. */
   outcomeDetail: OmittedWhenNull(CompletionReceipt),
   kind: BotTaskKind.pipe(Schema.withDecodingDefault(Effect.succeed("task" as const))),
-  /** The bot's closing words on a chat turn, captured so the conversation reads without the thread. */
+  /**
+   * The bot's last words without the receipt block, captured so the conversation reads without the
+   * thread. Work that was stopped or failed keeps what it had said. Null when it said nothing.
+   */
   replyExcerpt: OmittedWhenNull(Schema.String),
   /** The provider's structured failure when the turn itself failed; null for every other ending. */
   failureDetail: OmittedWhenNull(OrchestrationV2ProviderFailure),

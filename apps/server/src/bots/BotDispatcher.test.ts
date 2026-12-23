@@ -497,7 +497,7 @@ it.effect("a bot without an override launches with the project default model", (
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("startup recovery wakes a bot with persisted queue work", () =>
+it.effect("startup recovery resumes persisted work and restores a finished task's answer", () =>
   Effect.gen(function* () {
     const baseDir = yield* makeTempBaseDir();
     const finishRuns = yield* Deferred.make<void>();
@@ -529,7 +529,7 @@ it.effect("startup recovery wakes a bot with persisted queue work", () =>
           INSERT INTO bot_tasks ${sql.insert({
             task_id: "bot-task:startup-active",
             bot_id: botId,
-            ordinal: 1,
+            ordinal: 2,
             prompt: "recover after restart",
             status: "active",
             thread_id: threadId,
@@ -537,6 +537,67 @@ it.effect("startup recovery wakes a bot with persisted queue work", () =>
             completed_at: null,
           })}
         `;
+        // Rows from before answers were kept: only the thread still has the words.
+        yield* sql`
+          INSERT INTO bot_tasks ${sql.insert({
+            task_id: "bot-task:answered",
+            bot_id: botId,
+            ordinal: 1,
+            prompt: "rename the export",
+            status: "done",
+            outcome: "verified",
+            plan_text: "1. Rename it",
+            review_round: 1,
+            thread_id: threadId,
+            created_at: now,
+            completed_at: now,
+          })}
+        `;
+        const runs = [
+          { suffix: ":plan", texts: ["1. Rename it"] },
+          { suffix: ":execute", texts: ["The first round was sent back."] },
+          { suffix: ":execute:r1", texts: ["Looking at the callers.", "Renamed it.", " "] },
+        ];
+        for (const [index, { suffix, texts }] of runs.entries()) {
+          const runId = `run:answered${suffix}`;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs ${sql.insert({
+              run_id: runId,
+              thread_id: threadId,
+              ordinal: index + 1,
+              provider: "codex",
+              status: "completed",
+              requested_at: now,
+              payload_json: "{}",
+            })}
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_messages ${sql.insert({
+              message_id: `bot-task-message:bot-task:answered${suffix}`,
+              thread_id: threadId,
+              run_id: runId,
+              role: "user",
+              streaming: 0,
+              created_at: now,
+              updated_at: now,
+              payload_json: "{}",
+            })}
+          `;
+          for (const [place, text] of texts.entries()) {
+            yield* sql`
+              INSERT INTO orchestration_v2_projection_turn_items ${sql.insert({
+                turn_item_id: `${runId}:${place}`,
+                thread_id: threadId,
+                run_id: runId,
+                ordinal: place,
+                type: "assistant_message",
+                status: "completed",
+                updated_at: now,
+                payload_json: `{"text":"${text}"}`,
+              })}
+            `;
+          }
+        }
         return BotDispatcher.layer;
       }),
     ) as never as typeof BotDispatcher.layer;
@@ -560,7 +621,15 @@ it.effect("startup recovery wakes a bot with persisted queue work", () =>
 
       yield* Deferred.succeed(finishRuns, undefined);
       yield* dispatcher.drain;
-      assert.strictEqual((yield* bots.listTasks({ botId })).tasks[0]?.status, "done");
+      const { tasks } = yield* bots.listTasks({ botId });
+      assert.strictEqual(
+        tasks.find((task) => task.id === "bot-task:startup-active")?.status,
+        "done",
+      );
+      assert.strictEqual(
+        tasks.find((task) => task.id === "bot-task:answered")?.replyExcerpt,
+        "Renamed it.",
+      );
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -909,6 +978,8 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       assert.strictEqual(launchesAfterChat[1]?.runtimeMode, "approval-required");
 
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      // The receipt grades the work; the words around it stay readable as the answer.
+      assert.strictEqual(tasks.find((task) => task.kind === "task")?.replyExcerpt, "Work done.");
       const chatTask = tasks.find((task) => task.kind === "chat");
       assert.ok(chatTask !== undefined);
       assert.strictEqual(chatTask.status, "done");
@@ -1067,7 +1138,7 @@ it.effect("a plan-gated bot still runs conversation without planning", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a failed turn keeps the provider's structured failure on the task", () =>
+it.effect("a failed turn keeps the provider's structured failure and what the bot had said", () =>
   Effect.gen(function* () {
     const baseDir = yield* makeTempBaseDir();
     const finishRuns = yield* Deferred.make<void>();
@@ -1081,6 +1152,7 @@ it.effect("a failed turn keeps the provider's structured failure on the task", (
       launches,
       sends,
       terminalStatus: "failed",
+      replyText: "Two of the three issues are closed.",
       failureForRun: () => ({
         class: "provider_error" as const,
         message: "MCP server `linear` closed the transport.",
@@ -1113,6 +1185,7 @@ it.effect("a failed turn keeps the provider's structured failure on the task", (
         tasks[0]?.failureDetail?.message,
         "MCP server `linear` closed the transport.",
       );
+      assert.strictEqual(tasks[0]?.replyExcerpt, "Two of the three issues are closed.");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

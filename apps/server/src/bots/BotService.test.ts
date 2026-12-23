@@ -20,6 +20,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -271,7 +272,7 @@ it.effect("a stored no-result diagnostic cannot be shown or approved as a plan",
   }).pipe(Effect.provide(serviceLayer)),
 );
 
-it.effect("approve and reject race safely, and same-decision retries are no-ops", () =>
+it.effect("approve and reject race safely, reach open clients, and retry as no-ops", () =>
   Effect.gen(function* () {
     const service = yield* BotService.BotService;
     const sql = yield* SqlClient.SqlClient;
@@ -292,6 +293,8 @@ it.effect("approve and reject race safely, and same-decision retries are no-ops"
         completed_at: null,
       })}
     `;
+    const nextSnapshots = yield* Stream.toPull(service.subscribe());
+    assert.strictEqual((yield* nextSnapshots)[0].tasks[0]?.status, "awaiting_approval");
 
     const exits = yield* Effect.all(
       [
@@ -304,6 +307,7 @@ it.effect("approve and reject race safely, and same-decision retries are no-ops"
     assert.strictEqual(exits.filter(Exit.isFailure).length, 1);
     const afterRace = (yield* service.listTasks({ botId: bot.id })).tasks[0];
     assert.isTrue(afterRace?.status === "active" || afterRace?.status === "cancelled");
+    assert.strictEqual((yield* nextSnapshots)[0].tasks[0]?.status, afterRace?.status);
 
     if (afterRace?.status === "active") {
       const retried = yield* service.approveTask({ id: afterRace.id });
