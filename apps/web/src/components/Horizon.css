@@ -1,0 +1,271 @@
+/*
+ * The horizon is Stego's own picture: a light stands low behind the edge of a planet, and the page is
+ * the ground. The start screens draw it, and so does the loading screen, which has this file written
+ * into index.html (see vite.config.ts) because nothing else is loaded by then.
+ *
+ * `--horizon-y` is where the edge peaks. Everything below it stays the page's own color, so text there
+ * reads as it does anywhere else.
+ */
+:is([data-slot="horizon"], [data-slot="stego-figure"], [data-slot="loading-screen"]) {
+  --horizon-light: #346bf1;
+}
+
+/* A theme with colors of its own has a sun of its own. */
+html[data-theme-id]:not([data-theme-id=""], [data-theme-id="light"], [data-theme-id="dark"])
+  :is([data-slot="horizon"], [data-slot="stego-figure"], [data-slot="loading-screen"]) {
+  --horizon-light: var(--app-theme-accent, var(--boot-accent, #346bf1));
+}
+
+[data-slot="horizon"] {
+  /* A chat keeps room for a card beside its column, and the edge peaks below the column. */
+  --horizon-aside: calc((var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+}
+
+/* Its parent stands on it, wherever the page puts that parent, with its feet at `--horizon-foot`. As
+   wide as the nearest container, which has to be the pane. */
+[data-slot="horizon"][data-underfoot] {
+  --horizon-y: 20rem;
+  --horizon-reach: 15rem;
+  --horizon-round: max(190cqw, 80rem);
+  inset: calc(var(--horizon-foot) - var(--horizon-y)) auto auto 50%;
+  width: 100cqw;
+  height: calc(var(--horizon-y) + 14rem);
+  translate: -50% 0;
+}
+
+[data-horizon] {
+  --horizon-r: var(--horizon-round, max(150cqw, 60rem));
+  --horizon-peak: calc(50% + var(--horizon-aside)) var(--horizon-y);
+  --horizon-middle: calc(50% + var(--horizon-aside)) calc(var(--horizon-y) + var(--horizon-r));
+  --horizon-up: var(--horizon-reach, 86cqh);
+  /* The air from the edge upwards, then the sun from its middle outwards. */
+  --air-1: light-dark(
+    oklch(from var(--horizon-light) 0.67 calc(c * 0.82) h),
+    oklch(from var(--horizon-light) 0.6 c h)
+  );
+  --air-2: light-dark(
+    oklch(from var(--horizon-light) 0.73 calc(c * 0.66) h),
+    oklch(from var(--horizon-light) 0.51 c h)
+  );
+  --air-3: light-dark(
+    oklch(from var(--horizon-light) 0.83 calc(c * 0.4) h),
+    oklch(from var(--horizon-light) 0.39 calc(c * 0.84) h)
+  );
+  --air-4: light-dark(
+    oklch(from var(--horizon-light) 0.92 calc(c * 0.19) h / 80%),
+    oklch(from var(--horizon-light) 0.27 calc(c * 0.52) h / 88%)
+  );
+  --sun-1: light-dark(
+    oklch(from var(--horizon-light) 0.98 calc(c * 0.05) h),
+    oklch(from var(--horizon-light) 0.84 calc(c * 0.4) h)
+  );
+  --sun-2: light-dark(
+    oklch(from var(--horizon-light) 0.89 calc(c * 0.3) h / 72%),
+    oklch(from var(--horizon-light) 0.7 calc(c * 0.76) h / 70%)
+  );
+  --sun-3: light-dark(
+    oklch(from var(--horizon-light) 0.78 calc(c * 0.56) h / 34%),
+    oklch(from var(--horizon-light) 0.62 calc(c * 0.96) h / 38%)
+  );
+  --sun-wide: 56cqw;
+  --sun-high: calc(var(--horizon-up) * 0.46);
+  position: absolute;
+  inset: 0;
+}
+
+/* Somebody stands on the edge: thinner air in the light theme, deeper in the dark one, and the light
+   only touches the ground, so that even who is cobalt stands out. */
+[data-slot="horizon"][data-stage] [data-horizon] {
+  --air-1: light-dark(
+    oklch(from var(--horizon-light) 0.79 calc(c * 0.52) h),
+    oklch(from var(--horizon-light) 0.38 calc(c * 0.84) h)
+  );
+  --air-2: light-dark(
+    oklch(from var(--horizon-light) 0.83 calc(c * 0.41) h),
+    oklch(from var(--horizon-light) 0.33 calc(c * 0.74) h)
+  );
+  --air-3: light-dark(
+    oklch(from var(--horizon-light) 0.88 calc(c * 0.28) h),
+    oklch(from var(--horizon-light) 0.27 calc(c * 0.54) h)
+  );
+  --air-4: light-dark(
+    oklch(from var(--horizon-light) 0.93 calc(c * 0.15) h / 80%),
+    oklch(from var(--horizon-light) 0.21 calc(c * 0.32) h / 88%)
+  );
+  --sun-wide: max(34cqw, 20rem);
+  --sun-high: 3rem;
+}
+
+[data-horizon="sky"] {
+  background: radial-gradient(
+    118cqw var(--horizon-up) at var(--horizon-peak),
+    var(--air-1) 0%,
+    var(--air-2) 22%,
+    var(--air-3) 44%,
+    var(--air-4) 66%,
+    transparent 100%
+  );
+  mask: radial-gradient(
+    circle at var(--horizon-middle),
+    transparent calc(var(--horizon-r) - 1px),
+    #000 var(--horizon-r)
+  );
+}
+
+/* These two turn about the planet's middle, so the light travels along the edge and never off it. */
+[data-horizon="sun"],
+[data-horizon="flare"] {
+  inset: 0 -30cqw;
+  transform-origin: var(--horizon-middle);
+}
+
+[data-horizon="sun"] {
+  background: radial-gradient(
+    var(--sun-wide) var(--sun-high) at var(--horizon-peak),
+    var(--sun-1) 0%,
+    var(--sun-2) 23%,
+    var(--sun-3) 54%,
+    transparent 100%
+  );
+}
+
+[data-horizon="edge"] {
+  background: radial-gradient(
+    circle at var(--horizon-middle),
+    transparent calc(var(--horizon-r) - 7.5rem),
+    light-dark(
+        oklch(from var(--horizon-light) 0.8 calc(c * 0.5) h / 22%),
+        oklch(from var(--horizon-light) 0.42 c h / 34%)
+      )
+      calc(var(--horizon-r) - 2.75rem),
+    light-dark(
+        oklch(from var(--horizon-light) 0.76 calc(c * 0.62) h / 62%),
+        oklch(from var(--horizon-light) 0.5 c h / 88%)
+      )
+      calc(var(--horizon-r) - 0.75rem),
+    oklch(from var(--horizon-light) 0.72 calc(c * 0.72) h) calc(var(--horizon-r) - 0.1875rem),
+    oklch(from var(--horizon-light) 0.86 calc(c * 0.36) h) calc(var(--horizon-r) - 1px),
+    transparent calc(var(--horizon-r) + 1px)
+  );
+  mask: radial-gradient(
+    70cqw 100cqh at var(--horizon-peak),
+    #000 24%,
+    rgb(0 0 0 / 46%) 72%,
+    rgb(0 0 0 / 22%) 100%
+  );
+}
+
+[data-horizon="flare"] {
+  background: radial-gradient(
+    circle at var(--horizon-middle),
+    transparent calc(var(--horizon-r) - 1.5rem),
+    oklch(from var(--horizon-light) 0.64 c h / 62%) calc(var(--horizon-r) - 0.5rem),
+    oklch(from var(--horizon-light) 0.86 calc(c * 0.36) h) calc(var(--horizon-r) - 0.1875rem),
+    oklch(from var(--horizon-light) 0.985 calc(c * 0.05) h) calc(var(--horizon-r) - 1px),
+    transparent calc(var(--horizon-r) + 1px)
+  );
+  mask: radial-gradient(
+    36cqw 30cqh at var(--horizon-peak),
+    #000 0%,
+    rgb(0 0 0 / 55%) 44%,
+    transparent
+  );
+}
+
+/* The same tile for every pixel density, so a grain is always one pixel of the screen. */
+[data-horizon="grain"] {
+  background-image: image-set(
+    url("/grain.png") 1x,
+    url("/grain.png") 1.25x,
+    url("/grain.png") 1.5x,
+    url("/grain.png") 1.75x,
+    url("/grain.png") 2x,
+    url("/grain.png") 3x
+  );
+  opacity: 0.15;
+  mask: radial-gradient(100cqw var(--horizon-up) at var(--horizon-peak), #000 36%, transparent);
+}
+
+/* The highest point, for whoever stands there. In a low window the page needs that room. */
+[data-horizon="top"] {
+  display: flex;
+  justify-content: center;
+  inset: auto 0 calc(100% - var(--horizon-y)) calc(2 * var(--horizon-aside));
+}
+
+@container (max-height: 34rem) {
+  [data-horizon="top"] {
+    display: none;
+  }
+}
+
+@keyframes horizon-dawn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes horizon-sunrise {
+  from {
+    opacity: 0;
+    translate: 0 24cqh;
+  }
+}
+
+/* Slow enough to be noticed only after a while. Its steps are smaller than a pixel, and each one it
+   does not take is a frame in which the glass over it need not be blurred again. */
+@keyframes horizon-drift {
+  from {
+    rotate: -5deg;
+    animation-timing-function: steps(90);
+  }
+  25% {
+    rotate: -3.5deg;
+    animation-timing-function: steps(120);
+  }
+  50% {
+    rotate: 0deg;
+    animation-timing-function: steps(120);
+  }
+  75% {
+    rotate: 3.5deg;
+    animation-timing-function: steps(90);
+  }
+  to {
+    rotate: 5deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-horizon="sky"],
+  [data-horizon="edge"],
+  [data-horizon="grain"] {
+    animation: horizon-dawn 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  [data-horizon="sun"] {
+    animation:
+      horizon-sunrise 2s cubic-bezier(0.16, 1, 0.3, 1) backwards,
+      horizon-drift 48s -24s infinite alternate;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  [data-horizon="flare"] {
+    animation:
+      horizon-dawn 1.4s 0.2s cubic-bezier(0.22, 1, 0.36, 1) backwards,
+      horizon-drift 48s -24s infinite alternate;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+
+@media (forced-colors: active) {
+  [data-slot="horizon"] {
+    display: none;
+  }
+}

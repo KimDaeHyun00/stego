@@ -1,12 +1,27 @@
 import type { ReactNode } from "react";
 
+import { HomeBackdrop } from "../HomeBackdrop";
 import { StegoMark } from "../StegoMark";
 
-export function StandalonePage({ children }: { readonly children: ReactNode }) {
+export function StandalonePage({
+  plain = false,
+  busy = false,
+  children,
+}: {
+  /** Nothing behind the card, for a page that says something broke. */
+  readonly plain?: boolean;
+  readonly busy?: boolean;
+  readonly children: ReactNode;
+}) {
   return (
-    // The page owns scrolling because root cannot scroll; safe centering keeps oversized cards top-aligned.
-    <div className="flex h-full items-center-safe justify-center overflow-y-auto scrollbar-gutter-both bg-background px-4 py-10 text-foreground sm:px-6">
-      <section className="dialog-glass w-full max-w-xl rounded-2xl border p-6">{children}</section>
+    <div className="relative h-full bg-background text-foreground">
+      {plain ? null : <HomeBackdrop busy={busy} />}
+      {/* The page owns scrolling because root cannot scroll; safe centering keeps oversized cards top-aligned. */}
+      <div className="relative flex h-full items-center-safe justify-center overflow-y-auto scrollbar-gutter-both px-4 py-10 sm:px-6">
+        <section className="dialog-glass w-full max-w-xl rounded-2xl border p-6">
+          {children}
+        </section>
+      </div>
     </div>
   );
 }

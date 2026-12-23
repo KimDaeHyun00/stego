@@ -403,6 +403,14 @@
         margin: 0;
       }
 
+      html {
+        color-scheme: light;
+      }
+
+      html.dark {
+        color-scheme: dark;
+      }
+
       body {
         background: #e9eff6;
         color: #17202c;
@@ -416,45 +424,169 @@
         color: #f2f7ff;
       }
 
-      #boot-shell {
-        position: relative;
+      /* @horizon: vite.config.ts writes Horizon.css and StegoFigure.css in here. */
+
+      /* Stego waits on the horizon while its plates take in the light, one after the other. One
+         `--type-pixel` is one pixel of the letters, and like Stego's own it is a whole number of the
+         screen's at every common scale. */
+      [data-slot="loading-screen"] {
+        --horizon-y: 58%;
+        --horizon-reach: 46cqh;
+        --type-pixel: 2px;
+        inset: 0;
         overflow: hidden;
+        container-type: size;
+      }
+
+      @media (resolution: 1.25dppx) {
+        [data-slot="loading-screen"] {
+          --type-pixel: 2.4px;
+        }
+      }
+
+      @media (resolution: 1.75dppx) {
+        [data-slot="loading-screen"] {
+          --type-pixel: 2.2858px;
+        }
+      }
+
+      /* It stands where the edge peaks. */
+      [data-slot="loading-screen"] [data-slot="stego-figure"] {
+        position: absolute;
+        z-index: 1;
+        top: calc(var(--horizon-y) - 17 * var(--stego-pixel));
+        left: calc(50% - 11.5 * var(--stego-pixel));
+      }
+
+      [data-loading="name"] {
+        position: absolute;
+        z-index: 1;
+        top: calc(var(--horizon-y) + 2.75rem);
+        left: calc(50% - 19.5 * var(--type-pixel));
         display: flex;
-        min-height: 100%;
+        align-items: center;
+        gap: calc(5 * var(--type-pixel));
+        width: calc(39 * var(--type-pixel));
+      }
+
+      [data-loading="name"] svg {
+        display: block;
+        fill: currentColor;
+        flex: none;
+        width: calc(29 * var(--type-pixel));
+        height: calc(7 * var(--type-pixel));
+      }
+
+      [data-loading="dots"] {
+        display: grid;
+        flex: none;
+        grid-template-columns: repeat(3, var(--type-pixel));
+        gap: var(--type-pixel);
+        color: light-dark(
+          var(--horizon-light),
+          oklch(from var(--horizon-light) 0.69 calc(c * 0.83) h)
+        );
+      }
+
+      [data-loading="dots"] i {
+        height: var(--type-pixel);
+        background: currentColor;
+        opacity: 0.3;
+      }
+
+      [data-loading="note"] {
+        position: absolute;
+        z-index: 1;
+        top: calc(var(--horizon-y) + 5rem);
+        left: 50%;
+        width: min(22.5rem, 80cqw);
+        margin: 0;
+        translate: -50% 0;
+        text-align: center;
+        font:
+          0.8125rem/1.25rem ui-monospace,
+          "Cascadia Mono",
+          "SF Mono",
+          Menlo,
+          Consolas,
+          monospace;
+        opacity: 0.72;
+      }
+
+      @keyframes loading-in {
+        from {
+          opacity: 0;
+        }
+      }
+
+      @keyframes loading-dot {
+        0%,
+        18% {
+          opacity: 1;
+        }
+        60%,
+        100% {
+          opacity: 0.3;
+        }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        [data-slot="loading-screen"] [data-slot="stego-figure"],
+        [data-loading="name"] {
+          animation: loading-in 0.5s 0.1s ease-out backwards;
+          animation-play-state: var(--visible-animation-state, paused);
+        }
+
+        [data-loading="dots"] i {
+          animation: loading-dot 1.2s calc(var(--at) * -150ms) linear infinite;
+          animation-play-state: var(--visible-animation-state, paused);
+        }
+      }
+
+      /* It lies over the app and goes once the app has painted something, or stays to say why not. It
+         waits a moment first, in which the page under it fills. */
+      #boot-shell {
+        position: fixed;
+        z-index: 2147483647;
+        display: flex;
         align-items: center;
         justify-content: center;
-        background: inherit;
+        background: #e9eff6;
         color: inherit;
+        transition:
+          opacity 0.32s 0.12s ease-out,
+          display 0.44s allow-discrete;
+      }
+
+      html.dark #boot-shell {
+        background: #0b0c10;
+      }
+
+      #root:not(:empty) ~ #boot-shell {
+        display: none;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      /* A window without a frame still moves by its top while the app loads. */
+      #boot-shell::before {
+        content: "";
+        position: absolute;
+        z-index: 2;
+        inset: 0 0 auto;
+        height: 46px;
+        -webkit-app-region: drag;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #boot-shell {
+          transition: none;
+        }
       }
 
       html[data-theme-selected="true"] #boot-shell {
         background: var(--boot-background);
         color: var(--boot-foreground);
-      }
-
-      #boot-shell-card {
-        position: relative;
-        z-index: 1;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 96px;
-        height: 96px;
-      }
-
-      #boot-shell-logo {
-        width: 64px;
-        height: 64px;
-        object-fit: contain;
-      }
-
-      #boot-shell-progress {
-        position: absolute;
-        top: 100%;
-        width: min(360px, 80vw);
-        text-align: center;
-        font: 13px system-ui;
-        opacity: 0.7;
       }
 
       /* App CSS locks body and #root scrolling once main loads, so the error screen scrolls itself. */
@@ -696,13 +828,54 @@
     <title>Stego</title>
   </head>
   <body>
-    <div id="root">
-      <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="Stego splash screen">
-          <img id="boot-shell-logo" src="/favicon.svg" alt="Stego" />
-          <p id="boot-shell-progress" role="status" aria-live="polite"></p>
+    <div id="root"></div>
+    <!-- What components/Horizon.tsx and StegoFigure.tsx draw, and the name in the same pixels. -->
+    <div id="boot-shell" data-slot="loading-screen" style="--visible-animation-state: running">
+      <div data-slot="horizon" data-stage aria-hidden="true">
+        <div data-horizon="sky">
+          <div data-horizon="sun"></div>
+          <div data-horizon="grain"></div>
         </div>
+        <div data-horizon="edge"></div>
+        <div data-horizon="flare"></div>
       </div>
+      <div data-slot="stego-figure" data-busy aria-hidden="true">
+        <svg viewBox="0 0 23 17" shape-rendering="crispEdges">
+          <path
+            d="M11 0h1v1h-1zM10 1h3v1h-3zM7 2h1v1h-1zM10 2h3v1h-3zM15 2h1v1h-1zM6 3h3v1h-3zM10 3h3v1h-3zM14 3h3v1h-3zM6 4h3v1h-3zM10 4h3v1h-3zM14 4h3v1h-3zM7 5h9v1h-9zM17 5h3v1h-3zM6 6h16v1h-16zM4 7h16v1h-16zM21 7h2v1h-2zM2 8h20v1h-20zM0 9h16v1h-16zM17 9h3v1h-3zM2 10h4v1h-4zM7 10h8v1h-8zM3 11h3v1h-3zM7 11h2v1h-2zM13 11h2v1h-2zM7 12h2v1h-2zM13 12h2v1h-2zM7 13h2v1h-2zM13 13h2v1h-2zM7 14h2v1h-2zM13 14h2v1h-2zM7 15h2v1h-2zM13 15h2v1h-2zM6 16h4v1h-4zM12 16h4v1h-4z"
+          />
+        </svg>
+        <i style="--from: 6; --row: 4; --wide: 3; --at: 0"></i>
+        <i style="--from: 6; --row: 3; --wide: 3; --at: 7"></i>
+        <i style="--from: 7; --row: 2; --wide: 1; --at: 14"></i>
+        <i style="--from: 10; --row: 4; --wide: 3; --at: 22"></i>
+        <i style="--from: 10; --row: 3; --wide: 3; --at: 29"></i>
+        <i style="--from: 10; --row: 2; --wide: 3; --at: 36"></i>
+        <i style="--from: 10; --row: 1; --wide: 3; --at: 43"></i>
+        <i style="--from: 11; --row: 0; --wide: 1; --at: 50"></i>
+        <i style="--from: 14; --row: 4; --wide: 3; --at: 44"></i>
+        <i style="--from: 14; --row: 3; --wide: 3; --at: 51"></i>
+        <i style="--from: 15; --row: 2; --wide: 1; --at: 58"></i>
+      </div>
+      <div data-loading="name">
+        <svg viewBox="0 0 29 7" shape-rendering="crispEdges" role="img" aria-label="Stego">
+          <path
+            d="M1 0h3v1h-3zM0 1h1v2h-1zM1 3h3v1h-3zM4 4h1v2h-1zM1 6h3v1h-3zM6 0h5v1h-5zM8 1h1v6h-1zM12 0h5v1h-5zM12 1h1v5h-1zM13 3h3v1h-3zM12 6h5v1h-5zM19 0h3v1h-3zM22 1h1v1h-1zM18 1h1v5h-1zM20 3h3v1h-3zM22 4h1v2h-1zM19 6h3v1h-3zM25 0h3v1h-3zM24 1h1v5h-1zM28 1h1v5h-1zM25 6h3v1h-3z"
+          />
+        </svg>
+        <span data-loading="dots" aria-hidden="true">
+          <i style="--at: 0"></i>
+          <i style="--at: 1"></i>
+          <i style="--at: 2"></i>
+          <i style="--at: 1"></i>
+          <i style="--at: 2"></i>
+          <i style="--at: 3"></i>
+          <i style="--at: 2"></i>
+          <i style="--at: 3"></i>
+          <i style="--at: 4"></i>
+        </span>
+      </div>
+      <p id="boot-shell-progress" data-loading="note" role="status" aria-live="polite"></p>
     </div>
     <script>
       const migrationLabel = document.getElementById("boot-shell-progress");

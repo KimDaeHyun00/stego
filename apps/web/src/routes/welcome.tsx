@@ -4,6 +4,7 @@ import { EnvironmentId, ProviderInstanceId } from "@stego-dev/contracts";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
+import { HomeWaiting } from "../components/HomeWaiting";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -55,7 +56,7 @@ function WelcomeRouteView() {
   const isWelcomeRoute = useLocation({ select: (location) => location.pathname === "/welcome" });
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
-  if (waitingForCatalog) return null;
+  if (waitingForCatalog) return <HomeWaiting />;
   if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
   return (
     <WelcomePage

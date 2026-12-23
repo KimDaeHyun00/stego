@@ -7,6 +7,7 @@ import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
 import { BackgroundThreadContext } from "../components/chat/backgroundThread";
+import { HomeWaiting } from "../components/HomeWaiting";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
@@ -29,7 +30,7 @@ function ChatIndexRouteView() {
   const { environments, isReady } = useEnvironments();
 
   if (authGateState.status === "hosted-static") {
-    if (!isReady) return null;
+    if (!isReady) return <HomeWaiting />;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
@@ -93,10 +94,12 @@ function IndexDraftLanding() {
           }));
         }}
       />
-    ) : null;
+    ) : (
+      <HomeWaiting />
+    );
   }
   // A pending environment cannot prove the workspace is empty.
-  return bootstrapped ? <NoProjectsHero /> : null;
+  return bootstrapped ? <NoProjectsHero /> : <HomeWaiting />;
 }
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {

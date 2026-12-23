@@ -144,6 +144,12 @@ export function BotsPage() {
     (askedTask === null || selectedTaskBelongsElsewhere);
 
   const showsBot = selectedBot !== null && !selectedTaskMissing;
+  const showsStart =
+    environmentId !== null &&
+    query.data !== null &&
+    (bots.length === 0
+      ? canCreate
+      : selectedBot === null && !missingAskedBot && !selectedTaskMissing);
 
   const contentArea = workspaceAreaProps("bots", 1, gt({ context: "workspace area" })`Bots`);
   const onCreated = (bot: Bot) => {
@@ -163,8 +169,8 @@ export function BotsPage() {
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      {/* A bot's own header doubles as the title bar; every other state needs a strip to drag. */}
-      {isElectron && !showsBot ? <WorkspacePageHeader electron /> : null}
+      {/* A bot's header and a start page bring a strip to drag; every other state needs one. */}
+      {isElectron && !showsBot && !showsStart ? <WorkspacePageHeader electron /> : null}
       {environmentId !== null && environment !== null ? (
         <BotConnectionNotice key={environmentId} environment={environment} />
       ) : null}

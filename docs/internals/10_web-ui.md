@@ -56,6 +56,28 @@ them, so a feature names one only for a frame of its own.
 - `html[data-stego-frosted]` is the workspace glass a user can turn off. Every look must also hold
   without it, without `backdrop-filter`, with reduced transparency and in forced colors.
 
+## Start pages
+
+A page on which somebody starts has Stego's own picture behind it: a light behind the edge of a
+planet. It is drawn in CSS from one color, `--horizon-light`, which is cobalt or the accent of a theme
+with colors of its own. The ground keeps the pane's color. Lists, chats and settings stay plain.
+
+- [`HomeBackdrop`](../../apps/web/src/components/HomeBackdrop.tsx) is for a page that fills its pane,
+  with Stego standing on the edge. `HomeHorizon` is for one that goes on below: its parent, such as a
+  row of bots, stands on the edge, and what follows reads on plain ground. Both follow the choice in
+  the appearance settings.
+- Words right on the sky take `data-on-sky`, because the muted colors are made for the pane.
+- [`StartPage`](../../apps/web/src/components/StartPage.tsx) scrolls such a page up behind the window's
+  bar. While its data is on its way, show
+  [`HomeWaiting`](../../apps/web/src/components/HomeWaiting.tsx) and not an empty pane.
+- [`StegoFigure`](../../apps/web/src/components/StegoFigure.tsx) is made of whole pixels. Center it by
+  layout, because a transform blurs it. `busy` is how it shows that something is loading.
+- The loading screen in [`index.html`](../../apps/web/index.html) is the same picture, and the start
+  page carries on where it stopped. `vite.config.ts` writes `Horizon.css` and `StegoFigure.css` into it,
+  so these two know no Tailwind and no token from `index.css`.
+- The desktop app shows a small copy while there is no server to load the client from:
+  [`ConnectingSplash.ts`](../../apps/desktop/src/window/ConnectingSplash.ts).
+
 ## Title row
 
 Everything in the window's top row sits on one line: the rail's logo, the sidebar's buttons, a pane's

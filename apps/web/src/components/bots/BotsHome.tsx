@@ -14,12 +14,13 @@ import { useState } from "react";
 import { botActivity, botRuntimeWaits } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
+import { HomeHorizon } from "../HomeBackdrop";
+import { StartPage } from "../StartPage";
 import { InlineButton } from "../ui/button";
 import { BotHomeComposer } from "./BotHomeComposer";
 import { BotHomeSuggestions } from "./BotHomeSuggestions";
 import { BotHomeUsage } from "./BotHomeUsage";
 import { BotHomeWork } from "./BotHomeWork";
-import { BotPageScroller } from "./BotPageScroller";
 import { botLine } from "./botRecipes";
 import { buildHomeBoard } from "./BotsHome.logic";
 import { readLastBotId, rememberLastBotId } from "./BotsPage";
@@ -88,29 +89,32 @@ export function BotsHome({
   };
 
   return (
-    <BotPageScroller data-bots-home="">
-      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 pt-8 pb-10 sm:px-5 sm:pt-20">
+    <StartPage data-bots-home="">
+      <div className="isolate mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 pt-8 pb-10 sm:px-5 sm:pt-20">
         <div className="flex min-w-0 flex-col gap-5">
           <header className="flex min-w-0 flex-col items-center gap-3 text-center">
-            <BotTeamPicker
-              bots={team}
-              activityByBotId={activityByBotId}
-              pickedBotId={picked?.id ?? null}
-              onPick={(botId) => {
-                setChosenBotId(botId);
-                rememberLastBotId(environmentId, botId);
-              }}
-              onCreate={
-                canCreate
-                  ? () =>
-                      void navigate({
-                        to: "/bots",
-                        search: { environment: environmentId, create: true },
-                        replace: true,
-                      })
-                  : undefined
-              }
-            />
+            <div className="relative w-full">
+              <HomeHorizon underfoot="90%" />
+              <BotTeamPicker
+                bots={team}
+                activityByBotId={activityByBotId}
+                pickedBotId={picked?.id ?? null}
+                onPick={(botId) => {
+                  setChosenBotId(botId);
+                  rememberLastBotId(environmentId, botId);
+                }}
+                onCreate={
+                  canCreate
+                    ? () =>
+                        void navigate({
+                          to: "/bots",
+                          search: { environment: environmentId, create: true },
+                          replace: true,
+                        })
+                    : undefined
+                }
+              />
+            </div>
             {picked === null ? (
               <div className="flex flex-col gap-1.5">
                 <h1 className={headlineClassName}>
@@ -185,6 +189,6 @@ export function BotsHome({
         </BotHomeWork>
         <BotHomeUsage environmentId={environmentId} botsById={botsById} activeBotIds={teamIds} />
       </div>
-    </BotPageScroller>
+    </StartPage>
   );
 }

@@ -18,6 +18,7 @@ import {
   CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
+  homeBackdropOf,
   ProviderProfileMode,
   requiredScopesForProjectMutation,
   requiredScopesForServerSettingsPatch,
@@ -212,18 +213,13 @@ describe("ClientSettings glass workspace", () => {
   });
 });
 
-describe("ClientSettings dusk landscape", () => {
-  it("defaults to off for settings written before it existed", () => {
-    expect(decodeClientSettings({}).duskLandscape).toBe(false);
-  });
+describe("ClientSettings home backdrop", () => {
+  it("keeps the landscape for those who had turned it on, until they pick another", () => {
+    const backdropOf = (saved: object) => homeBackdropOf(decodeClientSettings(saved));
 
-  it("round-trips the opt-in and accepts reset patches", () => {
-    const settings = decodeClientSettings({ duskLandscape: true });
-
-    expect(decodeClientSettings(encodeClientSettings(settings)).duskLandscape).toBe(true);
-    expect(decodeClientSettingsPatch({ duskLandscape: false })).toEqual({
-      duskLandscape: false,
-    });
+    expect(backdropOf({})).toBe("horizon");
+    expect(backdropOf({ duskLandscape: true })).toBe("landscape");
+    expect(backdropOf({ duskLandscape: true, homeBackdrop: "none" })).toBe("none");
   });
 });
 

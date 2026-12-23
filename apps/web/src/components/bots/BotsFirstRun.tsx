@@ -3,9 +3,10 @@ import { T, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { HomeHorizon } from "../HomeBackdrop";
+import { StartPage } from "../StartPage";
 import { ChoiceCard } from "../ui/choice-card";
 import { BotAvatar } from "./BotAvatar";
-import { BotPageScroller } from "./BotPageScroller";
 import { BotTeamFaces, OWN_BOT } from "./BotRecipeList";
 import { BOT_RECIPES, BOT_TEAM_RECIPES, MASTER_RECIPE, type BotRecipe } from "./botRecipes";
 import { BotRoutineClock } from "./BotRoutineClock";
@@ -81,10 +82,13 @@ export function BotsFirstRun({
 }) {
   const resolve = useMessages();
   return (
-    <BotPageScroller>
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-3 pt-8 pb-12 sm:px-5 sm:pt-14">
+    <StartPage>
+      <div className="isolate mx-auto flex w-full max-w-4xl flex-col gap-8 px-3 pt-8 pb-12 sm:px-5 sm:pt-14">
         <header className="flex flex-col items-center gap-4 text-center">
-          <BotAvatar hue={MASTER_RECIPE.avatarHue} large className="size-24" />
+          <div className="relative">
+            <HomeHorizon underfoot="90%" />
+            <BotAvatar hue={MASTER_RECIPE.avatarHue} large className="size-24" />
+          </div>
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl leading-8 font-medium tracking-tight text-balance text-foreground sm:text-2xl sm:leading-9">
               <T>Pick your first bot</T>
@@ -139,6 +143,6 @@ export function BotsFirstRun({
           </div>
         </Section>
       </div>
-    </BotPageScroller>
+    </StartPage>
   );
 }

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
@@ -37,6 +37,7 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
+import { HomeBackdropRow } from "./HomeBackdropRow";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
@@ -120,82 +121,6 @@ function FrostedWorkspacePreview({ enabled }: { enabled: boolean }) {
         className="absolute right-4 top-6 h-0.5 w-3 rounded-full"
         style={{ background: "#66758a" }}
       />
-    </span>
-  );
-}
-
-function DuskLandscapePreview({ enabled }: { enabled: boolean }) {
-  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const skyId = `${id}-sky`;
-  const moonDotsId = `${id}-moon-dots`;
-  const distantDotsId = `${id}-distant-dots`;
-  const nearDotsId = `${id}-near-dots`;
-
-  return (
-    <span
-      aria-hidden="true"
-      className="relative block h-12 w-[5.5rem] shrink-0 overflow-hidden rounded-lg border border-border/60 shadow-xs/5"
-      data-dusk-landscape-preview={enabled ? "on" : "off"}
-    >
-      <svg className="block size-full" viewBox="0 0 88 48">
-        <defs>
-          <linearGradient id={skyId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor={enabled ? "#05070a" : "#101010"} />
-            <stop offset="0.58" stopColor={enabled ? "#08090c" : "#161616"} />
-            <stop offset="1" stopColor={enabled ? "#101216" : "#1c1c1c"} />
-          </linearGradient>
-          <pattern id={moonDotsId} width="2.4" height="2.4" patternUnits="userSpaceOnUse">
-            <circle cx="0.8" cy="0.8" r="0.52" fill={enabled ? "#b9dcff" : "#767676"} />
-          </pattern>
-          <pattern id={distantDotsId} width="2.8" height="2.8" patternUnits="userSpaceOnUse">
-            <circle cx="0.9" cy="0.9" r="0.48" fill={enabled ? "#2f68c4" : "#646464"} />
-          </pattern>
-          <pattern id={nearDotsId} width="2.7" height="2.7" patternUnits="userSpaceOnUse">
-            <circle cx="0.9" cy="0.9" r="0.55" fill={enabled ? "#438cff" : "#707070"} />
-          </pattern>
-        </defs>
-        <rect width="88" height="48" fill={`url(#${skyId})`} />
-        <circle
-          cx="66"
-          cy="18"
-          data-dusk-landscape-moon
-          fill={`url(#${moonDotsId})`}
-          opacity={enabled ? 0.95 : 0.34}
-          r="7.4"
-        />
-        <path
-          d="M0 31L6 28L13 29L21 20L29 27L36 24L44 30L52 26L61 32L70 29L88 31L88 36L0 36Z"
-          fill={`url(#${distantDotsId})`}
-          opacity={enabled ? 0.72 : 0.36}
-        />
-        <path
-          d="M0 36L8 33L17 34L25 30L34 33L43 31L52 35L61 32L72 35L80 33L88 34L88 42L0 42Z"
-          fill={`url(#${nearDotsId})`}
-          opacity={enabled ? 0.82 : 0.4}
-        />
-        <line
-          x1="1"
-          x2="87"
-          y1="38.2"
-          y2="37.4"
-          stroke={enabled ? "#438cff" : "#5f5f5f"}
-          strokeDasharray="0.1 4"
-          strokeLinecap="round"
-          strokeWidth="1"
-          opacity={enabled ? 0.5 : 0.26}
-        />
-        <line
-          x1="1"
-          x2="87"
-          y1="43"
-          y2="42.5"
-          stroke={enabled ? "#2f68c4" : "#555555"}
-          strokeDasharray="0.1 4.5"
-          strokeLinecap="round"
-          strokeWidth="1"
-          opacity={enabled ? 0.36 : 0.2}
-        />
-      </svg>
     </span>
   );
 }
@@ -397,32 +322,7 @@ export function AppearanceSettingsPanel() {
           }
         />
 
-        <SettingsRow
-          {...searchableSetting("dusk-landscape")}
-          details={gt`Dotted blue moon landscape for Code home and new threads. Works with glass.`}
-          mobileInlineControl
-          resetAction={
-            settings.duskLandscape !== DEFAULT_UNIFIED_SETTINGS.duskLandscape ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset dusk landscape to default`}
-                onClick={() =>
-                  updateSettings({ duskLandscape: DEFAULT_UNIFIED_SETTINGS.duskLandscape })
-                }
-              />
-            ) : null
-          }
-          control={
-            <div className="flex items-center gap-3">
-              <DuskLandscapePreview enabled={settings.duskLandscape} />
-              <Switch
-                checked={settings.duskLandscape}
-                onCheckedChange={(checked) => updateSettings({ duskLandscape: Boolean(checked) })}
-                aria-label={gt`Dusk landscape`}
-                data-dusk-setting=""
-              />
-            </div>
-          }
-        />
+        <HomeBackdropRow />
 
         <SettingsRow
           {...searchableSetting("chat-width")}

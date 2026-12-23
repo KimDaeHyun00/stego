@@ -56,7 +56,7 @@ export function BotTeamPicker({
             }
             label={bot.name}
           >
-            <span className="flex scale-65 transition-[scale] duration-350 ease-spring-pop group-hover/bot:scale-75 group-aria-pressed/bot:scale-100 motion-reduce:transition-none">
+            <span className="flex origin-[50%_90%] scale-65 transition-[scale] duration-350 ease-spring-pop group-hover/bot:scale-75 group-aria-pressed/bot:scale-100 motion-reduce:transition-none">
               <BotAvatar
                 hue={bot.avatarHue}
                 activity={activityByBotId.get(bot.id)}
@@ -78,7 +78,7 @@ export function BotTeamPicker({
             }
             label={gt`Create a bot`}
           >
-            <span className="flex size-8 items-center justify-center rounded-full text-icon-muted transition-colors duration-150 group-hover/bot:bg-foreground/6 group-hover/bot:text-foreground motion-reduce:transition-none">
+            <span className="glass-control flex size-8 items-center justify-center rounded-full border text-icon-muted transition-colors duration-150 group-hover/bot:text-foreground motion-reduce:transition-none">
               <PlusIcon aria-hidden className="size-4" />
             </span>
           </SharedTooltipTrigger>

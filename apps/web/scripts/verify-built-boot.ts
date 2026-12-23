@@ -40,8 +40,8 @@ try {
   });
 
   await page.goto(`${origin}/`);
-  // React replaces the static #boot-shell splash when it mounts; showBootError fills it instead.
-  const settled = await page.waitForSelector("#root > :not(#boot-shell), #boot-error-reload", {
+  // The static #boot-shell leaves once React has mounted; showBootError fills it instead.
+  const settled = await page.waitForSelector("#root > *, #boot-error-reload", {
     timeout: timeoutMs,
   });
 

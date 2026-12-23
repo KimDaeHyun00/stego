@@ -372,6 +372,10 @@ export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
 
+/** What stands behind the start screens. */
+export const HomeBackdrop = Schema.Literals(["horizon", "landscape", "none"]);
+export type HomeBackdrop = typeof HomeBackdrop.Type;
+
 /** How wide inline HTML previews grow: "chat" keeps them in the chat column. */
 export const HtmlPreviewWidth = Schema.Literals(["chat", "wide", "full"]);
 export type HtmlPreviewWidth = typeof HtmlPreviewWidth.Type;
@@ -524,6 +528,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   // Named anew when glass became the default: `frostedWorkspace: false` is saved in every install.
   glassWorkspace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // Null until somebody picks one; see `homeBackdropOf`.
+  homeBackdrop: Schema.NullOr(HomeBackdrop).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  // The landscape's own switch, from before there was a choice. Only read, for those who had it on.
   duskLandscape: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
@@ -669,6 +676,12 @@ export const ClientSettingsSchema = Schema.Struct({
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = Schema.decodeSync(ClientSettingsSchema)({});
+
+export function homeBackdropOf(
+  settings: Pick<ClientSettings, "homeBackdrop" | "duskLandscape">,
+): HomeBackdrop {
+  return settings.homeBackdrop ?? (settings.duskLandscape ? "landscape" : "horizon");
+}
 
 const UsageModelTokenPrice = Schema.Number.check(
   Schema.isFinite(),
@@ -2511,7 +2524,7 @@ export const ClientSettingsPatch = Schema.Struct({
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
   glassWorkspace: Schema.optionalKey(Schema.Boolean),
-  duskLandscape: Schema.optionalKey(Schema.Boolean),
+  homeBackdrop: Schema.optionalKey(HomeBackdrop),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),

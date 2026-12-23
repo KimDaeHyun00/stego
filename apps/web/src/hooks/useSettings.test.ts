@@ -155,19 +155,6 @@ describe("persistClientSettingsPatch", () => {
     expect(persistenceMocks.setClientSettings).toHaveBeenNthCalledWith(2, DEFAULT_CLIENT_SETTINGS);
   });
 
-  it("persists duskLandscape opt-in and reset patches in order", async () => {
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
-
-    await persistClientSettingsPatch({ duskLandscape: true });
-    await persistClientSettingsPatch({ duskLandscape: false });
-
-    expect(persistenceMocks.setClientSettings).toHaveBeenNthCalledWith(1, {
-      ...DEFAULT_CLIENT_SETTINGS,
-      duskLandscape: true,
-    });
-    expect(persistenceMocks.setClientSettings).toHaveBeenNthCalledWith(2, DEFAULT_CLIENT_SETTINGS);
-  });
-
   // regression: #35010 a save in one tab reverted settings another tab saved after it loaded
   it("keeps a setting another tab saved after this tab loaded", async () => {
     vi.stubGlobal("window", new EventTarget());

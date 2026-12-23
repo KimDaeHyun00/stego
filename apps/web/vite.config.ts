@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- a plugin hook reads two stylesheets, outside of any Effect.
+import * as NodeFS from "node:fs";
 import * as NodeZlib from "node:zlib";
 
 import { vite as gtCompiler } from "@generaltranslation/compiler";
@@ -386,6 +388,27 @@ function bootstrapTitlePlugin(): Plugin {
   };
 }
 
+// The loading screen shows before any stylesheet has loaded, and it is the picture of the start pages
+// that take over from it. So index.html carries the styles of that picture as well.
+function bootHorizonPlugin(): Plugin {
+  const place = /\/\* @horizon:[^*]*\*\//;
+  return {
+    name: "stego:boot-horizon",
+    transformIndexHtml: {
+      // A build drops the comments from the page's styles right after this.
+      order: "pre",
+      handler(html, { filename }) {
+        if (!filename.endsWith("index.html")) return html;
+        if (!place.test(html)) throw new Error("index.html has no place for the horizon's styles.");
+        const css = ["Horizon.css", "StegoFigure.css"].map((file) =>
+          NodeFS.readFileSync(`${import.meta.dirname}/src/components/${file}`, "utf8"),
+        );
+        return html.replace(place, () => css.join("\n"));
+      },
+    },
+  };
+}
+
 // Allow Tailnet hosts for sharing; Tailscale-controlled DNS prevents attacker rebinding.
 const configuredAllowedHosts = (process.env.STEGO_DEV_ALLOWED_HOSTS ?? "")
   .split(",")
@@ -414,6 +437,7 @@ export default defineConfig(({ command, mode }) => {
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),
+      bootHorizonPlugin(),
       devCompressionPlugin(),
       chunkCycleGuardPlugin(),
       dropUnreferencedAssetsPlugin(),

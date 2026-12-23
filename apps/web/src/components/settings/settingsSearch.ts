@@ -402,12 +402,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "dusk-landscape",
-    title: msg("Dusk landscape"),
+    id: "home-background",
+    title: msg("Home background"),
     to: "/settings/appearance",
     searchTerms: [
       msg(
-        "dusk blue moon mountain dotted halftone streaks landscape artwork code home new thread glass azure",
+        "backdrop wallpaper gradient horizon sunrise light dusk blue moon mountain dotted landscape artwork start screen new thread",
       ),
     ],
   },

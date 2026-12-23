@@ -105,12 +105,15 @@ describe("BotsHome", () => {
     await expect
       .element(screen.getByRole("heading", { level: 1, name: "What should Alpha work on?" }))
       .toBeVisible();
-    const scroller = screen.container.querySelector<HTMLElement>("[data-bots-home] > div");
+    const scroller = screen.container.querySelector<HTMLElement>(
+      "[data-bots-home] [data-slot=scroll-area-viewport]",
+    );
     if (scroller === null) throw new Error("the home has no scroller");
     const toolbarHeight = measureCssLength("var(--workspace-topbar-height)");
     expect(toolbarHeight).toBeGreaterThan(0);
-    // What scrolls stops below the toolbar instead of running under its buttons.
-    expect(scroller.getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbarHeight);
+    // Only the sky runs up behind the toolbar's buttons.
+    const team = screen.getByRole("group", { name: "Choose the bot to assign" });
+    expect(team.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbarHeight);
     expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
   });
 

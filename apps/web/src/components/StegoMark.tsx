@@ -50,7 +50,8 @@ function pixelRuns(rows: readonly string[]) {
   return result;
 }
 
-const STEGO_MARK_RUNS = pixelRuns(STEGO_MARK_ROWS);
+/** The mark, one rectangle for each unbroken row of pixels. */
+export const STEGO_MARK_RUNS = pixelRuns(STEGO_MARK_ROWS);
 
 export function StegoMark(props: SVGProps<SVGSVGElement>) {
   return (

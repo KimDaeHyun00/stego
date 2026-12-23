@@ -27,6 +27,15 @@ The symbol is a side-profile Stegosaurus on a strict pixel grid. Required featur
 
 Use `shape-rendering="crispEdges"` for SVG pixel artwork. Do not round individual pixels.
 
+## Horizon
+
+The picture behind the loading screen and the start pages: one cobalt light low behind the edge of a planet, fine grain in the sky, and Stego on the highest point.
+
+- One light, one hue. A theme with an accent of its own takes that hue in place of cobalt.
+- The ground keeps the interface's own background, so text reads there as it does anywhere else.
+- Stego stands. It does not walk, float, tilt or grow. Its plates take in the light one after the other, quickly while something loads and slowly while nothing does.
+- The light travels along the edge too slowly to be noticed at once. With reduced motion everything holds still.
+
 ## Asset inventory
 
 | File                             | Purpose                                                |

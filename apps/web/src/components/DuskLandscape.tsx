@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { useClientSettings } from "~/hooks/useSettings";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
 import "./DuskLandscape.css";
 
@@ -560,7 +560,8 @@ function ContourDotPaths({
   return <DotStrokePaths paths={paths} prefix={prefix} tones={CONTOUR_TONES} opacity={opacity} />;
 }
 
-function DuskLandscape() {
+/** A dotted landscape under a blue moon, for those who picked it. */
+export function DuskLandscape() {
   const idPrefix = useId().replaceAll(":", "");
   const [artwork] = useState(createDuskArtwork);
   const {
@@ -585,7 +586,7 @@ function DuskLandscape() {
   const shoreDotsId = `${idPrefix}-dusk-shore-dots`;
 
   return (
-    <div aria-hidden="true" data-stego-dusk-art="">
+    <div ref={observeVisibleAnimation} aria-hidden="true" data-stego-dusk-art="">
       <div data-dusk-sun="">
         <svg
           fill="none"
@@ -676,9 +677,4 @@ function DuskLandscape() {
       </svg>
     </div>
   );
-}
-
-/** The landscape behind a start page, for those who turned it on. */
-export function DuskBackdrop() {
-  return useClientSettings((settings) => settings.duskLandscape) ? <DuskLandscape /> : null;
 }

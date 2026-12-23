@@ -1,4 +1,5 @@
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
+import type { CSSProperties } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -24,6 +25,7 @@ function ScrollArea({
   children,
   scrollFade = false,
   scrollFadePadding = true,
+  scrollFadeBar,
   scrollbarGutter = false,
   hideScrollbars = false,
   chainVerticalScroll = false,
@@ -35,6 +37,8 @@ function ScrollArea({
 }: ScrollAreaPrimitive.Root.Props & {
   scrollFade?: boolean;
   scrollFadePadding?: boolean;
+  /** Height of a bar whose buttons float over the top. What scrolls up is gone before it meets them. */
+  scrollFadeBar?: string | undefined;
   scrollbarGutter?: boolean;
   hideScrollbars?: boolean;
   chainVerticalScroll?: boolean;
@@ -72,11 +76,17 @@ function ScrollArea({
             "mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] focus-visible:mask-none [--fade-size:1.5rem]",
           scrollFade && scrollFadePadding && "scroll-p-[var(--fade-size)]",
           scrollFade && !scrollFadePadding && "has-focus-visible:mask-none",
+          scrollFade &&
+            scrollFadeBar !== undefined &&
+            "scroll-pt-[var(--fade-bar)] mask-t-from-[calc(100%-min(1.2*var(--fade-bar),var(--scroll-area-overflow-y-start)))] mask-t-to-[calc(100%-min(1.2*var(--fade-bar),var(--scroll-area-overflow-y-start))*0.6)]",
           scrollbarGutter && "scrollbar-gutter-stable",
           hideScrollbars &&
             "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         )}
         data-slot="scroll-area-viewport"
+        {...(scrollFadeBar === undefined
+          ? {}
+          : { style: { "--fade-bar": scrollFadeBar } as CSSProperties })}
       >
         {observeContent ? (
           // Base UI only observes content resizes through Content; minWidth overrides its fit-content default.

@@ -104,54 +104,26 @@ it("toggles Frosted workspace from the keyboard, previews the state, and resets 
   await expect.element(page.getByText(/100% stays fully opaque/)).toBeVisible();
 });
 
-it("toggles Dusk landscape from the keyboard, previews the state, and resets it", async () => {
+it("picks a home background from the keyboard and resets it", async () => {
   using _settings = useRealClientSettings();
   await page.viewport(390, 720);
   await using screen = await render(appearancePanel());
 
-  const toggle = screen.getByRole("switch", { name: "Dusk landscape" });
-  const preview = () => screen.container.querySelector("[data-dusk-landscape-preview]");
-  const moon = () => screen.container.querySelector("[data-dusk-landscape-moon]");
-  await expect.element(screen.getByRole("heading", { name: "Dusk landscape" })).toBeVisible();
-  expect(screen.container.textContent).not.toContain("Dotted blue moon landscape");
-  expect(screen.container.textContent).not.toContain("Works with glass");
-  await expect.element(toggle).not.toBeChecked();
-  expect(toggle.element().getAttribute("data-dusk-setting")).toBe("");
-  expect(preview()?.getAttribute("data-dusk-landscape-preview")).toBe("off");
-  expect(moon()?.getAttribute("opacity")).toBe("0.34");
+  const horizon = screen.getByRole("radio", { name: "Horizon" });
+  await expect.element(horizon).toBeChecked();
+  const row = screen.container.querySelector<HTMLElement>("#home-background")!;
+  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
 
-  const row = screen.container.querySelector<HTMLElement>("#dusk-landscape");
-  expect(row).not.toBeNull();
-  expect(row!.getBoundingClientRect().width).toBeLessThanOrEqual(390);
-  expect(row!.scrollWidth).toBeLessThanOrEqual(row!.clientWidth + 1);
-  const titleBox = screen
-    .getByRole("heading", { name: "Dusk landscape" })
-    .element()
-    .getBoundingClientRect();
-  const toggleBox = toggle.element().getBoundingClientRect();
-  expect(toggleBox.left).toBeGreaterThan(titleBox.left);
-  expect(Math.abs(toggleBox.top - titleBox.top)).toBeLessThan(24);
+  horizon.element().focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(screen.getByRole("radio", { name: "Landscape" })).toBeChecked();
+  await vi.waitFor(() => expect(readBrowserClientSettings()?.homeBackdrop).toBe("landscape"));
 
-  toggle.element().focus();
-  await userEvent.keyboard(" ");
-  await expect.element(toggle).toBeChecked();
-  expect(preview()?.getAttribute("data-dusk-landscape-preview")).toBe("on");
-  expect(moon()?.getAttribute("opacity")).toBe("0.95");
-  await vi.waitFor(() => expect(readBrowserClientSettings()?.duskLandscape).toBe(true));
-
-  const reset = screen.getByRole("button", { name: "Reset dusk landscape to default" });
-  await expect.element(reset).toBeVisible();
+  const reset = screen.getByRole("button", { name: "Reset home background to default" });
   await userEvent.click(reset);
-  await expect.element(toggle).not.toBeChecked();
-  expect(preview()?.getAttribute("data-dusk-landscape-preview")).toBe("off");
-  await vi.waitFor(() => expect(readBrowserClientSettings()?.duskLandscape).toBe(false));
+  await expect.element(horizon).toBeChecked();
+  await vi.waitFor(() => expect(readBrowserClientSettings()?.homeBackdrop).toBe("horizon"));
   await expect.element(reset).not.toBeInTheDocument();
-
-  const details = screen.getByRole("button", { name: "Dusk landscape details" });
-  details.element().focus();
-  await userEvent.keyboard("{Enter}");
-  await expect.element(page.getByText(/Dotted blue moon landscape/)).toBeVisible();
-  await expect.element(page.getByText(/Works with glass/)).toBeVisible();
 });
 
 it("opens math rendering details from the keyboard", async () => {

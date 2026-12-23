@@ -323,6 +323,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-step-in: step-in 180ms ease-out;
   /* A label that takes the place of another one, such as a bot's next step. */
   --animate-label-in: label-in 260ms var(--ease-drawer);
+  /* What a page says only once a wait is long enough to notice. */
+  --animate-late-in: late-in 300ms 900ms ease-out backwards;
   /* A character that was just picked; the keyframes live with the character. */
   --animate-hop: stego-hop 900ms ease-out;
   --color-warning-foreground: var(--warning-foreground);
@@ -452,6 +454,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     from {
       opacity: 0;
       translate: 0 0.35em;
+    }
+  }
+  @keyframes late-in {
+    from {
+      opacity: 0;
     }
   }
   @keyframes status-ping {
@@ -3450,6 +3457,14 @@ html[data-stego-frosted="true"]
   ) {
   background-color: transparent;
   background-image: none;
+}
+
+/* Words right on the sky of a start page. The muted colors are made for the pane, not for that. */
+[data-home-backdrop="horizon"] ~ [data-on-sky],
+[data-workspace-area]:has(> [data-home-backdrop="horizon"]) ~ * [data-on-sky] {
+  --contrast-muted-foreground: color-mix(in oklab, var(--contrast-foreground) 84%, transparent);
+  --contrast-secondary-label: var(--contrast-muted-foreground);
+  --contrast-icon-muted: var(--contrast-muted-foreground);
 }
 
 @media (min-width: 48rem) {

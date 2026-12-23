@@ -21,7 +21,7 @@ import { m, type MessageResolver } from "../../i18n/messages";
 export function PairingPendingSurface() {
   const gt = useGT();
   return (
-    <StandalonePage>
+    <StandalonePage busy>
       <StandalonePageHeader
         title={gt`Pairing with this environment`}
         description={gt`Validating the pairing link and preparing your session.`}

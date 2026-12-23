@@ -45,7 +45,6 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { MOBILE_APP_URL } from "../../branding";
-import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
@@ -117,7 +116,10 @@ import {
   SetupAgentRow,
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
+import { HomeHorizon } from "../HomeBackdrop";
 import { ACPRegistryIcon } from "../Icons";
+import { StartPage } from "../StartPage";
+import { StegoFigure } from "../StegoFigure";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -125,7 +127,6 @@ import { QRCodeSvg } from "../ui/qr-code";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -306,75 +307,71 @@ export function WelcomePage({
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
-        {isElectron ? <WorkspacePageHeader electron /> : null}
-        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
-            <AgentsSection
-              environmentId={environmentId}
-              label={label}
-              isPrimary={isPrimary}
-              setupInstanceId={setupInstanceId}
-              onImportSourceEnabled={() => scans[0]?.refresh()}
-            />
-            {projectsOpen ? (
-              <div id={`projects:${environmentId}`}>
-                {scanRequested ? (
-                  <ProjectsSection
-                    environmentId={environmentId}
-                    scan={scans[0]}
-                    projectImport={projectImport}
-                    isImporting={isImporting}
-                    initiallyReviewing={reviewProjects}
-                  />
-                ) : (
-                  <FindProjectsSection
-                    environmentId={environmentId}
-                    disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
-                  />
-                )}
-              </div>
-            ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
-                <span />
+      <StartPage standalone className="bg-background">
+        <div className="isolate mx-auto flex w-full max-w-3xl flex-1 flex-col px-6 pt-12 pb-8 sm:pt-20">
+          <AgentsSection
+            environmentId={environmentId}
+            label={label}
+            isPrimary={isPrimary}
+            setupInstanceId={setupInstanceId}
+            onImportSourceEnabled={() => scans[0]?.refresh()}
+          />
+          {projectsOpen ? (
+            <div id={`projects:${environmentId}`}>
+              {scanRequested ? (
+                <ProjectsSection
+                  environmentId={environmentId}
+                  scan={scans[0]}
+                  projectImport={projectImport}
+                  isImporting={isImporting}
+                  initiallyReviewing={reviewProjects}
+                />
               ) : (
-                <span className="text-sm text-muted-foreground/60">
-                  {gt`Projects · after your first agent is ready`}
-                </span>
+                <FindProjectsSection
+                  environmentId={environmentId}
+                  disabled={isImporting}
+                  onFind={() => setScanRequested(true)}
+                />
               )}
-              <div className="flex items-center gap-3">
-                {agentReady ? null : (
-                  <InlineButton tone="muted" disabled={isImporting} onClick={start}>
-                    <T>Start without an agent</T>
-                  </InlineButton>
-                )}
-                <Button disabled={!agentReady || isImporting} onClick={start}>
-                  {isImporting
-                    ? selected.length > 0
-                      ? gt`Importing…`
-                      : gt`Starting…`
-                    : newCount > 0
-                      ? gt`${plural(
-                          { count: newCount },
-                          {
-                            one: part`Import ${{ count: newCount }} project and start`,
-                            other: part`Import ${{ count: newCount }} projects and start`,
-                          },
-                        )}`
-                      : selected.length > 0
-                        ? gt`Import threads and start`
-                        : gt({ context: "verb, finishes setup" })`Start`}
-                </Button>
-              </div>
             </div>
-            <TelemetryNotice environmentId={environmentId} />
+          ) : null}
+          {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            {projectsOpen ? (
+              <span />
+            ) : (
+              <span className="text-sm text-muted-foreground/60">
+                {gt`Projects · after your first agent is ready`}
+              </span>
+            )}
+            <div className="flex items-center gap-3">
+              {agentReady ? null : (
+                <InlineButton tone="muted" disabled={isImporting} onClick={start}>
+                  <T>Start without an agent</T>
+                </InlineButton>
+              )}
+              <Button disabled={!agentReady || isImporting} onClick={start}>
+                {isImporting
+                  ? selected.length > 0
+                    ? gt`Importing…`
+                    : gt`Starting…`
+                  : newCount > 0
+                    ? gt`${plural(
+                        { count: newCount },
+                        {
+                          one: part`Import ${{ count: newCount }} project and start`,
+                          other: part`Import ${{ count: newCount }} projects and start`,
+                        },
+                      )}`
+                    : selected.length > 0
+                      ? gt`Import threads and start`
+                      : gt({ context: "verb, finishes setup" })`Start`}
+              </Button>
+            </div>
           </div>
+          <TelemetryNotice environmentId={environmentId} />
         </div>
-      </div>
+      </StartPage>
     </SidebarInset>
   );
 }
@@ -382,13 +379,15 @@ export function WelcomePage({
 /** A bright first sentence and a muted second one, as on the phone's Welcome. */
 function WelcomeHeadline({
   readyCount,
+  checking,
   label,
   action,
 }: {
   readonly readyCount: number;
+  readonly checking: boolean;
   // Another computer's name; the primary computer needs none.
   readonly label: string | null;
-  // Sits at the end of the headline, such as Set up all.
+  // Sits below the headline, such as Set up all.
   readonly action: ReactNode;
 }) {
   const gt = useGT();
@@ -411,12 +410,16 @@ function WelcomeHeadline({
           gt`Install, sign in, paste a code.`,
         ];
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+    <header className="flex flex-col items-center gap-5 text-center">
+      <div className="relative">
+        <HomeHorizon underfoot="100%" />
+        <StegoFigure busy={checking} />
+      </div>
+      <h1 className="text-2xl font-semibold tracking-tight text-balance text-foreground">
         {bright} <span className="text-muted-foreground">{muted}</span>
       </h1>
       {action}
-    </div>
+    </header>
   );
 }
 
@@ -424,7 +427,7 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
   const messages = useMessages();
   const telemetryOff = managedTelemetryOffMessage(useManagedPolicy(environmentId), messages);
   return (
-    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
+    <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground">
       {telemetryOff === undefined ? (
         <T>
           Stego collects pseudonymous product usage data to improve the app. To opt out, see the{" "}
@@ -745,6 +748,7 @@ function AgentsSection({
     <>
       <WelcomeHeadline
         readyCount={readyCount}
+        checking={checking}
         label={isPrimary ? null : label}
         action={
           toSetUp.length > 1 ? (

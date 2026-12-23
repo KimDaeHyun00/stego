@@ -9,6 +9,7 @@ import { APP_DISPLAY_NAME, DESKTOP_DOWNLOAD_URL } from "~/branding";
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
+import { HomeBackdrop } from "./HomeBackdrop";
 import { InstallT3Commands } from "./InstallT3Commands";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
 import { useStegoConnectAuthPrompt } from "./clerk/useStegoConnectAuthPrompt";
@@ -25,8 +26,12 @@ export function HostedEmptyState() {
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
-        <WorkspacePageHeader electron={isElectron} className="border-b border-border">
+      <div
+        data-no-projects-pane
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      >
+        <HomeBackdrop />
+        <WorkspacePageHeader data-on-sky="" electron={isElectron} className="relative">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-foreground md:text-muted-foreground">
               {APP_DISPLAY_NAME}
@@ -34,33 +39,41 @@ export function HostedEmptyState() {
           </div>
         </WorkspacePageHeader>
 
-        <Empty className="flex-1">
-          <EmptyHeader>
-            <EmptyTitle>
-              {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
-            </EmptyTitle>
-            <EmptyDescription>
-              {localEnvironmentOff ? (
-                <T>Turn it back on, or connect a different computer.</T>
-              ) : cloudEnabled ? (
-                <T>Your agents run on your computer.</T>
-              ) : (
-                <T>Your agents run on your computer. Start Stego there first.</T>
-              )}
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            {localEnvironmentOff ? (
-              <Button render={<Link to="/settings/connections" />} size="sm">
-                <T>Open Environments</T>
-              </Button>
-            ) : (
-              <ol className="w-full space-y-4 text-left">
-                {cloudEnabled ? <StegoConnectSteps /> : <PairingSteps />}
-              </ol>
-            )}
-          </EmptyContent>
-        </Empty>
+        <div
+          data-on-sky=""
+          className="relative min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both"
+        >
+          {/* It keeps clear of the ground, where Stego stands. */}
+          <div className="flex min-h-full flex-col md:pb-36">
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>
+                  {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {localEnvironmentOff ? (
+                    <T>Turn it back on, or connect a different computer.</T>
+                  ) : cloudEnabled ? (
+                    <T>Your agents run on your computer.</T>
+                  ) : (
+                    <T>Your agents run on your computer. Start Stego there first.</T>
+                  )}
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                {localEnvironmentOff ? (
+                  <Button render={<Link to="/settings/connections" />} size="sm">
+                    <T>Open Environments</T>
+                  </Button>
+                ) : (
+                  <ol className="dialog-glass w-full space-y-4 rounded-2xl border p-5 text-left">
+                    {cloudEnabled ? <StegoConnectSteps /> : <PairingSteps />}
+                  </ol>
+                )}
+              </EmptyContent>
+            </Empty>
+          </div>
+        </div>
       </div>
     </SidebarInset>
   );

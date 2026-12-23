@@ -91,12 +91,12 @@ describe("searchSettings", () => {
     expect(searchSettings("blue ice").map((item) => item.id)).toContain("frosted-workspace");
   });
 
-  it("finds the dusk landscape setting in Appearance", () => {
-    expect(searchSettings("dusk")[0]).toMatchObject({
-      id: "dusk-landscape",
+  it("finds the home background in Appearance, also by its old name", () => {
+    expect(searchSettings("home background")[0]).toMatchObject({
+      id: "home-background",
       to: "/settings/appearance",
     });
-    expect(searchSettings("blue moon").map((item) => item.id)).toContain("dusk-landscape");
+    expect(searchSettings("dusk landscape").map((item) => item.id)).toContain("home-background");
   });
 
   it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {

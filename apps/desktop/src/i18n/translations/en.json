@@ -106,6 +106,8 @@
   "5fc83e63e028cfed": "Browser preview",
   "9a977b37cce7d9ea": "Unnamed passkey",
   "8cfcc2b2943aae3e": "Choose a passkey",
+  "92ac186efbb7fe72": "Connecting to WSL…",
+  "789569740dc5c777": ["Upgrading database (", ["current"], " of ", ["total"], ")"],
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
   "401d077e95c45668": "You're up to date!",

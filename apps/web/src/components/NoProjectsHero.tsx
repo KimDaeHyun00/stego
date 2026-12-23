@@ -7,8 +7,7 @@ import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { DuskBackdrop } from "./DuskLandscape";
-import { StegoMark } from "./StegoMark";
+import { HomeBackdrop } from "./HomeBackdrop";
 import { AgentInboxDecisionCue } from "./sidebar/AgentInbox";
 import { useAgentInboxGroups } from "./sidebar/AgentInboxData";
 import { Button, InlineButton } from "./ui/button";
@@ -36,13 +35,12 @@ export function NoProjectsHero() {
         data-no-projects-pane
         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
       >
-        <DuskBackdrop />
+        <HomeBackdrop />
         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
         {isElectron ? <WorkspacePageHeader electron /> : null}
-        <Empty size="hero" className="relative z-10 flex-1">
+        <Empty data-on-sky="" size="hero" className="relative z-10 flex-1">
           <div className="w-full max-w-md px-6 py-10">
             <EmptyHeader className="w-full max-w-sm">
-              <StegoMark className="mx-auto mb-5 size-12 text-foreground" />
               <EmptyTitle>
                 <T>What should we work on?</T>
               </EmptyTitle>
@@ -55,7 +53,7 @@ export function NoProjectsHero() {
               </EmptyDescription>
             </EmptyHeader>
             <AgentInboxDecisionCue className="mt-5" groups={inboxGroups} />
-            <div className="mt-8 flex w-full flex-col items-center gap-3 border-t border-border/70 pt-6 text-sm">
+            <div className="mt-7 flex w-full flex-col items-center gap-3 text-sm">
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:justify-center">
                 <Button
                   className="w-full sm:w-auto"

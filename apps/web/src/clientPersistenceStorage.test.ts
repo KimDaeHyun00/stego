@@ -76,25 +76,4 @@ describe("clientPersistenceStorage", () => {
       JSON.parse(testWindow.localStorage.getItem("t3code:client-settings:v1") ?? "{}"),
     ).toMatchObject({ glassWorkspace: false });
   });
-
-  it("decodes settings saved before duskLandscape existed as off", async () => {
-    const testWindow = getTestWindow();
-    testWindow.localStorage.setItem("t3code:client-settings:v1", '{"wordWrap":false}');
-    const { readBrowserClientSettings } = await import("./clientPersistenceStorage");
-
-    expect(readBrowserClientSettings()?.duskLandscape).toBe(false);
-  });
-
-  it("round-trips duskLandscape through browser persistence", async () => {
-    const testWindow = getTestWindow();
-    const { readBrowserClientSettings, writeBrowserClientSettings } =
-      await import("./clientPersistenceStorage");
-
-    writeBrowserClientSettings({ ...DEFAULT_CLIENT_SETTINGS, duskLandscape: true });
-
-    expect(readBrowserClientSettings()?.duskLandscape).toBe(true);
-    expect(
-      JSON.parse(testWindow.localStorage.getItem("t3code:client-settings:v1") ?? "{}"),
-    ).toMatchObject({ duskLandscape: true });
-  });
 });
