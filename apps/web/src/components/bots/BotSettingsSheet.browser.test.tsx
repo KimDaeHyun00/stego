@@ -277,6 +277,12 @@ async function mountRoutes(bot: Bot): Promise<Screen> {
   return screen;
 }
 
+/** The picker stays open for the effort levels; Escape closes it and leaves the form alone. */
+async function closePicker() {
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("option").first()).not.toBeInTheDocument();
+}
+
 describe("BotSettingsSheet worker routing", () => {
   it("adds a worker route with a pool selection and sends swarmRoutes to updateBot", async () => {
     reset();
@@ -322,6 +328,7 @@ describe("BotSettingsSheet worker routing", () => {
     const modelOption = page.getByRole("option", { name: /Claude Opus 4\.6/ });
     await expect.element(modelOption).toBeVisible();
     await user.click(modelOption);
+    await closePicker();
 
     await user.click(screen.getByRole("button", { name: "Save route" }));
 
@@ -360,6 +367,7 @@ describe("BotSettingsSheet worker routing", () => {
     await user.click(pickerTrigger);
     await user.click(page.getByRole("button", { name: "Claude Opus Pool" }));
     await user.click(page.getByRole("option", { name: /Claude Opus 4\.6/ }));
+    await closePicker();
 
     await user.click(screen.getByRole("button", { name: "Save route" }));
 
@@ -414,6 +422,7 @@ describe("BotSettingsSheet worker routing", () => {
     await user.click(page.getByRole("button", { name: "Codex" }));
     await user.click(page.getByRole("button", { name: "Team Codex Pool" }));
     await user.click(page.getByRole("option", { name: /GPT-5\.4/ }));
+    await closePicker();
 
     await user.click(screen.getByRole("button", { name: "Save route" }));
     expect(state.updateCalls).toHaveLength(0);

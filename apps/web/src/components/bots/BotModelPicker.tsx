@@ -205,6 +205,7 @@ export function BotModelPicker({
   disabled,
   open,
   framed = false,
+  popupSide = framed ? "bottom" : "top",
   onOpenChange,
   onChange,
 }: {
@@ -214,6 +215,8 @@ export function BotModelPicker({
   readonly disabled?: boolean;
   /** Draws the outline of a select, for forms where bare text would not look like a control. */
   readonly framed?: boolean;
+  /** A field in a form opens below itself; the composer and what stands on it open above. */
+  readonly popupSide?: "top" | "bottom";
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly onChange: (selection: ModelSelection | null) => void;
@@ -324,6 +327,7 @@ export function BotModelPicker({
       isComposerOwned={false}
       compact={false}
       popupAlign="end"
+      popupSide={popupSide}
       open={isOpen}
       onOpenChange={handleOpenChange}
       {...(disabled === true ? { disabled } : {})}

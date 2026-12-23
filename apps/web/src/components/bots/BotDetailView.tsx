@@ -999,6 +999,7 @@ ${starter}`,
                     picker={
                       <BotModelPicker
                         framed
+                        popupSide="top"
                         environmentId={environmentId}
                         projectId={bot.projectId}
                         value={bot.modelSelection}
