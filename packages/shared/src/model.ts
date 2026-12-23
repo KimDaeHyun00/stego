@@ -1,4 +1,6 @@
 import {
+  AUTO_COMPACT_WINDOW_DEFAULT_VALUE,
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   type CustomModelSetting,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
@@ -124,14 +126,22 @@ export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection
  * `fastMode: false` for models with a fast toggle while mobile omits it, so off counts as unset.
  */
 export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelSelection): boolean {
-  const withoutFastModeOff = (selection: ModelSelection) => {
+  const withoutImplicitDefaults = (selection: ModelSelection) => {
     const fastMode = selection.options?.find((option) => option.id === "fastMode");
+    const autoCompact = selection.options?.find(
+      (option) => option.id === AUTO_COMPACT_WINDOW_OPTION_ID,
+    );
     return createModelSelection(
       selection.instanceId,
       selection.model,
       [
-        ...(selection.options?.filter((option) => option.id !== "fastMode") ?? []),
+        ...(selection.options?.filter(
+          (option) => option.id !== "fastMode" && option.id !== AUTO_COMPACT_WINDOW_OPTION_ID,
+        ) ?? []),
         ...(fastMode !== undefined && fastMode.value !== false ? [fastMode] : []),
+        ...(autoCompact !== undefined && autoCompact.value !== AUTO_COMPACT_WINDOW_DEFAULT_VALUE
+          ? [autoCompact]
+          : []),
       ],
       selection.poolId,
       selection.chainId !== undefined
@@ -139,7 +149,7 @@ export function draftModelPickMatchesThread(pick: ModelSelection, thread: ModelS
         : undefined,
     );
   };
-  return modelSelectionsEqual(withoutFastModeOff(pick), withoutFastModeOff(thread));
+  return modelSelectionsEqual(withoutImplicitDefaults(pick), withoutImplicitDefaults(thread));
 }
 
 /** Cursor ACP can default Fast to true; T3 requires a user selection. */
@@ -368,6 +378,12 @@ export function buildProviderOptionSelectionsFromDescriptors(
 
   for (const descriptor of descriptors) {
     const value = getProviderOptionCurrentValue(descriptor);
+    if (
+      descriptor.id === AUTO_COMPACT_WINDOW_OPTION_ID &&
+      value === AUTO_COMPACT_WINDOW_DEFAULT_VALUE
+    ) {
+      continue;
+    }
     if (typeof value === "string" || typeof value === "boolean") {
       nextSelections.push({ id: descriptor.id, value });
     }

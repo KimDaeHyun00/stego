@@ -4,7 +4,11 @@ import {
   isReasoningControl,
   selectableProviderOptionChoices,
 } from "@stego-dev/client-runtime/model-traits";
-import type { ProviderOptionDescriptor, RuntimeMode } from "@stego-dev/contracts";
+import {
+  AUTO_COMPACT_WINDOW_DEFAULT_VALUE,
+  type ProviderOptionDescriptor,
+  type RuntimeMode,
+} from "@stego-dev/contracts";
 import type { EffortDisplay } from "@stego-dev/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@stego-dev/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -138,7 +142,7 @@ export function describeComposerEffort(
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
   const fast = display.speedLabel === "Fast" || display.speedLabel === "Ultrafast";
-  // Agent options such as modes live in the picker; the trigger adds only the context window.
+  // Agent options such as modes live in the picker; the trigger adds context window or explicit auto-compact.
   const contextWindow =
     visibility.contextWindowDescriptor &&
     getProviderOptionCurrentLabel(
@@ -146,7 +150,25 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
+  const autoCompactValue = visibility.autoCompactWindowDescriptor
+    ? getDescriptorStringValue(
+        visibility.autoCompactWindowDescriptor,
+        modelSelection,
+        traits.reportedModelSelection,
+      )
+    : null;
+  const autoCompactBadge =
+    visibility.autoCompactWindowDescriptor &&
+    autoCompactValue !== null &&
+    autoCompactValue !== AUTO_COMPACT_WINDOW_DEFAULT_VALUE
+      ? getProviderOptionCurrentLabel(
+          visibility.autoCompactWindowDescriptor,
+          modelSelection,
+          traits.reportedModelSelection,
+        )
+      : null;
+  const secondaryContextLabel = contextWindow ?? autoCompactBadge;
+  if (!word && !glyph && !fast && !display.ultracode && !secondaryContextLabel)
     return { suffix: null, detail: display.label };
   return {
     detail: display.label,
@@ -169,14 +191,14 @@ export function describeComposerEffort(
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
-        {contextWindow ? (
+        {secondaryContextLabel ? (
           <span
             // A label, so icon-only footers drop it; compacted rows drop it before the model.
             data-composer-control-label
             data-composer-secondary-trait
             className="max-w-24 truncate text-xs"
           >
-            {contextWindow}
+            {secondaryContextLabel}
           </span>
         ) : null}
       </span>

@@ -42,6 +42,7 @@ import {
   type CodexRateLimitSnapshot,
 } from "../../provider/codexUsageLimits.ts";
 import {
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   type AgentFeedbackMode,
   CodexSettings,
   defaultInstanceIdForDriver,
@@ -49,6 +50,7 @@ import {
   type OrchestrationV2GoalCommand,
   mcpServerVariableRecord,
   OrchestrationV2ProviderGoal,
+  parseAutoCompactWindowValue,
   parseGoalCommand,
   ProviderDriverKind,
   ProviderMcpSignInError,
@@ -304,27 +306,43 @@ function codexPermissionsApprovalPrompt(
   return [...lines].join("\n") || undefined;
 }
 
+function codexAutoCompactTokenLimit(
+  modelSelection: Pick<ModelSelection, "options"> | null | undefined,
+  settings: Pick<CodexSettings, "autoCompactWindow"> | null | undefined,
+): number | undefined {
+  const fromSelection = parseAutoCompactWindowValue(
+    modelSelection?.options?.find((option) => option.id === AUTO_COMPACT_WINDOW_OPTION_ID)?.value,
+  );
+  if (fromSelection === "off") return undefined;
+  if (typeof fromSelection === "number") return fromSelection;
+  const fromSettings = parseAutoCompactWindowValue(settings?.autoCompactWindow);
+  return typeof fromSettings === "number" ? fromSettings : undefined;
+}
+
 export function normalizeCodexThreadLoadModelSelection(selection: ModelSelection): ModelSelection {
   // Codex applies effort on turn/start; resume discards its pinned request effort.
   const { options, ...rest } = selection;
-  const loadOptions = options?.filter((option) => option.id !== "reasoningEffort");
+  const loadOptions = options?.filter(
+    (option) => option.id !== "reasoningEffort" && option.id !== AUTO_COMPACT_WINDOW_OPTION_ID,
+  );
   return { ...rest, ...(loadOptions?.length ? { options: loadOptions } : {}) };
 }
 
-// Reasoning-effort changes preserve the tokenizer and context window; other changes need fresh telemetry.
+// Reasoning-effort and auto-compact changes preserve the tokenizer and context window; other changes need fresh telemetry.
 export function canReuseCodexContextUsage(previous: ModelSelection, next: ModelSelection): boolean {
-  return modelSelectionsEqual(
-    {
-      ...previous,
-      options: (previous.options ?? []).filter((option) => option.id !== "reasoningEffort"),
-    },
-    { ...next, options: (next.options ?? []).filter((option) => option.id !== "reasoningEffort") },
-  );
+  const stripLocalOptions = (selection: ModelSelection) => ({
+    ...selection,
+    options: (selection.options ?? []).filter(
+      (option) => option.id !== "reasoningEffort" && option.id !== AUTO_COMPACT_WINDOW_OPTION_ID,
+    ),
+  });
+  return modelSelectionsEqual(stripLocalOptions(previous), stripLocalOptions(next));
 }
 
 export function codexProviderTurnTokenUsage(
   tokenUsage: CodexSchema.V2ThreadTokenUsageUpdatedNotification["tokenUsage"],
   updatedAt: string,
+  autoCompactThreshold?: number | undefined,
 ) {
   return {
     usedTokens: Math.max(0, tokenUsage.last.totalTokens),
@@ -333,6 +351,7 @@ export function codexProviderTurnTokenUsage(
     cachedInputTokens: Math.max(0, tokenUsage.last.cachedInputTokens),
     outputTokens: Math.max(0, tokenUsage.last.outputTokens),
     reasoningOutputTokens: Math.max(0, tokenUsage.last.reasoningOutputTokens),
+    ...(autoCompactThreshold === undefined ? {} : { autoCompactThreshold }),
     updatedAt,
   };
 }
@@ -1779,6 +1798,7 @@ function codexThreadRuntimeParams(input: {
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly reasoningEffort?: string | undefined;
+  readonly autoCompactTokenLimit?: number | undefined;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1802,6 +1822,9 @@ function codexThreadRuntimeParams(input: {
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),
+      ...(input.autoCompactTokenLimit === undefined
+        ? {}
+        : { model_auto_compact_token_limit: input.autoCompactTokenLimit }),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -5912,6 +5935,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 tokenUsage: codexProviderTurnTokenUsage(
                   payload.tokenUsage,
                   DateTime.formatIso(now),
+                  codexAutoCompactTokenLimit(context.input.modelSelection, adapterOptions.settings),
                 ),
               },
             });
@@ -9115,6 +9139,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       modelSelection: threadInput.modelSelection,
                       runtimePolicy: threadInput.runtimePolicy,
                       reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+                      autoCompactTokenLimit: codexAutoCompactTokenLimit(
+                        threadInput.modelSelection,
+                        adapterOptions.settings,
+                      ),
                     }),
                     threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                       ? "subagent"
@@ -9163,6 +9191,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   stdioMcpServers,
+                  autoCompactTokenLimit: codexAutoCompactTokenLimit(
+                    threadInput.modelSelection,
+                    adapterOptions.settings,
+                  ),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {
@@ -10397,6 +10429,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   stdioMcpServers,
+                  autoCompactTokenLimit: codexAutoCompactTokenLimit(
+                    threadInput.modelSelection,
+                    adapterOptions.settings,
+                  ),
                   ...(threadInput.modelSelection === undefined
                     ? {}
                     : {

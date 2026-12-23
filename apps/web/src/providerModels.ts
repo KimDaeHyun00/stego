@@ -1,4 +1,6 @@
 import {
+  AUTO_COMPACT_WINDOW_DESCRIPTOR,
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
@@ -98,6 +100,18 @@ export function getProviderModelCapabilities(
     return caps;
   }
   return withoutPlanAgentOption(caps);
+}
+
+/** Appends Stego's shared auto-compact limit descriptor for composer and bot pickers. */
+export function withAutoCompactWindowCapability(caps: ModelCapabilities): ModelCapabilities {
+  const descriptors = caps.optionDescriptors ?? [];
+  if (descriptors.some((descriptor) => descriptor.id === AUTO_COMPACT_WINDOW_OPTION_ID)) {
+    return caps;
+  }
+  return {
+    ...caps,
+    optionDescriptors: [...descriptors, AUTO_COMPACT_WINDOW_DESCRIPTOR],
+  };
 }
 
 function withoutPlanAgentOption(caps: ModelCapabilities): ModelCapabilities {

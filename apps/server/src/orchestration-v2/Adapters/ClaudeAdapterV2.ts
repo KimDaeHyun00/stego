@@ -100,6 +100,7 @@ import {
   formatClaudeResumeCompactionQuestion,
 } from "@stego-dev/shared/claudeCompaction";
 import {
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   type AgentFeedbackMode,
   type ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -107,6 +108,7 @@ import {
   TrimmedNonEmptyString,
   defaultInstanceIdForDriver,
   isCompactionCommandMessage,
+  parseAutoCompactWindowValue,
   parseGoalCommand,
   type MessageId,
   mcpServerVariableRecord,
@@ -2957,12 +2959,26 @@ export function makeClaudeQueryOptions(input: {
       : typeof input.sdkSettings === "object" && input.sdkSettings !== null
         ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
+  const selectionAutoCompact = parseAutoCompactWindowValue(
+    input.modelSelection.options?.find((option) => option.id === AUTO_COMPACT_WINDOW_OPTION_ID)
+      ?.value,
+  );
+  const autoCompactDisabled = selectionAutoCompact === "off";
   const autoCompactWindow =
-    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
+    selectionAutoCompact === "off"
       ? undefined
-      : input.settings.autoCompactWindow;
-  const compactQuerySettings =
-    autoCompactWindow === undefined
+      : typeof selectionAutoCompact === "number"
+        ? String(selectionAutoCompact)
+        : input.settings?.autoCompactWindow === undefined ||
+            input.settings.autoCompactWindow.length === 0
+          ? undefined
+          : input.settings.autoCompactWindow;
+  const compactQuerySettings = autoCompactDisabled
+    ? ({
+        ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
+        autoCompactEnabled: false,
+      } as ClaudeSdkSettings)
+    : autoCompactWindow === undefined
       ? querySettings
       : ({
           ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
@@ -2981,7 +2997,8 @@ export function makeClaudeQueryOptions(input: {
   const effectiveQuerySettings =
     (input.toolSearchOverride === undefined &&
       aliasOverrideEnv === undefined &&
-      autoCompactWindow === undefined) ||
+      autoCompactWindow === undefined &&
+      !autoCompactDisabled) ||
     typeof compactQuerySettings === "string"
       ? compactQuerySettings
       : ({
@@ -2989,6 +3006,7 @@ export function makeClaudeQueryOptions(input: {
           env: {
             ...compactQuerySettings?.env,
             ...aliasOverrideEnv,
+            ...(autoCompactDisabled ? { DISABLE_AUTO_COMPACT: "1" } : {}),
             // Claude Code ranks this env var above the autoCompactWindow setting.
             ...(autoCompactWindow === undefined
               ? {}
@@ -6880,6 +6898,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       (entry) => typeof entry?.autoCompactEnabled === "boolean",
     );
     if (explicitEnabled?.autoCompactEnabled === false) return "";
+    const selectionAutoCompact = parseAutoCompactWindowValue(
+      modelSelection.options?.find((option) => option.id === AUTO_COMPACT_WINDOW_OPTION_ID)?.value,
+    );
+    if (selectionAutoCompact === "off") return "";
+    if (typeof selectionAutoCompact === "number") return String(selectionAutoCompact);
     if (adapterOptions.settings.autoCompactWindow !== "")
       return adapterOptions.settings.autoCompactWindow;
     const validWindow = (value: unknown) => {

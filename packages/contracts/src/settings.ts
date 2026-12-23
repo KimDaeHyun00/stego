@@ -38,9 +38,12 @@ import {
 } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   CustomModelSetting,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+  type ParsedAutoCompactWindow,
+  parseAutoCompactWindowValue,
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
@@ -789,6 +792,21 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
 export const ProviderProfileMode = Schema.Literals(["default", "isolated"]);
 export type ProviderProfileMode = typeof ProviderProfileMode.Type;
 
+const AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
+
+const makeAutoCompactWindowSetting = (description: string) =>
+  TrimmedString.check(Schema.isPattern(AUTO_COMPACT_WINDOW_PATTERN)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+    Schema.annotateKey({
+      title: "Auto-compact after",
+      description,
+      providerSettingsForm: {
+        placeholder: "e.g. 200000",
+        clearWhenEmpty: "omit",
+      },
+    }),
+  );
+
 export const CodexSettings = makeProviderSettingsSchema(
   {
     setupMode: Schema.optionalKey(Schema.Literals(["managed", "existing"])).pipe(
@@ -831,6 +849,9 @@ export const CodexSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    autoCompactWindow: makeAutoCompactWindowSetting(
+      "Compact after 100,000 to 1,000,000 tokens via Codex's model_auto_compact_token_limit. Leave empty to use Codex's default.",
+    ),
     launchArgs: CliArgsString.pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
@@ -844,12 +865,10 @@ export const CodexSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "shadowHomePath", "launchArgs"],
+    order: ["binaryPath", "homePath", "shadowHomePath", "autoCompactWindow", "launchArgs"],
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
-
-const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
 
 export const IDLE_COMPACTION_MODES = [
   { value: "onReturn", label: "When you return" },
@@ -911,9 +930,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
-    autoCompactWindow: TrimmedString.check(
-      Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN),
-    ).pipe(
+    autoCompactWindow: TrimmedString.check(Schema.isPattern(AUTO_COMPACT_WINDOW_PATTERN)).pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Auto-compact after",
@@ -1026,12 +1043,17 @@ export const AntigravitySettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "Automatic", clearWhenEmpty: "persist" },
       }),
     ),
+    autoCompactWindow: makeAutoCompactWindowSetting(
+      "Compact after 100,000 to 1,000,000 tokens once a turn finishes over the limit. Leave empty to use the agent's default.",
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
-  { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"] },
+  {
+    order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath", "autoCompactWindow"],
+  },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
 
@@ -2123,6 +2145,39 @@ export const resolveIdleCompaction = (
     Option.getOrElse(() => "default" as const),
   );
   return override === "default" ? globalIdleCompaction(settings) : override;
+};
+
+/** The provider instance's configured auto-compact token limit, or null when unset. */
+const resolveProviderAutoCompactWindow = (
+  settings: Pick<ServerSettings, "providerInstances">,
+  instanceId: ProviderInstanceId,
+): number | null => {
+  const instance = Object.hasOwn(settings.providerInstances, instanceId)
+    ? settings.providerInstances[instanceId]
+    : undefined;
+  const raw =
+    instance?.config !== undefined &&
+    typeof instance.config === "object" &&
+    instance.config !== null
+      ? Reflect.get(instance.config, "autoCompactWindow")
+      : undefined;
+  const parsed = parseAutoCompactWindowValue(typeof raw === "string" ? raw : undefined);
+  return typeof parsed === "number" ? parsed : null;
+};
+
+/** Effective auto-compact target: explicit thread/model option wins over the instance default. */
+export const resolveEffectiveAutoCompactWindow = (
+  modelSelection: Pick<ModelSelection, "options"> | null | undefined,
+  settings: Pick<ServerSettings, "providerInstances"> | null | undefined,
+  instanceId: ProviderInstanceId | null | undefined,
+): ParsedAutoCompactWindow => {
+  const optionRaw = modelSelection?.options?.find(
+    (option) => option.id === AUTO_COMPACT_WINDOW_OPTION_ID,
+  )?.value;
+  const optionParsed = parseAutoCompactWindowValue(optionRaw);
+  if (optionParsed !== null) return optionParsed;
+  if (settings == null || instanceId == null) return null;
+  return resolveProviderAutoCompactWindow(settings, instanceId);
 };
 
 export const ServerSettingsOperation = Schema.Literals([

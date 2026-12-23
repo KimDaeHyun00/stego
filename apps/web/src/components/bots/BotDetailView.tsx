@@ -1,8 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  deriveLatestContextWindowSnapshot,
+  latestProviderTurnTokenUsage,
+} from "@stego-dev/client-runtime/state/context-window";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  resolveEffectiveAutoCompactWindow,
   type Bot,
   type BotRoutineId,
   type BotTask,
@@ -15,7 +20,9 @@ import { SettingsIcon, WaypointsIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
+import { newMessageId } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
 import {
   botActivity,
@@ -61,6 +68,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { BotComposer } from "./BotComposer";
+import { hasAvailableCompactionProvider } from "../chat/compaction.logic";
 import { BotCodeHostNotice } from "./BotCodeHostNotice";
 import { BotComposerNotice } from "./BotComposerNotice";
 import { BotConversation, type BotConversationHandle } from "./BotConversation";
@@ -270,9 +278,18 @@ export function BotDetailView({
   const [savingModel, setSavingModel] = useState(false);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [interruptingId, setInterruptingId] = useState<string | null>(null);
+  const [compactingContext, setCompactingContext] = useState(false);
+  const [resettingContext, setResettingContext] = useState(false);
   const interruptThreadTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
+  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
+    reportFailure: false,
+  });
+  const archiveThreadCommand = useOrchestrationCommand(threadEnvironment.archive, {
+    reportFailure: false,
+  });
+  const environmentSettings = useEnvironmentSettings(environmentId);
   const [decision, setDecision] = useState<{
     readonly taskId: string;
     readonly kind: "approve" | "reject";
@@ -498,6 +515,61 @@ export function BotDetailView({
   const runningProjection = useQuietThreadProjection(
     runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
   );
+  const latestContextTask =
+    runningTask ??
+    botTasks
+      .filter((task) => task.kind !== "review" && task.threadId !== null)
+      .reduce<BotTask | null>(
+        (latest, task) => (latest === null || task.ordinal > latest.ordinal ? task : latest),
+        null,
+      );
+  const contextThreadId = latestContextTask?.threadId ?? null;
+  const contextShell = useThreadShell(
+    contextThreadId !== null ? { environmentId, threadId: contextThreadId } : null,
+  );
+  const contextProjection = useQuietThreadProjection(
+    contextThreadId !== null ? { environmentId, threadId: contextThreadId } : null,
+  );
+  const contextThreadActive = contextShell !== null && contextShell.archivedAt === null;
+  const contextActiveProviderThread =
+    contextProjection !== null
+      ? (contextProjection.projection.providerThreads.find(
+          (providerThread) =>
+            providerThread.id === contextProjection.projection.thread.activeProviderThreadId,
+        ) ?? null)
+      : null;
+  const botContextWindow =
+    contextThreadActive && contextProjection !== null
+      ? deriveLatestContextWindowSnapshot(
+          contextProjection.projection.visibleTurnItems,
+          latestProviderTurnTokenUsage(
+            contextProjection.projection.providerTurns,
+            contextProjection.projection,
+            contextActiveProviderThread,
+          ),
+          contextActiveProviderThread,
+        )
+      : null;
+  const contextProviderEntry =
+    contextShell !== null
+      ? (instanceEntries.find((entry) => entry.instanceId === contextShell.providerInstanceId) ??
+        null)
+      : null;
+  const botEffectiveAutoCompact = resolveEffectiveAutoCompactWindow(
+    contextShell?.modelSelection ?? bot.modelSelection,
+    environmentSettings,
+    contextShell?.providerInstanceId ?? bot.modelSelection?.instanceId ?? null,
+  );
+  const botCompactionRunning =
+    compactingContext ||
+    (contextProjection?.projection.visibleTurnItems.some(
+      ({ item }) =>
+        item.type === "compaction" &&
+        item.status === "running" &&
+        (contextActiveProviderThread === null ||
+          item.providerThreadId === contextActiveProviderThread.id),
+    ) ??
+      false);
   // "Account switched" is a fact about the run chain, never a guess: only when the active run
   // continues an earlier one and the accounts actually differ. A same-account resume after a
   // reset wait says nothing.
@@ -813,6 +885,72 @@ ${starter}`,
       ? (workspaceProject.workspaceRoot ?? undefined)
       : undefined;
   const canWrite = canOperate && !archived;
+  const botThreadSupportsCompaction =
+    contextProviderEntry !== null &&
+    hasAvailableCompactionProvider({
+      providers: instanceEntries,
+      driverKind: contextProviderEntry.driverKind,
+      instanceId: contextProviderEntry.instanceId,
+      lockedInstanceId: contextProviderEntry.instanceId,
+    });
+  const canCompactBotContext =
+    canWrite &&
+    occupying === null &&
+    contextThreadId !== null &&
+    contextThreadActive &&
+    botThreadSupportsCompaction &&
+    !botCompactionRunning &&
+    !resettingContext;
+  const canResetBotContext =
+    canWrite &&
+    occupying === null &&
+    contextThreadId !== null &&
+    contextThreadActive &&
+    !botCompactionRunning &&
+    !resettingContext;
+
+  const compactBotContext = async () => {
+    if (!canCompactBotContext || contextThreadId === null || contextShell === null) return;
+    setCompactingContext(true);
+    const result = await startThreadTurn({
+      environmentId,
+      input: {
+        threadId: contextThreadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: "/compact",
+          attachments: [],
+        },
+        modelSelection: contextShell.modelSelection,
+        runtimeMode: contextShell.runtimeMode,
+        interactionMode: contextShell.interactionMode,
+      },
+    });
+    setCompactingContext(false);
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not compact the bot's context.`);
+    }
+  };
+
+  const resetBotContext = async () => {
+    if (!canResetBotContext || contextThreadId === null) return;
+    setResettingContext(true);
+    const result = await archiveThreadCommand({
+      environmentId,
+      input: { threadId: contextThreadId },
+    });
+    setResettingContext(false);
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not start a fresh context.`);
+      return;
+    }
+    toastManager.add({
+      type: "success",
+      title: gt`Started a fresh context`,
+      description: gt`The next message to ${{ bot: bot.name }} will open a clean thread.`,
+    });
+  };
   const recipe = recipeOfBot(bot, messages);
   const inlinePanelOpen = workKey !== null && isInlinePanel;
 
@@ -1048,6 +1186,14 @@ ${starter}`,
                     conversationRef.current?.scrollToEnd();
                   }}
                   onStartSwarm={isMaster ? startSwarmFromChat : undefined}
+                  contextWindow={botContextWindow}
+                  effectiveAutoCompactLimit={botEffectiveAutoCompact}
+                  canCompact={canCompactBotContext}
+                  compacting={botCompactionRunning}
+                  onCompact={() => void compactBotContext()}
+                  canResetContext={canResetBotContext}
+                  resettingContext={resettingContext}
+                  onResetContext={() => void resetBotContext()}
                   runningTask={
                     canOperate && interruptingId === null && cancellingId !== stoppable?.id
                       ? stoppable

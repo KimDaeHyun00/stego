@@ -1,4 +1,9 @@
-import type { ModelSelection, ProviderOptionDescriptor } from "@stego-dev/contracts";
+import {
+  AUTO_COMPACT_WINDOW_DEFAULT_VALUE,
+  AUTO_COMPACT_WINDOW_OPTION_ID,
+  type ModelSelection,
+  type ProviderOptionDescriptor,
+} from "@stego-dev/contracts";
 import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
@@ -75,7 +80,10 @@ export function getPromptControlledTraits(
   allowPromptInjectedEffort = true,
 ) {
   const primarySelectDescriptor =
-    descriptors.find((descriptor) => descriptor.type === "select") ?? null;
+    descriptors.find(
+      (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> =>
+        descriptor.type === "select" && descriptor.id !== AUTO_COMPACT_WINDOW_OPTION_ID,
+    ) ?? null;
   const ultrathinkPromptControlled =
     allowPromptInjectedEffort &&
     (primarySelectDescriptor?.promptInjectedValues?.length ?? 0) > 0 &&
@@ -160,6 +168,25 @@ export function buildTraitsTriggerDisplay(
           resolve(msg({ context: "model speed tier" })`Normal`);
         continue;
       }
+    }
+    if (descriptor.id === AUTO_COMPACT_WINDOW_OPTION_ID && descriptor.type === "select") {
+      const currentValue = getProviderOptionCurrentValue(
+        descriptor,
+        input.modelSelection,
+        input.reportedModelSelection,
+      );
+      if (!currentValue || currentValue === AUTO_COMPACT_WINDOW_DEFAULT_VALUE) {
+        continue;
+      }
+      const autoCompactLabel = getProviderOptionCurrentLabel(
+        descriptor,
+        input.modelSelection,
+        input.reportedModelSelection,
+      );
+      if (autoCompactLabel) {
+        labels.push(resolve(msg`${{ label: descriptor.label }} ${{ value: autoCompactLabel }}`));
+      }
+      continue;
     }
     const label =
       input.ultrathinkPromptControlled && descriptor.id === input.primarySelectDescriptorId

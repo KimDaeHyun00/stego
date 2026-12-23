@@ -126,6 +126,57 @@ export type CustomModelEntry = typeof CustomModelEntry.Type;
 export const CustomModelSetting = Schema.Union([Schema.String, CustomModelEntry]);
 export type CustomModelSetting = typeof CustomModelSetting.Type;
 
+export const AUTO_COMPACT_WINDOW_OPTION_ID = "autoCompactWindow";
+export const AUTO_COMPACT_WINDOW_DEFAULT_VALUE = "default";
+const AUTO_COMPACT_WINDOW_OFF_VALUE = "off";
+const AUTO_COMPACT_WINDOW_MIN_TOKENS = 100_000;
+const AUTO_COMPACT_WINDOW_MAX_TOKENS = 1_000_000;
+
+export const AUTO_COMPACT_WINDOW_DESCRIPTOR: SelectProviderOptionDescriptor = {
+  id: AUTO_COMPACT_WINDOW_OPTION_ID,
+  label: "Auto-compact",
+  description: "Compact conversation context automatically once usage reaches this token limit.",
+  type: "select",
+  options: [
+    {
+      id: AUTO_COMPACT_WINDOW_DEFAULT_VALUE,
+      label: "Default",
+      description: "Follow the provider or instance setting.",
+      isDefault: true,
+    },
+    { id: "128000", label: "128K" },
+    { id: "200000", label: "200K" },
+    { id: "400000", label: "400K" },
+    { id: "1000000", label: "1M" },
+    {
+      id: AUTO_COMPACT_WINDOW_OFF_VALUE,
+      label: "Off",
+      description: "Do not trigger Stego auto-compaction for this thread.",
+    },
+  ],
+};
+
+export type ParsedAutoCompactWindow = number | "off" | null;
+
+export function parseAutoCompactWindowValue(
+  raw: string | boolean | null | undefined,
+): ParsedAutoCompactWindow {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === "" || trimmed === AUTO_COMPACT_WINDOW_DEFAULT_VALUE) return null;
+  if (trimmed === AUTO_COMPACT_WINDOW_OFF_VALUE) return "off";
+  if (!/^\d+$/.test(trimmed)) return null;
+  const tokens = Number(trimmed);
+  if (
+    !Number.isSafeInteger(tokens) ||
+    tokens < AUTO_COMPACT_WINDOW_MIN_TOKENS ||
+    tokens > AUTO_COMPACT_WINDOW_MAX_TOKENS
+  ) {
+    return null;
+  }
+  return tokens;
+}
+
 const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CURSOR_DRIVER_KIND = ProviderDriverKind.make("cursor");

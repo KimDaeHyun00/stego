@@ -7,6 +7,7 @@ import {
   isReasoningSelect,
 } from "@stego-dev/client-runtime/model-traits";
 import {
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderInstanceId,
@@ -36,7 +37,11 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { useComposerDraftStore, DraftId } from "../../composerDraftStore";
-import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
+import {
+  getProviderModelCapabilities,
+  keepsUnavailableModelOptions,
+  withAutoCompactWindowCapability,
+} from "../../providerModels";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
@@ -59,6 +64,7 @@ export function readPromptUltrathink(prompt: string): PromptUltrathink {
 
 const SAVED_OPTION_LABELS: Readonly<Record<string, string | Msg>> = {
   agent: msg({ context: "model option name" })`Agent`,
+  autoCompactWindow: msg({ context: "model option name" })`Auto-compact`,
   effort: msg({ context: "model option name" })`Effort`,
   reasoningEffort: msg("Reasoning effort"),
   variant: msg({ context: "model option name" })`Reasoning`,
@@ -127,7 +133,9 @@ function getSelectedTraits(
   includePlanAgent: boolean | undefined,
   resolve: MessageResolver = m,
 ) {
-  const caps = getProviderModelCapabilities(models, model, provider, includePlanAgent);
+  const caps = withAutoCompactWindowCapability(
+    getProviderModelCapabilities(models, model, provider, includePlanAgent),
+  );
   const modelIsUnavailable =
     keepsUnavailableModelOptions(provider, model) &&
     resolveSelectableModel(provider, model, models) === null;
@@ -150,9 +158,12 @@ function getSelectedTraits(
     (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "boolean" }> =>
       descriptor.type === "boolean",
   );
-  const primarySelectDescriptor = selectDescriptors[0] ?? null;
+  const primarySelectDescriptor =
+    selectDescriptors.find((descriptor) => descriptor.id !== AUTO_COMPACT_WINDOW_OPTION_ID) ?? null;
   const contextWindowDescriptor =
     selectDescriptors.find((descriptor) => descriptor.id === "contextWindow") ?? null;
+  const autoCompactWindowDescriptor =
+    selectDescriptors.find((descriptor) => descriptor.id === AUTO_COMPACT_WINDOW_OPTION_ID) ?? null;
   const agentDescriptor = selectDescriptors.find((descriptor) => descriptor.id === "agent") ?? null;
   const fastModeDescriptor =
     booleanDescriptors.find((descriptor) => descriptor.id === "fastMode") ?? null;
@@ -171,6 +182,7 @@ function getSelectedTraits(
   const thinkingEnabled =
     typeof thinkingDescriptor?.currentValue === "boolean" ? thinkingDescriptor.currentValue : null;
   const contextWindow = getDescriptorStringValue(contextWindowDescriptor);
+  const autoCompactWindow = getDescriptorStringValue(autoCompactWindowDescriptor);
   const selectedAgent = getDescriptorStringValue(agentDescriptor);
   const selectedAgentLabel = agentDescriptor
     ? getProviderOptionCurrentLabel(agentDescriptor)
@@ -183,12 +195,14 @@ function getSelectedTraits(
     booleanDescriptors,
     primarySelectDescriptor,
     contextWindowDescriptor,
+    autoCompactWindowDescriptor,
     agentDescriptor,
     fastModeDescriptor,
     thinkingDescriptor,
     effort,
     thinkingEnabled,
     contextWindow,
+    autoCompactWindow,
     ultrathinkPromptControlled,
     ultrathinkInBodyText,
     selectedAgent,
@@ -222,6 +236,7 @@ export function getTraitsSectionVisibility(input: {
   const showThinking = selected.thinkingDescriptor !== null;
   const showFastMode = selected.fastModeDescriptor !== null;
   const showContextWindow = selected.contextWindowDescriptor !== null;
+  const showAutoCompactWindow = selected.autoCompactWindowDescriptor !== null;
   const showAgent = selected.agentDescriptor !== null;
 
   return {
@@ -230,12 +245,14 @@ export function getTraitsSectionVisibility(input: {
     showThinking,
     showFastMode,
     showContextWindow,
+    showAutoCompactWindow,
     showAgent,
     hasAnyControls:
       showEffort ||
       showThinking ||
       showFastMode ||
       showContextWindow ||
+      showAutoCompactWindow ||
       showAgent ||
       (selected.modelIsUnavailable && selected.descriptors.length > 0),
   };

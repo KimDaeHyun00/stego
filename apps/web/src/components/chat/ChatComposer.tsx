@@ -56,8 +56,11 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  resolveEffectiveAutoCompactWindow,
 } from "@stego-dev/contracts";
+import type { ContextWindowSnapshot } from "@stego-dev/client-runtime/state/context-window";
 import type { EnvironmentConnectionPresentation } from "@stego-dev/client-runtime/connection";
+import { ComposerContextRing } from "./ComposerContextRing";
 import { settlePromise, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -495,6 +498,8 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  contextWindow?: ContextWindowSnapshot | null;
+  isCompacting?: boolean;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -4671,6 +4676,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       dictationTakesFooter && "hidden",
                     )}
                   >
+                    <ComposerContextRing
+                      usage={props.contextWindow ?? null}
+                      effectiveAutoCompactLimit={resolveEffectiveAutoCompactWindow(
+                        selectedModelSelection,
+                        settings,
+                        selectedInstanceId,
+                      )}
+                      canCompact={!compactDisabled && !compactThreadUnavailable}
+                      compacting={props.isCompacting ?? false}
+                      onCompact={compactThreadContextStable}
+                      size={isComposerFooterCompact ? "xs" : "sm"}
+                    />
                     {composerControls}
                   </div>
                   <ComposerFooterPrimaryActions

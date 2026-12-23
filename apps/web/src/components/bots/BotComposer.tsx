@@ -1,5 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { Bot, BotTask, EnvironmentId, ModelSelection } from "@stego-dev/contracts";
+import type { ContextWindowSnapshot } from "@stego-dev/client-runtime/state/context-window";
+import type {
+  Bot,
+  BotTask,
+  EnvironmentId,
+  ModelSelection,
+  ParsedAutoCompactWindow,
+} from "@stego-dev/contracts";
 import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
 import { clampFileAttachmentUploadBytes } from "@stego-dev/client-runtime/state/attachments";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
@@ -58,6 +65,7 @@ import {
 } from "../chat/ComposerCommandMenu";
 import { DeferredComposerCommandMenuLayer } from "../chat/ComposerCommandMenuLayer";
 import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
+import { ComposerContextRing } from "../chat/ComposerContextRing";
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import {
@@ -85,6 +93,14 @@ export function BotComposer({
   onSetModel,
   onSend,
   onStartSwarm,
+  contextWindow = null,
+  effectiveAutoCompactLimit = null,
+  canCompact = false,
+  compacting = false,
+  onCompact,
+  canResetContext = false,
+  resettingContext = false,
+  onResetContext,
   runningTask,
   onStop,
   editorRef,
@@ -104,6 +120,14 @@ export function BotComposer({
   /** Takes the message as is; delivery and its failures belong to the conversation. */
   readonly onSend: (message: BotMessageToSend) => void;
   readonly onStartSwarm?: ((goal: string) => Promise<boolean>) | undefined;
+  readonly contextWindow?: ContextWindowSnapshot | null;
+  readonly effectiveAutoCompactLimit?: ParsedAutoCompactWindow;
+  readonly canCompact?: boolean;
+  readonly compacting?: boolean;
+  readonly onCompact?: (() => void) | undefined;
+  readonly canResetContext?: boolean;
+  readonly resettingContext?: boolean;
+  readonly onResetContext?: (() => void) | undefined;
   /** The turn Stop ends. New messages wait behind it. */
   readonly runningTask: BotTask | null;
   readonly onStop: (task: BotTask) => void;
@@ -210,6 +234,28 @@ export function BotComposer({
           label: "/model",
           description: gt`Choose the model this bot uses`,
         },
+        ...(onCompact !== undefined && canCompact
+          ? [
+              {
+                id: "slash:compact",
+                type: "slash-command" as const,
+                command: "compact" as const,
+                label: "/compact",
+                description: gt`Compact this bot's current conversation context`,
+              },
+            ]
+          : []),
+        ...(onResetContext !== undefined && canResetContext
+          ? [
+              {
+                id: "slash:clear",
+                type: "slash-command" as const,
+                command: "clear" as const,
+                label: "/clear",
+                description: gt`Start a fresh thread with a clean context`,
+              },
+            ]
+          : []),
         {
           id: "slash:task",
           type: "slash-command" as const,
@@ -307,6 +353,10 @@ export function BotComposer({
       applyReplacement(latestTrigger.rangeStart, latestTrigger.rangeEnd, "");
       if (command === "model") {
         setModelPickerOpen(true);
+      } else if (command === "compact") {
+        onCompact?.();
+      } else if (command === "clear") {
+        onResetContext?.();
       } else if (command === "task" || command === "chat") {
         switchMode(command);
       }
@@ -385,6 +435,32 @@ export function BotComposer({
     const snapshot = getBotDraft(key);
     const rawPrompt = (textOverride ?? snapshot.text).trim();
     if (rawPrompt.length === 0 || locked || snapshot.sending || snapshot.preparing) return;
+    if (replyTo === null && /^\/compact$/i.test(rawPrompt)) {
+      if (onCompact !== undefined && canCompact && !compacting) {
+        patchBotDraft(key, { text: "", cursor: 0 });
+        setTrigger(null);
+        onCompact();
+      } else {
+        toastManager.add({
+          type: "warning",
+          title: gt`Context compaction is not available right now.`,
+        });
+      }
+      return;
+    }
+    if (replyTo === null && /^\/clear$/i.test(rawPrompt)) {
+      if (onResetContext !== undefined && canResetContext && !resettingContext) {
+        patchBotDraft(key, { text: "", cursor: 0 });
+        setTrigger(null);
+        onResetContext();
+      } else {
+        toastManager.add({
+          type: "warning",
+          title: gt`Cannot start a fresh thread right now.`,
+        });
+      }
+      return;
+    }
     if (replyTo === null && canStartSwarm) {
       const swarmSlash = parseSwarmSlashCommand(rawPrompt);
       if (swarmSlash !== null || isSwarmMode) {
@@ -685,6 +761,16 @@ export function BotComposer({
                   />
                 ) : null}
                 <span data-composer-spacer="" className="min-w-0 flex-1" />
+                <ComposerContextRing
+                  usage={contextWindow}
+                  effectiveAutoCompactLimit={effectiveAutoCompactLimit}
+                  canCompact={canCompact}
+                  compacting={compacting}
+                  onCompact={onCompact}
+                  canResetContext={canResetContext}
+                  resettingContext={resettingContext}
+                  onResetContext={onResetContext}
+                />
                 {canSetModel ? (
                   <span className="flex min-w-0 shrink items-center @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker-icon]]:hidden">
                     <BotModelPicker

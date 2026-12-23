@@ -1,4 +1,5 @@
 import {
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   type ModelCapabilities,
   type ModelSelection,
   type ProviderDriverKind,
@@ -18,7 +19,11 @@ import {
 } from "@stego-dev/shared/model";
 
 import type { DraftId } from "../../composerDraftStore";
-import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
+import {
+  getProviderModelCapabilities,
+  keepsUnavailableModelOptions,
+  withAutoCompactWindowCapability,
+} from "../../providerModels";
 import {
   getReasoningTraitStep,
   type PromptUltrathink,
@@ -75,7 +80,9 @@ function resolveComposerOptionSelections(
   caps: ModelCapabilities;
   selections: ReadonlyArray<ProviderOptionSelection> | undefined;
 } {
-  const caps = getProviderModelCapabilities(models, model, provider, includePlanAgent);
+  const caps = withAutoCompactWindowCapability(
+    getProviderModelCapabilities(models, model, provider, includePlanAgent),
+  );
   return { caps, selections: withImplicitFastModeDefault(caps, modelOptions) };
 }
 
@@ -111,7 +118,7 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
   const descriptors = getProviderOptionDescriptors({ caps, selections });
   const primarySelectDescriptor = descriptors.find(
     (descriptor): descriptor is Extract<(typeof descriptors)[number], { type: "select" }> =>
-      descriptor.type === "select",
+      descriptor.type === "select" && descriptor.id !== AUTO_COMPACT_WINDOW_OPTION_ID,
   );
   const primaryValue = getProviderOptionCurrentValue(primarySelectDescriptor ?? null);
   const promptEffort = typeof primaryValue === "string" ? primaryValue : null;

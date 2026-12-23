@@ -5102,6 +5102,7 @@
   "ece098da718ddc46": [["first"], " и ", ["last"]],
   "4a6cef2560bb9a7d": [["first"], ", ", ["rest"]],
   "ecc6d3027eee509d": "Обычная",
+  "b2b3e1e77a645724": [["label"], " ", ["value"]],
   "4d4fa2e9cff279f9": [["label"], ": вкл."],
   "c3ebf54d06929c29": [["label"], ": выкл."],
   "b1b6544a2908aef6": "Задачи",

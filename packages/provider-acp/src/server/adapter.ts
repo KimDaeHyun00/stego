@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off
 
 import {
+  AUTO_COMPACT_WINDOW_OPTION_ID,
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
@@ -10096,7 +10097,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
           const optionSelections = [...explicitSelections, ...implicitSelections].flatMap(
             (selection) => {
-              if (flavor.ownedModelOptionIds?.includes(selection.id) === true) return [];
+              if (
+                selection.id === AUTO_COMPACT_WINDOW_OPTION_ID ||
+                flavor.ownedModelOptionIds?.includes(selection.id) === true
+              ) {
+                return [];
+              }
               if (!withinCeiling(selection)) return [];
               return [
                 selection.value === ACP_EMPTY_OPTION_VALUE
