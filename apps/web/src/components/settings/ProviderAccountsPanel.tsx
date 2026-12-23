@@ -11,7 +11,6 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   PROVIDER_DISPLAY_NAMES,
-  type AccountSwitchRunningSessionsPolicy,
   type EnvironmentId,
   type ModelSelection,
   type ProviderInstanceConfig,
@@ -20,21 +19,11 @@ import {
 } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, Var, msg, part, plural, useGT, useMessages } from "gt-react";
-import {
-  ArrowRightIcon,
-  CheckIcon,
-  DownloadIcon,
-  LayersIcon,
-  PencilIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  SearchIcon,
-  Trash2Icon,
-  XIcon,
-} from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import {
   useEnvironmentSettings,
@@ -43,7 +32,6 @@ import {
   useUpdateEnvironmentSettings,
 } from "../../hooks/useSettings";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
-import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import {
   useEnvironments,
@@ -66,25 +54,13 @@ import {
 import { environmentThreadShells, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   ConnectionStatusDot,
   connectionPhaseDotClassName,
-  connectionPhasePingClassName,
+  isConnectionUnderWay,
 } from "../ConnectionStatusDot";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogAction,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
 import {
   Empty,
   EmptyContent,
@@ -93,7 +69,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "../ui/empty";
-import { Input } from "../ui/input";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -101,14 +76,15 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { AddManagedCodexAccountDialog, CodexSetupSection } from "./CodexSetupSection";
-import { readCodexSetupMode } from "./CodexSetupSection.logic";
+import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { ExpandableText } from "./ExpandableText";
+import { useAccountName } from "./ProviderAccountRow";
+import { driverHeadingLabel, ProviderAccountShelf } from "./ProviderAccountShelf";
+import { ProviderAccountSignInDialog } from "./ProviderAccountSignIn";
+import { ProviderAccountSwitchDialog, type PendingAccountSwitch } from "./ProviderAccountSwitch";
 import {
   ACCOUNT_PROVIDER_DRIVERS,
   ANTIGRAVITY_DRIVER_KIND,
-  CLAUDE_DRIVER_KIND,
-  CODEX_DRIVER_KIND,
   buildAccountRenameInstance,
   buildAccountSwitchModelSelection,
   buildDriverAccountSectionView,
@@ -117,17 +93,14 @@ import {
   buildPeriodicUsageChecksPatch,
   buildQuickFailoverPoolCreatePayload,
   classifyDriverThreadsForAccountSwitch,
-  filterAccountCards,
   isPeriodicUsageChecksEnabled,
   resolveAntigravityImportTarget,
   resolveEnvironmentPlatformLabel,
   type AccountProviderDriver,
   type AccountSwitchThreadImpact,
-  type AccountUsageWindowSummary,
   type DriverAccountSectionView,
   type ProviderAccountCardModel,
 } from "./ProviderAccountsPanel.logic";
-import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import {
   buildProviderEnvironmentOptions,
   classifyProviderEnvironmentAccess,
@@ -136,9 +109,7 @@ import {
   type ProviderEnvironmentAccess,
   type ProviderOperateAccess,
 } from "./ProviderSettingsPanel.logic";
-import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { readProviderAuthCallbackMode } from "./providerSignInRouting";
-import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -338,7 +309,7 @@ function ProviderAccountsPanelContent(target: ProviderAccountsTarget) {
                     {environment.connection.phase !== "connected" ? (
                       <ConnectionStatusDot
                         dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
-                        pingClassName={connectionPhasePingClassName(environment.connection.phase)}
+                        underWay={isConnectionUnderWay(environment.connection.phase)}
                       />
                     ) : null}
                     <span className="sr-only">
@@ -458,924 +429,6 @@ function AccessGatedAccounts({
   );
 }
 
-function driverSectionAnchorId(driver: AccountProviderDriver) {
-  if (driver === CLAUDE_DRIVER_KIND) return "accounts-claude" as const;
-  if (driver === CODEX_DRIVER_KIND) return "accounts-codex" as const;
-  return "accounts-antigravity" as const;
-}
-
-function driverHeadingLabel(driver: AccountProviderDriver): string {
-  if (driver === CLAUDE_DRIVER_KIND) return "Claude";
-  if (driver === CODEX_DRIVER_KIND) return "Codex";
-  return "Antigravity";
-}
-
-function UsageMiniBadges({
-  windows,
-}: {
-  readonly windows: ReadonlyArray<AccountUsageWindowSummary>;
-}) {
-  const gt = useGT();
-  if (windows.length === 0) return null;
-  return (
-    <div className="flex shrink-0 items-center gap-2">
-      {windows.map((window) => {
-        const tone =
-          window.remainingPercent <= 10
-            ? "bg-destructive"
-            : window.remainingPercent <= 25
-              ? "bg-warning"
-              : "bg-success";
-        return (
-          <SharedTooltipTrigger
-            key={window.id}
-            render={
-              <span
-                className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-1.5 py-0.5 text-2xs tabular-nums text-muted-foreground"
-                aria-label={gt`${{ label: window.label }}: ${{ percent: window.remainingPercent }}% left`}
-              >
-                <span className="font-medium text-foreground/85">{window.shortLabel}</span>
-                <span
-                  aria-hidden
-                  className="relative h-1 w-8 overflow-hidden rounded-full bg-muted"
-                >
-                  <span
-                    className={cn("absolute inset-y-0 left-0 rounded-full", tone)}
-                    style={{ width: `${window.remainingPercent}%` }}
-                  />
-                </span>
-                <span>{window.remainingPercent}%</span>
-              </span>
-            }
-            label={gt`${{ label: window.label }}: ${{ percent: window.remainingPercent }}% remaining`}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-function configuredBinaryPath(config: unknown): string {
-  if (config === null || typeof config !== "object" || !("binaryPath" in config)) return "";
-  return typeof config.binaryPath === "string" ? config.binaryPath.trim() : "";
-}
-
-function InlineAccountAuthPanel({
-  environmentId,
-  environmentLabel,
-  card,
-  readOnly,
-  onEnableInstance,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-  readonly card: ProviderAccountCardModel;
-  readonly readOnly: boolean;
-  readonly onEnableInstance: (
-    instanceId: ProviderInstanceId,
-    instance: ProviderInstanceConfig,
-  ) => Promise<boolean>;
-}) {
-  const gt = useGT();
-  const instance = card.explicitInstance ?? { driver: card.driver };
-  const codexSetupMode =
-    card.driver === CODEX_DRIVER_KIND ? readCodexSetupMode(instance.config) : null;
-
-  if (card.driver === CODEX_DRIVER_KIND && codexSetupMode === "managed") {
-    return (
-      <CodexSetupSection
-        environmentId={environmentId}
-        instanceId={card.instanceId}
-        provider={card.liveProvider}
-        mode="managed"
-        enabled={card.enabled}
-        readOnly={readOnly}
-        onModeChange={(setupMode) => {
-          void onEnableInstance(card.instanceId, {
-            ...instance,
-            enabled: true,
-            config: {
-              ...(instance.config !== null && typeof instance.config === "object"
-                ? instance.config
-                : {}),
-              enabled: true,
-              setupMode,
-            },
-          });
-        }}
-      />
-    );
-  }
-
-  if (card.driver === ANTIGRAVITY_DRIVER_KIND && (!card.enabled || !card.liveProvider?.installed)) {
-    return (
-      <ProviderSetupSection
-        environmentId={environmentId}
-        environmentLabel={environmentLabel}
-        instanceId={card.instanceId}
-        provider={card.liveProvider}
-        binaryPath={configuredBinaryPath(instance.config)}
-        authMethod={readAntigravityAuthMethod(instance.config)}
-        enabled={card.enabled}
-        readOnly={readOnly}
-        onEnable={() => void onEnableInstance(card.instanceId, { ...instance, enabled: true })}
-        displayName={card.displayName ?? "Antigravity"}
-        managedRuntime
-      />
-    );
-  }
-
-  if (!card.liveProvider) {
-    return (
-      <SettingsRow
-        title={gt`Account`}
-        description={gt`Preparing sign-in for this account on ${{ environment: environmentLabel }}…`}
-      />
-    );
-  }
-
-  return (
-    <ProviderAuthenticationSection
-      key={`${environmentId}:${card.instanceId}`}
-      environmentId={environmentId}
-      environmentLabel={environmentLabel}
-      instanceId={card.instanceId}
-      provider={card.liveProvider}
-      readOnly={readOnly}
-    />
-  );
-}
-
-function AccountRowCard({
-  environmentId,
-  environmentLabel,
-  card,
-  driverName,
-  readOnly,
-  busy,
-  expanded,
-  editing,
-  renameDraft,
-  onRenameDraftChange,
-  onStartRename,
-  onCommitRename,
-  onCancelRename,
-  onToggleAuth,
-  onSelect,
-  onDelete,
-  onEnableInstance,
-  onQuickImportAgy,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-  readonly card: ProviderAccountCardModel;
-  readonly driverName: string;
-  readonly readOnly: boolean;
-  readonly busy: boolean;
-  readonly expanded: boolean;
-  readonly editing: boolean;
-  readonly renameDraft: string;
-  readonly onRenameDraftChange: (value: string) => void;
-  readonly onStartRename?: (() => void) | undefined;
-  readonly onCommitRename?: (() => void) | undefined;
-  readonly onCancelRename?: (() => void) | undefined;
-  readonly onToggleAuth: () => void;
-  readonly onSelect: () => void;
-  readonly onDelete?: (() => void) | undefined;
-  readonly onEnableInstance: (
-    instanceId: ProviderInstanceId,
-    instance: ProviderInstanceConfig,
-  ) => Promise<boolean>;
-  readonly onQuickImportAgy?: (() => void) | undefined;
-}) {
-  const gt = useGT();
-  const titleText = card.isDefault
-    ? card.email
-      ? gt`System default: ${{ email: card.email }}`
-      : gt`System default`
-    : (card.displayName ?? card.email ?? String(card.instanceId));
-  const showDetailEmail = !card.isDefault && Boolean(card.email) && Boolean(card.displayName);
-  const detailParts: string[] = [];
-  if (card.authTypeLabel) detailParts.push(card.authTypeLabel);
-  if (card.organizationLabel) detailParts.push(card.organizationLabel);
-  if (!card.isDefault && card.displayName && !card.email) {
-    detailParts.push(String(card.instanceId));
-  }
-  const showDefaultSubtitle = card.isDefault && detailParts.length === 0;
-  const showQuickImportAgy =
-    card.isDefault &&
-    card.driver === ANTIGRAVITY_DRIVER_KIND &&
-    (!card.enabled || !card.isAuthenticated) &&
-    !readOnly &&
-    onQuickImportAgy !== undefined;
-
-  return (
-    <div
-      data-account-card={card.instanceId}
-      className={cn(
-        "@container rounded-lg border transition-colors",
-        card.needsSignIn
-          ? "border-warning/45 bg-warning/5"
-          : card.isActive
-            ? "border-foreground/20 bg-accent/20"
-            : "border-border/70 bg-background/50 hover:border-border hover:bg-accent/10",
-      )}
-    >
-      <div className="relative flex min-w-0 items-center justify-between gap-2.5 px-3 py-2.5 @max-[28rem]:flex-col @max-[28rem]:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {editing ? (
-              <div className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
-                <Input
-                  size="compact"
-                  autoFocus
-                  aria-label={gt`Account name`}
-                  value={renameDraft}
-                  disabled={busy}
-                  className="max-w-60"
-                  onChange={(event) => onRenameDraftChange(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      onCommitRename?.();
-                    } else if (event.key === "Escape") {
-                      event.preventDefault();
-                      onCancelRename?.();
-                    }
-                  }}
-                />
-                <Button
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  disabled={busy}
-                  aria-label={gt`Save account name`}
-                  onClick={() => onCommitRename?.()}
-                >
-                  <CheckIcon className="size-3" />
-                </Button>
-                <Button
-                  size="icon-micro"
-                  variant="ghost-muted"
-                  disabled={busy}
-                  aria-label={gt`Cancel rename`}
-                  onClick={() => onCancelRename?.()}
-                >
-                  <XIcon className="size-3" />
-                </Button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                data-account-card-primary=""
-                disabled={busy}
-                onClick={onSelect}
-                className="min-w-0 cursor-pointer truncate rounded-sm text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring after:absolute after:inset-0 after:rounded-lg disabled:cursor-default"
-              >
-                {titleText}
-              </button>
-            )}
-
-            <Badge variant="secondary" size="sm">
-              {card.environmentBadge}
-            </Badge>
-            {!card.isDefault && card.profileKind === "chatgpt" ? (
-              <Badge variant="info" size="sm">
-                <T>ChatGPT</T>
-              </Badge>
-            ) : !card.isDefault && card.profileKind === "isolated" ? (
-              <Badge variant="outline" size="sm">
-                <T>Isolated</T>
-              </Badge>
-            ) : null}
-            {card.isActive ? (
-              <Badge variant="success" size="sm">
-                <CheckIcon className="size-2.5" strokeWidth={2.5} aria-hidden />
-                <T>Active</T>
-              </Badge>
-            ) : null}
-            {card.needsSignIn ? (
-              <Badge variant="warning" size="sm">
-                <T>Sign in required</T>
-              </Badge>
-            ) : !card.enabled ? (
-              <Badge variant="outline" size="sm">
-                <T>Disabled</T>
-              </Badge>
-            ) : null}
-            {card.poolNames.map((poolName) => (
-              <Badge key={poolName} variant="info" size="sm">
-                <LayersIcon className="size-2.5" aria-hidden />
-                <span className="max-w-32 truncate">{poolName}</span>
-              </Badge>
-            ))}
-          </div>
-
-          {showDetailEmail || detailParts.length > 0 || showDefaultSubtitle ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-              {showDetailEmail && card.email ? (
-                <span className="relative z-10 inline-flex min-w-0 max-w-full">
-                  <RedactedSensitiveText
-                    value={card.email}
-                    ariaLabel={gt`Toggle account email visibility`}
-                    revealTooltip={gt`Click to reveal email`}
-                    hideTooltip={gt`Click to hide email`}
-                    className="max-w-full truncate"
-                  />
-                </span>
-              ) : null}
-              {showDetailEmail && detailParts.length > 0 ? <span aria-hidden>·</span> : null}
-              {detailParts.length > 0 ? (
-                <span className="truncate">{detailParts.join(" · ")}</span>
-              ) : showDefaultSubtitle ? (
-                <span className="truncate">
-                  <T>
-                    Use your current <Var>{card.environmentBadge}</Var> <Var>{driverName}</Var>{" "}
-                    login.
-                  </T>
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="relative z-10 flex shrink-0 items-center justify-end gap-2 @max-[28rem]:w-full">
-          <UsageMiniBadges windows={card.usageWindows} />
-          {showQuickImportAgy ? (
-            <Button size="xs" variant="outline" disabled={busy} onClick={onQuickImportAgy}>
-              <DownloadIcon className="size-3" />
-              <T>Import agy login</T>
-            </Button>
-          ) : null}
-          <div className="flex shrink-0 items-center gap-0.5 @max-[28rem]:ms-auto">
-            {!card.isDefault && !readOnly && onStartRename ? (
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    disabled={busy}
-                    aria-label={gt`Rename ${{ account: titleText }}`}
-                    onClick={onStartRename}
-                  >
-                    <PencilIcon className="size-3.5" />
-                  </Button>
-                }
-                label={<T>Rename account</T>}
-              />
-            ) : null}
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  size="icon-xs"
-                  variant={expanded ? "secondary" : "ghost-muted"}
-                  disabled={busy}
-                  aria-expanded={expanded}
-                  aria-label={gt`Sign in or re-authenticate ${{ account: titleText }}`}
-                  onClick={onToggleAuth}
-                >
-                  <RefreshCwIcon className="size-3.5" />
-                </Button>
-              }
-              label={<T>Sign in / Re-authenticate</T>}
-            />
-            {!card.isDefault && !readOnly && onDelete ? (
-              <SharedTooltipTrigger
-                render={
-                  <Button
-                    size="icon-xs"
-                    variant="ghost-destructive"
-                    disabled={busy}
-                    aria-label={gt`Delete ${{ account: titleText }}`}
-                    onClick={onDelete}
-                  >
-                    <Trash2Icon className="size-3.5" />
-                  </Button>
-                }
-                label={<T>Delete account</T>}
-              />
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {expanded ? (
-        <div className="border-t border-border/50 bg-card/40 [&_[data-slot=settings-row]]:rounded-none">
-          <InlineAccountAuthPanel
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            card={card}
-            readOnly={readOnly}
-            onEnableInstance={onEnableInstance}
-          />
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function DriverAccountsSection({
-  environmentId,
-  environmentLabel,
-  section,
-  readOnly,
-  canWriteSettings,
-  canManagePools,
-  canQuickCreatePool,
-  busyDriver,
-  expandedAuthIds,
-  editingInstanceId,
-  renameDraft,
-  periodicUsageChecksEnabled,
-  accountSwitchPolicy,
-  isFirstSwitchPolicySection,
-  onRenameDraftChange,
-  onStartRename,
-  onCommitRename,
-  onCancelRename,
-  onToggleAuth,
-  onSelectCard,
-  onDeleteCard,
-  onEnableInstance,
-  onAddIsolatedAccount,
-  onOpenChatGptAccountDialog,
-  onImportCurrentAgyLogin,
-  onCreateFailoverPool,
-  onOpenFailoverPools,
-  onTogglePeriodicUsageChecks,
-  onChangeAccountSwitchPolicy,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-  readonly section: DriverAccountSectionView;
-  readonly readOnly: boolean;
-  readonly canWriteSettings: boolean;
-  readonly canManagePools: boolean;
-  readonly canQuickCreatePool: boolean;
-  readonly busyDriver: AccountProviderDriver | null;
-  readonly expandedAuthIds: ReadonlySet<ProviderInstanceId>;
-  readonly editingInstanceId: ProviderInstanceId | null;
-  readonly renameDraft: string;
-  readonly periodicUsageChecksEnabled: boolean;
-  readonly accountSwitchPolicy: AccountSwitchRunningSessionsPolicy;
-  readonly isFirstSwitchPolicySection: boolean;
-  readonly onRenameDraftChange: (value: string) => void;
-  readonly onStartRename: (card: ProviderAccountCardModel) => void;
-  readonly onCommitRename: (card: ProviderAccountCardModel) => void;
-  readonly onCancelRename: () => void;
-  readonly onToggleAuth: (instanceId: ProviderInstanceId) => void;
-  readonly onSelectCard: (card: ProviderAccountCardModel) => void;
-  readonly onDeleteCard: (card: ProviderAccountCardModel) => void;
-  readonly onEnableInstance: (
-    instanceId: ProviderInstanceId,
-    instance: ProviderInstanceConfig,
-  ) => Promise<boolean>;
-  readonly onAddIsolatedAccount: (driver: AccountProviderDriver) => void;
-  readonly onOpenChatGptAccountDialog: () => void;
-  readonly onImportCurrentAgyLogin: () => void;
-  readonly onCreateFailoverPool: (section: DriverAccountSectionView) => void;
-  readonly onOpenFailoverPools: () => void;
-  readonly onTogglePeriodicUsageChecks: (enabled: boolean) => void;
-  readonly onChangeAccountSwitchPolicy: (policy: AccountSwitchRunningSessionsPolicy) => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  const searchableSetting = useSearchableSetting();
-  const [searchQuery, setSearchQuery] = useState("");
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
-  const driverName = driverHeadingLabel(section.driver);
-  const busy = busyDriver === section.driver;
-  const trimmedQuery = searchQuery.trim();
-  const filteredAccounts = filterAccountCards(section.managedAccounts, searchQuery);
-  const showPeriodicUsageChecks =
-    section.driver === CLAUDE_DRIVER_KIND || section.driver === ANTIGRAVITY_DRIVER_KIND;
-
-  const policyLabel = (policy: AccountSwitchRunningSessionsPolicy) => {
-    switch (policy) {
-      case "restart-idle":
-        return gt`Restart idle sessions`;
-      case "keep-running":
-        return gt`Keep running sessions`;
-      case "prompt":
-        return gt`Ask every time`;
-    }
-  };
-
-  return (
-    <SettingsSection
-      id={searchableSetting(driverSectionAnchorId(section.driver)).id}
-      title={driverName}
-      icon={
-        <ProviderInstanceIcon
-          driverKind={section.driver}
-          displayName={driverName}
-          iconClassName="size-4"
-        />
-      }
-      description={
-        <T>
-          Optional. Stego can use your normal login; add accounts to switch quickly or group them
-          into auto-switching account pools.
-        </T>
-      }
-      headerAction={
-        section.canOpenFailoverPool ? (
-          section.poolsForDriver.length > 0 ? (
-            <Button size="xs" variant="outline" onClick={onOpenFailoverPools}>
-              <LayersIcon className="size-3.5" />
-              {m(
-                msg`${plural(
-                  { count: section.pooledAccountCount },
-                  {
-                    one: part`${{ count: section.pooledAccountCount }} account in pool`,
-                    other: part`${{ count: section.pooledAccountCount }} accounts in pool`,
-                  },
-                )}`,
-              )}
-            </Button>
-          ) : canQuickCreatePool && !readOnly && canManagePools ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy}
-              onClick={() => onCreateFailoverPool(section)}
-            >
-              <LayersIcon className="size-3.5" />
-              <T>Create account pool</T>
-            </Button>
-          ) : (
-            <Button size="xs" variant="outline" onClick={onOpenFailoverPools}>
-              <LayersIcon className="size-3.5" />
-              {gt`Open account pools`}
-            </Button>
-          )
-        ) : null
-      }
-    >
-      <div className="space-y-3 px-3 py-3 sm:px-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <h3 className="text-sm font-medium text-foreground">
-              <T>Accounts</T>
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              <T>
-                Showing accounts for <Var>{environmentLabel}</Var>. New accounts are isolated
-                automatically.
-              </T>
-            </p>
-          </div>
-          {!readOnly ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {section.driver === CLAUDE_DRIVER_KIND ? (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => onAddIsolatedAccount(CLAUDE_DRIVER_KIND)}
-                >
-                  <PlusIcon className="size-3" />
-                  <T>Add account</T>
-                </Button>
-              ) : null}
-              {section.driver === CODEX_DRIVER_KIND ? (
-                <>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={onOpenChatGptAccountDialog}
-                  >
-                    <PlusIcon className="size-3" />
-                    <T>Add ChatGPT account</T>
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => onAddIsolatedAccount(CODEX_DRIVER_KIND)}
-                  >
-                    <PlusIcon className="size-3" />
-                    <T>Add CLI account</T>
-                  </Button>
-                </>
-              ) : null}
-              {section.driver === ANTIGRAVITY_DRIVER_KIND ? (
-                <>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={onImportCurrentAgyLogin}
-                  >
-                    <DownloadIcon className="size-3" />
-                    <T>Import current agy login</T>
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => onAddIsolatedAccount(ANTIGRAVITY_DRIVER_KIND)}
-                  >
-                    <PlusIcon className="size-3" />
-                    <T>Add account</T>
-                  </Button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="space-y-2">
-          <AccountRowCard
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            card={section.systemDefault}
-            driverName={driverName}
-            readOnly={readOnly}
-            busy={busy}
-            expanded={expandedAuthIds.has(section.systemDefault.instanceId)}
-            editing={false}
-            renameDraft=""
-            onRenameDraftChange={() => undefined}
-            onToggleAuth={() => onToggleAuth(section.systemDefault.instanceId)}
-            onSelect={() => onSelectCard(section.systemDefault)}
-            onEnableInstance={onEnableInstance}
-            onQuickImportAgy={
-              section.driver === ANTIGRAVITY_DRIVER_KIND ? onImportCurrentAgyLogin : undefined
-            }
-          />
-
-          {section.managedAccounts.length > 0 ? (
-            <div className="space-y-2">
-              <div className="flex h-8.5 w-full items-center gap-2 rounded-md border border-border/70 bg-muted/20 ps-2.5 pe-2 transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/24">
-                <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && searchQuery) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setSearchQuery("");
-                    }
-                  }}
-                  placeholder={gt`Search accounts…`}
-                  aria-label={gt`Search ${{ provider: driverName }} accounts`}
-                  className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
-                />
-                <span aria-hidden className="shrink-0 text-2xs tabular-nums text-muted-foreground">
-                  {trimmedQuery
-                    ? gt`${{ matched: filteredAccounts.length }} of ${{ total: section.managedAccounts.length }}`
-                    : section.managedAccounts.length}
-                </span>
-                {searchQuery ? (
-                  <Button
-                    type="button"
-                    size="icon-tiny"
-                    variant="ghost-muted"
-                    aria-label={gt`Clear search`}
-                    onClick={() => {
-                      setSearchQuery("");
-                      searchInputRef.current?.focus();
-                    }}
-                  >
-                    <XIcon className="size-3" />
-                  </Button>
-                ) : null}
-              </div>
-
-              {filteredAccounts.length === 0 ? (
-                <div className="flex flex-wrap items-center justify-center gap-2 rounded-md border border-dashed border-border/70 px-3 py-4 text-center text-xs text-muted-foreground">
-                  <span>
-                    <T>
-                      No accounts match “<Var>{trimmedQuery}</Var>”
-                    </T>
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setSearchQuery("");
-                      searchInputRef.current?.focus();
-                    }}
-                  >
-                    <T>Clear</T>
-                  </Button>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {filteredAccounts.map((card) => (
-                    <AccountRowCard
-                      key={card.instanceId}
-                      environmentId={environmentId}
-                      environmentLabel={environmentLabel}
-                      card={card}
-                      driverName={driverName}
-                      readOnly={readOnly}
-                      busy={busy}
-                      expanded={expandedAuthIds.has(card.instanceId)}
-                      editing={editingInstanceId === card.instanceId}
-                      renameDraft={editingInstanceId === card.instanceId ? renameDraft : ""}
-                      onRenameDraftChange={onRenameDraftChange}
-                      onStartRename={() => onStartRename(card)}
-                      onCommitRename={() => onCommitRename(card)}
-                      onCancelRename={onCancelRename}
-                      onToggleAuth={() => onToggleAuth(card.instanceId)}
-                      onSelect={() => onSelectCard(card)}
-                      onDelete={() => onDeleteCard(card)}
-                      onEnableInstance={onEnableInstance}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="rounded-md border border-dashed border-border/70 px-3 py-3 text-xs text-muted-foreground">
-              <T>
-                No additional <Var>{driverName}</Var> accounts yet. Stego uses your system default{" "}
-                <Var>{driverName}</Var> login until you add one.
-              </T>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {showPeriodicUsageChecks ? (
-        <SettingsRow
-          title={gt`Periodic usage checks`}
-          description={gt`Check provider status and quota limits in the background. Turn off to disable background refresh probes.`}
-          mobileInlineControl
-          control={
-            <Switch
-              checked={periodicUsageChecksEnabled}
-              disabled={readOnly || !canWriteSettings}
-              aria-label={gt`Periodic usage checks (${{ provider: driverName }})`}
-              onCheckedChange={(checked) => onTogglePeriodicUsageChecks(checked)}
-            />
-          }
-        />
-      ) : null}
-
-      <SettingsRow
-        id={
-          isFirstSwitchPolicySection
-            ? searchableSetting("account-switch-running-sessions").id
-            : undefined
-        }
-        title={gt`When switching accounts while sessions are running`}
-        description={gt`Controls what happens to running sessions when you switch active accounts.`}
-        control={
-          <Select
-            value={accountSwitchPolicy}
-            disabled={readOnly || !canWriteSettings}
-            onValueChange={(value) => {
-              if (value === "restart-idle" || value === "keep-running" || value === "prompt") {
-                onChangeAccountSwitchPolicy(value);
-              }
-            }}
-          >
-            <SelectTrigger
-              size="sm"
-              className="w-48"
-              aria-label={gt`When switching accounts while sessions are running (${{ provider: driverName }})`}
-            >
-              <SelectValue>{policyLabel(accountSwitchPolicy)}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="restart-idle">
-                <T>Restart idle sessions</T>
-              </SelectItem>
-              <SelectItem value="keep-running">
-                <T>Keep running sessions</T>
-              </SelectItem>
-              <SelectItem value="prompt">
-                <T>Ask every time</T>
-              </SelectItem>
-            </SelectPopup>
-          </Select>
-        }
-      />
-    </SettingsSection>
-  );
-}
-
-interface PendingAccountSwitch {
-  readonly card: ProviderAccountCardModel;
-  readonly nextModelSelection: ModelSelection;
-  readonly impact: AccountSwitchThreadImpact;
-}
-
-function accountCardDisplayLabel(card: ProviderAccountCardModel): string {
-  if (card.isDefault) {
-    return card.email ? `${card.email}` : driverHeadingLabel(card.driver);
-  }
-  return card.displayName ?? card.email ?? String(card.instanceId);
-}
-
-function AccountSwitchConfirmDialog({
-  pending,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  readonly pending: PendingAccountSwitch | null;
-  readonly busy: boolean;
-  readonly onCancel: () => void;
-  readonly onConfirm: (mode: "restart-idle" | "keep-running") => void;
-}) {
-  const gt = useGT();
-  const m = useMessages();
-  if (!pending) return null;
-  const driverName = driverHeadingLabel(pending.card.driver);
-  const accountName = accountCardDisplayLabel(pending.card);
-  const idleCount = pending.impact.idleThreads.length;
-  const runningCount = pending.impact.runningThreads.length;
-  const previewIdle = pending.impact.idleThreads.slice(0, 4);
-  const extraIdleCount = Math.max(0, idleCount - previewIdle.length);
-
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !busy) onCancel();
-      }}
-    >
-      <DialogPopup>
-        <DialogHeader>
-          <DialogTitle>{gt`Switch ${{ provider: driverName }} account?`}</DialogTitle>
-          <DialogDescription>
-            <T>
-              Switch the active <Var>{driverName}</Var> account to <Var>{accountName}</Var>. Choose
-              how to handle existing sessions on this environment.
-            </T>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          {idleCount > 0 ? (
-            <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/20 p-3">
-              <div className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
-                <span>
-                  {m(
-                    msg`${plural(
-                      { count: idleCount },
-                      {
-                        one: part`${{ count: idleCount }} idle session ready to switch`,
-                        other: part`${{ count: idleCount }} idle sessions ready to switch`,
-                      },
-                    )}`,
-                  )}
-                </span>
-              </div>
-              <ul className="space-y-1 text-xs text-muted-foreground">
-                {previewIdle.map((thread) => (
-                  <li key={thread.id} className="truncate">
-                    • {thread.title || String(thread.id)}
-                  </li>
-                ))}
-                {extraIdleCount > 0 ? (
-                  <li className="text-muted-foreground/80">
-                    {gt`and ${{ count: extraIdleCount }} more`}
-                  </li>
-                ) : null}
-              </ul>
-            </div>
-          ) : null}
-          {runningCount > 0 ? (
-            <div className="rounded-lg border border-warning/40 bg-warning/5 p-3 text-xs text-muted-foreground">
-              {m(
-                msg`${plural(
-                  { count: runningCount },
-                  {
-                    one: part`${{ count: runningCount }} active session is currently running and will keep its current account so in-progress work is not interrupted.`,
-                    other: part`${{ count: runningCount }} active sessions are currently running and will keep their current accounts so in-progress work is not interrupted.`,
-                  },
-                )}`,
-              )}
-            </div>
-          ) : null}
-        </DialogPanel>
-        <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={onCancel}>
-            <T>Cancel</T>
-          </Button>
-          <Button variant="outline" disabled={busy} onClick={() => onConfirm("keep-running")}>
-            <T>Keep existing sessions</T>
-          </Button>
-          {idleCount > 0 ? (
-            <DialogAction disabled={busy} onClick={() => onConfirm("restart-idle")}>
-              <T>Restart idle sessions</T>
-            </DialogAction>
-          ) : null}
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
-  );
-}
-
 export function EnvironmentProviderAccounts({
   environmentId,
   environmentLabel,
@@ -1396,6 +449,8 @@ export function EnvironmentProviderAccounts({
   const navigate = useNavigate();
   const registry = useContext(RegistryContext);
   const searchableSetting = useSearchableSetting();
+  const accountName = useAccountName();
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
@@ -1421,11 +476,13 @@ export function EnvironmentProviderAccounts({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refreshingRef = useRef(false);
   const [busyDriver, setBusyDriver] = useState<AccountProviderDriver | null>(null);
-  const [expandedAuthIds, setExpandedAuthIds] = useState<ReadonlySet<ProviderInstanceId>>(
-    () => new Set(initialExpandedInstanceId ? [initialExpandedInstanceId] : []),
+  /** Stays on the last account while the window closes, so it does not empty on the way out. */
+  const [signIn, setSignIn] = useState<{
+    readonly instanceId: ProviderInstanceId;
+    readonly open: boolean;
+  } | null>(() =>
+    initialExpandedInstanceId ? { instanceId: initialExpandedInstanceId, open: true } : null,
   );
-  const [editingInstanceId, setEditingInstanceId] = useState<ProviderInstanceId | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
   const [isChatGptDialogOpen, setIsChatGptDialogOpen] = useState(false);
   const [pendingAccountSwitch, setPendingAccountSwitch] = useState<PendingAccountSwitch | null>(
     null,
@@ -1434,6 +491,11 @@ export function EnvironmentProviderAccounts({
 
   const environmentPlatformLabel = resolveEnvironmentPlatformLabel(platformOs, environmentLabel);
   const periodicUsageChecksEnabled = isPeriodicUsageChecksEnabled(settings);
+  const switchPolicyLabel = {
+    "restart-idle": gt`Restart idle sessions`,
+    "keep-running": gt`Keep running sessions`,
+    prompt: gt`Ask every time`,
+  }[settings.accountSwitchRunningSessions];
   const sections = ACCOUNT_PROVIDER_DRIVERS.map((driver) =>
     buildDriverAccountSectionView({
       driver,
@@ -1444,23 +506,13 @@ export function EnvironmentProviderAccounts({
   );
   const otherProviders = buildOtherProvidersSummary({ settings, serverProviders });
 
-  const expandAuthPanel = (instanceId: ProviderInstanceId) => {
-    setExpandedAuthIds((previous) => {
-      if (previous.has(instanceId)) return previous;
-      const next = new Set(previous);
-      next.add(instanceId);
-      return next;
-    });
-  };
+  const accounts = sections.flatMap((section) => [
+    section.systemDefault,
+    ...section.managedAccounts,
+  ]);
+  const signInAccount = accounts.find((account) => account.instanceId === signIn?.instanceId);
 
-  const toggleAuthPanel = (instanceId: ProviderInstanceId) => {
-    setExpandedAuthIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(instanceId)) next.delete(instanceId);
-      else next.add(instanceId);
-      return next;
-    });
-  };
+  const openSignIn = (instanceId: ProviderInstanceId) => setSignIn({ instanceId, open: true });
 
   const refreshProviders = () => {
     if (refreshingRef.current || !readEnvironmentScope(environmentId, AuthOrchestrationReadScope)) {
@@ -1544,7 +596,7 @@ export function EnvironmentProviderAccounts({
         return;
       }
       if (result._tag !== "Failure") {
-        expandAuthPanel(payload.instanceId);
+        openSignIn(payload.instanceId);
       }
     });
     setBusyDriver(null);
@@ -1602,7 +654,7 @@ export function EnvironmentProviderAccounts({
         }
       }
 
-      expandAuthPanel(target.instanceId);
+      openSignIn(target.instanceId);
       const authResult = await startProviderAuth({
         environmentId,
         input: {
@@ -1635,7 +687,7 @@ export function EnvironmentProviderAccounts({
     setIsSwitchingAccount(true);
     await settlePromise(async () => {
       updateSettings({ defaultModelSelection: nextModelSelection });
-      const accountName = accountCardDisplayLabel(card);
+      const name = accountName(card);
       const runningCount = impact.runningThreads.length;
 
       if (mode === "keep-running" || impact.idleThreads.length === 0) {
@@ -1643,7 +695,7 @@ export function EnvironmentProviderAccounts({
           toastManager.add({
             type: "success",
             title: gt`Switched active account`,
-            description: gt`New conversations will use ${{ account: accountName }}. Existing sessions will stay on their current account.`,
+            description: gt`New conversations will use ${{ account: name }}. Existing sessions will stay on their current account.`,
           });
         }
         return;
@@ -1704,7 +756,7 @@ export function EnvironmentProviderAccounts({
       }
       toastManager.add({
         type: failedCount > 0 ? "warning" : "success",
-        title: gt`Switched active account to ${{ account: accountName }}`,
+        title: gt`Switched active account to ${{ account: name }}`,
         ...(summaryParts.length > 0 ? { description: summaryParts.join(" ") } : {}),
       });
     });
@@ -1712,14 +764,15 @@ export function EnvironmentProviderAccounts({
   };
 
   const handleSelectCard = (card: ProviderAccountCardModel) => {
-    if (!card.enabled || !card.isAuthenticated) {
-      expandAuthPanel(card.instanceId);
+    // Switching to the account in use would only put the default model back to the provider's own.
+    if (!card.enabled || !card.isAuthenticated || card.isActive || !canWriteSettings) {
+      openSignIn(card.instanceId);
       return;
     }
-    if (!canWriteSettings || isSwitchingAccount) return;
+    if (isSwitchingAccount) return;
     const nextModelSelection = buildAccountSwitchModelSelection(card.instanceId, card.liveProvider);
     if (!nextModelSelection) {
-      expandAuthPanel(card.instanceId);
+      openSignIn(card.instanceId);
       return;
     }
     const impact = classifyDriverThreadsForAccountSwitch({
@@ -1733,7 +786,13 @@ export function EnvironmentProviderAccounts({
     });
     const hasAffectedThreads = impact.idleThreads.length > 0 || impact.runningThreads.length > 0;
     if (settings.accountSwitchRunningSessions === "prompt" && hasAffectedThreads) {
-      setPendingAccountSwitch({ card, nextModelSelection, impact });
+      setPendingAccountSwitch({
+        from:
+          accounts.find((account) => account.driver === card.driver && account.isActive) ?? null,
+        to: card,
+        nextModelSelection,
+        impact,
+      });
       return;
     }
     const mode =
@@ -1781,16 +840,10 @@ export function EnvironmentProviderAccounts({
     setBusyDriver(null);
   };
 
-  const handleStartRename = (card: ProviderAccountCardModel) => {
-    setEditingInstanceId(card.instanceId);
-    setRenameDraft(card.displayName ?? card.email ?? "");
-  };
-
-  const handleCommitRename = async (card: ProviderAccountCardModel) => {
+  const handleRename = async (card: ProviderAccountCardModel, name: string) => {
     const current = card.explicitInstance;
-    setEditingInstanceId(null);
     if (!current || readOnly) return;
-    const next = buildAccountRenameInstance(current, renameDraft);
+    const next = buildAccountRenameInstance(current, name);
     if (next.displayName === current.displayName) return;
     await enableInstance(card.instanceId, next);
   };
@@ -1802,7 +855,10 @@ export function EnvironmentProviderAccounts({
     const question = gt`Remove the ${{ account: name }} account?`;
     const consequence = gt`Its isolated credentials and saved settings will be removed.`;
     const confirmed = await settlePromise(() =>
-      ensureLocalApi().dialogs.confirm(`${question}\n${consequence}`, { variant: "destructive" }),
+      ensureLocalApi().dialogs.confirm(`${question}\n${consequence}`, {
+        variant: "destructive",
+        confirmLabel: gt`Remove`,
+      }),
     );
     if (confirmed._tag !== "Success" || !confirmed.value) return;
 
@@ -1837,8 +893,8 @@ export function EnvironmentProviderAccounts({
         variant="plain"
         description={
           <T>
-            Optional. Stego can use your normal login; add isolated accounts for quick switching or
-            auto-switching account pools.
+            Stego uses the logins you already have. Add more to switch in one click, or pool them so
+            chats move on by themselves when one reaches its limit.
           </T>
         }
         headerAction={
@@ -1864,7 +920,6 @@ export function EnvironmentProviderAccounts({
               label={<T>Refresh provider account status</T>}
             />
             <Button size="xs" variant="outline" onClick={openFailoverPools}>
-              <LayersIcon className="size-3.5" />
               <T>Manage account pools</T>
             </Button>
           </div>
@@ -1883,14 +938,13 @@ export function EnvironmentProviderAccounts({
         ) : null}
       </SettingsSection>
 
-      {sections.map((section, index) => (
-        <DriverAccountsSection
+      {sections.map((section) => (
+        <ProviderAccountShelf
           key={section.driver}
-          environmentId={environmentId}
-          environmentLabel={environmentLabel}
           section={section}
+          now={now}
           readOnly={readOnly}
-          canWriteSettings={canWriteSettings}
+          canSelect={canWriteSettings}
           canManagePools={canManagePools}
           canQuickCreatePool={
             buildQuickFailoverPoolCreatePayload({
@@ -1899,34 +953,71 @@ export function EnvironmentProviderAccounts({
               existingPools: settings.providerPools ?? {},
             }) !== null
           }
-          busyDriver={busyDriver}
-          expandedAuthIds={expandedAuthIds}
-          editingInstanceId={editingInstanceId}
-          renameDraft={renameDraft}
-          periodicUsageChecksEnabled={periodicUsageChecksEnabled}
-          accountSwitchPolicy={settings.accountSwitchRunningSessions}
-          isFirstSwitchPolicySection={index === 0}
-          onRenameDraftChange={setRenameDraft}
-          onStartRename={handleStartRename}
-          onCommitRename={(card) => void handleCommitRename(card)}
-          onCancelRename={() => setEditingInstanceId(null)}
-          onToggleAuth={toggleAuthPanel}
-          onSelectCard={handleSelectCard}
-          onDeleteCard={(card) => void handleDeleteCard(card)}
-          onEnableInstance={enableInstance}
-          onAddIsolatedAccount={(driver) => void handleAddIsolatedAccount(driver)}
-          onOpenChatGptAccountDialog={() => setIsChatGptDialogOpen(true)}
-          onImportCurrentAgyLogin={() => void handleImportCurrentAgyLogin()}
-          onCreateFailoverPool={(targetSection) => void handleCreateFailoverPool(targetSection)}
-          onOpenFailoverPools={openFailoverPools}
-          onTogglePeriodicUsageChecks={(enabled) =>
-            updateSettings(buildPeriodicUsageChecksPatch(settings, enabled))
-          }
-          onChangeAccountSwitchPolicy={(policy) =>
-            updateSettings({ accountSwitchRunningSessions: policy })
-          }
+          busy={busyDriver !== null || isSwitchingAccount}
+          checking={isRefreshing}
+          onSelect={handleSelectCard}
+          onSignIn={(account) => openSignIn(account.instanceId)}
+          onRename={(account, name) => void handleRename(account, name)}
+          onRemove={(account) => void handleDeleteCard(account)}
+          onAdd={() => void handleAddIsolatedAccount(section.driver)}
+          onAddChatGpt={() => setIsChatGptDialogOpen(true)}
+          onImport={() => void handleImportCurrentAgyLogin()}
+          onCreatePool={() => void handleCreateFailoverPool(section)}
+          onOpenPools={openFailoverPools}
         />
       ))}
+
+      <SettingsSection title={gt`For all accounts`}>
+        <SettingsRow
+          {...searchableSetting("account-switch-running-sessions")}
+          description={gt`Controls what happens to running sessions when you switch active accounts.`}
+          control={
+            <Select
+              value={settings.accountSwitchRunningSessions}
+              disabled={readOnly || !canWriteSettings}
+              onValueChange={(value) => {
+                if (value === "restart-idle" || value === "keep-running" || value === "prompt") {
+                  updateSettings({ accountSwitchRunningSessions: value });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-48"
+                aria-label={gt`When switching accounts while sessions are running`}
+              >
+                <SelectValue>{switchPolicyLabel}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                <SelectItem value="restart-idle">
+                  <T>Restart idle sessions</T>
+                </SelectItem>
+                <SelectItem value="keep-running">
+                  <T>Keep running sessions</T>
+                </SelectItem>
+                <SelectItem value="prompt">
+                  <T>Ask every time</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          title={gt`Periodic usage checks`}
+          description={gt`Check provider status and quota limits in the background. Turn off to disable background refresh probes.`}
+          mobileInlineControl
+          control={
+            <Switch
+              checked={periodicUsageChecksEnabled}
+              disabled={readOnly || !canWriteSettings}
+              aria-label={gt`Periodic usage checks`}
+              onCheckedChange={(enabled) =>
+                updateSettings(buildPeriodicUsageChecksPatch(settings, enabled))
+              }
+            />
+          }
+        />
+      </SettingsSection>
 
       <SettingsSection title={gt`Other providers`}>
         <SettingsRow
@@ -1958,24 +1049,47 @@ export function EnvironmentProviderAccounts({
         />
       </SettingsSection>
 
-      <AccountSwitchConfirmDialog
-        pending={pendingAccountSwitch}
-        busy={isSwitchingAccount}
-        onCancel={() => setPendingAccountSwitch(null)}
-        onConfirm={(mode) => {
-          const target = pendingAccountSwitch;
-          setPendingAccountSwitch(null);
-          if (!target) return;
-          void applyAccountSwitch(target.card, target.nextModelSelection, target.impact, mode);
-        }}
-      />
+      {pendingAccountSwitch === null ? null : (
+        <ProviderAccountSwitchDialog
+          pending={pendingAccountSwitch}
+          driverName={driverHeadingLabel(pendingAccountSwitch.to.driver)}
+          busy={isSwitchingAccount}
+          onCancel={() => setPendingAccountSwitch(null)}
+          onConfirm={(mode) => {
+            const { to, nextModelSelection, impact } = pendingAccountSwitch;
+            setPendingAccountSwitch(null);
+            void applyAccountSwitch(to, nextModelSelection, impact, mode);
+          }}
+        />
+      )}
+
+      {signIn === null || signInAccount === undefined ? null : (
+        <ProviderAccountSignInDialog
+          open={signIn.open}
+          driverName={driverHeadingLabel(signInAccount.driver)}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel}
+          account={signInAccount}
+          readOnly={readOnly}
+          onEnableInstance={enableInstance}
+          onClose={() => setSignIn({ ...signIn, open: false })}
+          onUse={
+            canWriteSettings
+              ? () => {
+                  setSignIn({ ...signIn, open: false });
+                  handleSelectCard(signInAccount);
+                }
+              : undefined
+          }
+        />
+      )}
 
       {isChatGptDialogOpen && !readOnly ? (
         <AddManagedCodexAccountDialog
           environmentId={environmentId}
           onClose={() => setIsChatGptDialogOpen(false)}
           onAccountCreated={(instanceId) => {
-            expandAuthPanel(instanceId);
+            openSignIn(instanceId);
           }}
         />
       ) : null}

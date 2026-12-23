@@ -26,7 +26,7 @@ export function DeviceHostUpdates({
           <div
             key={host.id}
             role={failed ? "alert" : "status"}
-            className="flex items-start gap-3 rounded-md border border-border/60 px-3 py-2 text-xs"
+            className="glass-panel flex items-start gap-3 rounded-lg px-3 py-2 text-xs"
           >
             <div className="min-w-0 flex-1">
               <p className="font-medium">{host.label}</p>

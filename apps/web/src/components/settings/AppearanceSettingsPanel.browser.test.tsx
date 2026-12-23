@@ -67,9 +67,9 @@ it("toggles Frosted workspace from the keyboard, previews the state, and resets 
   await expect.element(screen.getByRole("heading", { name: "Frosted workspace" })).toBeVisible();
   expect(screen.container.textContent).not.toContain("100% is fully opaque");
   expect(screen.container.textContent).not.toContain("100% stays fully opaque");
-  await expect.element(toggle).not.toBeChecked();
-  expect(preview()?.getAttribute("data-frosted-workspace-preview")).toBe("off");
-  expect(getComputedStyle(pane()!).backdropFilter).toBe("none");
+  await expect.element(toggle).toBeChecked();
+  expect(preview()?.getAttribute("data-frosted-workspace-preview")).toBe("on");
+  expect(getComputedStyle(pane()!).backdropFilter).toContain("blur");
 
   const row = screen.container.querySelector<HTMLElement>("#frosted-workspace");
   expect(row).not.toBeNull();
@@ -85,17 +85,17 @@ it("toggles Frosted workspace from the keyboard, previews the state, and resets 
 
   toggle.element().focus();
   await userEvent.keyboard(" ");
-  await expect.element(toggle).toBeChecked();
-  expect(preview()?.getAttribute("data-frosted-workspace-preview")).toBe("on");
-  expect(getComputedStyle(pane()!).backdropFilter).toContain("blur");
-  await vi.waitFor(() => expect(readBrowserClientSettings()?.frostedWorkspace).toBe(true));
+  await expect.element(toggle).not.toBeChecked();
+  expect(preview()?.getAttribute("data-frosted-workspace-preview")).toBe("off");
+  expect(getComputedStyle(pane()!).backdropFilter).toBe("none");
+  await vi.waitFor(() => expect(readBrowserClientSettings()?.glassWorkspace).toBe(false));
 
   const reset = screen.getByRole("button", { name: "Reset frosted workspace to default" });
   await expect.element(reset).toBeVisible();
   await userEvent.click(reset);
-  await expect.element(toggle).not.toBeChecked();
-  expect(preview()?.getAttribute("data-frosted-workspace-preview")).toBe("off");
-  await vi.waitFor(() => expect(readBrowserClientSettings()?.frostedWorkspace).toBe(false));
+  await expect.element(toggle).toBeChecked();
+  expect(preview()?.getAttribute("data-frosted-workspace-preview")).toBe("on");
+  await vi.waitFor(() => expect(readBrowserClientSettings()?.glassWorkspace).toBe(true));
   await expect.element(reset).not.toBeInTheDocument();
 
   const details = screen.getByRole("button", { name: "Frosted workspace details" });

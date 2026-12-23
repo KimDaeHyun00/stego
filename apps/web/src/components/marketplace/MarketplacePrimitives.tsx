@@ -1,221 +1,286 @@
-import { ChevronDownIcon } from "lucide-react";
+import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { DotMatrix } from "~/components/DotMatrix";
+import type { DotMatrixMark } from "~/components/dotMatrix.logic";
+import { useGridMotion } from "~/hooks/useGridMotion";
+import { useListMotion } from "~/hooks/useListMotion";
 import { cn } from "~/lib/utils";
-import { Button } from "~/components/ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "~/components/ui/collapsible";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "~/components/ui/empty";
-import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
-import "./MarketplaceRows.css";
+/** The rows of a list come in one after the other, close enough to read as one move. */
+export const shelfDelay = (index: number) => ({
+  transitionDelay: `${Math.min(index, 11) * 18}ms`,
+});
 
-export function MarketplaceGroup({
+export const shelfItemClassName =
+  "min-w-0 transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
+
+/** A titled list. */
+export function MarketplaceShelf({
   id,
   title,
   count,
+  description,
   action,
-  compactColumns = false,
   children,
 }: {
   readonly id: string;
   readonly title: string;
   readonly count: number;
+  readonly description?: string;
   readonly action?: ReactNode;
-  readonly compactColumns?: boolean;
   readonly children: ReactNode;
 }) {
   return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-title`}
-      data-marketplace-group=""
-      className="space-y-3"
-    >
-      <div className="flex min-h-6 items-center justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 id={`${id}-title`} className="truncate text-sm font-medium text-foreground">
-            {title}
-          </h2>
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{count}</span>
+    <section id={id} aria-labelledby={`${id}-title`} className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-h-7 items-end justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <h2
+              id={`${id}-title`}
+              className="truncate text-sm leading-5 font-medium text-foreground"
+            >
+              {title}
+            </h2>
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
+          </div>
+          {description === undefined ? null : (
+            <p className="text-xs leading-5 text-pretty text-muted-foreground">{description}</p>
+          )}
         </div>
         {action}
       </div>
-      <div data-marketplace-group-grid="" data-compact-columns={compactColumns ? "" : undefined}>
-        {children}
-      </div>
+      {children}
     </section>
   );
 }
 
-type MarketplaceAppRowProps = Readonly<{
-  icon: ReactNode;
-  title: string;
-  tagline: string;
-  status?: ReactNode;
-  action: ReactNode;
-  secondaryActions?: ReactNode;
-}> &
-  (
-    | { readonly details: ReactNode; readonly detailsLabel: string }
-    | { readonly details?: undefined; readonly detailsLabel?: undefined }
-  );
-
-export function MarketplaceAppRow({
-  icon,
-  title,
-  tagline,
-  status,
-  action,
-  secondaryActions,
-  details,
-  detailsLabel,
-}: MarketplaceAppRowProps) {
-  return (
-    <Collapsible data-marketplace-app-row="">
-      <div data-marketplace-app-row-layout="">
-        <span data-marketplace-icon-tile="">{icon}</span>
-        <div data-marketplace-app-row-copy="">
-          <div data-marketplace-app-row-heading="">
-            <h3
-              data-marketplace-app-row-title=""
-              className="text-sm leading-5 font-medium text-foreground"
-            >
-              {title}
-            </h3>
-            {status ? <div data-marketplace-app-row-status="">{status}</div> : null}
-          </div>
-          <p
-            data-marketplace-app-row-tagline=""
-            className="mt-0.5 text-xs leading-4 text-muted-foreground"
-          >
-            {tagline}
-          </p>
-        </div>
-        <div data-marketplace-app-row-actions="">
-          {action}
-          {secondaryActions}
-          {details ? (
-            <CollapsibleTrigger
-              render={<Button size="icon-sm" variant="ghost-muted" />}
-              aria-label={detailsLabel}
-            >
-              <ChevronDownIcon
-                aria-hidden
-                className="size-3.5"
-                data-marketplace-row-details-chevron=""
-              />
-            </CollapsibleTrigger>
-          ) : null}
-        </div>
-      </div>
-      {details ? (
-        <CollapsiblePanel animate={false}>
-          <div data-marketplace-app-row-details="">{details}</div>
-        </CollapsiblePanel>
-      ) : null}
-    </Collapsible>
-  );
-}
-
-export function MarketplaceCard({
-  icon,
-  title,
-  description,
-  status,
-  actions,
+/** A directory. What stays glides to its new place while a search narrows it. */
+export function MarketplaceGrid({
+  layoutKey,
   children,
 }: {
-  readonly icon: ReactNode;
-  readonly title: string;
-  readonly description: string;
-  readonly status?: ReactNode;
-  readonly actions?: ReactNode;
-  readonly children?: ReactNode;
+  /** Names the entries and their order. */
+  readonly layoutKey: string;
+  readonly children: ReactNode;
 }) {
   return (
-    <article className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-2 rounded-lg px-2.5 py-2.5 transition-colors hover:bg-muted/50 focus-within:bg-muted/50">
-      <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted/60 text-muted-foreground">
-        {icon}
-      </div>
-      <div className="min-w-40 flex-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <h3 className="min-w-0 flex-1 break-words text-sm leading-5 font-medium text-foreground">
-            {title}
-          </h3>
-          {status ? <div className="shrink-0">{status}</div> : null}
-        </div>
-        <SharedTooltipTrigger
-          render={
-            <p className="line-clamp-2 break-words text-xs leading-4 text-muted-foreground" />
-          }
-          label={description}
-          align="start"
-        >
-          {description}
-        </SharedTooltipTrigger>
-        {children ? <div className="mt-1 min-w-0">{children}</div> : null}
-      </div>
-      {actions ? (
-        <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
-          {actions}
-        </div>
-      ) : null}
-    </article>
+    <ul
+      ref={useGridMotion(layoutKey)}
+      data-marketplace-grid=""
+      className="relative -mx-2 grid grid-cols-1 gap-x-4 gap-y-0.5 @min-[38rem]/marketplace:grid-cols-2 @min-[62rem]/marketplace:grid-cols-3"
+    >
+      {children}
+    </ul>
   );
 }
 
+/** Full-width rows in one group, for things with more than one control. */
+export function MarketplaceRows({
+  layoutKey,
+  children,
+}: {
+  /** Names the rows, their order and height. */
+  readonly layoutKey: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <ul
+      ref={useListMotion(layoutKey)}
+      className="relative flex flex-col divide-y divide-border/50 glass-panel rounded-xl"
+    >
+      {children}
+    </ul>
+  );
+}
+
+/** The square a service, app or agent is recognized by. */
+export function MarketplaceTile({
+  size = "md",
+  muted = false,
+  children,
+}: {
+  readonly size?: "md" | "lg";
+  readonly muted?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex shrink-0 items-center justify-center overflow-hidden border border-border/60 bg-background text-foreground/75 transition-[opacity,filter] duration-300 motion-reduce:transition-none",
+        size === "lg" ? "size-12 rounded-xl" : "size-10 rounded-lg",
+        muted && "opacity-50 grayscale-80",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export const marketplaceItemClassName =
+  "relative flex min-h-14 min-w-0 items-center gap-3 rounded-lg px-2 py-2";
+
+/**
+ * One entry of a directory. The whole row opens it; the button on the right does the one thing it
+ * is there for without opening anything.
+ */
+export function MarketplaceItem({
+  index,
+  tile,
+  title,
+  line,
+  action,
+  openLabel,
+  onOpen,
+}: {
+  readonly index: number;
+  readonly tile: ReactNode;
+  readonly title: string;
+  /** What it is, or how it stands once there is something to say about that. */
+  readonly line: ReactNode;
+  readonly action?: ReactNode;
+  readonly openLabel?: string;
+  readonly onOpen?: () => void;
+}) {
+  return (
+    <li style={shelfDelay(index)} className={shelfItemClassName}>
+      <article
+        data-marketplace-item=""
+        className={cn(
+          marketplaceItemClassName,
+          onOpen !== undefined &&
+            "transition-colors duration-150 hover:bg-foreground/4 motion-reduce:transition-none",
+        )}
+      >
+        {onOpen === undefined ? null : (
+          <button
+            type="button"
+            aria-label={openLabel}
+            onClick={onOpen}
+            className="absolute inset-0 cursor-pointer rounded-lg outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          />
+        )}
+        <span className="pointer-events-none flex">{tile}</span>
+        <div className="pointer-events-none flex min-w-0 flex-1 flex-col">
+          <h3 className="truncate text-sm leading-5 font-medium text-foreground">{title}</h3>
+          <div className="flex min-w-0 text-xs leading-4.5 text-muted-foreground *:truncate">
+            {typeof line === "string" ? <span>{line}</span> : line}
+          </div>
+        </div>
+        {action === undefined ? null : <span className="relative shrink-0">{action}</span>}
+      </article>
+    </li>
+  );
+}
+
+const statusToneClassName = {
+  success: "text-secondary-label",
+  neutral: "text-muted-foreground",
+  warning: "text-warning-foreground",
+  error: "text-error-foreground",
+} as const;
+
+export type MarketplaceStatusTone = keyof typeof statusToneClassName;
+
+/** Only what needs someone carries a mark; whatever is fine just says so. */
+const statusMarks: Partial<Record<MarketplaceStatusTone, DotMatrixMark>> = {
+  warning: "problem",
+  error: "problem",
+};
+
+/** Where something stands, in one or two words. The words slide in when they change. */
+export function MarketplaceStatus({
+  tone,
+  mark = statusMarks[tone],
+  wrap = false,
+  children,
+}: {
+  readonly tone: MarketplaceStatusTone;
+  /** What is going on, for a state that moves. */
+  readonly mark?: DotMatrixMark | undefined;
+  /** For a whole sentence, which has to stay readable on a phone. */
+  readonly wrap?: boolean;
+  readonly children: string;
+}) {
+  const toneClassName = statusToneClassName[tone];
+  return (
+    <span className={cn("inline-flex min-w-0 gap-1.5 text-xs leading-4.5", toneClassName)}>
+      {mark === undefined ? null : (
+        <span className="flex h-lh shrink-0 items-center">
+          <DotMatrix
+            mark={mark}
+            // Something under way is blue, and a check keeps the green only it has.
+            className={cn(
+              tone === "neutral" ? "text-primary" : tone === "success" ? null : toneClassName,
+            )}
+          />
+        </span>
+      )}
+      <span
+        key={children}
+        className={cn("motion-safe:animate-label-in", wrap ? "min-w-0 text-pretty" : "truncate")}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/** Nothing here yet, or not yet known. */
 export function MarketplaceEmpty({
   icon,
+  waiting = false,
   title,
   description,
   action,
 }: {
-  readonly icon: ReactNode;
+  readonly icon?: ReactNode;
+  /** Something is being looked up. */
+  readonly waiting?: boolean;
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly action?: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-border/70 bg-card">
-      <Empty size="compact">
-        <EmptyMedia variant="icon">{icon}</EmptyMedia>
-        <EmptyHeader>
-          <EmptyTitle>{title}</EmptyTitle>
-          <EmptyDescription>{description}</EmptyDescription>
-        </EmptyHeader>
-        {action ? <EmptyContent>{action}</EmptyContent> : null}
-      </Empty>
+    <div className="flex min-h-72 flex-col items-center justify-center gap-3 px-4 py-12 text-center transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none">
+      <span className="flex text-icon-muted [&>svg]:size-5">
+        {waiting ? <DotMatrix mark="connecting" className="text-icon-muted" /> : icon}
+      </span>
+      <div className="flex max-w-sm flex-col gap-1">
+        <p className="text-sm leading-5 font-medium text-foreground">{title}</p>
+        <p className="text-sm leading-5 text-balance text-muted-foreground">{description}</p>
+      </div>
+      {action === undefined ? null : <div className="pt-1">{action}</div>}
     </div>
   );
 }
 
+/** Something to know about the whole list, with what to do about it on the right. */
 export function MarketplaceNotice({
   tone = "info",
+  mark = "problem",
   action,
   children,
 }: {
   readonly tone?: "info" | "warning" | "error";
+  readonly mark?: DotMatrixMark;
   readonly action?: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border px-3 py-2 text-xs",
-        tone === "info" && "border-info/24 bg-info/6 text-info-foreground",
-        tone === "warning" && "border-warning/28 bg-warning/8 text-warning-foreground",
-        tone === "error" && "border-destructive/28 bg-destructive/8 text-destructive-foreground",
-      )}
-    >
-      <div className="min-w-0 flex-1 leading-5">{children}</div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 glass-panel rounded-lg px-3 py-2 text-sm">
+      <div className="flex min-w-0 flex-1 gap-2.5">
+        <span className="flex h-5 shrink-0 items-center">
+          {tone === "info" ? (
+            <InfoIcon aria-hidden className="size-4 text-icon-muted" />
+          ) : (
+            <DotMatrix mark={mark} className={statusToneClassName[tone]} />
+          )}
+        </span>
+        <div className="min-w-0 leading-5 text-pretty text-foreground/90">{children}</div>
+      </div>
+      {action === undefined ? null : <div className="shrink-0">{action}</div>}
     </div>
   );
 }

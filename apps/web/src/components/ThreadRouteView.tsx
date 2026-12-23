@@ -116,7 +116,7 @@ function BotThreadRedirect({
  * Unkeyed so navigating between server threads reuses one ChatView. Rendered by the `_chat`
  * layout, since an element only survives a route swap when the same parent renders it. Draft
  * promotion runs in the draft store; this only follows the redirect it leaves behind.
- * `background` keeps the thread mounted, inert and in place under Settings or Usage.
+ * `background` keeps the thread mounted, inert and in place under a modal page.
  */
 export function ThreadRouteView({
   target,

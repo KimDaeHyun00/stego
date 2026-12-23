@@ -76,6 +76,29 @@ export interface ProviderAccountCardModel {
   readonly usageWindows: ReadonlyArray<AccountUsageWindowSummary>;
 }
 
+/** Whether an account can take chats, and if not, why. `unsure` is a sign-in nobody could confirm. */
+export type AccountStanding = "ready" | "signedOut" | "off" | "missing" | "checking" | "unsure";
+
+export function accountStanding({
+  enabled,
+  isAuthenticated,
+  needsSignIn,
+  liveProvider,
+}: Pick<
+  ProviderAccountCardModel,
+  "enabled" | "isAuthenticated" | "needsSignIn" | "liveProvider"
+>): AccountStanding {
+  if (!enabled) return "off";
+  if (isAuthenticated) return "ready";
+  if (needsSignIn) return "signedOut";
+  if (liveProvider === undefined) return "checking";
+  return liveProvider.installed ? "unsure" : "missing";
+}
+
+/** Chats sent to one of these fail until somebody acts. */
+export const isAccountBlocked = (standing: AccountStanding) =>
+  standing === "signedOut" || standing === "off" || standing === "missing";
+
 export interface DriverPoolSummary {
   readonly poolId: ProviderPoolId;
   readonly displayName: string;

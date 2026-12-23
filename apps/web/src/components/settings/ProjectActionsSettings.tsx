@@ -121,7 +121,7 @@ export function ProjectActionsSettings() {
         serverScoped
         settingKeys={["defaultProjectScripts"]}
         mixed={mixed}
-        title={gt`Actions`}
+        title={gt({ context: "settings row, what an action button runs" })`Commands`}
         description={gt`Commands that run in this project's checkout or its worktree, with optional shortcuts.`}
         onResetOverride={() => void persist(() => null)}
         control={

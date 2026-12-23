@@ -7,8 +7,8 @@ import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { usePrimaryEnvironmentId } from "../state/environments";
-import { StegoHorizon } from "./StegoHorizon";
-import { StegoPixelArtwork } from "./StegoMark";
+import { DuskBackdrop } from "./DuskLandscape";
+import { StegoMark } from "./StegoMark";
 import { AgentInboxDecisionCue } from "./sidebar/AgentInbox";
 import { useAgentInboxGroups } from "./sidebar/AgentInboxData";
 import { Button, InlineButton } from "./ui/button";
@@ -36,13 +36,13 @@ export function NoProjectsHero() {
         data-no-projects-pane
         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
       >
-        <StegoHorizon variant="hero" />
+        <DuskBackdrop />
         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
         {isElectron ? <WorkspacePageHeader electron /> : null}
-        <Empty className="relative z-10 flex-1">
+        <Empty size="hero" className="relative z-10 flex-1">
           <div className="w-full max-w-md px-6 py-10">
             <EmptyHeader className="w-full max-w-sm">
-              <StegoPixelArtwork compact className="mx-auto mb-6" />
+              <StegoMark className="mx-auto mb-5 size-12 text-foreground" />
               <EmptyTitle>
                 <T>What should we work on?</T>
               </EmptyTitle>

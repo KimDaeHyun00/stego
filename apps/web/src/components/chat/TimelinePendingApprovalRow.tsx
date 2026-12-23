@@ -5,9 +5,9 @@ import {
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@stego-dev/client-runtime/state/thread-requests";
 import { msg, T, useMessages, type Msg } from "gt-react";
-import { ShieldIcon } from "lucide-react";
 import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
+import { DotMatrix } from "../DotMatrix";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
@@ -94,9 +94,9 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {canRespond ? (
             <>
-              <span className="inline-flex items-center gap-1 text-warning">
-                <ShieldIcon aria-hidden className="size-3 shrink-0" />
-                <T>Waiting for approval</T>
+              <span className="inline-flex items-center gap-1.5 text-warning-foreground">
+                <DotMatrix mark="approve" />
+                <T>Needs approval</T>
               </span>
               {onRespondToApproval ? (
                 <div className="flex flex-wrap items-center gap-2">

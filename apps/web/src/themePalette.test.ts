@@ -45,6 +45,18 @@ function channels(value: string): [number, number, number] {
   ];
 }
 
+/** What a fill looks like once it lies on a backdrop: the standard palette has see-through fills. */
+function over(fill: string, backdrop: string): string {
+  const hex = themeColorToHex(fill);
+  if (!hex) throw new Error(`Expected a theme color, received ${fill}`);
+  const alpha = hex.length === 9 ? Number.parseInt(hex.slice(7), 16) / 255 : 1;
+  const behind = channels(backdrop);
+  return `#${channels(fill)
+    .map((channel, index) => Math.round(channel * alpha + behind[index]! * (1 - alpha)))
+    .map((channel) => channel.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
 function contrastRatio(first: string, second: string): number {
   const toRgb = (value: string) => {
     const hex = asHex(value).slice(1);
@@ -63,16 +75,17 @@ function contrastRatio(first: string, second: string): number {
 
 describe("standard Stego palettes", () => {
   it.each(["light", "dark"] as const)(
-    "keeps %s mode readable with one action accent",
+    "keeps %s mode readable, with ink for actions and one accent for state",
     (appearance) => {
       const colors = getStandardThemeColors(appearance);
-      expect(asHex(colors.canvas)).toBe(appearance === "light" ? "#f4f7fb" : "#08090c");
-      expect(asHex(colors.surface)).toBe(appearance === "light" ? "#fbfdff" : "#101216");
-      expect(asHex(colors.sidebar)).toBe(appearance === "light" ? "#edf2f7" : "#101216");
+      expect(asHex(colors.canvas)).toBe(appearance === "light" ? "#fafcfe" : "#14161c");
+      expect(asHex(colors.surface)).toBe(appearance === "light" ? "#ffffff" : "#1b1e25");
+      expect(asHex(colors.sidebar)).toBe(appearance === "light" ? "#eef3f9" : "#0f1115");
       expect(asHex(colors.accent)).toBe("#438cff");
       expect(Object.values(colors).map(asHex)).not.toContain("#000000");
       expect(colors.focus).toBe(colors.accent);
-      expect(colors.messageAction).toBe(colors.accent);
+      expect(colors.messageAction).not.toBe(colors.accent);
+      expect(contrastRatio(colors.messageAction, colors.canvas)).toBeGreaterThanOrEqual(12);
       expect(colors.update).toBe(colors.accent);
       expect(colors.terminalCursor).toBe(colors.accent);
 
@@ -108,7 +121,11 @@ describe("standard Stego palettes", () => {
         ["warningForeground", "warningSurface"],
       ] as const;
       for (const [foreground, surface] of readablePairs) {
-        expect(contrastRatio(colors[foreground], colors[surface])).toBeGreaterThanOrEqual(4.5);
+        const backdrop = surface.startsWith("sidebar") ? colors.sidebar : colors.canvas;
+        expect(
+          contrastRatio(colors[foreground], over(colors[surface], backdrop)),
+          `${foreground} on ${surface}`,
+        ).toBeGreaterThanOrEqual(4.5);
       }
 
       expect(
@@ -119,12 +136,10 @@ describe("standard Stego palettes", () => {
           colors.sidebarRowSelected,
         ]).size,
       ).toBe(4);
-      expect(contrastRatio(colors.sidebarRowActive, colors.sidebar)).toBeGreaterThan(
-        contrastRatio(colors.sidebarRowHover, colors.sidebar),
-      );
-      expect(contrastRatio(colors.sidebarRowSelected, colors.sidebar)).toBeGreaterThan(
-        contrastRatio(colors.sidebarRowActive, colors.sidebar),
-      );
+      const rowContrast = (role: "sidebarRowHover" | "sidebarRowActive" | "sidebarRowSelected") =>
+        contrastRatio(over(colors[role], colors.sidebar), colors.sidebar);
+      expect(rowContrast("sidebarRowActive")).toBeGreaterThan(rowContrast("sidebarRowHover"));
+      expect(rowContrast("sidebarRowSelected")).toBeGreaterThan(rowContrast("sidebarRowActive"));
       const [errorRed, errorGreen, errorBlue] = channels(colors.error);
       expect(errorRed).toBeGreaterThan(errorGreen * 2);
       expect(errorRed).toBeGreaterThan(errorBlue * 2);

@@ -18,6 +18,7 @@ import {
 } from "../../state/threadWorkspace";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
+import { ChoiceCardMark, ChoiceCardText, RadioCard, RadioCards } from "../ui/choice-card";
 import {
   Dialog,
   DialogDescription,
@@ -28,7 +29,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 
@@ -213,35 +213,28 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
               </div>
             ) : null}
             {mode === "project" && (projects.length > 0 || showScratch) ? (
-              <RadioGroup
+              <RadioCards
                 aria-label={gt`Destination project`}
                 value={target ? selection : ""}
                 onValueChange={(value) => setSelection(value as ProjectId | "scratch")}
                 disabled={pending}
               >
                 {projects.map((project) => (
-                  <label
-                    key={project.id}
-                    className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3"
-                  >
-                    <Radio value={project.id} />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium">{project.title}</span>
-                      <span className="block break-all font-mono text-xs text-muted-foreground">
-                        {project.workspaceRoot}
-                      </span>
-                    </span>
-                  </label>
+                  <RadioCard key={project.id} value={project.id}>
+                    <ChoiceCardText
+                      title={project.title}
+                      detail={<span className="font-mono break-all">{project.workspaceRoot}</span>}
+                    />
+                    <ChoiceCardMark />
+                  </RadioCard>
                 ))}
                 {showScratch ? (
-                  <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
-                    <Radio value="scratch" />
-                    <span className="text-sm font-medium">
-                      <T>No project</T>
-                    </span>
-                  </label>
+                  <RadioCard value="scratch">
+                    <ChoiceCardText title={<T>No project</T>} />
+                    <ChoiceCardMark />
+                  </RadioCard>
                 ) : null}
-              </RadioGroup>
+              </RadioCards>
             ) : null}
             {mode === "project" && projects.length === 0 && !showScratch ? (
               <p role="status" className="text-sm text-muted-foreground">

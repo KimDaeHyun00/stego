@@ -1,13 +1,28 @@
-import { useNavigate, useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router";
+import {
+  useMatches,
+  useNavigate,
+  useRouter,
+  useRouterState,
+  type AnyRouter,
+  type RegisteredRouter,
+} from "@tanstack/react-router";
+import { useState } from "react";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 import { useComposerDraftStore } from "../../composerDraftStore";
 
-/** Settings and Usage open as modals over the last main-app view. */
+type AppModal = "/settings" | "/usage" | "/marketplace";
+
+function appModalOf(pathname: string): AppModal | null {
+  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "/settings";
+  return pathname === "/usage" || pathname === "/marketplace" ? pathname : null;
+}
+
+/** Settings, Usage and the marketplace open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
-  return pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/usage";
+  return appModalOf(pathname) !== null;
 }
 
 export function isSidebarUtilityPage(pathname: string) {
@@ -15,8 +30,7 @@ export function isSidebarUtilityPage(pathname: string) {
     pathname.startsWith("/projects/") ||
     pathname === "/pull-requests" ||
     pathname === "/issues" ||
-    pathname === "/workflows" ||
-    pathname === "/marketplace"
+    pathname === "/workflows"
   );
 }
 
@@ -66,8 +80,22 @@ export function dropMainAppHref(href: string) {
 let appModalReturnHref: string | null = null;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
+let appModalReturnLocation: PageLocation | null = null;
 let initialHistoryIndex = 0;
 let appModalEntryKeys: string[] = [];
+interface AppModalStep {
+  readonly modal: AppModal;
+  readonly href: string;
+  readonly historyIndex: number;
+}
+/** The modals passed through since the page, each where it was left. */
+let appModalTrail: ReadonlyArray<AppModalStep> = [];
+
+/** The steps before `modal`. Going back to one drops what came after it. */
+function appModalStepsBefore(modal: AppModal) {
+  const own = appModalTrail.findIndex((step) => step.modal === modal);
+  return own === -1 ? appModalTrail : appModalTrail.slice(0, own);
+}
 // Modal entries left as forward history when a modal closed on the document's first entry. Kept
 // in session storage because going Back past that entry and Forward again reloads the document.
 const DISMISSED_APP_MODAL_ENTRIES_KEY = "t3code:dismissed-app-modal-entries";
@@ -90,18 +118,28 @@ function dismissAppModalEntries(keys: readonly string[]) {
   } catch {}
 }
 
-/** Remembers where Settings, Usage, and the utility pages lead back to. */
+/** Remembers where the modal and utility pages lead back to. */
 export function startMainAppLocationTracking(router: AnyRouter): () => void {
   initialHistoryIndex = router.state.location.state.__TSR_index;
   const record = () => {
     const { pathname } = router.state.location;
-    if (isAppModalPage(pathname)) {
+    const modal = appModalOf(pathname);
+    if (modal !== null) {
       const key = router.state.location.state.__TSR_key;
       if (key) appModalEntryKeys.push(key);
+      appModalTrail = [
+        ...appModalStepsBefore(modal),
+        {
+          modal,
+          href: router.state.location.href,
+          historyIndex: router.state.location.state.__TSR_index,
+        },
+      ];
       return;
     }
     if (SHELL_LESS_PATHS.has(pathname)) return;
     appModalEntryKeys = [];
+    appModalTrail = [];
     const href = withoutAssistantCitationHash(router.state.location.href);
     appModalReturnHref = href;
     // Only an entry that is exactly the return location can be stepped back to.
@@ -110,6 +148,7 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
+    appModalReturnLocation = router.state.location;
     const environmentId = routeEnvironmentId(router);
     if (!isSidebarUtilityPage(pathname) && pathname !== "/bots") {
       mainAppHref = href;
@@ -137,9 +176,38 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
   };
 }
 
-/** The thread Settings or Usage opened over, for views mounted while the modal is open. */
+/** The thread a modal page opened over, for views mounted while the modal is open. */
 export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
+}
+
+type PageLocation = Pick<RegisteredRouter["state"]["location"], "pathname" | "search" | "state">;
+
+/** The page a modal at `pathname` opened over. */
+function coveredPage(pathname: string): PageLocation | null {
+  return isAppModalPage(pathname) ? appModalReturnLocation : null;
+}
+
+/** Reads the address of the page in view. A modal opens over that page and leaves it as it was. */
+export function usePageInView<T>(select: (location: PageLocation) => T): T {
+  // The router's own types do not carry a generic selection.
+  const selected: unknown = useRouterState({
+    select: (state): unknown => select(coveredPage(state.location.pathname) ?? state.location),
+  });
+  return selected as T;
+}
+
+/**
+ * The same page as rendered. A navigation moves the location one commit before its route renders,
+ * so what has to change together with the page reads this one.
+ */
+export function useRenderedPageInViewPathname(): string {
+  return useMatches({
+    select: (matches) => {
+      const pathname = matches.at(-1)?.pathname ?? "";
+      return coveredPage(pathname)?.pathname ?? pathname;
+    },
+  });
 }
 
 function useCurrentRouteEnvironmentId(): string | null {
@@ -172,7 +240,26 @@ export function useNavigateToBots() {
   };
 }
 
-/** Leaves Settings or Usage for the page that opened it. */
+/** The modal this one was opened from, as it was left. Closing leaves both. */
+export function useAppModalBack(): { readonly modal: AppModal; readonly go: () => void } | null {
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [step] = useState(() => {
+    const modal = appModalOf(router.state.location.pathname);
+    return modal === null ? undefined : appModalStepsBefore(modal).at(-1);
+  });
+  if (step === undefined) return null;
+  return {
+    modal: step.modal,
+    go: () => {
+      const steps = router.state.location.state.__TSR_index - step.historyIndex;
+      if (steps > 0) router.history.go(-steps);
+      else void navigate({ href: step.href, replace: true });
+    },
+  };
+}
+
+/** Leaves a modal page for the page it opened over. */
 export function useCloseAppModal() {
   const navigate = useNavigate();
   const router = useRouter();

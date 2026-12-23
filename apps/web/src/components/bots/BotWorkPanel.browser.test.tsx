@@ -3,6 +3,8 @@ import {
   BotRoutineId,
   BotTaskId,
   EnvironmentId,
+  ProjectId,
+  type Bot,
   type BotRoutine,
   type BotRoutineSchedule,
   type BotTask,
@@ -28,11 +30,16 @@ const state = vi.hoisted(() => ({
   routines: [] as ReadonlyArray<unknown>,
 }));
 
-vi.mock("~/state/server", () => ({
-  serverEnvironment: {
-    botsLive: () => state.botsLiveRequest,
-  },
-}));
+vi.mock("~/state/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("~/state/server")>();
+  return {
+    ...original,
+    serverEnvironment: {
+      ...original.serverEnvironment,
+      botsLive: () => state.botsLiveRequest,
+    },
+  };
+});
 
 vi.mock("~/state/query", () => ({
   useEnvironmentQuery: (request: unknown) => ({
@@ -48,6 +55,7 @@ vi.mock("~/state/query", () => ({
 
 vi.mock("~/state/entities", () => ({
   useQuietThreadProjection: () => null,
+  useTimelineVisibleTurnItems: () => [],
 }));
 
 vi.mock("~/state/queries", () => ({
@@ -67,6 +75,31 @@ const botId = BotId.make("bot-alpha");
 const noop = () => {};
 
 type Panel = ComponentProps<typeof BotWorkPanel>["panel"];
+
+const bot: Bot = {
+  id: botId,
+  name: "Alpha",
+  purpose: "Test assistant",
+  avatarSeed: botId,
+  avatarHue: 210,
+  projectId: ProjectId.make("project-test"),
+  role: "teammate",
+  modelSelection: null,
+  planGate: false,
+  reviewGate: false,
+  runtimeMode: "full-access",
+  lookAround: {
+    enabled: false,
+    every: "every-4h",
+    weekdaysOnly: true,
+    focus: "",
+    lastRunAt: null,
+    nextRunAt: null,
+  },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  archivedAt: null,
+};
 
 function makeTask(prompt: string): BotTask {
   return {
@@ -128,6 +161,7 @@ function BotWorkPanelFixture({
   return (
     <div className="flex h-[560px] min-w-0 flex-col overflow-hidden">
       <BotWorkPanel
+        bot={bot}
         task={task}
         environmentId={environmentId}
         panel={panel}
@@ -223,16 +257,14 @@ describe("BotWorkPanel", () => {
     await expect
       .element(screen.getByRole("tab", { name: "Changes" }))
       .toHaveAttribute("aria-selected", "true");
-    await expect.element(screen.getByText("Execution detail has not loaded yet.")).toBeVisible();
+    await expect.element(screen.getByText("No file changes recorded for this work.")).toBeVisible();
     await expect.element(screen.getByRole("heading", { name: "Routines" })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
     await expect
       .element(screen.getByRole("tab", { name: "Activity" }))
       .toHaveAttribute("aria-selected", "true");
-    await expect
-      .element(screen.getByText("No report or diagnostics recorded for this work."))
-      .toBeVisible();
+    await expect.element(screen.getByText("Getting started")).toBeVisible();
 
     await userEvent.click(screen.getByRole("tab", { name: "Work" }));
     await expect

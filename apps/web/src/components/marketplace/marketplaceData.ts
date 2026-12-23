@@ -10,6 +10,7 @@ import { formatProviderSkillDisplayName } from "@stego-dev/shared/inlineSkills";
 import { normalizeSearchQuery } from "@stego-dev/shared/searchRanking";
 import { msg, type Msg } from "gt-react";
 
+import type { MessageResolver } from "~/i18n/messages";
 import { searchProviderSkills } from "~/providerSkillSearch";
 
 export const MARKETPLACE_CATEGORIES = ["apps", "agents", "skills", "installed"] as const;
@@ -167,6 +168,59 @@ export function marketplaceConnectorOffersSignIn(server: McpGatewayServer): bool
   return server.signIn === "signed-out" && server.unavailable === undefined;
 }
 
+export type MarketplaceToolState =
+  | { readonly kind: "guide" }
+  | { readonly kind: "new"; readonly connector: MarketplaceOfficialConnectorPreset }
+  | {
+      /** The environment already has this service, under the name its owner gave it. */
+      readonly kind: "connected" | "asking" | "added";
+      readonly name: string;
+      readonly config: McpServerConfig;
+    }
+  | {
+      /** Another server took the name this one would be saved under. */
+      readonly kind: "name-taken";
+      readonly name: string;
+      readonly config: McpServerConfig;
+    };
+
+export function marketplaceToolState(
+  guide: MarketplaceOfficialGuide,
+  configs: Readonly<Record<string, McpServerConfig>>,
+  servers: ReadonlyArray<McpGatewayServer> | null,
+): MarketplaceToolState {
+  if (guide.kind === "documentation") return { kind: "guide" };
+  const conflict = findMarketplaceConnectorConflict(configs, guide.connector);
+  if (conflict === undefined) return { kind: "new", connector: guide.connector };
+  const { name, config } = conflict;
+  if (conflict.kind === "name") return { kind: "name-taken", name, config };
+  const server = servers?.find((entry) => entry.name === name);
+  if (server === undefined || server.unavailable !== undefined) {
+    return { kind: "added", name, config };
+  }
+  if (server.signIn === "signed-in") return { kind: "connected", name, config };
+  return { kind: server.signIn === "signed-out" ? "asking" : "added", name, config };
+}
+
+export function searchMarketplaceGuides(
+  query: string,
+  resolve: MessageResolver,
+): ReadonlyArray<MarketplaceOfficialGuide> {
+  return OFFICIAL_MCP_GUIDES.filter((guide) =>
+    matchesMarketplaceQuery(query, [
+      guide.name,
+      resolve(guide.tagline),
+      resolve(guide.description),
+      ...(guide.kind === "connector"
+        ? [
+            guide.connector.endpointUrl,
+            ...guide.connector.permissions.map((permission) => resolve(permission)),
+          ]
+        : []),
+    ]),
+  );
+}
+
 export function matchesMarketplaceQuery(
   query: string,
   values: ReadonlyArray<string | null | undefined>,
@@ -212,12 +266,6 @@ export function marketplaceAgentStatusMessage(provider: ServerProvider): string 
   return msg({ context: "marketplace agent status" })`Ready`;
 }
 
-function providerCatalogIsStale(provider: ServerProvider): boolean {
-  return (
-    provider.catalogDigest !== undefined && provider.loadedCatalogDigest !== provider.catalogDigest
-  );
-}
-
 export interface MarketplaceSkillEntry {
   readonly key: string;
   readonly skill: ServerProviderSkill;
@@ -225,7 +273,6 @@ export interface MarketplaceSkillEntry {
   readonly skillName: string;
   readonly providerName: string;
   readonly sourceKind: ReturnType<typeof resolveProviderSkillSourceKind>;
-  readonly catalogStale: boolean;
 }
 
 export function collectMarketplaceSkillEntries(
@@ -244,7 +291,6 @@ export function collectMarketplaceSkillEntries(
         skillName,
         providerName,
         sourceKind: resolveProviderSkillSourceKind(skill),
-        catalogStale: providerCatalogIsStale(provider),
       });
     }
   }
@@ -276,14 +322,49 @@ const SKILL_SOURCE_ORDER: ReadonlyArray<MarketplaceSkillSourceKind> = [
   "other",
 ];
 
-export function groupMarketplaceSkillEntries(
-  entries: ReadonlyArray<MarketplaceSkillEntry>,
-): ReadonlyArray<{
+/** One skill, with every agent that has it. */
+export interface MarketplaceSkill {
+  readonly key: string;
+  readonly name: string;
+  /** In a few words, for a line in a list. */
+  readonly description: string | undefined;
+  readonly longDescription: string | undefined;
   readonly sourceKind: MarketplaceSkillSourceKind;
-  readonly entries: MarketplaceSkillEntry[];
-}> {
+  readonly agents: ReadonlyArray<MarketplaceSkillEntry>;
+}
+
+export interface MarketplaceSkillGroup {
+  readonly sourceKind: MarketplaceSkillSourceKind;
+  readonly skills: ReadonlyArray<MarketplaceSkill>;
+}
+
+export function groupMarketplaceSkills(
+  entries: ReadonlyArray<MarketplaceSkillEntry>,
+): ReadonlyArray<MarketplaceSkillGroup> {
+  const merged = new Map<string, [MarketplaceSkillEntry, ...MarketplaceSkillEntry[]]>();
+  for (const entry of entries) {
+    // Names the skill in the address, too.
+    const key = `${entry.sourceKind}/${entry.skill.name}`;
+    const agents = merged.get(key);
+    if (agents === undefined) merged.set(key, [entry]);
+    else agents.push(entry);
+  }
+  const skills = [...merged].map(([key, agents]): MarketplaceSkill => {
+    const [first] = agents;
+    const described = agents.find(
+      ({ skill }) => (skill.shortDescription ?? skill.description) !== undefined,
+    );
+    return {
+      key,
+      name: first.skillName,
+      description: described?.skill.shortDescription ?? described?.skill.description,
+      longDescription: described?.skill.description ?? described?.skill.shortDescription,
+      sourceKind: first.sourceKind,
+      agents,
+    };
+  });
   return SKILL_SOURCE_ORDER.map((sourceKind) => ({
     sourceKind,
-    entries: entries.filter((entry) => entry.sourceKind === sourceKind),
-  })).filter((group) => group.entries.length > 0);
+    skills: skills.filter((skill) => skill.sourceKind === sourceKind),
+  })).filter((group) => group.skills.length > 0);
 }

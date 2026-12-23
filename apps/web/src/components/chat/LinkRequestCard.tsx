@@ -38,9 +38,9 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { LinkAccessPicker } from "../settings/LinkAccessPicker";
 import { LinkAddressWarning, LinkMachineBadge } from "../settings/LinkMachineSelect";
 import { Button } from "../ui/button";
+import { ChoiceCardMark, ChoiceCardText, RadioCard, RadioCards } from "../ui/choice-card";
 import { Dialog } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
 import { WorkLogRow } from "./WorkLog";
 
@@ -126,7 +126,7 @@ function PendingLinkRequest(props: {
   return (
     <div
       data-v2-item-type={item.type}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      className="flex min-w-0 flex-col gap-3 glass-panel rounded-xl p-4"
     >
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-sm font-medium text-foreground">
@@ -504,33 +504,28 @@ function MachinePicker(props: {
       <span id={labelId} className="block text-xs font-medium">
         {gt({ context: "label for a list of machines to choose from" })`Machine`}
       </span>
-      <RadioGroup
+      <RadioCards
         aria-labelledby={labelId}
         value={props.value}
         disabled={props.disabled}
         onValueChange={(next) => props.onChange(next as string)}
       >
         {props.machines.map((machine) => (
-          <label
-            key={machine.environmentId}
-            className="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm"
-          >
-            <Radio value={machine.environmentId} />
+          <RadioCard key={machine.environmentId} value={machine.environmentId}>
             <EnvironmentMachineIcon
               kind={machine.machine}
-              className="size-4 shrink-0 text-muted-foreground"
+              className="size-4 shrink-0 text-icon-muted"
             />
-            <span className="min-w-0 flex-1 truncate font-medium">{machine.label}</span>
+            <ChoiceCardText title={machine.label} />
             <LinkMachineBadge machine={machine} />
-          </label>
+            <ChoiceCardMark />
+          </RadioCard>
         ))}
-        <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm">
-          <Radio value={ANOTHER_ADDRESS} />
-          <span className="min-w-0 flex-1 font-medium">
-            <T>Another address…</T>
-          </span>
-        </label>
-      </RadioGroup>
+        <RadioCard value={ANOTHER_ADDRESS}>
+          <ChoiceCardText title={<T>Another address…</T>} />
+          <ChoiceCardMark />
+        </RadioCard>
+      </RadioCards>
     </div>
   );
 }

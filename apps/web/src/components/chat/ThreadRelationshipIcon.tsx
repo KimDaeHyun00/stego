@@ -3,12 +3,55 @@ import { msg } from "gt-react";
 import { BotIcon, type LucideIcon } from "lucide-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
-import {
-  hasInstanceBadge,
-  shouldShowInstanceBadge,
-  type ProviderInstanceEntry,
-} from "../../providerInstances";
+import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import { DotMatrix } from "../DotMatrix";
+import type { DotMatrixMark } from "../dotMatrix.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+
+function agentStatusMark(status: string): DotMatrixMark {
+  switch (status) {
+    case "preparing":
+    case "starting":
+      return "connecting";
+    case "running":
+    case "in_progress":
+      return "working";
+    case "pending":
+    case "queued":
+    case "waiting":
+    case "blocked":
+      return "queued";
+    case "completed":
+    case "resolved_native":
+    case "resolved_portable":
+    case "consumed":
+      return "done";
+    case "failed":
+    case "error":
+      return "failed";
+    case "cancelled":
+    case "interrupted":
+    case "rolled_back":
+    case "superseded":
+      return "stopped";
+    default:
+      return "idle";
+  }
+}
+
+/** How an agent stands, moving while it is at work. Put its status in words beside it. */
+export function AgentStatusMark({
+  status,
+  className,
+}: {
+  readonly status: string;
+  readonly className?: string;
+}) {
+  const mark = agentStatusMark(status);
+  return (
+    <DotMatrix mark={mark} className={cn(mark === "done" && "text-muted-foreground", className)} />
+  );
+}
 
 export function threadRelationshipStatusLabel(
   status: string | null,
@@ -56,16 +99,11 @@ export function ThreadRelationshipIcon({
   driver,
   provider,
   providerEntries = [],
-  anyInstanceBadge = hasInstanceBadge(providerEntries),
-  status,
   fallbackIcon: FallbackIcon = BotIcon,
 }: {
   driver?: ProviderDriverKind | undefined;
   provider?: ServerProvider | undefined;
   providerEntries?: ReadonlyArray<ProviderInstanceEntry>;
-  /** For rows that can't take `providerEntries` but sit in the same list as rows that do. */
-  anyInstanceBadge?: boolean;
-  status: string | null;
   fallbackIcon?: LucideIcon;
 }) {
   const iconClassName = "size-4 shrink-0 text-muted-foreground";
@@ -90,23 +128,6 @@ export function ThreadRelationshipIcon({
       ) : (
         <FallbackIcon className={iconClassName} />
       )}
-      <span
-        className={cn(
-          "absolute -right-1 size-2 rounded-full border-2 border-card",
-          anyInstanceBadge ? "-top-1" : "-bottom-1",
-          status === "running" ||
-            status === "in_progress" ||
-            status === "pending" ||
-            status === "waiting"
-            ? "bg-info"
-            : status === "failed" || status === "error"
-              ? "bg-destructive"
-              : status === "completed"
-                ? "bg-success"
-                : "bg-muted-foreground/45",
-        )}
-        aria-hidden="true"
-      />
     </span>
   );
 }

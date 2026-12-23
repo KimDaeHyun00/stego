@@ -33,6 +33,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
+import { botComposerParentKey, clearSwarmDraft } from "~/state/bots";
 import { act, render, type Screen } from "../../../test/render";
 import { makeThreadFixture } from "../../test-fixtures";
 import { BotSwarmPanel } from "./BotSwarmPanel";
@@ -182,10 +183,7 @@ vi.mock(import("../../confirmDialog"), async (original) => ({
   },
 }));
 
-// The diagram and the markdown renderer carry their own tests; here they are layout filler.
-vi.mock("../workflows/WorkflowRunDiagram", () => ({
-  WorkflowRunDiagram: () => <div data-testid="diagram-stub" />,
-}));
+// The markdown renderer carries its own tests; here it is layout filler.
 vi.mock("../ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <div>{text}</div>,
 }));
@@ -452,6 +450,14 @@ async function mountAt(width: number, ui: (width: number) => React.ReactNode): P
   }) as Screen;
 }
 
+/** The row of one job, and the button that opens it. */
+const jobRow = (screen: Screen, id: string) =>
+  screen.container.querySelector<HTMLElement>(`#swarm-job-${CSS.escape(id)}`)!;
+async function openJob(screen: Screen, id: string) {
+  await vi.waitFor(() => expect(jobRow(screen, id)).not.toBeNull());
+  await userEvent.click(jobRow(screen, id).querySelector("button")!);
+}
+
 function setThreadShell(shell: EnvironmentThreadShell) {
   state.threadShells[`${shell.environmentId}\u0000${shell.id}`] = shell;
 }
@@ -467,6 +473,7 @@ function reset() {
   state.threadShells = {};
   localStorage.clear();
   sessionStorage.clear();
+  clearSwarmDraft(botComposerParentKey(environmentId, botId));
 }
 
 describe("BotSwarmPanel", () => {
@@ -478,7 +485,7 @@ describe("BotSwarmPanel", () => {
     const baseRefInput = screen.getByLabelText("Base ref");
     const startButton = screen.getByRole("button", { name: /Start swarm/ });
     expect(
-      baseRefInput.element().parentElement?.getBoundingClientRect().width ?? 0,
+      baseRefInput.element().closest('[data-slot="input-group"]')?.getBoundingClientRect().width,
     ).toBeGreaterThanOrEqual(300);
     expect((baseRefInput.element() as HTMLInputElement).placeholder).toBe("origin/main");
     expect(startButton.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
@@ -567,7 +574,15 @@ describe("BotSwarmPanel", () => {
       result: mixedResult as never,
       tags: [masterSwarmBotTag(botId)],
     });
-    state.snapshot = { workflows: [], runs: [run], questions: [] };
+    // A list keeps only the first line of a long result, which cannot say how the run went.
+    const cut = makeRun("run-cut", {
+      title: "Master swarm for 마스터: 긴 보고서",
+      status: "completed",
+      endedAt: at(4),
+      result: { jobs: JSON.stringify(mixedResult.jobs).slice(0, 60) } as never,
+      tags: [masterSwarmBotTag(botId)],
+    });
+    state.snapshot = { workflows: [], runs: [run, cut], questions: [] };
     state.details = {
       [run.runId]: { run, steps: [], references: [], questions: [], children: [] },
     };
@@ -576,6 +591,9 @@ describe("BotSwarmPanel", () => {
     const user = userEvent.setup();
 
     await expect.element(screen.getByText("알림 설정 화면 분리")).toBeVisible();
+    const cutRow = screen.getByRole("button", { name: /긴 보고서/ }).element().textContent;
+    expect(cutRow).toContain("Finished");
+    expect(cutRow).not.toContain("Done");
     expect(screen.container.textContent).not.toContain("Master swarm for 마스터:");
     expect(screen.container.textContent).toContain("1 of 3 jobs done");
     expect(screen.container.textContent).not.toContain("3 of 3 jobs done");
@@ -588,7 +606,9 @@ describe("BotSwarmPanel", () => {
     );
 
     await user.click(screen.getByText("알림 설정 화면 분리"));
-    await expect.element(screen.getByText("Outcome")).toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "Not everything got done" }))
+      .toBeVisible();
     expect(screen.container.textContent).toContain("1 of 3 jobs done");
     expect(screen.container.textContent).toContain("web-화면");
     expect(screen.container.textContent).toContain("could not start a worker");
@@ -630,9 +650,10 @@ describe("BotSwarmPanel", () => {
     expect(screen.container.textContent).toContain("3 of 3 jobs done");
 
     await user.click(screen.getByText("공통 결제 상태 정리"));
-    await expect.element(screen.getByRole("heading", { name: "Integration" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "The branches collide" }))
+      .toBeVisible();
     const normalized = (screen.container.textContent ?? "").replace(/\s+/g, " ");
-    expect(normalized).toContain("Conflict");
     expect(normalized).toContain("2 conflicting paths");
     expect(normalized).toContain("apps/web/src/payments/shared-state.ts");
     expect(normalized).toContain("apps/web/src/payments/매우-긴-한글-결제-파일.tsx");
@@ -676,9 +697,10 @@ describe("BotSwarmPanel", () => {
 
     await expect.element(screen.getByText(/integration merged/)).toBeVisible();
     await user.click(screen.getByText("결제 검증 통합"));
-    await expect.element(screen.getByRole("heading", { name: "Integration" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("heading", { name: "Everything is on one branch" }))
+      .toBeVisible();
     const normalized = (screen.container.textContent ?? "").replace(/\s+/g, " ");
-    expect(normalized).toContain("Merged");
     expect(normalized).toContain(branch);
     expect(normalized).toContain(commit);
     expect(normalized).toContain("2 integrated paths");
@@ -697,7 +719,7 @@ describe("BotSwarmPanel", () => {
       status: "unchanged",
       integration: { status: "unchanged", branch: null, commit: null, paths: [], reason: null },
       listText: "integration unchanged",
-      badge: "Unchanged",
+      title: "Nothing had to change",
       statusText: "No worker changes differed from the approved base",
       guidance: "inspect the job evidence before starting another swarm",
     },
@@ -711,13 +733,13 @@ describe("BotSwarmPanel", () => {
         reason: 'integration did not start because job "web-화면" ended as failed: worker stopped',
       },
       listText: "integration blocked",
-      badge: "Blocked",
+      title: "Nothing was merged",
       statusText: "Integration did not run, so no integration commit was created.",
       guidance: "integrate manually or start a new swarm",
     },
   ] as const)(
     "renders a v2 $status integration outcome as structured guidance",
-    async ({ status, integration, listText, badge, statusText, guidance }) => {
+    async ({ status, integration, listText, title, statusText, guidance }) => {
       reset();
       const run = makeRun(`run-integration-${status}`, {
         title: `Master swarm for 마스터: ${status} 통합`,
@@ -737,9 +759,8 @@ describe("BotSwarmPanel", () => {
 
       await expect.element(screen.getByText(new RegExp(listText))).toBeVisible();
       await user.click(screen.getByText(`${status} 통합`));
-      await expect.element(screen.getByRole("heading", { name: "Integration" })).toBeVisible();
+      await expect.element(screen.getByRole("heading", { name: title })).toBeVisible();
       const normalized = (screen.container.textContent ?? "").replace(/\s+/g, " ");
-      expect(normalized).toContain(badge);
       expect(normalized).toContain(statusText);
       expect(normalized).toContain(guidance);
       if (integration.reason !== null) expect(normalized).toContain(integration.reason);
@@ -769,8 +790,8 @@ describe("BotSwarmPanel", () => {
 
     await expect.element(screen.getByText(/3 of 3 jobs done/)).toBeVisible();
     await user.click(screen.getByText("레거시 수동 통합"));
-    await expect.element(screen.getByRole("heading", { name: "Outcome" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Integration" }).query()).toBeNull();
+    await expect.element(screen.getByRole("heading", { name: "레거시 수동 통합" })).toBeVisible();
+    expect(screen.getByText(/Next step/).query()).toBeNull();
     expect(screen.container.textContent).not.toContain(legacyNote);
     expect(screen.container.textContent).not.toContain("integration merged");
   });
@@ -967,7 +988,7 @@ describe("BotSwarmPanel", () => {
     const back = screen.getByRole("button", { name: /Back to runs/ });
     await expect.element(back).toBeVisible();
     // The detail replaces the list while drilled: real job rows with real counts.
-    await expect.element(screen.getByText("api-정리")).toBeVisible();
+    await vi.waitFor(() => expect(jobRow(screen, "api-정리")).toBeVisible());
     expect(screen.container.textContent).toContain("1 running");
 
     await user.click(back);
@@ -1079,6 +1100,7 @@ describe("BotSwarmPanel", () => {
     const screen = await mountPanel({ width: 390 });
     const user = userEvent.setup();
     await user.click(screen.getByText(/work run-evidence/));
+    await openJob(screen, "api-정리");
     const evidence = screen.getByRole("button", { name: /Evidence/ });
     await expect.element(evidence).toBeVisible();
     await user.click(evidence);
@@ -1504,17 +1526,15 @@ describe("BotSwarmPanel", () => {
 
     await expect.element(screen.getByText(/across 2 accounts/)).toBeVisible();
 
-    const apiRow = screen.container.querySelector(
-      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("api-정리")}`)}`,
-    );
-    const webRow = screen.container.querySelector(
-      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("web-화면")}`)}`,
-    );
-    expect(apiRow?.textContent).toContain("Codex Primary");
-    expect(apiRow?.textContent).not.toContain("Pool routed");
-    expect(apiRow?.textContent).not.toContain("Hop #");
-    expect(webRow?.textContent).toContain("Codex Work");
-    expect(webRow?.textContent).toContain("Pool routed");
+    await openJob(screen, "api-정리");
+    await openJob(screen, "web-화면");
+    await vi.waitFor(() => {
+      expect(jobRow(screen, "api-정리").textContent).toContain("Codex Primary");
+      expect(jobRow(screen, "web-화면").textContent).toContain("Codex Work");
+    });
+    expect(jobRow(screen, "api-정리").textContent).not.toContain("Pool routed");
+    expect(jobRow(screen, "api-정리").textContent).not.toContain("Hop #");
+    expect(jobRow(screen, "web-화면").textContent).toContain("Pool routed");
     expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth + 1);
   });
 
@@ -1611,23 +1631,45 @@ describe("BotSwarmPanel", () => {
     const user = userEvent.setup();
     await user.click(screen.getByText("체인 페일오버 확인"));
 
-    const primaryRow = screen.container.querySelector(
-      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("api-정리")}`)}`,
-    );
-    const hoppedRow = screen.container.querySelector(
-      `#swarm-step-${CSS.escape(`dispatch/job/${encodeURIComponent("web-화면")}`)}`,
-    );
-    expect(primaryRow?.textContent).toContain("Codex Primary");
-    expect(primaryRow?.textContent).not.toContain("Hop #");
-    expect(hoppedRow?.textContent).toContain("Claude Backup");
-    expect(hoppedRow?.textContent).toContain("Hop #2");
-    expect(hoppedRow?.textContent).toContain("Pool routed");
+    await openJob(screen, "api-정리");
+    await openJob(screen, "web-화면");
+    await vi.waitFor(() => {
+      expect(jobRow(screen, "api-정리").textContent).toContain("Codex Primary");
+      expect(jobRow(screen, "web-화면").textContent).toContain("Claude Backup");
+    });
+    expect(jobRow(screen, "api-정리").textContent).not.toContain("Hop #");
+    expect(jobRow(screen, "web-화면").textContent).toContain("Hop #2");
+    expect(jobRow(screen, "web-화면").textContent).toContain("Pool routed");
     await expect.element(screen.getByText(/across 2 accounts/)).toBeVisible();
   });
 
-  it("shows the empty state when the bot has no runs yet", async () => {
+  it("keeps an unfinished goal while another run is read", async () => {
     reset();
-    await using screen = await mountPanel({ width: 390 });
+    const run = makeRun("run-beside", { tags: [masterSwarmBotTag(botId)] });
+    state.snapshot = { workflows: [], runs: [run], questions: [] };
+    state.details = {
+      [run.runId]: { run, steps: [], references: [], questions: [], children: [] },
+    };
+    await using screen = await mountPanel({ width: 900 });
+    const user = userEvent.setup();
+    const start = screen.getByRole("button", { name: /^New swarm/ });
+
+    await user.click(start);
+    await user.type(screen.getByLabelText("Swarm request"), "결제 화면을 나눠서 만들어줘");
+    await user.click(screen.getByRole("button", { name: /work run-beside/ }));
+    await expect.element(screen.getByRole("heading", { name: /work run-beside/ })).toBeVisible();
+    expect(start.element().textContent).toContain("결제 화면을 나눠서 만들어줘");
+
+    await user.click(start);
+    await expect
+      .element(screen.getByLabelText("Swarm request"))
+      .toHaveValue("결제 화면을 나눠서 만들어줘");
+  });
+
+  it("opens on the start page when the bot has no runs yet", async () => {
+    reset();
+    await using screen = await mountPanel({ width: 900 });
     await expect.element(screen.getByText(/No swarm runs yet/)).toBeVisible();
+    await expect.element(screen.getByLabelText("Swarm request")).toBeVisible();
   });
 });

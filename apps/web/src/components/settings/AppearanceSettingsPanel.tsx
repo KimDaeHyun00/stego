@@ -7,7 +7,6 @@ import {
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
-  type EnvironmentIdentificationMode,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
@@ -21,7 +20,10 @@ import {
   useEnvironmentStageLabel,
 } from "../SidebarStageBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import {
+  currentEnvironmentIdentificationMode,
+  useEnvironmentIdentificationMode,
+} from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -40,21 +42,21 @@ import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
 
-const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
-  artwork: msg("Stego halftone"),
+type CurrentEnvironmentIdentificationMode = ReturnType<typeof currentEnvironmentIdentificationMode>;
+
+const ENVIRONMENT_IDENTIFICATION_LABELS: Record<CurrentEnvironmentIdentificationMode, string> = {
+  pill: msg("Version pill"),
   "nightly-artwork": msg("Nightly artwork"),
   "dev-artwork": msg("Dev artwork"),
-  pill: msg("Version pill"),
   none: msg("None"),
 };
 
 const ENVIRONMENT_IDENTIFICATION_OPTIONS: ReadonlyArray<
-  readonly [EnvironmentIdentificationMode, string]
+  readonly [CurrentEnvironmentIdentificationMode, string]
 > = [
-  ["artwork", ENVIRONMENT_IDENTIFICATION_LABELS.artwork],
+  ["pill", ENVIRONMENT_IDENTIFICATION_LABELS.pill],
   ["nightly-artwork", ENVIRONMENT_IDENTIFICATION_LABELS["nightly-artwork"]],
   ["dev-artwork", ENVIRONMENT_IDENTIFICATION_LABELS["dev-artwork"]],
-  ["pill", ENVIRONMENT_IDENTIFICATION_LABELS.pill],
   ["none", ENVIRONMENT_IDENTIFICATION_LABELS.none],
 ];
 
@@ -75,6 +77,7 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   bars: msg({ context: "show effort as bars" })`Bars`,
 };
 
+/** A window half in each scheme: with glass its light shows through the pane, without it the pane is solid. */
 function FrostedWorkspacePreview({ enabled }: { enabled: boolean }) {
   return (
     <span
@@ -83,48 +86,39 @@ function FrostedWorkspacePreview({ enabled }: { enabled: boolean }) {
       data-frosted-workspace-preview={enabled ? "on" : "off"}
       style={{
         background:
-          "linear-gradient(90deg, #08090c 0%, #101216 49.8%, #e7eef7 50.2%, #f7fbff 100%)",
+          "radial-gradient(3.5rem 2.5rem at 0% 110%, rgb(67 140 255 / 55%), transparent), radial-gradient(3.5rem 2.5rem at 100% -10%, rgb(67 180 255 / 45%), transparent), linear-gradient(90deg, #0b0c10 0%, #0b0c10 49.8%, #e9eff6 50.2%, #e9eff6 100%)",
       }}
     >
       <span
-        className="absolute inset-0"
-        style={{
-          background:
-            "radial-gradient(circle at 27% 24%, rgb(67 140 255 / 46%) 0%, rgb(67 140 255 / 16%) 32%, transparent 66%), radial-gradient(circle at 78% 78%, rgb(157 210 255 / 20%) 0%, transparent 48%)",
-        }}
-      />
-      <span className="absolute bottom-1.5 left-1.5 top-1.5 w-1.5 rounded-full bg-black/30" />
-      <span className="absolute bottom-1.5 right-1.5 top-1.5 w-1.5 rounded-full bg-white/45" />
-      <span
-        className="absolute inset-x-3 top-3 h-6 rounded-md border transition-[border-color,box-shadow] motion-reduce:transition-none"
+        className="absolute inset-x-2 inset-y-1.5 rounded-md border transition-[border-color,box-shadow] motion-reduce:transition-none"
         data-frosted-workspace-pane
         style={{
           background: enabled
-            ? "linear-gradient(90deg, rgb(8 9 12 / 48%), rgb(229 242 255 / 42%))"
-            : "linear-gradient(90deg, rgb(8 9 12 / 94%), rgb(241 247 253 / 96%))",
-          borderColor: enabled ? "rgb(114 178 255 / 64%)" : "rgb(107 122 140 / 34%)",
+            ? "linear-gradient(90deg, rgb(20 22 28 / 62%) 49.8%, rgb(250 252 254 / 62%) 50.2%)"
+            : "linear-gradient(90deg, #14161c 49.8%, #fafcfe 50.2%)",
+          borderColor: enabled ? "rgb(150 178 214 / 45%)" : "rgb(107 122 140 / 34%)",
           boxShadow: enabled
-            ? "inset 0 1px 0 rgb(218 238 255 / 42%), 0 7px 16px rgb(0 0 0 / 28%)"
-            : "0 3px 8px rgb(0 0 0 / 14%)",
+            ? "inset 0 1px 0 rgb(255 255 255 / 30%), 0 6px 14px -4px rgb(0 0 0 / 34%)"
+            : "0 2px 6px rgb(0 0 0 / 14%)",
           backdropFilter: enabled ? "blur(2px) saturate(1.12)" : "none",
           WebkitBackdropFilter: enabled ? "blur(2px) saturate(1.12)" : "none",
         }}
       />
       <span
-        className="absolute left-5 top-[1.05rem] h-0.5 w-4 rounded-full"
-        style={{ background: "#e6f1ff" }}
+        className="absolute left-4 top-4 h-0.5 w-5 rounded-full"
+        style={{ background: "#eef3fb" }}
       />
       <span
-        className="absolute left-5 top-[1.48rem] h-0.5 w-2.5 rounded-full"
-        style={{ background: "#94a7bd" }}
+        className="absolute left-4 top-6 h-0.5 w-3 rounded-full"
+        style={{ background: "#8d97a6" }}
       />
       <span
-        className="absolute right-5 top-[1.05rem] h-0.5 w-4 rounded-full"
-        style={{ background: "#101216" }}
+        className="absolute right-4 top-4 h-0.5 w-5 rounded-full"
+        style={{ background: "#17202c" }}
       />
       <span
-        className="absolute right-5 top-[1.48rem] h-0.5 w-2.5 rounded-full"
-        style={{ background: "#596879" }}
+        className="absolute right-4 top-6 h-0.5 w-3 rounded-full"
+        style={{ background: "#66758a" }}
       />
     </span>
   );
@@ -226,16 +220,16 @@ export function AppearanceSettingsPanel() {
   const updateSettings = useUpdateScopedSettings();
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
+  const environmentIdentificationMode = currentEnvironmentIdentificationMode(
+    settings.environmentIdentificationMode,
+  );
   const environmentIdentificationLabel = m(
-    ENVIRONMENT_IDENTIFICATION_OPTIONS.find(
-      ([value]) => value === settings.environmentIdentificationMode,
-    )?.[1] ?? ENVIRONMENT_IDENTIFICATION_LABELS[settings.environmentIdentificationMode],
+    ENVIRONMENT_IDENTIFICATION_LABELS[environmentIdentificationMode],
   );
   const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
   const themeHidesEnvironmentArtwork =
     effectiveEnvironmentIdentificationMode === "pill" &&
-    resolveEnvironmentIdentificationBackdropVariant(settings.environmentIdentificationMode) !==
-      null;
+    resolveEnvironmentIdentificationBackdropVariant(environmentIdentificationMode) !== null;
   const environmentIdentificationDescription = themeHidesEnvironmentArtwork
     ? environmentStageVariant
       ? gt`Dev/Nightly artwork needs a built-in theme; this theme shows the version pill.`
@@ -382,23 +376,21 @@ export function AppearanceSettingsPanel() {
           details={gt`Cool frosted glass on workspace panels; 100% stays fully opaque.`}
           mobileInlineControl
           resetAction={
-            settings.frostedWorkspace !== DEFAULT_UNIFIED_SETTINGS.frostedWorkspace ? (
+            settings.glassWorkspace !== DEFAULT_UNIFIED_SETTINGS.glassWorkspace ? (
               <SettingResetButton
                 ariaLabel={gt`Reset frosted workspace to default`}
                 onClick={() =>
-                  updateSettings({ frostedWorkspace: DEFAULT_UNIFIED_SETTINGS.frostedWorkspace })
+                  updateSettings({ glassWorkspace: DEFAULT_UNIFIED_SETTINGS.glassWorkspace })
                 }
               />
             ) : null
           }
           control={
             <div className="flex items-center gap-3">
-              <FrostedWorkspacePreview enabled={settings.frostedWorkspace} />
+              <FrostedWorkspacePreview enabled={settings.glassWorkspace} />
               <Switch
-                checked={settings.frostedWorkspace}
-                onCheckedChange={(checked) =>
-                  updateSettings({ frostedWorkspace: Boolean(checked) })
-                }
+                checked={settings.glassWorkspace}
+                onCheckedChange={(checked) => updateSettings({ glassWorkspace: Boolean(checked) })}
                 aria-label={gt`Frosted workspace`}
               />
             </div>
@@ -659,9 +651,9 @@ export function AppearanceSettingsPanel() {
           <SettingsRow
             {...searchableSetting("environment-identification")}
             description={environmentIdentificationDescription}
-            details={gt`Stego halftone follows this build; fixed Dev or Nightly artwork stays pinned. The version pill appears only on Dev and Nightly, and None hides the marker.`}
+            details={gt`The version pill appears only on Dev and Nightly. Dev or Nightly artwork stays pinned on every build, and None hides the marker.`}
             resetAction={
-              settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
+              environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
                 <SettingResetButton
                   ariaLabel={gt`Reset environment identification to default`}
                   onClick={() =>
@@ -674,7 +666,7 @@ export function AppearanceSettingsPanel() {
             }
             control={
               <Select
-                value={settings.environmentIdentificationMode}
+                value={environmentIdentificationMode}
                 onValueChange={(value) => {
                   const option = ENVIRONMENT_IDENTIFICATION_OPTIONS.find(
                     ([optionValue]) => optionValue === value,

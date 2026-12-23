@@ -23,6 +23,7 @@ import { msg, T, useGT, useMessages, Var, plural, part, select } from "gt-react"
 import { FolderGit2Icon, TerminalIcon } from "lucide-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
+import { DotMatrix } from "./DotMatrix";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { useProject } from "../state/entities";
 import {
@@ -1055,51 +1056,23 @@ export function ThreadWorktreeIndicator({
   );
 }
 
-function ThreadStatusLabel({
-  status,
-  compact = false,
-}: {
-  status: ThreadStatusPill;
-  compact?: boolean;
-}) {
+function ThreadStatusLabel({ status }: { status: ThreadStatusPill }) {
   const m = useMessages();
   const label = m(status.label);
-  if (compact) {
-    return (
-      <SharedTooltipTrigger
-        render={
-          <span
-            role="img"
-            aria-label={label}
-            className={`inline-flex size-3.5 shrink-0 items-center justify-center ${status.colorClass}`}
-          />
-        }
-        label={label}
-      >
-        <span
-          className={`size-[9px] rounded-full ${status.dotClass} ${
-            status.pulse ? "motion-safe:animate-status-pulse" : ""
-          }`}
-        />
-      </SharedTooltipTrigger>
-    );
-  }
-
   return (
     <SharedTooltipTrigger
       render={
         <span
           role="img"
           aria-label={label}
-          className={`inline-flex items-center gap-1 text-3xs ${status.colorClass}`}
+          className={`inline-flex items-center gap-1.5 text-2xs ${status.colorClass}`}
         />
       }
       label={label}
     >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
-          status.pulse ? "motion-safe:animate-status-pulse" : ""
-        }`}
+      <DotMatrix
+        mark={status.mark}
+        className={status.mark === "working" ? "text-info-foreground" : undefined}
       />
       <span className="hidden md:inline">{label}</span>
     </SharedTooltipTrigger>

@@ -2,7 +2,7 @@ import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -22,7 +22,6 @@ import {
   useEnvironmentStageLabel,
   useSidebarStageBackdropVariant,
 } from "../SidebarStageBackdrop";
-import { StegoHorizon } from "../StegoHorizon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -36,8 +35,8 @@ import {
 import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPreferences";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
-import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
-import { sidebarNavigationAreaForPathname, useSidebarNavigationLabels } from "./sidebarNavigation";
+import { isSidebarUtilityPage, useNavigateToMainApp, usePageInView } from "./mainAppLocation";
+import { useSidebarNavigationLabels } from "./sidebarNavigation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
@@ -55,7 +54,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
   const backdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
-  const showDefaultHorizon = environmentIdentificationMode === "artwork";
   const pillLabel =
     environmentIdentificationMode === "pill"
       ? resolveEnvironmentIdentificationPillLabel(stageLabel)
@@ -64,15 +62,11 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   return (
     <div
       className={cn(
-        "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 border-b border-sidebar-border/70 pr-2",
+        "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-2",
         isElectron && "drag-region",
       )}
     >
-      {backdropVariant ? (
-        <SidebarStageBackdrop variant={backdropVariant} />
-      ) : showDefaultHorizon ? (
-        <StegoHorizon variant="strip" />
-      ) : null}
+      {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}
       <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
         <SidebarTrigger
           variant={backdropVariant ? "media-navigation" : "ghost"}
@@ -196,7 +190,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
     <span
       className={cn(
-        "truncate text-sm font-semibold leading-none tracking-tight",
+        "truncate text-sm leading-5 font-semibold tracking-tight",
         onBackdrop ? "text-white" : "text-sidebar-foreground",
       )}
     >
@@ -207,9 +201,7 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 
 function SidebarAreaCrumb({ onBackdrop }: { onBackdrop: boolean }) {
   const labels = useSidebarNavigationLabels();
-  const area = useLocation({
-    select: (location) => sidebarNavigationAreaForPathname(location.pathname),
-  });
+  const world = usePageInView((location) => (location.pathname === "/bots" ? "bots" : "code"));
 
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -223,7 +215,7 @@ function SidebarAreaCrumb({ onBackdrop }: { onBackdrop: boolean }) {
           onBackdrop ? "text-white/75" : "text-sidebar-muted-foreground",
         )}
       >
-        {labels[area]}
+        {labels[world]}
       </span>
     </div>
   );
@@ -257,9 +249,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const isOnUtilityPage = useLocation({
-    select: (location) => isSidebarUtilityPage(location.pathname),
-  });
+  const isOnUtilityPage = usePageInView((location) => isSidebarUtilityPage(location.pathname));
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const [hiddenEntries] = useHiddenNavigationEntries();

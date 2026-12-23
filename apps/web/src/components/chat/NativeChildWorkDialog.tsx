@@ -84,7 +84,7 @@ function NativeChildWorkContent(props: {
           children.map((child) => <NativeChild key={child.conversationId} child={child} />)
         )}
       </DialogPanel>
-      <DialogFooter variant="bare">
+      <DialogFooter>
         <Button size="sm" variant="outline" disabled={query.isPending} onClick={query.refresh}>
           <T>Refresh</T>
         </Button>

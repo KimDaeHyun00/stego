@@ -1,6 +1,18 @@
-import type { SidebarRowToken } from "@stego-dev/client-runtime/thread-row-layout";
+import {
+  isDefaultSidebarRowLayout,
+  withoutSidebarRowItem,
+  type SidebarRowLayout,
+  type SidebarRowToken,
+} from "@stego-dev/client-runtime/thread-row-layout";
 
 export * from "@stego-dev/client-runtime/thread-row-layout";
+
+/** With one machine its name on every row says nothing, so only a layout someone arranged has it. */
+export function sidebarRowLayoutFor(layout: SidebarRowLayout, severalMachines: boolean) {
+  return severalMachines || !isDefaultSidebarRowLayout(layout)
+    ? layout
+    : withoutSidebarRowItem(layout, "environment");
+}
 
 const SHARED_TEXT_CLASS_NAME = "min-w-0 max-w-max basis-0 grow-[100]";
 

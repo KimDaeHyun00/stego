@@ -243,6 +243,73 @@ export const T3_CODE_DARK_THEME_COLORS: ThemeColors = {
   terminalScrollbarHover: "#3b4551",
 };
 
+/**
+ * The web and desktop default. Fills and lines are the ink at low strength, so they read the same
+ * on the canvas, on a card and on glass. Ink is also the action colour: blue is left for what is
+ * selected, focused or linked. The mobile default keeps the opaque palette above.
+ */
+export const STEGO_LIGHT_THEME_COLORS: ThemeColors = {
+  ...T3_CODE_LIGHT_THEME_COLORS,
+  canvas: "#fafcfe",
+  chrome: "#e9eff6",
+  toolbar: "#fafcfe",
+  toolbarBorder: "rgb(23 44 76 / 12%)",
+  surface: "#ffffff",
+  surfaceRaised: "#ffffff",
+  surfaceOverlay: "#ffffff",
+  border: "rgb(23 44 76 / 12%)",
+  input: "rgb(23 44 76 / 19%)",
+  secondary: "rgb(23 44 76 / 7%)",
+  muted: "rgb(23 44 76 / 5%)",
+  error: "#e7000b",
+  warningForeground: "#a44100",
+  accentSurface: "rgb(23 44 76 / 7%)",
+  accentSurfaceForeground: "#17202c",
+  messageSurface: "rgb(23 44 76 / 7%)",
+  messageAction: "#17202c",
+  messageActionForeground: "#fafcfe",
+  messageActionHover: "#2a3645",
+  codeBackground: "#f5f8fc",
+  sidebar: "#eef3f9",
+  sidebarControlSurface: "#e4ebf3",
+  sidebarRowHover: "rgb(23 44 76 / 5%)",
+  sidebarRowActive: "rgb(23 44 76 / 9%)",
+  sidebarRowSelected: "rgb(67 140 255 / 20%)",
+  sidebarBorder: "rgb(23 44 76 / 12%)",
+  terminalBackground: "#fafcfe",
+};
+
+export const STEGO_DARK_THEME_COLORS: ThemeColors = {
+  ...T3_CODE_DARK_THEME_COLORS,
+  canvas: "#14161c",
+  chrome: "#0b0c10",
+  toolbar: "#14161c",
+  toolbarBorder: "rgb(232 241 255 / 10%)",
+  toolbarControl: "#1b1e25",
+  toolbarControlHover: "#1e2229",
+  surface: "#1b1e25",
+  surfaceRaised: "#1f222b",
+  surfaceOverlay: "#1f222b",
+  border: "rgb(232 241 255 / 11%)",
+  input: "rgb(232 241 255 / 17%)",
+  secondary: "rgb(232 241 255 / 8%)",
+  muted: "rgb(232 241 255 / 5%)",
+  accentSurface: "rgb(232 241 255 / 8%)",
+  accentSurfaceForeground: "#f2f7ff",
+  messageSurface: "rgb(232 241 255 / 8%)",
+  messageAction: "#eef3fb",
+  messageActionForeground: "#0d0e11",
+  messageActionHover: "#ffffff",
+  codeBackground: "#14171c",
+  sidebar: "#0f1115",
+  sidebarControlSurface: "#14171c",
+  sidebarRowHover: "rgb(232 241 255 / 5%)",
+  sidebarRowActive: "rgb(232 241 255 / 9%)",
+  sidebarRowSelected: "rgb(67 140 255 / 22%)",
+  sidebarBorder: "rgb(232 241 255 / 9%)",
+  terminalBackground: "#14161c",
+};
+
 export const T3_CHAT_THEME: ThemeDefinition = {
   id: "t3-chat",
   label: "Rose",

@@ -63,7 +63,8 @@ export function PullRequestLabelChip({
       {...(focusable && label.description ? { tabIndex: 0 } : {})}
       {...(color ? { style: { "--label": color } as CSSProperties } : {})}
     >
-      <span className="truncate">{label.name}</span>
+      {/* A line taller than the chip, so cutting a long name does not cut the letters too. */}
+      <span className="truncate leading-4">{label.name}</span>
       {label.description ? <span className="sr-only">: {label.description}</span> : null}
       {children}
     </Badge>

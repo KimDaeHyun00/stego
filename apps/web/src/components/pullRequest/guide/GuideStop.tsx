@@ -184,7 +184,7 @@ export function GuideStop({
               {stop.excerpts.length > 0 ? gt`Also in this stop` : gt`Files in this stop`}
             </h3>
             <DiffWorkerPoolProvider>
-              <ul className="flex flex-col overflow-hidden rounded-lg border border-border/60">
+              <ul className="glass-panel flex flex-col overflow-hidden rounded-lg">
                 {otherFiles.map((file) => {
                   const diff = files.get(file.path);
                   const stat = diff === undefined ? null : getDiffLineStat([diff]);
@@ -259,7 +259,7 @@ export function GuideStop({
                     key={question}
                     type="button"
                     onClick={() => onAsk(question)}
-                    className="flex min-w-0 items-start gap-2 rounded-lg border border-border/60 px-3 py-1.5 text-left text-sm text-foreground outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    className="glass-control flex min-w-0 cursor-pointer items-start gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                   >
                     <MessageCircleQuestionIcon
                       aria-hidden

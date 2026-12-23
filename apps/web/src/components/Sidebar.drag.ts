@@ -4,6 +4,7 @@ import {
   resolveSidebarDropTarget,
   sidebarListItemId,
   sidebarMarkerId,
+  sidebarThreadsStart,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
@@ -13,11 +14,8 @@ const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
 type ThreadItem = Extract<SidebarListItem, { kind: "thread" }>;
 type Layout = Parameters<SortingStrategy>[0];
-const isShelfHeader = (item: SidebarListItem | undefined) =>
-  item?.kind === "marker" &&
-  (item.marker === "working-header" ||
-    item.marker === "snoozed-header" ||
-    item.marker === "settled-header");
+const isShelfHeader = (item: SidebarListItem) =>
+  item.kind === "marker" && (item.marker === "snoozed-header" || item.marker === "settled-header");
 
 export function restrictBelowSidebarLabel(
   { transform, containerNodeRect, draggingNodeRect }: Parameters<Modifier>[0],
@@ -70,7 +68,7 @@ export function createSidebarCollisionDetection(
               ?.node.current?.getBoundingClientRect().top;
       // The divider itself is a slot on the far side of the source.
       const firstActive = divider + (source.section === "pinned" ? 0 : 1);
-      const from = section === "pinned" ? 0 : firstActive;
+      const from = section === "pinned" ? sidebarThreadsStart(items) : firstActive;
       const fromShelf = source.section === "settled" || source.section === "snoozed";
       const to = section === "pinned" ? firstActive : shelf + (fromShelf ? 1 : 0);
       if (section === "pinned" || (shelfTop !== undefined && pointer.y < shelfTop)) {
@@ -110,6 +108,7 @@ export function createSidebarSortingStrategy(input: {
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
+  const start = sidebarThreadsStart(items);
   const indices = new Map(items.map((item, index) => [sidebarListItemId(item), index]));
   let previous: Pick<Layout, "rects" | "activeIndex" | "overIndex"> | undefined;
   let transforms: ReturnType<SortingStrategy>[] = [];
@@ -117,13 +116,15 @@ export function createSidebarSortingStrategy(input: {
   function project({ rects, activeIndex, overIndex }: Layout) {
     const active = items[activeIndex];
     const over = items[overIndex] ?? active;
-    if (active?.kind !== "thread" || !over || !rects[0]) return [];
+    const origin = rects[start];
+    if (active?.kind !== "thread" || !over || !origin) return [];
     const target = resolveSidebarDropTarget(items, active.key, sidebarListItemId(over));
     if (!target) return [];
     const groups: Record<SidebarSection, ThreadItem[]> = {
+      waiting: [],
+      working: [],
       pinned: [],
       active: [],
-      working: [],
       snoozed: [],
       settled: [],
     };
@@ -138,9 +139,9 @@ export function createSidebarSortingStrategy(input: {
         }
         continue;
       }
-      if (item.section === "pinned" || item.section === "active" || item.section === "working")
-        cardHeight ??= rects[index]?.height;
-      else slimHeight ??= rects[index]?.height;
+      if (item.section === "snoozed" || item.section === "settled")
+        slimHeight ??= rects[index]?.height;
+      else cardHeight ??= rects[index]?.height;
       if (item.key !== active.key) groups[item.section].push(item);
     }
     const scale =
@@ -181,10 +182,6 @@ export function createSidebarSortingStrategy(input: {
     projected.push(...groups.pinned);
     marker("pinned-divider");
     section("active");
-    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
-      marker("working-header");
-      projected.push(...groups.working);
-    }
     if (
       groups.snoozed.length > 0 ||
       ((active.section !== "snoozed" || (input.snoozedThreadCount ?? 0) > 1) &&
@@ -199,8 +196,7 @@ export function createSidebarSortingStrategy(input: {
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];
       const fallback =
-        item.kind === "thread" &&
-        (item.section === "pinned" || item.section === "active" || item.section === "working")
+        item.kind === "thread" && (item.section === "pinned" || item.section === "active")
           ? cardHeight
           : slimHeight;
       const moved =
@@ -218,24 +214,10 @@ export function createSidebarSortingStrategy(input: {
           ? fallback
           : (rect?.height ?? fallback);
     });
-    const firstShelf = items.findIndex(isShelfHeader);
-    const shelfRect = rects[firstShelf];
-    const beforeShelf = rects[firstShelf - 1];
-    const lastRect = rects.at(-1);
-    let shelfSpace =
-      shelfRect && beforeShelf && lastRect && shelfRect.top > beforeShelf.bottom + 1
-        ? Math.max(
-            0,
-            lastRect.bottom - rects[0].top - heights.reduce((sum, height) => sum + height + 1, -1),
-          )
-        : 0;
-    const result = items.map(() => hidden);
-    let top = rects[0].top;
+    // The live groups stand above everything that moves.
+    const result = items.map((_, index) => (index < start ? stationary : hidden));
+    let top = origin.top;
     for (const [projectedIndex, item] of projected.entries()) {
-      if (isShelfHeader(item)) {
-        top += shelfSpace;
-        shelfSpace = 0;
-      }
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];
       if (index !== undefined && rect) result[index] = { ...stationary, y: top - rect.top };

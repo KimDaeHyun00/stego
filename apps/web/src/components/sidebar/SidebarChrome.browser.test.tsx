@@ -88,7 +88,7 @@ function ChromeHarness() {
 
 describe("SidebarChromeHeader", () => {
   it("uses clean Stego branding by default while keeping the area and history controls", async () => {
-    setup("artwork");
+    setup("pill");
     await using _viewport = await desktopViewport();
     await using screen = await render(
       <SidebarProvider defaultOpen>
@@ -105,9 +105,6 @@ describe("SidebarChromeHeader", () => {
     await expect.element(screen.getByText("Bots", { exact: true })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Go back" })).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Go forward" })).toBeVisible();
-    const strip = screen.container.querySelector<HTMLElement>('[data-stego-horizon="strip"]');
-    expect(strip).not.toBeNull();
-    expect(Math.abs(strip!.getBoundingClientRect().height - 52)).toBeLessThanOrEqual(1);
     expect(screen.container.querySelector("[data-stage-art]")).toBeNull();
   });
 
@@ -122,10 +119,9 @@ describe("SidebarChromeHeader", () => {
 
     await expect.element(screen.getByText("Code", { exact: true })).toBeVisible();
     expect(screen.container.querySelector('[data-stage-art="blueprint"]')).not.toBeNull();
-    expect(screen.container.querySelector('[data-stego-horizon="strip"]')).toBeNull();
   });
 
-  it("hides the default horizon for pill and disabled identification", async () => {
+  it("names the channel in a pill, and says nothing once identification is off", async () => {
     setup("pill");
     await using _viewport = await desktopViewport();
     await using screen = await render(
@@ -134,7 +130,6 @@ describe("SidebarChromeHeader", () => {
       </SidebarProvider>,
     );
 
-    expect(screen.container.querySelector('[data-stego-horizon="strip"]')).toBeNull();
     await expect.element(screen.getByText("Dev", { exact: true })).toBeVisible();
 
     setup("none");
@@ -144,7 +139,6 @@ describe("SidebarChromeHeader", () => {
       </SidebarProvider>,
     );
 
-    expect(screen.container.querySelector('[data-stego-horizon="strip"]')).toBeNull();
     expect(screen.container.querySelector("[data-environment-identification='pill']")).toBeNull();
   });
 });
@@ -224,29 +218,18 @@ describe("GlobalNavigationRail", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "Usage" }));
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/usage"));
-    await expect
-      .element(screen.getByRole("button", { name: "Usage" }))
-      .toHaveAttribute("aria-current", "page");
-
-    await userEvent.click(screen.getByRole("button", { name: "Marketplace" }));
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/marketplace"));
-    await expect
-      .element(screen.getByRole("button", { name: "Marketplace" }))
-      .toHaveAttribute("aria-current", "page");
-
-    await userEvent.click(screen.getByRole("button", { name: "Settings" }));
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/settings"));
-    await expect
-      .element(screen.getByRole("button", { name: "Settings" }))
-      .toHaveAttribute("aria-current", "page");
-
-    await userEvent.click(screen.getByRole("button", { name: "Code" }));
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/"));
-    await expect
-      .element(screen.getByRole("button", { name: "Code" }))
-      .toHaveAttribute("aria-current", "page");
+    for (const [name, path] of [
+      ["Usage", "/usage"],
+      ["Marketplace", "/marketplace"],
+      ["Settings", "/settings"],
+    ] as const) {
+      await userEvent.click(screen.getByRole("button", { name }));
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(path));
+      // These open over the page, which stays where the user is.
+      await expect
+        .element(screen.getByRole("button", { name: "Code" }))
+        .toHaveAttribute("aria-current", "page");
+    }
   });
 
   it("keeps the compact chrome usable in narrow Korean and captures review evidence", async () => {
@@ -262,7 +245,12 @@ describe("GlobalNavigationRail", () => {
       expect(Math.round(rail!.getBoundingClientRect().width)).toBe(48);
       const activeRailButton = rail!.querySelector<HTMLElement>('[aria-current="page"]');
       expect(activeRailButton).not.toBeNull();
-      expect(getComputedStyle(activeRailButton!).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+      // One marker travels between the entries, so it is what paints the active one.
+      const marker = rail!.querySelector<HTMLElement>("[data-shown]");
+      expect(getComputedStyle(marker!).backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+      await vi.waitFor(() =>
+        expect(marker!.getBoundingClientRect()).toEqual(activeRailButton!.getBoundingClientRect()),
+      );
       expect(getComputedStyle(activeRailButton!).color).toBe(getComputedStyle(rail!).color);
       const search = screen.container.querySelector('input[type="search"]');
       expect(search).not.toBeNull();

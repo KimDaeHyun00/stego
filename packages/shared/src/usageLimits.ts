@@ -25,7 +25,7 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 const MINUTE = 60_000;
 
 // Each covers some models only: Claude's scoped weeks, Antigravity, OpenCode Go, and Cursor.
-const MODEL_WINDOW_ID = /^(seven_day_|gemini-|3p-|go_)|PercentUsed$/;
+export const MODEL_WINDOW_ID = /^(seven_day_|gemini-|3p-|go_)|PercentUsed$/;
 // Plans spend credits only past their plan windows, so a credit cap blocks only plans without them.
 const CREDIT_CAP_IDS: ReadonlySet<string> = new Set(["individual", "monthly_spend"]);
 
@@ -869,7 +869,7 @@ export function remainingPercent(window: ServerProviderUsageWindow): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
 }
 
-function resetMillis(window: ServerProviderUsageWindow): number | null {
+function resetMillis(window: Pick<ServerProviderUsageWindow, "resetsAt">): number | null {
   if (window.resetsAt === undefined) return null;
   const at = Date.parse(window.resetsAt);
   return Number.isFinite(at) ? at : null;
@@ -922,7 +922,7 @@ export type ResetCountdown =
   | { readonly kind: "in"; readonly ms: number };
 
 export function resetCountdown(
-  window: ServerProviderUsageWindow,
+  window: Pick<ServerProviderUsageWindow, "resetsAt">,
   now: number,
 ): ResetCountdown | null {
   const resetsAt = resetMillis(window);

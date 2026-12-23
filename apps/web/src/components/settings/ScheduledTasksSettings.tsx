@@ -4,7 +4,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusTitle } from "@stego-dev/client-runtime/connection";
 import { AsyncResult } from "effect/reactivity";
 import {
-  ChevronDownIcon,
   Clock3Icon,
   CopyIcon,
   InboxIcon,
@@ -51,7 +50,7 @@ import {
   squashAtomCommandFailure,
 } from "@stego-dev/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { getActiveLocale, m } from "../../i18n/messages";
 
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
@@ -81,9 +80,16 @@ import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/qu
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { DateTimeField, TimeField } from "../DateTimeField";
+import { IntervalField, WeekdaysField } from "../ScheduleFields";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
+import {
+  ConnectionStatusDot,
+  connectionPhaseDotClassName,
+  isConnectionUnderWay,
+} from "../ConnectionStatusDot";
+import { DotMatrix } from "../DotMatrix";
 import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@stego-dev/contracts";
 import { resolvePastedPath } from "@stego-dev/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
@@ -107,7 +113,7 @@ import {
   scheduleFromDraft,
   scheduleLabel,
   scheduledTaskDefaultModel,
-  weekdayShortLabel,
+  scheduledTaskMark,
   taskToDraft,
   unbindDraftFromThread,
   type DraftState,
@@ -144,29 +150,21 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { PromptBox, PromptBoxBar, PromptBoxName, PromptBoxText } from "../ui/prompt-box";
+import {
+  Select,
+  SelectButton,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 import { Switch } from "../ui/switch";
-import { Textarea } from "../ui/textarea";
+import { SwitchRow, SwitchRows } from "../ui/switch-row";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useSearchableSetting } from "./settingsSearch";
-import {
-  SettingsPageContainer,
-  SettingsRow,
-  SettingsSection,
-  SETTINGS_PICKER_TRIGGER_CLASSNAME,
-} from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-
-const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-const WEEKDAY_SHORT = [
-  msg({ context: "two-letter Sunday" })`Su`,
-  msg({ context: "two-letter Monday" })`Mo`,
-  msg({ context: "two-letter Tuesday" })`Tu`,
-  msg({ context: "two-letter Wednesday" })`We`,
-  msg({ context: "two-letter Thursday" })`Th`,
-  msg({ context: "two-letter Friday" })`Fr`,
-  msg({ context: "two-letter Saturday" })`Sa`,
-] as const;
 
 // Thread ids are trimmed, so the leading space keeps this from matching one.
 const NEW_THREAD_DESTINATION = " new-thread";
@@ -368,13 +366,6 @@ const RUN_STATUS_LABELS: Record<ScheduledTask["lastRunStatus"], string | Msg> = 
   failed: msg({ context: "scheduled task run status" })`Failed`,
 };
 
-function statusVariant(status: ScheduledTask["lastRunStatus"]) {
-  if (status === "failed") return "error";
-  if (status === "succeeded") return "success";
-  if (status === "running") return "info";
-  return "outline";
-}
-
 export function ScheduledTasksSettings(target: {
   readonly environmentId?: EnvironmentId | undefined;
   readonly taskId?: ScheduledTaskId | undefined;
@@ -449,7 +440,7 @@ export function ScheduledTasksSettings(target: {
         headerAction={
           <Button
             size="xs"
-            variant="ghost-muted"
+            variant="outline"
             disabled={!creationEnvironment}
             onClick={() =>
               creationEnvironment &&
@@ -595,6 +586,7 @@ function ScheduledTaskEnvironmentList({
             >
               <ConnectionStatusDot
                 dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
+                underWay={isConnectionUnderWay(environment.connection.phase)}
                 tooltipText={connectionStatusTitle(environment.connection, messages)}
               />
               <span className="text-xs text-muted-foreground">
@@ -812,8 +804,10 @@ function ScheduledTaskRow({
     if (action === "delete") {
       const message = `${gt`Delete "${{ title: task.title }}"?`}\n${gt`This cannot be undone.`}`;
       const confirmed =
-        (await requestConfirmDialog(message, { variant: "destructive" })) ??
-        window.confirm(message);
+        (await requestConfirmDialog(message, {
+          variant: "destructive",
+          confirmLabel: gt`Delete`,
+        })) ?? window.confirm(message);
       if (!confirmed) return;
     }
     setBusy(true);
@@ -839,7 +833,8 @@ function ScheduledTaskRow({
       title={task.title}
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <DotMatrix mark={scheduledTaskMark(task)} />
           <span>
             {scheduleLabel(
               task.schedule,
@@ -865,14 +860,24 @@ function ScheduledTaskRow({
             )}
           </span>
           {task.lastRunStatus !== "never" ? (
-            <Badge variant={statusVariant(task.lastRunStatus)}>
+            <span
+              className={
+                task.lastRunStatus === "failed"
+                  ? "text-error-foreground"
+                  : task.lastRunStatus === "running"
+                    ? "text-foreground"
+                    : undefined
+              }
+            >
               {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
-            </Badge>
+            </span>
           ) : null}
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
-          {task.lastRunError ? <span className="text-destructive">{task.lastRunError}</span> : null}
+          {task.lastRunError ? (
+            <span className="text-error-foreground">{task.lastRunError}</span>
+          ) : null}
         </div>
       }
       control={
@@ -1186,9 +1191,7 @@ function WebhookEndpointField({
     const confirmed =
       (await requestConfirmDialog(
         `${gt`Rotate this webhook URL?`}\n${gt`The current URL stops working.`}`,
-        {
-          variant: "destructive",
-        },
+        { variant: "destructive", confirmLabel: gt`Rotate` },
       )) ?? window.confirm(gt`Rotate this webhook URL? The current URL stops working.`);
     if (!confirmed) return;
     setRotating(true);
@@ -1414,12 +1417,12 @@ function ScheduledTaskDestination({
             }
             aria-label={onThreadModeChange ? gt`Destination thread` : undefined}
             disabled={disabled}
-            render={<Button variant="outline" size="sm" />}
-            className="w-full justify-between"
+            render={<SelectButton size="sm" />}
           >
-            <MessageSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-left">{currentLabel}</span>
-            <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="flex min-w-0 items-center gap-2">
+              <MessageSquareIcon aria-hidden />
+              <span className="truncate">{currentLabel}</span>
+            </span>
           </ComboboxTrigger>
           <ComboboxPopup align="start" side="bottom" className="w-80">
             <ComboboxSearchInput
@@ -1473,7 +1476,6 @@ function ScheduledTaskEditorForm({
   readonly onClose: () => void;
 }) {
   const messages = useMessages();
-  const locale = useLocale();
   const gt = useGT();
   const { scope, connectedEnvironments } = useSettingsScope();
   const [environmentId, setEnvironmentId] = useState(initialEnvironmentId);
@@ -1532,7 +1534,7 @@ function ScheduledTaskEditorForm({
     draft.editingId !== null &&
     tasksQuery.data !== null &&
     !tasksQuery.data.tasks.some((entry) => entry.id === draft.editingId);
-  const runAtZone = scheduleTimeZoneLabel(tasksQuery.data?.timeZone);
+  const runAtZone = scheduleTimeZoneLabel(tasksQuery.data?.timeZone, null, getActiveLocale());
   const liveTask = tasksQuery.data
     ? (tasksQuery.data.tasks.find((entry) => entry.id === draft.editingId) ?? null)
     : task;
@@ -1720,6 +1722,63 @@ function ScheduledTaskEditorForm({
               <T>Reconnect this environment before saving.</T>
             </p>
           ) : null}
+          <PromptBox>
+            <PromptBoxName
+              aria-label={gt`Name`}
+              placeholder={gt`e.g. Check for Sentry issues`}
+              value={draft.title}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, title: event.target.value }))
+              }
+            />
+            <PromptBoxText
+              aria-label={gt`Prompt`}
+              rows={4}
+              placeholder={gt`What should the agent do each time this runs?`}
+              value={draft.prompt}
+              onChange={(event) =>
+                setDraft((current) => ({ ...current, prompt: event.target.value }))
+              }
+            />
+            <PromptBoxBar role="group" aria-label={gt`Model`}>
+              <ProviderModelPicker
+                environmentId={environmentId}
+                // The saved selection only seeds new threads; bound runs ignore it.
+                disabled={saving || !connected || draft.threadId !== ""}
+                activeInstanceId={shownInstanceId}
+                model={shownModel}
+                lockedProvider={null}
+                instanceEntries={instanceEntries}
+                modelOptionsByInstance={modelOptionsByInstance}
+                isComposerOwned={false}
+                onInstanceModelChange={(instanceId, model) => {
+                  if (instanceId === activeSelection?.instanceId && model === activeSelection.model)
+                    return;
+                  setDraft((current) => ({
+                    ...current,
+                    modelSelection: createModelSelection(instanceId, model),
+                  }));
+                }}
+              />
+              {!draft.threadId && activeSelection && activeEntry ? (
+                <TraitsPicker
+                  provider={activeEntry.driverKind}
+                  models={activeEntry.models}
+                  model={activeModel}
+                  modelOptions={activeSelection.options ?? []}
+                  allowPromptInjectedEffort={false}
+                  includePlanAgent={selectsPlanAgent(activeSelection.options)}
+                  disabled={saving || !connected}
+                  onModelOptionsChange={(options) =>
+                    setDraft((current) => ({
+                      ...current,
+                      modelSelection: createModelSelection(activeInstanceId, activeModel, options),
+                    }))
+                  }
+                />
+              ) : null}
+            </PromptBoxBar>
+          </PromptBox>
           <Field label={gt`Runs on`} htmlFor="scheduled-task-environment">
             <Select
               value={environmentId}
@@ -1791,17 +1850,6 @@ function ScheduledTaskEditorForm({
               <T>This scheduled task no longer exists.</T>
             </p>
           ) : null}
-          <Field label={gt`Name`} htmlFor="scheduled-task-title">
-            <Input
-              id="scheduled-task-title"
-              placeholder={gt`e.g. Check for Sentry issues`}
-              value={draft.title}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, title: event.target.value }))
-              }
-            />
-          </Field>
-
           <ScheduledTaskDestination
             environmentId={environmentId}
             projectId={selectedProjectId}
@@ -1919,61 +1967,6 @@ function ScheduledTaskEditorForm({
               />
             </Field>
           ) : null}
-
-          <Field label={gt`Prompt`} htmlFor="scheduled-task-prompt">
-            <Textarea
-              id="scheduled-task-prompt"
-              className="max-h-64 overflow-y-auto"
-              placeholder={gt`What should the agent do each time this runs?`}
-              value={draft.prompt}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, prompt: event.target.value }))
-              }
-            />
-          </Field>
-
-          <Field label={gt`Model`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <ProviderModelPicker
-                environmentId={environmentId}
-                // The saved selection only seeds new threads; bound runs ignore it.
-                disabled={saving || !connected || draft.threadId !== ""}
-                activeInstanceId={shownInstanceId}
-                model={shownModel}
-                lockedProvider={null}
-                instanceEntries={instanceEntries}
-                modelOptionsByInstance={modelOptionsByInstance}
-                isComposerOwned={false}
-                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                onInstanceModelChange={(instanceId, model) => {
-                  if (instanceId === activeSelection?.instanceId && model === activeSelection.model)
-                    return;
-                  setDraft((current) => ({
-                    ...current,
-                    modelSelection: createModelSelection(instanceId, model),
-                  }));
-                }}
-              />
-              {!draft.threadId && activeSelection && activeEntry ? (
-                <TraitsPicker
-                  provider={activeEntry.driverKind}
-                  models={activeEntry.models}
-                  model={activeModel}
-                  modelOptions={activeSelection.options ?? []}
-                  allowPromptInjectedEffort={false}
-                  includePlanAgent={selectsPlanAgent(activeSelection.options)}
-                  disabled={saving || !connected}
-                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-                  onModelOptionsChange={(options) =>
-                    setDraft((current) => ({
-                      ...current,
-                      modelSelection: createModelSelection(activeInstanceId, activeModel, options),
-                    }))
-                  }
-                />
-              ) : null}
-            </div>
-          </Field>
 
           <div className="space-y-3">
             {task?.schedule.type === "interval" &&
@@ -2143,23 +2136,18 @@ function ScheduledTaskEditorForm({
                     closes. Empty keys run normally.
                   </T>
                 </p>
-                <div className="flex items-center justify-between gap-4">
-                  <div className="min-w-0 space-y-1">
-                    <Label htmlFor="scheduled-task-signature">
-                      <T>Require signature</T>
-                    </Label>
-                    <p className="text-sm text-muted-foreground">
+                <SwitchRows>
+                  <SwitchRow
+                    title={<T>Require signature</T>}
+                    detail={
                       <T>Reject requests without a valid HMAC-SHA256 signature of the body.</T>
-                    </p>
-                  </div>
-                  <Switch
-                    id="scheduled-task-signature"
+                    }
                     checked={draft.signatureEnabled}
                     onCheckedChange={(signatureEnabled) =>
                       setDraft((current) => ({ ...current, signatureEnabled }))
                     }
                   />
-                </div>
+                </SwitchRows>
                 {draft.signatureEnabled ? (
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label={gt`Header`} htmlFor="scheduled-task-signature-header">
@@ -2229,122 +2217,59 @@ function ScheduledTaskEditorForm({
                 ) : null}
               </div>
             ) : draft.scheduleMode === "once" ? (
-              <div className="flex items-center gap-2">
-                <Label htmlFor="scheduled-task-run-at">
-                  <T>Run on</T>
-                </Label>
-                <Input
-                  type="datetime-local"
-                  id="scheduled-task-run-at"
-                  nativeInput
-                  className="w-56"
-                  value={draft.runAt}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, runAt: event.target.value }))
-                  }
-                />
-              </div>
+              <DateTimeField
+                size="sm"
+                label={gt`Run on`}
+                value={draft.runAt}
+                onChange={(runAt) => setDraft((current) => ({ ...current, runAt }))}
+              />
             ) : draft.scheduleMode === "fixed" ? (
-              <div className="flex flex-wrap items-center gap-3">
+              <>
+                <WeekdaysField
+                  value={draft.weekdays}
+                  onChange={(weekdays) => {
+                    // A task runs on at least one day, so the last one cannot be let go.
+                    if (weekdays.size === 0) return;
+                    setDraft((current) => ({ ...current, weekdays }));
+                  }}
+                />
                 <div className="flex items-center gap-2">
-                  <Label htmlFor="scheduled-task-time">
-                    <T>Run at</T>
-                  </Label>
-                  <Input
-                    type="time"
+                  <TimeField
+                    size="sm"
                     id="scheduled-task-time"
+                    aria-label={gt`Run at`}
                     aria-describedby={
                       runAtZone === undefined ? undefined : "scheduled-task-time-zone"
                     }
-                    nativeInput
-                    className="w-32"
+                    className="w-36"
                     value={draft.timeOfDay}
-                    onChange={(event) =>
-                      setDraft((current) => ({ ...current, timeOfDay: event.target.value }))
-                    }
+                    onChange={(timeOfDay) => setDraft((current) => ({ ...current, timeOfDay }))}
                   />
                   {runAtZone === undefined ? null : (
                     <span id="scheduled-task-time-zone" className="text-xs text-muted-foreground">
                       {runAtZone}
                     </span>
                   )}
-                  <span className="text-xs text-muted-foreground">
-                    <T context="between the run time and the weekday buttons, as in Run at 9:00 on Mon Wed">
-                      on
-                    </T>
-                  </span>
                 </div>
-                <ToggleGroup
-                  multiple
-                  variant="outline"
-                  size="sm"
-                  aria-label={gt`Days to run`}
-                  value={[...draft.weekdays].map(String)}
-                  onValueChange={(values) => {
-                    if (values.length === 0) return;
-                    setDraft((current) => ({
-                      ...current,
-                      weekdays: new Set(values.map(Number)),
-                    }));
-                  }}
-                >
-                  {WEEKDAY_ORDER.map((day) => (
-                    <Toggle
-                      key={day}
-                      value={String(day)}
-                      aria-label={weekdayShortLabel(day, locale)}
-                    >
-                      {messages(WEEKDAY_SHORT[day])}
-                    </Toggle>
-                  ))}
-                </ToggleGroup>
-              </div>
+              </>
             ) : (
-              <div className="flex items-center gap-2">
-                <Label htmlFor="scheduled-task-interval">
-                  <T>Run every</T>
-                </Label>
-                <Input
-                  type="number"
-                  id="scheduled-task-interval"
-                  nativeInput
-                  min={1}
-                  step="any"
-                  className="w-24"
-                  value={draft.intervalMinutes}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, intervalMinutes: event.target.value }))
-                  }
-                />
-                <span className="text-xs text-muted-foreground">
-                  {gt`${plural(
-                    { count: Number(draft.intervalMinutes) },
-                    {
-                      one: "minute",
-                      other: "minutes",
-                    },
-                  )}`}
-                </span>
-              </div>
+              <IntervalField
+                value={draft.intervalMinutes}
+                onChange={(intervalMinutes) =>
+                  setDraft((current) => ({ ...current, intervalMinutes }))
+                }
+              />
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0 space-y-1">
-              <Label htmlFor="scheduled-task-enabled">
-                <T>Enabled</T>
-              </Label>
-              <p id="scheduled-task-enabled-description" className="text-sm text-muted-foreground">
-                <T>Disabled tasks stay saved but do not run.</T>
-              </p>
-            </div>
-            <Switch
-              id="scheduled-task-enabled"
-              aria-describedby="scheduled-task-enabled-description"
+          <SwitchRows>
+            <SwitchRow
+              title={<T>Enabled</T>}
+              detail={<T>Disabled tasks stay saved but do not run.</T>}
               checked={draft.enabled}
               onCheckedChange={(enabled) => setDraft((current) => ({ ...current, enabled }))}
             />
-          </div>
+          </SwitchRows>
         </fieldset>
       </DialogPanel>
 

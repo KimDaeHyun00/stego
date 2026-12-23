@@ -103,6 +103,13 @@ describe("botActivity pending", () => {
     expect(botActivity([question, answer]).pending).toBeNull();
   });
 
+  it("stays busy in the gap between two turns in line", () => {
+    const finished = task({ ordinal: 1, status: "done" });
+    const next = task({ ordinal: 2, status: "queued" });
+    expect(botActivity([finished, next]).working).toBe(true);
+    expect(botActivity([finished]).working).toBe(false);
+  });
+
   it("surfaces approval waits from standalone look-around scan shells even with no tasks", () => {
     const envId = EnvironmentId.make("env-1");
     const botId = BotId.make("bot:a");

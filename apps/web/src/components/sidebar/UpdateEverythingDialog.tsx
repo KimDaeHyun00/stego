@@ -19,7 +19,7 @@ import {
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
-import { ScrollArea } from "../ui/scroll-area";
+import { DialogPanel } from "../ui/dialog";
 import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.logic";
 
 const isRunning = (status: string) =>
@@ -187,8 +187,8 @@ function UpdateEverythingDialogContent({
         ) : null}
       </AlertDialogHeader>
       {hasBody ? (
-        <ScrollArea scrollFade>
-          <div className="flex flex-col gap-3 px-6 pb-4">
+        <DialogPanel>
+          <div className="flex flex-col gap-3">
             {notes.map((note) => (
               <p key={note} className="text-muted-foreground text-sm">
                 {note}
@@ -280,7 +280,7 @@ function UpdateEverythingDialogContent({
               </Collapsible>
             ) : null}
           </div>
-        </ScrollArea>
+        </DialogPanel>
       ) : null}
       <AlertDialogFooter>
         {disabledReason !== null ? (

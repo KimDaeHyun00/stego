@@ -154,3 +154,21 @@ export function expandHarnessSlashCommand(text: string): string {
       return buildReviewPrompt(parsed.argument);
   }
 }
+
+const EXPANDED_PROMPT_PATTERN =
+  /^\[Harness Mode: \/(grill-me|plan|review) \([^\n]*\)\]\n[\s\S]*?\n\n(?:Topic \/ request|Target \/ task|Review target \/ focus):\n([\s\S]*)$/;
+
+/**
+ * Turns a prompt that `expandHarnessSlashCommand` wrote back into what the user typed, so a stored
+ * message reads as `/plan the login page` and not as the template sent to the agent.
+ */
+export function collapseHarnessPrompt(prompt: string): string {
+  const match = EXPANDED_PROMPT_PATTERN.exec(prompt);
+  const command = match?.[1];
+  if (command === undefined) return prompt;
+  const argument = match?.[2]?.trim() ?? "";
+  const bare = `/${command}`;
+  return argument === "" || expandHarnessSlashCommand(bare) === prompt
+    ? bare
+    : `${bare} ${argument}`;
+}

@@ -123,6 +123,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   popupAlign?: "start" | "end";
   triggerClassName?: string;
   triggerLabel?: string;
+  /** Stands in front of `triggerLabel`, which hides the provider's own icon. */
+  triggerIcon?: ReactNode;
   triggerAriaLabel?: string;
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
@@ -427,6 +429,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
         >
+          {props.triggerIcon}
           {selectedEntries && props.triggerLabel === undefined ? (
             <span
               data-chat-provider-model-picker-icon

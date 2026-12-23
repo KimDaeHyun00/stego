@@ -80,14 +80,17 @@ import { serverEnvironment } from "../../state/server";
 import {
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
-  hasInstanceBadge,
 } from "../../providerInstances";
 import { threadEnvironment } from "../../state/threads";
 import { orchestrationEnvironment, threadTitlesRead } from "../../state/orchestration";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
-import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
+import {
+  AgentStatusMark,
+  ThreadRelationshipIcon,
+  threadRelationshipStatusLabel,
+} from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
 import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
@@ -345,7 +348,6 @@ function RemoteSubagentRow(props: {
   /** The thread that delegated the task; its environment holds the link and its panel shows the read. */
   readonly parentRef: ScopedThreadRef;
   readonly provider: ServerProvider | undefined;
-  readonly anyInstanceBadge: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -393,9 +395,7 @@ function RemoteSubagentRow(props: {
             // The task's own driver here is only a "remote" label.
             driver={props.provider?.driver}
             provider={props.provider}
-            anyInstanceBadge={props.anyInstanceBadge}
             fallbackIcon={BotIcon}
-            status={status}
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
@@ -403,8 +403,9 @@ function RemoteSubagentRow(props: {
             </span>
           </span>
           <span
-            className={`flex max-w-1/2 shrink-0 gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+            className={`flex max-w-1/2 shrink-0 items-center gap-1 text-2xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
           >
+            {status === null ? null : <AgentStatusMark status={status} className="me-1" />}
             <span className="truncate">
               <T>
                 on <Var>{remoteChild.label}</Var>
@@ -442,7 +443,6 @@ function RemoteSubagentRow(props: {
 function DelegatedFromRow(props: {
   readonly delegatedFrom: OrchestrationV2DelegatedFrom;
   readonly fallbackLabel: string | undefined;
-  readonly anyInstanceBadge: boolean;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -501,11 +501,7 @@ function DelegatedFromRow(props: {
             />
           }
         >
-          <ThreadRelationshipIcon
-            anyInstanceBadge={props.anyInstanceBadge}
-            fallbackIcon={CornerLeftUpIcon}
-            status={null}
-          />
+          <ThreadRelationshipIcon fallbackIcon={CornerLeftUpIcon} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
               {title}
@@ -989,7 +985,6 @@ export function ThreadRelationshipsPanel(props: {
           provider={provider}
           providerEntries={providerEntries}
           fallbackIcon={RelationshipIcon}
-          status={rowStatus}
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
@@ -998,6 +993,9 @@ export function ThreadRelationshipsPanel(props: {
         </span>
         {agent ? null : (
           <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+        )}
+        {rowStatus === null || isMergeTarget ? null : (
+          <AgentStatusMark status={rowStatus} className={trailingVisibilityClass} />
         )}
         {agent && !failed && (deriveSubagentElapsedMs(agent, 0) !== null || canStopWorkflow) ? (
           <span
@@ -1199,7 +1197,6 @@ export function ThreadRelationshipsPanel(props: {
               <DelegatedFromRow
                 delegatedFrom={delegatedFrom}
                 fallbackLabel={currentThread?.linkOrigin?.label}
-                anyInstanceBadge={hasInstanceBadge(providerEntries)}
               />
             </ThreadLineageRowList>
           )}
@@ -1224,7 +1221,6 @@ export function ThreadRelationshipsPanel(props: {
                       provider={providersByEnvironment
                         .get(row.remote.remoteChild.environmentId)
                         ?.find((entry) => entry.instanceId === row.remote.providerInstanceId)}
-                      anyInstanceBadge={hasInstanceBadge(providerEntries)}
                     />
                   ) : (
                     renderRelationshipRow(row)

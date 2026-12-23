@@ -178,7 +178,7 @@ describe("BotLookAroundPage", () => {
       { router: "/bots" },
     );
 
-    await expect.element(screen.getByText("Scanning")).toBeVisible();
+    await expect.element(screen.getByText("Scanning").first()).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Open scan thread" })).toBeVisible();
     const cancelButton = screen.getByRole("button", { name: "Cancel scan" });
     await expect.element(cancelButton).toBeVisible();
@@ -212,8 +212,8 @@ describe("BotLookAroundPage", () => {
       { router: "/bots" },
     );
 
-    await expect.element(screen.getByText("Waiting for command approval")).toBeVisible();
-    await expect.element(screen.getByText("Command approval requested")).toBeVisible();
+    await expect.element(screen.getByText("Command needs approval")).toBeVisible();
+    await expect.element(screen.getByText("The bot is asking for permission")).toBeVisible();
     await expect.element(screen.getByText("git status")).toBeVisible();
     await expect.element(screen.getByText("Inspect working tree")).toBeVisible();
 

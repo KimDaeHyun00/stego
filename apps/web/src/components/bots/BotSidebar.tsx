@@ -1,47 +1,39 @@
-import type {
-  Bot,
-  BotId,
-  BotRoutine,
-  BotRoutineId,
-  BotTask,
-  EnvironmentId,
-} from "@stego-dev/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { useLocation, useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
-import { HomeIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { T, useGT } from "gt-react";
+import { ArrowLeftIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { isElectron } from "~/env";
+import { useListMotion } from "~/hooks/useListMotion";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
-import { useClientSettings } from "~/hooks/useSettings";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
-import { usePanelAnimationSettings } from "~/panelAnimations";
-import { botActivity, botRuntimeWaits, useBotsEnvironmentId, type BotActivity } from "~/state/bots";
+import { countUnreadReplies, useSeenBotReplies } from "~/state/botReplies";
+import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { formatDateTimeTimestamp, formatTimeOfDay } from "~/timestampFormat";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { useAtomValue } from "@effect/atom-react";
+import { SlidingHighlight } from "../SlidingHighlight";
 import type { BotSidebarSection } from "../sidebar/GlobalNavigationRail";
-import {
-  BotMasterBadge,
-  BotStatusDot,
-  classifyBotStatus,
-  compactBotPreviewText,
-} from "../sidebar/SidebarBotsSection";
-import { scheduleLabel, weekdayShortLabel } from "../settings/scheduledTasksSettings.logic";
+import { usePageInView } from "../sidebar/mainAppLocation";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { SidebarContent, SidebarGroup, SidebarInput, useSidebarMobile } from "../ui/sidebar";
+import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
+import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
-import { BotSettingsSheet } from "./BotSettingsSheet";
+import { BotRoutineSidebarList, NewRoutineButton } from "./BotRoutineSidebarList";
+import { BotHomeRow, BotSidebarRow } from "./BotSidebarRow";
+import { BotSidebarSearch } from "./BotSidebarSearch";
+import { classifyBotStatus } from "./BotStatus.logic";
 import { BotTaskList } from "./BotTaskList";
 import { CreateBotDialog } from "./CreateBotDialog";
 
@@ -49,136 +41,11 @@ const BOTS_SIDEBAR_ARCHIVED_EXPANDED_KEY = "t3code:bot-sidebar:archived-expanded
 const BOTS_SIDEBAR_NEEDS_YOU_EXPANDED_KEY = "t3code:bot-sidebar:needs-you-expanded";
 const BOTS_SIDEBAR_SEARCH_KEY = "t3code:bot-sidebar:search";
 
-type BotRoutineEditorTarget = {
-  readonly environmentId: EnvironmentId;
-  readonly botId: BotId;
-  readonly routineId: BotRoutineId;
-};
-
-declare module "@tanstack/react-router" {
-  interface HistoryState {
-    botSidebarRoutineEditor?: BotRoutineEditorTarget;
-  }
-}
-
 function useRouteBotId(): BotId | null {
-  return useLocation({
-    select: (location) =>
-      location.pathname === "/bots" && typeof location.search.bot === "string"
-        ? (location.search.bot as BotId)
-        : null,
-  });
-}
-
-function BotSidebarRow({
-  bot,
-  activity,
-  archived,
-  statusKnown,
-  isRouteActive,
-  onActivate,
-  onContextMenu,
-}: {
-  readonly bot: Bot;
-  readonly activity: BotActivity | undefined;
-  readonly archived: boolean;
-  readonly statusKnown: boolean;
-  readonly isRouteActive: boolean;
-  readonly onActivate: (botId: BotId) => void;
-  readonly onContextMenu: (bot: Bot, event: React.MouseEvent) => void;
-}) {
-  const gt = useGT();
-  const status = archived || !statusKnown ? "idle" : classifyBotStatus(activity);
-  const needsPlan = activity?.pending?.status === "awaiting_approval";
-  const needsApproval = status === "approval";
-  const answerNeeded = status === "answer";
-  const working = status === "working";
-  const masterTitle =
-    bot.role === "master" ? gt({ context: "bot sidebar master role" })`master` : null;
-  const masterSuffix = masterTitle === null ? "" : `, ${masterTitle}`;
-  const label =
-    (archived
-      ? gt`${{ bot: bot.name }} (archived)`
-      : activity?.pendingPermission || activity?.needsApproval
-        ? [bot.name, gt({ context: "bot sidebar row status" })`Needs approval`].join(" · ")
-        : needsPlan
-          ? gt`${{ bot: bot.name }} (needs plan approval)`
-          : answerNeeded
-            ? gt`${{ bot: bot.name }} (needs an answer)`
-            : working
-              ? gt`${{ bot: bot.name }} (working)`
-              : bot.name) + masterSuffix;
-  const statusText =
-    archived || !statusKnown
-      ? null
-      : needsApproval
-        ? gt({ context: "bot sidebar row status" })`Needs approval`
-        : answerNeeded
-          ? gt({ context: "bot sidebar row status" })`Answer needed`
-          : working
-            ? gt({ context: "bot sidebar row status" })`Working`
-            : null;
-  const latest = activity?.latest ?? null;
-  const preview = compactBotPreviewText(
-    latest?.replyExcerpt ?? latest?.outcomeDetail?.summary ?? latest?.prompt,
-  );
-  const secondaryText =
-    statusText ??
-    preview ??
-    (!archived && statusKnown ? gt({ context: "bot sidebar row status" })`Idle` : null);
-  const row = (
-    <button
-      type="button"
-      data-active={isRouteActive || undefined}
-      aria-label={label}
-      onClick={() => onActivate(bot.id)}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        onContextMenu(bot, event);
-      }}
-      className={cn(
-        "flex min-h-11 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-2 py-1.5 text-left outline-hidden transition-colors motion-reduce:transition-none pointer-coarse:min-h-12",
-        "hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-sidebar-row-active",
-        "data-[active=true]:bg-sidebar-row-active data-[active=true]:text-sidebar-foreground data-[active=true]:ring-1 data-[active=true]:ring-inset data-[active=true]:ring-sidebar-border/60 dark:data-[active=true]:bg-sidebar-foreground/10 dark:data-[active=true]:ring-sidebar-foreground/10",
-        archived && "opacity-55",
-      )}
-    >
-      <BotAvatar hue={bot.avatarHue} activity={activity} still={archived} className="size-7" />
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 truncate text-sm leading-4.5 font-medium text-sidebar-foreground">
-            {bot.name}
-          </span>
-          {bot.role === "master" ? <BotMasterBadge /> : null}
-          {!archived && statusKnown ? <BotStatusDot status={status} className="ml-auto" /> : null}
-        </span>
-        {secondaryText !== null ? (
-          <span
-            className={cn(
-              "mt-0.5 block truncate text-xs leading-4",
-              needsApproval
-                ? "font-medium text-warning-foreground"
-                : answerNeeded
-                  ? "font-medium text-info-foreground"
-                  : working
-                    ? "font-medium text-success-foreground"
-                    : "text-sidebar-muted-foreground",
-            )}
-          >
-            {secondaryText}
-          </span>
-        ) : null}
-      </span>
-    </button>
-  );
-  return (
-    <li className="list-none">
-      {masterTitle === null ? (
-        row
-      ) : (
-        <SharedTooltipTrigger render={row} label={masterTitle} side="right" />
-      )}
-    </li>
+  return usePageInView((location) =>
+    location.pathname === "/bots" && typeof location.search.bot === "string"
+      ? (location.search.bot as BotId)
+      : null,
   );
 }
 
@@ -194,8 +61,8 @@ function BotSidebarSectionPanel({
       aria-hidden={!active}
       inert={!active}
       className={cn(
-        "absolute inset-0 flex min-h-0 flex-col",
-        !active && "pointer-events-none invisible",
+        "absolute inset-0 flex min-h-0 flex-col transition-[opacity,translate] duration-250 ease-drawer motion-reduce:transition-none",
+        !active && "pointer-events-none invisible translate-y-1.5 opacity-0",
       )}
     >
       {children}
@@ -203,189 +70,51 @@ function BotSidebarSectionPanel({
   );
 }
 
-function BotRoutineSidebarList({
-  bots,
-  routines,
-  environmentId,
-}: {
-  readonly bots: readonly Bot[];
-  readonly routines: readonly BotRoutine[];
-  readonly environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const { isMobile, setOpenMobile } = useSidebarMobile();
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const { durationMs: settingsAnimationMs } = usePanelAnimationSettings();
-  const activeBots = bots.filter((bot) => bot.archivedAt === null);
-  const botById = new Map(activeBots.map((bot) => [bot.id, bot] as const));
-  const visibleRoutines = routines
-    .filter((routine) => botById.has(routine.botId))
-    .toSorted((a, b) => {
-      const enabledRank = Number(a.enabled === false) - Number(b.enabled === false);
-      if (enabledRank !== 0) return enabledRank;
-      const nextRunOrder = (a.nextRunAt ?? "9999-12-31T23:59:59.999Z").localeCompare(
-        b.nextRunAt ?? "9999-12-31T23:59:59.999Z",
-      );
-      return nextRunOrder !== 0 ? nextRunOrder : a.name.localeCompare(b.name);
-    });
-  const routineEditorTarget = useLocation({
-    select: (location) => {
-      const target = location.state.botSidebarRoutineEditor;
-      if (
-        location.pathname !== "/bots" ||
-        target === undefined ||
-        target.environmentId !== environmentId ||
-        location.search.environment !== environmentId ||
-        location.search.bot !== target.botId
-      ) {
-        return null;
-      }
-      return target;
-    },
-  });
-  const routineEditorBot =
-    routineEditorTarget === null
-      ? null
-      : (bots.find((bot) => bot.id === routineEditorTarget.botId) ?? null);
-
-  const openRoutineSettings = (routine: BotRoutine) => {
-    if (isMobile) setOpenMobile(false);
-    void navigate({
-      to: "/bots",
-      search: {
-        environment: environmentId,
-        bot: routine.botId,
-      },
-      state: {
-        botSidebarRoutineEditor: {
-          environmentId,
-          botId: routine.botId,
-          routineId: routine.id,
-        },
-      },
-    });
-  };
-
-  const closeRoutineEditor = (target: BotRoutineEditorTarget) => {
-    void navigate({
-      to: "/bots",
-      search: {
-        environment: target.environmentId,
-        bot: target.botId,
-      },
-      state: {},
-      replace: true,
-    }).then(() => {
-      if (isMobile) setOpenMobile(true);
-    });
-  };
-
+function FirstBotRow({ onCreate }: { readonly onCreate: () => void }) {
   return (
-    <>
-      <SidebarContent className="min-h-full">
-        <SidebarGroup className="flex-1" role="presentation">
-          {visibleRoutines.length > 0 ? (
-            <ul aria-label={gt`Routines`} className="flex flex-col gap-px">
-              {visibleRoutines.map((routine) => {
-                const bot = botById.get(routine.botId);
-                if (!bot) return null;
-                let recurrence = scheduleLabel(routine.schedule, timestampFormat);
-                if (routine.schedule.type === "fixed_time") {
-                  const weekdays = [...new Set(routine.schedule.weekdays ?? [])]
-                    .filter((day) => day >= 0 && day <= 6)
-                    .toSorted((a, b) => a - b);
-                  const workweek =
-                    weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5);
-                  if (weekdays.length > 2 && weekdays.length < 7 && !workweek) {
-                    const shownDays = weekdays
-                      .slice(0, 2)
-                      .map((day) => weekdayShortLabel(day))
-                      .join(", ");
-                    const remainingWeekdays = weekdays.length - 2;
-                    const time = formatTimeOfDay(routine.schedule.timeOfDay, timestampFormat);
-                    recurrence = gt`${{ days: shownDays }} +${{ count: remainingWeekdays }} more at ${{ time }}`;
-                  }
-                }
-                const status = routine.enabled ? gt`Active` : gt`Paused`;
-                const nextRun =
-                  routine.nextRunAt !== null
-                    ? formatDateTimeTimestamp(routine.nextRunAt, timestampFormat) ||
-                      routine.nextRunAt
-                    : null;
-                const label = [routine.name, bot.name, recurrence, status].join(", ");
-                return (
-                  <li key={routine.id} className="list-none">
-                    <button
-                      type="button"
-                      aria-label={label}
-                      onClick={() => openRoutineSettings(routine)}
-                      className="flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-2 text-left outline-hidden ring-ring transition-colors motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset active:bg-sidebar-row-active"
-                    >
-                      <BotAvatar hue={bot.avatarHue} still className="size-8" />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex min-w-0 items-baseline gap-2">
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-foreground">
-                            {routine.name}
-                          </span>
-                          <span
-                            className={cn(
-                              "shrink-0 text-3xs",
-                              routine.enabled
-                                ? "font-medium text-primary"
-                                : "text-sidebar-muted-foreground/70",
-                            )}
-                          >
-                            {status}
-                          </span>
-                        </span>
-                        <span className="mt-0.5 block truncate text-2xs text-sidebar-muted-foreground">
-                          {bot.name} · {recurrence}
-                        </span>
-                        <span className="mt-0.5 block truncate text-3xs text-sidebar-muted-foreground/70">
-                          {nextRun !== null ? (
-                            <T>
-                              Next run <Var>{nextRun}</Var>
-                            </T>
-                          ) : routine.enabled ? (
-                            gt`Not scheduled`
-                          ) : (
-                            gt`Paused`
-                          )}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="px-2 pt-1 text-2xs text-sidebar-muted-foreground">
-              {gt`No routines yet.`}
-            </p>
-          )}
-        </SidebarGroup>
-      </SidebarContent>
-      {routineEditorTarget !== null && routineEditorBot !== null ? (
-        <BotSettingsSheet
-          key={`${environmentId}:${routineEditorBot.id}:${routineEditorTarget.routineId}`}
-          environmentId={environmentId}
-          bot={routineEditorBot}
-          initialRoutineId={routineEditorTarget.routineId}
-          open
-          onClose={() => closeRoutineEditor(routineEditorTarget)}
-          animationDurationMs={settingsAnimationMs}
-        />
-      ) : null}
-    </>
+    <button
+      type="button"
+      onClick={onCreate}
+      className="mt-1.5 flex min-h-13 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-start text-sm text-sidebar-muted-foreground outline-hidden transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+    >
+      <BotAvatar hue={222} className="size-8" />
+      <span className="min-w-0 flex-1 truncate">
+        <T>Create your first bot</T>
+      </span>
+      <PlusIcon aria-hidden className="size-3.5 shrink-0" />
+    </button>
+  );
+}
+
+/** Rows in waiting, late enough that a quick load never shows them. */
+function RosterPlaceholder() {
+  return (
+    <div
+      aria-hidden
+      className="flex flex-col gap-0.5 pt-1.5 transition-opacity delay-300 duration-300 starting:opacity-0"
+    >
+      {["w-20", "w-28", "w-24"].map((width) => (
+        <div key={width} className="flex min-h-13 items-center gap-2.5 px-2">
+          <span className="flex size-8 shrink-0">
+            <Skeleton shape="card" className="size-full" />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <span className={cn("flex", width)}>
+              <Skeleton shape="pill" className="h-3 w-full" />
+            </span>
+            <Skeleton shape="pill" className="h-2.5 w-4/5" />
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 
 /**
  * The bot mode's sidebar: the roster, cross-bot tasks, and routines share one secondary list.
  * "Needs you" is an attention view of the roster — bots waiting on an owner's plan decision —
- * while the remaining list underneath stays in stable order. Status comes from one tasks query
- * for the environment rather than one round trip per bot.
+ * while the remaining list underneath stays in stable order. The rows are one flat list, so a bot
+ * that starts or stops waiting glides between the sections instead of vanishing from one.
  */
 export function BotSidebar({
   section,
@@ -398,6 +127,7 @@ export function BotSidebar({
   const navigate = useNavigate();
   const environmentId = useBotsEnvironmentId();
   const routeBotId = useRouteBotId();
+  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const [archivedExpanded, setArchivedExpanded] = useLocalStorage(
     BOTS_SIDEBAR_ARCHIVED_EXPANDED_KEY,
@@ -409,6 +139,7 @@ export function BotSidebar({
     true,
     Schema.Boolean,
   );
+  const [seenReplies] = useSeenBotReplies(environmentId);
   const [creating, setCreating] = useState(false);
   const effectiveSection: BotSidebarSection =
     section !== "bots" && environmentId === null ? "bots" : section;
@@ -417,8 +148,9 @@ export function BotSidebar({
     environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
 
+  const allTasks = rosterQuery.data?.tasks ?? [];
   const tasksByBotId = new Map<BotId, BotTask[]>();
-  for (const task of rosterQuery.data?.tasks ?? []) {
+  for (const task of allTasks) {
     const list = tasksByBotId.get(task.botId);
     if (list) list.push(task);
     else tasksByBotId.set(task.botId, [task]);
@@ -435,15 +167,15 @@ export function BotSidebar({
   const matchesSearch = (bot: Bot) => query === "" || bot.name.toLowerCase().includes(query);
 
   const activeBots = bots.filter((bot) => bot.archivedAt === null);
-  const archivedBots = bots.filter((bot) => bot.archivedAt !== null);
+  const statuses = activeBots.map((bot) => classifyBotStatus(activityByBotId.get(bot.id)));
+  const waitingCount = statuses.filter(
+    (value) => value === "approval" || value === "answer",
+  ).length;
+  const workingCount = statuses.filter((value) => value === "working").length;
   const needingYou = activeBots.filter((bot) => {
     if (!matchesSearch(bot)) return false;
-    const activity = activityByBotId.get(bot.id);
-    return (
-      (activity?.pending ?? null) !== null ||
-      activity?.needsApproval === true ||
-      (activity?.standaloneWait ?? null) !== null
-    );
+    const status = classifyBotStatus(activityByBotId.get(bot.id));
+    return status === "approval" || status === "answer";
   });
   const needingYouIds = new Set(needingYou.map((bot) => bot.id));
   // The master fronts its team: the roster reads coordinator first, then every teammate.
@@ -451,12 +183,24 @@ export function BotSidebar({
     .filter(matchesSearch)
     .filter((bot) => !needsYouExpanded || !needingYouIds.has(bot.id))
     .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1));
-  const listedArchived = archivedBots.filter(matchesSearch);
+  const listedArchived = bots.filter((bot) => bot.archivedAt !== null && matchesSearch(bot));
+  const nothingMatches =
+    rosterQuery.data !== null &&
+    query !== "" &&
+    needingYou.length === 0 &&
+    listedActive.length === 0 &&
+    listedArchived.length === 0;
 
-  const homeRouteActive = useLocation({
-    select: (location) => location.pathname === "/bots" && location.search.bot === undefined,
-  });
-  const homeActive = effectiveSection === "bots" && homeRouteActive;
+  const homeActive = usePageInView(
+    (location) => location.pathname === "/bots" && location.search.bot === undefined,
+  );
+  const layoutKey = JSON.stringify([
+    query === "",
+    needsYouExpanded ? needingYou.map((bot) => bot.id) : needingYou.length > 0,
+    listedActive.map((bot) => bot.id),
+    archivedExpanded ? listedArchived.map((bot) => bot.id) : listedArchived.length > 0,
+  ]);
+  const attachListMotion = useListMotion(layoutKey);
 
   const openHome = () => {
     if (isMobile) setOpenMobile(false);
@@ -544,16 +288,22 @@ export function BotSidebar({
   const renderRow = (bot: Bot, archived: boolean) => {
     const pendingTask = archived ? null : (activityByBotId.get(bot.id)?.pending ?? null);
     return (
-      <BotSidebarRow
-        key={bot.id}
-        bot={bot}
-        activity={activityByBotId.get(bot.id)}
-        statusKnown={rosterQuery.data !== null}
-        archived={archived}
-        isRouteActive={routeBotId === bot.id}
-        onActivate={(botId) => activate(botId, pendingTask?.id)}
-        onContextMenu={openBotContextMenu}
-      />
+      <li key={bot.id} className="list-none">
+        <BotSidebarRow
+          bot={bot}
+          activity={activityByBotId.get(bot.id)}
+          allTasks={allTasks}
+          statusKnown={rosterQuery.data !== null}
+          archived={archived}
+          unread={
+            archived ? 0 : countUnreadReplies(tasksByBotId.get(bot.id) ?? [], seenReplies, bot.id)
+          }
+          nowMs={nowMs}
+          isRouteActive={routeBotId === bot.id}
+          onActivate={(botId) => activate(botId, pendingTask?.id)}
+          onContextMenu={openBotContextMenu}
+        />
+      </li>
     );
   };
 
@@ -561,73 +311,53 @@ export function BotSidebar({
     <>
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
         <SidebarChromeHeader isElectron={isElectron} />
-        <div className="w-full shrink-0 border-b border-sidebar-border/70">
-          <SidebarGroup className="z-[1]">
+        {effectiveSection === "bots" ? (
+          <SidebarGroup className="z-[1] -mb-2 shrink-0">
+            <div className="flex items-center gap-1">
+              <BotSidebarSearch
+                value={searchQuery}
+                onChange={setSearchQuery}
+                label={gt`Search bots`}
+                clearLabel={gt`Clear bot search`}
+              />
+              <SharedTooltipTrigger
+                label={gt`Create a bot`}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={gt`Create a bot`}
+                    className="shrink-0"
+                    onClick={() => setCreating(true)}
+                  />
+                }
+              >
+                <PlusIcon />
+              </SharedTooltipTrigger>
+            </div>
+          </SidebarGroup>
+        ) : (
+          <SidebarGroup className="z-[1] -mb-2 shrink-0">
             <div className="flex items-center gap-1">
               <Button
                 type="button"
-                variant={homeActive ? "secondary" : "ghost"}
+                variant="ghost-muted"
                 size="icon-sm"
-                aria-label={gt({ context: "bot sidebar home row" })`Home`}
-                aria-current={homeActive ? "page" : undefined}
+                aria-label={gt`Back to the bots`}
                 className="shrink-0"
-                onClick={() => {
-                  onSectionChange("bots");
-                  openHome();
-                }}
+                onClick={() => onSectionChange("bots")}
               >
-                <HomeIcon className="size-4" />
+                <ArrowLeftIcon />
               </Button>
-              {effectiveSection !== "bots" ? (
-                <span className="px-1 text-xs font-medium text-sidebar-muted-foreground">
-                  {effectiveSection === "tasks" ? gt`Tasks` : gt`Routines`}
-                </span>
-              ) : null}
-              {effectiveSection === "bots" ? (
-                <>
-                  <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-sidebar-border/70 bg-sidebar-control-surface px-2 py-1 text-sm font-medium text-sidebar-muted-foreground transition-colors motion-reduce:transition-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
-                    <SearchIcon className="size-3.5 shrink-0 text-(--sidebar-icon-color)" />
-                    <SidebarInput
-                      nativeInput
-                      type="search"
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.currentTarget.value)}
-                      placeholder={gt({ context: "search field placeholder" })`Search`}
-                      aria-label={gt`Search bots`}
-                      className="min-w-0 flex-1"
-                    />
-                    {searchQuery !== "" ? (
-                      <Button
-                        type="button"
-                        size="icon-micro"
-                        variant="ghost-muted"
-                        className="shrink-0"
-                        aria-label={gt`Clear bot search`}
-                        onClick={() => setSearchQuery("")}
-                      >
-                        <XIcon className="size-3" />
-                      </Button>
-                    ) : null}
-                  </div>
-                  <SharedTooltipTrigger
-                    label={gt`Create a bot`}
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label={gt`Create a bot`}
-                        className="size-7 shrink-0"
-                        onClick={() => setCreating(true)}
-                      />
-                    }
-                  >
-                    <PlusIcon className="size-3.5" />
-                  </SharedTooltipTrigger>
-                </>
+              <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">
+                {effectiveSection === "tasks" ? gt`Tasks` : gt`Routines`}
+              </h2>
+              {effectiveSection === "routines" && environmentId !== null ? (
+                <NewRoutineButton bots={bots} environmentId={environmentId} />
               ) : null}
             </div>
           </SidebarGroup>
-        </div>
+        )}
         <div className="relative min-h-0 flex-1">
           {environmentId !== null ? (
             <>
@@ -650,67 +380,95 @@ export function BotSidebar({
           ) : null}
           <BotSidebarSectionPanel active={effectiveSection === "bots"}>
             <SidebarContent className="min-h-full">
-              <SidebarGroup className="flex-1" role="presentation">
-                {needingYou.length > 0 ? (
-                  <div className="mb-2 border-b border-sidebar-border/60 pb-2">
-                    <CollapsibleSectionHeader
-                      expanded={needsYouExpanded}
-                      onClick={() => setNeedsYouExpanded((value) => !value)}
-                      accessory={
-                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-warning/15 px-1.5 text-3xs leading-none font-semibold text-warning-foreground tabular-nums">
-                          {needingYou.length}
-                        </span>
-                      }
+              <SidebarGroup className="isolate flex-1" role="presentation">
+                <SlidingHighlight
+                  activeKey={homeActive ? "home" : routeBotId}
+                  layoutKey={layoutKey}
+                  className="-z-10"
+                />
+                <ul ref={attachListMotion} className="relative flex flex-col gap-0.5">
+                  <li key="home" className="list-none">
+                    <BotHomeRow
+                      active={homeActive}
+                      known={rosterQuery.data !== null}
+                      workingCount={workingCount}
+                      waitingCount={waitingCount}
+                      onActivate={openHome}
+                    />
+                  </li>
+                  {needingYou.length > 0 ? (
+                    <li key="needs-you" className="list-none pt-1.5">
+                      <CollapsibleSectionHeader
+                        expanded={needsYouExpanded}
+                        onClick={() => setNeedsYouExpanded((value) => !value)}
+                        accessory={
+                          <span className="text-2xs font-normal text-sidebar-muted-foreground tabular-nums">
+                            {needingYou.length}
+                          </span>
+                        }
+                      >
+                        {gt({ context: "bot sidebar section" })`Needs you`}
+                      </CollapsibleSectionHeader>
+                    </li>
+                  ) : null}
+                  {needsYouExpanded ? needingYou.map((bot) => renderRow(bot, false)) : null}
+                  {listedActive.length > 0 ? (
+                    <li
+                      key="team"
+                      className="flex h-8 list-none items-center px-(--sidebar-row-content-inset) pt-1.5 text-xs font-medium text-sidebar-muted-foreground"
                     >
-                      {gt({ context: "bot sidebar section" })`Needs you`}
-                    </CollapsibleSectionHeader>
-                    {needsYouExpanded ? (
-                      <ul className="mt-0.5 flex flex-col gap-0.5">
-                        {needingYou.map((bot) => renderRow(bot, false))}
-                      </ul>
-                    ) : null}
-                  </div>
-                ) : null}
-                {bots.length === 0 && !rosterQuery.isPending && query === "" ? (
-                  <div className="px-1 pt-1 pb-2">
-                    <button
-                      type="button"
-                      onClick={() => setCreating(true)}
-                      className="flex h-9 w-full cursor-pointer items-center gap-2 rounded-lg border border-dashed border-sidebar-border/80 px-2.5 text-xs font-medium text-sidebar-muted-foreground outline-hidden transition-colors motion-reduce:transition-none hover:border-sidebar-foreground/25 hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                      {gt({ context: "bot sidebar section, every bot that is not waiting" })`Team`}
+                    </li>
+                  ) : null}
+                  {listedActive.map((bot) => renderRow(bot, false))}
+                  {rosterQuery.data !== null ||
+                  environmentId === null ? null : rosterQuery.error === null ? (
+                    <li key="loading" className="list-none">
+                      <RosterPlaceholder />
+                    </li>
+                  ) : (
+                    <li
+                      key="unread"
+                      className="flex list-none flex-col items-start gap-2 px-2 pt-3 text-xs leading-5 text-sidebar-muted-foreground"
                     >
-                      <PlusIcon className="size-3.5 shrink-0" />
-                      <T>Create your first bot</T>
-                    </button>
-                  </div>
-                ) : listedActive.length === 0 && listedArchived.length === 0 && query !== "" ? (
-                  <p className="px-2 pt-1 text-2xs text-sidebar-muted-foreground">
-                    {gt({ context: "bot sidebar search empty" })`No bots match.`}
-                  </p>
-                ) : (
-                  <ul className="flex flex-col gap-0.5">
-                    {listedActive.map((bot) => renderRow(bot, false))}
-                    {listedArchived.length > 0 ? (
-                      <li className="mt-2 list-none border-t border-sidebar-border/60 pt-2">
-                        <CollapsibleSectionHeader
-                          expanded={archivedExpanded}
-                          onClick={() => setArchivedExpanded((value) => !value)}
-                          accessory={
-                            <span className="text-2xs font-normal text-sidebar-muted-foreground tabular-nums">
-                              {listedArchived.length}
-                            </span>
-                          }
-                        >
-                          {gt({ context: "sidebar section, archived bots" })`Archived`}
-                        </CollapsibleSectionHeader>
-                        {archivedExpanded ? (
-                          <ul className="mt-0.5 flex flex-col gap-0.5">
-                            {listedArchived.map((bot) => renderRow(bot, true))}
-                          </ul>
-                        ) : null}
-                      </li>
-                    ) : null}
-                  </ul>
-                )}
+                      <p role="alert" className="wrap-anywhere">
+                        {rosterQuery.error}
+                      </p>
+                      <Button size="xs" variant="outline" onClick={rosterQuery.refresh}>
+                        <T>Retry</T>
+                      </Button>
+                    </li>
+                  )}
+                  {rosterQuery.data !== null && bots.length === 0 && query === "" ? (
+                    <li key="first-bot" className="list-none">
+                      <FirstBotRow onCreate={() => setCreating(true)} />
+                    </li>
+                  ) : null}
+                  {nothingMatches ? (
+                    <li
+                      key="no-match"
+                      className="list-none px-2 pt-2 text-xs text-sidebar-muted-foreground"
+                    >
+                      {gt({ context: "bot sidebar search empty" })`No bots match.`}
+                    </li>
+                  ) : null}
+                  {listedArchived.length > 0 ? (
+                    <li key="archived" className="list-none pt-1.5">
+                      <CollapsibleSectionHeader
+                        expanded={archivedExpanded}
+                        onClick={() => setArchivedExpanded((value) => !value)}
+                        accessory={
+                          <span className="text-2xs font-normal text-sidebar-muted-foreground tabular-nums">
+                            {listedArchived.length}
+                          </span>
+                        }
+                      >
+                        {gt({ context: "sidebar section, archived bots" })`Archived`}
+                      </CollapsibleSectionHeader>
+                    </li>
+                  ) : null}
+                  {archivedExpanded ? listedArchived.map((bot) => renderRow(bot, true)) : null}
+                </ul>
               </SidebarGroup>
             </SidebarContent>
           </BotSidebarSectionPanel>

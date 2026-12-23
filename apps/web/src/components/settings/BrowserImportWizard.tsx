@@ -2,14 +2,15 @@ import { PermissionChecklist, PermissionContinueButton } from "../permissions/Pe
 import { usePermissionStatus } from "../permissions/usePermissionStatus";
 import { browserImportFailureMessage } from "@stego-dev/client-runtime/contract-labels";
 import type { BROWSER_IMPORT_FAILURE_COPY, BrowserImportSource } from "@stego-dev/contracts";
-import { ArrowDownIcon, ArrowRightIcon, CheckIcon, HardDriveIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowRightIcon, HardDriveIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 
-import { cn, randomUUID } from "~/lib/utils";
+import { randomUUID } from "~/lib/utils";
 
 import { Button } from "../ui/button";
+import { ChoiceCard, ChoiceCardMark, ChoiceCardText } from "../ui/choice-card";
 import {
   Dialog,
   DialogClose,
@@ -459,34 +460,10 @@ function SelectableTile({
   readonly onSelect: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onSelect}
-      className={cn(
-        "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-        selected
-          ? "border-primary bg-primary/8"
-          : "border-border/60 hover:border-border hover:bg-muted/40",
-      )}
-    >
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-foreground">{title}</span>
-        {subtitle ? (
-          <span className="block truncate text-xs tabular-nums text-muted-foreground">
-            {subtitle}
-          </span>
-        ) : null}
-      </span>
-      <span
-        className={cn(
-          "grid size-4 shrink-0 place-items-center rounded-full border",
-          selected ? "border-primary bg-primary text-primary-foreground" : "border-input",
-        )}
-      >
-        {selected ? <CheckIcon className="size-2.5" /> : null}
-      </span>
-    </button>
+    <ChoiceCard aria-pressed={selected} onClick={onSelect}>
+      <ChoiceCardText title={title} detail={subtitle} />
+      <ChoiceCardMark />
+    </ChoiceCard>
   );
 }
 

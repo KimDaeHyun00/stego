@@ -8,7 +8,7 @@ import {
 import { squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
 import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@stego-dev/contracts";
 import { msg, useGT } from "gt-react";
-import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useContext, useRef } from "react";
 import { flushSync } from "react-dom";
 
@@ -18,11 +18,11 @@ import { cn } from "~/lib/utils";
 import { issueEnvironment } from "~/state/issues";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { ComposerActionButton } from "../chat/ComposerActionButton";
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
-import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 
 /** The thread composer's card, floating over the issue's timeline, with a comment as its message. */
@@ -169,22 +169,16 @@ export function IssueCommentComposer({
                 </Menu>
               ) : null}
               <TextFieldSpeechControls speech={speech} disabled={locked} />
-              <button
+              <ComposerActionButton
                 type="submit"
-                className="flex size-8 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:scale-105 hover:bg-message-action-hover active:shadow-none active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none"
+                action={submitting ? "busy" : "send"}
                 disabled={submitDisabled}
                 aria-label={
                   submitting
                     ? gt`Posting comment`
                     : gt({ context: "verb, posts the comment" })`Comment`
                 }
-              >
-                {submitting ? (
-                  <Spinner size="sm" aria-hidden />
-                ) : (
-                  <ArrowUpIcon aria-hidden className="size-4" />
-                )}
-              </button>
+              />
             </div>
           </form>
         </ComposerSurface.Host>

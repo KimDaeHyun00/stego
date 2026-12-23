@@ -28,7 +28,7 @@ import {
 } from "@stego-dev/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@stego-dev/client-runtime/scheduled-task-time-zone";
 import type { TimestampFormat } from "@stego-dev/contracts/settings";
-import { msg, type Msg } from "gt-react";
+import { msg, part, plural, type Msg } from "gt-react";
 
 import {
   resolveProjectSettings,
@@ -44,12 +44,43 @@ import {
 
 import type { ResolvedSettingsScope } from "./settingsScope";
 
-/** Abbreviated weekday name, 0 = Sunday. */
-export function weekdayShortLabel(day: number, locale: string = getActiveLocale()): string {
+/** Weekday name, 0 = Sunday. */
+function weekdayLabel(day: number, width: "long" | "short", locale: string): string {
   // 2024-01-07 was a Sunday.
-  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
+  return new Intl.DateTimeFormat(locale, { weekday: width, timeZone: "UTC" }).format(
     new Date(Date.UTC(2024, 0, 7 + day)),
   );
+}
+
+/** Abbreviated weekday name, 0 = Sunday. */
+export function weekdayShortLabel(day: number, locale: string = getActiveLocale()): string {
+  return weekdayLabel(day, "short", locale);
+}
+
+/** An interval in the largest unit that fits it evenly. */
+function intervalLabel(everyMs: number, resolve: MessageResolver): string {
+  const minutes = everyMs / 60_000;
+  const hours = minutes / 60;
+  const days = hours / 24;
+  if (days > 1 && Number.isInteger(days)) {
+    return resolve(
+      msg`${plural(
+        { count: days },
+        { one: "Every day", other: part`Every ${{ count: days }} days` },
+      )}`,
+    );
+  }
+  if (Number.isInteger(hours)) {
+    return resolve(
+      msg`${plural(
+        { count: hours },
+        { one: "Every hour", other: part`Every ${{ count: hours }} hours` },
+      )}`,
+    );
+  }
+  return Number.isInteger(minutes)
+    ? resolve(msg`Every ${{ minutes }} min`)
+    : resolve(msg`Every ${{ seconds: Math.round(everyMs / 1000) }} sec`);
 }
 
 export function scheduleLabel(
@@ -67,16 +98,13 @@ export function scheduleLabel(
     );
   }
   if (schedule.type === "interval") {
-    const minutes = schedule.everyMs / 60_000;
-    return Number.isInteger(minutes)
-      ? resolve(msg`Every ${{ minutes }} min`)
-      : resolve(msg`Every ${{ seconds: Math.round(schedule.everyMs / 1000) }} sec`);
+    return intervalLabel(schedule.everyMs, resolve);
   }
   const weekdays = [...new Set(schedule.weekdays ?? [])]
     .filter((day) => day >= 0 && day <= 6)
     .toSorted((a, b) => a - b);
   const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat);
-  const zone = scheduleTimeZoneLabel(timeZone, runAt);
+  const zone = scheduleTimeZoneLabel(timeZone, runAt, locale);
   if (weekdays.length === 0 || weekdays.length === 7) {
     return zone === undefined
       ? resolve(msg`Daily at ${{ time }}`)
@@ -87,10 +115,21 @@ export function scheduleLabel(
       ? resolve(msg`Weekdays at ${{ time }}`)
       : resolve(msg`Weekdays at ${{ time }} ${{ zone }}`);
   }
-  const days = weekdays.map((day) => weekdayShortLabel(day, locale)).join(", ");
+  const names = weekdays
+    .map((day) => weekdayLabel(day, weekdays.length === 1 ? "long" : "short", locale))
+    .join(", ");
+  // Many languages write weekdays small, but here they open the line.
+  const days = names.charAt(0).toLocaleUpperCase(locale) + names.slice(1);
   return zone === undefined
     ? resolve(msg`${{ days }} at ${{ time }}`)
     : resolve(msg`${{ days }} at ${{ time }} ${{ zone }}`);
+}
+
+/** How a task stands now: under way, broken, or waiting for its time. */
+export function scheduledTaskMark(task: Pick<ScheduledTask, "enabled" | "lastRunStatus">) {
+  if (task.lastRunStatus === "running") return "working";
+  if (task.lastRunStatus === "failed") return "failed";
+  return task.enabled ? "scheduled" : "paused";
 }
 
 export function matchesScheduledTaskScope(

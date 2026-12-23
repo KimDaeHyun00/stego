@@ -220,8 +220,8 @@ export function SourceControlAppSignInSettings({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border bg-card",
-        state.status === "failed" && !signedIn ? "border-destructive/40" : "border-border",
+        "glass-panel overflow-hidden rounded-xl",
+        state.status === "failed" && !signedIn && "border-destructive/40",
       )}
     >
       <div className="flex items-center gap-3 p-3">
@@ -234,7 +234,7 @@ export function SourceControlAppSignInSettings({
       </div>
 
       {waiting !== null ? (
-        <div className="grid gap-4 border-t border-border bg-muted/40 px-3 py-4 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-6">
+        <div className="grid gap-4 border-t border-border/60 bg-muted/40 px-3 py-4 sm:grid-cols-[auto_1fr] sm:items-center sm:gap-6">
           <div className="flex items-center gap-2">
             <DeviceCode code={waiting.userCode} />
             <Button
@@ -268,7 +268,7 @@ export function SourceControlAppSignInSettings({
       ) : null}
 
       {signedIn ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           <span className="min-w-0 flex-1">
             <T>Reaches repositories in accounts and organizations that installed the app.</T>
           </span>

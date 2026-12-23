@@ -53,6 +53,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { QRCodeSvg } from "../ui/qr-code";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
+import { ChoiceCard, ChoiceCardMark, ChoiceCardText } from "../ui/choice-card";
 import { Textarea } from "../ui/textarea";
 import {
   type ServerClientSessionRecord,
@@ -367,7 +368,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                   onClick={(event) => event.currentTarget.select()}
                 />
                 {isRevealValueUrl && isRevealValueQrShareable ? (
-                  <div className="flex justify-center rounded-xl border border-border/60 bg-muted/30 p-4">
+                  <div className="flex justify-center rounded-xl glass-panel p-4">
                     <QRCodeSvg
                       value={revealValue}
                       size={132}
@@ -378,7 +379,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                   </div>
                 ) : null}
               </DialogPanel>
-              <DialogFooter variant="bare">
+              <DialogFooter>
                 <Button variant="outline" onClick={() => setIsRevealDialogOpen(false)}>
                   <T>Done</T>
                 </Button>
@@ -418,36 +419,20 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
                 {endpointCopyOptions.map((option) => {
                   const isSelected = option.id === selectedQrOption?.id;
                   return (
-                    <button
+                    <ChoiceCard
                       key={option.id}
-                      type="button"
                       role="radio"
                       aria-checked={isSelected}
-                      className={cn(
-                        "flex w-full items-baseline gap-2 rounded-lg border px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        isSelected
-                          ? "border-foreground/60 bg-muted/30"
-                          : "border-border/50 hover:bg-muted/20",
-                      )}
                       onClick={() => setQrEndpointId(option.id)}
                     >
-                      <span
-                        className={cn(
-                          "text-xs font-medium",
-                          isSelected ? "text-foreground" : "text-muted-foreground",
-                        )}
-                      >
-                        {option.label}
-                      </span>
-                      <span className="min-w-0 truncate text-2xs text-muted-foreground/70">
-                        {option.detail}
-                      </span>
-                    </button>
+                      <ChoiceCardText title={option.label} detail={option.detail} />
+                      <ChoiceCardMark />
+                    </ChoiceCard>
                   );
                 })}
               </div>
             ) : null}
-            <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5">
+            <div className="flex items-center gap-2 rounded-lg glass-panel px-2.5 py-1.5">
               <SharedTooltipTrigger
                 render={
                   <code className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
@@ -542,7 +527,6 @@ const ConnectedClientListRow = memo(function ConnectedClientListRow({
             <ConnectionStatusDot
               tooltipText={statusTooltip}
               dotClassName={isLive ? "bg-success" : "bg-muted-foreground/30"}
-              pingClassName={isLive ? "bg-success/60 duration-2000" : null}
             />
             <h3 className="text-sm font-medium text-foreground">{primaryLabel}</h3>
             {clientSession.current ? (
@@ -778,7 +762,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
                   </Button>
                 </div>
               </div>
-              <div className="divide-y divide-border/60 rounded-lg border border-input bg-muted/25">
+              <div className="glass-panel divide-y divide-border/60 rounded-xl">
                 {PAIRING_SCOPE_OPTIONS.filter(({ scope }) => delegatableScopes.includes(scope)).map(
                   ({ scope, title, description }) => (
                     <label
@@ -824,7 +808,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
               ) : null}
             </section>
           </DialogPanel>
-          <DialogFooter variant="bare">
+          <DialogFooter>
             <Button
               variant="outline"
               disabled={isCreatingPairingLink}

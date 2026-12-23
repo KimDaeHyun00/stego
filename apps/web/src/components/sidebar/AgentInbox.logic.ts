@@ -13,8 +13,11 @@ import {
   type ThreadId,
 } from "@stego-dev/contracts";
 
+import type { ProviderInstanceEntry } from "~/providerInstances";
 import { isLatestRunSettled } from "~/session-logic";
 import { botRuntimeWaits, pendingBotRequests } from "~/state/bots";
+import { settledReplyText, taskTitle } from "../bots/BotConversation.logic";
+import { latestBotWords } from "../bots/BotsHome.logic";
 
 export type AgentInboxRowState =
   | "approval"
@@ -28,6 +31,17 @@ export type AgentInboxRowState =
   | "queued";
 
 export type AgentInboxGroupKind = "needsYou" | "active";
+
+/** The agent a thread runs on, as much of it as its icon needs. */
+export type AgentInboxProvider = Pick<
+  ProviderInstanceEntry,
+  "driverKind" | "displayName" | "accentColor" | "acpRegistryAgentId" | "acpRegistryIconUrl"
+>;
+
+export interface AgentInboxTeammate {
+  readonly id: BotId;
+  readonly avatarHue: number;
+}
 
 interface AgentInboxEntryBase {
   readonly id: string;
@@ -46,11 +60,15 @@ export type AgentInboxEntry = AgentInboxEntryBase &
     | {
         readonly kind: "thread";
         readonly threadId: ThreadId;
+        readonly provider: AgentInboxProvider | null;
       }
     | {
         readonly kind: "bot-task";
         readonly botId: BotId;
         readonly taskId: BotTaskId;
+        readonly avatarHue: number;
+        /** What the bot wants to know or have approved, in its own words. */
+        readonly ask: string | null;
       }
   );
 
@@ -59,6 +77,8 @@ export interface AgentInboxGroups {
   readonly active: ReadonlyArray<AgentInboxEntry>;
   readonly attentionCount: number;
   readonly totalCount: number;
+  /** Every bot in the team, for when none of them has anything to show. */
+  readonly team: ReadonlyArray<AgentInboxTeammate>;
 }
 
 export interface AgentInboxBotSnapshotInput {
@@ -71,7 +91,7 @@ export interface AgentInboxBuildInput {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly botSnapshots: ReadonlyArray<AgentInboxBotSnapshotInput>;
-  readonly providerNames: ReadonlyMap<EnvironmentId, ReadonlyMap<string, string>>;
+  readonly providers: ReadonlyMap<string, ReadonlyMap<string, AgentInboxProvider>>;
   readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
   readonly delegatedUnderParent: ReadonlySet<string>;
 }
@@ -84,7 +104,8 @@ const timeMs = (value: string | null | undefined): number => {
   return Number.isFinite(parsed) ? parsed : 0;
 };
 
-function threadAttentionState(thread: EnvironmentThreadShell): AgentInboxRowState | null {
+/** What a thread asks the user for, if anything. */
+export function threadAttentionState(thread: EnvironmentThreadShell): AgentInboxRowState | null {
   if (
     thread.hasPendingApprovals ||
     thread.pendingSubagentRequest === "approval" ||
@@ -167,13 +188,13 @@ function compactWhitespace(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function providerName(
-  providerNames: ReadonlyMap<EnvironmentId, ReadonlyMap<string, string>>,
+function findProvider(
+  providers: AgentInboxBuildInput["providers"],
   environmentId: EnvironmentId,
   providerInstanceId: string | null | undefined,
-): string | null {
+): AgentInboxProvider | null {
   if (!providerInstanceId) return null;
-  return providerNames.get(environmentId)?.get(providerInstanceId) ?? null;
+  return providers.get(environmentId)?.get(providerInstanceId) ?? null;
 }
 
 function taskAttentionState(
@@ -247,18 +268,20 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
     if (state === null) continue;
     const group = isAttentionState(state) ? "needsYou" : "active";
     const activityAt = threadActivityAt(thread);
+    const provider = findProvider(
+      input.providers,
+      thread.environmentId,
+      thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId,
+    );
     const entry: AgentInboxEntry = {
       id: `thread:${scopedIdKey(thread.environmentId, thread.id)}`,
       kind: "thread",
       environmentId: thread.environmentId,
       threadId: thread.id,
+      provider,
       title: thread.title,
       context: projectByKey.get(scopedIdKey(thread.environmentId, thread.projectId))?.title ?? null,
-      providerName: providerName(
-        input.providerNames,
-        thread.environmentId,
-        thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId,
-      ),
+      providerName: provider?.displayName ?? null,
       environmentLabel: input.environmentLabels.get(thread.environmentId) ?? null,
       group,
       state,
@@ -301,13 +324,23 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
         environmentId: snapshot.environmentId,
         botId: task.botId,
         taskId: task.id,
-        title: compactWhitespace(task.prompt),
+        avatarHue: bot.avatarHue,
+        ask:
+          (attentionState === null
+            ? null
+            : task.status === "awaiting_approval"
+              ? task.plan
+              : pendingTaskIds.has(task.id)
+                ? settledReplyText(task)
+                : latestBotWords(backingThread, task.startedAt)) || null,
+        title: compactWhitespace(taskTitle(task, snapshot.tasks)),
         context: bot.name,
-        providerName: providerName(
-          input.providerNames,
-          snapshot.environmentId,
-          backingThread?.providerInstanceId ?? selection?.instanceId,
-        ),
+        providerName:
+          findProvider(
+            input.providers,
+            snapshot.environmentId,
+            backingThread?.providerInstanceId ?? selection?.instanceId,
+          )?.displayName ?? null,
         environmentLabel: input.environmentLabels.get(snapshot.environmentId) ?? null,
         group,
         state,
@@ -326,5 +359,10 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
     active,
     attentionCount: needsYou.length,
     totalCount: needsYou.length + active.length,
+    team: input.botSnapshots.flatMap((snapshot) =>
+      snapshot.bots.flatMap((bot) =>
+        bot.archivedAt === null ? [{ id: bot.id, avatarHue: bot.avatarHue }] : [],
+      ),
+    ),
   };
 }

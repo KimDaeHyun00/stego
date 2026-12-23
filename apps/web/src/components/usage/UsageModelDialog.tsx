@@ -143,7 +143,7 @@ export function UsageModelDialog({
           </div>
         </DialogPanel>
         {model.unpricedTokens > 0 ? (
-          <DialogFooter variant="bare" className="items-center sm:justify-between">
+          <DialogFooter className="items-center sm:justify-between">
             <span className="text-xs text-muted-foreground sm:flex-1">
               {gt`${plural(
                 { n: Math.round(model.unpricedTokens) },

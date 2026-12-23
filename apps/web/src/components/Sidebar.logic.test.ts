@@ -25,6 +25,7 @@ import {
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   shouldNavigateAfterThreadPark,
+  sidebarMarkerId,
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
@@ -133,19 +134,16 @@ describe("resolveThreadStatusPill", () => {
   };
 
   it.each([
-    ["connecting", "connecting", "Connecting"],
-    ["reconnecting", "reconnecting", "Reconnecting"],
-    ["offline", "offline", "Offline"],
-    ["connected", "working", "Working"],
+    ["connecting", "connecting", "Connecting", "connecting"],
+    ["reconnecting", "reconnecting", "Reconnecting", "connecting"],
+    ["offline", "offline", "Offline", "stopped"],
+    ["connected", "working", "Working", "working"],
   ] as const)(
     "presents cached running work with connection phase %s",
-    (connectionPhase, status, label) => {
+    (connectionPhase, status, label, mark) => {
       const thread = { ...baseThread, connectionPhase };
       expect(resolveThreadListStatus(thread)).toBe(status);
-      expect(resolveThreadStatusPill({ thread })).toMatchObject({
-        label,
-        pulse: status === "working",
-      });
+      expect(resolveThreadStatusPill({ thread })).toMatchObject({ label, mark });
       expect(thread.runtime.status).toBe("running");
     },
   );
@@ -154,10 +152,10 @@ describe("resolveThreadStatusPill", () => {
     const thread = { ...baseThread, connectionPhase: "reconnecting" as const };
     expect(
       resolveThreadStatusPill({ thread: { ...thread, hasPendingApprovals: true } })?.label,
-    ).toBe("Pending Approval");
+    ).toBe("Needs approval");
     expect(
       resolveThreadStatusPill({ thread: { ...thread, hasPendingUserInput: true } })?.label,
-    ).toBe("Awaiting Input");
+    ).toBe("Answer needed");
     for (const status of ["failed", "completed", "cancelled", "interrupted", "idle"] as const) {
       const online = {
         ...baseThread,
@@ -185,7 +183,7 @@ describe("resolveThreadStatusPill", () => {
           },
         },
       }),
-    ).toMatchObject({ label: "Plan Ready", pulse: false });
+    ).toMatchObject({ label: "Plan Ready", mark: "done" });
   });
 
   it("shows completed when there is an unseen completion and no active blocker", () => {
@@ -203,7 +201,7 @@ describe("resolveThreadStatusPill", () => {
           },
         },
       }),
-    ).toMatchObject({ label: "Completed", pulse: false });
+    ).toMatchObject({ label: "Completed", mark: "done" });
   });
 
   it("shows failed, not completed, when the unseen run failed", () => {
@@ -221,7 +219,7 @@ describe("resolveThreadStatusPill", () => {
     };
     expect(resolveThreadStatusPill({ thread: failed })).toMatchObject({
       label: "Failed",
-      pulse: false,
+      mark: "failed",
     });
     // The failure sends the thread to the inbox, so its pill must not say it is still waiting.
     const watching = {
@@ -579,25 +577,35 @@ describe("Working shelf (beta)", () => {
       section,
     });
     const items: readonly SidebarListItem[] = [
+      marker("waiting-header"),
+      row("q1", "waiting"),
+      marker("working-header"),
+      row("w1", "working"),
       marker("pinned-header"),
       row("p1", "pinned"),
       marker("pinned-divider"),
       row("a1", "active"),
       row("a2", "active"),
-      marker("working-header"),
-      row("w1", "working"),
       marker("settled-header"),
       row("s1", "settled"),
     ];
 
-    it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
+    it("never drops into the groups above the threads, and keeps them out of the order", () => {
+      expect(resolveSidebarDropTarget(items, "a1", "q1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "p1", "a2")).toEqual({
         section: "active",
         pinnedOrder: [],
         activeOrder: ["a1", "a2", "p1"],
       });
+      // The first pinned place is the one right under those groups.
+      expect(resolveSidebarDropTarget(items, "a2", sidebarMarkerId("pinned-header"))).toEqual({
+        section: "pinned",
+        pinnedOrder: ["a2", "p1"],
+        activeOrder: ["a1"],
+      });
       expect(resolveSidebarDropVerb("active", "working")).toBeNull();
+      expect(resolveSidebarDropVerb("active", "waiting")).toBeNull();
     });
 
     describe("reordering with cached offline configuration", () => {

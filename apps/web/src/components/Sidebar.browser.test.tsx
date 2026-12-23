@@ -25,7 +25,7 @@ import {
   ThreadId,
   type ScopedThreadRef,
 } from "@stego-dev/contracts";
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
+import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@stego-dev/shared/keybindings";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -728,13 +728,13 @@ describe("sidebar thread card layout", () => {
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    { name: "default", layout: {}, heights: [58, 58, 58, 58, 58] },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
       layout: {},
       fontSize: 20,
-      heights: [82, 82, 82, 82, 82],
+      heights: [58, 58, 58, 58, 58],
     },
     {
       name: "title beside the project icon",
@@ -908,7 +908,7 @@ describe("sidebar thread card layout", () => {
     {
       name: "two environments, default layout",
       layout: {},
-      heights: [82, 82, 82, 82, 82],
+      heights: [58, 58, 58, 58, 58],
       environments: 2,
     },
     {
@@ -924,7 +924,7 @@ describe("sidebar thread card layout", () => {
     {
       name: "two environments, wide environment crowding the title's line",
       layout: {
-        top: ["projectIcon", "title", "environment:wide", "spacer", "time"],
+        top: ["projectIcon", "projectName", "title", "environment:wide", "spacer", "time"],
         middle: [],
         bottom: ["branch", "spacer", "pullRequest", "agents"],
       },
@@ -937,6 +937,8 @@ describe("sidebar thread card layout", () => {
     const scale = ("fontSize" in row ? row.fontSize : 16) / 16;
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
+    vi.setSystemTime("2026-01-01T00:12:30.000Z");
+    stack.defer(() => vi.useRealTimers());
     const root = document.documentElement;
     const previousFontSize = root.style.fontSize;
     root.style.fontSize = `${16 * scale}px`;
@@ -989,6 +991,7 @@ describe("sidebar thread card layout", () => {
             providerName: "Codex",
             lastError: null,
             updatedAt: "2026-01-01T00:00:00.000Z",
+            activityStartedAt: "2026-01-01T00:00:00.000Z",
           },
         }),
         ...(state === "linked" && {
@@ -1079,28 +1082,37 @@ describe("sidebar thread card layout", () => {
         expect(inlineTime, `${state}: time outside the status slot`).toBeNull();
       }
       if (state === "working") {
-        // The status takes the time's place: on its line, or the top line when the time is hidden.
+        // The mark in front of the title says it is at work. How long it has worked takes the
+        // time's place: on its line, or the top line when the time is hidden.
+        const lines = [...card.children];
+        const lineHolding = (part: Element | null | undefined) =>
+          part ? lines.findIndex((line) => line.contains(part)) : "missing";
+        const titleText = [...card.querySelectorAll("*")].find(
+          (part) => part.childElementCount === 0 && part.textContent === thread(state).title,
+        );
+        expect(lineHolding(card.querySelector('[data-mark="working"]')), "working: mark").toBe(
+          lineHolding(titleText),
+        );
         const timeLine =
           (["middle", "bottom"] as const).find(
             (line) =>
               line in layout && (layout as Record<string, string[]>)[line]!.includes("time"),
           ) ?? "top";
-        const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
-        let working: Node | null = null;
-        while (working === null && walker.nextNode()) {
-          if (walker.currentNode.textContent === "Working") working = walker.currentNode;
-        }
-        const lines = [...card.children];
-        const statusLine = lines.findIndex((line) => line.contains(working));
-        expect(statusLine, "working: line holding the status").toBe(
+        const elapsed = [...card.querySelectorAll(".tabular-nums")].find(
+          (part) => part.textContent === "12m",
+        );
+        expect(lineHolding(elapsed), "working: time worked").toBe(
           timeLine === "top" ? 0 : timeLine === "bottom" ? lines.length - 1 : 1,
         );
       }
-      // The environment shows wherever the layout places it, as on main, even with one machine.
+      // The environment shows wherever an arranged layout places it, even with one machine. The
+      // default layout names it only once there are several.
       const resolved = resolveSidebarRowLayout(layout);
-      const placesEnvironment = (["top", "middle", "bottom"] as const).some((line) =>
-        resolved[line].some((token) => token.id === "environment"),
-      );
+      const placesEnvironment =
+        (environments > 1 || !isDefaultSidebarRowLayout(resolved)) &&
+        (["top", "middle", "bottom"] as const).some((line) =>
+          resolved[line].some((token) => token.id === "environment"),
+        );
       const environmentLabel = state === "long" && environments === 2 ? remoteLabel : "This Mac";
       const showsEnvironment =
         card.querySelector(`[aria-label="${environmentLabel}"]`) !== null ||
@@ -1112,6 +1124,88 @@ describe("sidebar thread card layout", () => {
       await userEvent.hover(card);
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
     }
+  });
+
+  it("stacks what needs the user, then what works, above the threads", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    stack.defer(() => localStorage.clear());
+    localStorage.clear();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    const proj = project("stego");
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [proj.environmentId, { environment: { capabilities: {} } }],
+      ]) as unknown as ReturnType<typeof useServerConfigs>,
+    );
+    const row = (id: string, input: Parameters<typeof makeThreadFixture>[0] = {}) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        id: ThreadId.make(id),
+        projectId: proj.id,
+        title: id,
+        ...input,
+      });
+    const running = {
+      status: "running" as const,
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "codex",
+      lastError: null,
+      updatedAt: "2026-06-20T00:05:00.000Z",
+    };
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      row("idle"),
+      row("asks", { runtime: running, hasPendingApprovals: true }),
+      row("guest", { runtime: running, pendingGuestMessageCount: 1 }),
+      row("works", { runtime: running }),
+      row("pinned", { pinnedAt: "2026-06-20T00:00:00.000Z" }),
+      row("settled", {
+        settledOverride: "settled",
+        settledAt: "2026-06-20T00:00:00.000Z",
+      }),
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex h-200 w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("works", { exact: true })).toBeVisible();
+    const parts = [
+      screen.getByRole("button", { name: /^Needs you\s*2$/ }),
+      screen.getByText("asks", { exact: true }),
+      screen.getByText("guest", { exact: true }),
+      screen.getByRole("button", { name: /^Working\s*1$/ }),
+      screen.getByText("works", { exact: true }),
+      screen.getByRole("heading", { name: "Threads" }),
+      screen.getByText("pinned", { exact: true }),
+      screen.getByText("idle", { exact: true }),
+      screen.getByRole("button", { name: /^Settled\s*1$/ }),
+    ].map((part) => part.first().element().getBoundingClientRect());
+    expect(parts.map((part) => part.top)).toEqual(
+      parts.map((part) => part.top).toSorted((a, b) => a - b),
+    );
+    // The last group follows the threads instead of standing at the bottom of the window.
+    expect(parts.at(-1)!.top - parts.at(-2)!.bottom).toBeLessThan(60);
   });
 
   it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {

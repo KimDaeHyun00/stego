@@ -216,8 +216,9 @@ export const TerminalFontSize = Schema.Int.check(
 export type TerminalFontSize = typeof TerminalFontSize.Type;
 const DEFAULT_TERMINAL_FONT_SIZE: TerminalFontSize = 12;
 
-// "artwork" follows the running channel and shows nothing on Latest. The fixed artwork
-// modes let any channel opt into a specific channel's art.
+// "artwork" named a picture that is gone. Settings saved with it are read as the version pill,
+// which shows nothing on Latest. The fixed artwork modes let any channel opt into a specific
+// channel's art.
 export const EnvironmentIdentificationMode = Schema.Literals([
   "artwork",
   "nightly-artwork",
@@ -226,7 +227,7 @@ export const EnvironmentIdentificationMode = Schema.Literals([
   "none",
 ]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
-export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
+export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "pill";
 
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(
@@ -521,7 +522,8 @@ export const ClientSettingsSchema = Schema.Struct({
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
-  frostedWorkspace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Named anew when glass became the default: `frostedWorkspace: false` is saved in every install.
+  glassWorkspace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   duskLandscape: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
@@ -2508,7 +2510,7 @@ export const ClientSettingsPatch = Schema.Struct({
   diffLayout: Schema.optionalKey(DiffLayout),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
   glassOpacity: Schema.optionalKey(GlassOpacity),
-  frostedWorkspace: Schema.optionalKey(Schema.Boolean),
+  glassWorkspace: Schema.optionalKey(Schema.Boolean),
   duskLandscape: Schema.optionalKey(Schema.Boolean),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),

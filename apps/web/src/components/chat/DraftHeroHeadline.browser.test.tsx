@@ -160,7 +160,6 @@ it("shows a pending bot decision on a new draft and opens its task destination",
 
   const cue = page.getByRole("button", { name: /Open next decision: Needs approval/ });
   await expect.element(cue).toBeVisible();
-  await expect.element(cue.getByText("1 decision", { exact: true })).toBeVisible();
   await expect.element(cue.getByText("Needs approval", { exact: true })).toBeVisible();
   await expect
     .element(cue.getByText("Approve the release plan · Release bot", { exact: true }))
@@ -173,7 +172,6 @@ it("shows a pending bot decision on a new draft and opens its task destination",
       environment: ENVIRONMENT_ID,
       bot: bot.id,
       task: task.id,
-      panel: "work",
     });
   });
 });

@@ -228,6 +228,7 @@ function Surface({
       !released.current &&
       !(await (requestConfirmDialog(gt`Leave without saving? Your changes to this file are lost.`, {
         variant: "destructive",
+        confirmLabel: gt`Leave`,
       }) ?? Promise.resolve(false))),
     enableBeforeUnload: () => dirty && !released.current,
   });
@@ -429,7 +430,7 @@ export default function WorkflowDefinitionEditor({
   const removeFile = async (target: string) => {
     const confirmed = await (requestConfirmDialog(
       gt`Delete ${{ file: target }}? The workflows it defines can no longer be started.`,
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: gt`Delete` },
     ) ?? Promise.resolve(false));
     if (!confirmed) return false;
     const result = await remove({ environmentId, input: { name: target } });
@@ -551,14 +552,14 @@ export default function WorkflowDefinitionEditor({
             )}
           </div>
           {files.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+            <p className="glass-panel rounded-xl p-6 text-center text-sm text-muted-foreground">
               <T>
                 No workflows yet. Make the first file here, or ask an agent to write one in that
                 folder.
               </T>
             </p>
           ) : (
-            <ul className="divide-y rounded-lg border">
+            <ul className="glass-panel divide-y divide-border/60 rounded-xl">
               {files.map((candidate) => (
                 <li key={candidate.name}>
                   <button

@@ -8,7 +8,7 @@ import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
-import { SettingsPageContainer, SettingsRow } from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ALL_ENVIRONMENTS_VALUE, selectEnvironmentAxis } from "./settingsScopeAxis";
 
 export function ProjectsSettings() {
@@ -40,23 +40,6 @@ export function ProjectsSettings() {
       (scope.reason === "project-missing" || scope.reason === "checkout-missing"));
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {environment ? (
-        <div className="shrink-0 border-b border-border/60 px-6 py-3">
-          <SettingsRow
-            title={gt`Import projects and their threads`}
-            description={environment.label}
-            control={
-              <Button
-                size="sm"
-                variant="outline"
-                render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
-              >
-                <T context="verb, opens a page">Open</T>
-              </Button>
-            }
-          />
-        </div>
-      ) : null}
       {value.project && projectScope ? (
         <ProjectSettingsPanel
           projectKey={value.project}
@@ -68,10 +51,27 @@ export function ProjectsSettings() {
         unavailable
       ) : (
         <SettingsPageContainer className="gap-6">
-          <ProjectActionsSettings />
           <SettingsScopeNotice inline target="project">
             {gt`Choose a project to manage its name, icon, checkouts and actions.`}
           </SettingsScopeNotice>
+          {environment ? (
+            <SettingsSection title={gt`Import projects and their threads`} hideTitle>
+              <SettingsRow
+                title={gt`Import projects and their threads`}
+                description={environment.label}
+                control={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    render={<Link to="/welcome" hash={`projects:${environment.environmentId}`} />}
+                  >
+                    <T context="verb, opens a page">Open</T>
+                  </Button>
+                }
+              />
+            </SettingsSection>
+          ) : null}
+          <ProjectActionsSettings />
         </SettingsPageContainer>
       )}
     </div>

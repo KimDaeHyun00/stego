@@ -20,6 +20,7 @@ import { useComposerDraftStore, useComposerThreadDraft } from "~/composerDraftSt
 import { m } from "~/i18n/messages";
 import {
   releaseDraftAttachment,
+  retryAttachmentUpload,
   startAttachmentUpload,
   useAttachmentUploadStore,
 } from "~/lib/attachmentUploadQueue";
@@ -214,10 +215,9 @@ export function BotAttachmentPreviews({
                     disabled={locked}
                     onClick={() => {
                       if (attachment.file) {
-                        startAttachmentUpload({
+                        retryAttachmentUpload({
                           environmentId,
                           image: attachment,
-                          force: true,
                           ...(draftTarget ? { draftTarget } : {}),
                         });
                       }

@@ -54,7 +54,7 @@ export function MicrophoneOrderList(props: {
       <SortableContext items={keys} strategy={verticalListSortingStrategy}>
         <ol
           aria-label={gt`Microphones, preferred first`}
-          className="divide-y divide-border/60 rounded-lg border border-border/60"
+          className="glass-panel divide-y divide-border/60 rounded-lg"
         >
           {order.map((entry, index) => {
             const key = microphoneEntryKey(entry);

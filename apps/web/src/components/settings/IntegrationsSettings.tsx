@@ -1448,18 +1448,12 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         </Menu>
       }
     >
-      <div className="mt-2 mb-2 overflow-hidden rounded-lg border border-border/60">
-        {listedProfiles.map((profile, index) => {
+      <div className="mt-2 mb-2 glass-panel divide-y divide-border/60 overflow-hidden rounded-lg">
+        {listedProfiles.map((profile) => {
           const builtIn = isBuiltInBrowserProfileId(profile.id);
           const isDefault = profile.id === resolvedDefaultId;
           return (
-            <div
-              key={profile.id}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2",
-                index > 0 && "border-t border-border/60",
-              )}
-            >
+            <div key={profile.id} className="flex items-center gap-3 px-3 py-2">
               <span className="flex min-w-0 flex-1 items-center gap-2">
                 {builtIn ? (
                   <span

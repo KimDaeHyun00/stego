@@ -15,8 +15,8 @@ import {
   type HtmlRenderReference,
 } from "@stego-dev/shared/htmlRender";
 import {
-  T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
+  STEGO_DARK_THEME_COLORS,
+  STEGO_LIGHT_THEME_COLORS,
   type ThemeAppearance,
 } from "@stego-dev/shared/themePalettes";
 import * as Context from "effect/Context";
@@ -474,7 +474,7 @@ const MAX_CONCURRENT_BROWSERS = 2;
 const MEASURE_TIMEOUT = "6 seconds";
 
 const MEASURE_FRAGMENT = htmlRenderThemeFragment(
-  htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark", HTML_RENDER_MEASURE_FONTS),
+  htmlRenderTheme(STEGO_DARK_THEME_COLORS, "dark", HTML_RENDER_MEASURE_FONTS),
 );
 
 const make = Effect.gen(function* () {
@@ -695,7 +695,7 @@ const make = Effect.gen(function* () {
     const inlined = yield* inline(source, input.localImages);
     const executable = yield* previewBrowser.executable;
     const baseTheme = htmlRenderTheme(
-      appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS,
+      appearance === "light" ? STEGO_LIGHT_THEME_COLORS : STEGO_DARK_THEME_COLORS,
       appearance,
       HTML_RENDER_MEASURE_FONTS,
     );

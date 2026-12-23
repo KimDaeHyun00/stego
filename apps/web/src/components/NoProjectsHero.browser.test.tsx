@@ -39,6 +39,7 @@ function groups(
     active,
     attentionCount: needsYou.length,
     totalCount: needsYou.length + active.length,
+    team: [],
   };
 }
 
@@ -48,6 +49,7 @@ function approvalEntry(): AgentInboxGroups["needsYou"][number] {
     kind: "thread",
     environmentId,
     threadId: ThreadId.make("thread-approval"),
+    provider: null,
     title: "Approve deploy",
     context: "Main project",
     providerName: "Codex main",
@@ -65,7 +67,6 @@ it("shows the compact decision cue on the no-project home and opens its thread",
   const cue = screen.getByRole("button", { name: /Open next decision: Needs approval/ });
   await expect.element(cue).toBeVisible();
   expect(document.activeElement).not.toBe(cue.element());
-  await expect.element(cue.getByText("1 decision", { exact: true })).toBeVisible();
   await expect.element(cue.getByText("Needs approval", { exact: true })).toBeVisible();
   await expect
     .element(cue.getByText("Approve deploy · Main project", { exact: true }))

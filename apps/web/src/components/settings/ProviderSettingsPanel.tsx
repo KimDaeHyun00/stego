@@ -78,7 +78,7 @@ import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
 import {
   ConnectionStatusDot,
   connectionPhaseDotClassName,
-  connectionPhasePingClassName,
+  isConnectionUnderWay,
 } from "../ConnectionStatusDot";
 import {
   isProviderSettingsUpdateCandidate,
@@ -157,7 +157,10 @@ async function confirmProviderInstanceRemoval(
 ): Promise<boolean> {
   const message = `${question}\n${resolveNow(msg("Its saved settings, including any custom binary path, will be removed."))}${consequence}`;
   const confirmed = await settlePromise(() =>
-    ensureLocalApi().dialogs.confirm(message, { variant: "destructive" }),
+    ensureLocalApi().dialogs.confirm(message, {
+      variant: "destructive",
+      confirmLabel: resolveNow(msg("Remove")),
+    }),
   );
   return confirmed._tag === "Success" && confirmed.value;
 }
@@ -432,7 +435,7 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
                     {environment.connection.phase !== "connected" ? (
                       <ConnectionStatusDot
                         dotClassName={connectionPhaseDotClassName(environment.connection.phase)}
-                        pingClassName={connectionPhasePingClassName(environment.connection.phase)}
+                        underWay={isConnectionUnderWay(environment.connection.phase)}
                       />
                     ) : null}
                     <span className="sr-only">

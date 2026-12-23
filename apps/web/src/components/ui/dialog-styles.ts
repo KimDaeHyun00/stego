@@ -10,12 +10,20 @@ const DIALOG_POPUP_BASE_CLASS =
 const DIALOG_POPUP_CLASS = `dialog-glass ${DIALOG_POPUP_BASE_CLASS} rounded-2xl border`;
 const DIALOG_MEDIA_POPUP_CLASS = `${DIALOG_POPUP_BASE_CLASS} max-h-[92vh] w-auto max-w-[92vw] overflow-visible rounded-none border border-transparent bg-transparent p-0 shadow-none`;
 
+/**
+ * The buttons. Where a panel can scroll under them they get a line; a bare question goes without.
+ * The dialog's own parts decide it, so no call site has to.
+ */
+const DIALOG_FOOTER_CLASS =
+  "flex flex-col-reverse gap-2 px-6 pb-6 sm:flex-row sm:flex-wrap sm:justify-end in-[[data-slot$=dialog-popup]:has([data-slot=dialog-panel])]:border-t in-[[data-slot$=dialog-popup]:has([data-slot=dialog-panel])]:border-border/60 in-[[data-slot$=dialog-popup]:has([data-slot=dialog-panel])]:py-4";
+
 const DIALOG_MOBILE_SHEET_CLASS =
   "max-sm:max-w-none max-sm:rounded-none max-sm:border-x-0 max-sm:border-t max-sm:border-b-0 max-sm:opacity-[calc(1-min(var(--nested-dialogs),1))] max-sm:data-ending-style:translate-y-4 max-sm:data-starting-style:translate-y-4";
 
 export {
   DIALOG_BACKDROP_CLASS,
   DIALOG_MEDIA_BACKDROP_CLASS,
+  DIALOG_FOOTER_CLASS,
   DIALOG_MOBILE_SHEET_CLASS,
   DIALOG_POPUP_CLASS,
   DIALOG_MEDIA_POPUP_CLASS,

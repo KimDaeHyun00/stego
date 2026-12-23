@@ -1,6 +1,6 @@
 import { workflowReferenceThreadId } from "@stego-dev/client-runtime/workflows";
 import { EnvironmentId, type WorkflowRunSubject } from "@stego-dev/contracts";
-import { Link, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { FileCode2Icon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "react";
@@ -17,6 +17,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { useWorkflowEnvironmentIds, useWorkflowsStarting } from "./useWorkflowEnvironmentIds";
+import { useKeptPageSearch } from "../KeptPage";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset, useSidebar } from "../ui/sidebar";
@@ -54,7 +55,7 @@ export interface WorkflowsSearch extends WorkflowPaneState {
 }
 
 export function WorkflowsPage() {
-  const search = useSearch({ from: "/_chat/workflows" });
+  const search = useKeptPageSearch("/_chat/workflows");
   const navigate = useNavigate();
   const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();

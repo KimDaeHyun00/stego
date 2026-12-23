@@ -585,7 +585,7 @@ export function ProviderEnvironmentSection(props: {
                 />
               ) : null;
             const layout = (source: ReactNode, value: ReactNode) => (
-              <div className="flex min-w-0 flex-col gap-1.5 rounded-lg border p-2">
+              <div className="glass-panel flex min-w-0 flex-col gap-1.5 rounded-lg p-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   {nameInput}
                   {source}
@@ -1179,7 +1179,7 @@ export function ProviderInstanceCard({
             </div>
           ) : null}
           {updateCommand ? (
-            <div className="flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-muted/40 py-0.5 pr-0.5 pl-2">
+            <div className="glass-panel flex min-w-0 items-center gap-1 rounded-md py-0.5 pr-0.5 pl-2">
               <code className="min-w-0 flex-1 truncate font-mono text-2xs text-foreground">
                 {updateCommand}
               </code>

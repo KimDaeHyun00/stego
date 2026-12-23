@@ -77,6 +77,23 @@ export function useNativeTitlebarHeight(): number {
   return useSyncExternalStore(subscribeTitlebarArea, getNativeTitlebarHeight, () => 0);
 }
 
+let backdrops = 0;
+
+function countBackdrops(change: 1 | -1) {
+  backdrops += change;
+  if (backdrops !== (change === 1 ? 1 : 0)) return;
+  void window.desktopBridge?.dimWindowControls?.(change === 1).catch(() => undefined);
+}
+
+/**
+ * Has the native window buttons recede until the returned function is called. A backdrop cannot
+ * reach them, and the app's own X must not be the brightest one on screen while a dialog is open.
+ */
+export function dimWindowControls(): () => void {
+  countBackdrops(1);
+  return () => countBackdrops(-1);
+}
+
 function getElectronPlatformClassNames(
   platform: string,
 ):

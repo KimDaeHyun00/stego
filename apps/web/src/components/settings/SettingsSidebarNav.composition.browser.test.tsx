@@ -1,4 +1,3 @@
-import type { EnvironmentIdentificationMode } from "@stego-dev/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -9,32 +8,18 @@ import { SettingsSidebarNav } from "./SettingsSidebarNav";
 import { settingsNavGroups, type SettingsSearchItem } from "./settingsSearch";
 
 const THEME_ITEM: SettingsSearchItem = { id: "theme", title: "Theme", to: "/settings/appearance" };
-const settingsSearch = vi.hoisted(
-  (): {
-    items: ReadonlyArray<SettingsSearchItem>;
-    identificationMode: EnvironmentIdentificationMode;
-  } => ({
-    items: [],
-    identificationMode: "artwork",
-  }),
-);
+const settingsSearch = vi.hoisted((): { items: ReadonlyArray<SettingsSearchItem> } => ({
+  items: [],
+}));
 
-function setup(
-  items: ReadonlyArray<SettingsSearchItem> = [THEME_ITEM],
-  identificationMode: EnvironmentIdentificationMode = "artwork",
-) {
+function setup(items: ReadonlyArray<SettingsSearchItem> = [THEME_ITEM]) {
   settingsSearch.items = items;
-  settingsSearch.identificationMode = identificationMode;
 }
 
 vi.mock("./useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => settingsSearch.items,
   useHasSecretProvidersEnvironment: () => true,
   useHasMcpGatewayEnvironment: () => true,
-}));
-vi.mock("../../hooks/useSettings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
-  useEnvironmentIdentificationMode: () => settingsSearch.identificationMode,
 }));
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 
@@ -48,9 +33,6 @@ it("ignores composing keys in the search", async () => {
     { router: "/settings/general" },
   );
   const search = page.getByRole("combobox", { name: "Search settings" });
-  const strip = screen.container.querySelector<HTMLElement>('[data-stego-horizon="strip"]');
-  expect(strip).not.toBeNull();
-  expect(Math.abs(strip!.getBoundingClientRect().height - 52)).toBeLessThanOrEqual(1);
   await search.fill("theme");
   await expect.element(page.getByRole("option", { name: /Theme/ })).toBeVisible();
 
@@ -73,20 +55,6 @@ it("ignores composing keys in the search", async () => {
   await vi.waitFor(() =>
     expect(screen.router?.state.location.pathname).toBe("/settings/appearance"),
   );
-});
-
-it("omits the wide navigation strip when artwork is disabled", async () => {
-  await page.viewport(1024, 700);
-  setup([], "none");
-  await using screen = await render(
-    <SidebarProvider defaultOpen>
-      <SettingsSidebarNav pathname="/settings/general" />
-    </SidebarProvider>,
-    { router: "/settings/general" },
-  );
-
-  expect(screen.container.querySelector('[data-stego-horizon="strip"]')).toBeNull();
-  await expect.element(screen.getByRole("combobox", { name: "Search settings" })).toBeVisible();
 });
 
 it("reveals the active advanced section without forcing it open", async () => {
@@ -121,7 +89,6 @@ it("keeps Korean settings navigation discoverable at narrow widths", async () =>
   const search = screen.getByRole("combobox", { name: "설정 검색" });
   await expect.element(search).toBeVisible();
   const sectionsToggle = screen.getByRole("button", { name: "설정 섹션" });
-  expect(screen.container.querySelector('[data-stego-horizon="strip"]')).toBeNull();
   const nav = screen.container.querySelector("nav");
   const navBounds = nav?.getBoundingClientRect();
   const toggleBounds = (sectionsToggle.element() as HTMLElement).getBoundingClientRect();

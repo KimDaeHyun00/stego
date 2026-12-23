@@ -25,12 +25,12 @@ import type {
   PullRequestSummary,
 } from "@stego-dev/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownUpIcon, LayersIcon, Plug2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, select } from "gt-react";
 
 import { m } from "~/i18n/messages";
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 
 import {
   collectPullRequestListFacets,
@@ -63,6 +63,7 @@ import {
   type PullRequestListPreferencePatch,
   writePullRequestListPreferences,
 } from "./pullRequestListPreferences";
+import { useKeptPageSearch } from "../KeptPage";
 import { SavedViewsMenu } from "../SavedViewsMenu";
 import { PULL_REQUEST_SAVED_VIEWS, pullRequestSavedViewPatch } from "./pullRequestSavedViews";
 import { environmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -103,7 +104,9 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanelShortcuts";
 import { isTerminalFocused } from "~/lib/terminalFocus";
+import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
+import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -202,7 +205,8 @@ function usePendingListEntries(
 export function PullRequestsPage() {
   const gt = useGT();
   const resolve = useMessages();
-  const search = useSearch({ from: "/_chat/pull-requests" });
+  const search = useKeptPageSearch("/_chat/pull-requests");
+  const background = use(BackgroundThreadContext);
   const sort = search.sort ?? "ready";
   const statsPolicy: PullRequestStatsPolicy =
     sort === "ready" || sort === "largest" || sort === "smallest" ? "eager" : "visible";
@@ -1281,7 +1285,7 @@ export function PullRequestsPage() {
   const openPanelControls = (
     <div
       className={cn(
-        "absolute top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
+        "absolute top-0 right-[var(--workspace-controls-right)] z-50 mr-px flex h-[var(--workspace-topbar-height)] items-center gap-1 [-webkit-app-region:no-drag]",
         mobileSidebarSheetMounted && "hidden",
       )}
       data-workspace-titlebar-controls
@@ -1360,12 +1364,16 @@ export function PullRequestsPage() {
       )}
 
       {listError && shownCount > 0 ? (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs">
-          <span>{gt`${{ error: listError }} Showing the last pull requests loaded.`}</span>
-          <Button size="xs" variant="outline" onClick={listQuery.retry}>
-            <T>Retry</T>
-          </Button>
-        </div>
+        <Alert variant="warning" size="compact" role="status">
+          <AlertDescription>
+            {gt`${{ error: listError }} Showing the last pull requests loaded.`}
+          </AlertDescription>
+          <AlertAction>
+            <Button size="xs" variant="outline" onClick={listQuery.retry}>
+              <T>Retry</T>
+            </Button>
+          </AlertAction>
+        </Alert>
       ) : null}
       {listData?.truncated && entries.length > 0 ? (
         <div className="flex justify-center py-3 text-xs text-muted-foreground">
@@ -1627,6 +1635,7 @@ export function PullRequestsPage() {
   });
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- document keydown listener for the right panel and copy-reference shortcuts
   useEffect(() => {
+    if (background) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isCommandPaletteOpen()) return;
       const command = resolveShortcutCommand(event, keybindings, {
@@ -1643,7 +1652,7 @@ export function PullRequestsPage() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [keybindings]);
+  }, [background, keybindings]);
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">

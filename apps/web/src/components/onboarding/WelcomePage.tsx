@@ -301,6 +301,7 @@ export function WelcomePage({
 
   return (
     <SidebarInset
+      data-standalone=""
       {...workspaceAreaProps("home", 1, gt`Welcome`)}
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"

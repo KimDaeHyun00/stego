@@ -12,27 +12,35 @@ import {
 } from "react";
 
 import { getCommandPaletteOpener } from "../commandPaletteStore";
+import { cn } from "../lib/utils";
 import { useNativeTitlebarHeight } from "../lib/windowControlsOverlay";
 import { requestWorkspaceContentFocus, requestWorkspaceFocus } from "../lib/workspaceFocus";
-import { useCloseAppModal } from "./sidebar/mainAppLocation";
+import { useAppModalBack, useCloseAppModal } from "./sidebar/mainAppLocation";
 import { GlobalVoiceInputIndicator } from "./chat/GlobalVoiceInputIndicator";
 import { Button } from "./ui/button";
 import { DialogBackdrop } from "./ui/dialog";
 import { closeOpenPopups } from "./ui/open-popups";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { WorkspaceBreadcrumbBack } from "./WorkspaceBreadcrumb";
 
 /**
- * Large modal for the Settings and Usage routes. Esc, the close button, or a press on the
- * backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
+ * Large modal for the Settings, Usage and Marketplace routes. Esc, the close button, or a press on
+ * the backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
  * `[data-app-modal]`, because these pages own their shortcuts.
  */
 export function AppRouteModal({
   label,
   actionsRef,
+  onEscape,
+  size = "large",
   children,
 }: {
   label: string;
   actionsRef?: RefObject<DialogPrimitive.Root.Actions | null>;
+  /** Takes one step back inside the modal and says so. Esc closes the modal when there is none. */
+  onEscape?: () => boolean;
+  /** `medium` is for a page without its own navigation, which would leave the large one empty. */
+  size?: "medium" | "large";
   children: ReactNode;
 }) {
   const closeAppModal = useCloseAppModal();
@@ -94,6 +102,9 @@ export function AppRouteModal({
         ) {
           return eventDetails.cancel();
         }
+        if (eventDetails.reason === "escape-key" && onEscape?.() === true) {
+          return eventDetails.cancel();
+        }
         // Closing unmounts a focused field without a blur, so commit-on-blur rows would
         // drop what was typed. Blur first so they commit.
         blurFocusedWithin(popupRef.current);
@@ -112,11 +123,12 @@ export function AppRouteModal({
               "--app-modal-titlebar-height": `${nativeTitlebarHeight}px`,
               "--app-modal-top-inset": `max(env(safe-area-inset-top), ${nativeTitlebarHeight}px)`,
               "--app-modal-sm-top": `max(1.5rem, ${nativeTitlebarHeight}px)`,
+              "--app-modal-lg-top": `max(2.5rem, ${nativeTitlebarHeight}px)`,
             } as CSSProperties
           }
           // Electron hit-tests drag regions under the backdrop regardless of z-index; without
           // this, presses above the modal move the window instead of dismissing it.
-          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] sm:p-6 sm:pt-(--app-modal-sm-top) lg:p-10"
+          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] sm:p-6 sm:pt-(--app-modal-sm-top) lg:p-10 lg:pt-(--app-modal-lg-top)"
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
           }}
@@ -152,7 +164,12 @@ export function AppRouteModal({
             aria-label={label}
             data-slot="dialog-popup"
             data-app-modal=""
-            className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:max-h-[60rem] sm:max-w-[80rem] sm:rounded-2xl sm:border sm:shadow-2xl/40"
+            className={cn(
+              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-sm:pt-(--app-modal-top-inset) max-sm:pb-safe text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:scale-[0.985] data-ending-style:opacity-0 data-starting-style:scale-[0.985] data-starting-style:opacity-0 sm:rounded-2xl sm:border sm:shadow-2xl/40",
+              size === "large"
+                ? "sm:max-h-[60rem] sm:max-w-[80rem]"
+                : "sm:max-h-[46rem] sm:max-w-[68rem]",
+            )}
           >
             {/* The emptied strip still moves the window, as the titlebar it replaces does. */}
             <div
@@ -171,6 +188,25 @@ export function AppRouteModal({
 function blurFocusedWithin(container: HTMLElement | null) {
   const focused = document.activeElement;
   if (focused instanceof HTMLElement && container?.contains(focused)) focused.blur();
+}
+
+/** Back to the modal this one was opened from, first in its title row. Nothing when there is none. */
+export function AppRouteModalBack() {
+  const gt = useGT();
+  const back = useAppModalBack();
+  if (back === null) return null;
+  return (
+    <>
+      <WorkspaceBreadcrumbBack className="shrink-0" onClick={back.go}>
+        {back.modal === "/marketplace"
+          ? gt`Marketplace`
+          : back.modal === "/usage"
+            ? gt`Usage`
+            : gt`Settings`}
+      </WorkspaceBreadcrumbBack>
+      <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
+    </>
+  );
 }
 
 export function AppRouteModalClose() {

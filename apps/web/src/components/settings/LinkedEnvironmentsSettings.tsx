@@ -188,7 +188,6 @@ function LinkedEnvironmentRow({
                     ? "bg-destructive"
                     : "bg-muted-foreground/30"
               }
-              pingClassName={null}
             />
             <h3 className="text-sm font-medium text-foreground">{link.label}</h3>
           </div>
@@ -225,7 +224,7 @@ function LinkEnvironmentAction({ environmentId }: { readonly environmentId: Envi
       trigger={
         <DialogTrigger
           render={
-            <Button size="xs" variant="default">
+            <Button size="xs" variant="outline">
               <PlusIcon className="size-3" />
               {gt({ context: "verb, links an environment" })`Link`}
             </Button>
@@ -663,7 +662,7 @@ export function LinkEnvironmentDialog({
             ) : null}
           </form>
         </DialogPanel>
-        <DialogFooter variant="bare">
+        <DialogFooter>
           <DialogClose disabled={busy} render={<Button variant="outline" type="button" />}>
             <T>Cancel</T>
           </DialogClose>
@@ -703,7 +702,7 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
   const forget = async () => {
     const confirmed = await (requestConfirmDialog(
       gt`Forget ${{ label: link.label }}? Agents here stop working there, and their session on ${{ label: link.label }} ends too if it answers.`,
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: gt`Forget` },
     ) ?? Promise.resolve(false));
     if (!confirmed) return;
     setBusy(true);

@@ -49,6 +49,7 @@ import {
   type ThreadSortInput,
 } from "@stego-dev/client-runtime/state/thread-sort";
 import type { SidebarThreadSummary, Thread } from "../types";
+import type { DotMatrixMark } from "./dotMatrix.logic";
 import { normalizeSearchText } from "../lib/utils";
 import { isLatestRunSettled } from "../session-logic";
 import { THREAD_STATUS_TEXT } from "@stego-dev/client-runtime/state/thread-activity-announcement";
@@ -205,9 +206,17 @@ export function useRetainedValue<T>(key: string | null, value: T | null): T | nu
 export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
   args.isSorting ? defaultAnimateLayoutChanges(args) : false;
 
-// Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
+// Snoozed rows cannot accept drops without a wake time. Live rows only drag out as chat context.
 
-export type SidebarSection = ThreadListSection;
+/** "waiting" is this list's own: the inbox threads that ask the user something stand apart. */
+export type SidebarSection = ThreadListSection | "waiting";
+
+type LiveSidebarSection = "waiting" | "working";
+
+/** The groups above the threads. What a thread does puts it there, so nothing drags in or out. */
+export const isLiveSidebarSection = (
+  section: SidebarSection | null | undefined,
+): section is LiveSidebarSection => section === "waiting" || section === "working";
 
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
@@ -216,6 +225,7 @@ export type SidebarListMarker =
   | "active-placeholder"
   | "settled-placeholder"
   | "pinned-divider"
+  | "waiting-header"
   | "working-header"
   | "snoozed-header"
   | "settled-header";
@@ -232,13 +242,21 @@ export function sidebarListItemId(item: SidebarListItem): string {
   return item.kind === "thread" ? item.key : sidebarMarkerId(item.marker);
 }
 
-function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {
-  let section: SidebarSection = "pinned";
+/** Where the threads start: the live groups above it take no part in a drag. */
+export const sidebarThreadsStart = (items: readonly SidebarListItem[]): number =>
+  items.findIndex((item) => item.kind === "marker" && item.marker === "pinned-header");
+
+type SidebarSlotSection = Exclude<SidebarSection, LiveSidebarSection>;
+
+function sectionAtSidebarSlot(
+  items: readonly SidebarListItem[],
+  index: number,
+): SidebarSlotSection {
+  let section: SidebarSlotSection = "pinned";
   for (let i = 0; i < index && i < items.length; i += 1) {
     const item = items[i]!;
     if (item.kind !== "marker") continue;
     if (item.marker === "pinned-divider") section = "active";
-    else if (item.marker === "working-header") section = "working";
     else if (item.marker === "snoozed-header") section = "snoozed";
     else if (item.marker === "settled-header") section = "settled";
   }
@@ -259,23 +277,20 @@ export function resolveSidebarDropTarget(
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
   if (activeIndex === -1 || overIndex === -1 || items[activeIndex]?.kind !== "thread") return null;
+  if (overIndex < sidebarThreadsStart(items)) return null;
   const moved = items.filter((_, index) => index !== activeIndex);
   moved.splice(overIndex, 0, items[activeIndex]!);
   const section = sectionAtSidebarSlot(moved, overIndex);
-  if (section === "working" || section === "snoozed") return null;
+  if (section === "snoozed") return null;
   const pinnedOrder: string[] = [];
   const activeOrder: string[] = [];
   let currentSection: SidebarSection = "pinned";
   for (const item of moved) {
     if (item.kind === "marker") {
       if (item.marker === "pinned-divider") currentSection = "active";
-      else if (
-        item.marker === "working-header" ||
-        item.marker === "snoozed-header" ||
-        item.marker === "settled-header"
-      )
-        break;
-    } else if (currentSection === "pinned") pinnedOrder.push(item.key);
+      else if (item.marker === "snoozed-header" || item.marker === "settled-header") break;
+    } else if (item.key !== activeKey && isLiveSidebarSection(item.section)) continue;
+    else if (currentSection === "pinned") pinnedOrder.push(item.key);
     else activeOrder.push(item.key);
   }
   return { section, pinnedOrder, activeOrder };
@@ -310,7 +325,7 @@ export function resolveSidebarDropVerb(
   from: SidebarSection,
   to: SidebarSection | null,
 ): SidebarDropVerb | null {
-  if (to === null || to === from || to === "working" || to === "snoozed") return null;
+  if (to === null || to === from || isLiveSidebarSection(to) || to === "snoozed") return null;
   if (to === "pinned") return "pin";
   if (to === "settled") return "settle";
   if (from === "pinned") return "unpin";
@@ -390,7 +405,7 @@ export function planSidebarThreadDrop(input: {
     activeOrder,
     activeKeysById,
   } = input;
-  if (activeSection === "working") return { kind: "none" };
+  if (isLiveSidebarSection(activeSection)) return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
     return { kind: "none" };
   }
@@ -601,8 +616,7 @@ export interface ThreadStatusPill {
   /** A `msg()` string; render it through `useMessages()`. */
   label: string;
   colorClass: string;
-  dotClass: string;
-  pulse: boolean;
+  mark: DotMatrixMark;
 }
 
 type ThreadStatusInput = Pick<
@@ -1013,19 +1027,17 @@ export function resolveThreadStatusPill(input: {
 
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return {
-      label: msg("Pending Approval"),
-      colorClass: "text-amber-600 dark:text-amber-300/90",
-      dotClass: "bg-amber-500 dark:bg-amber-300/90",
-      pulse: false,
+      label: msg("Needs approval"),
+      colorClass: "text-warning-foreground",
+      mark: "approve",
     };
   }
 
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
     return {
-      label: msg("Awaiting Input"),
-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
-      pulse: false,
+      label: msg("Answer needed"),
+      colorClass: "text-info-foreground",
+      mark: "answer",
     };
   }
 
@@ -1033,8 +1045,7 @@ export function resolveThreadStatusPill(input: {
     return {
       label: msg("Guest Request"),
       colorClass: "text-guest-foreground",
-      dotClass: "bg-guest",
-      pulse: false,
+      mark: "answer",
     };
   }
 
@@ -1048,8 +1059,7 @@ export function resolveThreadStatusPill(input: {
             ? msg("Reconnecting")
             : msg("Offline"),
       colorClass: "text-sidebar-muted-foreground",
-      dotClass: "bg-sidebar-muted-foreground",
-      pulse: false,
+      mark: connectionStatus === "offline" ? "stopped" : "connecting",
     };
   }
 
@@ -1060,9 +1070,8 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Working"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      pulse: true,
+      colorClass: "text-muted-foreground",
+      mark: "working",
     };
   }
 
@@ -1073,17 +1082,15 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Connecting"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
-      pulse: true,
+      colorClass: "text-muted-foreground",
+      mark: "connecting",
     };
   }
 
-  const waiting = {
+  const waiting: ThreadStatusPill = {
     label: msg("Waiting"),
     colorClass: "text-sidebar-muted-foreground",
-    dotClass: "bg-sidebar-muted-foreground",
-    pulse: false,
+    mark: "queued",
   };
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
 
@@ -1091,9 +1098,8 @@ export function resolveThreadStatusPill(input: {
   if (hasUnseenRunFailure(thread)) {
     return {
       label: msg("Failed"),
-      colorClass: "text-red-600 dark:text-red-300/90",
-      dotClass: "bg-red-500 dark:bg-red-300/90",
-      pulse: false,
+      colorClass: "text-error-foreground",
+      mark: "failed",
     };
   }
 
@@ -1107,18 +1113,16 @@ export function resolveThreadStatusPill(input: {
   if (hasPlanReadyPrompt) {
     return {
       label: msg("Plan Ready"),
-      colorClass: "text-violet-600 dark:text-violet-300/90",
-      dotClass: "bg-violet-500 dark:bg-violet-300/90",
-      pulse: false,
+      colorClass: "text-foreground",
+      mark: "done",
     };
   }
 
   if (hasUnseenCompletion(thread)) {
     return {
       label: msg("Completed"),
-      colorClass: "text-emerald-600 dark:text-emerald-300/90",
-      dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
-      pulse: false,
+      colorClass: "text-foreground",
+      mark: "done",
     };
   }
 

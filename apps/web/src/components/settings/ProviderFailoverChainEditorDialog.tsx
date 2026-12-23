@@ -19,12 +19,11 @@ import {
 } from "@stego-dev/client-runtime/provider-instance-ids";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, CheckIcon, ChevronRightIcon, Trash2Icon } from "lucide-react";
+import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { m as resolveNow } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
-import { cn } from "../../lib/utils";
 import {
   driverDisplayLabel,
   poolDisplayName,
@@ -33,9 +32,7 @@ import {
 } from "../../providerPools";
 import { readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
   Dialog,
   DialogDescription,
@@ -47,6 +44,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { toastManager } from "../ui/toast";
+import { EditorAdvanced, EditorField, PickList, type PickItem } from "./PoolEditorParts";
 
 export interface ChainEditorTarget {
   readonly mode: "create" | "edit";
@@ -76,24 +74,6 @@ function deriveChainId(label: string, existing: ReadonlySet<string>): string {
     (candidate) => deriveInstanceId("chain", candidate) || "failover_chain",
     label,
     existing,
-  );
-}
-
-function Field({
-  label,
-  description,
-  children,
-}: {
-  readonly label: string;
-  readonly description?: string;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium text-foreground">{label}</span>
-      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
-      {children}
-    </div>
   );
 }
 
@@ -144,12 +124,18 @@ export function ProviderFailoverChainEditorDialog({
   const chainIdError = target.mode === "edit" ? null : validateChainId(rawChainId, existingIds, m);
   const showChainIdError = hasAttemptedSubmit && chainIdError !== null;
 
-  const poolEntries = Object.entries(pools);
-  const orderedSelected = selectedPoolIds
-    .map((poolId) => poolEntries.find(([candidate]) => candidate === poolId))
-    .filter((entry) => entry !== undefined);
-  const unselected = poolEntries.filter(
-    ([poolId, pool]) => pool.enabled && !selectedPoolIds.includes(poolId),
+  const toItem = (poolId: string, pool: ProviderPoolConfig): PickItem => ({
+    id: poolId,
+    driver: pool.driver,
+    name: poolDisplayName(ProviderPoolId.make(poolId), pool),
+    detail: driverDisplayLabel(pool.driver),
+  });
+  const picked = selectedPoolIds.flatMap((poolId) => {
+    const pool = pools[poolId];
+    return pool === undefined ? [] : [toItem(poolId, pool)];
+  });
+  const rest = Object.entries(pools).flatMap(([poolId, pool]) =>
+    pool.enabled && !selectedPoolIds.includes(poolId) ? [toItem(poolId, pool)] : [],
   );
   const hopsError =
     selectedPoolIds.length < 2 ? gt`Pick at least two pools in fallback order.` : null;
@@ -239,7 +225,7 @@ export function ProviderFailoverChainEditorDialog({
     const confirmed = await settlePromise(() =>
       ensureLocalApi().dialogs.confirm(
         `${gt`Remove this fallback chain?`}\n${resolveNow(msg("The account pools stay configured; only cross-provider auto-switching stops."))}`,
-        { variant: "destructive" },
+        { variant: "destructive", confirmLabel: gt`Remove` },
       ),
     );
     if (confirmed._tag !== "Success" || !confirmed.value) return;
@@ -264,94 +250,58 @@ export function ProviderFailoverChainEditorDialog({
           </DialogTitle>
           <DialogDescription>
             <T>
-              Continue a conversation on the next account pool when the previous one runs out on{" "}
-              <Var>{environmentLabel}</Var>. Start on the first pool to use this chain; switching to
-              a different provider sends the conversation history and uses extra tokens.
+              When every account in a pool is out on <Var>{environmentLabel}</Var>, chats carry on
+              with the next pool. Moving to another provider sends the conversation along, which
+              costs extra tokens.
             </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="flex flex-col gap-5">
-            <Field label={gt`Name`} description={gt`Shown in provider settings.`}>
+          <div className="flex flex-col gap-6">
+            <EditorField label={gt`Name`} description={gt`Shown in provider settings.`}>
               <Input
                 value={displayName}
                 placeholder={defaultName}
+                aria-label={gt`Name`}
                 onChange={(event) => setDisplayName(event.target.value)}
               />
-            </Field>
+            </EditorField>
 
-            <Field
+            <EditorField
               label={gt`Fallback order`}
               description={gt`The first pool is used first. Later pools can belong to other providers.`}
+              error={showHopsError ? (hopsError ?? primaryError) : null}
             >
-              <div className="flex flex-col gap-1">
-                {orderedSelected.map(([poolId, pool], index) => (
-                  <PoolPickRow
-                    key={poolId}
-                    poolId={poolId}
-                    pool={pool}
-                    selected
-                    canMoveUp={index > 0}
-                    canMoveDown={index < orderedSelected.length - 1}
-                    onToggle={() => togglePool(poolId)}
-                    onMove={(direction) => movePool(poolId, direction)}
-                  />
-                ))}
-                {unselected.map(([poolId, pool]) => (
-                  <PoolPickRow
-                    key={poolId}
-                    poolId={poolId}
-                    pool={pool}
-                    selected={false}
-                    canMoveUp={false}
-                    canMoveDown={false}
-                    onToggle={() => togglePool(poolId)}
-                    onMove={() => undefined}
-                  />
-                ))}
-                {poolEntries.filter(([, pool]) => pool.enabled).length === 0 ? (
-                  <p className="px-1 py-2 text-xs text-muted-foreground">
-                    <T>Create enabled pools first, then order them here.</T>
-                  </p>
-                ) : null}
-              </div>
-              {showHopsError ? (
-                <p className="text-xs text-destructive">{hopsError ?? primaryError}</p>
-              ) : null}
-            </Field>
+              {picked.length + rest.length === 0 ? (
+                <p className="glass-panel rounded-lg px-3 py-3 text-sm text-muted-foreground">
+                  <T>Create enabled pools first, then order them here.</T>
+                </p>
+              ) : (
+                <PickList
+                  ranked
+                  picked={picked}
+                  rest={rest}
+                  onToggle={togglePool}
+                  onMove={movePool}
+                />
+              )}
+            </EditorField>
 
             {target.mode === "create" ? (
-              <div className="border-t border-border/60 pt-3">
-                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                  <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                    <ChevronRightIcon
-                      aria-hidden
-                      className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
-                    />
-                    <T>Advanced settings</T>
-                  </CollapsibleTrigger>
-                  <CollapsiblePanel>
-                    <div className="flex flex-col gap-5 pt-4">
-                      <Field
-                        label={gt`Chain ID`}
-                        description={gt`Internal identifier used in settings. Generated automatically from the name.`}
-                      >
-                        <Input
-                          value={chainIdOverride ?? rawChainId}
-                          aria-label={gt`Chain ID`}
-                          aria-invalid={showChainIdError || undefined}
-                          onChange={(event) => setChainIdOverride(event.target.value)}
-                        />
-                        {showChainIdError ? (
-                          <p role="alert" className="text-xs text-destructive">
-                            {chainIdError}
-                          </p>
-                        ) : null}
-                      </Field>
-                    </div>
-                  </CollapsiblePanel>
-                </Collapsible>
-              </div>
+              <EditorAdvanced open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                <EditorField
+                  label={gt`Chain ID`}
+                  description={gt`Internal identifier used in settings. Generated automatically from the name.`}
+                  error={showChainIdError ? chainIdError : null}
+                >
+                  <Input
+                    value={chainIdOverride ?? rawChainId}
+                    aria-label={gt`Chain ID`}
+                    aria-invalid={showChainIdError || undefined}
+                    onChange={(event) => setChainIdOverride(event.target.value)}
+                  />
+                </EditorField>
+              </EditorAdvanced>
             ) : null}
           </div>
         </DialogPanel>
@@ -362,7 +312,7 @@ export function ProviderFailoverChainEditorDialog({
               disabled={isSaving}
               onClick={() => void handleDelete()}
             >
-              <Trash2Icon className="size-3.5" aria-hidden />
+              <Trash2Icon aria-hidden />
               <T>Remove chain</T>
             </Button>
           ) : null}
@@ -383,86 +333,5 @@ export function ProviderFailoverChainEditorDialog({
         </DialogFooter>
       </DialogPopup>
     </Dialog>
-  );
-}
-
-function PoolPickRow({
-  poolId,
-  pool,
-  selected,
-  canMoveUp,
-  canMoveDown,
-  onToggle,
-  onMove,
-}: {
-  readonly poolId: string;
-  readonly pool: ProviderPoolConfig;
-  readonly selected: boolean;
-  readonly canMoveUp: boolean;
-  readonly canMoveDown: boolean;
-  readonly onToggle: () => void;
-  readonly onMove: (direction: -1 | 1) => void;
-}) {
-  const gt = useGT();
-  const name = poolDisplayName(ProviderPoolId.make(poolId), pool);
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-2 rounded-lg px-2 py-1.5 ring-1 ring-transparent",
-        selected && "bg-primary/6 ring-primary/30",
-      )}
-    >
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={selected}
-        aria-label={gt`Toggle ${{ pool: name }}`}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        onClick={onToggle}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "grid size-4 shrink-0 place-items-center rounded-sm border border-input",
-            selected && "border-primary bg-primary text-primary-foreground",
-          )}
-        >
-          {selected ? <CheckIcon className="size-3" /> : null}
-        </span>
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={name}
-          accentColor={pool.accentColor}
-          className="size-5"
-          iconClassName="size-4"
-        />
-        <span className="min-w-0 flex-1 truncate text-sm text-foreground">{name}</span>
-        <span className="hidden shrink-0 text-2xs text-muted-foreground sm:inline">
-          {driverDisplayLabel(pool.driver)}
-        </span>
-      </button>
-      {selected ? (
-        <span className="flex shrink-0 items-center">
-          <Button
-            size="icon-micro"
-            variant="ghost-muted"
-            disabled={!canMoveUp}
-            aria-label={gt`Move ${{ pool: name }} up`}
-            onClick={() => onMove(-1)}
-          >
-            <ArrowUpIcon className="size-3.5" />
-          </Button>
-          <Button
-            size="icon-micro"
-            variant="ghost-muted"
-            disabled={!canMoveDown}
-            aria-label={gt`Move ${{ pool: name }} down`}
-            onClick={() => onMove(1)}
-          >
-            <ArrowDownIcon className="size-3.5" />
-          </Button>
-        </span>
-      ) : null}
-    </div>
   );
 }

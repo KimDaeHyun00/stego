@@ -26,6 +26,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { ScrollArea } from "../ui/scroll-area";
 import { isConfiguredAcpRegistryAgent } from "./AddProviderInstanceDialog.logic";
@@ -254,14 +255,16 @@ export function AcpRegistrySearchStep({
 
       {results ? (
         results.length === 0 ? (
-          <div className="flex min-h-28 flex-col items-center justify-center rounded-2xl border border-dashed px-4 text-center">
-            <p className="text-sm font-medium">
-              <T>No compatible agents found</T>
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              <T>Try a broader search.</T>
-            </p>
-          </div>
+          <Empty size="inline">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>No compatible agents found</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Try a broader search.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <ScrollArea scrollFade className="max-h-64">
             <div className="pr-2.5">

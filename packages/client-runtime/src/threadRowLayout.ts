@@ -19,7 +19,7 @@ export const SIDEBAR_ROW_ITEMS = [
     label: msg({ context: "the AI provider running a thread, shown as its logo" })`Provider`,
   },
   { id: "subagents", label: msg("Running subagents") },
-  // A thread's status, such as Working or Done, shows in the time's place.
+  // How long a thread has worked, or what it waits for, shows in the time's place.
   {
     id: "time",
     label: msg({
@@ -74,12 +74,14 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
 };
 
 // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
-// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
-// it. Running subagents is new; it only shows while a thread runs some.
+// Two lines: the thread and since when, then where it runs. An arranged layout is stored whole, so
+// a change here reaches only those who never arranged theirs.
 const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
-  top: ["projectIcon", "projectName", "spacer", "time"],
-  middle: ["title"],
+  top: ["title", "time"],
+  middle: [],
   bottom: [
+    "projectIcon",
+    "projectName",
     "environment:wide",
     "spacer",
     "terminals",

@@ -4,8 +4,12 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { applyThemePalette, themeColorToHex } from "../../themePalette";
-import { MarketplaceApps } from "./MarketplaceBrowse";
+import {
+  findMarketplaceApp,
+  MarketplaceAppDetail,
+  MarketplaceApps,
+  type MarketplaceToolControls,
+} from "./MarketplaceBrowse";
 
 const environmentId = EnvironmentId.make("env-test");
 const screenshotRoot = import.meta.env.VITE_STEGO_MARKETPLACE_SCREENSHOT_ROOT;
@@ -17,8 +21,7 @@ async function captureScreenshot(name: string) {
 }
 
 function connectToolsColumnCount(container: HTMLElement): number {
-  const row = container.querySelector("#marketplace-connect-tools [data-marketplace-app-row]");
-  const grid = row?.parentElement;
+  const grid = container.querySelector("#marketplace-connect-tools [data-marketplace-grid]");
   expect(grid).toBeInstanceOf(HTMLElement);
   return getComputedStyle(grid as HTMLElement)
     .gridTemplateColumns.split(" ")
@@ -36,28 +39,47 @@ function renderApps(
   canAddMcpServer = true,
 ) {
   const handlers = {
-    addCustom: vi.fn(),
     addConnector: vi.fn(),
     editServer: vi.fn(),
+    signIn: vi.fn(),
+    showInstalled: vi.fn(),
+    open: vi.fn(),
   };
+  const controls = (nextServers: ReadonlyArray<McpGatewayServer>): MarketplaceToolControls => ({
+    configs,
+    servers: nextServers,
+    canAddMcpServer,
+    canSignIn: true,
+    onAddOfficialConnector: handlers.addConnector,
+    onEditMcpServer: handlers.editServer,
+    onSignIn: handlers.signIn,
+  });
   const ui = (nextServers: ReadonlyArray<McpGatewayServer> = servers, query = initialQuery) => (
     <div className="@container/marketplace h-screen w-full overflow-y-auto bg-background text-foreground">
       <div className="p-3">
         <MarketplaceApps
           environmentId={environmentId}
           query={query}
-          configs={configs}
-          servers={nextServers}
-          canAddMcpServer={canAddMcpServer}
-          onAddMcpServer={handlers.addCustom}
-          onAddOfficialConnector={handlers.addConnector}
-          onEditMcpServer={handlers.editServer}
+          controls={controls(nextServers)}
+          onOpen={handlers.open}
+          onShowInstalled={handlers.showInstalled}
         />
       </div>
     </div>
   );
+  const detail = (id: string) => {
+    const entry = findMarketplaceApp(id);
+    if (entry === undefined) throw new Error(`No marketplace entry is called ${id}.`);
+    return (
+      <MarketplaceAppDetail
+        entry={entry}
+        environmentId={environmentId}
+        controls={controls(servers)}
+      />
+    );
+  };
   const rendered = render(ui());
-  return { handlers, rendered, ui };
+  return { handlers, rendered, ui, detail };
 }
 
 describe("marketplace official connectors", () => {
@@ -66,13 +88,13 @@ describe("marketplace official connectors", () => {
     await using screen = await rendered;
 
     await expect
-      .element(screen.getByRole("button", { name: "Review setup for Slack" }))
+      .element(screen.getByRole("button", { name: "Connect Slack" }))
       .not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("button", { name: "Open documentation for Slack" }))
       .toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Review setup for Notion" }));
+    await userEvent.click(screen.getByRole("button", { name: "Connect Notion" }));
     expect(handlers.addConnector).toHaveBeenCalledTimes(1);
     expect(handlers.addConnector.mock.calls[0]?.[0]).toMatchObject({
       serverName: "notion",
@@ -80,7 +102,7 @@ describe("marketplace official connectors", () => {
     });
     expect(handlers.addConnector.mock.calls[0]?.[0]).not.toHaveProperty("requiredManualOAuth");
 
-    await userEvent.click(screen.getByRole("button", { name: "Review setup for Google Drive" }));
+    await userEvent.click(screen.getByRole("button", { name: "Connect Google Drive" }));
     expect(handlers.addConnector).toHaveBeenCalledTimes(2);
     expect(handlers.addConnector.mock.calls[1]?.[0]).toMatchObject({
       serverName: "google-drive",
@@ -94,7 +116,7 @@ describe("marketplace official connectors", () => {
     });
     expect(handlers.addConnector.mock.calls[1]?.[0]).not.toHaveProperty("clientId");
     expect(handlers.addConnector.mock.calls[1]?.[0]).not.toHaveProperty("clientSecret");
-    expect(handlers.addCustom).not.toHaveBeenCalled();
+    expect(handlers.open).not.toHaveBeenCalled();
     expect(handlers.editServer).not.toHaveBeenCalled();
   });
 
@@ -102,14 +124,10 @@ describe("marketplace official connectors", () => {
     const { handlers, rendered } = renderApps({}, [], "", false);
     await using screen = await rendered;
 
-    await expect.element(screen.getByRole("button", { name: "Add server" })).toBeDisabled();
-    await expect
-      .element(screen.getByRole("button", { name: "Review setup for Notion" }))
-      .toBeDisabled();
+    await expect.element(screen.getByRole("button", { name: "Connect Notion" })).toBeDisabled();
     await expect
       .element(screen.getByRole("button", { name: "Open documentation for Slack" }))
       .toBeEnabled();
-    expect(handlers.addCustom).not.toHaveBeenCalled();
     expect(handlers.addConnector).not.toHaveBeenCalled();
   });
 
@@ -129,57 +147,65 @@ describe("marketplace official connectors", () => {
     ]);
     await using screen = await rendered;
 
-    await expect.element(screen.getByText("Sign-in pending")).toBeVisible();
-    await expect
-      .element(screen.getByRole("button", { name: "Review setup for Google Drive" }))
-      .not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Review server" }));
+    const shelf = screen.getByRole("region", { name: "Connect tools" });
 
-    expect(handlers.editServer).toHaveBeenCalledExactlyOnceWith("drive-copy", config);
+    await expect.element(shelf.getByText("Sign-in pending")).toBeVisible();
+    await expect
+      .element(shelf.getByRole("button", { name: "Connect Google Drive" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(shelf.getByRole("button", { name: "Sign in to Google Drive" }));
+    expect(handlers.signIn).toHaveBeenCalledExactlyOnceWith("drive-copy");
     expect(handlers.addConnector).not.toHaveBeenCalled();
 
     await screen.rerender(ui([gatewayServer("signed-in")]));
-    await expect.element(screen.getByText("Connected")).toBeVisible();
-    await expect.element(screen.getByText("Sign-in pending")).not.toBeInTheDocument();
+    await expect.element(shelf.getByText("Connected", { exact: true })).toBeVisible();
+    await expect.element(shelf.getByText("Sign-in pending")).not.toBeInTheDocument();
 
     await screen.rerender(ui([gatewayServer("signed-in", "turned-off")]));
-    await expect.element(screen.getByText("Already added")).toBeVisible();
-    await expect.element(screen.getByText("Connected")).not.toBeInTheDocument();
+    await expect.element(shelf.getByText("Already added")).toBeVisible();
+    await expect.element(shelf.getByText("Connected", { exact: true })).not.toBeInTheDocument();
+    await userEvent.click(
+      shelf.getByRole("button", { name: "Review the server for Google Drive" }),
+    );
+    expect(handlers.editServer).toHaveBeenCalledExactlyOnceWith("drive-copy", config);
   });
 
-  it("keeps endpoints, permissions, and service limits behind accessible disclosures", async () => {
-    const { rendered } = renderApps({});
+  it("shows endpoints, permissions, and service limits once an entry is opened", async () => {
+    const { handlers, rendered, detail } = renderApps({});
     await using screen = await rendered;
 
     await expect.element(screen.getByText("https://mcp.notion.com/mcp")).not.toBeInTheDocument();
+    for (const [name, id] of [
+      ["Notion", "notion"],
+      ["Slack", "slack"],
+      ["Google Drive", "google-drive"],
+    ] as const) {
+      await userEvent.click(screen.getByRole("button", { name: `Show details for ${name}` }));
+      expect(handlers.open).toHaveBeenLastCalledWith(id);
+    }
 
-    const notionToggle = screen.getByRole("button", { name: "Show details for Notion" });
-    await expect.element(notionToggle).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(notionToggle);
-    await expect.element(notionToggle).toHaveAttribute("aria-expanded", "true");
+    await screen.rerender(detail("notion"));
     await expect.element(screen.getByText("https://mcp.notion.com/mcp")).toBeVisible();
     await expect
       .element(screen.getByText("Search and read approved pages and databases"))
       .toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(handlers.addConnector.mock.calls[0]?.[0]).toMatchObject({ serverName: "notion" });
 
-    await userEvent.click(screen.getByRole("button", { name: "Show details for Slack" }));
+    await screen.rerender(detail("slack"));
     await expect.element(screen.getByText(/fixed registered app ID/)).toBeVisible();
     await expect
       .element(screen.getByText(/eligible internal or Slack Marketplace apps/))
       .toBeVisible();
 
-    await userEvent.click(screen.getByRole("button", { name: "Show details for Google Drive" }));
+    await screen.rerender(detail("google-drive"));
     await expect.element(screen.getByText("https://drivemcp.googleapis.com/mcp/v1")).toBeVisible();
     await expect
       .element(screen.getByText("Stego does not include a Google OAuth client ID or secret"))
       .toBeVisible();
-
-    await userEvent.click(notionToggle);
-    await expect.element(notionToggle).toHaveAttribute("aria-expanded", "false");
-    await expect.element(screen.getByText("https://mcp.notion.com/mcp")).not.toBeInTheDocument();
   });
 
-  it("keeps hidden details and custom server terms searchable", async () => {
+  it("keeps hidden details searchable", async () => {
     const { rendered, ui } = renderApps({});
     await using screen = await rendered;
 
@@ -189,90 +215,41 @@ describe("marketplace official connectors", () => {
     await expect
       .element(screen.getByRole("heading", { name: "Google Drive" }))
       .not.toBeInTheDocument();
-
-    await screen.rerender(ui([], "custom"));
-    await expect.element(screen.getByRole("heading", { name: "Custom MCP server" })).toBeVisible();
-    await expect.element(screen.getByRole("heading", { name: "Slack" })).not.toBeInTheDocument();
   });
 
-  it("uses two columns when wide, one column when narrow, and stays inside the viewport", async () => {
+  it("uses three columns when wide, one column when narrow, and stays inside the viewport", async () => {
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const root = document.documentElement;
-    const previousStyle = root.getAttribute("style");
-    const previousThemeId = root.dataset.themeId;
-    const wasDark = root.classList.contains("dark");
     try {
-      applyThemePalette("system", "dark");
-      root.classList.add("dark");
       await page.viewport(1180, 800);
       const { rendered } = renderApps({});
       await using screen = await rendered;
 
-      const notionAction = screen.getByRole("button", { name: "Review setup for Notion" });
-      await expect.element(notionAction).toBeVisible();
-      const canvas = screen.container.firstElementChild;
-      const firstRow = screen.container.querySelector("[data-marketplace-app-row]");
-      const firstIconTile = firstRow?.querySelector("[data-marketplace-icon-tile]");
-      expect(canvas).toBeInstanceOf(HTMLElement);
-      expect(firstRow).toBeInstanceOf(HTMLElement);
-      expect(firstIconTile).toBeInstanceOf(HTMLElement);
-      expect(themeColorToHex(getComputedStyle(canvas as HTMLElement).backgroundColor)).toBe(
-        "#08090c",
-      );
-      expect(themeColorToHex(getComputedStyle(firstIconTile as HTMLElement).backgroundColor)).toBe(
-        "#101216",
-      );
-      expect(themeColorToHex(getComputedStyle(notionAction.element()).backgroundColor)).toBe(
-        "#101216",
-      );
-      expect(connectToolsColumnCount(screen.container)).toBe(2);
+      await expect.element(screen.getByRole("button", { name: "Connect Notion" })).toBeVisible();
+      expect(connectToolsColumnCount(screen.container)).toBe(3);
       await captureScreenshot("marketplace-apps-1180-wide");
 
       await page.viewport(390, 700);
+      const canvas = screen.container.firstElementChild;
+      expect(canvas).toBeInstanceOf(HTMLElement);
       expect(connectToolsColumnCount(screen.container)).toBe(1);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
       expect((canvas as HTMLElement).scrollWidth).toBeLessThanOrEqual(
         (canvas as HTMLElement).clientWidth + 1,
       );
-      for (const row of screen.container.querySelectorAll("[data-marketplace-app-row]")) {
-        expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+      const items = screen.container.querySelectorAll("[data-marketplace-item]");
+      expect(items.length).toBeGreaterThan(4);
+      for (const item of items) {
+        expect(item.scrollWidth).toBeLessThanOrEqual(item.clientWidth + 1);
       }
-      for (const title of ["Custom MCP server", "Notion", "Slack", "Google Drive"]) {
-        const heading = screen.getByRole("heading", { name: title });
+      for (const title of ["Notion", "Slack", "Google Drive"]) {
+        const heading = screen.getByRole("heading", { name: title, exact: true });
         await expect.element(heading).toBeVisible();
         const element = heading.element();
-        const style = getComputedStyle(element);
-        expect(style.whiteSpace).toBe("normal");
-        expect(["anywhere", "break-word"]).toContain(style.overflowWrap);
         expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
       }
-      for (const tagline of screen.container.querySelectorAll(
-        "[data-marketplace-app-row-tagline]",
-      )) {
-        const style = getComputedStyle(tagline);
-        expect(style.textOverflow).toBe("clip");
-        expect(style.whiteSpace).toBe("normal");
-      }
       await captureScreenshot("marketplace-apps-390-narrow");
-
-      await page.viewport(1180, 800);
-      await userEvent.click(screen.getByRole("button", { name: "Show details for Notion" }));
-      await expect.element(screen.getByText("https://mcp.notion.com/mcp")).toBeVisible();
-      await captureScreenshot("marketplace-apps-1180-details");
-
-      applyThemePalette("ocean", "dark");
-      expect(root.dataset.themeId).toBe("ocean");
-      expect(getComputedStyle(firstRow as HTMLElement).borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
-      expect(themeColorToHex(getComputedStyle(notionAction.element()).backgroundColor)).not.toBe(
-        "#101216",
-      );
     } finally {
       await page.viewport(viewport.width, viewport.height);
-      if (previousStyle === null) root.removeAttribute("style");
-      else root.setAttribute("style", previousStyle);
-      if (previousThemeId === undefined) delete root.dataset.themeId;
-      else root.dataset.themeId = previousThemeId;
-      root.classList.toggle("dark", wasDark);
     }
   });
 });

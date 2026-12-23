@@ -482,6 +482,28 @@ export function rememberSelectedSwarmRunId(
   } catch {}
 }
 
+const seenPlanKey = (runId: string) => `t3code:bots:swarm-plan:${runId}`;
+
+/**
+ * Keeps the plan an approval laid out. The run itself stores a long plan cut short, so once the
+ * question closes this is the only whole copy of who was meant to do what.
+ */
+export function rememberSwarmPlan(runId: string, data: unknown) {
+  try {
+    const key = seenPlanKey(runId);
+    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, JSON.stringify(data));
+  } catch {}
+}
+
+export function readRememberedSwarmPlan(runId: string): SwarmPlanDataView | null {
+  try {
+    const stored = sessionStorage.getItem(seenPlanKey(runId));
+    return stored === null ? null : readSwarmPlanData(JSON.parse(stored));
+  } catch {
+    return null;
+  }
+}
+
 const recordedRunsKey = (environmentId: string, botId: string) =>
   `t3code:bots:swarm-runs:${environmentId}:${botId}`;
 

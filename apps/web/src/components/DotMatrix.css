@@ -1,0 +1,54 @@
+/* Every frame of a mark lies side by side on one strip, and the strip moves behind a window one
+   frame wide. A list can show dozens of these: the compositor plays them alone, where a dot with
+   an animation of its own would be restyled on every frame. */
+[data-slot="dot-matrix"] {
+  position: relative;
+  display: block;
+  overflow: hidden;
+}
+
+[data-slot="dot-matrix"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: calc(var(--dots-frames) * 100%);
+  background-color: currentColor;
+  mask: var(--dots) 0 0 / 100% 100% no-repeat;
+  transform: translateX(calc(var(--dots-still) / var(--dots-frames) * -100%));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="dot-matrix"][data-plays="loop"]::before {
+    animation: dot-matrix-loop var(--dots-time) steps(var(--dots-frames)) infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+    will-change: var(--visible-animation-will-change, auto);
+  }
+
+  /* A finished mark draws itself where something just ended: it changed on screen, or it joined a
+     list that has been painted before (see enableMotionAfterPaint). */
+  [data-slot="dot-matrix"][data-plays="once"]::before,
+  [data-motion="on"] [data-slot="dot-matrix"][data-plays="rest"]::before {
+    transition: transform var(--dots-time) steps(calc(var(--dots-frames) - 1));
+
+    @starting-style {
+      transform: none;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  [data-slot="dot-matrix"]::before {
+    forced-color-adjust: none;
+    background-color: CanvasText;
+  }
+}
+
+@keyframes dot-matrix-loop {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}

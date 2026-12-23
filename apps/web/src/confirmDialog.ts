@@ -1,24 +1,16 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@stego-dev/contracts";
 
-export type ConfirmDialogState =
-  | { readonly status: "idle" }
-  | {
-      readonly status: "confirming";
-      readonly message: string;
-      readonly variant: ConfirmDialogVariant;
-      readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-    }
-  | {
-      readonly status: "closing";
-      readonly message: string;
-      readonly variant: ConfirmDialogVariant;
-      readonly initialFocus: ConfirmDialogOptions["initialFocus"];
-    };
-
-type PendingConfirmation = {
+type Confirmation = ConfirmDialogOptions & {
   readonly message: string;
   readonly variant: ConfirmDialogVariant;
-  readonly initialFocus: ConfirmDialogOptions["initialFocus"];
+};
+
+export type ConfirmDialogState =
+  | { readonly status: "idle" }
+  | (Confirmation & { readonly status: "confirming" | "closing" });
+
+type PendingConfirmation = {
+  readonly asked: Confirmation;
   readonly resolve: (confirmed: boolean) => void;
 };
 
@@ -70,9 +62,7 @@ export function requestConfirmDialog(
 
   const confirmation = new Promise<boolean>((resolve) => {
     const pending = {
-      message,
-      variant: options?.variant ?? "default",
-      initialFocus: options?.initialFocus,
+      asked: { ...options, message, variant: options?.variant ?? "default" },
       resolve,
     } satisfies PendingConfirmation;
     if (activeConfirmation || state.status === "closing") {
@@ -81,12 +71,7 @@ export function requestConfirmDialog(
     }
 
     activeConfirmation = pending;
-    publish({
-      status: "confirming",
-      message,
-      variant: pending.variant,
-      initialFocus: pending.initialFocus,
-    });
+    publish({ ...pending.asked, status: "confirming" });
   });
 
   return confirmation;
@@ -102,12 +87,7 @@ export function respondToConfirmDialog(confirmed: boolean): void {
   const confirmation = activeConfirmation;
   activeConfirmation = null;
   confirmation.resolve(confirmed);
-  publish({
-    status: "closing",
-    message: state.message,
-    variant: state.variant,
-    initialFocus: state.initialFocus,
-  });
+  publish({ ...state, status: "closing" });
 }
 
 export function completeConfirmDialogClose(): void {
@@ -120,12 +100,7 @@ export function completeConfirmDialogClose(): void {
   }
 
   activeConfirmation = next;
-  publish({
-    status: "confirming",
-    message: next.message,
-    variant: next.variant,
-    initialFocus: next.initialFocus,
-  });
+  publish({ ...next.asked, status: "confirming" });
 }
 
 export function resetConfirmDialogForTests(): void {

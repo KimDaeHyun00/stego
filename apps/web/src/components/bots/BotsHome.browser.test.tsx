@@ -1,25 +1,11 @@
-import {
-  BotId,
-  EnvironmentId,
-  ProjectId,
-  type Bot,
-  type EnvironmentIdentificationMode,
-} from "@stego-dev/contracts";
+import { BotId, EnvironmentId, ProjectId, type Bot } from "@stego-dev/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
 import { BotsHome } from "./BotsHome";
 
-const mocks = vi.hoisted(() => ({
-  mode: "artwork" as EnvironmentIdentificationMode,
-}));
-
-vi.mock("~/hooks/useSettings", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/hooks/useSettings")>()),
-  useEnvironmentIdentificationMode: () => mocks.mode,
-}));
 vi.mock("~/state/entities", () => ({
   useQuietThreadShells: () => [],
 }));
@@ -35,26 +21,33 @@ vi.mock("~/state/use-atom-command", () => ({
 vi.mock("~/state/server", async (importOriginal) => {
   const original = await importOriginal<typeof import("~/state/server")>();
   const { Atom } = await import("effect/reactivity");
-  const canEnqueue = Atom.make(true);
+  const allowed = Atom.make(true);
   return {
     ...original,
     serverEnvironment: {
       ...original.serverEnvironment,
-      enqueueBotTask: {
-        permissionAtom: () => canEnqueue,
-      },
+      createBot: { permissionAtom: () => allowed },
+      enqueueBotTask: { permissionAtom: () => allowed },
     },
   };
 });
+vi.mock("./BotHomeComposer", () => ({
+  BotHomeComposer: ({ bot }: { readonly bot: Bot }) => (
+    <div data-testid="composer-stub" className="h-28 bg-background">
+      {bot.name}
+    </div>
+  ),
+}));
 
 const environmentId = EnvironmentId.make("env-test");
 
-function makeBot(): Bot {
+function makeBot(name: string): Bot {
+  const id = BotId.make(`bot-${name.toLowerCase()}`);
   return {
-    id: BotId.make("bot-alpha"),
-    name: "Alpha",
-    purpose: "Test assistant",
-    avatarSeed: "bot-alpha",
+    id,
+    name,
+    purpose: `${name} assistant`,
+    avatarSeed: id,
     avatarHue: 210,
     projectId: ProjectId.make("project-test"),
     role: "teammate",
@@ -76,55 +69,18 @@ function makeBot(): Bot {
   };
 }
 
-function renderHome() {
+function renderHome(names: ReadonlyArray<string>) {
+  localStorage.clear();
   return render(
     <div className="flex min-h-screen flex-col">
-      <BotsHome environmentId={environmentId} bots={[makeBot()]} tasks={[]} suggestions={[]} />
+      <BotsHome
+        environmentId={environmentId}
+        bots={names.map(makeBot)}
+        tasks={[]}
+        suggestions={[]}
+      />
     </div>,
     { router: "/bots" },
-  );
-}
-
-type Rgba = readonly [red: number, green: number, blue: number, alpha: number];
-
-function readCssColor(color: string): Rgba {
-  const canvas = document.createElement("canvas");
-  canvas.width = 1;
-  canvas.height = 1;
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (context === null) throw new Error("Could not create a color probe.");
-  context.fillStyle = color;
-  context.fillRect(0, 0, 1, 1);
-  const [red = 0, green = 0, blue = 0, alpha = 255] = context.getImageData(0, 0, 1, 1).data;
-  return [red, green, blue, alpha];
-}
-
-function compositeOver(foreground: Rgba, background: Rgba): Rgba {
-  const alpha = foreground[3] / 255;
-  return [
-    foreground[0] * alpha + background[0] * (1 - alpha),
-    foreground[1] * alpha + background[1] * (1 - alpha),
-    foreground[2] * alpha + background[2] * (1 - alpha),
-    255,
-  ];
-}
-
-function relativeLuminance([red, green, blue]: Rgba): number {
-  const channel = (value: number) => {
-    const scaled = value / 255;
-    return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue);
-}
-
-function contrastRatio(foregroundColor: string, backgroundColor: string): number {
-  const background = readCssColor(backgroundColor);
-  const foreground = compositeOver(readCssColor(foregroundColor), background);
-  const foregroundLuminance = relativeLuminance(foreground);
-  const backgroundLuminance = relativeLuminance(background);
-  return (
-    (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
-    (Math.min(foregroundLuminance, backgroundLuminance) + 0.05)
   );
 }
 
@@ -142,79 +98,31 @@ function measureCssLength(length: string): number {
 }
 
 describe("BotsHome", () => {
-  it("keeps the default banner compact and legible at narrow widths", async () => {
-    mocks.mode = "artwork";
+  it("clears the phone's toolbar and stays inside a narrow screen", async () => {
     await page.viewport(320, 700);
-    await using screen = await renderHome();
+    await using screen = await renderHome(["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta"]);
 
-    const artwork = screen.container.querySelector<HTMLElement>('[data-stego-horizon="banner"]');
-    const header = screen.container.querySelector<HTMLElement>("header");
-    expect(artwork).not.toBeNull();
-    expect(header).not.toBeNull();
-    expect(header!.contains(artwork)).toBe(true);
-    const narrowArtworkBox = artwork!.getBoundingClientRect();
-    const headerBox = header!.getBoundingClientRect();
-    expect(narrowArtworkBox.height).toBeLessThanOrEqual(headerBox.height * 0.55);
-
-    const heading = screen.getByRole("heading", { name: "Bots" });
-    const description = screen.getByText(/named teammates/);
-    await expect.element(heading).toBeVisible();
-    await expect.element(description).toBeVisible();
-
-    const descriptionElement = description.element() as HTMLElement;
-    const descriptionStyle = getComputedStyle(descriptionElement);
-    expect(descriptionStyle.wordBreak).toBe("keep-all");
-    expect(
-      contrastRatio(descriptionStyle.color, getComputedStyle(header!).backgroundColor),
-    ).toBeGreaterThanOrEqual(4.5);
-
-    const content = header!.parentElement;
-    const scroller = content?.parentElement;
-    expect(scroller).not.toBeNull();
+    await expect
+      .element(screen.getByRole("heading", { level: 1, name: "What should Alpha work on?" }))
+      .toBeVisible();
+    const scroller = screen.container.querySelector<HTMLElement>("[data-bots-home] > div");
+    if (scroller === null) throw new Error("the home has no scroller");
     const toolbarHeight = measureCssLength("var(--workspace-topbar-height)");
     expect(toolbarHeight).toBeGreaterThan(0);
-    expect(Number.parseFloat(getComputedStyle(scroller!).paddingTop)).toBeCloseTo(toolbarHeight, 1);
-    expect(Number.parseFloat(getComputedStyle(content!).paddingTop)).toBeCloseTo(24, 1);
-
-    const headingBox = (heading.element() as HTMLElement).getBoundingClientRect();
-    const descriptionBox = descriptionElement.getBoundingClientRect();
-    expect(headerBox.left).toBeGreaterThanOrEqual(-1);
-    expect(headerBox.right).toBeLessThanOrEqual(window.innerWidth + 1);
-    expect(headerBox.height).toBeLessThanOrEqual(220);
-    for (const box of [headingBox, descriptionBox]) {
-      expect(box.left).toBeGreaterThanOrEqual(headerBox.left - 1);
-      expect(box.right).toBeLessThanOrEqual(headerBox.right + 1);
-      expect(box.top).toBeGreaterThanOrEqual(headerBox.top - 1);
-      expect(box.bottom).toBeLessThanOrEqual(headerBox.bottom + 1);
-    }
+    // What scrolls stops below the toolbar instead of running under its buttons.
+    expect(scroller.getBoundingClientRect().top).toBeGreaterThanOrEqual(toolbarHeight);
+    expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth);
   });
 
-  it("fills the heading with the banner at wider widths", async () => {
-    mocks.mode = "artwork";
+  it("hands the work to the bot that was picked", async () => {
     await page.viewport(800, 700);
-    await using screen = await renderHome();
+    await using screen = await renderHome(["Alpha", "Beta"]);
 
-    const artwork = screen.container.querySelector<HTMLElement>('[data-stego-horizon="banner"]');
-    const header = screen.container.querySelector<HTMLElement>("header");
-    expect(artwork).not.toBeNull();
-    expect(header).not.toBeNull();
-    const artworkBox = artwork!.getBoundingClientRect();
-    const headerBox = header!.getBoundingClientRect();
-    expect(Math.abs(artworkBox.width - headerBox.width)).toBeLessThanOrEqual(2);
-    expect(Math.abs(artworkBox.height - headerBox.height)).toBeLessThanOrEqual(2);
-    const content = header!.parentElement!;
-    const scroller = content.parentElement!;
-    expect(Number.parseFloat(getComputedStyle(scroller).paddingTop)).toBeCloseTo(0, 1);
-    expect(Number.parseFloat(getComputedStyle(content).paddingTop)).toBeCloseTo(40, 1);
-  });
-
-  it("omits the banner when artwork is disabled", async () => {
-    mocks.mode = "none";
-    await page.viewport(800, 700);
-    await using screen = await renderHome();
-
-    expect(screen.container.querySelector('[data-stego-horizon="banner"]')).toBeNull();
-    await expect.element(screen.getByRole("heading", { name: "Bots" })).toBeVisible();
-    await expect.element(screen.getByText(/named teammates/)).toBeVisible();
+    await expect.element(screen.getByTestId("composer-stub")).toHaveTextContent("Alpha");
+    await userEvent.click(screen.getByRole("button", { name: "Beta", exact: true }));
+    await expect
+      .element(screen.getByRole("heading", { level: 1, name: "What should Beta work on?" }))
+      .toBeVisible();
+    await expect.element(screen.getByTestId("composer-stub")).toHaveTextContent("Beta");
   });
 });

@@ -46,7 +46,7 @@ const clientSettings: ClientSettings = {
   fontSizeTerminal: 12,
   fontSmoothing: true,
   glassOpacity: 80,
-  frostedWorkspace: true,
+  glassWorkspace: false,
   duskLandscape: true,
   onboardingCompletedAt: null,
   panelAnimationDurationMs: 0,
@@ -182,7 +182,7 @@ describe("DesktopClientSettings", () => {
         assert.isTrue(Option.isSome(persisted));
         if (Option.isSome(persisted)) {
           assert.equal(persisted.value.timestampFormat, "12-hour");
-          assert.equal(persisted.value.frostedWorkspace, false);
+          assert.equal(persisted.value.glassWorkspace, true);
           assert.equal(persisted.value.duskLandscape, false);
         }
       }),

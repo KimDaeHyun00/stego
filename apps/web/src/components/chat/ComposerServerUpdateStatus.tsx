@@ -1,7 +1,8 @@
 import type { ServerUpdateState } from "@stego-dev/client-runtime/state/server";
 import { CircleAlertIcon, DownloadIcon } from "lucide-react";
 
-// Static on purpose: the title says when an update is running, and spinners repaint every frame.
+import { DotMatrix } from "../DotMatrix";
+
 export function ComposerServerUpdateIcon({
   status,
 }: {
@@ -10,5 +11,5 @@ export function ComposerServerUpdateIcon({
   if (status === "failed") {
     return <CircleAlertIcon aria-hidden className="text-error" />;
   }
-  return <DownloadIcon aria-hidden />;
+  return status === "running" ? <DotMatrix mark="connecting" /> : <DownloadIcon aria-hidden />;
 }

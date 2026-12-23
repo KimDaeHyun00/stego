@@ -4,7 +4,7 @@ import {
   type EnvironmentId,
   sessionGrantsScope,
 } from "@stego-dev/contracts";
-import { ChevronDownIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { useRef, useState } from "react";
@@ -28,6 +28,7 @@ import {
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Menu, MenuCheckboxItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { SelectButton } from "../ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
 import { isUsagePriceEdit, USAGE_PRICE_FIELDS } from "./usagePriceForm";
@@ -329,14 +330,12 @@ export function UsagePriceOverrides({
               </Label>
               <Menu>
                 <MenuTrigger
-                  render={<Button variant="outline" size="sm" className="min-w-0" />}
+                  render={<SelectButton size="sm" />}
+                  className="w-auto min-w-0"
                   aria-labelledby="usage-prices-apply-label usage-prices-selection"
                   disabled={pending || hasChanges}
                 >
-                  <span id="usage-prices-selection" className="truncate">
-                    {selectionLabel}
-                  </span>
-                  <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden />
+                  <span id="usage-prices-selection">{selectionLabel}</span>
                 </MenuTrigger>
                 <MenuPopup align="start">
                   <MenuCheckboxItem
@@ -384,7 +383,7 @@ export function UsagePriceOverrides({
             </p>
           ) : (
             <>
-              <div className="min-w-0 overflow-hidden rounded-lg border border-border">
+              <div className="glass-panel min-w-0 overflow-hidden rounded-xl">
                 <Table className="min-w-180 table-fixed" aria-label={gt`Custom model prices`}>
                   <colgroup>
                     <col className="w-[22%]" />
@@ -639,7 +638,7 @@ export function UsagePriceOverrides({
             </div>
           ) : null}
         </DialogPanel>
-        <DialogFooter variant="bare" className="items-center sm:justify-between">
+        <DialogFooter className="items-center sm:justify-between">
           <span className="text-xs text-muted-foreground sm:flex-1">
             {hasChanges ? gt`Changes apply to ${{ destination: destinationLabel }}` : ""}
           </span>

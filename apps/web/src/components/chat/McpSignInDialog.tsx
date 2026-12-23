@@ -149,7 +149,7 @@ export function useMcpSignInDialog(options: {
             </p>
           ) : null}
         </DialogPanel>
-        <DialogFooter variant="bare">
+        <DialogFooter>
           <Button variant="outline" onClick={close}>
             <T>Cancel</T>
           </Button>

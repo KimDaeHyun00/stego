@@ -2,8 +2,7 @@ import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
-import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
@@ -34,11 +33,11 @@ import { normalizeProviderAccentColor } from "../../providerInstances";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
+import { ChoiceCardMark, ChoiceCardText, RadioCard, RadioCards } from "../ui/choice-card";
 import { Dialog } from "../ui/dialog";
 import { Badge } from "../ui/badge";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
-import { RadioGroup } from "../ui/radio-group";
 import { toastManager } from "../ui/toast";
 import { providerClients } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
@@ -106,41 +105,30 @@ function ProviderOptionGrid({
   readonly "aria-labelledby"?: string;
 }) {
   return (
-    <RadioGroup
+    <RadioCards
       {...labelProps}
       disabled={disabled}
       value={value}
       onValueChange={onValueChange}
-      className="grid grid-cols-1 sm:grid-cols-2"
+      className="sm:grid-cols-2"
     >
       {options.map((option) => (
-        <RadioPrimitive.Root
-          key={option.driverKind}
-          value={option.driverKind}
-          className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-        >
+        <RadioCard key={option.driverKind} value={option.driverKind}>
           <ProviderInstanceIcon
             driverKind={option.driverKind}
             displayName={option.label}
             iconClassName="size-4"
           />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {option.label}
-          </span>
-          <RadioPrimitive.Indicator
-            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-            aria-hidden
-          >
-            <CheckIcon className="size-3.5 shrink-0" />
-          </RadioPrimitive.Indicator>
+          <ChoiceCardText title={option.label} />
           {option.badgeLabel ? (
             <Badge variant="warning" size="sm">
               {option.badgeLabel}
             </Badge>
           ) : null}
-        </RadioPrimitive.Root>
+          <ChoiceCardMark />
+        </RadioCard>
       ))}
-    </RadioGroup>
+    </RadioCards>
   );
 }
 
@@ -518,7 +506,7 @@ export function AddProviderInstanceDialog({
                   <Button
                     variant="ghost-muted"
                     size="xs"
-                    className="w-fit"
+                    className="-ms-2 w-fit"
                     onClick={() => setAddingChatGptAccount(true)}
                   >
                     <T>Connect a ChatGPT account instead</T>
@@ -528,7 +516,7 @@ export function AddProviderInstanceDialog({
 
               {wizardStep === 0 && (moreDriverOptions.length > 0 || acpRegistryAllowed) ? (
                 <Collapsible open={showMoreProviders} onOpenChange={setShowMoreProviders}>
-                  <div className="flex pt-2">
+                  <div className="-ms-2 flex pt-2">
                     <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
                       {showMoreProviders ? gt`Show less` : gt`Show more`}
                       <ChevronDownIcon

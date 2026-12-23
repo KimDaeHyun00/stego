@@ -289,7 +289,7 @@ export function LinkSeveralEnvironmentsDialog({
                     )}
                   </div>
                 )}
-                <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border">
+                <ul className="glass-panel max-h-72 divide-y divide-border/60 overflow-y-auto rounded-xl">
                   {candidates.map(({ machine, blocked }) => {
                     const id = machine.environmentId;
                     const outcome = outcomes.get(id);
@@ -419,7 +419,7 @@ export function LinkSeveralEnvironmentsDialog({
             ) : null}
           </form>
         </DialogPanel>
-        <DialogFooter variant="bare">
+        <DialogFooter>
           <DialogClose disabled={busy} render={<Button variant="outline" type="button" />}>
             {outcomes.size > 0 ? gt`Done` : gt`Cancel`}
           </DialogClose>

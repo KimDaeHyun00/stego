@@ -41,11 +41,14 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
   useAtomValue: () => true,
 }));
 
-vi.mock("~/state/server", async () => {
+vi.mock("~/state/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("~/state/server")>();
   const { Atom } = await import("effect/reactivity");
   const canAssignTask = Atom.make(true);
   return {
+    ...original,
     serverEnvironment: {
+      ...original.serverEnvironment,
       enqueueBotTask: {
         permissionAtom: () => canAssignTask,
       },

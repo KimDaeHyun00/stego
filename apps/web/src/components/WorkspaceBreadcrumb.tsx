@@ -1,3 +1,4 @@
+import { ArrowLeftIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
@@ -55,6 +56,27 @@ export function WorkspaceBreadcrumbItem({
     >
       {children}
     </li>
+  );
+}
+
+/** The way back to where this was opened from, as the first step of the trail. */
+export function WorkspaceBreadcrumbBack({
+  className,
+  children,
+  ...props
+}: ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "relative -mx-2 inline-flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground outline-hidden transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5",
+        className,
+      )}
+      {...props}
+    >
+      <ArrowLeftIcon aria-hidden className="size-4 shrink-0 rtl:rotate-180" />
+      <span className="truncate">{children}</span>
+    </button>
   );
 }
 

@@ -1,0 +1,236 @@
+[data-rail-icon] > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-rail-icon] [data-face] {
+  fill: color-mix(in srgb, currentColor 14%, transparent);
+  transition: fill 200ms ease-out;
+}
+
+[aria-current="page"] [data-rail-icon] [data-face],
+[data-popup-open] [data-rail-icon] [data-face] {
+  fill: color-mix(in srgb, currentColor 32%, transparent);
+}
+
+[data-rail-icon] [data-back] {
+  stroke-opacity: 0.5;
+}
+
+/* The count sits in a bite taken out of the corner, so it needs no outline in the rail's colour. */
+[data-rail-icon][data-notched] {
+  mask-image: radial-gradient(circle at 21px 0, transparent 8.4px, #000 8.9px);
+}
+
+[data-rail-icon] svg [data-part] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+[data-rail-icon] :is([data-part="round"], [data-part="hands"]) {
+  transform-box: view-box;
+  transform-origin: 10px 10px;
+}
+
+[data-rail-icon] [data-part="bar"] {
+  transform-origin: 50% 100%;
+}
+
+[data-rail-icon] [data-part="loose"] {
+  rotate: 45deg;
+}
+
+[data-rail-icon] [data-part="eyes"] {
+  transform-origin: 50% 55%;
+}
+
+[data-rail-icon] [data-part="message"] {
+  left: calc(6px + var(--dot) * 3px);
+  opacity: 0;
+}
+
+[data-rail-icon][data-live] [data-part="message"] {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-rail-icon] :is([data-part="left"], [data-part="right"], [data-part="loose"]) {
+    transition:
+      translate 320ms var(--ease-spring),
+      rotate 420ms var(--ease-spring);
+  }
+
+  [data-rail-icon] [data-part="nut"] {
+    transition: rotate 700ms var(--ease-spring);
+  }
+
+  [data-rail-icon][data-live] [data-part="eyes"] {
+    animation: rail-look 5.6s infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  [data-rail-icon][data-live] [data-part="message"] {
+    animation: rail-land 2.4s infinite both;
+    animation-delay: calc(var(--dot) * 180ms);
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-rail-tile]:hover [data-part="left"] {
+    translate: -0.9px 0;
+  }
+
+  [data-rail-tile]:hover [data-part="right"] {
+    translate: 0.9px 0;
+  }
+
+  [data-rail-tile]:hover [data-part="loose"] {
+    rotate: 90deg;
+    translate: -0.05px 0.55px;
+  }
+
+  [data-rail-tile]:hover [data-part="nut"] {
+    rotate: 90deg;
+  }
+
+  [data-rail-tile]:hover [data-rail-icon]:not([data-live]) [data-part="eyes"] {
+    animation: rail-blink 460ms ease-in-out;
+  }
+
+  [data-rail-tile]:hover [data-part="check"] {
+    animation: rail-draw 320ms ease-out backwards;
+  }
+
+  [data-rail-tile]:hover [data-part="check"] + [data-part="check"] {
+    animation-delay: 160ms;
+  }
+
+  [data-rail-tile]:hover [data-part="round"] {
+    animation: rail-turn 900ms var(--ease-drawer);
+  }
+
+  [data-rail-tile]:hover [data-part="hands"] {
+    animation: rail-turn 900ms 80ms var(--ease-drawer);
+  }
+
+  [data-rail-tile]:hover [data-part="bar"] {
+    animation: rail-rise 480ms var(--ease-spring) backwards;
+  }
+
+  [data-rail-tile]:hover [data-part="bar"]:nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  [data-rail-tile]:hover [data-part="bar"]:nth-child(3) {
+    animation-delay: 120ms;
+  }
+
+  [data-rail-tile]:hover [data-rail-icon]:not([data-live]) [data-part="message"] {
+    animation: rail-land-once 420ms var(--ease-spring) both;
+    animation-delay: calc(var(--dot) * 70ms);
+  }
+}
+
+@keyframes rail-look {
+  0%,
+  16% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  21%,
+  38% {
+    transform: translateX(-1.5px);
+    animation-timing-function: ease-in-out;
+  }
+  44%,
+  61% {
+    transform: translateX(1.5px);
+    animation-timing-function: ease-in-out;
+  }
+  67%,
+  84% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  87% {
+    transform: scaleY(0.12);
+    animation-timing-function: ease-in-out;
+  }
+  90%,
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes rail-blink {
+  0%,
+  45%,
+  100% {
+    transform: none;
+  }
+  22%,
+  72% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes rail-land {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+    animation-timing-function: ease-out;
+  }
+  12%,
+  58% {
+    opacity: 1;
+    transform: none;
+    animation-timing-function: ease-in;
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+@keyframes rail-land-once {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rail-draw {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rail-turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes rail-rise {
+  from {
+    transform: scaleY(0.3);
+  }
+}

@@ -4,9 +4,6 @@ import { type WorktreeSetupSnapshot, type WorktreeSetupStage } from "@stego-dev/
 import { worktreeSetupStageLabel } from "@stego-dev/client-runtime/contract-labels";
 import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import {
-  CheckIcon,
-  CircleAlertIcon,
-  CircleIcon,
   LaptopIcon,
   MinusIcon,
   TerminalIcon,
@@ -17,11 +14,11 @@ import {
 import { useState, type ReactNode } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 import { useNowSecond } from "~/hooks/useNowSecond";
+import { DotMatrix } from "../DotMatrix";
 import { WorkLogRow } from "./WorkLog";
 
 interface WorktreeSetupCardProps {
@@ -65,20 +62,19 @@ function Elapsed({
 }
 
 function StageIcon({ status }: { status: WorktreeSetupStage["status"] }) {
-  const className = "size-4 shrink-0 stroke-2";
   switch (status) {
     case "done":
-      return <CheckIcon aria-hidden className={className} />;
+      return <DotMatrix mark="done" className="text-icon-muted" />;
     case "running":
-      return <Spinner size="md" className="shrink-0" />;
+      return <DotMatrix mark="connecting" />;
     case "failed":
-      return <XIcon aria-hidden className={className} />;
+      return <DotMatrix mark="failed" />;
     case "warning":
-      return <CircleAlertIcon aria-hidden className={className} />;
+      return <DotMatrix mark="problem" />;
     case "skipped":
-      return <MinusIcon aria-hidden className={className} />;
+      return <MinusIcon aria-hidden className="size-4 shrink-0 stroke-2 text-icon-muted" />;
     case "pending":
-      return <CircleIcon aria-hidden className={className} />;
+      return <DotMatrix mark="idle" />;
   }
 }
 
@@ -188,11 +184,7 @@ function StageRow({
     <WorkLogRow
       data-worktree-setup-stage={stage.id}
       data-worktree-setup-status={stage.status}
-      icon={
-        <span className={cn("text-icon-muted", stage.status === "pending" && "opacity-40")}>
-          <StageIcon status={stage.status} />
-        </span>
-      }
+      icon={<StageIcon status={stage.status} />}
       label={
         <span
           ref={running ? observeVisibleAnimation : undefined}
@@ -309,11 +301,7 @@ function CollapsedSummaryRow({ snapshot }: { snapshot: WorktreeSetupSnapshot }) 
     <WorkLogRow
       data-worktree-setup-stage="summary"
       data-worktree-setup-status={status}
-      icon={
-        <span className="text-icon-muted">
-          <StageIcon status={status} />
-        </span>
-      }
+      icon={<StageIcon status={status} />}
       label={<span className={stageRowClassName(status)}>{label}</span>}
       trailing={
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums empty:hidden">

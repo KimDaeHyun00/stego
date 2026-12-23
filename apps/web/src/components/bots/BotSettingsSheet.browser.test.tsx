@@ -270,10 +270,17 @@ async function mountSheet(bot: Bot): Promise<Screen> {
   }) as Screen;
 }
 
+/** Worker routing is a page of its own, one step into the settings. */
+async function mountRoutes(bot: Bot): Promise<Screen> {
+  const screen = await mountSheet(bot);
+  await userEvent.click(screen.getByRole("button", { name: /^Worker routing/ }));
+  return screen;
+}
+
 describe("BotSettingsSheet worker routing", () => {
   it("adds a worker route with a pool selection and sends swarmRoutes to updateBot", async () => {
     reset();
-    await using screen = await mountSheet(makeBot());
+    await using screen = await mountRoutes(makeBot());
     const user = userEvent.setup();
 
     await expect.element(screen.getByRole("heading", { name: "Worker routing" })).toBeVisible();
@@ -338,7 +345,7 @@ describe("BotSettingsSheet worker routing", () => {
 
   it("auto-generates a valid route ID for non-Latin names without opening Advanced settings", async () => {
     reset();
-    await using screen = await mountSheet(makeBot());
+    await using screen = await mountRoutes(makeBot());
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Add route" }));
@@ -384,7 +391,7 @@ describe("BotSettingsSheet worker routing", () => {
         poolId: claudePoolId,
       },
     };
-    await using screen = await mountSheet(makeBot({ swarmRoutes: [existing] }));
+    await using screen = await mountRoutes(makeBot({ swarmRoutes: [existing] }));
     const user = userEvent.setup();
 
     await user.click(screen.getByRole("button", { name: "Add route" }));
@@ -435,7 +442,7 @@ describe("BotSettingsSheet worker routing", () => {
         },
       },
     ];
-    await using screen = await mountSheet(makeBot({ swarmRoutes: [...routes] }));
+    await using screen = await mountRoutes(makeBot({ swarmRoutes: [...routes] }));
     const user = userEvent.setup();
 
     await expect.element(screen.getByText("Deep architecture")).toBeVisible();
@@ -462,7 +469,7 @@ describe("BotSettingsSheet worker routing", () => {
         poolId: codexPoolId,
       },
     };
-    await using screen = await mountSheet(
+    await using screen = await mountRoutes(
       makeBot({ swarmRoutes: [existing], archivedAt: "2026-02-01T00:00:00.000Z" }),
     );
 
@@ -476,12 +483,11 @@ describe("BotSettingsSheet worker routing", () => {
     expect(routePicker?.disabled).toBe(true);
   });
 
-  it("does not show the Worker routing section for teammate bots", async () => {
+  it("does not offer worker routing to teammate bots", async () => {
     reset();
     await using screen = await mountSheet(makeBot({ role: "teammate" }));
 
     await expect.element(screen.getByRole("heading", { name: "Brain" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Worker routing" }).query()).toBeNull();
-    expect(screen.getByRole("button", { name: "Add route" }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: /^Worker routing/ }).query()).toBeNull();
   });
 });

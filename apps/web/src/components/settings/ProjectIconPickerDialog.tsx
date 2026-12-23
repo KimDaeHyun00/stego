@@ -208,8 +208,7 @@ function ProjectIconPickerBody({
                         aria-label={iconLabel(name)}
                         aria-pressed={iconName === name}
                         className={cn(
-                          "flex aspect-square items-center justify-center rounded-md border border-transparent outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                          iconName === name && "border-border bg-accent",
+                          "glass-cell flex aspect-square cursor-pointer items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                           selectedColorClassName,
                         )}
                         onClick={() => setIconName(name)}
@@ -256,10 +255,7 @@ function ProjectIconPickerBody({
                     type="button"
                     aria-label={m(option.label)}
                     aria-pressed={emoji === option.emoji}
-                    className={cn(
-                      "flex aspect-square items-center justify-center rounded-md border border-transparent text-xl outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                      emoji === option.emoji && "border-border bg-accent",
-                    )}
+                    className="glass-cell flex aspect-square cursor-pointer items-center justify-center rounded-md text-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                     onClick={() => setEmoji(option.emoji)}
                   >
                     {option.emoji}

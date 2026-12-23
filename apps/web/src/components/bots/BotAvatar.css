@@ -1,28 +1,72 @@
+/* The character's life. Every loop is transform only, rests for most of its cycle, and stops
+   while the character is off screen or the window is hidden (see observeVisibleAnimation). */
 @media (prefers-reduced-motion: no-preference) {
-  [data-bot-avatar]:not([data-still]) [data-blink] {
-    transform-origin: center;
-    animation: stego-blink 5.8s ease-in-out var(--bot-offset) infinite;
+  [data-bot-avatar]:not([data-still]) {
+    [data-blink] {
+      transform-origin: center;
+      animation: stego-blink 5.8s ease-in-out var(--bot-offset) infinite
+        var(--visible-animation-state, running);
+    }
+    [data-gaze] {
+      transform-origin: center;
+      animation: stego-look 8.4s ease-in-out var(--bot-offset) infinite
+        var(--visible-animation-state, running);
+    }
+    [data-body] {
+      transform-origin: 50% 92%;
+    }
+    [data-mark] {
+      transform-origin: 50% 100%;
+      transition: scale 420ms var(--ease-spring-pop);
+      animation: stego-mark 3.6s ease-in-out infinite var(--visible-animation-state, running);
+
+      @starting-style {
+        scale: 0.3;
+      }
+    }
   }
-  [data-bot-avatar]:not([data-still]) [data-gaze] {
-    transform-origin: center;
-    animation: stego-look 8.4s ease-in-out var(--bot-offset) infinite;
-  }
-  [data-bot-avatar]:is([data-pose="13"], [data-pose="14"], [data-pose="15"])
+
+  [data-bot-avatar]:not([data-still]):is([data-pose="13"], [data-pose="14"], [data-pose="15"])
     :is([data-blink], [data-gaze]) {
     animation: none;
   }
-  [data-bot-avatar][data-face="working"]:not([data-still]) [data-gaze] {
-    animation: stego-scan 1.9s ease-in-out infinite;
+
+  [data-bot-avatar][data-face="working"]:not([data-still]) {
+    [data-gaze] {
+      animation: stego-scan 1.9s ease-in-out infinite var(--visible-animation-state, running);
+    }
+    [data-body] {
+      animation: stego-work 2.6s ease-in-out infinite var(--visible-animation-state, running);
+    }
   }
+  [data-bot-avatar][data-face="thinking"]:not([data-still]) [data-body] {
+    animation: stego-think 5.2s ease-in-out infinite var(--visible-animation-state, running);
+  }
+  [data-bot-avatar][data-face="asking"]:not([data-still]) [data-body] {
+    animation: stego-ask 5s ease-in-out infinite var(--visible-animation-state, running);
+  }
+  [data-bot-avatar][data-face="happy"]:not([data-still]) [data-body] {
+    animation: stego-hop 1.1s ease-out 1 var(--visible-animation-state, running);
+  }
+  [data-bot-avatar][data-face="failed"]:not([data-still]) [data-body] {
+    animation: stego-droop 700ms ease-out 1 both var(--visible-animation-state, running);
+  }
+  [data-bot-avatar]:is([data-face="cooldown"], [data-face="blocked"], [data-face="sleeping"]):not(
+      [data-still]
+    )
+    [data-body] {
+    animation: stego-breathe 4.8s ease-in-out infinite var(--visible-animation-state, running);
+  }
+  [data-bot-avatar][data-large][data-face="idle"]:not([data-still]) [data-body] {
+    animation: stego-curiosity 8.4s ease-in-out var(--bot-offset) infinite
+      var(--visible-animation-state, running);
+  }
+
   [data-bot-avatar]:not([data-still]) {
-    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-  [data-bot-avatar][data-large]:not([data-still]) {
-    transform-origin: 50% 70%;
-    animation: stego-curiosity 8.4s ease-in-out var(--bot-offset) infinite;
+    transition: transform 420ms var(--ease-spring-pop);
   }
   @media (hover: hover) {
-    button:hover [data-bot-avatar]:not([data-still]),
+    :is(button, a):hover [data-bot-avatar]:not([data-still]),
     [data-bot-avatar]:not([data-still]):hover {
       transform: translateY(-3%) rotate(5deg) scale(1.06);
     }
@@ -78,5 +122,117 @@
   29%,
   37% {
     transform: translateY(-3%) rotate(-5deg);
+  }
+}
+
+/* Two quick bobs, like typing, then a rest. */
+@keyframes stego-work {
+  0%,
+  42%,
+  100% {
+    transform: none;
+  }
+  6%,
+  26% {
+    transform: scale(1.04, 0.95);
+  }
+  14%,
+  34% {
+    transform: translateY(-6%) scale(0.98, 1.03);
+  }
+  20% {
+    transform: scale(1.03, 0.97);
+  }
+}
+
+@keyframes stego-think {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  45%,
+  60% {
+    transform: translateY(-2%) rotate(4deg);
+  }
+}
+
+/* A small wave for attention, then patience. */
+@keyframes stego-ask {
+  0%,
+  17%,
+  100% {
+    transform: none;
+  }
+  3% {
+    transform: translateY(-5%) rotate(-8deg);
+  }
+  7% {
+    transform: translateY(-3%) rotate(7deg);
+  }
+  11% {
+    transform: rotate(-4deg);
+  }
+  14% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes stego-hop {
+  0% {
+    transform: scale(1.1, 0.86);
+  }
+  18% {
+    transform: translateY(-20%) scale(0.94, 1.08) rotate(-4deg);
+  }
+  36% {
+    transform: scale(1.08, 0.9);
+  }
+  52% {
+    transform: translateY(-10%) scale(0.97, 1.04) rotate(3deg);
+  }
+  68% {
+    transform: scale(1.04, 0.96);
+  }
+  82% {
+    transform: translateY(-2%);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes stego-droop {
+  0% {
+    transform: translateY(-4%);
+  }
+  60% {
+    transform: translateY(2%) rotate(5deg) scale(1.03, 0.94);
+  }
+  100% {
+    transform: rotate(3deg) scale(1.01, 0.97);
+  }
+}
+
+@keyframes stego-breathe {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: scale(1.025, 0.965);
+  }
+}
+
+@keyframes stego-mark {
+  0%,
+  46%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: translateY(-14%) rotate(-6deg);
+  }
+  26% {
+    transform: translateY(-4%) rotate(5deg);
   }
 }

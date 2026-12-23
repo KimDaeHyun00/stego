@@ -282,10 +282,14 @@ describe("ProviderAccountsPanel", () => {
     await expect.element(page.getByRole("heading", { name: "Claude" })).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Codex" })).toBeVisible();
     await expect.element(page.getByRole("heading", { name: "Antigravity" })).toBeVisible();
-    await expect.element(page.getByText("System default: host@claude.ai")).toBeVisible();
-    await expect.element(page.getByText("System default: dev@openai.com")).toBeVisible();
-    await expect.element(page.getByText("82%")).toBeVisible();
-    await expect.element(page.getByText("65%")).toBeVisible();
+    await expect.element(page.getByText("In use", { exact: true })).toHaveLength(2);
+    await expect.element(page.getByText("host@claude.ai")).not.toBeInTheDocument();
+    await userEvent.click(
+      page.getByRole("button", { name: "Toggle account email visibility" }).first(),
+    );
+    await expect.element(page.getByText("host@claude.ai")).toBeVisible();
+    await expect.element(page.getByText("82% left")).toBeVisible();
+    await expect.element(page.getByText("65% left")).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Manage account pools" })).toBeVisible();
   });
 
@@ -306,6 +310,18 @@ describe("ProviderAccountsPanel", () => {
           enabled: true,
           config: { enabled: true, profileMode: "isolated" },
         },
+        ...Object.fromEntries(
+          // Search only appears once there are enough accounts to look through.
+          ["one", "two", "three"].map((name) => [
+            `claudeAgent_${name}`,
+            {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              displayName: `Spare ${name}`,
+              enabled: true,
+              config: { enabled: true, profileMode: "isolated" },
+            },
+          ]),
+        ),
       },
     };
     await setProviders([
@@ -337,7 +353,8 @@ describe("ProviderAccountsPanel", () => {
     await expect.element(search).toHaveValue("");
     await expect.element(page.getByText("Personal Claude")).toBeVisible();
 
-    await userEvent.click(page.getByRole("button", { name: "Rename Work Claude" }));
+    await userEvent.click(page.getByRole("button", { name: "More for Work Claude" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Rename" }));
     const renameInput = page.getByRole("textbox", { name: "Account name" });
     await expect.element(renameInput).toBeVisible();
     await renameInput.fill("Team Alpha");
@@ -355,14 +372,16 @@ describe("ProviderAccountsPanel", () => {
     });
 
     state.mutateProviderInstance.mockClear();
-    await userEvent.click(page.getByRole("button", { name: "Rename Personal Claude" }));
+    await userEvent.click(page.getByRole("button", { name: "More for Personal Claude" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Rename" }));
     const cancelInput = page.getByRole("textbox", { name: "Account name" });
     await cancelInput.fill("Should Not Save");
     await userEvent.keyboard("{Escape}");
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();
 
     state.confirm.mockResolvedValueOnce(true);
-    await userEvent.click(page.getByRole("button", { name: "Delete Work Claude" }));
+    await userEvent.click(page.getByRole("button", { name: "More for Work Claude" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Remove" }));
     await vi.waitFor(() => {
       expect(state.confirm).toHaveBeenCalledOnce();
       expect(state.mutateProviderInstance).toHaveBeenCalledWith({
@@ -441,7 +460,7 @@ describe("ProviderAccountsPanel", () => {
     await setup();
     await using _screen = await render(panel(), { router: "/settings/accounts" });
 
-    const usageSwitch = page.getByRole("switch", { name: "Periodic usage checks (Claude)" });
+    const usageSwitch = page.getByRole("switch", { name: "Periodic usage checks" });
     await expect.element(usageSwitch).toBeChecked();
     await userEvent.click(usageSwitch);
 
@@ -458,7 +477,7 @@ describe("ProviderAccountsPanel", () => {
 
     state.updateSettings.mockClear();
     const policySelect = page.getByRole("combobox", {
-      name: "When switching accounts while sessions are running (Claude)",
+      name: "When switching accounts while sessions are running",
     });
     await userEvent.click(policySelect);
     await userEvent.click(page.getByRole("option", { name: "Keep running sessions" }));
@@ -584,7 +603,7 @@ describe("ProviderAccountsPanel", () => {
     );
 
     // 2. restart-idle switches default + idle thread only, leaving the running thread untouched.
-    await userEvent.click(page.getByRole("button", { name: "Work Claude" }));
+    await userEvent.click(page.getByRole("button", { name: "Use Work Claude" }));
     await vi.waitFor(() => {
       expect(state.updateSettings).toHaveBeenCalledWith({
         defaultModelSelection: {
@@ -616,9 +635,9 @@ describe("ProviderAccountsPanel", () => {
     };
     await screen.rerender(panel());
 
-    await userEvent.click(page.getByRole("button", { name: "Work Claude" }));
+    await userEvent.click(page.getByRole("button", { name: "Use Work Claude" }));
     await expect.element(page.getByText("Switch Claude account?")).toBeVisible();
-    await expect.element(page.getByText("• Idle Feature Thread")).toBeVisible();
+    await expect.element(page.getByText("Idle Feature Thread")).toBeVisible();
     expect(state.updateSettings).not.toHaveBeenCalled();
 
     await userEvent.click(page.getByRole("button", { name: "Keep existing sessions" }));

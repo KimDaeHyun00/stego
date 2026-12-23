@@ -20,9 +20,9 @@ export function PermissionChecklist({
   busy?: boolean;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="glass-panel divide-y divide-border/60 rounded-xl">
       {permissions.map((permission) => (
-        <div key={permission.id} className="flex items-center gap-3 rounded-lg border px-3 py-2">
+        <div key={permission.id} className="flex items-center gap-3 px-3 py-2.5">
           {permission.icon}
           <div className="min-w-0 flex-1">
             <p className="font-medium">{permission.title}</p>

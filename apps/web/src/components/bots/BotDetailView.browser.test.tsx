@@ -110,13 +110,19 @@ vi.mock("~/state/entities", () => ({
   useThreadShell: () => null,
 }));
 
-vi.mock("~/hooks/useSettings", () => ({
-  useEnvironmentSettings: () => ({
-    providerPools: {},
-    providerInstances: {},
-    projectSettingsOverrides: {},
-  }),
-}));
+vi.mock("~/hooks/useSettings", async () => {
+  const { DEFAULT_CLIENT_SETTINGS } = await import("@stego-dev/contracts/settings");
+  const clientSettings = { ...DEFAULT_CLIENT_SETTINGS, panelAnimationDurationMs: 0 };
+  return {
+    useClientSettings: <T,>(selector?: (settings: typeof clientSettings) => T) =>
+      selector ? selector(clientSettings) : clientSettings,
+    useEnvironmentSettings: () => ({
+      providerPools: {},
+      providerInstances: {},
+      projectSettingsOverrides: {},
+    }),
+  };
+});
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: (cmd: { readonly atomKey?: string } | undefined) =>
@@ -182,9 +188,6 @@ vi.mock("../RightPanelSheet", () => ({
   RightPanelSheet: ({ children }: { readonly children?: ReactNode }) => (
     <div data-testid="right-panel-sheet-stub">{children}</div>
   ),
-}));
-vi.mock("~/panelAnimations", () => ({
-  usePanelAnimationSettings: () => ({ durationMs: 0 }),
 }));
 
 function makeBot(): Bot {

@@ -1,7 +1,9 @@
 import {
   defaultInstanceIdForDriver,
+  isUnconfiguredDefaultInstanceEnabled,
   PROVIDER_DISPLAY_NAMES,
   ProviderPoolId,
+  resolveProviderInstanceEnabled,
   type PoolMemberState,
   type ProviderDriverKind,
   type ProviderInstanceConfig,
@@ -9,11 +11,13 @@ import {
   type ProviderPoolConfig,
   type ProviderPoolState,
   type ProviderPoolStrategy,
+  type ServerProvider,
 } from "@stego-dev/contracts";
 import {
   deriveAvailableInstanceId,
   deriveInstanceId,
 } from "@stego-dev/client-runtime/provider-instance-ids";
+import { MODEL_WINDOW_ID } from "@stego-dev/shared/usageLimits";
 import { msg } from "gt-react";
 import type { MessageResolver } from "./i18n/messages";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "./providerInstances";
@@ -62,6 +66,25 @@ export function poolDisplayName(
 
 export function driverDisplayLabel(driver: ProviderDriverKind): string {
   return PROVIDER_DISPLAY_NAMES[driver] ?? String(driver);
+}
+
+/** What an account is called among others of its provider. The usual login rarely has a name. */
+export function providerAccountName(
+  instanceId: ProviderInstanceId,
+  instance: Pick<ProviderInstanceConfig, "displayName"> | undefined,
+  driver: ProviderDriverKind,
+  resolve: MessageResolver,
+): string {
+  const explicit = instance?.displayName?.trim();
+  if (explicit) return explicit;
+  if (instanceId === defaultInstanceIdForDriver(driver)) return resolve(msg("System default"));
+  return (
+    String(instanceId)
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .trim()
+      .replace(/\b\w/g, (char) => char.toUpperCase()) || String(instanceId)
+  );
 }
 
 export const POOL_STRATEGIES = [
@@ -224,40 +247,190 @@ export function poolStateById(
   return new Map((states ?? []).map((state) => [state.poolId as string, state]));
 }
 
-function poolMemberStateById(
-  state: ProviderPoolState | undefined,
-): ReadonlyMap<string, PoolMemberState> {
-  return new Map((state?.members ?? []).map((member) => [member.instanceId as string, member]));
-}
+/** Matches pool-core: the share of its limit where an account goes last in line. */
+export const DEFAULT_POOL_THRESHOLD = 0.95;
+/** Matches pool-core: how much of a limit one running turn weighs in a "least used" pick. */
+const RUNNING_TURN_WEIGHT = 0.05;
 
-/** Members the daemon still knows, in pool order, with their live state where reported. */
-export function poolMemberViews(
-  pool: ProviderPoolConfig,
-  state: ProviderPoolState | undefined,
-): ReadonlyArray<{
+/**
+ * Where an account of a pool stands, as pool-core decides it (`select_with_model` in
+ * crates/pool-core/src/engine.rs). Past the pool's limit it goes `last` in line but still takes
+ * chats when nobody else can. Only a refusal from the provider puts it `out`.
+ */
+export type PoolStanding = "ready" | "last" | "out" | "off";
+
+const BEST_FIRST = ["ready", "last", "out", "off"] as const satisfies ReadonlyArray<PoolStanding>;
+
+export interface PoolMemberView {
   readonly instanceId: ProviderInstanceId;
+  /** Missing while the daemon has not answered for this account. */
   readonly member: PoolMemberState | undefined;
-}> {
-  const byId = poolMemberStateById(state);
-  return pool.memberInstanceIds.map((instanceId) => ({
-    instanceId,
-    member: byId.get(instanceId as string),
-  }));
+  readonly standing: PoolStanding | null;
+  /** When it is ready again. Null when it is, or when nobody can tell. */
+  readonly backAtMs: number | null;
 }
 
-export function poolAvailabilitySummary(
+export interface PoolView {
+  readonly members: ReadonlyArray<PoolMemberView>;
+  /** How its best account stands. Null while that is not known. */
+  readonly standing: PoolStanding | null;
+  readonly ready: number;
+  /**
+   * The account the next new chat starts on. Null when nobody can take it, or when accounts take
+   * turns: whose turn it is stays inside the engine.
+   */
+  readonly nextId: ProviderInstanceId | null;
+  /** When the first account is back, while all of them are out. */
+  readonly backAtMs: number | null;
+}
+
+const accountWindows = (member: PoolMemberState) =>
+  // The server names a window that covers only some models after its id.
+  member.windows.filter((window) => !MODEL_WINDOW_ID.test(window.kind));
+
+const soonestReset = (windows: PoolMemberState["windows"]) =>
+  Math.min(...windows.map((window) => window.resetAtMs ?? Infinity));
+
+/** The server leaves out every other account before it hands a pool to the daemon. */
+function canServe(
+  instanceId: ProviderInstanceId,
+  instance: ProviderInstanceConfig | undefined,
+  driver: ProviderDriverKind,
+): boolean {
+  if (instance !== undefined) {
+    return instance.driver === driver && resolveProviderInstanceEnabled(instance);
+  }
+  return (
+    instanceId === defaultInstanceIdForDriver(driver) &&
+    isUnconfiguredDefaultInstanceEnabled(instanceId)
+  );
+}
+
+function memberStanding(member: PoolMemberState, threshold: number, now: number): PoolStanding {
+  if (member.eligible) return "ready";
+  if (member.cooldown !== undefined && member.cooldown.untilMs > now) return "out";
+  return member.effectiveUsedFraction >= threshold ? "last" : "off";
+}
+
+function memberBackAtMs(
+  member: PoolMemberState,
+  standing: PoolStanding,
+  threshold: number,
+  now: number,
+): number | null {
+  let backAt = Infinity;
+  if (standing === "out" && member.cooldown !== undefined) {
+    const { kind, untilMs } = member.cooldown;
+    // Asking again before a full limit renews only gets the next refusal.
+    const full =
+      kind === "quota" ? accountWindows(member).filter((window) => window.usedFraction >= 1) : [];
+    backAt = Math.max(untilMs, ...full.map((window) => window.resetAtMs ?? 0));
+  } else if (standing === "last") {
+    const over = accountWindows(member).filter((window) => window.usedFraction >= threshold);
+    backAt = Math.max(...over.map((window) => window.resetAtMs ?? Infinity));
+  }
+  return Number.isFinite(backAt) && backAt > now ? backAt : null;
+}
+
+/** Compares by the first pair that differs; `Infinity` stands for "unknown, so last". */
+function compareRanks(left: ReadonlyArray<number>, right: ReadonlyArray<number>): number {
+  for (const [index, value] of left.entries()) {
+    if (value !== right[index]) return value < right[index]! ? -1 : 1;
+  }
+  return 0;
+}
+
+/** Weighs the accounts as `pick_by_policy` in crates/pool-core/src/engine.rs does. */
+function nextMemberId(
+  strategy: ProviderPoolStrategy,
+  candidates: ReadonlyArray<PoolMemberState>,
+  threshold: number,
+): ProviderInstanceId | null {
+  if (candidates.length < 2 || strategy === "priority") return candidates[0]?.instanceId ?? null;
+  if (strategy === "roundRobin") return null;
+  const rank = (member: PoolMemberState) => {
+    const running = member.inFlight ?? 0;
+    const windows = accountWindows(member);
+    return strategy === "leastUsed"
+      ? [
+          member.effectiveUsedFraction + running * RUNNING_TURN_WEIGHT,
+          running,
+          soonestReset(windows),
+        ]
+      : [
+          soonestReset(windows.filter((window) => window.usedFraction < threshold)),
+          running,
+          member.effectiveUsedFraction,
+        ];
+  };
+  return candidates.toSorted(
+    (left, right) =>
+      compareRanks(rank(left), rank(right)) || (left.instanceId < right.instanceId ? -1 : 1),
+  )[0]!.instanceId;
+}
+
+/** What a pool can do right now, account by account. */
+export function readPool(
   pool: ProviderPoolConfig,
   state: ProviderPoolState | undefined,
-): { readonly eligible: number; readonly total: number } | null {
-  if (state === undefined) return null;
-  const byId = poolMemberStateById(state);
-  let eligible = 0;
-  let total = 0;
-  for (const instanceId of pool.memberInstanceIds) {
-    const member = byId.get(instanceId as string);
-    if (member === undefined) continue;
-    total += 1;
-    if (member.eligible) eligible += 1;
-  }
-  return { eligible, total };
+  instances: Readonly<Record<string, ProviderInstanceConfig>>,
+  now: number,
+): PoolView {
+  const threshold = pool.exhaustionThreshold ?? DEFAULT_POOL_THRESHOLD;
+  // The daemon only runs pools that are on, so what it said about one that is off is old.
+  const live = new Map(
+    (pool.enabled ? (state?.members ?? []) : []).map((member) => [member.instanceId, member]),
+  );
+  const members = pool.memberInstanceIds.map((instanceId): PoolMemberView => {
+    const member = live.get(instanceId);
+    const standing = !canServe(instanceId, instances[instanceId as string], pool.driver)
+      ? "off"
+      : member === undefined
+        ? null
+        : memberStanding(member, threshold, now);
+    const backAtMs =
+      member === undefined || standing === null
+        ? null
+        : memberBackAtMs(member, standing, threshold, now);
+    return { instanceId, member, standing, backAtMs };
+  });
+  const best =
+    BEST_FIRST.find((standing) => members.some((member) => member.standing === standing)) ?? null;
+  // An account nobody has heard of yet may still be ready.
+  const standing =
+    best === "ready" || members.every((member) => member.standing !== null) ? best : null;
+  const waits = members.flatMap((member) =>
+    member.standing === "out" && member.backAtMs !== null ? [member.backAtMs] : [],
+  );
+  return {
+    members,
+    standing,
+    ready: members.filter((member) => member.standing === "ready").length,
+    nextId:
+      standing === "ready" || standing === "last"
+        ? nextMemberId(
+            pool.strategy,
+            members.flatMap((view) =>
+              view.standing === standing && view.member !== undefined ? [view.member] : [],
+            ),
+            threshold,
+          )
+        : null,
+    backAtMs: standing === "out" && waits.length > 0 ? Math.min(...waits) : null,
+  };
+}
+
+/**
+ * When a chain can hand chats to one account again, by the server's own test for such a step
+ * (`resolveChainHop` in UsageLimitRecoveryWorker.ts). Null while it can.
+ */
+export function accountFullUntilMs(
+  provider: ServerProvider | undefined,
+  now: number,
+): number | null {
+  const resets = (provider?.usageLimits?.windows ?? [])
+    .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined)
+    .map((window) => Date.parse(window.resetsAt!))
+    .filter((resetsAt) => resetsAt > now);
+  return resets.length === 0 ? null : Math.min(...resets);
 }

@@ -1,9 +1,18 @@
 import type { EnvironmentId, ModelSelection, ProjectId } from "@stego-dev/contracts";
 import { pickModelSelection } from "@stego-dev/shared/model";
 import { T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronUpIcon, LayersIcon, Link2Icon, RotateCcwIcon } from "lucide-react";
+import {
+  BrainIcon,
+  CheckIcon,
+  ChevronsUpDownIcon,
+  ChevronUpIcon,
+  LayersIcon,
+  Link2Icon,
+  RotateCcwIcon,
+} from "lucide-react";
 import { useRef, useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import {
   ComposerEffortColumn,
@@ -195,6 +204,7 @@ export function BotModelPicker({
   value,
   disabled,
   open,
+  framed = false,
   onOpenChange,
   onChange,
 }: {
@@ -202,6 +212,8 @@ export function BotModelPicker({
   readonly projectId: ProjectId | null;
   readonly value: ModelSelection | null;
   readonly disabled?: boolean;
+  /** Draws the outline of a select, for forms where bare text would not look like a control. */
+  readonly framed?: boolean;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly onChange: (selection: ModelSelection | null) => void;
@@ -299,7 +311,7 @@ export function BotModelPicker({
     chainLabel !== null ||
     value !== null;
 
-  return (
+  const picker = (
     <ProviderModelPicker
       environmentId={environmentId}
       activeInstanceId={activeInstanceId}
@@ -315,7 +327,14 @@ export function BotModelPicker({
       open={isOpen}
       onOpenChange={handleOpenChange}
       {...(disabled === true ? { disabled } : {})}
-      {...(value === null ? { triggerLabel: gt`Automatic` } : {})}
+      {...(value === null
+        ? {
+            triggerLabel: gt`Automatic`,
+            triggerIcon: framed ? null : (
+              <BrainIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
+            ),
+          }
+        : {})}
       {...(triggerDetail !== null ? { triggerDetail } : {})}
       {...(triggerSuffix !== undefined ? { triggerSuffix } : {})}
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
@@ -337,7 +356,11 @@ export function BotModelPicker({
             ),
           }
         : {})}
-      triggerClassName={`group/model-trigger min-w-0 max-w-64 sm:max-w-72 ${MODEL_TRIGGER_STATES}`}
+      triggerClassName={cn(
+        "group/model-trigger min-w-0 max-w-64 sm:max-w-72",
+        MODEL_TRIGGER_STATES,
+        framed && "text-base sm:text-sm",
+      )}
       onInstanceModelChange={(instanceId, model, target) => {
         // Re-picking the same model keeps its options; anything else starts clean. The pool
         // target replaces any previous pool, and an explicit account pick clears the chain.
@@ -350,5 +373,16 @@ export function BotModelPicker({
         });
       }}
     />
+  );
+  return framed ? (
+    <span className="glass-control flex max-w-full min-w-0 items-center rounded-lg pe-2">
+      {picker}
+      <ChevronsUpDownIcon
+        aria-hidden
+        className="pointer-events-none -ms-1 size-3 shrink-0 text-muted-foreground"
+      />
+    </span>
+  ) : (
+    picker
   );
 }

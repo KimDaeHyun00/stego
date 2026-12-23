@@ -1,11 +1,9 @@
 import { APP_BASE_NAME } from "../../branding";
 import type { CSSProperties } from "react";
-import {
-  STANDARD_THEME_PREVIEW_COLORS,
-  THEME_PREVIEW_RENDER_SPECS,
-} from "@stego-dev/shared/themePreview";
+import { THEME_PREVIEW_RENDER_SPECS } from "@stego-dev/shared/themePreview";
 import { cn } from "../../lib/utils";
 import {
+  getStandardThemeColors,
   getThemeColorsForMode,
   getThemeModes,
   type ThemeAppearance,
@@ -39,7 +37,7 @@ export const STANDARD_THEME_CARDS: ReadonlyArray<ThemeCardDefinition> = [
     label: APP_BASE_NAME,
     previews: (["light", "dark"] as const).map((mode) => ({
       mode,
-      colors: STANDARD_THEME_PREVIEW_COLORS[mode],
+      colors: getStandardThemeColors(mode),
     })),
   },
 ];

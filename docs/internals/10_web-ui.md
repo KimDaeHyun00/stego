@@ -23,6 +23,176 @@ Style with Tailwind classes in the component that renders the element.
   runtime are fine.
 - Theme-only rules use `@variant dark` and `@variant light`, not `.dark` selectors.
 
+## Material
+
+Everything raised, sunk or floating is one translucent material at different depths. It is mixed from
+the theme's own text and surface colors, so custom themes keep their tint. The utilities and their
+`--glass-*` tokens live in [`index.css`](../../apps/web/src/index.css); the primitives already use
+them, so a feature names one only for a frame of its own.
+
+| For                                           | Utility                                                 |
+| --------------------------------------------- | ------------------------------------------------------- |
+| Something to press                            | `glass-control` (`Button` `outline`, selects)           |
+| One of a few things to pick, a card or a chip | `glass-choice` (`ChoiceCard`, `Toggle` `outline`)       |
+| One of many small things in a grid            | `glass-cell`, flat until it is picked                   |
+| The one button a view wants pressed           | `solid-lit` over `bg-message-action` (`Button` default) |
+| Somewhere to type                             | `glass-field`, with `glass-field-focus` for a compound  |
+| A card, or a group of rows on the page        | `glass-panel`                                           |
+| A menu, popover, tooltip or toast             | `dropdown-glass`                                        |
+| A dialog or an inset sheet, and what is under | `dialog-glass`, `dialog-backdrop`                       |
+| The prompt box and what docks onto it         | `composer-glass`                                        |
+
+- `glass-picked` is the one picked look. The two choice utilities turn it on from `aria-checked` or
+  `aria-pressed`, so a feature sets the state and never the color.
+- A frame around content (code, a picture, a terminal, a preview) keeps a plain hairline. A dashed
+  outline is a place to drop something, or something that has not happened yet.
+- Only what floats over moving content blurs its backdrop. Elsewhere blur costs frames and shows
+  nothing.
+- `topbar-scroll-fade` is a mask, so it goes on what scrolls inside a pane. On the pane it would fade
+  the pane's own edge.
+- A colored element inside a sheet that must be opaque takes `--glass-sheet`, not `--background`.
+- In Tailwind 4 a single-property class wins over a multi-property utility, so `bg-*` next to one of
+  these replaces its fill.
+- `html[data-stego-frosted]` is the workspace glass a user can turn off. Every look must also hold
+  without it, without `backdrop-filter`, with reduced transparency and in forced colors.
+
+## Title row
+
+Everything in the window's top row sits on one line: the rail's logo, the sidebar's buttons, a pane's
+title and buttons, and the caption buttons Windows draws over the page. The line is the middle of
+`--window-bar-height`.
+
+- A pane that starts below the window's edge makes up for it, so its header takes
+  `--workspace-topbar-height` and never a height of its own.
+- A control fixed to the window takes `--workspace-controls-top`. One placed inside a pane takes
+  `top-0`: the pane already starts lower.
+- The desktop app asks Windows for caption buttons as tall as the row (`WORKSPACE_TOPBAR_HEIGHT` in
+  [`DesktopWindow.ts`](../../apps/desktop/src/window/DesktopWindow.ts)). Change the two together.
+- A list starts right under its page's title: `WorkspacePageContainer` with `width="expanded"`.
+
+## Shared parts
+
+Use these before drawing a form, a list or a status by hand.
+
+- [`PromptBox`](../../apps/web/src/components/ui/prompt-box.tsx): text for a bot or an agent, with
+  its name above and its choices below in one box. The choices are
+  [`ComposerControl`](../../apps/web/src/components/chat/ComposerControl.tsx)s, one step smaller than
+  the text and without a chevron.
+- [`ChoiceCard` and `RadioCard`](../../apps/web/src/components/ui/choice-card.tsx) for one of a few
+  things that need a line of explanation, and with `layout="line"` for one of many. One lone card is
+  not a choice, so do not show it.
+- [`SwitchRows`](../../apps/web/src/components/ui/switch-row.tsx) for options that are on or off.
+- `Select` for a value, `SelectButton` where the value opens something other than a list, and
+  `Button` `field` for a picker that stands among typed fields.
+- [`DateTimeField`](../../apps/web/src/components/DateTimeField.tsx) and
+  [`ScheduleFields`](../../apps/web/src/components/ScheduleFields.tsx): times, dates, weekdays and
+  intervals. The browser's own pickers do not follow the theme.
+- [`Segmented`](../../apps/web/src/components/Segmented.tsx) for two or three views of one thing
+  (`size="sm"` in a title row; a tab whose number is still being counted takes `counting`), `Toggle`
+  `size="chip"` for filters, and
+  [`SlidingHighlight`](../../apps/web/src/components/SlidingHighlight.tsx) for the selected row.
+- [`WizardSteps`](../../apps/web/src/components/ui/wizard.tsx): where a setup stands, as bars that
+  fill.
+- [`Empty`](../../apps/web/src/components/ui/empty.tsx): nothing here yet, or nothing found
+  (`size="inline"`). `Alert` for what went wrong or needs to be known first.
+- [`DotMatrix`](../../apps/web/src/components/DotMatrix.tsx): how something stands.
+
+A row reads the same everywhere: a 16px mark, one line of title, its age on the right, and a muted
+second line for the rest. No filled circle behind an icon, and no icon where a word already says it.
+
+In settings, on or off is a switch, a choice is a select, and a row that opens a page ends in a
+chevron. What adds an item to a section is a small outlined button with a plus beside its title.
+
+Groups in a sidebar stack from the top in the order they need somebody: what waits for the user, what
+is at work, everything else, what is done. No group docks at the bottom, apart from its list.
+
+## Dialogs
+
+- Buttons go into `DialogFooter`, at the end of the row: Cancel as `outline`, then the one solid
+  button. A full-width button in the body is not a dialog's button.
+- The footer draws the line above itself when there is a `DialogPanel` to divide from. A bare question
+  has none, so do not pass a border or a fill.
+- The solid button says what it does. `requestConfirmDialog` and `dialogs.confirm` take
+  `confirmLabel` for that ("Delete", "Archive", "Sign out"), and `cancelLabel` where "Cancel" could
+  mean two things ("Keep running").
+- What loads after a dialog opens arrives in a space that was already held for it.
+
+## Windows over the page
+
+Settings, Usage and the marketplace have an address of their own but open over the page the user is
+on, with an X of their own. A screen that replaces everything leaves one X in sight, the app's.
+
+- [`AppRouteModal`](../../apps/web/src/components/AppRouteModal.tsx) draws the window;
+  `size="medium"` is for one without its own navigation. Add its path to `appModalOf` in
+  [`mainAppLocation.ts`](../../apps/web/src/components/sidebar/mainAppLocation.ts).
+- The page under it stays mounted, inert and where it was scrolled to: threads through
+  `ThreadRouteView background`, the rest through
+  [`KeptPage`](../../apps/web/src/components/KeptPage.tsx). What stands beside the page (the rail, a
+  sidebar, a title) reads where the user is with `usePageInView`, never from the router's location,
+  or it changes under the window.
+- Esc takes one step: out of an open entry, out of a search, out of the window. `onEscape` takes the
+  steps inside and says so.
+- An entry opens inside the window, under its own address, and replaces the list without unmounting
+  it. Going back returns the scroll position and the focus.
+- `AppRouteModalBack` leads from one window to the one it was opened from. The X always leads to the
+  page.
+
+A backdrop cannot reach the caption buttons Windows and Linux draw over the page, so each one asks the
+desktop shell to dim them (`renderBackdrop` in [`dialog.tsx`](../../apps/web/src/components/ui/dialog.tsx)).
+Closing the app's own window quits the servers it runs, so
+[`WindowCloseQuestion`](../../apps/web/src/components/desktop/WindowCloseQuestion.tsx) asks first while
+they have work. A page that does not answer never keeps the window open.
+
+## Recommended bots
+
+The first screen of bot mode and the "Create a bot" dialog read one catalog,
+[`botRecipes.ts`](../../apps/web/src/components/bots/botRecipes.ts).
+
+- A recipe is one job. Its purpose says what the bot hands in and where it stops, and its first ask
+  waits in the composer: creating a bot never sends anything.
+- Its schedule starts paused unless the recipe says `on`. Once the bot finished a task, its chat offers
+  to turn the schedule on. Only a job that reads and reports may start `on`.
+- `recipeOfBot` finds a bot's recipe by comparing its purpose with the catalog in the reader's
+  language, so rewording a purpose cuts that link for the bots that already have it.
+
+## Status and color
+
+`DotMatrix` has a drawing for each state. A state that lasts moves until it changes; one that is over
+draws itself once and rests. It is silent to assistive technology, so the state also stands beside it
+in words. Its 25 dots land on whole pixels at 16px and at multiples of it, so draw it at no other
+size.
+
+One state has one name on every screen. "Needs approval" waits for a yes or no, "Answer needed" waits
+for words, and "Needs you" is the group that holds both. Work that waits for somebody never also says
+that it is working.
+
+A count that ticks inside a button is `aria-hidden` (`WorkElapsed` has `inButton` for it). A name that
+changes every second cannot be followed by a screen reader, by voice control or by a test.
+
+| Color         | Means                                                          |
+| ------------- | -------------------------------------------------------------- |
+| Amber         | An approval is needed, or something is paused or has a problem |
+| Blue          | An answer is needed. Otherwise selection, focus and links      |
+| Red           | Failed                                                         |
+| Green         | A result somebody or something checked                         |
+| The bot's own | Work under way, in the mark only                               |
+| Muted         | Everything else, including finished work nobody checked        |
+
+Text needs 4.5:1 against what is painted behind it. Muted text is already near that, so do not fade
+it further with an opacity modifier; keep those for icons and rules.
+
+## Motion
+
+Motion says that something is at work, arrived, or went somewhere. It is never decoration.
+
+- Loops animate `translate`, `scale`, `rotate` or `opacity`, so they stay on the compositor. Put them
+  under an element with `ref={observeVisibleAnimation}` and take `animation-play-state` from
+  `--visible-animation-state`: they stop off screen, in a hidden tab and with reduced motion.
+- Lists do not animate height. [`useListMotion`](../../apps/web/src/hooks/useListMotion.ts) and
+  [`useGridMotion`](../../apps/web/src/hooks/useGridMotion.ts) move rows and cards to their new place.
+- What was there when a screen opened does not animate in. `enableMotionAfterPaint` marks the point
+  from which arrivals may.
+
 ## Composition
 
 The composer banners are the reference.

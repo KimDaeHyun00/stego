@@ -41,6 +41,7 @@ import {
   AlertDialogTitle,
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
+import { ChoiceCard } from "./ui/choice-card";
 import {
   Dialog,
   DialogDescription,
@@ -53,7 +54,7 @@ import {
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Popover, PopoverPopup, PopoverTrigger } from "./ui/popover";
-import { Switch } from "./ui/switch";
+import { SwitchRow, SwitchRows } from "./ui/switch-row";
 import { Textarea } from "./ui/textarea";
 
 const SCRIPT_ICONS: Array<{ id: ProjectScriptIcon; label: string | Msg }> = [
@@ -462,37 +463,30 @@ function ProjectScriptEditorForm({
                     render={
                       <Button
                         type="button"
+                        size="icon"
                         variant="outline"
-                        className="size-9 shrink-0"
                         aria-label={gt`Choose icon`}
                       />
                     }
                   >
-                    <ScriptIcon icon={icon} className="size-4.5" />
+                    <ScriptIcon icon={icon} className="size-4" />
                   </PopoverTrigger>
                   <PopoverPopup align="start">
                     <div className="grid grid-cols-3 gap-2">
-                      {SCRIPT_ICONS.map((entry) => {
-                        const isSelected = entry.id === icon;
-                        return (
-                          <button
-                            key={entry.id}
-                            type="button"
-                            className={`relative flex flex-col items-center gap-2 rounded-md border px-2 py-2 text-xs dark:border-transparent ${
-                              isSelected
-                                ? "border-primary/70 bg-primary/10 ring-inset dark:ring-1 dark:ring-primary/30"
-                                : "border-border/70 hover:bg-accent/60 dark:bg-white/[0.035]"
-                            }`}
-                            onClick={() => {
-                              setIcon(entry.id);
-                              setIconPickerOpen(false);
-                            }}
-                          >
-                            <ScriptIcon icon={entry.id} className="size-4" />
-                            <span>{m(entry.label)}</span>
-                          </button>
-                        );
-                      })}
+                      {SCRIPT_ICONS.map((entry) => (
+                        <ChoiceCard
+                          key={entry.id}
+                          layout="tile"
+                          aria-pressed={entry.id === icon}
+                          onClick={() => {
+                            setIcon(entry.id);
+                            setIconPickerOpen(false);
+                          }}
+                        >
+                          <ScriptIcon icon={entry.id} className="size-4" />
+                          <span className="text-xs">{m(entry.label)}</span>
+                        </ChoiceCard>
+                      ))}
                     </div>
                   </PopoverPopup>
                 </Popover>
@@ -552,66 +546,40 @@ function ProjectScriptEditorForm({
                 <T>Open this URL in the in-app preview when this action runs.</T>
               </p>
             </div>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
-              <span>
-                <T>Run automatically on worktree creation</T>
-              </span>
-              <Switch
+            <SwitchRows>
+              <SwitchRow
+                title={<T>Run automatically on worktree creation</T>}
                 checked={runOnWorktreeCreate}
-                onCheckedChange={(checked) => setRunOnWorktreeCreate(Boolean(checked))}
+                onCheckedChange={setRunOnWorktreeCreate}
               />
-            </label>
-            <label
-              className={`flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035] ${
-                runOnWorktreeCreate ? "" : "opacity-60"
-              }`}
-            >
-              <span>
-                <T>Wait for it to finish before the agent starts</T>
-              </span>
-              <Switch
+              <SwitchRow
+                title={<T>Wait for it to finish before the agent starts</T>}
                 checked={waitForSetup}
                 disabled={!runOnWorktreeCreate}
-                onCheckedChange={(checked) => setWaitForSetup(Boolean(checked))}
+                onCheckedChange={setWaitForSetup}
               />
-            </label>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
-              <span>
-                <T>Run in the thread's worktree when the thread settles</T>
-              </span>
-              <Switch
+              <SwitchRow
+                title={<T>Run in the thread's worktree when the thread settles</T>}
                 checked={runOnSettle}
-                onCheckedChange={(checked) => setRunOnSettle(Boolean(checked))}
+                onCheckedChange={setRunOnSettle}
               />
-            </label>
-            <label className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035]">
-              <span>
-                <T>Stop this action when the thread settles</T>
-              </span>
-              <Switch
+              <SwitchRow
+                title={<T>Stop this action when the thread settles</T>}
                 checked={stopOnSettle}
-                onCheckedChange={(checked) => setStopOnSettle(Boolean(checked))}
+                onCheckedChange={setStopOnSettle}
               />
-            </label>
-            <label
-              className={`flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2 text-sm dark:border-transparent dark:bg-white/[0.035] ${
-                previewUrl.trim().length === 0 ? "opacity-60" : ""
-              }`}
-            >
-              <span>
-                <T>Open preview automatically when this action runs</T>
-              </span>
-              <Switch
+              <SwitchRow
+                title={<T>Open preview automatically when this action runs</T>}
                 checked={autoOpenPreview}
                 disabled={previewUrl.trim().length === 0}
-                onCheckedChange={(checked) => setAutoOpenPreview(Boolean(checked))}
+                onCheckedChange={setAutoOpenPreview}
               />
-            </label>
+            </SwitchRows>
             {validationError && <p className="text-sm text-destructive">{validationError}</p>}
           </fieldset>
         </form>
       </DialogPanel>
-      <DialogFooter variant="bare">
+      <DialogFooter>
         {isEditing && (
           <Button
             type="button"

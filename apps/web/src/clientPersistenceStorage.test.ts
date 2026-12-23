@@ -56,25 +56,25 @@ describe("clientPersistenceStorage", () => {
     },
   );
 
-  it("decodes settings saved before frostedWorkspace existed as off", async () => {
+  it("decodes settings saved before glassWorkspace existed as on", async () => {
     const testWindow = getTestWindow();
     testWindow.localStorage.setItem("t3code:client-settings:v1", '{"wordWrap":false}');
     const { readBrowserClientSettings } = await import("./clientPersistenceStorage");
 
-    expect(readBrowserClientSettings()?.frostedWorkspace).toBe(false);
+    expect(readBrowserClientSettings()?.glassWorkspace).toBe(true);
   });
 
-  it("round-trips frostedWorkspace through browser persistence", async () => {
+  it("round-trips glassWorkspace through browser persistence", async () => {
     const testWindow = getTestWindow();
     const { readBrowserClientSettings, writeBrowserClientSettings } =
       await import("./clientPersistenceStorage");
 
-    writeBrowserClientSettings({ ...DEFAULT_CLIENT_SETTINGS, frostedWorkspace: true });
+    writeBrowserClientSettings({ ...DEFAULT_CLIENT_SETTINGS, glassWorkspace: false });
 
-    expect(readBrowserClientSettings()?.frostedWorkspace).toBe(true);
+    expect(readBrowserClientSettings()?.glassWorkspace).toBe(false);
     expect(
       JSON.parse(testWindow.localStorage.getItem("t3code:client-settings:v1") ?? "{}"),
-    ).toMatchObject({ frostedWorkspace: true });
+    ).toMatchObject({ glassWorkspace: false });
   });
 
   it("decodes settings saved before duskLandscape existed as off", async () => {

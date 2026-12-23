@@ -125,6 +125,7 @@ import { previewBridge } from "./preview/previewBridge";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { preventThumbButtonFocus, takeThumbButtonNavigation } from "./preview/thumbButtons";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
+import { DotMatrix } from "./DotMatrix";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -776,7 +777,7 @@ const SIDE_CHAT_STATE_LABELS = {
   running: msg({ context: "side chat status" })`running`,
 } as const;
 
-/** What a side chat tab's dot shows and its title's accessible name says. */
+/** What a side chat tab's mark shows and its title's accessible name says. */
 function sideChatTabState(shell: EnvironmentThreadShell | null) {
   if (shell === null) return null;
   if (shell.hasPendingApprovals || shell.pendingSubagentRequest === "approval") {
@@ -788,27 +789,20 @@ function sideChatTabState(shell: EnvironmentThreadShell | null) {
   return threadRuntimeIsActive(shell.runtime) ? "running" : null;
 }
 
-// Static dots: a side chat or subagent tab can stay open for a whole run.
+const SIDE_CHAT_STATE_MARKS = {
+  "needs approval": "approve",
+  "needs input": "answer",
+  running: "working",
+} as const;
+
 function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId: ThreadId }) {
   const shell = useQuietThreadShell(
     props.environmentId === null ? null : scopeThreadRef(props.environmentId, props.threadId),
   );
   const state = sideChatTabState(shell);
+  if (state !== null) return <DotMatrix mark={SIDE_CHAT_STATE_MARKS[state]} />;
   const Icon = shell !== null && shell.lineage.sideChat !== true ? Bot : MessagesSquare;
-  return (
-    <>
-      <Icon className="size-3 shrink-0" />
-      {state === null ? null : (
-        <span
-          className={cn(
-            "absolute -top-0.5 -right-0.5 size-1.5 rounded-full",
-            state === "running" ? "bg-muted-foreground" : "bg-info",
-          )}
-          aria-hidden
-        />
-      )}
-    </>
-  );
+  return <Icon className="size-3 shrink-0" />;
 }
 
 function resolvePullRequestTabLink(
@@ -1662,10 +1656,13 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     >
       <div
         className={cn(
-          "flex h-10 min-h-10 shrink-0 items-center gap-1.5 border-b border-border/60 pl-2",
+          "flex shrink-0 items-center gap-1.5 border-b border-border/60 pl-2",
+          // Beside the chat the tabs carry on its header's row.
+          props.mode === "inline"
+            ? "h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)]"
+            : "h-10 min-h-10",
           props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-2.5",
-          ownsDesktopTitleBar &&
-            "drag-region h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)]",
+          ownsDesktopTitleBar && "drag-region",
           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}

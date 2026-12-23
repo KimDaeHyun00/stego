@@ -47,8 +47,9 @@
     max-width: 48%;
   }
 
+  /* The actions already keep to their share, so a name is only cut once that share is used up. */
   [data-inline-prompt] [data-chat-provider-model-picker] {
-    max-width: 8rem;
+    max-width: 14rem;
   }
 
   [data-slot="composer-host"]:has([data-inline-prompt]),
@@ -59,5 +60,12 @@
 
   [data-slot="composer-shell"]:has([data-inline-prompt])::before {
     border-radius: 1.5rem;
+  }
+}
+
+/* Too narrow for both: the effort makes way before the model's name is cut. */
+@container composer-surface (min-width: 27rem) and (max-width: 33rem) {
+  [data-inline-prompt] [data-chat-provider-model-picker] [data-composer-control-label] {
+    display: none;
   }
 }

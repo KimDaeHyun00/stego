@@ -9,13 +9,10 @@ import {
   type CustomSnoozeInput,
 } from "@stego-dev/client-runtime/state/thread-settled";
 import { Button } from "./ui/button";
-import { CalendarIcon, Settings2Icon } from "lucide-react";
-import { Calendar } from "./ui/calendar";
-import { weekStartsOn } from "../timestampFormat";
+import { Settings2Icon } from "lucide-react";
+import { DateField, TimeField } from "./DateTimeField";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useFormattingLocale } from "../i18n/I18nProvider";
-import { Popover, PopoverTrigger, PopoverPopup } from "./ui/popover";
-import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { Toggle, ToggleGroup } from "./ui/toggle-group";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "./ui/select";
@@ -53,7 +50,6 @@ export function CustomSnoozeDialog() {
   const today = startOfLocalDay(Date.parse(`${nowMinute}Z`));
   const [mode, setMode] = useState<CustomSnoozeInput["mode"]>("date");
   const [date, setDate] = useState(initial);
-  const [calendarOpen, setCalendarOpen] = useState(false);
   const [time, setTime] = useState(localSnoozeTime(initial));
   const [amount, setAmount] = useState("2");
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
@@ -118,55 +114,31 @@ export function CustomSnoozeDialog() {
                       <Label htmlFor={`${id}-date`}>
                         <T context="calendar date">Date</T>
                       </Label>
-                      <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-                        <PopoverTrigger
-                          render={
-                            <Button
-                              id={`${id}-date`}
-                              variant="outline"
-                              className="w-full justify-between"
-                            />
-                          }
-                        >
-                          {date.toLocaleDateString(locale, {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })}
-                          <CalendarIcon className="size-4 text-muted-foreground" />
-                        </PopoverTrigger>
-                        <PopoverPopup align="start" aria-label={gt`Choose snooze date`}>
-                          <Calendar
-                            mode="single"
-                            required
-                            selected={date}
-                            defaultMonth={date}
-                            {...(weekStartsOn === undefined ? {} : { weekStartsOn })}
-                            disabled={{ before: today }}
-                            onSelect={(selected) => {
-                              setDate(selected);
-                              setCalendarOpen(false);
-                              setError(null);
-                            }}
-                          />
-                        </PopoverPopup>
-                      </Popover>
-                    </div>
-                    <Label className="flex min-w-0 flex-col items-stretch" htmlFor={`${id}-time`}>
-                      <T context="time of day">Time</T>
-                      <Input
-                        nativeInput
-                        id={`${id}-time`}
-                        className="h-9 sm:h-8"
-                        type="time"
-                        required
-                        value={time}
-                        onChange={(event) => {
-                          setTime(event.target.value);
+                      <DateField
+                        id={`${id}-date`}
+                        value={date}
+                        min={today}
+                        label={gt`Choose snooze date`}
+                        onChange={(selected) => {
+                          setDate(selected);
                           setError(null);
                         }}
                       />
-                    </Label>
+                    </div>
+                    <div className="flex min-w-0 flex-col gap-2">
+                      <Label htmlFor={`${id}-time`}>
+                        <T context="time of day">Time</T>
+                      </Label>
+                      <TimeField
+                        id={`${id}-time`}
+                        required
+                        value={time}
+                        onChange={(next) => {
+                          setTime(next);
+                          setError(null);
+                        }}
+                      />
+                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

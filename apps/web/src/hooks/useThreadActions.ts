@@ -627,7 +627,11 @@ export function useThreadActions() {
             "",
             m(msg("Delete the worktree too?")),
           ].join("\n"),
-          { variant: "destructive" },
+          {
+            variant: "destructive",
+            confirmLabel: m(msg("Delete worktree")),
+            cancelLabel: m(msg("Keep worktree")),
+          },
         ),
       );
       if (confirmationResult._tag === "Failure") {
@@ -933,7 +937,9 @@ export function useThreadActions() {
     const confirmationResult = await requestThreadUnpinConfirmation({
       enabled: confirmThreadUnpin,
       title: resolved?.thread.title ?? null,
-      confirm: localApi ? (message) => localApi.dialogs.confirm(message) : null,
+      confirm: localApi
+        ? (message) => localApi.dialogs.confirm(message, { confirmLabel: m(msg("Unpin")) })
+        : null,
     });
     if (confirmationResult._tag === "Failure") {
       return confirmationResult;
@@ -1088,7 +1094,7 @@ export function useThreadActions() {
               : m(msg`Delete thread "${{ title }}"?`),
             m(msg("This permanently clears conversation history for this thread.")),
           ].join("\n"),
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: m(msg("Delete")) },
         ),
       );
       if (confirmationResult._tag === "Failure") {

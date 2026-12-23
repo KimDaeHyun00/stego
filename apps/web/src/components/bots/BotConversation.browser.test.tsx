@@ -3,7 +3,9 @@ import {
   BotId,
   BotTaskId,
   EnvironmentId,
+  ProjectId,
   ThreadId,
+  type Bot,
   type BotTask,
   type ScopedThreadRef,
 } from "@stego-dev/contracts";
@@ -21,6 +23,7 @@ import "~/index.css";
 
 import { render } from "../../../test/render";
 import { BotConversation } from "./BotConversation";
+import { buildBotConversation } from "./BotConversation.logic";
 
 const environmentId = EnvironmentId.make("env-test");
 const botId = BotId.make("bot-routine");
@@ -38,11 +41,16 @@ vi.mock(import("@effect/atom-react"), async (original) => ({
   useAtomValue: () => null,
 }));
 
-vi.mock("~/state/server", () => ({
-  serverEnvironment: {
-    configValueAtom: () => ({ atomKey: "config" }),
-  },
-}));
+vi.mock("~/state/server", async (importOriginal) => {
+  const original = await importOriginal<typeof import("~/state/server")>();
+  return {
+    ...original,
+    serverEnvironment: {
+      ...original.serverEnvironment,
+      configValueAtom: () => ({ atomKey: "config" }),
+    },
+  };
+});
 
 vi.mock("~/state/session", async (original) => ({
   ...(await original<typeof import("~/state/session")>()),
@@ -105,6 +113,31 @@ vi.mock("../chat/ComposerPrimaryActions", () => ({
   ComposerPrimaryActions: () => null,
 }));
 
+const bot: Bot = {
+  id: botId,
+  name: "Routine",
+  purpose: "Test assistant",
+  avatarSeed: botId,
+  avatarHue: 210,
+  projectId: ProjectId.make("project-test"),
+  role: "teammate",
+  modelSelection: null,
+  planGate: false,
+  reviewGate: false,
+  runtimeMode: "full-access",
+  lookAround: {
+    enabled: false,
+    every: "every-4h",
+    weekdaysOnly: true,
+    focus: "",
+    lastRunAt: null,
+    nextRunAt: null,
+  },
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  archivedAt: null,
+};
+
 function makeTask(overrides: Partial<BotTask> & { readonly id: BotTask["id"] }): BotTask {
   return {
     botId,
@@ -132,17 +165,34 @@ function makeApprovalProjection(input: {
   readonly runId: string;
   readonly requestId: string;
   readonly detail: string;
+  /** The run a server restart cut off; the request then comes from the one that carries on. */
+  readonly cutOffRunId?: string;
 }) {
   return {
     projection: {
       thread: { id: input.threadId },
-      runs: [
-        {
-          id: input.runId,
-          userMessageId: `bot-task-message:${input.taskId}`,
-          status: "waiting",
-        },
-      ],
+      runs:
+        input.cutOffRunId === undefined
+          ? [
+              {
+                id: input.runId,
+                userMessageId: `bot-task-message:${input.taskId}`,
+                status: "waiting",
+              },
+            ]
+          : [
+              {
+                id: input.cutOffRunId,
+                userMessageId: `bot-task-message:${input.taskId}`,
+                status: "cancelled",
+              },
+              {
+                id: input.runId,
+                userMessageId: `message:restart-continuation:${input.cutOffRunId}`,
+                restartContinuationOfRunId: input.cutOffRunId,
+                status: "waiting",
+              },
+            ],
       nodes: [
         {
           id: `node:${input.requestId}`,
@@ -178,7 +228,12 @@ async function mountConversation(tasks: ReadonlyArray<BotTask>) {
   const rootRoute = createRootRoute({
     component: () => (
       <div className="flex h-[700px] min-h-0 flex-col">
-        <BotConversation tasks={tasks} environmentId={environmentId} botId={botId} />
+        <BotConversation
+          bot={bot}
+          conversation={buildBotConversation(tasks, [])}
+          tasks={tasks}
+          environmentId={environmentId}
+        />
       </div>
     ),
   });
@@ -322,6 +377,7 @@ describe("BotConversation review rendering", () => {
       makeApprovalProjection({
         threadId: workThreadId,
         taskId: activeWork.id,
+        cutOffRunId: "run-work-cut-off",
         runId: "run-work",
         requestId: "req-work",
         detail: "Approve work command",

@@ -1,0 +1,232 @@
+import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { useGT, useMessages } from "gt-react";
+import type { ReactNode } from "react";
+
+import { cn } from "~/lib/utils";
+import { useThreadShell } from "~/state/entities";
+import { formatCompactRelativeTime } from "../../timestampFormat";
+import { DotMatrix } from "../DotMatrix";
+import { BotAvatar } from "./BotAvatar";
+import { settledReplyText } from "./BotConversation.logic";
+import { WorkElapsed } from "./BotLiveTurn";
+import { botToneStyle } from "./BotMessage";
+import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
+import { latestBotWords, type HomeAttention, type HomeWork } from "./BotsHome.logic";
+import { compactBotPreviewText } from "./BotStatus.logic";
+
+export function HomeSection({
+  title,
+  count,
+  children,
+}: {
+  readonly title: string;
+  readonly count?: number;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h2 className="flex items-baseline gap-1.5 px-2 text-xs leading-5 font-medium text-muted-foreground">
+        {title}
+        {count === undefined ? null : <span className="font-normal tabular-nums">{count}</span>}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+export const homeRowClassName =
+  "flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-2 text-start pointer-coarse:py-3";
+
+/** One thing the team holds: how it stands, what it is, and whose it is. */
+function HomeRow({
+  bot,
+  mark,
+  title,
+  aside,
+  onOpen,
+  children,
+}: {
+  readonly bot: Bot;
+  readonly mark: ReactNode;
+  readonly title: ReactNode;
+  readonly aside: ReactNode;
+  readonly onOpen: () => void;
+  /** A second line, for what is worth more than a title. */
+  readonly children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      style={botToneStyle(bot.avatarHue)}
+      className={cn(
+        "bot-tone cursor-pointer outline-hidden transition-colors duration-150 hover:bg-foreground/4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
+        homeRowClassName,
+      )}
+    >
+      <span className="flex h-5 shrink-0 items-center">{mark}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-sm leading-5 text-foreground">{title}</span>
+        {children}
+      </span>
+      <span className="flex h-5 shrink-0 items-center gap-2 text-2xs text-muted-foreground tabular-nums">
+        {aside}
+        <span className="sr-only">{bot.name}</span>
+        <BotAvatar hue={bot.avatarHue} still className="size-4.5" />
+      </span>
+    </button>
+  );
+}
+
+const detailClassName = "text-xs leading-5 text-muted-foreground";
+
+/** A bot that cannot go on without its owner, with what it is asking already readable. */
+export function HomeAttentionRow({
+  row,
+  bot,
+  nowMs,
+  onOpen,
+}: {
+  readonly row: HomeAttention;
+  readonly bot: Bot;
+  readonly nowMs: number;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const decision = row.kind === "plan" || row.kind === "permission";
+  const label =
+    row.kind === "plan"
+      ? gt`Plan ready for approval`
+      : row.kind === "permission"
+        ? gt`Needs your permission`
+        : gt`Answer needed`;
+  const question =
+    compactBotPreviewText(row.question) ??
+    (row.kind === "plan"
+      ? gt`The bot did not return a usable plan. No execution was started.`
+      : row.kind === "permission"
+        ? gt`It needs your permission before it can go on.`
+        : gt`It has a question before it can go on.`);
+  return (
+    <HomeRow
+      bot={bot}
+      mark={<DotMatrix mark={decision ? "approve" : "answer"} />}
+      title={row.title ?? gt`Look around scan`}
+      aside={formatCompactRelativeTime(row.at, nowMs, messages)}
+      onOpen={onOpen}
+    >
+      <span className={cn("line-clamp-2 wrap-anywhere", detailClassName)}>
+        <span className={decision ? "text-warning-foreground" : "text-info-foreground"}>
+          {label}
+        </span>
+        {` · ${question}`}
+      </span>
+    </HomeRow>
+  );
+}
+
+/** A bot at work: what it was asked, the last thing it said, and how long it has been. */
+export function HomeWorkingRow({
+  row,
+  bot,
+  environmentId,
+  onOpen,
+}: {
+  readonly row: HomeWork;
+  readonly bot: Bot;
+  readonly environmentId: EnvironmentId;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const shell = useThreadShell(
+    row.threadId === null ? null : { environmentId, threadId: row.threadId },
+  );
+  const words =
+    compactBotPreviewText(latestBotWords(shell, row.startedAt)) ??
+    (row.kind === "planning"
+      ? gt`Writing a plan`
+      : row.kind === "reviewing"
+        ? gt({ context: "a bot is checking finished work" })`Reviewing`
+        : row.kind === "looking-around"
+          ? gt({ context: "a bot scans the project by itself" })`Looking around`
+          : gt({ context: "bot sidebar row status" })`Working`);
+  return (
+    <HomeRow
+      bot={bot}
+      mark={
+        <DotMatrix
+          mark={
+            row.kind === "planning" ? "writing" : row.kind === "working" ? "working" : "scanning"
+          }
+        />
+      }
+      title={row.title ?? gt`Look around scan`}
+      aside={
+        row.startedAt === null ? null : (
+          <WorkElapsed startedAt={row.startedAt} environmentId={environmentId} inButton />
+        )
+      }
+      onOpen={onOpen}
+    >
+      <span key={words} className={cn("truncate motion-safe:animate-label-in", detailClassName)}>
+        {words}
+      </span>
+    </HomeRow>
+  );
+}
+
+export function HomeQueuedRow({
+  bot,
+  title,
+  onOpen,
+}: {
+  readonly bot: Bot;
+  readonly title: string;
+  readonly onOpen: () => void;
+}) {
+  return (
+    <HomeRow
+      bot={bot}
+      mark={<DotMatrix mark="queued" />}
+      title={title}
+      aside={null}
+      onOpen={onOpen}
+    />
+  );
+}
+
+export function HomeFinishedRow({
+  bot,
+  task,
+  title,
+  nowMs,
+  onOpen,
+}: {
+  readonly bot: Bot;
+  readonly task: BotTask;
+  readonly title: string;
+  readonly nowMs: number;
+  readonly onOpen: () => void;
+}) {
+  const messages = useMessages();
+  const outcome = useBotOutcome(task, false);
+  const reply = compactBotPreviewText(settledReplyText(task));
+  return (
+    <HomeRow
+      bot={bot}
+      mark={<BotOutcomeMark tone={outcome?.tone ?? "neutral"} />}
+      title={
+        <>
+          {title}
+          {outcome === null ? null : <span className="sr-only">{`, ${outcome.label}`}</span>}
+          {reply === null ? null : (
+            <span className="ps-2 text-xs text-muted-foreground">{reply}</span>
+          )}
+        </>
+      }
+      aside={formatCompactRelativeTime(task.completedAt ?? task.createdAt, nowMs, messages)}
+      onOpen={onOpen}
+    />
+  );
+}

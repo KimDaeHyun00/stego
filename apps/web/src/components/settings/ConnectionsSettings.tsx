@@ -795,7 +795,7 @@ function ConnectionsSettingsContent({
     const confirmed = await requestConfirmDialog(
       gt`Remove ${{ environment: environment.label }} from this device?
 This forgets its pairing, credentials, and cached threads here. Switch it off instead to keep it saved.`,
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: gt`Remove` },
     );
     if (confirmed === true) await removeSavedBackend(environment);
   };
@@ -1791,7 +1791,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     <T>Enter a port from 1 to 65535.</T>
                   </p>
                 ) : null}
-                <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2">
+                <div className="rounded-md glass-panel px-3 py-2">
                   <p className="text-xs font-medium text-muted-foreground">
                     <T>HTTPS endpoint</T>
                   </p>

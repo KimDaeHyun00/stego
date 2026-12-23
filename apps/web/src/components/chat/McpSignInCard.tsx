@@ -89,7 +89,7 @@ export function McpSignInCard({
   return (
     <div
       data-v2-item-type="system_notice"
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
+      className="flex min-w-0 flex-col gap-3 glass-panel rounded-xl p-4"
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background">

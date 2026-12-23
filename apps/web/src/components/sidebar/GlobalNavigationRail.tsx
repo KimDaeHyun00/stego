@@ -1,33 +1,29 @@
 import type { BotId, BotTask } from "@stego-dev/contracts";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import {
-  BotIcon,
-  CalendarClockIcon,
-  ChartNoAxesColumnIcon,
-  CodeXmlIcon,
-  ListTodoIcon,
-  SettingsIcon,
-  StoreIcon,
-} from "lucide-react";
 import { useHiddenNavigationEntries } from "~/hooks/useHiddenNavigationEntries";
+import { cn } from "~/lib/utils";
 import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { SlidingHighlight } from "../SlidingHighlight";
+import { classifyBotStatus } from "../bots/BotStatus.logic";
 import { StegoMark } from "../StegoMark";
 import { UsageRail } from "../usage/UsageRail";
 import { useSidebar } from "../ui/sidebar";
 import { AgentInboxRail } from "./AgentInboxRail";
 import { NavigationRailTooltipButton } from "./AgentInboxRailPrimitives";
-import { useNavigateToBots, useNavigateToMainApp } from "./mainAppLocation";
-import { classifyBotStatus } from "./SidebarBotsSection";
-import { sidebarNavigationAreaForPathname, useSidebarNavigationLabels } from "./sidebarNavigation";
+import { RailIcon } from "./RailIcon";
+import { useNavigateToBots, useNavigateToMainApp, usePageInView } from "./mainAppLocation";
+import { useSidebarNavigationLabels } from "./sidebarNavigation";
 
 export const GLOBAL_NAVIGATION_RAIL_WIDTH_PX = 48;
 export const GLOBAL_NAVIGATION_RAIL_WIDTH = "calc(48px + env(safe-area-inset-left))";
 
 export type BotSidebarSection = "bots" | "tasks" | "routines";
+
+type BotRailStatus = "approval" | "answer" | "working";
 
 export function GlobalNavigationRail({
   botSection,
@@ -41,7 +37,7 @@ export function GlobalNavigationRail({
   readonly onBotSectionChange: (section: BotSidebarSection) => void;
 }) {
   const gt = useGT();
-  const location = useLocation();
+  const location = usePageInView((page) => page);
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const navigateToBots = useNavigateToBots();
@@ -56,7 +52,7 @@ export function GlobalNavigationRail({
       : serverEnvironment.botsLive({ environmentId: botsEnvironmentId, input: {} }),
   );
   const threadShells = useQuietThreadShells();
-  let botRailStatus: "approval" | "answer" | "working" | null = null;
+  let botRailStatus: BotRailStatus | null = null;
   if (botsEnvironmentId !== null && botsQuery.data !== null) {
     const tasksByBotId = new Map<BotId, BotTask[]>();
     for (const task of botsQuery.data.tasks) {
@@ -87,14 +83,10 @@ export function GlobalNavigationRail({
     readonly settings?: unknown;
   };
   const inBotsWorld = location.pathname === "/bots";
-  const navigationArea = sidebarNavigationAreaForPathname(location.pathname);
-  const usageActive = navigationArea === "usage";
-  const marketplaceActive = navigationArea === "marketplace";
-  const settingsActive = navigationArea === "settings";
   const tasksActive = inBotsWorld && botSection === "tasks";
   const routinesActive = inBotsWorld && botSection === "routines";
   const botsActive = inBotsWorld && !tasksActive && !routinesActive;
-  const codeActive = !inBotsWorld && !usageActive && !marketplaceActive && !settingsActive;
+  const activeEntry = inBotsWorld ? botSection : "code";
 
   const revealSecondarySidebar = () => {
     if (isMobile) setOpenMobile(true);
@@ -108,23 +100,29 @@ export function GlobalNavigationRail({
 
   const openCode = () => {
     revealSecondarySidebar();
-    if (!codeActive) void navigateToMainApp();
+    if (inBotsWorld) void navigateToMainApp();
   };
 
   const openBots = () => {
     onBotSectionChange("bots");
     revealSecondarySidebar();
-    if (botsActive) return;
     if (!inBotsWorld) {
       void navigateToBots();
+      return;
+    }
+    const environment =
+      typeof botsLocationSearch.environment === "string"
+        ? { environment: botsLocationSearch.environment }
+        : {};
+    // Pressed again while the bots are already in front, it goes back to everyone's home.
+    if (botsActive) {
+      if (botsLocationSearch.bot !== undefined) void navigate({ to: "/bots", search: environment });
       return;
     }
     void navigate({
       to: "/bots",
       search: {
-        ...(typeof botsLocationSearch.environment === "string"
-          ? { environment: botsLocationSearch.environment }
-          : {}),
+        ...environment,
         ...(typeof botsLocationSearch.bot === "string" ? { bot: botsLocationSearch.bot } : {}),
         ...(typeof botsLocationSearch.task === "string" ? { task: botsLocationSearch.task } : {}),
         ...(botsLocationSearch.create === true ? { create: true } : {}),
@@ -145,19 +143,10 @@ export function GlobalNavigationRail({
     if (!inBotsWorld) void navigateToBots();
   };
 
-  const openUsage = () => {
+  // Each of these opens a window over the page in view, so the marker stays on that page.
+  const openWindow = (to: "/usage" | "/marketplace" | "/settings") => () => {
     if (isMobile) setOpenMobile(false);
-    if (!usageActive) void navigate({ to: "/usage" });
-  };
-
-  const openMarketplace = () => {
-    if (isMobile) setOpenMobile(false);
-    if (!marketplaceActive) void navigate({ to: "/marketplace" });
-  };
-
-  const openSettings = () => {
-    if (isMobile) setOpenMobile(false);
-    if (!settingsActive) void navigate({ to: "/settings" });
+    void navigate({ to });
   };
 
   const homeButton = (
@@ -174,47 +163,44 @@ export function GlobalNavigationRail({
       style={{ width: GLOBAL_NAVIGATION_RAIL_WIDTH }}
       data-global-navigation-rail=""
     >
-      <div className="flex h-[var(--workspace-topbar-height)] w-full shrink-0 items-center justify-center border-b border-sidebar-border/70">
+      <SlidingHighlight
+        activeKey={activeEntry}
+        layoutKey={`${tasksAvailable}:${usageEntryVisible}:${reserveNativeControls}`}
+        fit="card"
+        className="segmented-thumb -z-10 rounded-xl border-0"
+      />
+      <div className="flex h-[var(--workspace-topbar-height)] w-full shrink-0 items-center justify-center">
         {reserveNativeControls ? null : homeButton}
       </div>
-      <div className="flex flex-col items-center gap-2 pt-2">
+      <div className="flex flex-col items-center gap-1 pt-1.5">
         {reserveNativeControls ? homeButton : null}
         <AgentInboxRail />
         <NavigationRailTooltipButton
-          active={codeActive}
+          active={!inBotsWorld}
+          highlightKey="code"
           label={navigationLabels.code}
           onClick={openCode}
         >
-          <CodeXmlIcon aria-hidden className="size-[1.125rem]" />
+          <RailIcon name="code" />
         </NavigationRailTooltipButton>
         <NavigationRailTooltipButton
           active={botsActive}
+          highlightKey="bots"
           label={navigationLabels.bots}
           onClick={openBots}
         >
-          <span className="relative flex size-[1.125rem] items-center justify-center">
-            <BotIcon aria-hidden className="size-[1.125rem]" />
-            {botRailStatus === "approval" ? (
+          <span className="relative flex" data-bot-rail-status={botRailStatus ?? undefined}>
+            <RailIcon name="bots" live={botRailStatus === "working"} />
+            {botRailStatus === "approval" || botRailStatus === "answer" ? (
+              // The light on its antenna, instead of one more dot beside it.
               <span
+                key={botRailStatus}
                 aria-hidden="true"
-                data-bot-rail-status="approval"
-                className="absolute -top-1 -right-1 size-2 rounded-full bg-warning ring-2 ring-sidebar-control-surface"
+                className={cn(
+                  "absolute -top-px left-1.75 size-1.5 rounded-full transition-[scale] duration-400 ease-spring-pop starting:scale-0 motion-reduce:transition-none",
+                  botRailStatus === "approval" ? "bg-warning" : "bg-info",
+                )}
               />
-            ) : botRailStatus === "answer" ? (
-              <span
-                aria-hidden="true"
-                data-bot-rail-status="answer"
-                className="absolute -top-1 -right-1 size-2 rounded-full bg-info ring-2 ring-sidebar-control-surface"
-              />
-            ) : botRailStatus === "working" ? (
-              <span
-                aria-hidden="true"
-                data-bot-rail-status="working"
-                className="absolute -top-1 -right-1 flex size-2 items-center justify-center"
-              >
-                <span className="absolute inset-0 rounded-full bg-success/55 animate-status-ping motion-reduce:hidden" />
-                <span className="relative size-2 rounded-full bg-success ring-2 ring-sidebar-control-surface" />
-              </span>
             ) : null}
           </span>
         </NavigationRailTooltipButton>
@@ -222,48 +208,50 @@ export function GlobalNavigationRail({
           <>
             <NavigationRailTooltipButton
               active={tasksActive}
+              highlightKey="tasks"
               label={navigationLabels.tasks}
               onClick={openTasks}
             >
-              <ListTodoIcon aria-hidden className="size-[1.125rem]" />
+              <RailIcon name="tasks" />
             </NavigationRailTooltipButton>
             <NavigationRailTooltipButton
               active={routinesActive}
+              highlightKey="routines"
               label={navigationLabels.routines}
               onClick={openRoutines}
             >
-              <CalendarClockIcon aria-hidden className="size-[1.125rem]" />
+              <RailIcon name="routines" />
             </NavigationRailTooltipButton>
           </>
         ) : null}
         {usageEntryVisible ? (
           <NavigationRailTooltipButton
-            active={usageActive}
+            opensDialog
             label={navigationLabels.usage}
-            onClick={openUsage}
+            onClick={openWindow("/usage")}
           >
-            <ChartNoAxesColumnIcon aria-hidden className="size-[1.125rem]" />
+            <RailIcon name="usage" />
           </NavigationRailTooltipButton>
         ) : null}
       </div>
       <div
-        className="mt-auto flex w-full flex-col items-center gap-2 border-t border-sidebar-border/70 pt-2"
+        className="mt-auto flex w-full flex-col items-center gap-1 pt-2"
         style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
       >
         {usageRailSlot}
         <NavigationRailTooltipButton
-          active={marketplaceActive}
+          opensDialog
           label={navigationLabels.marketplace}
-          onClick={openMarketplace}
+          onClick={openWindow("/marketplace")}
         >
-          <StoreIcon aria-hidden className="size-[1.125rem]" />
+          <RailIcon name="marketplace" />
         </NavigationRailTooltipButton>
         <NavigationRailTooltipButton
-          active={settingsActive}
+          opensDialog
           label={navigationLabels.settings}
-          onClick={openSettings}
+          onClick={openWindow("/settings")}
         >
-          <SettingsIcon aria-hidden className="size-[1.125rem]" />
+          <RailIcon name="settings" />
         </NavigationRailTooltipButton>
       </div>
     </nav>

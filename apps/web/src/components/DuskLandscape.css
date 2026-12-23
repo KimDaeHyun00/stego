@@ -2,7 +2,6 @@
   position: absolute;
   inset: 0;
   z-index: 0;
-  display: none;
   overflow: hidden;
   container-type: inline-size;
   pointer-events: none;
@@ -54,14 +53,6 @@
       var(--dusk-sky-low) 100%
     );
   background-repeat: no-repeat;
-}
-
-html[data-stego-dusk="true"] [data-stego-horizon="hero"] [data-stego-dusk-art] {
-  display: block;
-}
-
-html[data-stego-dusk="true"] [data-stego-horizon="hero"] > [data-stego-horizon-art] {
-  display: none;
 }
 
 [data-dusk-sun],
@@ -264,5 +255,50 @@ html[data-stego-frosted="true"] [data-stego-dusk-art] {
     --dusk-sun-edge: CanvasText;
     background-image: none;
     opacity: 0.42;
+  }
+}
+
+@keyframes dusk-land {
+  from {
+    opacity: 0;
+    translate: 0 16%;
+  }
+}
+
+@keyframes dusk-rise {
+  from {
+    opacity: 0;
+    translate: 0 90%;
+  }
+}
+
+@keyframes dusk-glow {
+  0%,
+  44%,
+  100% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  18% {
+    transform: scale(1.06);
+    animation-timing-function: ease-in-out;
+  }
+}
+
+/* The land comes up first and the sun rises behind it. Then the sun swells once in a while. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-dusk-scene] {
+    animation: dusk-land 1.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  [data-dusk-sun] {
+    animation: dusk-rise 2.4s cubic-bezier(0.16, 1, 0.3, 1) 0.25s backwards;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+
+  [data-dusk-sun] svg {
+    animation: dusk-glow 12s 2.8s infinite;
+    animation-play-state: var(--visible-animation-state, paused);
   }
 }

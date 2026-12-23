@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon, DownloadIcon, PenLineIcon, Trash2Icon } from "lucide-react";
+import { CopyIcon, DownloadIcon, PenLineIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { APP_BASE_NAME } from "../../branding";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
@@ -31,6 +31,9 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
+import { ChoiceCard, ChoiceCardText } from "../ui/choice-card";
+import { DialogPanel } from "../ui/dialog";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThemeImportDialog } from "./ThemeImportDialog";
@@ -548,7 +551,7 @@ export function ThemeLibrary({
 
   return (
     <div className="px-0.5 pb-1 pt-1 sm:px-0">
-      <div className="overflow-hidden rounded-xl border border-border/60 bg-card/40 shadow-xs/5">
+      <div className="overflow-hidden glass-panel rounded-xl">
         <section
           className="space-y-2.5 px-2.5 py-3 sm:px-4"
           aria-labelledby="appearance-mode-title"
@@ -579,7 +582,7 @@ export function ThemeLibrary({
             </SettingInfoDisclosure>
           </div>
 
-          <div className="rounded-lg border border-border/60 bg-muted/15 p-2">
+          <div className="rounded-lg glass-panel p-2">
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pb-2 text-xs">
               <span className="min-w-0 truncate font-medium text-foreground">
                 {shownPreview.title}
@@ -604,7 +607,7 @@ export function ThemeLibrary({
             ) : null}
           </div>
 
-          <div className="overflow-hidden rounded-lg border border-border/60 bg-background/35 py-0.5 *:not-first:border-t *:not-first:border-border/50">
+          <div className="overflow-hidden rounded-lg glass-panel py-0.5 *:not-first:border-t *:not-first:border-border/50">
             <ThemeLibraryRow
               activeModes={pickedModesFor(null)}
               actions={
@@ -821,53 +824,42 @@ export function ThemeLibrary({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {canRemoveCollection ? (
-            <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto px-6 pb-6 sm:grid-cols-2">
-              {removeDialogCollectionThemes.map((customTheme) => {
-                const checked = themeIdsToRemoveSet.has(customTheme.id);
-                const modes = getThemeModes(customTheme);
-                const checkboxId = `remove-theme-${customTheme.id}`;
-                return (
-                  <label
-                    className="group relative flex min-h-24 cursor-pointer items-center gap-3 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 has-checked:border-ring has-checked:bg-accent/20 hover:bg-muted/35"
-                    htmlFor={checkboxId}
-                    key={customTheme.id}
-                  >
-                    <span className="absolute right-2 top-2 inline-grid size-5 grid-cols-1 sm:size-4">
-                      <input
+            <DialogPanel>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {removeDialogCollectionThemes.map((customTheme) => {
+                  const checked = themeIdsToRemoveSet.has(customTheme.id);
+                  const modes = getThemeModes(customTheme);
+                  return (
+                    <ChoiceCard key={customTheme.id} render={<label />}>
+                      <ThemeWireframe
+                        className="h-14 w-24 shrink-0"
+                        panes={panesForTheme(customTheme)}
+                      />
+                      <ChoiceCardText
+                        title={customTheme.label}
+                        detail={
+                          <span className="flex items-center gap-1">
+                            {modes.includes("light") ? <T>Light</T> : null}
+                            {modes.length > 1 ? <span aria-hidden>+</span> : null}
+                            {modes.includes("dark") ? <T>Dark</T> : null}
+                          </span>
+                        }
+                      />
+                      <Checkbox
                         checked={checked}
-                        className="col-start-1 row-start-1 size-full appearance-none rounded-sm border border-input bg-background outline-none checked:border-primary checked:bg-primary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring checked:focus-visible:inset-ring-3 checked:focus-visible:inset-ring-background dark:not-checked:bg-input/32 forced-colors:appearance-auto"
-                        id={checkboxId}
-                        name="themes-to-remove"
-                        type="checkbox"
-                        onChange={(event) => {
-                          const shouldRemove = event.currentTarget.checked;
+                        onCheckedChange={(shouldRemove) =>
                           setThemeIdsToRemove((current) =>
                             shouldRemove
                               ? [...current, customTheme.id]
                               : current.filter((themeId) => themeId !== customTheme.id),
-                          );
-                        }}
+                          )
+                        }
                       />
-                      <CheckIcon className="pointer-events-none col-start-1 row-start-1 size-3.5 shrink-0 self-center justify-self-center stroke-primary-foreground opacity-0 group-has-checked:opacity-100 sm:size-3" />
-                    </span>
-                    <ThemeWireframe
-                      className="h-14 w-24 shrink-0"
-                      panes={panesForTheme(customTheme)}
-                    />
-                    <span className="min-w-0 flex-1 pr-5">
-                      <span className="block truncate text-sm font-medium text-foreground">
-                        {customTheme.label}
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                        {modes.includes("light") ? <T>Light</T> : null}
-                        {modes.length > 1 ? <span aria-hidden>+</span> : null}
-                        {modes.includes("dark") ? <T>Dark</T> : null}
-                      </span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+                    </ChoiceCard>
+                  );
+                })}
+              </div>
+            </DialogPanel>
           ) : null}
           <AlertDialogFooter>
             <AlertDialogClose render={<Button variant="outline" />}>

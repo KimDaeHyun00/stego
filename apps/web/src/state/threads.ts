@@ -167,8 +167,23 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
   }).pipe(Atom.withLabel("web-running-thread-keep-alive"));
 }
 
+const localEnvironmentIdsAtom = createLocalKeepAliveEnvironmentIdsAtom(
+  environmentCatalog.catalogValueAtom,
+);
+
+/** How many threads the servers this app runs are working on. They stop with the app. */
+export const localRunningThreadCountAtom = Atom.make((get) => {
+  let count = 0;
+  for (const environmentId of get(localEnvironmentIdsAtom)) {
+    for (const thread of get(environmentThreadShells.environmentThreadsAtom(environmentId))) {
+      if (isRunning(thread.status)) count += 1;
+    }
+  }
+  return count;
+}).pipe(Atom.withLabel("web-local-running-thread-count"));
+
 export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
-  environmentIdsAtom: createLocalKeepAliveEnvironmentIdsAtom(environmentCatalog.catalogValueAtom),
+  environmentIdsAtom: localEnvironmentIdsAtom,
   threadsAtom: environmentThreadShells.environmentThreadsAtom,
   stateAtom: environmentThreads.stateAtom,
 });

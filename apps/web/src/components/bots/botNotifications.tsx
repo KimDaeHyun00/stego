@@ -1,8 +1,8 @@
 import { msg } from "gt-react";
 import type { AnyRouter } from "@tanstack/react-router";
-import type { EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { truncate } from "@stego-dev/shared/String";
 import type { AtomRegistry } from "effect/reactivity";
-import { ShieldQuestionIcon, MessageCircleQuestionIcon } from "lucide-react";
 
 import { m } from "../../i18n/messages";
 import { getClientSettings, subscribeClientSettings } from "../../hooks/useSettings";
@@ -11,6 +11,8 @@ import { serverEnvironment } from "../../state/server";
 import { pendingBotRequests } from "../../state/bots";
 import { hasDesktopNotifications, setNotificationBadge } from "../../threadNotifications";
 import { toastManager } from "../ui/toast";
+import { BotAvatar } from "./BotAvatar";
+import { taskTitle } from "./BotConversation.logic";
 
 type RequestKind = "approval" | "answer";
 
@@ -55,18 +57,20 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
 
   const announce = (input: {
     readonly environmentId: EnvironmentId;
-    readonly botId: string;
-    readonly taskId: string;
-    readonly botName: string;
+    readonly bot: Bot;
+    readonly task: BotTask;
+    readonly title: string;
     readonly kind: RequestKind;
   }): (() => void) => {
-    const title = input.kind === "approval" ? m(msg("Approval needed")) : m(msg("Answer needed"));
+    const { bot } = input;
+    const taskId = input.task.id;
+    const ask = input.kind === "approval" ? m(msg("Approval needed")) : m(msg("Answer needed"));
     const openBot = () => {
       window.focus();
       void window.desktopBridge?.revealWindow().catch(() => undefined);
       void router.navigate({
         to: "/bots",
-        search: { environment: input.environmentId, bot: input.botId, task: input.taskId },
+        search: { environment: input.environmentId, bot: bot.id, task: taskId },
       });
     };
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
@@ -74,20 +78,21 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
     if (
       inAppNotificationsEnabled &&
       focused &&
-      !viewingExactTask(input.environmentId, input.botId, input.taskId)
+      !viewingExactTask(input.environmentId, bot.id, taskId)
     ) {
       const toastId = toastManager.add({
-        type: "warning",
-        title,
-        description: input.botName,
+        type: input.kind === "approval" ? "warning" : "info",
+        title: `${bot.name} · ${ask}`,
+        description: input.title,
         data: {
           hideCopyButton: true,
-          leadingIcon:
-            input.kind === "approval" ? (
-              <ShieldQuestionIcon aria-hidden className="size-4 text-warning-foreground" />
-            ) : (
-              <MessageCircleQuestionIcon aria-hidden className="size-4 text-info-foreground" />
-            ),
+          leadingIcon: (
+            <BotAvatar
+              hue={bot.avatarHue}
+              face="asking"
+              className="size-6 shrink-0 -translate-x-1"
+            />
+          ),
         },
         actionProps: {
           children: m(msg("Open bot")),
@@ -105,8 +110,11 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
       return () => {};
     }
     try {
-      const notification = new Notification(title, { body: input.botName, silent: true });
-      const badgeKey = JSON.stringify([input.environmentId, input.botId, input.taskId, input.kind]);
+      const notification = new Notification(`${bot.name} · ${ask}`, {
+        body: input.title,
+        silent: true,
+      });
+      const badgeKey = JSON.stringify([input.environmentId, bot.id, taskId, input.kind]);
       desktopBadgeKeys.add(badgeKey);
       setNotificationBadge(desktopBadgeKeys.size, "bots");
       notification.addEventListener("click", () => {
@@ -131,10 +139,9 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
     const result = registry.get(serverEnvironment.botsLive({ environmentId, input: {} }));
     const snapshot = result._tag === "Success" ? result.value : null;
     if (snapshot === null) return;
-    const archivedBotIds = new Set(
-      snapshot.bots.filter((bot) => bot.archivedAt !== null).map((bot) => bot.id as string),
+    const activeBots = new Map(
+      snapshot.bots.filter((bot) => bot.archivedAt === null).map((bot) => [bot.id as string, bot]),
     );
-    const botNameById = new Map(snapshot.bots.map((bot) => [bot.id as string, bot.name]));
     const liveIdentities = new Set<string>();
     const tasksByBot = new Map<string, (typeof snapshot.tasks)[number][]>();
     for (const task of snapshot.tasks) {
@@ -143,9 +150,8 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
       else tasksByBot.set(task.botId as string, [task]);
     }
     for (const [botId, tasks] of tasksByBot) {
-      if (archivedBotIds.has(botId)) continue;
-      const botName = botNameById.get(botId);
-      if (botName === undefined) continue;
+      const bot = activeBots.get(botId);
+      if (bot === undefined) continue;
       // Resolution is per-bot truth: an answered question or decided plan never lingers.
       for (const task of pendingBotRequests(tasks)) {
         const kind = requestKind(task);
@@ -154,9 +160,9 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
         if (announced.has(identity)) continue;
         const dismiss = announce({
           environmentId,
-          botId,
-          taskId: task.id,
-          botName,
+          bot,
+          task,
+          title: truncate(taskTitle(task, snapshot.tasks), 120),
           kind,
         });
         announced.set(identity, dismiss);

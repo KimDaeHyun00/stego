@@ -10,6 +10,7 @@ import {
   BotTaskId,
   EnvironmentId,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -139,8 +140,16 @@ function build(input: {
         tasks: input.tasks ?? [],
       },
     ],
-    providerNames: new Map([
-      [environmentId, new Map([[String(providerInstanceId), "Codex main"]])],
+    providers: new Map([
+      [
+        environmentId,
+        new Map([
+          [
+            String(providerInstanceId),
+            { driverKind: ProviderDriverKind.make("codex"), displayName: "Codex main" },
+          ],
+        ]),
+      ],
     ]),
     environmentLabels: new Map(),
     delegatedUnderParent: input.delegatedUnderParent ?? new Set(),

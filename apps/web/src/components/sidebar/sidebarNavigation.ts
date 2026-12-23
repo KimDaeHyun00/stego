@@ -1,6 +1,6 @@
 import { useGT } from "gt-react";
 
-export type SidebarNavigationArea =
+type SidebarNavigationArea =
   | "code"
   | "bots"
   | "tasks"
@@ -8,14 +8,6 @@ export type SidebarNavigationArea =
   | "usage"
   | "marketplace"
   | "settings";
-
-export function sidebarNavigationAreaForPathname(pathname: string): SidebarNavigationArea {
-  if (pathname === "/bots") return "bots";
-  if (pathname === "/usage") return "usage";
-  if (pathname === "/marketplace") return "marketplace";
-  if (pathname === "/settings" || pathname.startsWith("/settings/")) return "settings";
-  return "code";
-}
 
 export function useSidebarNavigationLabels(): Readonly<Record<SidebarNavigationArea, string>> {
   const gt = useGT();

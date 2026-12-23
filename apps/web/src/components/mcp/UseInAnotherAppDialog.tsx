@@ -55,6 +55,7 @@ import { CommandBlock } from "../CommandBlock";
 import { AccessOption, accessConfig } from "../auth/ConnectAgentSurface";
 import { useAccessEnvironment } from "../settings/useAccessEnvironment";
 import { Button } from "../ui/button";
+import { ChoiceCard, ChoiceCardMark, ChoiceCardText } from "../ui/choice-card";
 import { Dialog } from "../ui/dialog";
 import { RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
@@ -64,7 +65,13 @@ import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
 
-export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
+export function UseInAnotherAppDialog({
+  requested,
+  appId,
+}: {
+  readonly requested: EnvironmentId | null;
+  readonly appId: string | null;
+}) {
   const { environment, label } = useAccessEnvironment(requested);
   const gt = useGT();
   const title = `${gt`Use Stego in another app (MCP)`} · ${label ?? "Stego"}`;
@@ -72,7 +79,12 @@ export function UseInAnotherAppDialog({ requested }: { readonly requested: Envir
     <Dialog open onOpenChange={(open) => (open ? undefined : closeUseInAnotherApp())}>
       <WizardPopup>
         {environment !== null && hasCloudPublicConfig() ? (
-          <Wizard key={environment.environmentId} environment={environment} title={title} />
+          <Wizard
+            key={environment.environmentId}
+            environment={environment}
+            title={title}
+            initialApp={MCP_APPS.find((app) => app.id === appId) ?? null}
+          />
         ) : (
           <>
             <WizardHeader title={title} />
@@ -104,25 +116,28 @@ type Choice = McpApp | "other";
 function Wizard({
   environment,
   title,
+  initialApp,
 }: {
   readonly environment: EnvironmentPresentation;
   readonly title: string;
+  readonly initialApp: McpApp | null;
 }) {
   const gt = useGT();
   const m = useMessages();
   const gate = useGate(environment);
   const levels = useGrantableLevels(environment);
-  const [step, setStep] = useState<Step>(0);
-  const [choice, setChoice] = useState<Choice | null>(null);
-  const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
-  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
-  const open = gate.gate.kind === "open";
   // The level is picked on the sign-in page, so the wizard neither asks for it nor needs a code.
   const hostedApproval =
     environment.serverConfig?.environment.capabilities.mcpHostedApproval === true;
+  const afterApp: Step = hostedApproval ? 2 : 1;
+  const [step, setStep] = useState<Step>(initialApp === null ? 0 : afterApp);
+  const [choice, setChoice] = useState<Choice | null>(initialApp);
+  const [picked, setPicked] = useState<AuthMcpClientAccess | null>(null);
+  const access = picked ?? DEFAULT_LEVELS.find((level) => levels.get(level) === undefined) ?? null;
+  const open = gate.gate.kind === "open";
   const steps = hostedApproval ? HOSTED_APPROVAL_STEPS : STEPS;
   const shownStep = hostedApproval && step === 2 ? 1 : step;
-  const next = () => setStep(step === 0 ? (hostedApproval ? 2 : 1) : 2);
+  const next = () => setStep(step === 0 ? afterApp : 2);
   const levelsHeading =
     choice === null || choice === "other"
       ? gt`What can the app do?`
@@ -156,7 +171,6 @@ function Wizard({
                 <AccessOption
                   key={level}
                   access={level}
-                  selected={level === access}
                   disabledReason={levels.get(level)}
                   description={
                     level === "full-access"
@@ -529,12 +543,11 @@ function AppStep({
       </h3>
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
         {MCP_APPS.filter((app) => !app.hidden).map((app) => (
-          <button
+          <ChoiceCard
             key={app.id}
-            type="button"
+            layout="tile"
             aria-pressed={choice === app}
             onClick={() => onChoose(app)}
-            className="flex min-w-0 flex-col items-center gap-2 rounded-lg border border-transparent px-1 py-3 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/8"
           >
             <img
               src={app.logo}
@@ -544,17 +557,13 @@ function AppStep({
             <span className="max-w-full truncate whitespace-nowrap text-xs font-medium">
               {app.name}
             </span>
-          </button>
+          </ChoiceCard>
         ))}
       </div>
-      <button
-        type="button"
-        aria-pressed={choice === "other"}
-        onClick={() => onChoose("other")}
-        className="w-full rounded-lg border border-border px-3 py-2.5 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:border-primary aria-pressed:bg-primary/8"
-      >
-        <T>Something else…</T>
-      </button>
+      <ChoiceCard aria-pressed={choice === "other"} onClick={() => onChoose("other")}>
+        <ChoiceCardText title={<T>Something else…</T>} />
+        <ChoiceCardMark />
+      </ChoiceCard>
     </section>
   );
 }
@@ -815,7 +824,7 @@ function CopyRow({ label, value }: { readonly label: string; readonly value: str
   });
   const gt = useGT();
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
+    <div className="flex min-w-0 items-center gap-2 rounded-lg glass-panel px-3 py-2">
       <span className="shrink-0 text-xs text-muted-foreground">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-sm">{value}</span>
       <Button

@@ -2,6 +2,17 @@
 @layer theme, base, clerk, components, utilities;
 @import "tailwindcss";
 
+/* Hangul only, so Latin text keeps Inter and nobody else downloads it. Pretendard is drawn to sit
+   beside Inter, where Windows would fill in Malgun Gothic: wider, and without real weights. */
+@font-face {
+  font-family: "Pretendard Variable";
+  font-style: normal;
+  font-weight: 45 920;
+  font-display: swap;
+  src: url("./assets/fonts/PretendardVariable.woff2") format("woff2-variations");
+  unicode-range: U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7AF, U+D7B0-D7FF;
+}
+
 /* Resizing changes this value every frame. Only width consumers opt into inheriting it. */
 @property --resizable-width {
   syntax: "<length>";
@@ -107,7 +118,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    * Compact UI geometry. Keep these values semantic so sidebar, palette,
    * tooltip, and toolbar controls cannot quietly drift apart.
    */
-  --control-radius: 0.5rem;
+  --control-radius: 0.625rem;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
@@ -128,7 +139,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --glass-opacity: 80%;
   --glass-saturation: 1.14;
   --desktop-window-right-resize-inset: 0px;
-  --workspace-topbar-height: 52px;
+  /* The window's own title row. A pane that starts lower has a shorter header, so that everything
+     in the row shares one centre line (see the glass workspace). */
+  --window-bar-height: 52px;
+  --workspace-topbar-height: var(--window-bar-height);
   --workspace-controls-top: 0px;
   --workspace-titlebar-control-size: 2rem;
   --workspace-titlebar-control-gap: 0.75rem;
@@ -150,6 +164,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --workspace-gutter: 0.75rem;
   --workspace-gutter-start: calc(env(safe-area-inset-left) + var(--workspace-gutter));
   --workspace-gutter-end: calc(env(safe-area-inset-right) + var(--workspace-gutter));
+  /* A scrolling page keeps a scrollbar's width free on both sides, so its own margin is that
+     much smaller. The content then starts right under the page's title. */
+  --workspace-page-gutter: calc(var(--workspace-gutter) - var(--app-scrollbar-width));
 
   @variant sm {
     --workspace-gutter: 1.25rem;
@@ -168,7 +185,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 .wco {
   --native-titlebar-height: env(titlebar-area-height, 0px);
-  --workspace-topbar-height: max(40px, env(titlebar-area-height, 52px));
+  --window-bar-height: max(40px, env(titlebar-area-height, 52px));
   --workspace-controls-top: env(titlebar-area-y, 0px);
   --workspace-controls-left: calc(env(titlebar-area-x, 0px) + var(--workspace-controls-left-inset));
   --workspace-controls-right: calc(
@@ -183,12 +200,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    the variables and Settings -> Appearance can override them at runtime. The
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
-  --color-stego-cobalt: #438cff;
-  --color-stego-highlight: #8fd8ff;
-  --color-stego-fringe-red: #2f7df6;
-  --color-stego-fringe-mint: #38c8f0;
   --font-sans:
-    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, "Inter Variable", "Pretendard Variable", "Segoe UI",
+    system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
@@ -212,10 +226,66 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* Damped springs for things that arrive in a conversation. spring overshoots by
+     under 4%; spring-pop is for small marks only, where a bounce reads as life. */
+  --ease-spring: linear(
+    0,
+    0.039,
+    0.134,
+    0.258,
+    0.393,
+    0.524,
+    0.644,
+    0.748,
+    0.833,
+    0.901,
+    0.952,
+    0.989,
+    1.013,
+    1.028,
+    1.036,
+    1.038,
+    1.037,
+    1.034,
+    1.029,
+    1.024,
+    1.019,
+    1.014,
+    1
+  );
+  --ease-spring-pop: linear(
+    0,
+    0.05,
+    0.174,
+    0.341,
+    0.522,
+    0.697,
+    0.851,
+    0.975,
+    1.066,
+    1.125,
+    1.156,
+    1.163,
+    1.153,
+    1.131,
+    1.104,
+    1.074,
+    1.046,
+    1.021,
+    1.002,
+    0.988,
+    0.979,
+    0.974,
+    0.974,
+    0.975,
+    0.979,
+    0.984,
+    1
+  );
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
-  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
-  --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --shadow-composer: 0 1px 2px rgb(23 44 76 / 6%), 0 12px 32px -14px rgb(23 44 76 / 20%);
+  --shadow-composer-dark: 0 1px 2px rgb(0 0 0 / 36%), 0 18px 40px -20px rgb(0 0 0 / 80%);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -251,8 +321,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
   /* One-off arrivals in a workflow run's timeline; nothing here loops. */
   --animate-step-in: step-in 180ms ease-out;
-  --animate-step-ping: step-ping 520ms ease-out;
-  --animate-check-draw: check-draw 200ms ease-out;
+  /* A label that takes the place of another one, such as a bot's next step. */
+  --animate-label-in: label-in 260ms var(--ease-drawer);
+  /* A character that was just picked; the keyframes live with the character. */
+  --animate-hop: stego-hop 900ms ease-out;
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -288,6 +360,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-secondary-foreground: var(--contrast-secondary-foreground);
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-glyph: var(--primary-glyph);
   --color-primary: var(--primary);
   --color-popover-foreground: var(--contrast-popover-foreground);
   --color-popover: var(--popover);
@@ -301,6 +374,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-message-action: var(--message-action);
   --color-message-action-foreground: var(--message-action-foreground);
   --color-message-action-hover: var(--message-action-hover);
+  /* The bot's own color; see the bot-tone utility. */
+  --color-bot: var(--bot-accent, var(--primary));
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--contrast-sidebar-foreground);
   --color-sidebar-muted-foreground: var(--contrast-sidebar-muted-foreground);
@@ -373,19 +448,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       translate: 0 4px;
     }
   }
-  @keyframes step-ping {
+  @keyframes label-in {
     from {
-      opacity: 0.55;
-      scale: 0.7;
-    }
-    to {
       opacity: 0;
-      scale: 1.45;
-    }
-  }
-  @keyframes check-draw {
-    from {
-      stroke-dashoffset: 12;
+      translate: 0 0.35em;
     }
   }
   @keyframes status-ping {
@@ -401,6 +467,131 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     100% {
       opacity: 0;
       scale: 2;
+    }
+  }
+}
+
+/* A bot's accent, from the hue its owner picked with the character. Lightness and chroma are
+   fixed per theme so every hue keeps readable contrast on the canvas. */
+@utility bot-tone {
+  --bot-accent: oklch(from hsl(var(--bot-hue, 217) 85% 55%) 0.5 0.13 h);
+
+  @variant dark {
+    --bot-accent: oklch(from hsl(var(--bot-hue, 217) 85% 55%) 0.8 0.11 h);
+  }
+}
+
+@keyframes matrix-wave {
+  0%,
+  34%,
+  100% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  12% {
+    opacity: 1;
+    animation-timing-function: ease-in-out;
+  }
+}
+
+/* One diagonal of the inbox's mark, its dots drawn larger, lighting up as the wave reaches it.
+   `--matrix-step` counts the diagonals the wave has crossed before this one. Like every loop
+   below it runs on the compositor and only moves while an observed ancestor is on screen. */
+@utility matrix-wave {
+  opacity: 0;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: matrix-wave 2.8s infinite;
+    animation-delay: calc(var(--matrix-step, 0) * 120ms);
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+
+@keyframes flow-across {
+  0% {
+    translate: var(--flow-x1) 0;
+  }
+  50%,
+  100% {
+    translate: var(--flow-x2) 0;
+  }
+}
+
+@keyframes flow-over {
+  0% {
+    transform: translateY(var(--flow-y1));
+    animation-timing-function: cubic-bezier(0.5, 0, 0.5, 1);
+  }
+  50%,
+  100% {
+    transform: translateY(var(--flow-y2));
+  }
+}
+
+@keyframes flow-show {
+  0%,
+  50%,
+  100% {
+    opacity: 0;
+  }
+  6%,
+  44% {
+    opacity: 1;
+  }
+}
+
+/* What travels along a line (FlowLine.tsx). `offset-path` would hold the main thread on every
+   frame, so it crosses at one speed and climbs with an easing that is the bend of the line. */
+@utility flow-dot {
+  opacity: 0;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation:
+      flow-across 2.2s linear infinite,
+      flow-over 2.2s linear infinite,
+      flow-show 2.2s linear infinite;
+    animation-play-state: var(--visible-animation-state, paused);
+  }
+}
+
+/* The day label over a chat. Pinned to the top it covers a message, so there it only shows while
+   the reader scrolls through older ones. */
+@utility day-heading {
+  container-type: scroll-state;
+
+  & > * {
+    transition: opacity 150ms ease-out;
+  }
+
+  @container scroll-state(stuck: top) {
+    & > * {
+      opacity: 0;
+      transition: opacity 400ms ease-out;
+    }
+
+    [data-browsing] & > * {
+      opacity: 1;
+      transition: opacity 150ms ease-out;
+    }
+  }
+}
+
+/* The writing point at the end of a reply that is still streaming. */
+@utility reply-caret {
+  & .chat-markdown > :is(p, h1, h2, h3, h4, blockquote):last-child::after,
+  & .chat-markdown > :is(ul, ol):last-child > li:last-child::after {
+    content: "";
+    display: inline-block;
+    width: 0.5em;
+    height: 0.5em;
+    margin-inline-start: 0.4em;
+    border-radius: 9999px;
+    background: var(--color-bot);
+    vertical-align: 0.08em;
+
+    @media (prefers-reduced-motion: no-preference) {
+      animation: status-pulse 1.2s infinite;
+      animation-play-state: var(--visible-animation-state, paused);
     }
   }
 }
@@ -492,59 +683,244 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border-color: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
-    var(--foreground) var(--appearance-contrast-border-boost)
-  );
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(
-      in srgb,
-      color-mix(in srgb, var(--color-white) 8%, transparent),
-      var(--foreground) var(--appearance-contrast-border-boost)
-    );
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
+  background-color: color-mix(in srgb, var(--glass-sheet) var(--glass-opacity), transparent);
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent 10rem);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.75)) saturate(1.5);
+  backdrop-filter: blur(calc(var(--glass-blur) * 1.75)) saturate(1.5);
+  border-color: var(--glass-line);
+  box-shadow:
+    inset 0 1px 0 var(--glass-lit),
+    var(--glass-float-drop);
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
+    background-color: var(--popover) !important;
   }
 }
 
 @utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--background) 50%, transparent);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 
   @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
+    background: color-mix(in srgb, var(--background) 40%, transparent);
   }
 }
 
+/* A menu, popover, tooltip or toast: the page shows through, blurred, under a lit top edge. */
 @utility dropdown-glass {
-  background: color-mix(
+  border: 1px solid var(--glass-line);
+  background-color: color-mix(
     in srgb,
     var(--popover) 18%,
     color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
   );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  border: 1px solid
-    color-mix(
-      in srgb,
-      color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
-      var(--foreground) var(--appearance-contrast-border-boost)
-    );
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent 7rem);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.75)) saturate(1.6);
+  backdrop-filter: blur(calc(var(--glass-blur) * 1.75)) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 var(--glass-lit),
+    var(--glass-float-drop);
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
+    background-color: var(--popover) !important;
+  }
+}
+
+/* A control you press: buttons, select triggers, chips. Shadows go through Tailwind's slots so a
+   focus ring still composes. */
+@utility glass-control {
+  border: 1px solid var(--glass-line);
+  background-color: var(--glass-fill);
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent);
+  background-origin: border-box;
+  --tw-inset-shadow: inset 0 1px 0 var(--glass-lit);
+  --tw-shadow: var(--glass-drop);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--glass-fill-hover);
+    }
+  }
+
+  &:is(:active, [data-pressed], [data-popup-open], [aria-pressed="true"]) {
+    background-color: var(--glass-fill-pressed);
+  }
+}
+
+/* What was picked, whatever it was picked from. */
+@utility glass-picked {
+  border-color: color-mix(in srgb, var(--primary) 70%, transparent);
+  background-color: color-mix(in srgb, var(--primary) 11%, transparent);
+
+  @media (forced-colors: active) {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* One of a few things to pick, as a card or a chip. A radio, a pressed button and a label around a
+   checked box all show it the same way. */
+@utility glass-choice {
+  @apply glass-control;
+
+  &:is([aria-checked="true"], [aria-pressed="true"], :has(> [data-checked])) {
+    @apply glass-picked;
+  }
+}
+
+/* One of many small things in a grid, such as characters, icons and emoji: flat until it is picked. */
+@utility glass-cell {
+  border: 1px solid transparent;
+
+  @media (hover: hover) {
+    &:where(:not(:disabled)):hover {
+      background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+    }
+  }
+
+  &:is([aria-checked="true"], [aria-pressed="true"]) {
+    @apply glass-picked;
+  }
+}
+
+/* The prompt box and what docks onto it. A conversation scrolls under it, so this one is blurred. */
+@utility composer-glass {
+  background-color: color-mix(
+    in srgb,
+    var(--chat-composer-glass-surface) var(--glass-opacity),
+    transparent
+  );
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent 5rem);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.4);
+  backdrop-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.4);
+
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background-color: var(--chat-composer-glass-surface);
+  }
+}
+
+/* A place to type: the same sheet, set slightly into the page. */
+@utility glass-field {
+  border: 1px solid var(--glass-line);
+  background-color: var(--glass-well);
+  --tw-inset-shadow: inset 0 1px 2px var(--glass-shade);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+
+  @media (hover: hover) {
+    &:hover {
+      border-color: color-mix(in srgb, var(--foreground) 9%, var(--glass-line));
+    }
+  }
+}
+
+/* For a field put together from parts: whichever part has the focus, the whole field shows it. */
+@utility glass-field-focus {
+  transition:
+    border-color 150ms ease-out,
+    box-shadow 150ms ease-out;
+
+  &:focus-within {
+    border-color: color-mix(in srgb, var(--ring) 80%, transparent);
+    --tw-ring-shadow: inset 0 0 0 3px color-mix(in srgb, var(--ring) 18%, transparent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+
+/* A card or a group of rows. It rests on the page, so it has no drop and no blur. */
+@utility glass-panel {
+  border: 1px solid var(--glass-line-soft);
+  background-color: var(--glass-panel);
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent 5rem);
+  background-origin: border-box;
+  --tw-inset-shadow: inset 0 1px 0 color-mix(in srgb, var(--glass-lit) 55%, transparent);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* The raised piece of a segmented control. */
+@utility segmented-thumb {
+  border-radius: var(--radius-md);
+  background-color: var(--glass-raised);
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-line-soft),
+    inset 0 1px 0 var(--glass-lit),
+    var(--glass-drop);
+}
+
+/* The groove it slides in. A toggle group marks its pressed segment by itself; where the browser
+   can anchor to it, one piece travels there instead of two blinking. */
+@utility segmented-track {
+  position: relative;
+  isolation: isolate;
+  background-color: color-mix(in srgb, var(--foreground) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 4%, transparent);
+
+  & > [data-slot="toggle"][data-pressed] {
+    @apply segmented-thumb;
+  }
+
+  @supports (anchor-scope: --segment) {
+    &:not([data-multiple]) {
+      anchor-scope: --segment;
+
+      & > [data-slot="toggle"][data-pressed] {
+        anchor-name: --segment;
+        background: none;
+        box-shadow: none;
+      }
+
+      &::before {
+        @apply segmented-thumb;
+        content: "";
+        position: absolute;
+        position-anchor: --segment;
+        top: anchor(top);
+        left: anchor(left);
+        z-index: -1;
+        width: anchor-size(width);
+        height: anchor-size(height);
+        transition:
+          left 300ms cubic-bezier(0.32, 0.72, 0, 1),
+          width 300ms cubic-bezier(0.32, 0.72, 0, 1);
+
+        @media (prefers-reduced-motion: reduce) {
+          transition: none;
+        }
+      }
+    }
+  }
+}
+
+/* The same light on a solid colour, for the one button that acts. Bring the colour as a bg class. */
+@utility solid-lit {
+  background-image: linear-gradient(
+    to bottom,
+    rgb(255 255 255 / 16%),
+    transparent 55%,
+    rgb(0 0 0 / 6%)
+  );
+  background-origin: border-box;
+  --tw-inset-shadow: inset 0 1px 0 rgb(255 255 255 / 26%);
+  --tw-shadow: 0 1px 2px rgb(0 0 0 / 26%);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+
+  /* Nothing to press: the light goes off with it. */
+  &:is(:disabled, [aria-disabled="true"]) {
+    background-image: none;
+    --tw-inset-shadow: 0 0 #0000;
+    --tw-shadow: 0 0 #0000;
   }
 }
 
@@ -1073,14 +1449,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       color-mix(in srgb, var(--contrast-muted-foreground) 22%, transparent)
         var(--settings-slider-fill-position) 100%
     );
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-border) 55%, transparent);
+    box-shadow: inset 0 1px 1px var(--glass-shade);
   }
 
   .settings-slider::-moz-range-track {
     height: 0.375rem;
     border-radius: 9999px;
     background: color-mix(in srgb, var(--contrast-muted-foreground) 22%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-border) 55%, transparent);
+    box-shadow: inset 0 1px 1px var(--glass-shade);
   }
 
   .settings-slider::-moz-range-progress {
@@ -1094,10 +1470,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     width: 1rem;
     height: 1rem;
     margin-top: -0.3125rem;
-    border: 2px solid var(--primary);
+    border: 0;
     border-radius: 9999px;
-    background: var(--background);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
+    background: #ffffff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 14%),
+      0 1px 3px rgb(0 0 0 / 28%);
     transition:
       transform 120ms ease,
       box-shadow 120ms ease;
@@ -1106,10 +1484,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   .settings-slider::-moz-range-thumb {
     width: 1rem;
     height: 1rem;
-    border: 2px solid var(--primary);
+    border: 0;
     border-radius: 9999px;
-    background: var(--background);
-    box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
+    background: #ffffff;
+    box-shadow:
+      0 0 0 0.5px rgb(0 0 0 / 14%),
+      0 1px 3px rgb(0 0 0 / 28%);
     transition:
       transform 120ms ease,
       box-shadow 120ms ease;
@@ -1117,12 +1497,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   .settings-slider:hover::-webkit-slider-thumb {
     transform: scale(1.08);
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--contrast-foreground) 20%, transparent);
   }
 
   .settings-slider:hover::-moz-range-thumb {
     transform: scale(1.08);
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--contrast-foreground) 20%, transparent);
   }
 
   .settings-slider:active::-webkit-slider-thumb {
@@ -1204,45 +1582,51 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
-  --background: #f4f7fb;
-  --app-chrome-background: var(--background);
-  --toolbar-background: #f4f7fb;
+  --radius: 0.625rem;
+  --background: #fafcfe;
+  --app-chrome-background: #e9eff6;
+  --toolbar-background: var(--background);
   --toolbar-foreground: #17202c;
-  --toolbar-border: #d7e1ea;
+  --toolbar-border: rgb(23 44 76 / 12%);
   --toolbar-control: #fbfdff;
   --toolbar-control-foreground: #17202c;
   --toolbar-control-hover: #e7eef6;
-  --surface-raised: #f8fbfe;
+  --surface-raised: #ffffff;
   --foreground: #17202c;
-  --card: #fbfdff;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --popover: #fbfdff;
+  --popover: #ffffff;
   --popover-foreground: var(--foreground);
   --primary: #438cff;
   --primary-foreground: #07111f;
-  --secondary: #e9eff6;
+  /* A mark on a solid control: a check, a radio's dot, the knob of a switch. */
+  --primary-glyph: #ffffff;
+  /* Fills and lines are the ink at low strength, so they sit on any surface without a colour of
+     their own. */
+  --secondary: rgb(23 44 76 / 7%);
   --secondary-foreground: #17202c;
-  --muted: #edf2f7;
+  --muted: rgb(23 44 76 / 5%);
   --muted-foreground: #596676;
   --placeholder: #667389;
   --secondary-label: #596676;
   --icon-muted: #596676;
-  /* One step past the accent, so a user turn stands off the near-white canvas. */
-  --message-surface: #e7eef6;
+  /* A user turn stands off the near-white canvas. */
+  --message-surface: rgb(23 44 76 / 7%);
   --message-foreground: var(--foreground);
-  --message-action: var(--primary);
-  --message-action-foreground: var(--primary-foreground);
-  --message-action-hover: #2f7df6;
-  --accent: #dbeaff;
-  --accent-foreground: #123f7d;
-  --error: #fb2c36;
+  /* The one solid button of a screen is ink, not blue: blue is for what is selected, focused or
+     linked. Custom themes bring their own action colour. */
+  --message-action: #17202c;
+  --message-action-foreground: #fafcfe;
+  --message-action-hover: #2a3645;
+  --accent: rgb(23 44 76 / 7%);
+  --accent-foreground: #17202c;
+  --error: #e7000b;
   --error-foreground: #c10007;
   --tool-error-icon: var(--error-foreground);
   --error-surface: #fcebec;
   --destructive: var(--error);
-  --border: #d7e1ea;
-  --input: #c3d0dd;
+  --border: rgb(23 44 76 / 12%);
+  --input: rgb(23 44 76 / 19%);
   --ring: var(--primary);
   --destructive-foreground: var(--error-foreground);
   --info: var(--color-blue-500);
@@ -1257,22 +1641,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
   --warning: #fe9a00;
-  --warning-foreground: #bb4d00;
+  --warning-foreground: #a44100;
   --warning-surface: #fcf4e8;
   --update: var(--primary);
   --update-foreground: #1c5bd2;
   /* Keep every sidebar primitive on the same light surface hierarchy, including
      portaled mobile sheets and settings navigation outside the app sidebar. */
-  --sidebar: #edf2f7;
+  --sidebar: #eef3f9;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: #526173;
-  --sidebar-control-surface: #e2eaf2;
-  --sidebar-row-hover: #e7eef6;
-  --sidebar-row-active: #dbe5ef;
-  --sidebar-row-selected: #cbe0fb;
-  --sidebar-border: #cfdae5;
+  --sidebar-control-surface: #e4ebf3;
+  --sidebar-row-hover: rgb(23 44 76 / 5%);
+  --sidebar-row-active: rgb(23 44 76 / 9%);
+  --sidebar-row-selected: rgb(67 140 255 / 20%);
+  --sidebar-border: rgb(23 44 76 / 12%);
   --sidebar-stage-fade: var(--sidebar);
-  --code-background: #f8fbfe;
+  --code-background: #f5f8fc;
   --code-foreground: var(--foreground);
   --terminal-background: var(--background);
   --terminal-foreground: var(--foreground);
@@ -1281,42 +1665,43 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     color-scheme: dark;
-    --background: #08090c;
-    --toolbar-background: #08090c;
+    --background: #14161c;
+    --app-chrome-background: #0b0c10;
+    --toolbar-background: var(--background);
     --toolbar-foreground: #f2f7ff;
-    --toolbar-border: #20262e;
-    --toolbar-control: #101216;
+    --toolbar-border: rgb(232 241 255 / 10%);
+    --toolbar-control: #1b1e25;
     --toolbar-control-foreground: #f2f7ff;
-    --toolbar-control-hover: #17191e;
-    --surface-raised: #17191e;
+    --toolbar-control-hover: #1e2229;
+    --surface-raised: #1f222b;
     --foreground: #f2f7ff;
-    --card: #101216;
+    --card: #1b1e25;
     --card-foreground: var(--foreground);
-    --popover: #17191e;
+    --popover: #1f222b;
     --popover-foreground: var(--foreground);
     --primary: #438cff;
     --primary-foreground: #07111f;
-    --secondary: #12161c;
+    --secondary: rgb(232 241 255 / 8%);
     --secondary-foreground: #f2f7ff;
-    --muted: #101216;
+    --muted: rgb(232 241 255 / 5%);
     --muted-foreground: #9aa6b5;
     --placeholder: #8f9aac;
     --secondary-label: #9aa6b5;
     --icon-muted: #9aa6b5;
-    --accent: #10233f;
-    --accent-foreground: #cfe4ff;
+    --accent: rgb(232 241 255 / 8%);
+    --accent-foreground: #f2f7ff;
     /* A user turn sits one step above the dark canvas without borrowing the action accent. */
-    --message-surface: #12161c;
+    --message-surface: rgb(232 241 255 / 8%);
     --message-foreground: var(--foreground);
-    --message-action: var(--primary);
-    --message-action-foreground: var(--primary-foreground);
-    --message-action-hover: #63a3ff;
+    --message-action: #eef3fb;
+    --message-action-foreground: #0d0e11;
+    --message-action-hover: #ffffff;
     --error: #fb414a;
     --error-foreground: #ff6467;
     --tool-error-icon: var(--error-foreground);
     --error-surface: #301214;
-    --border: #232a33;
-    --input: #333c47;
+    --border: rgb(232 241 255 / 11%);
+    --input: rgb(232 241 255 / 17%);
     --info-foreground: var(--color-blue-400);
     --read-aloud-block: color-mix(in srgb, var(--info) 22%, transparent);
     --read-aloud-word: color-mix(in srgb, var(--info) 55%, transparent);
@@ -1327,16 +1712,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --warning-surface: #312108;
     --update: var(--primary);
     --update-foreground: #a9cdff;
-    --sidebar: #101216;
+    --sidebar: #0f1115;
     --sidebar-foreground: var(--foreground);
     --sidebar-muted-foreground: #a1adbb;
-    --sidebar-control-surface: #17191e;
-    --sidebar-row-hover: #13171c;
-    --sidebar-row-active: #171c22;
-    --sidebar-row-selected: #15283d;
-    --sidebar-border: #1f252d;
+    --sidebar-control-surface: #14171c;
+    --sidebar-row-hover: rgb(232 241 255 / 5%);
+    --sidebar-row-active: rgb(232 241 255 / 9%);
+    --sidebar-row-selected: rgb(67 140 255 / 22%);
+    --sidebar-border: rgb(232 241 255 / 9%);
     --sidebar-stage-fade: var(--sidebar);
-    --code-background: #101216;
+    --code-background: #14171c;
     --code-foreground: var(--foreground);
     --terminal-background: var(--background);
     --terminal-foreground: var(--foreground);
@@ -1349,45 +1734,45 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    neutral hierarchy: a recessed navigation surface, then progressively stronger
    hover, active, and selected rows. */
 [data-app-sidebar] {
-  --background: #f4f7fb;
+  --background: #fafcfe;
   --foreground: #17202c;
-  --card: #fbfdff;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --accent: #dbeaff;
-  --accent-foreground: #123f7d;
-  --muted: #edf2f7;
+  --accent: rgb(23 44 76 / 7%);
+  --accent-foreground: #17202c;
+  --muted: rgb(23 44 76 / 5%);
   --muted-foreground: #596676;
-  --border: #d7e1ea;
-  --input: #c3d0dd;
-  --sidebar: #edf2f7;
+  --border: rgb(23 44 76 / 12%);
+  --input: rgb(23 44 76 / 19%);
+  --sidebar: #eef3f9;
   --sidebar-foreground: var(--foreground);
   --sidebar-muted-foreground: #526173;
-  --sidebar-control-surface: #e2eaf2;
-  --sidebar-row-hover: #e7eef6;
-  --sidebar-row-active: #dbe5ef;
-  --sidebar-row-selected: #cbe0fb;
-  --sidebar-border: #cfdae5;
+  --sidebar-control-surface: #e4ebf3;
+  --sidebar-row-hover: rgb(23 44 76 / 5%);
+  --sidebar-row-active: rgb(23 44 76 / 9%);
+  --sidebar-row-selected: rgb(67 140 255 / 20%);
+  --sidebar-border: rgb(23 44 76 / 12%);
   --sidebar-stage-fade: var(--sidebar);
 
   @variant dark {
-    --background: #08090c;
+    --background: #14161c;
     --foreground: #f2f7ff;
-    --card: #101216;
+    --card: #1b1e25;
     --card-foreground: var(--foreground);
-    --accent: #10233f;
-    --accent-foreground: #cfe4ff;
-    --muted: #101216;
+    --accent: rgb(232 241 255 / 8%);
+    --accent-foreground: #f2f7ff;
+    --muted: rgb(232 241 255 / 5%);
     --muted-foreground: #9aa6b5;
-    --border: #232a33;
-    --input: #333c47;
-    --sidebar: #101216;
+    --border: rgb(232 241 255 / 11%);
+    --input: rgb(232 241 255 / 17%);
+    --sidebar: #0f1115;
     --sidebar-foreground: var(--foreground);
     --sidebar-muted-foreground: #a1adbb;
-    --sidebar-control-surface: #17191e;
-    --sidebar-row-hover: #13171c;
-    --sidebar-row-active: #171c22;
-    --sidebar-row-selected: #15283d;
-    --sidebar-border: #1f252d;
+    --sidebar-control-surface: #14171c;
+    --sidebar-row-hover: rgb(232 241 255 / 5%);
+    --sidebar-row-active: rgb(232 241 255 / 9%);
+    --sidebar-row-selected: rgb(67 140 255 / 22%);
+    --sidebar-border: rgb(232 241 255 / 9%);
     --sidebar-stage-fade: var(--sidebar);
     --secondary-label: #9aa6b5;
   }
@@ -1502,6 +1887,14 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --terminal-foreground: var(--app-theme-terminal-foreground);
   --terminal-cursor: var(--app-theme-terminal-cursor);
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
+  --primary-glyph: var(--primary-foreground);
+}
+
+/* Stego's own palette keeps two jobs apart: ink acts, blue marks what is on. */
+html[data-theme-id]:is([data-theme-id="light"], [data-theme-id="dark"]) {
+  --primary: var(--app-theme-accent);
+  --primary-foreground: var(--app-theme-accent-foreground);
+  --primary-glyph: #ffffff;
 }
 
 /* Theme-token dependency probes are restored synchronously, before paint. Keep
@@ -1703,6 +2096,57 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   }
 }
 
+/* Stego glass. Buttons, fields, cards and popups are one material at different depths: a
+   translucent fill, a hairline, a top edge that catches the light and a soft drop. All of it is
+   mixed from the theme's own text and surface colours, so a custom theme keeps its tint. Blur is
+   left to what floats over moving content; anywhere else it costs frames and shows nothing.
+   The utilities further up (glass-control, glass-field, glass-panel, dropdown-glass,
+   dialog-glass, solid-lit) put these together. */
+:root,
+[data-app-sidebar] {
+  --glass-line-strength: 13%;
+  --glass-line-soft-strength: 8%;
+  --glass-fill: color-mix(in srgb, var(--card) 80%, transparent);
+  --glass-fill-hover: color-mix(in srgb, var(--foreground) 4%, var(--card));
+  --glass-fill-pressed: color-mix(in srgb, var(--foreground) 9%, var(--card));
+  --glass-raised: var(--card);
+  --glass-sheet: var(--background);
+  --glass-well: color-mix(in srgb, var(--card) 72%, transparent);
+  --glass-panel: color-mix(in srgb, var(--card) 66%, transparent);
+  --glass-shine: rgb(255 255 255 / 45%);
+  --glass-lit: rgb(255 255 255 / 90%);
+  --glass-shade: rgb(23 44 76 / 5%);
+  --glass-drop: 0 1px 2px rgb(23 44 76 / 9%);
+  --glass-float-drop: 0 24px 56px -18px rgb(23 44 76 / 30%), 0 6px 16px -8px rgb(23 44 76 / 16%);
+  --glass-line: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--foreground) var(--glass-line-strength), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+  --glass-line-soft: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--foreground) var(--glass-line-soft-strength), transparent),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
+
+  @variant dark {
+    --glass-line-strength: 12%;
+    --glass-line-soft-strength: 7.5%;
+    --glass-fill: color-mix(in srgb, var(--foreground) 7%, transparent);
+    --glass-fill-hover: color-mix(in srgb, var(--foreground) 11%, transparent);
+    --glass-fill-pressed: color-mix(in srgb, var(--foreground) 15%, transparent);
+    --glass-raised: color-mix(in srgb, var(--foreground) 13%, transparent);
+    --glass-sheet: color-mix(in srgb, var(--popover) 55%, var(--background));
+    --glass-well: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+    --glass-panel: color-mix(in srgb, var(--foreground) 3%, transparent);
+    --glass-shine: rgb(255 255 255 / 4.5%);
+    --glass-lit: rgb(255 255 255 / 10%);
+    --glass-shade: rgb(0 0 0 / 16%);
+    --glass-drop: 0 1px 2px rgb(0 0 0 / 32%);
+    --glass-float-drop: 0 28px 64px -20px rgb(0 0 0 / 82%), 0 8px 20px -10px rgb(0 0 0 / 55%);
+  }
+}
+
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
 [data-app-sidebar] {
@@ -1872,6 +2316,11 @@ body {
   :where(svg.lucide[stroke-width="2"]) {
     stroke-width: 1.75;
   }
+  /* Korean breaks between words; a word cut in half reads like a typo. Overlong ones still wrap. */
+  :root:lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
 }
 
 html,
@@ -2020,6 +2469,11 @@ code {
 }
 
 /* Chat markdown rendering */
+
+/* A bot talks like a person in a messenger, so its Korean keeps words whole too. */
+.bot-tone .chat-markdown:lang(ko) {
+  word-break: keep-all;
+}
 
 .chat-markdown > :first-child {
   margin-top: 0;
@@ -2894,407 +3348,278 @@ code {
   outline: none;
 }
 
+/* The glass workspace. The window is one sheet with a little light in it. The rail and the sidebar
+   lie straight on that sheet; every pane floats above it as a translucent card with a gap around.
+   Nothing here blurs, apart from what slides over content on a phone: the light behind a pane is
+   smooth already, so a blur would cost frames and change nothing. */
 html[data-stego-frosted="true"] {
-  --frosted-material-opacity: var(--glass-opacity);
-  --frosted-effective-blur: var(--glass-blur);
-  --frosted-shell-base: color-mix(in oklab, var(--app-chrome-background) 82%, #edf5fc 18%);
-  --frosted-shell-high: color-mix(in oklab, var(--frosted-shell-base) 90%, white 10%);
-  --frosted-shell-low: color-mix(in oklab, var(--frosted-shell-base) 90%, #d8e6f2 10%);
-  --frosted-panel-solid: color-mix(in oklab, var(--surface-raised) 84%, #f7fbff 16%);
-  --frosted-sidebar-solid: color-mix(in oklab, var(--sidebar) 86%, #e9f2fa 14%);
-  --frosted-nav-solid: color-mix(in oklab, var(--sidebar-control-surface) 86%, #e3eef7 14%);
-  --frosted-azure: #438cff;
-  --frosted-cyan: #38c8f0;
-  --frosted-ice: #8fd8ff;
-  --frosted-azure-strength: 10%;
-  --frosted-cyan-strength: 6%;
-  --frosted-ice-strength: 8%;
-  --frosted-edge: rgb(67 140 255 / 15%);
-  --frosted-edge-strong: rgb(67 140 255 / 25%);
-  --frosted-inner-light: rgb(255 255 255 / 54%);
-  --frosted-surface-sheen: rgb(230 245 255 / 15%);
-  --frosted-modal-shadow: 0 30px 90px rgb(28 70 120 / 16%);
+  --pane-gap: 0.375rem;
+  --pane-inset: calc(var(--pane-gap) + 1px);
+  --pane-radius: 0.875rem;
+  --pane-fill: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  --pane-drop: 0 1px 2px rgb(23 44 76 / 6%), 0 16px 40px -28px rgb(23 44 76 / 30%);
+  --shell: var(--app-chrome-background);
+  --shell-light: var(--primary);
+  --shell-light-cool: color-mix(in oklab, var(--primary) 45%, #7fe0ff);
+  --shell-light-low: 13%;
+  --shell-light-high: 12%;
 }
 
 html.dark[data-stego-frosted="true"] {
-  --frosted-shell-base: color-mix(in oklab, var(--app-chrome-background) 74%, #0d1218 26%);
-  --frosted-shell-high: color-mix(in oklab, var(--frosted-shell-base) 88%, #151e29 12%);
-  --frosted-shell-low: color-mix(in oklab, var(--frosted-shell-base) 88%, black 12%);
-  --frosted-panel-solid: color-mix(in oklab, var(--surface-raised) 76%, #111923 24%);
-  --frosted-sidebar-solid: color-mix(in oklab, var(--sidebar) 78%, #0e141b 22%);
-  --frosted-nav-solid: color-mix(in oklab, var(--sidebar-control-surface) 74%, #111a23 26%);
-  --frosted-azure: #438cff;
-  --frosted-cyan: #38c8f0;
-  --frosted-ice: #8fd8ff;
-  --frosted-azure-strength: 14%;
-  --frosted-cyan-strength: 7%;
-  --frosted-ice-strength: 10%;
-  --frosted-edge: rgb(104 180 255 / 13%);
-  --frosted-edge-strong: rgb(104 180 255 / 22%);
-  --frosted-inner-light: rgb(202 232 255 / 7%);
-  --frosted-surface-sheen: rgb(202 232 255 / 4%);
-  --frosted-modal-shadow: 0 30px 90px rgb(0 0 0 / 42%);
+  --pane-drop: 0 1px 2px rgb(0 0 0 / 30%), 0 18px 44px -30px rgb(0 0 0 / 90%);
+  --shell-light-low: 17%;
+  --shell-light-high: 11%;
+}
+
+/* Custom themes often give the window and the page one colour; the panes need a step to stand on. */
+html[data-theme-id]:not([data-theme-id=""])[data-stego-frosted="true"] {
+  --shell: color-mix(in oklab, var(--app-chrome-background) 96%, black);
+}
+
+html.dark[data-theme-id]:not([data-theme-id=""])[data-stego-frosted="true"] {
+  --shell: color-mix(in oklab, var(--app-chrome-background) 86%, black);
 }
 
 html[data-stego-frosted="true"] body {
-  background-color: var(--frosted-shell-base);
+  background-color: var(--shell);
   background-image:
     var(--surface-grain),
     radial-gradient(
-      56rem 38rem at -10% 108%,
-      color-mix(in srgb, var(--frosted-azure) var(--frosted-azure-strength), transparent) 0%,
+      58rem 44rem at -6% 106%,
+      color-mix(in oklab, var(--shell-light) var(--shell-light-low), transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      56rem 34rem at 104% -14%,
+      color-mix(in oklab, var(--shell-light-cool) var(--shell-light-high), transparent),
       transparent 70%
-    ),
-    radial-gradient(
-      44rem 31rem at 108% -12%,
-      color-mix(in srgb, var(--frosted-ice) var(--frosted-ice-strength), transparent) 0%,
-      transparent 68%
-    ),
-    radial-gradient(
-      32rem 24rem at 92% 3%,
-      color-mix(in srgb, var(--frosted-cyan) var(--frosted-cyan-strength), transparent) 0%,
-      transparent 64%
-    ),
-    linear-gradient(
-      135deg,
-      var(--frosted-shell-high) 0%,
-      var(--frosted-shell-base) 48%,
-      var(--frosted-shell-low) 100%
     );
-  background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
-  background-size: var(--surface-grain-size), auto, auto, auto, auto;
+  background-repeat: repeat, no-repeat, no-repeat;
+  background-size: var(--surface-grain-size), auto, auto;
 }
 
 html[data-stego-frosted="true"]
-  [data-slot="sidebar-inset"]:has([data-chat-shell], [data-bots-home], [data-bot-detail-layout]) {
+  :is(
+    [data-global-navigation-rail],
+    [data-app-sidebar] [data-slot="sidebar-inner"],
+    [data-chat-shell],
+    [data-chat-shell] [data-chat-header],
+    [data-chat-shell] [data-workspace-area="conversation"],
+    [data-bot-detail-layout],
+    [data-preview-panel-mode="sheet"],
+    [data-preview-panel-mode="embedded"],
+    [data-right-panel-surface-content] > .bg-background
+  ) {
   background-color: transparent;
   background-image: none;
 }
 
-html[data-stego-frosted="true"] [data-chat-shell],
-html[data-stego-frosted="true"] [data-chat-shell] [data-chat-header],
-html[data-stego-frosted="true"] [data-chat-shell] [data-workspace-area="conversation"],
-html[data-stego-frosted="true"] [data-bot-detail-layout],
-html[data-stego-frosted="true"] [data-preview-panel-mode="sheet"],
-html[data-stego-frosted="true"] [data-preview-panel-mode="embedded"],
-html[data-stego-frosted="true"] [data-right-panel-surface-content] > .bg-background {
-  background-color: transparent;
-}
-
-html[data-stego-frosted="true"] [data-bots-home],
-html[data-stego-frosted="true"] [data-bot-detail-main],
-html[data-stego-frosted="true"] [data-bot-work-panel],
-html[data-stego-frosted="true"] [data-preview-panel-mode="inline"],
-html[data-stego-frosted="true"] [data-slot="sheet-popup"],
-html[data-stego-frosted="true"] [data-app-modal],
-html[data-stego-frosted="true"]
-  [data-chat-shell]:not([data-chat-embedded="true"])
-  > [data-chat-column] {
-  background-color: color-mix(
-    in srgb,
-    var(--frosted-panel-solid) var(--frosted-material-opacity),
-    transparent
-  );
-  background-image:
-    var(--surface-grain), linear-gradient(180deg, var(--frosted-surface-sheen), transparent 15rem);
-  background-repeat: repeat, no-repeat;
-  background-size: var(--surface-grain-size), auto;
-}
-
-html[data-stego-frosted="true"] [data-global-navigation-rail] {
-  background-color: color-mix(
-    in srgb,
-    var(--frosted-nav-solid) var(--frosted-material-opacity),
-    transparent
-  );
-  background-image:
-    var(--surface-grain), linear-gradient(180deg, var(--frosted-surface-sheen), transparent 15rem);
-  background-repeat: repeat, no-repeat;
-  background-size: var(--surface-grain-size), auto;
-  border-color: var(--frosted-edge);
-  -webkit-backdrop-filter: blur(var(--frosted-effective-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--frosted-effective-blur)) saturate(var(--glass-saturation));
-}
-
-html[data-stego-frosted="true"] [data-app-sidebar] [data-slot="sidebar-inner"],
-html[data-stego-frosted="true"] [data-slot="sidebar"][data-mobile="true"] {
-  background-color: color-mix(
-    in srgb,
-    var(--frosted-sidebar-solid) var(--frosted-material-opacity),
-    transparent
-  );
-  background-image:
-    var(--surface-grain), linear-gradient(180deg, var(--frosted-surface-sheen), transparent 15rem);
-  background-repeat: repeat, no-repeat;
-  background-size: var(--surface-grain-size), auto;
-  border-color: var(--frosted-edge);
-  -webkit-backdrop-filter: blur(var(--frosted-effective-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--frosted-effective-blur)) saturate(var(--glass-saturation));
-}
-
 html[data-stego-frosted="true"] [data-app-sidebar] {
-  --sidebar-stage-fade: color-mix(
-    in srgb,
-    var(--frosted-sidebar-solid) var(--frosted-material-opacity),
-    transparent
-  );
+  --sidebar-stage-fade: transparent;
+  --sidebar-control-surface: var(--glass-fill);
 }
 
-html[data-stego-frosted="true"] [data-slot="sidebar-container"][data-app-sidebar],
-html[data-stego-frosted="true"] [data-slot="sheet-popup"],
-html[data-stego-frosted="true"] [data-bot-work-panel],
-html[data-stego-frosted="true"] [data-preview-panel-mode="inline"] {
-  border-color: var(--frosted-edge);
+html[data-stego-frosted="true"]
+  :is([data-global-navigation-rail], [data-slot="sidebar-container"][data-app-sidebar]) {
+  border-color: transparent;
 }
 
-html[data-stego-frosted="true"] [data-app-modal] {
-  border-color: var(--frosted-edge-strong);
-  box-shadow:
-    inset 0 0 0 1px var(--frosted-edge),
-    inset 0 1px 0 var(--frosted-inner-light),
-    var(--frosted-modal-shadow);
+/* A page that has no panes of its own is one pane. */
+html[data-stego-frosted="true"]
+  :is(
+    [data-slot="sidebar-inset"]:not(
+      :has([data-chat-shell], [data-bots-home], [data-bot-detail-layout], [data-no-projects-pane])
+    ),
+    [data-no-projects-pane],
+    [data-bots-home],
+    [data-bot-detail-main],
+    [data-bot-work-panel],
+    [data-preview-panel-mode="inline"],
+    [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
+  ) {
+  background-color: var(--pane-fill);
+  background-image: none;
 }
 
-html[data-stego-frosted="true"] [data-app-modal] [data-workspace-area="settings-nav"] {
-  background-color: color-mix(
-    in srgb,
-    var(--frosted-sidebar-solid) var(--frosted-material-opacity),
-    transparent
-  );
-  background-image:
-    var(--surface-grain), linear-gradient(180deg, var(--frosted-surface-sheen), transparent 15rem);
-  background-repeat: repeat, no-repeat;
-  background-size: var(--surface-grain-size), auto;
-  border-color: var(--frosted-edge);
+html[data-stego-frosted="true"]
+  [data-slot="sidebar-inset"]:has(
+    [data-chat-shell],
+    [data-bots-home],
+    [data-bot-detail-layout],
+    [data-no-projects-pane]
+  ) {
+  background-color: transparent;
+  background-image: none;
 }
 
 @media (min-width: 48rem) {
-  html[data-stego-frosted="true"]
-    [data-slot="sidebar-inset"]:has([data-chat-shell], [data-bots-home], [data-bot-detail-layout]) {
-    padding: 0.5rem;
+  html[data-stego-frosted="true"] {
+    /* The gap is the window's resize edge already. */
+    --desktop-window-right-resize-inset: 0px;
+  }
+
+  html[data-stego-frosted="true"] [data-slot="sidebar-inset"] {
+    /* Panes start below the window's edge; their headers give up that much on both sides and so
+       stay in line with the rail, the sidebar and the window's own buttons. */
+    --workspace-controls-top: calc(env(titlebar-area-y, 0px) + var(--pane-inset));
+    --workspace-topbar-height: max(
+      2.375rem,
+      calc(var(--window-bar-height) - 2 * var(--pane-inset))
+    );
+    height: calc(100dvh - 2 * var(--pane-gap));
+    margin: var(--pane-gap) var(--pane-gap) var(--pane-gap) 0;
+  }
+
+  /* With no rail and no sidebar beside it, the pane stands clear of the window here too. */
+  html[data-stego-frosted="true"] [data-slot="sidebar-inset"][data-standalone] {
+    margin-inline-start: var(--pane-gap);
   }
 
   html[data-stego-frosted="true"]
     [data-chat-shell]:not(:has(> [data-chat-column-maximized-away="true"])),
   html[data-stego-frosted="true"] [data-bot-detail-layout] {
-    gap: 0.5rem;
+    gap: var(--pane-gap);
   }
 
-  html[data-stego-frosted="true"] [data-bots-home],
-  html[data-stego-frosted="true"] [data-bot-detail-main],
-  html[data-stego-frosted="true"] [data-bot-work-panel],
-  html[data-stego-frosted="true"] [data-preview-panel-mode="inline"],
+  html[data-stego-frosted="true"]
+    :is(
+      [data-slot="sidebar-inset"]:not(
+        :has([data-chat-shell], [data-bots-home], [data-bot-detail-layout], [data-no-projects-pane])
+      ),
+      [data-no-projects-pane],
+      [data-bots-home],
+      [data-bot-detail-main],
+      [data-bot-work-panel],
+      [data-preview-panel-mode="inline"],
+      [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
+    ) {
+    border: 1px solid var(--glass-line-soft);
+    border-radius: var(--pane-radius);
+    box-shadow: var(--pane-drop);
+  }
+
+  /* Pushed away by a maximised panel, the chat has no width left to put a border around. */
   html[data-stego-frosted="true"]
     [data-chat-shell]:not([data-chat-embedded="true"])
-    > [data-chat-column] {
-    border-radius: 1rem;
-    box-shadow:
-      inset 0 0 0 1px var(--frosted-edge),
-      inset 0 1px 0 var(--frosted-inner-light);
+    > [data-chat-column][data-chat-column-maximized-away="true"] {
+    border-width: 0;
+    box-shadow: none;
+  }
+
+  html[data-stego-frosted="true"]
+    :is(
+      [data-slot="sidebar-inset"]:not(
+        :has([data-chat-shell], [data-bots-home], [data-bot-detail-layout], [data-no-projects-pane])
+      ),
+      [data-bots-home],
+      [data-bot-detail-main],
+      [data-preview-panel-mode="inline"] > div:not([role="separator"])
+    ) {
+    overflow: clip;
   }
 
   html[data-stego-frosted="true"] [data-preview-panel-mode="inline"] > div:not([role="separator"]) {
-    overflow: clip;
     border-radius: inherit;
   }
 }
 
-html[data-stego-frosted="true"] [data-slot="composer-shell"] {
-  --chat-composer-outline: color-mix(
-    in srgb,
-    var(--frosted-edge-strong) 42%,
-    var(--app-theme-toolbar-border, var(--border)) 58%
-  );
+/* On a phone the sidebar slides over the page, so here the glass does blur. */
+html[data-stego-frosted="true"] [data-slot="sidebar"][data-mobile="true"] {
+  border-color: var(--glass-line-soft);
+  /* It lies on a dimmed page. Letting much of that through turns a light sidebar grey. */
+  background-color: color-mix(in srgb, var(--sidebar) max(var(--glass-opacity), 92%), transparent);
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent 10rem);
+  /* The sidebar is grained, and the grain's tile size would repeat this light down the page. */
+  background-size: auto;
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.5);
+  backdrop-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.5);
 }
 
-html.dark[data-stego-frosted="true"] [data-slot="composer-shell"] {
-  --chat-composer-highlight: rgb(159 213 255 / 7%);
+html[data-stego-frosted="true"] [data-app-modal] [data-workspace-area="settings-nav"] {
+  border-color: var(--glass-line-soft);
+  background-color: var(--glass-shade);
+  background-image: none;
 }
 
-html[data-stego-frosted="true"]
-  [data-chat-composer-overlay][data-draft-hero-composer="true"]
-  [data-composer-context-permissions] {
-  background: color-mix(
-    in srgb,
-    var(--chat-composer-glass-surface) var(--glass-opacity),
-    transparent
-  );
-  -webkit-backdrop-filter: blur(min(var(--glass-blur), 10px)) saturate(1.1);
-  backdrop-filter: blur(min(var(--glass-blur), 10px)) saturate(1.1);
+html[data-stego-frosted="true"] [data-preview-panel-mode] [data-surface-subheader] {
+  border-bottom-color: var(--glass-line-soft);
+  background-color: var(--pane-fill);
 }
 
-html[data-stego-frosted="true"] [data-slot="sheet-backdrop"],
-html[data-stego-frosted="true"] .dialog-backdrop {
-  -webkit-backdrop-filter: blur(min(var(--glass-blur), 4px));
-  backdrop-filter: blur(min(var(--glass-blur), 4px));
-}
-
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-global-navigation-rail],
-html[data-stego-frosted="true"][style*="--glass-blur:"]
-  [data-app-sidebar]
-  [data-slot="sidebar-inner"],
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-slot="sidebar"][data-mobile="true"],
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-app-modal],
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-slot="composer-shell"]::before,
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-slot="composer-host"]::before,
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-chat-composer-main-surface],
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-chat-composer-form],
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-composer-context-permissions],
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-composer-banner-surface]::before,
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-slot="sheet-backdrop"],
-html[data-stego-frosted="true"][style*="--glass-blur:"] .surface-glass,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .alert-glass,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .dialog-glass,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .dialog-backdrop,
-html[data-stego-frosted="true"][style*="--glass-blur:"] [data-no-projects-pane],
-html[data-stego-frosted="true"][style*="--glass-blur:"] .dropdown-glass,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .backdrop-blur,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .backdrop-blur-xs,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .backdrop-blur-sm,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .backdrop-blur-md,
-html[data-stego-frosted="true"][style*="--glass-blur:"] .backdrop-blur-xl {
+/* Fully opaque glass has nothing to blur. The slider writes --glass-blur only then. */
+html[style*="--glass-blur:"]
+  :is(
+    .surface-glass,
+    .alert-glass,
+    .dialog-glass,
+    .dialog-backdrop,
+    .dropdown-glass,
+    [class*="backdrop-blur"],
+    [data-slot="sheet-backdrop"],
+    [data-slot="sheet-popup"],
+    [data-slot="sidebar"][data-mobile="true"]
+  ),
+html[style*="--glass-blur:"] [class*="backdrop-blur"]::before {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
-html[data-stego-frosted="true"] [data-stego-horizon] {
-  --stego-horizon-sky-top: color-mix(
-    in srgb,
-    var(--stego-horizon-paper) var(--frosted-material-opacity),
-    transparent
-  );
-  --stego-horizon-sky-mid: color-mix(
-    in srgb,
-    var(--stego-horizon-paper) var(--frosted-material-opacity),
-    transparent
-  );
-  --stego-horizon-sky-low: color-mix(
-    in srgb,
-    var(--stego-horizon-paper) var(--frosted-material-opacity),
-    transparent
-  );
-  --stego-horizon-veil: color-mix(
-    in srgb,
-    var(--stego-horizon-paper) var(--frosted-material-opacity),
-    transparent
-  );
-}
-
-html[data-stego-frosted="true"] [data-bots-home] > div > header:has([data-stego-horizon]),
-html[data-stego-frosted="true"] [data-bots-home] > div > form {
-  background-color: color-mix(in srgb, var(--card) var(--frosted-material-opacity), transparent);
-  border-color: var(--frosted-edge);
-}
-
-html[data-stego-frosted="true"] [data-preview-panel-mode] [data-surface-subheader] {
-  background-color: color-mix(
-    in srgb,
-    var(--frosted-panel-solid) var(--frosted-material-opacity),
-    transparent
-  );
-  border-bottom-color: var(--frosted-edge);
-}
-
-@media (max-width: 48rem) {
-  html[data-stego-frosted="true"] {
-    --frosted-effective-blur: min(var(--glass-blur), 10px);
-  }
-}
-
 @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  html[data-stego-frosted="true"] {
-    --frosted-material-opacity: 100%;
-    --frosted-effective-blur: 0px;
+  :root {
     --glass-opacity: 100% !important;
     --glass-blur: 0px !important;
   }
 }
 
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  html[data-stego-frosted="true"] {
+  :root {
     --glass-opacity: 100% !important;
     --glass-blur: 0px !important;
+    --glass-shine: transparent;
   }
 
-  html[data-stego-frosted="true"] [data-global-navigation-rail],
-  html[data-stego-frosted="true"] [data-app-sidebar] [data-slot="sidebar-inner"],
-  html[data-stego-frosted="true"] [data-slot="sidebar"][data-mobile="true"],
-  html[data-stego-frosted="true"] [data-no-projects-pane],
-  html[data-stego-frosted="true"] [data-app-modal],
-  html[data-stego-frosted="true"] [data-slot="composer-shell"]::before,
-  html[data-stego-frosted="true"] [data-slot="composer-host"]::before,
-  html[data-stego-frosted="true"] [data-chat-composer-main-surface],
-  html[data-stego-frosted="true"] [data-chat-composer-form],
-  html[data-stego-frosted="true"] [data-composer-context-permissions],
-  html[data-stego-frosted="true"] [data-composer-banner-surface]::before,
-  html[data-stego-frosted="true"] [data-slot="sheet-backdrop"],
-  html[data-stego-frosted="true"] .surface-glass,
-  html[data-stego-frosted="true"] .alert-glass,
-  html[data-stego-frosted="true"] .dialog-glass,
-  html[data-stego-frosted="true"] .dialog-backdrop,
-  html[data-stego-frosted="true"] .dropdown-glass,
-  html[data-stego-frosted="true"] .backdrop-blur,
-  html[data-stego-frosted="true"] .backdrop-blur-xs,
-  html[data-stego-frosted="true"] .backdrop-blur-sm,
-  html[data-stego-frosted="true"] .backdrop-blur-md,
-  html[data-stego-frosted="true"] .backdrop-blur-xl {
+  html
+    :is(
+      .surface-glass,
+      .alert-glass,
+      .dialog-glass,
+      .dialog-backdrop,
+      .dropdown-glass,
+      [class*="backdrop-blur"],
+      [data-slot="sheet-backdrop"],
+      [data-slot="sheet-popup"],
+      [data-slot="sidebar"][data-mobile="true"]
+    ),
+  html [class*="backdrop-blur"]::before {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
-}
 
-@media (prefers-reduced-transparency: reduce) {
-  html[data-stego-frosted="true"] {
-    --frosted-material-opacity: 100%;
-    --frosted-effective-blur: 0px;
-    --frosted-surface-sheen: transparent;
+  html[data-stego-frosted="true"] body {
+    background-image: none;
   }
 }
 
 @media (forced-colors: active) {
-  html[data-stego-frosted="true"] {
-    --frosted-material-opacity: 100%;
-    --frosted-effective-blur: 0px;
-    --frosted-edge: ButtonBorder;
-    --frosted-edge-strong: ButtonBorder;
-    --frosted-inner-light: transparent;
-    --frosted-surface-sheen: transparent;
-  }
-
   html[data-stego-frosted="true"] body {
     background-color: Canvas;
-    background-image: none;
   }
 
-  html[data-stego-frosted="true"] [data-global-navigation-rail],
-  html[data-stego-frosted="true"] [data-app-sidebar] [data-slot="sidebar-inner"],
-  html[data-stego-frosted="true"] [data-slot="sidebar"][data-mobile="true"],
-  html[data-stego-frosted="true"] [data-no-projects-pane],
-  html[data-stego-frosted="true"] [data-bots-home],
-  html[data-stego-frosted="true"] [data-bot-detail-main],
-  html[data-stego-frosted="true"] [data-bot-work-panel],
-  html[data-stego-frosted="true"] [data-preview-panel-mode="inline"],
-  html[data-stego-frosted="true"] [data-slot="sheet-popup"],
-  html[data-stego-frosted="true"] [data-app-modal],
-  html[data-stego-frosted="true"] [data-app-modal] [data-workspace-area="settings-nav"],
-  html[data-stego-frosted="true"] [data-bots-home] > div > header:has([data-stego-horizon]),
-  html[data-stego-frosted="true"] [data-bots-home] > div > form,
-  html[data-stego-frosted="true"] [data-preview-panel-mode] [data-surface-subheader],
   html[data-stego-frosted="true"]
-    [data-chat-shell]:not([data-chat-embedded="true"])
-    > [data-chat-column] {
+    :is(
+      [data-slot="sidebar-inset"],
+      [data-no-projects-pane],
+      [data-bots-home],
+      [data-bot-detail-main],
+      [data-bot-work-panel],
+      [data-preview-panel-mode="inline"],
+      [data-slot="sheet-popup"],
+      [data-app-modal],
+      [data-chat-shell] > [data-chat-column]
+    ) {
+    border-color: ButtonBorder;
     background-color: Canvas;
     background-image: none;
-    border-color: ButtonBorder;
     box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  html[data-stego-frosted="true"] [data-stego-horizon] {
-    --stego-horizon-sky-top: Canvas;
-    --stego-horizon-sky-mid: Canvas;
-    --stego-horizon-sky-low: Canvas;
-    --stego-horizon-veil: Canvas;
   }
 }

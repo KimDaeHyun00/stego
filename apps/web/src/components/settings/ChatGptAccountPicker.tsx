@@ -1,7 +1,7 @@
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import type { ProviderAuthMethod } from "@stego-dev/contracts";
-import { RadioGroup, Radio } from "../ui/radio-group";
+import { ChoiceCardMark, ChoiceCardText, RadioCard, RadioCards } from "../ui/choice-card";
 import {
   Dialog,
   DialogPopup,
@@ -9,6 +9,7 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogPanel,
 } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
@@ -57,35 +58,30 @@ export function ChatGptAccountPicker({
             <T>On OpenAI, sign in with the account you choose here.</T>
           </DialogDescription>
         </DialogHeader>
-        <div className="px-6 pb-6">
-          <RadioGroup
+        <DialogPanel>
+          <RadioCards
             aria-label={gt`ChatGPT account to connect`}
             disabled={disabled}
             value={selectedMethodId}
             onValueChange={(value) => setSelection(value)}
           >
             {profiles.map((profile) => (
-              <label
-                key={profile.id}
-                className="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-3 text-sm"
-              >
-                <Radio value={profile.id} />
-                <span className="min-w-0 break-all font-medium">{profile.name}</span>
-              </label>
+              <RadioCard key={profile.id} value={profile.id}>
+                <ChoiceCardText title={profile.name} />
+                <ChoiceCardMark />
+              </RadioCard>
             ))}
-            <label className="flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-3 text-sm">
-              <Radio value="chatgpt-change-account" />
-              <span className="font-medium">
-                <T>Use a different account</T>
-              </span>
-            </label>
-          </RadioGroup>
-        </div>
-        {error ? (
-          <p role="alert" className="px-6 pb-3 text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
+            <RadioCard value="chatgpt-change-account">
+              <ChoiceCardText title={<T>Use a different account</T>} />
+              <ChoiceCardMark />
+            </RadioCard>
+          </RadioCards>
+          {error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
+        </DialogPanel>
         <DialogFooter>
           {profiles.find((profile) => profile.id === selectedMethodId)?.canRemove ? (
             <Button

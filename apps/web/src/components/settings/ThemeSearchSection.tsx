@@ -27,6 +27,7 @@ import {
 } from "../ui/alert-dialog";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Spinner } from "../ui/spinner";
@@ -356,7 +357,7 @@ export function ThemeSearchSection({
                 key={suggestion}
                 disabled={installingId !== null}
                 size="xs"
-                variant="ghost"
+                variant="outline"
                 onClick={() => {
                   if (query.trim() === suggestion) {
                     themeSearch.searchNow();
@@ -425,14 +426,16 @@ export function ThemeSearchSection({
 
       {results ? (
         results.length === 0 ? (
-          <div className="flex min-h-40 flex-col items-center justify-center rounded-2xl border border-dashed text-center">
-            <p className="text-sm font-medium">
-              <T>No supported open-source themes found</T>
-            </p>
-            <p className="mt-1 text-muted-foreground text-xs">
-              <T>Try a broader search.</T>
-            </p>
-          </div>
+          <Empty size="inline">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>No supported open-source themes found</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>Try a broader search.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
             {results.map((extension) => {
@@ -443,7 +446,7 @@ export function ThemeSearchSection({
               const action = isInstalled ? gt`Update` : gt`Install`;
               return (
                 <article
-                  className="group flex min-w-0 flex-col gap-3 rounded-xl border border-border/70 bg-card/60 p-3 transition-colors hover:bg-accent/20"
+                  className="group flex min-w-0 flex-col gap-3 glass-panel rounded-xl p-3 transition-colors hover:bg-accent/20"
                   key={extension.id}
                 >
                   <div className="flex min-w-0 gap-3">

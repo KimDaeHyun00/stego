@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { BotAvatar } from "./bots/BotAvatar";
+import { botLine } from "./bots/botRecipes";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import { threadPullRequestLinkMode } from "@stego-dev/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@stego-dev/shared/threadPullRequests";
@@ -2097,7 +2098,8 @@ function OpenCommandPaletteDialog(props: {
               ? gt`Approve ${{ bot: bot.name }}'s plan`
               : gt`Answer ${{ bot: bot.name }}`
             : gt`Switch to ${{ bot: bot.name }}`,
-        description: pending !== null ? gt`Waiting for your decision` : bot.purpose,
+        description:
+          pending !== null ? gt`Waiting for your decision` : (botLine(bot, messages) ?? undefined),
         icon: <BotAvatar hue={bot.avatarHue} activity={activity} className="size-5" still />,
         run: async () => {
           await navigate({

@@ -8,14 +8,16 @@ import {
   createContext,
   type ReactNode,
   use,
+  useEffect,
   useRef,
   useState,
 } from "react";
 import { cn } from "~/lib/utils";
-import { useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
+import { dimWindowControls, useNativeTitlebarHeight } from "~/lib/windowControlsOverlay";
 import { Button, type ButtonSize, type ButtonVariant } from "~/components/ui/button";
 import {
   DIALOG_BACKDROP_CLASS,
+  DIALOG_FOOTER_CLASS,
   DIALOG_MEDIA_BACKDROP_CLASS,
   DIALOG_MEDIA_POPUP_CLASS,
   DIALOG_MOBILE_SHEET_CLASS,
@@ -41,6 +43,17 @@ function renderRetainedPopup(props: ComponentProps<"div">, state: { open: boolea
       <RetainedWhileClosed open={state.open}>{props.children}</RetainedWhileClosed>
     </div>
   );
+}
+
+function DimmedWindowControls() {
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- the native window buttons are outside the page
+  useEffect(dimWindowControls, []);
+  return null;
+}
+
+/** Every backdrop is drawn with this, so the window buttons go dim with the page it covers. */
+function renderBackdrop(props: ComponentProps<"div">, state: { open: boolean }) {
+  return <div {...props}>{state.open ? <DimmedWindowControls /> : null}</div>;
 }
 
 function Dialog<Payload>(props: DialogPrimitive.Root.Props<Payload>) {
@@ -83,6 +96,7 @@ function DialogBackdrop({
   return (
     <DialogPrimitive.Backdrop
       forceRender
+      render={renderBackdrop}
       className={cn(
         variant === "media" ? DIALOG_MEDIA_BACKDROP_CLASS : DIALOG_BACKDROP_CLASS,
         className,
@@ -202,24 +216,9 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function DialogFooter({
-  className,
-  variant = "default",
-  ...props
-}: React.ComponentProps<"div"> & {
-  variant?: "default" | "bare";
-}) {
+function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
-      className={cn(
-        "flex flex-col-reverse gap-2 px-6 sm:flex-row sm:flex-wrap sm:justify-end sm:rounded-b-[calc(var(--radius-2xl)-1px)]",
-        variant === "default" && "border-t bg-muted/72 py-4",
-        variant === "bare" && "py-4",
-        className,
-      )}
-      data-slot="dialog-footer"
-      {...props}
-    />
+    <div className={cn(DIALOG_FOOTER_CLASS, className)} data-slot="dialog-footer" {...props} />
   );
 }
 
@@ -236,7 +235,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
 function DialogDescription({ className, ...props }: DialogPrimitive.Description.Props) {
   return (
     <DialogPrimitive.Description
-      className={cn("text-muted-foreground text-sm", className)}
+      className={cn("text-pretty text-muted-foreground text-sm", className)}
       data-slot="dialog-description"
       {...props}
     />
@@ -252,7 +251,7 @@ function DialogPanel({
     <ScrollArea scrollFade={scrollFade}>
       <div
         className={cn(
-          "space-y-4 p-6 in-[[data-slot=dialog-popup]:has([data-slot=dialog-header])]:pt-1 in-[[data-slot=dialog-popup]:has([data-slot=dialog-footer]:not(.border-t))]:pb-1",
+          "space-y-4 p-6 in-[[data-slot$=dialog-popup]:has([data-slot$=dialog-header])]:pt-1",
           className,
         )}
         data-slot="dialog-panel"
@@ -264,6 +263,7 @@ function DialogPanel({
 
 export {
   ControlledOpenContext,
+  renderBackdrop,
   renderRetainedPopup,
   Dialog,
   DialogTrigger,

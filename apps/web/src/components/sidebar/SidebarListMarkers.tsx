@@ -1,6 +1,7 @@
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useGT } from "gt-react";
 import { type ReactNode, useLayoutEffect } from "react";
 import { cn } from "~/lib/utils";
 import {
@@ -110,34 +111,39 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+/** Names the threads below the bots and the live groups. It never moves in a drag. */
+export function SidebarThreadsTitle() {
+  const gt = useGT();
+  return (
+    <li className="list-none">
+      <h2 className="flex h-8 items-center px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground">
+        <span className="truncate">{gt`Threads`}</span>
+      </h2>
+    </li>
+  );
+}
+
 export function SidebarSectionHeader(props: {
-  marker: "working-header" | "snoozed-header" | "settled-header";
+  section: "waiting" | "working" | "snoozed" | "settled";
   label: string;
   /** A muted trailing count. */
   count: number;
-  className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
 }) {
-  const shelf =
-    props.marker === "working-header"
-      ? "working"
-      : props.marker === "snoozed-header"
-        ? "snoozed"
-        : "settled";
   return (
     <SortableSidebarMarker
-      marker={props.marker}
-      data-testid={`sidebar-${props.marker}`}
-      className={cn("relative mx-0.5 h-8", props.className)}
+      marker={`${props.section}-header`}
+      data-testid={`sidebar-${props.section}-header`}
+      className="relative h-8"
     >
       <CollapsibleSectionHeader
-        data-sidebar-row={`shelf:${shelf}`}
+        data-sidebar-row={`shelf:${props.section}`}
         onClick={props.toggle.onToggle}
         expanded={props.toggle.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
-        data-testid={`sidebar-${shelf}-shelf-toggle`}
+        data-testid={`sidebar-${props.section}-shelf-toggle`}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >
         {props.label}

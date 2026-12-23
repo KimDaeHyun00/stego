@@ -16,18 +16,11 @@ import { resolveSelectableModel } from "@stego-dev/shared/model";
 import { getTraitsSpeedDisplay, TraitsSpeedIcon } from "./TraitsSpeed";
 import { useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
-import {
-  BotIcon,
-  CheckIcon,
-  CircleDashedIcon,
-  CircleXIcon,
-  FolderIcon,
-  GitBranchIcon,
-  TerminalIcon,
-} from "lucide-react";
+import { BotIcon, FolderIcon, GitBranchIcon, TerminalIcon } from "lucide-react";
 import { ThreadHoverCard } from "../ThreadHoverCard";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { AgentStatusMark } from "./ThreadRelationshipIcon";
 import { cn } from "~/lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../../providerInstances";
 
@@ -124,13 +117,6 @@ export function SubagentTooltipContent(props: {
   const showInstanceBadge = entry !== undefined && shouldShowInstanceBadge(entry, entries);
   const working = ["running", "in_progress", "pending", "waiting"].includes(props.status);
   const failed = ["failed", "error"].includes(props.status);
-  const StatusIcon = working
-    ? CircleDashedIcon
-    : failed
-      ? CircleXIcon
-      : props.status === "completed"
-        ? CheckIcon
-        : CircleDashedIcon;
   return (
     <ThreadHoverCard title={props.title}>
       <div className="flex min-w-0 items-center gap-2">
@@ -176,7 +162,7 @@ export function SubagentTooltipContent(props: {
                   : "text-muted-foreground",
           )}
         >
-          <StatusIcon aria-hidden className="size-3 shrink-0" />
+          <AgentStatusMark status={props.status} className="-mx-px size-3.5 text-current" />
           {props.status === "idle"
             ? gt({ context: "subagent status" })`idle`
             : props.status === "pending"

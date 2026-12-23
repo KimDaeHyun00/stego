@@ -4,7 +4,9 @@ import {
   ProviderFailoverChainId,
   ProviderInstanceId,
   ProviderPoolId,
+  type PoolMemberState,
   type ProviderInstanceConfig,
+  type ProviderPoolStrategy,
   type ServerProvider,
 } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -17,6 +19,7 @@ import {
   poolPickerKey,
   quickCreatableDrivers,
   quickCreateMembers,
+  readPool,
   resolvePoolRepresentativeInstance,
   validatePoolId,
 } from "./providerPools";
@@ -257,6 +260,116 @@ describe("derivePoolPickerEntries", () => {
         representativeInstanceId: ProviderInstanceId.make("codex_work"),
       },
     ]);
+  });
+});
+
+describe("readPool", () => {
+  const NOW = 1_000_000;
+  const member = (
+    instanceId: string,
+    usedFraction: number,
+    resetAtMs: number,
+    extra: Partial<PoolMemberState> = {},
+  ): PoolMemberState => ({
+    instanceId: ProviderInstanceId.make(instanceId),
+    eligible: usedFraction < 0.95 && extra.cooldown === undefined,
+    effectiveUsedFraction: usedFraction,
+    windows: [{ kind: "session", usedFraction, resetAtMs: NOW + resetAtMs }],
+    ...extra,
+  });
+  const read = (
+    members: ReadonlyArray<PoolMemberState>,
+    {
+      strategy = "leastUsed",
+      off = [],
+    }: { readonly strategy?: ProviderPoolStrategy; readonly off?: ReadonlyArray<string> } = {},
+  ) =>
+    readPool(
+      {
+        driver: codex,
+        memberInstanceIds: members.map((entry) => entry.instanceId),
+        strategy,
+        autoFailover: true,
+        stickyThread: true,
+        enabled: true,
+      },
+      { poolId: ProviderPoolId.make("team"), members },
+      Object.fromEntries(
+        members.map(({ instanceId }) => [
+          instanceId,
+          { driver: codex, enabled: !off.includes(instanceId) },
+        ]),
+      ),
+      NOW,
+    );
+  const quota = (untilMs: number) =>
+    ({ kind: "quota", untilMs: NOW + untilMs, errorCount: 0 }) as const;
+
+  it("picks the account the engine would, for each strategy", () => {
+    const members = [
+      member("first", 0.5, 9_000),
+      member("second", 0.2, 8_000),
+      member("third", 0.6, 7_000),
+      member("spent", 1, 1_000),
+    ];
+    const next = (strategy: ProviderPoolStrategy, from = members) =>
+      read(from, { strategy }).nextId;
+
+    expect(next("priority")).toBe("first");
+    expect(next("leastUsed")).toBe("second");
+    expect(next("earliestReset")).toBe("third");
+    // Whose turn it is stays inside the engine.
+    expect(next("roundRobin")).toBeNull();
+    expect(next("roundRobin", members.slice(2))).toBe("third");
+  });
+
+  it("weighs running turns and leaves model-only windows out", () => {
+    expect(
+      read([member("busy", 0.2, 1_000, { inFlight: 3 }), member("idle", 0.3, 2_000)]).nextId,
+    ).toBe("idle");
+    expect(
+      read(
+        [
+          member("scoped", 0.2, 5_000, {
+            windows: [
+              { kind: "session", usedFraction: 0.2, resetAtMs: NOW + 5_000 },
+              { kind: "seven_day_opus", usedFraction: 0.1, resetAtMs: NOW + 100 },
+            ],
+          }),
+          member("sooner", 0.2, 4_000),
+        ],
+        { strategy: "earliestReset" },
+      ).nextId,
+    ).toBe("sooner");
+  });
+
+  it("keeps a used-up pool open until the provider refuses every account", () => {
+    const open = read([
+      member("spent", 0.97, 5_000),
+      member("refused", 1, 9_000, { cooldown: quota(9_000) }),
+    ]);
+    expect(open).toMatchObject({ standing: "last", nextId: "spent", backAtMs: null });
+    expect(open.members.map(({ standing, backAtMs }) => [standing, backAtMs])).toEqual([
+      ["last", NOW + 5_000],
+      ["out", NOW + 9_000],
+    ]);
+
+    // A refused account comes back once the limit it ran into renews, not at the first reset.
+    const shut = read(
+      [
+        member("weekly", 1, 60_000, {
+          windows: [
+            { kind: "session", usedFraction: 0.4, resetAtMs: NOW + 1_000 },
+            { kind: "weekly", usedFraction: 1, resetAtMs: NOW + 60_000 },
+          ],
+          cooldown: quota(2_000),
+        }),
+        member("refused", 1, 9_000, { cooldown: quota(9_000) }),
+        member("switched-off", 1, 500),
+      ],
+      { off: ["switched-off"] },
+    );
+    expect(shut).toMatchObject({ standing: "out", nextId: null, backAtMs: NOW + 9_000 });
   });
 });
 

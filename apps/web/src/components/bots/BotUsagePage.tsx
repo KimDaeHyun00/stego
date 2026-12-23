@@ -1,7 +1,8 @@
 import type { BotTaskUsage, BotUsageSummary } from "@stego-dev/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import { cn } from "~/lib/utils";
+import { formatElapsedSeconds } from "../chat/AgentElapsed";
 import { SettingsGroup } from "../settings/SettingsGroup";
 
 /** Money this small reads badly in fixed notation: under a cent needs more digits to mean anything. */
@@ -10,18 +11,6 @@ function formatCostUsd(cost: number): string {
   if (cost < 0.01) return `$${cost.toFixed(4)}`;
   if (cost < 1) return `$${cost.toFixed(3)}`;
   return `$${cost.toFixed(2)}`;
-}
-
-/** Wall clock the way a person reads it: 45s, 3m 12s, 1h 2m — no zero-padding theatre. */
-function formatWallMs(ms: number): string {
-  const totalSeconds = Math.round(ms / 1000);
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  if (minutes < 60) return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
-  const hours = Math.floor(minutes / 60);
-  const restMinutes = minutes % 60;
-  return restMinutes === 0 ? `${hours}h` : `${hours}h ${restMinutes}m`;
 }
 
 function formatTokens(tokens: number): string {
@@ -98,6 +87,7 @@ function totalTokens(task: BotTaskUsage): number | null {
 
 function TaskUsageRow({ task }: { readonly task: BotTaskUsage }) {
   const gt = useGT();
+  const m = useMessages();
   const tokens = totalTokens(task);
   const running = task.completedAt === null;
   return (
@@ -119,7 +109,7 @@ function TaskUsageRow({ task }: { readonly task: BotTaskUsage }) {
           ? gt({ context: "bot task still running" })`running`
           : task.wallMs === null
             ? ""
-            : formatWallMs(task.wallMs)}
+            : formatElapsedSeconds(task.wallMs / 1000, m)}
       </span>
     </div>
   );

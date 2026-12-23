@@ -65,6 +65,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
           (attribute.name === "id" && element.namespaceURI !== "http://www.w3.org/2000/svg") ||
           attribute.name === "data-thread-item" ||
           attribute.name === "data-thread-selection-safe" ||
+          attribute.name === "data-highlight-key" ||
           attribute.name === "data-testid"
         ) {
           element.removeAttribute(attribute.name);

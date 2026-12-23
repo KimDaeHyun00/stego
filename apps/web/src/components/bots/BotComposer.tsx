@@ -1,29 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  Bot,
-  BotTask,
-  BotTaskEnqueueInput,
-  ChatAttachment,
-  EnvironmentId,
-  ModelSelection,
-} from "@stego-dev/contracts";
+import type { Bot, BotTask, EnvironmentId, ModelSelection } from "@stego-dev/contracts";
 import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
 import { clampFileAttachmentUploadBytes } from "@stego-dev/client-runtime/state/attachments";
-import { settlePromise, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
+import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
 import { useGT, useMessages } from "gt-react";
-import {
-  ChevronDownIcon,
-  ClipboardListIcon,
-  MessageSquareIcon,
-  WaypointsIcon,
-  XIcon,
-} from "lucide-react";
+import { PaperclipIcon, XIcon } from "lucide-react";
 import {
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
-  type CSSProperties,
   type DragEvent as ReactDragEvent,
   type RefObject,
 } from "react";
@@ -41,13 +27,7 @@ import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
-import {
-  awaitAttachmentUploads,
-  getUploadedAttachments,
-  refreshExpiredAttachmentUploads,
-  releaseDraftAttachment,
-  startAttachmentUpload,
-} from "~/lib/attachmentUploadQueue";
+import { releaseDraftAttachment, startAttachmentUpload } from "~/lib/attachmentUploadQueue";
 import { cn } from "~/lib/utils";
 import { basenameOfPath } from "~/pierre-icons";
 import {
@@ -71,7 +51,6 @@ import {
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
@@ -81,7 +60,6 @@ import { DeferredComposerCommandMenuLayer } from "../chat/ComposerCommandMenuLay
 import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
-import { composerFloatingLayerProps } from "../chat/composerEventScope";
 import {
   HARNESS_SLASH_COMMANDS,
   expandHarnessSlashCommand,
@@ -89,11 +67,17 @@ import {
   parseSwarmSlashCommand,
 } from "../chat/harnessSlashCommands";
 import { BotAttachmentPreviews, prepareBotAttachments } from "./BotAttachments";
+import { BotAvatar } from "./BotAvatar";
+import { BotComposerModes, type BotComposerMode } from "./BotComposerModes";
+import { settledReplyText } from "./BotConversation.logic";
 import { BotModelPicker } from "./BotModelPicker";
+import type { BotMessageToSend } from "./useBotDelivery";
 
 /** The bot composer: the thread composer's surface over the per-bot keyed ephemeral draft store. */
 export function BotComposer({
   bot,
+  draftOwner,
+  defaultKind = "chat",
   environmentId,
   cwd,
   disabled,
@@ -101,19 +85,28 @@ export function BotComposer({
   onSetModel,
   onSend,
   onStartSwarm,
+  runningTask,
+  onStop,
   editorRef,
   replyTo = null,
   replyStale = false,
   onCancelReply,
 }: {
   readonly bot: Bot;
+  /** Whose draft this edits. The home keeps one of its own, so its words survive a new recipient. */
+  readonly draftOwner?: string;
+  readonly defaultKind?: "chat" | "task";
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
   readonly disabled: boolean;
   readonly canSetModel: boolean;
   readonly onSetModel: (value: ModelSelection | null) => Promise<void>;
-  readonly onSend: (input: BotTaskEnqueueInput) => Promise<boolean>;
+  /** Takes the message as is; delivery and its failures belong to the conversation. */
+  readonly onSend: (message: BotMessageToSend) => void;
   readonly onStartSwarm?: ((goal: string) => Promise<boolean>) | undefined;
+  /** The turn Stop ends. New messages wait behind it. */
+  readonly runningTask: BotTask | null;
+  readonly onStop: (task: BotTask) => void;
   readonly editorRef: RefObject<ComposerPromptEditorHandle | null>;
   /** The waiting question this composer answers; null composes a plain chat or task. */
   readonly replyTo?: BotTask | null;
@@ -125,17 +118,17 @@ export function BotComposer({
   const messages = useMessages();
   const isMaster = bot.role === "master";
   const canStartSwarm = isMaster && onStartSwarm !== undefined;
-  const parentKey = botComposerParentKey(environmentId, bot.id);
-  const [selectedKind, setKind] = useBotComposerKind(parentKey);
+  const parentKey = botComposerParentKey(environmentId, draftOwner ?? bot.id);
+  const [selectedKind, setKind] = useBotComposerKind(parentKey, defaultKind);
   const [swarmModeBotId, setSwarmModeBotId] = useState<string | null>(null);
   const isSwarmMode = replyTo === null && canStartSwarm && swarmModeBotId === bot.id;
   // An answer is always tracked work: kind switching does not exist while the question is open.
   const kind = replyTo !== null ? ("task" as const) : selectedKind;
-  const composerMode: "chat" | "task" | "swarm" = isSwarmMode ? "swarm" : kind;
+  const composerMode: BotComposerMode = isSwarmMode ? "swarm" : kind;
   const draftKey =
     replyTo !== null
       ? botComposerReplyKey(environmentId, bot.id, replyTo.id)
-      : botComposerDraftKey(environmentId, bot.id, kind);
+      : botComposerDraftKey(environmentId, draftOwner ?? bot.id, kind);
   const draft = useBotComposerDraft(draftKey);
   const settings = useEnvironmentSettings(environmentId);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -157,7 +150,8 @@ export function BotComposer({
 
   const [trigger, setTrigger] = useState<ComposerTrigger | null>(null);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
-  const locked = disabled || draft.sending || draft.preparing || replyStale;
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const locked = disabled || draft.sending || replyStale;
 
   const pathTriggerActive = trigger?.kind === "path";
   const workspaceEntries = useComposerPathSearch(
@@ -259,7 +253,7 @@ export function BotComposer({
     setHighlightedItemId(null);
   };
 
-  const switchMode = (next: "chat" | "task" | "swarm") => {
+  const switchMode = (next: BotComposerMode) => {
     if (next === "swarm") {
       if (!canStartSwarm || replyTo !== null) return;
       setSwarmModeBotId(bot.id);
@@ -387,13 +381,10 @@ export function BotComposer({
   const speech = { ...speechInput, shortcutLabel };
 
   const performSend = useStableCallback(async (textOverride?: string) => {
-    // The whole snapshot is captured synchronously: the kind's key, its text and its files all
-    // belong together even if the user switches kinds while the uploads finish.
     const key = draftKey;
-    const sendKind = kind;
     const snapshot = getBotDraft(key);
     const rawPrompt = (textOverride ?? snapshot.text).trim();
-    if (rawPrompt.length === 0 || snapshot.sending || locked) return;
+    if (rawPrompt.length === 0 || locked || snapshot.sending || snapshot.preparing) return;
     if (replyTo === null && canStartSwarm) {
       const swarmSlash = parseSwarmSlashCommand(rawPrompt);
       if (swarmSlash !== null || isSwarmMode) {
@@ -418,56 +409,22 @@ export function BotComposer({
         return;
       }
     }
-    const attachments = snapshot.attachments;
-    const limitError = getProviderAttachmentLimitError(attachments);
+    const limitError = getProviderAttachmentLimitError(snapshot.attachments);
     if (limitError) {
       toastManager.add({ type: "error", title: limitError });
       return;
     }
-    const promptToSend = replyTo === null ? expandHarnessSlashCommand(rawPrompt) : rawPrompt;
-    patchBotDraft(key, { sending: true });
-    const settled = await settlePromise(async () => {
-      let uploaded: Array<Extract<ChatAttachment, { type: "image" | "file" }>> = [];
-      if (attachments.length > 0) {
-        await refreshExpiredAttachmentUploads({ environmentId, images: attachments });
-        await awaitAttachmentUploads(attachments.map((attachment) => attachment.id));
-        const result = getUploadedAttachments({ environmentId, images: attachments });
-        // Null means an upload failed: nothing sends, nothing clears — the rows keep their retry.
-        if (result === null) return false;
-        uploaded = result.filter(
-          (attachment): attachment is Extract<ChatAttachment, { type: "image" | "file" }> =>
-            attachment.type === "image" || attachment.type === "file",
-        );
-      }
-      const accepted = await onSend({
-        botId: bot.id,
-        prompt: promptToSend,
-        kind: sendKind,
-        ...(replyTo !== null ? { replyToTaskId: replyTo.id } : {}),
-        ...(uploaded.length > 0 ? { attachments: uploaded } : {}),
-      });
-      if (!accepted) return false;
-      // A draft the user edited mid-send keeps its new text; only the exact snapshot clears.
-      const current = getBotDraft(key);
-      if (current.text.trim() === rawPrompt && current.attachments === snapshot.attachments) {
-        for (const attachment of snapshot.attachments) {
-          releaseDraftAttachment(attachment);
-          if (attachment.type === "image") URL.revokeObjectURL(attachment.previewUrl);
-        }
-        patchBotDraft(key, { text: "", cursor: 0, attachments: [] });
-        setTrigger(null);
-      }
-      if (replyTo !== null) onCancelReply?.();
-      return true;
+    onSend({
+      text: rawPrompt,
+      prompt: replyTo === null ? expandHarnessSlashCommand(rawPrompt) : rawPrompt,
+      kind,
+      attachments: snapshot.attachments,
+      replyToTaskId: replyTo?.id ?? null,
     });
-    patchBotDraft(key, { sending: false });
-    if (settled._tag === "Failure") {
-      const failure = squashAtomCommandFailure(settled);
-      toastManager.add({
-        type: "error",
-        title: failure instanceof Error ? failure.message : gt`Could not send this message.`,
-      });
-    }
+    // The message now lives in the conversation, files included; the composer is free at once.
+    patchBotDraft(key, { text: "", cursor: 0, attachments: [] });
+    setTrigger(null);
+    if (replyTo !== null) onCancelReply?.();
   });
 
   const submit = useStableCallback(() => {
@@ -543,6 +500,7 @@ export function BotComposer({
   });
 
   const onDrop = useStableCallback((event: ReactDragEvent<HTMLElement>) => {
+    setDraggingFiles(false);
     // Dropping a file anywhere near the composer must never navigate the browser away.
     if (event.dataTransfer?.files.length) {
       event.preventDefault();
@@ -550,18 +508,30 @@ export function BotComposer({
     }
   });
 
+  const running = runningTask !== null && !isSwarmMode;
+  const hasSendableContent = draft.text.trim().length > 0 || speech.blocksSubmission;
+  // A turn that only just began has no run to stop yet; its Stop shows at once and waits for it.
+  const stopPending = running && runningTask.status !== "queued" && runningTask.threadId === null;
+  const question = replyTo === null ? "" : settledReplyText(replyTo) || replyTo.prompt;
   const placeholder =
     composerMode === "swarm"
       ? gt`Describe a goal to run as a parallel swarm…`
-      : canStartSwarm
-        ? gt`Message ${{ bot: bot.name }} · /swarm, /grill-me, /plan`
-        : gt`Message ${{ bot: bot.name }} · /grill-me, /plan, /review`;
+      : replyTo !== null
+        ? gt`Your answer to ${{ bot: bot.name }}`
+        : running
+          ? gt`Next message for ${{ bot: bot.name }}`
+          : kind === "task"
+            ? draftOwner === "home"
+              ? // The heading above has asked already.
+                gt`Describe the work, or paste a link or a file`
+              : gt`What should ${{ bot: bot.name }} do?`
+            : canStartSwarm
+              ? gt`Message ${{ bot: bot.name }} · /swarm, /grill-me, /plan`
+              : gt`Message ${{ bot: bot.name }} · /grill-me, /plan, /review`;
 
   return (
-    <ComposerSurface.Shell
-      style={{ "--chat-composer-glass-surface": "var(--card)" } as CSSProperties}
-    >
-      <ComposerSurface.Host className="focus-within:after:border-primary/60">
+    <ComposerSurface.Shell>
+      <ComposerSurface.Host>
         {attachmentsEnabled ? (
           <ComposerAttachInput ref={fileInputRef} onPickFiles={(files) => void stageFiles(files)} />
         ) : null}
@@ -570,7 +540,15 @@ export function BotComposer({
           data-chat-composer-form="true"
           className={cn(composerMainSurfaceClassName(), "@container")}
           onDragOver={(event) => {
-            if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+            if (!event.dataTransfer?.types.includes("Files")) return;
+            event.preventDefault();
+            if (attachmentsEnabled && !locked) setDraggingFiles(true);
+          }}
+          onDragLeave={(event) => {
+            const next = event.relatedTarget;
+            if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+              setDraggingFiles(false);
+            }
           }}
           onDrop={onDrop}
           onSubmit={(event) => {
@@ -601,21 +579,29 @@ export function BotComposer({
                 {replyTo !== null ? (
                   <div
                     className={cn(
-                      "mb-2 flex items-center gap-2 rounded-lg py-1 pr-1 pl-2.5",
+                      "mb-2.5 flex items-center gap-2.5 rounded-xl py-1.5 pr-1.5 pl-2.5 transition-[opacity,translate] duration-300 ease-drawer starting:translate-y-1.5 starting:opacity-0 motion-reduce:transition-none",
                       replyStale ? "bg-warning-surface" : "bg-foreground/5",
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                      {replyStale
-                        ? gt`Answered elsewhere. Cancel to write a normal message.`
-                        : gt`Answering ${{ prompt: replyTo.prompt }}`}
+                    <BotAvatar hue={bot.avatarHue} still className="size-6" />
+                    <span className="min-w-0 flex-1 text-xs leading-4">
+                      <span
+                        className={cn(
+                          "block font-medium",
+                          replyStale ? "text-warning-foreground" : "text-foreground",
+                        )}
+                      >
+                        {replyStale
+                          ? gt`Answered elsewhere. Cancel to write a normal message.`
+                          : gt`Answering ${{ bot: bot.name }}`}
+                      </span>
+                      <span className="block truncate text-muted-foreground">{question}</span>
                     </span>
                     <Button
                       type="button"
                       variant="ghost"
                       size="icon-xs"
                       aria-label={gt`Cancel reply`}
-                      disabled={draft.sending}
                       onClick={() => onCancelReply?.()}
                     >
                       <XIcon aria-hidden />
@@ -644,6 +630,13 @@ export function BotComposer({
                   />
                 </DeferredComposerCommandMenuLayer>
 
+                {draggingFiles ? (
+                  <div className="pointer-events-none absolute inset-1 z-20 flex items-center justify-center gap-2 rounded-xl border border-dashed border-primary bg-card/90 text-sm font-medium text-foreground transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none">
+                    <PaperclipIcon aria-hidden className="size-4 text-primary" />
+                    {gt`Drop to attach`}
+                  </div>
+                ) : null}
+
                 <BotAttachmentPreviews
                   attachments={draft.attachments}
                   locked={locked}
@@ -660,7 +653,6 @@ export function BotComposer({
                   contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
                   skills={[]}
                   disabled={locked || speech.freezesEditor}
-
                   placeholder={placeholder}
                   ariaLabel={placeholder}
                   suggestionListId={menuOpen ? listId : undefined}
@@ -674,7 +666,7 @@ export function BotComposer({
                   onCommandKeyDown={onCommandKeyDown}
                 />
               </ComposerSurface.Body>
-              <ComposerSurface.Footer className="gap-1 px-2 @max-[26rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3">
+              <ComposerSurface.Footer className="gap-1 px-2 @max-[16rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3">
                 {attachmentsEnabled ? (
                   <div data-composer-attach="">
                     <ComposerAttachButton
@@ -685,74 +677,16 @@ export function BotComposer({
                   </div>
                 ) : null}
                 {replyTo === null ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <Button
-                          type="button"
-                          variant="ghost-muted"
-                          size="sm"
-                          disabled={locked}
-                          aria-label={gt({ context: "bot composer mode" })`Message or task`}
-                        />
-                      }
-                    >
-                      {composerMode === "swarm" ? (
-                        <>
-                          <WaypointsIcon
-                            aria-hidden
-                            className="hidden size-3.5 @max-[26rem]:block"
-                          />
-                          <span className="@max-[26rem]:hidden">
-                            {gt({ context: "bot composer compact mode" })`Swarm`}
-                          </span>
-                        </>
-                      ) : composerMode === "chat" ? (
-                        <>
-                          <MessageSquareIcon
-                            aria-hidden
-                            className="hidden size-3.5 @max-[26rem]:block"
-                          />
-                          <span className="@max-[26rem]:hidden">
-                            {gt({ context: "bot composer compact mode" })`Chat`}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <ClipboardListIcon
-                            aria-hidden
-                            className="hidden size-3.5 @max-[26rem]:block"
-                          />
-                          <span className="@max-[26rem]:hidden">
-                            {gt({ context: "bot composer compact mode" })`Task`}
-                          </span>
-                        </>
-                      )}
-                      <ChevronDownIcon className="size-3 text-muted-foreground" aria-hidden />
-                    </MenuTrigger>
-                    <MenuPopup align="start" {...composerFloatingLayerProps}>
-                      <MenuRadioGroup
-                        value={composerMode}
-                        onValueChange={(value) => switchMode(value as "chat" | "task" | "swarm")}
-                      >
-                        <MenuRadioItem value="chat">
-                          {gt({ context: "bot composer mode" })`Chat`}
-                        </MenuRadioItem>
-                        <MenuRadioItem value="task">
-                          {gt({ context: "bot composer mode" })`Task`}
-                        </MenuRadioItem>
-                        {canStartSwarm ? (
-                          <MenuRadioItem value="swarm">
-                            {gt({ context: "bot composer mode" })`Swarm`}
-                          </MenuRadioItem>
-                        ) : null}
-                      </MenuRadioGroup>
-                    </MenuPopup>
-                  </Menu>
+                  <BotComposerModes
+                    mode={composerMode}
+                    swarmAvailable={canStartSwarm}
+                    disabled={locked}
+                    onChange={switchMode}
+                  />
                 ) : null}
                 <span data-composer-spacer="" className="min-w-0 flex-1" />
                 {canSetModel ? (
-                  <span className="flex min-w-0 shrink items-center @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker]]:max-w-20 @max-[18rem]:[&_[data-chat-provider-model-picker]]:max-w-14">
+                  <span className="flex min-w-0 shrink items-center @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker-icon]]:hidden">
                     <BotModelPicker
                       environmentId={environmentId}
                       projectId={bot.projectId}
@@ -766,15 +700,21 @@ export function BotComposer({
                 ) : null}
                 <ComposerPrimaryActions
                   compact
-                  canOperateThread={!locked}
+                  canOperateThread={!locked && (hasSendableContent || !stopPending)}
                   pendingAction={null}
-                  isRunning={false}
-                  canInterrupt={false}
+                  isRunning={running}
+                  canInterrupt={running}
+                  runId={runningTask?.id ?? null}
+                  followUpBehavior="queue"
+                  canSteer={false}
+                  onInterrupt={() => {
+                    if (runningTask !== null) onStop(runningTask);
+                  }}
                   isSendBusy={draft.sending}
-                  sendDisabledReason={null}
+                  sendDisabledReason={draft.preparing ? gt`Preparing the attachment…` : null}
                   isEnvironmentUnavailable={false}
                   isPreparingWorktree={false}
-                  hasSendableContent={draft.text.trim().length > 0 || speech.blocksSubmission}
+                  hasSendableContent={hasSendableContent}
                   voiceInputActive={speech.blocksSubmission}
                   submitAriaLabel={
                     composerMode === "swarm"

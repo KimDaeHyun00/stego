@@ -1,0 +1,319 @@
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
+import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { T, useGT } from "gt-react";
+import { CircleStopIcon } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import type { BotActivity } from "~/state/bots";
+import { useAssistantMessageText } from "~/state/entities";
+import ChatMarkdown from "../ChatMarkdown";
+import { MessageCopyButton } from "../chat/MessageCopyButton";
+import { DotMatrix } from "../DotMatrix";
+import { Button } from "../ui/button";
+import {
+  isLiveTask,
+  liveReplyText,
+  settledReplyText,
+  splitLegacyReviewFeedback,
+  type BotExchange,
+} from "./BotConversation.logic";
+import { useBotFailureText } from "./BotFailure";
+import { BotLiveText } from "./BotLiveText";
+import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
+import { BotTurnFrame, MessageAction, MessageActions, arriveClassName } from "./BotMessage";
+import { BotRequestCards } from "./BotRequestCards";
+import { BotLegacyReviewCard, BotReviewCard } from "./BotReviewCard";
+import { BotTurnReceipt } from "./BotTurnReceipt";
+
+export type BotTurnHandlers = {
+  readonly onReply?: ((task: BotTask) => void) | undefined;
+  readonly onRetry?: ((task: BotTask) => void) | undefined;
+  /** Ends a turn, or takes one that has not begun out of the line. */
+  readonly onStop?: ((task: BotTask) => void) | undefined;
+  readonly onViewWork?: ((task: BotTask, opener: HTMLButtonElement) => void) | undefined;
+  readonly renderPlan?: ((task: BotTask) => ReactNode) | undefined;
+};
+
+function QuietLine({ children }: { readonly children: ReactNode }) {
+  return (
+    <p className="flex min-h-5 items-center gap-2 text-xs text-muted-foreground">{children}</p>
+  );
+}
+
+/** Reviews run in their own thread, so each one shows the prompts its own turn is blocked on. */
+function TurnReviews({
+  exchange,
+  environmentId,
+  renderPlan,
+}: {
+  readonly exchange: BotExchange;
+  readonly environmentId: EnvironmentId;
+} & Pick<BotTurnHandlers, "renderPlan">) {
+  const { task, reviews } = exchange;
+  if (reviews.length === 0) {
+    if (task === null) return null;
+    return splitLegacyReviewFeedback(task.prompt).legacyFeedbacks.map((feedback) => (
+      <BotLegacyReviewCard
+        key={`${feedback.round}:${feedback.summary}`}
+        round={feedback.round}
+        summary={feedback.summary}
+      />
+    ));
+  }
+  return reviews.map((review) => (
+    <BotReview
+      key={review.id}
+      review={review}
+      environmentId={environmentId}
+      renderPlan={renderPlan}
+    />
+  ));
+}
+
+export function BotReview({
+  review,
+  environmentId,
+  renderPlan,
+}: {
+  readonly review: BotTask;
+  readonly environmentId: EnvironmentId;
+} & Pick<BotTurnHandlers, "renderPlan">) {
+  return (
+    <BotReviewCard review={review}>
+      {(review.status === "active" || review.status === "planning") && review.threadId !== null ? (
+        <BotRequestCards
+          key={review.threadId}
+          threadRef={scopeThreadRef(environmentId, review.threadId)}
+          taskId={review.id}
+        />
+      ) : null}
+      {review.status === "awaiting_approval" ? (renderPlan?.(review) ?? null) : null}
+    </BotReviewCard>
+  );
+}
+
+/**
+ * The bot's side of one exchange, from the first sign of life to the settled answer. It stays one
+ * component the whole way, so the text a reader is following never remounts when the turn ends.
+ */
+export function BotTurn({
+  bot,
+  exchange,
+  task,
+  environmentId,
+  workspaceRoot,
+  activity,
+  waitingOnOwner,
+  stopping,
+  onReply,
+  onRetry,
+  onStop,
+  onViewWork,
+  renderPlan,
+}: {
+  readonly bot: Bot;
+  readonly exchange: BotExchange;
+  readonly task: BotTask;
+  readonly environmentId: EnvironmentId;
+  readonly workspaceRoot: string | undefined;
+  /** Set on the newest turn only: its avatar wears the bot's current mood. */
+  readonly activity: BotActivity | undefined;
+  readonly waitingOnOwner: boolean;
+  readonly stopping: boolean;
+} & BotTurnHandlers) {
+  const gt = useGT();
+  const live = isLiveTask(task);
+  const threadRef =
+    live && task.threadId !== null ? scopeThreadRef(environmentId, task.threadId) : null;
+  const turn = useBotLiveTurn(live ? task : null, threadRef, workspaceRoot);
+  const streamed = useAssistantMessageText(threadRef, turn.textItemId);
+  const failure = useBotFailureText(task);
+  // A planning turn streams its plan in the agent's own markup; the card shows it once it is whole.
+  const text = !live
+    ? settledReplyText(task)
+    : task.status === "planning"
+      ? ""
+      : liveReplyText(streamed ?? turn.rowText);
+  const isWork = task.kind === "task";
+  const openWork =
+    onViewWork === undefined || !isWork
+      ? undefined
+      : (opener: HTMLButtonElement) => onViewWork(task, opener);
+  const planned =
+    task.status === "awaiting_approval" || (task.plan !== null && task.status !== "planning");
+  const settledSilently = !live && text === "";
+  // The composer has a Stop of its own, but gives the place to Send as soon as there are words.
+  const stop =
+    !live || onStop === undefined || (task.status !== "queued" && task.threadId === null) ? null : (
+      <MessageAction
+        icon={CircleStopIcon}
+        label={stopping ? gt`Stopping…` : gt`Stop this work`}
+        disabled={stopping}
+        onClick={() => onStop(task)}
+      />
+    );
+  const receipt =
+    isWork && task.status === "done" ? (
+      <BotTurnReceipt
+        task={task}
+        waitingOnOwner={waitingOnOwner}
+        newest={activity !== undefined}
+        replyIsSummary={task.replyExcerpt === null}
+        copyText={text}
+        onReply={onReply === undefined ? undefined : () => onReply(task)}
+        onViewWork={openWork}
+      />
+    ) : null;
+
+  return (
+    <BotTurnFrame
+      bot={bot}
+      activity={activity}
+      live={live}
+      at={live ? null : (task.completedAt ?? task.startedAt)}
+    >
+      {planned ? (renderPlan?.(task) ?? null) : null}
+      {live && text === "" ? (
+        <div className="flex min-h-6 max-w-full min-w-0 items-center gap-1">
+          <BotLiveActivity
+            live={turn}
+            planning={task.status === "planning"}
+            startedAt={task.startedAt}
+            environmentId={environmentId}
+            onOpen={openWork}
+          />
+          {stop}
+        </div>
+      ) : null}
+      {text !== "" || receipt !== null ? (
+        <div
+          data-bot-reply=""
+          className={cn(
+            "relative w-full min-w-0 text-sm leading-relaxed text-foreground starting:translate-y-2",
+            arriveClassName,
+          )}
+        >
+          {text === "" ? null : (
+            <div
+              ref={live ? observeVisibleAnimation : undefined}
+              className={cn("min-w-0", live && turn.phase === "writing" && "reply-caret")}
+            >
+              <ChatMarkdown
+                text={text}
+                previewMarkdownFences
+                cwd={workspaceRoot}
+                isStreaming={live}
+                streamingId={task.id}
+                lineBreaks
+              />
+            </div>
+          )}
+          {receipt}
+          {isWork || task.status !== "done" || text === "" ? null : (
+            <MessageActions
+              pinned={activity !== undefined}
+              className="absolute -start-1.5 top-full pt-0.5"
+            >
+              <MessageCopyButton text={text} size="icon-xs" variant="ghost" />
+            </MessageActions>
+          )}
+        </div>
+      ) : null}
+      {live && text !== "" ? (
+        <div className="flex min-h-6 max-w-full min-w-0 items-center gap-1">
+          <div
+            inert={turn.phase === "writing"}
+            className="min-w-0 transition-opacity duration-200 ease-out motion-reduce:transition-none inert:opacity-0"
+          >
+            <BotLiveActivity
+              live={turn}
+              planning={false}
+              startedAt={task.startedAt}
+              environmentId={environmentId}
+              onOpen={openWork}
+            />
+          </div>
+          {stop}
+        </div>
+      ) : null}
+      {live && task.threadId !== null ? (
+        <BotRequestCards
+          key={task.threadId}
+          threadRef={scopeThreadRef(environmentId, task.threadId)}
+          taskId={task.id}
+        />
+      ) : null}
+      {task.status === "reviewing" && exchange.reviews.length === 0 ? (
+        <span
+          ref={observeVisibleAnimation}
+          className="flex min-h-5 items-center gap-2 text-xs text-secondary-label"
+        >
+          <DotMatrix mark="scanning" />
+          <BotLiveText>{gt`Being checked by a fresh reviewer.`}</BotLiveText>
+        </span>
+      ) : null}
+      {task.status === "failed" ? (
+        <div
+          role="alert"
+          className={cn(
+            "flex w-full max-w-2xl min-w-0 flex-col gap-2 text-sm leading-relaxed starting:translate-y-2",
+            arriveClassName,
+          )}
+        >
+          <span className="flex min-w-0 items-start gap-2">
+            <DotMatrix mark="failed" className="mt-0.75" />
+            <span className="min-w-0 wrap-anywhere text-foreground">
+              {failure ?? gt`This work failed.`}
+            </span>
+          </span>
+          {onRetry === undefined && openWork === undefined ? null : (
+            <span className="flex flex-wrap items-center gap-1.5 ps-6">
+              {onRetry === undefined ? null : (
+                <Button variant="outline" size="xs" onClick={() => onRetry(task)}>
+                  <T>Try again</T>
+                </Button>
+              )}
+              {openWork === undefined ? null : (
+                <Button
+                  variant="ghost-muted"
+                  size="xs"
+                  // Alone in the row its words line up with the message, not its invisible edge.
+                  className="first:-ms-2"
+                  onClick={(event) => openWork(event.currentTarget)}
+                >
+                  <T context="opens the work a bot did">View work</T>
+                </Button>
+              )}
+            </span>
+          )}
+        </div>
+      ) : null}
+      {task.status === "cancelled" ? (
+        <div className="flex min-h-6 flex-wrap items-center gap-x-2">
+          <QuietLine>
+            <DotMatrix mark="stopped" />
+            {gt({ context: "the owner stopped the bot while it was working" })`Stopped`}
+          </QuietLine>
+          <MessageActions pinned={activity !== undefined}>
+            {text === "" ? null : <MessageCopyButton text={text} size="icon-xs" variant="ghost" />}
+            {openWork === undefined ? null : (
+              <Button
+                variant="ghost-muted"
+                size="xs"
+                onClick={(event) => openWork(event.currentTarget)}
+              >
+                <T context="opens the work a bot did">View work</T>
+              </Button>
+            )}
+          </MessageActions>
+        </div>
+      ) : null}
+      {settledSilently && task.status === "done" && !isWork ? (
+        <QuietLine>{gt`Finished without a message.`}</QuietLine>
+      ) : null}
+      <TurnReviews exchange={exchange} environmentId={environmentId} renderPlan={renderPlan} />
+    </BotTurnFrame>
+  );
+}

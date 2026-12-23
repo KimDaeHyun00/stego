@@ -42,6 +42,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { ChoiceCard } from "../ui/choice-card";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { toastManager } from "../ui/toast";
 import {
@@ -384,16 +385,11 @@ function TextGeneratorWizard({
                       {TEXT_GENERATOR_PRESETS.map((candidate) => {
                         const selected = candidate.id === preset.id;
                         return (
-                          <button
+                          <ChoiceCard
                             key={candidate.id}
-                            type="button"
+                            layout="tile"
                             role="radio"
                             aria-checked={selected}
-                            className={
-                              selected
-                                ? "flex flex-col items-center gap-2 rounded-lg border border-primary bg-primary/5 px-2 py-3 text-sm font-medium text-foreground ring-1 ring-primary ring-inset outline-none focus-visible:ring-2 focus-visible:ring-inset"
-                                : "flex flex-col items-center gap-2 rounded-lg border bg-background px-2 py-3 text-sm text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                            }
                             onClick={() => {
                               setPreset(candidate);
                               setBaseUrl(candidate.baseUrl);
@@ -410,7 +406,7 @@ function TextGeneratorWizard({
                               />
                             )}
                             {candidate.id === "custom" ? gt`Custom` : candidate.label}
-                          </button>
+                          </ChoiceCard>
                         );
                       })}
                     </div>
@@ -685,7 +681,7 @@ function TextGeneratorModelList({
           }}
         />
       ) : null}
-      <div className="max-h-80 overflow-y-auto rounded-lg border divide-y divide-border/60">
+      <div className="glass-panel max-h-80 divide-y divide-border/60 overflow-y-auto rounded-xl">
         {shown.length === 0 ? (
           <p className="px-3 py-2 text-sm text-muted-foreground">
             <T>No models match.</T>
@@ -798,7 +794,7 @@ function TextGeneratorModelsDialog({
             <TextGeneratorModelList models={models} />
           )}
         </DialogPanel>
-        <DialogFooter variant="bare">
+        <DialogFooter>
           <Button
             variant="outline"
             aria-busy={refreshing}

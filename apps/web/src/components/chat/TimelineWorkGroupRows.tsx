@@ -43,6 +43,7 @@ import {
   type TimelineWorkEntry,
   type TimelineRow,
 } from "./timelineRowContext";
+import { DotMatrix } from "../DotMatrix";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
@@ -344,14 +345,20 @@ function ExpandedWorkGroupEntries({
 const workEntryKey = (entry: TimelineWorkEntry) => entry.id;
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
+  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, awaitingUser } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
   const shimmer = isPreparingWorktree || compacting;
+  // A run that waits for the reader says so here too, in the words and the mark of its sidebar row.
+  const waiting = shimmer ? null : awaitingUser;
   const label = isPreparingWorktree ? (
     <T>Setting up worktree…</T>
   ) : compacting ? (
     <CompactingLabel createdAt={row.createdAt} />
+  ) : waiting === "approval" ? (
+    <T>Needs approval</T>
+  ) : waiting === "input" ? (
+    <T>Answer needed</T>
   ) : row.createdAt ? (
     <T>
       Working for <WorkingTimer createdAt={row.createdAt} />
@@ -362,9 +369,32 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   return (
     <div className="border-b border-border/60 pb-2 pt-1">
       <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
+        {compacting ? null : (
+          <DotMatrix
+            mark={
+              isPreparingWorktree
+                ? "connecting"
+                : waiting === "approval"
+                  ? "approve"
+                  : waiting === "input"
+                    ? "answer"
+                    : "working"
+            }
+            className={cn(
+              "self-center",
+              waiting === "approval" ? "text-warning-foreground" : "text-info-foreground",
+            )}
+          />
+        )}
         <span
+          key={waiting ?? "working"}
           ref={shimmer ? observeVisibleAnimation : undefined}
-          className="relative shrink-0 overflow-hidden whitespace-nowrap"
+          className={cn(
+            "relative shrink-0 overflow-hidden whitespace-nowrap",
+            waiting !== null && "motion-safe:animate-label-in",
+            waiting === "approval" && "text-warning-foreground",
+            waiting === "input" && "text-info-foreground",
+          )}
         >
           {label}
           {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}

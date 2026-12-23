@@ -21,7 +21,7 @@ import {
   nextEarlierHistoryContinuationBudget,
 } from "@stego-dev/client-runtime/state/thread-history-merge";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { ArrowUpIcon, PaperclipIcon, XIcon } from "lucide-react";
+import { PaperclipIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useReducer,
@@ -40,7 +40,9 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
+import { ComposerActionButton } from "../chat/ComposerActionButton";
 import { ComposerControl, ComposerControlIcon } from "../chat/ComposerControl";
+import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
 import { GuestMessageAttachments } from "../chat/GuestMessageAttachments";
 import { HostImageUrlContext } from "../chat/hostImageUrl";
@@ -684,108 +686,114 @@ function GuestComposer({
     addFiles(pasted);
   };
   return (
-    <form
-      className="flex flex-col gap-2 rounded-3xl border border-border bg-card px-4 pt-3 pb-2.5 shadow-composer dark:shadow-composer-dark"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void send();
-      }}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        if (event.dataTransfer.files.length === 0) return;
-        event.preventDefault();
-        addFiles(Array.from(event.dataTransfer.files));
-      }}
-    >
-      {files.length > 0 ? (
-        <ul className="flex flex-wrap gap-2" aria-label={gt`Attached files`}>
-          {files.map((staged) => (
-            <li
-              key={staged.key}
-              className="flex h-14 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border/80 bg-background/70 pe-1"
-            >
-              {staged.file.type.startsWith("image/") ? (
-                <span className="size-14 shrink-0">
-                  <StagedImage file={staged.file} />
-                </span>
-              ) : (
-                <span className="flex min-w-0 items-center gap-2 ps-2 text-sm">
-                  <PierreEntryIcon pathValue={staged.file.name} kind="file" theme={resolvedTheme} />
-                  <span className="max-w-40 truncate">{staged.file.name}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatAttachmentSize(staged.file.size, m, locale)}
-                  </span>
-                </span>
-              )}
-              <Button
-                size="icon-xs"
-                variant="ghost-muted"
-                aria-label={gt`Remove ${{ name: staged.file.name }}`}
-                onClick={() => {
-                  setError(null);
-                  setFiles((current) => current.filter((candidate) => candidate !== staged));
-                }}
-              >
-                <XIcon />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <textarea
-        aria-label={gt({ context: "message input" })`Message`}
-        placeholder={gt({ context: "message input" })`Message`}
-        rows={2}
-        maxLength={GUEST_MESSAGE_MAX_LENGTH}
-        value={text}
-        onChange={(event) => {
-          textEdits.current += 1;
-          setText(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-        className="max-h-60 min-h-12 w-full resize-none bg-transparent text-sm outline-none field-sizing-content placeholder:text-placeholder"
-      />
-      <div className="flex items-center gap-3">
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          hidden
-          aria-label={gt`Files to attach`}
-          onChange={(event) => {
-            addFiles(Array.from(event.target.files ?? []));
-            // The same file can be picked again after it is removed.
-            event.target.value = "";
+    <ComposerSurface.Shell>
+      <ComposerSurface.Host>
+        <form
+          className={composerMainSurfaceClassName("flex flex-col gap-2 px-4 pt-3 pb-2.5")}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
           }}
-        />
-        <ComposerControl
-          aria-label={gt`Attach files`}
-          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+          }}
+          onDrop={(event) => {
+            if (event.dataTransfer.files.length === 0) return;
+            event.preventDefault();
+            addFiles(Array.from(event.dataTransfer.files));
+          }}
         >
-          <ComposerControlIcon icon={PaperclipIcon} />
-        </ComposerControl>
-        <GuestModelLabel model={model} />
-        {error !== null ? (
-          <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">
-            {error}
-          </p>
-        ) : (
-          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-            <T>The owner approves each message</T>
-          </p>
-        )}
-        <button
-          type="submit"
-          aria-label={gt({ context: "verb, sends the message" })`Send`}
-          disabled={sending || (text.trim() === "" && files.length === 0)}
-          className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs hover:bg-message-action-hover focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-64"
-        >
-          <ArrowUpIcon aria-hidden className="size-4" />
-        </button>
-      </div>
-    </form>
+          {files.length > 0 ? (
+            <ul className="flex flex-wrap gap-2" aria-label={gt`Attached files`}>
+              {files.map((staged) => (
+                <li
+                  key={staged.key}
+                  className="flex h-14 min-w-0 items-center gap-2 overflow-hidden rounded-lg border border-border/80 bg-background/70 pe-1"
+                >
+                  {staged.file.type.startsWith("image/") ? (
+                    <span className="size-14 shrink-0">
+                      <StagedImage file={staged.file} />
+                    </span>
+                  ) : (
+                    <span className="flex min-w-0 items-center gap-2 ps-2 text-sm">
+                      <PierreEntryIcon
+                        pathValue={staged.file.name}
+                        kind="file"
+                        theme={resolvedTheme}
+                      />
+                      <span className="max-w-40 truncate">{staged.file.name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {formatAttachmentSize(staged.file.size, m, locale)}
+                      </span>
+                    </span>
+                  )}
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Remove ${{ name: staged.file.name }}`}
+                    onClick={() => {
+                      setError(null);
+                      setFiles((current) => current.filter((candidate) => candidate !== staged));
+                    }}
+                  >
+                    <XIcon />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <textarea
+            aria-label={gt({ context: "message input" })`Message`}
+            placeholder={gt({ context: "message input" })`Message`}
+            rows={2}
+            maxLength={GUEST_MESSAGE_MAX_LENGTH}
+            value={text}
+            onChange={(event) => {
+              textEdits.current += 1;
+              setText(event.target.value);
+            }}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            className="max-h-60 min-h-12 w-full resize-none bg-transparent text-sm outline-none field-sizing-content placeholder:text-placeholder"
+          />
+          <div className="flex items-center gap-3">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              aria-label={gt`Files to attach`}
+              onChange={(event) => {
+                addFiles(Array.from(event.target.files ?? []));
+                // The same file can be picked again after it is removed.
+                event.target.value = "";
+              }}
+            />
+            <ComposerControl
+              aria-label={gt`Attach files`}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <ComposerControlIcon icon={PaperclipIcon} />
+            </ComposerControl>
+            <GuestModelLabel model={model} />
+            {error !== null ? (
+              <p role="alert" className="min-w-0 flex-1 text-xs text-destructive">
+                {error}
+              </p>
+            ) : (
+              <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                <T>The owner approves each message</T>
+              </p>
+            )}
+            <ComposerActionButton
+              type="submit"
+              action="send"
+              aria-label={gt({ context: "verb, sends the message" })`Send`}
+              disabled={sending || (text.trim() === "" && files.length === 0)}
+            />
+          </div>
+        </form>
+      </ComposerSurface.Host>
+    </ComposerSurface.Shell>
   );
 }

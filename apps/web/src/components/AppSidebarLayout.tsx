@@ -8,7 +8,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
+import { useLocation, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -55,7 +55,11 @@ import {
   GlobalNavigationRail,
   type BotSidebarSection,
 } from "./sidebar/GlobalNavigationRail";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import {
+  isAppModalPage,
+  usePageInView,
+  useRenderedPageInViewPathname,
+} from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -487,16 +491,16 @@ export function AppSidebarLayout({
   showSidebar?: boolean;
 }) {
   const gt = useGT();
-  const worldPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
-  const sidebarWorld = worldPathname === "/bots" ? "bots" : "code";
-  const marketplacePageOpen = worldPathname === "/marketplace";
-  const showSecondarySidebar = showSidebar && !marketplacePageOpen;
+  // The rendered page, not the location: suppressing panel animations one commit early would
+  // render the outgoing thread once more.
+  const renderedPathname = useRenderedPageInViewPathname();
+  const sidebarWorld = renderedPathname === "/bots" ? "bots" : "code";
   const botsEnvironmentId = useBotsEnvironmentId();
-  const routeBotWorkPanelSelected = useLocation({
-    select: (location) =>
+  const routeBotWorkPanelSelected = usePageInView(
+    (location) =>
       location.pathname === "/bots" &&
       typeof (location.search as { readonly panel?: unknown }).panel === "string",
-  });
+  );
   const [botSidebarSection, setPreferredBotSidebarSection] = useLocalStorage<
     BotSidebarSection,
     BotSidebarSection
@@ -518,9 +522,6 @@ export function AppSidebarLayout({
   }));
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
-  // The rendered route, not the location: a navigation moves the location one commit before
-  // its route renders, and suppressing from there rendered the outgoing thread once more.
-  const renderedPathname = worldPathname;
   const panelAnimationsSuppressed = usePanelNavigationSuppression(
     renderedPathname,
     panelAnimationsActive,
@@ -586,47 +587,42 @@ export function AppSidebarLayout({
               reserveNativeControls={isMacosDesktop && !isWindowFullscreen}
               onBotSectionChange={setPreferredBotSidebarSection}
             />
-            {showSecondarySidebar ? (
-              <Sidebar
-                side="left"
-                collapsible="offcanvas"
-                className="ml-[var(--global-navigation-rail-width,0px)] max-md:w-[calc(100vw_-_var(--global-navigation-rail-width,0px))]"
-                data-app-sidebar=""
-                {...sidebarArea}
-                role="navigation"
-                aria-label={sidebarWorld === "bots" ? gt`Bots` : gt`Threads`}
-                resizable={{
-                  collapseOnResize: true,
-                  maxWidth: sidebarMaximumWidth,
-                  minWidth: sidebarMinimumWidth,
-                  shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                    nextWidth <= currentWidth ||
-                    wrapper.clientWidth - GLOBAL_NAVIGATION_RAIL_WIDTH_PX - nextWidth >=
-                      THREAD_MAIN_CONTENT_MIN_WIDTH,
-                  storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                  onResize: setSidebarWidth,
-                }}
-                style={sidebarStyle}
-              >
-                {sidebarWorld === "bots" ? (
-                  <BotSidebar
-                    section={effectiveBotSidebarSection}
-                    onSectionChange={setPreferredBotSidebarSection}
-                  />
-                ) : (
-                  <ThreadSidebar routeReveal={sidebarRouteReveal} />
-                )}
-                <SidebarRail onDoubleClick={resetSidebarWidth} />
-              </Sidebar>
-            ) : null}
+            <Sidebar
+              side="left"
+              collapsible="offcanvas"
+              className="ml-[var(--global-navigation-rail-width,0px)] max-md:w-[calc(100vw_-_var(--global-navigation-rail-width,0px))]"
+              data-app-sidebar=""
+              {...sidebarArea}
+              role="navigation"
+              aria-label={sidebarWorld === "bots" ? gt`Bots` : gt`Threads`}
+              resizable={{
+                collapseOnResize: true,
+                maxWidth: sidebarMaximumWidth,
+                minWidth: sidebarMinimumWidth,
+                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                  nextWidth <= currentWidth ||
+                  wrapper.clientWidth - GLOBAL_NAVIGATION_RAIL_WIDTH_PX - nextWidth >=
+                    THREAD_MAIN_CONTENT_MIN_WIDTH,
+                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                onResize: setSidebarWidth,
+              }}
+              style={sidebarStyle}
+            >
+              {sidebarWorld === "bots" ? (
+                <BotSidebar
+                  section={effectiveBotSidebarSection}
+                  onSectionChange={setPreferredBotSidebarSection}
+                />
+              ) : (
+                <ThreadSidebar routeReveal={sidebarRouteReveal} />
+              )}
+              <SidebarRail onDoubleClick={resetSidebarWidth} />
+            </Sidebar>
           </>
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl
-          showSidebar={showSecondarySidebar}
-          modalSheetInteractive={modalSheetInteractive}
-        />
+        <SidebarControl showSidebar={showSidebar} modalSheetInteractive={modalSheetInteractive} />
         {isElectron && !modalSheetInteractive ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

@@ -1,29 +1,25 @@
-import type { Bot } from "@stego-dev/contracts";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import type { Bot, EnvironmentId } from "@stego-dev/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { PlusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect } from "react";
+import { use, useEffect } from "react";
 
 import { isElectron } from "~/env";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { useBotsEnvironmentId } from "~/state/bots";
+import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { BackgroundThreadContext } from "../chat/backgroundThread";
+import { useKeptPageSearch } from "../KeptPage";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "../ui/empty";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
-import { BotAvatar } from "./BotAvatar";
+import { BotConnectionNotice, BotServerAway } from "./BotConnectionNotice";
 import { BotDetailView } from "./BotDetailView";
+import { BotsFirstRun } from "./BotsFirstRun";
 import { BotsHome } from "./BotsHome";
 import { CreateBotDialog } from "./CreateBotDialog";
 
@@ -33,6 +29,8 @@ export interface BotsSearch {
   readonly task?: string | undefined;
   readonly panel?: "work" | "changes" | "activity" | undefined;
   readonly create?: boolean | undefined;
+  /** What the creation dialog opens with: a recommended bot or a team of them. */
+  readonly recipe?: string | undefined;
   readonly settings?: boolean | undefined;
 }
 
@@ -52,33 +50,6 @@ export function rememberLastBotId(environmentId: string, botId: string) {
   } catch {}
 }
 
-function FirstBotEmptyState({ onCreate }: { readonly onCreate: () => void }) {
-  return (
-    <Empty size="hero" className="flex-1">
-      <EmptyHeader>
-        <EmptyMedia>
-          <BotAvatar hue={222} className="size-36" large />
-        </EmptyMedia>
-        <EmptyTitle>
-          <T>Create your first bot</T>
-        </EmptyTitle>
-        <EmptyDescription>
-          <T>
-            Bots are named teammates you hand work to. Each one runs its tasks one at a time, in the
-            order you send them.
-          </T>
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button onClick={onCreate}>
-          <PlusIcon />
-          <T>Create a bot</T>
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
-}
-
 /**
  * The bot's home in the main panel. The URL owns the selection: environment, bot, task and panel
  * are all address state, so a shared or restored link opens exactly what its author saw. Legacy
@@ -86,12 +57,21 @@ function FirstBotEmptyState({ onCreate }: { readonly onCreate: () => void }) {
  */
 export function BotsPage() {
   const gt = useGT();
-  const search = useSearch({ from: "/_chat/bots" });
+  const search = useKeptPageSearch("/_chat/bots");
+  // Under a modal the address belongs to the modal, and a correction here would close it.
+  const background = use(BackgroundThreadContext);
   const navigate = useNavigate();
   const environmentId = useBotsEnvironmentId();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const environment = useEnvironment(
+    environmentId ??
+      (search.environment as EnvironmentId | undefined) ??
+      primaryEnvironmentId ??
+      null,
+  );
   const canCreate = useAtomValue(serverEnvironment.createBot.permissionAtom(environmentId ?? null));
   const creating = search.create === true;
-  const setCreating = (open: boolean) => {
+  const setCreating = (open: boolean, recipe?: string) => {
     void navigate({
       to: "/bots",
       search: {
@@ -99,7 +79,7 @@ export function BotsPage() {
         ...(search.bot !== undefined ? { bot: search.bot } : {}),
         ...(search.task !== undefined ? { task: search.task } : {}),
         ...(search.panel !== undefined ? { panel: search.panel } : {}),
-        ...(open ? { create: true } : {}),
+        ...(open ? { create: true, recipe } : {}),
       },
       replace: true,
     });
@@ -140,7 +120,7 @@ export function BotsPage() {
       ...(next.bot !== undefined ? { bot: next.bot } : {}),
       ...(search.task !== undefined ? { task: search.task } : {}),
       ...(search.panel !== undefined ? { panel: search.panel } : {}),
-      ...(search.create === true ? { create: true } : {}),
+      ...(search.create === true ? { create: true, recipe: search.recipe } : {}),
       ...(search.settings === true ? { settings: true } : {}),
     };
   })();
@@ -148,45 +128,9 @@ export function BotsPage() {
   // Canonicalization is a replace, never a push: the address correction must not add a back stop.
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- canonicalizes legacy or incomplete /bots addresses once the roster answers
   useEffect(() => {
-    if (canonicalSearch === null) return;
+    if (background || canonicalSearch === null) return;
     void navigate({ to: "/bots", search: canonicalSearch, replace: true });
-  }, [navigate, canonicalSearch]);
-
-  // First run in bot mode: nothing exists yet, so the naming dialog opens by itself — once per
-  // environment. Closing it without creating sets the seen flag, and it never forces itself again.
-  const introSeenKey =
-    environmentId === null ? null : `t3code:bots:create-intro-seen:${environmentId}`;
-  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- opens first-run bot creation once the empty roster answers
-  useEffect(() => {
-    if (
-      environmentId === null ||
-      introSeenKey === null ||
-      query.data === null ||
-      bots.length > 0 ||
-      creating ||
-      !canCreate
-    )
-      return;
-    try {
-      if (localStorage.getItem(introSeenKey) !== null) return;
-    } catch {
-      return;
-    }
-    setCreating(true);
-  }, [environmentId, introSeenKey, query.data, bots.length, creating, canCreate, setCreating]);
-
-  const completeCreateIntro = () => {
-    if (introSeenKey !== null) {
-      try {
-        localStorage.setItem(introSeenKey, "1");
-      } catch {}
-    }
-  };
-
-  const closeCreate = () => {
-    completeCreateIntro();
-    setCreating(false);
-  };
+  }, [background, navigate, canonicalSearch]);
 
   const selectedBot = askedBot;
   const selectedTaskBelongsElsewhere =
@@ -199,16 +143,16 @@ export function BotsPage() {
     query.data !== null &&
     (askedTask === null || selectedTaskBelongsElsewhere);
 
+  const showsBot = selectedBot !== null && !selectedTaskMissing;
+
   const contentArea = workspaceAreaProps("bots", 1, gt({ context: "workspace area" })`Bots`);
   const onCreated = (bot: Bot) => {
-    completeCreateIntro();
     if (environmentId !== null) rememberLastBotId(environmentId, bot.id);
     void navigate({
       to: "/bots",
       search: {
         ...(environmentId !== null ? { environment: environmentId } : {}),
         bot: bot.id,
-        create: undefined,
       },
     });
   };
@@ -219,8 +163,14 @@ export function BotsPage() {
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      {isElectron ? <WorkspacePageHeader electron /> : null}
-      {environmentId === null ? (
+      {/* A bot's own header doubles as the title bar; every other state needs a strip to drag. */}
+      {isElectron && !showsBot ? <WorkspacePageHeader electron /> : null}
+      {environmentId !== null && environment !== null ? (
+        <BotConnectionNotice key={environmentId} environment={environment} />
+      ) : null}
+      {environmentId === null && environment?.entry.enabled === true ? (
+        <BotServerAway environment={environment} />
+      ) : environmentId === null ? (
         <Empty className="flex-1">
           <EmptyHeader>
             <EmptyTitle>
@@ -252,7 +202,23 @@ export function BotsPage() {
           </EmptyContent>
         </Empty>
       ) : bots.length === 0 ? (
-        <FirstBotEmptyState onCreate={() => setCreating(true)} />
+        canCreate ? (
+          <BotsFirstRun
+            environmentId={environmentId}
+            onStart={(recipe) => setCreating(true, recipe)}
+          />
+        ) : (
+          <Empty className="flex-1">
+            <EmptyHeader>
+              <EmptyTitle>
+                <T>No bots yet</T>
+              </EmptyTitle>
+              <EmptyDescription>
+                <T>You do not have permission to create bots on this environment.</T>
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        )
       ) : missingAskedBot ? (
         <Empty className="flex-1">
           <EmptyHeader>
@@ -311,8 +277,9 @@ export function BotsPage() {
         <CreateBotDialog
           environmentId={environmentId}
           existingBots={bots}
+          start={search.recipe}
           onCreated={onCreated}
-          onClose={closeCreate}
+          onClose={() => setCreating(false)}
         />
       ) : null}
     </SidebarInset>

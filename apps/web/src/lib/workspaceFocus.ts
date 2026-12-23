@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { dismissContextMenu } from "../contextMenuFallback";
 import { useRightPanelStore } from "../rightPanelStore";
 
@@ -434,9 +435,13 @@ export function startWorkspaceFocus(router: AnyRouter): () => void {
         requestWorkspaceFocus({ area: "panel" });
     }
   });
-  const stopRoute = router.subscribe("onResolved", ({ fromLocation, toLocation }) => {
-    if (toLocation.pathname === "/pull-requests" && fromLocation?.pathname !== "/pull-requests")
+  let pageInView: string | undefined;
+  const stopRoute = router.subscribe("onResolved", ({ toLocation: { pathname } }) => {
+    // A modal leaves the page under it as it was, so closing one does not enter that page.
+    if (isAppModalPage(pathname)) return;
+    if (pathname === "/pull-requests" && pageInView !== pathname)
       requestWorkspaceFocus({ area: "pull-requests" });
+    pageInView = pathname;
   });
   return () => {
     stopPanels();

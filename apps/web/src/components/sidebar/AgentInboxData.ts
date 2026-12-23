@@ -9,7 +9,7 @@ import {
   useEnvironmentProviders,
   useEnvironments,
 } from "~/state/environments";
-import { deriveProviderInstanceEntries } from "~/providerInstances";
+import { deriveProviderEntriesByEnvironment } from "~/providerInstances";
 import { serverEnvironment } from "~/state/server";
 
 import { buildAgentInboxGroups, type AgentInboxGroups } from "./AgentInbox.logic";
@@ -36,19 +36,6 @@ export function useAgentInboxGroups(): AgentInboxGroups {
     return snapshot === null ? [] : [{ environmentId, bots: snapshot.bots, tasks: snapshot.tasks }];
   });
 
-  const providerNames = new Map<EnvironmentId, ReadonlyMap<string, string>>();
-  for (const [environmentId, providers] of providersByEnvironment) {
-    providerNames.set(
-      environmentId,
-      new Map(
-        deriveProviderInstanceEntries(providers).map((entry): readonly [string, string] => [
-          entry.instanceId,
-          entry.displayName,
-        ]),
-      ),
-    );
-  }
-
   const environmentLabels = new Map<EnvironmentId, string>();
   if (environments.length > 1) {
     for (const environment of environments) {
@@ -63,7 +50,7 @@ export function useAgentInboxGroups(): AgentInboxGroups {
     threads,
     projects,
     botSnapshots,
-    providerNames,
+    providers: deriveProviderEntriesByEnvironment(providersByEnvironment),
     environmentLabels,
     delegatedUnderParent,
   });

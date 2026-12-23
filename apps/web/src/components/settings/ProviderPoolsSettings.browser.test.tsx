@@ -230,17 +230,14 @@ describe("ProviderPoolsSettings", () => {
     ];
 
     await using screen = await mountPoolsSettings();
-    const user = userEvent.setup();
 
     await expect.element(screen.getByText("Codex Team Pool")).toBeVisible();
-    expect(screen.container.textContent).toContain("Non-sticky");
+    expect(screen.container.textContent).toContain("New pick for every message");
     expect(screen.container.textContent).toContain("Rotate at 85%");
     expect(screen.container.textContent).toContain("2 of 2 accounts available");
 
-    await user.click(screen.getByRole("button", { name: /Codex Team Pool/ }));
-
     await expect.element(screen.getByText("Codex Primary")).toBeVisible();
-    await expect.element(screen.getByText("2 active")).toBeVisible();
+    await expect.element(screen.getByText("2 chats running")).toBeVisible();
     await expect.element(screen.getByText("86% used")).toBeVisible();
     await expect.element(screen.getByText("72% used")).toBeVisible();
 

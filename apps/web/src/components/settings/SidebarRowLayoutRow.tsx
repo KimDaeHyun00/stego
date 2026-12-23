@@ -75,12 +75,15 @@ import {
   isDefaultSidebarRowLayout,
   moveSidebarRowToken,
   resolveSidebarRowLayout,
+  sidebarRowLayoutFor,
   setSidebarRowLineKept,
   setSidebarRowTokenForm,
   sidebarRowItemForms,
   storedSidebarRowLayout,
 } from "../sidebar/sidebarRowLayout";
+import { Segmented } from "../Segmented";
 import { Button } from "../ui/button";
+import { ChoiceCardMark, ChoiceCardText, RadioCard, RadioCards } from "../ui/choice-card";
 import {
   Menu,
   MenuGroup,
@@ -91,7 +94,6 @@ import {
   MenuRadioItemIndicator,
   MenuTrigger,
 } from "../ui/menu";
-import { Radio, RadioGroup } from "../ui/radio-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   Dialog,
@@ -162,7 +164,7 @@ export function SidebarRowLayoutRow() {
             <DialogPanel>
               <SidebarRowLayoutEditor sensorRef={sensorRef} />
             </DialogPanel>
-            <DialogFooter variant="bare">
+            <DialogFooter>
               <Button
                 type="button"
                 variant="ghost"
@@ -418,8 +420,8 @@ function SidebarRowLayoutEditor({
         </section>
         <p className="-mt-3 text-muted-foreground text-xs">
           <T>
-            A thread's status, such as Working or Done, shows in place of its time. With the time
-            hidden, the status stays at the end of the top line.
+            The mark in front of the title shows how a thread stands, such as working, waiting for
+            you or finished.
           </T>
         </p>
         <RowHeightChoice layout={layout} />
@@ -485,7 +487,7 @@ function Lane(props: {
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {nodes}
         {hidden && props.tokens.length === 0 && props.insertAt === null ? (
-          <span className="text-xs text-muted-foreground/70">
+          <span className="text-xs text-muted-foreground">
             <T>Drop an item here to hide it.</T>
           </span>
         ) : null}
@@ -605,7 +607,7 @@ function ItemFormMenu(props: { layout: SidebarRowLayout; token: SidebarRowToken;
 function ItemChip(props: { token: SidebarRowToken; lifted?: boolean; joined?: boolean }) {
   if (props.token.id === "spacer") {
     return (
-      <span className="flex h-7 w-full items-center justify-center rounded-md border border-dashed border-muted-foreground/35 text-xs text-muted-foreground/60">
+      <span className="flex h-7 w-full items-center justify-center rounded-md border border-dashed border-muted-foreground/35 text-xs text-muted-foreground">
         <T context="flexible empty space in a layout">space</T>
       </span>
     );
@@ -613,7 +615,7 @@ function ItemChip(props: { token: SidebarRowToken; lifted?: boolean; joined?: bo
   return (
     <span
       className={cn(
-        "inline-flex h-7 max-w-56 items-center gap-1.5 rounded-md border border-border bg-background ps-1 pe-2 text-xs",
+        "glass-control inline-flex h-7 max-w-56 items-center gap-1.5 rounded-md ps-1 pe-2 text-xs",
         props.lifted && "shadow-md",
         props.joined && "h-6 border-0 bg-transparent pe-0.5",
       )}
@@ -717,7 +719,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   });
   // With several machines, some sample threads run on a second one.
   const showsEnvironments = several ?? spansEnvironments;
-  const { layout } = props;
+  const layout = sidebarRowLayoutFor(props.layout, showsEnvironments);
   const localLabel =
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? null;
   return (
@@ -727,18 +729,16 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
           <T>Preview</T>
         </span>
         <span className="flex flex-wrap items-center gap-1">
-          {[false, true].map((value) => (
-            <Button
-              key={String(value)}
-              type="button"
-              size="xs"
-              variant={showsEnvironments === value ? "secondary" : "ghost-muted"}
-              aria-pressed={showsEnvironments === value}
-              onClick={() => setSeveral(value)}
-            >
-              {value ? gt`Multiple environments` : gt`One environment`}
-            </Button>
-          ))}
+          <Segmented
+            size="sm"
+            label={gt`Preview`}
+            value={showsEnvironments ? "several" : "one"}
+            options={[
+              { value: "one", label: gt`One environment` },
+              { value: "several", label: gt`Multiple environments` },
+            ]}
+            onChange={(value) => setSeveral(value === "several")}
+          />
           <Button
             type="button"
             size="xs"
@@ -867,7 +867,7 @@ function ItemFace(props: { token: SidebarRowToken }) {
       <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 truncate">{label(props.token.id)}</span>
       {props.token.form ? (
-        <span className="shrink-0 text-muted-foreground/70">{formLabel(props.token.form)}</span>
+        <span className="shrink-0 text-muted-foreground">{formLabel(props.token.form)}</span>
       ) : null}
     </span>
   );
@@ -886,26 +886,20 @@ function RowHeightChoice(props: { layout: SidebarRowLayout }) {
       <span id="sidebar-row-height-label" className="text-xs text-muted-foreground">
         <T>Row height</T>
       </span>
-      <RadioGroup
+      <RadioCards
         aria-labelledby="sidebar-row-height-label"
         value={fixed ? "same" : "fit"}
         onValueChange={(value) => setFixed(value === "same")}
-        className="grid grid-cols-1 sm:grid-cols-2"
+        className="sm:grid-cols-2"
       >
         {(["fit", "same"] as const).map((choice) => (
-          <label
-            key={choice}
-            className={cn(
-              "flex cursor-pointer items-center gap-3 rounded-lg border p-2.5 text-sm",
-              (choice === "same") === fixed ? "border-ring/60 bg-accent/40" : "border-border",
-            )}
-          >
+          <RadioCard key={choice} value={choice}>
             <HeightSketch same={choice === "same"} />
-            <Radio value={choice} />
-            {choice === "same" ? gt`Same height` : gt`Fit each thread`}
-          </label>
+            <ChoiceCardText title={choice === "same" ? gt`Same height` : gt`Fit each thread`} />
+            <ChoiceCardMark />
+          </RadioCard>
         ))}
-      </RadioGroup>
+      </RadioCards>
     </section>
   );
 }

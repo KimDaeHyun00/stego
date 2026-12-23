@@ -4,7 +4,13 @@ import { parseUrl } from "@stego-dev/shared/url";
 import { Globe, History, RadioTower } from "lucide-react";
 
 import type { BrowserHistoryEntry } from "~/browserHistoryStore";
-import { Empty, EmptyDescription, EmptyMedia, EmptyTitle } from "~/components/ui/empty";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "~/components/ui/empty";
 import { DiscoveryList } from "../ui/discovery-list";
 
 import { PreviewLocalServerCard } from "./PreviewLocalServerCard";
@@ -36,19 +42,21 @@ export function PreviewEmptyState({
 
   if (servers.length === 0 && recents.length === 0) {
     return (
-      <Empty>
+      <Empty className="h-full">
         <EmptyMedia variant="icon">
-          <Globe className="size-4.5 text-muted-foreground" />
+          <Globe />
         </EmptyMedia>
-        <EmptyTitle>
-          <T>No preview yet</T>
-        </EmptyTitle>
-        <EmptyDescription>
-          <T>
-            Type a URL above, or run a dev script. Local servers this thread starts will show up
-            here automatically.
-          </T>
-        </EmptyDescription>
+        <EmptyHeader>
+          <EmptyTitle>
+            <T>No preview yet</T>
+          </EmptyTitle>
+          <EmptyDescription>
+            <T>
+              Type a URL above, or run a dev script. Local servers this thread starts will show up
+              here automatically.
+            </T>
+          </EmptyDescription>
+        </EmptyHeader>
       </Empty>
     );
   }

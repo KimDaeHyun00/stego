@@ -1,8 +1,7 @@
-import { Spinner } from "~/components/ui/spinner";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import type { ServerProvider } from "@stego-dev/contracts";
-import { CircleCheckIcon, DownloadIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { DownloadIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState, type CSSProperties } from "react";
 
@@ -11,6 +10,7 @@ import {
   getProviderUpdateSidebarPillView,
   type ProviderUpdateSidebarPillView,
 } from "../ProviderUpdateLaunchNotification.logic";
+import { DotMatrix } from "../DotMatrix";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 // Matches the pill's `duration-180` class.
@@ -22,9 +22,9 @@ const PROVIDER_UPDATE_PILL_STYLES = {
   success:
     "bg-sidebar-control-surface text-sidebar-foreground group-has-[button[data-provider-update-main]:hover]/provider-update:bg-sidebar-row-hover",
   warning:
-    "bg-warning/12 text-warning group-has-[button[data-provider-update-main]:hover]/provider-update:bg-warning/18",
+    "bg-warning/12 text-warning-foreground group-has-[button[data-provider-update-main]:hover]/provider-update:bg-warning/18",
   error:
-    "bg-destructive/12 text-destructive group-has-[button[data-provider-update-main]:hover]/provider-update:bg-destructive/18",
+    "bg-destructive/12 text-error-foreground group-has-[button[data-provider-update-main]:hover]/provider-update:bg-destructive/18",
 } as const;
 
 const PROVIDER_UPDATE_PILL_PROGRESS_STYLES = {
@@ -123,7 +123,7 @@ export function SidebarProviderUpdatePill() {
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- fallback timer that finishes the exit if the CSS transition never ends
   useEffect(() => {
     if (exitingKey === null) return;
-    // A cancelled or skipped CSS transition must not keep a hidden spinner mounted.
+    // A cancelled or skipped CSS transition must not keep a hidden, moving mark mounted.
     const timeoutId = window.setTimeout(finishExit, PROVIDER_UPDATE_PILL_EXIT_MS);
     return () => window.clearTimeout(timeoutId);
   }, [exitingKey]);
@@ -182,9 +182,9 @@ export function SidebarProviderUpdatePill() {
             onClick={openProviderSettings}
           >
             {displayedView.tone === "loading" ? (
-              <Spinner size="sm" className="shrink-0" />
+              <DotMatrix mark="connecting" />
             ) : displayedView.tone === "success" ? (
-              <CircleCheckIcon className="size-3.5 shrink-0" />
+              <DotMatrix mark="done" />
             ) : displayedView.tone === "error" ? (
               <TriangleAlertIcon className="size-3.5 shrink-0" />
             ) : (

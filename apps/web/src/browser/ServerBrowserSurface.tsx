@@ -1056,7 +1056,7 @@ export function ServerBrowserSurface(props: {
         ) : null}
         {fileChooser && control?.controller === "you" ? (
           <div
-            className="absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg"
+            className="dropdown-glass absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-xl p-3"
             role="dialog"
             aria-label={gt`Choose files for the page`}
           >
@@ -1091,7 +1091,7 @@ export function ServerBrowserSurface(props: {
         ) : null}
         {control?.dialog ? (
           <div
-            className="absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-lg border border-border bg-background p-3 shadow-lg"
+            className="dropdown-glass absolute inset-x-2 top-2 z-10 flex flex-col gap-2 rounded-xl p-3"
             role="dialog"
             aria-label={gt`Browser dialog`}
           >

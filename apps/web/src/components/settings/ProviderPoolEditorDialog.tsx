@@ -16,14 +16,7 @@ import {
   isManagedDriverAllowed,
 } from "@stego-dev/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import {
-  ArrowDownIcon,
-  ArrowUpIcon,
-  CheckIcon,
-  ChevronRightIcon,
-  PlusIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -32,18 +25,17 @@ import {
   POOL_STRATEGIES,
   poolStrategyDescription,
   poolStrategyLabel,
+  providerAccountName,
   validatePoolId,
 } from "../../providerPools";
 import { usePersistEnvironmentProviderPoolMutation } from "../../hooks/useSettings";
-import { cn } from "../../lib/utils";
 import { m as resolveNow } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
-import { normalizeProviderAccentColor } from "../../providerInstances";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope } from "../../state/session";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Button } from "../ui/button";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { ChoiceCardText } from "../ui/choice-card";
 import {
   Dialog,
   DialogDescription,
@@ -54,10 +46,17 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Switch } from "../ui/switch";
+import { SwitchRow, SwitchRows } from "../ui/switch-row";
 import { toastManager } from "../ui/toast";
+import { AccountMeter } from "./AccountMeter";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import {
+  EditorAdvanced,
+  EditorChoices,
+  EditorField,
+  PickList,
+  type PickItem,
+} from "./PoolEditorParts";
 import { providerClients } from "./providerDriverMeta";
 
 export interface PoolEditorTarget {
@@ -65,34 +64,6 @@ export interface PoolEditorTarget {
   readonly poolId?: ProviderPoolId;
   /** Preselected driver for the create flow, e.g. from a quick-create row. */
   readonly driverPreset?: ProviderDriverKind;
-}
-
-interface MemberRowModel {
-  readonly instanceId: ProviderInstanceId;
-  readonly displayName: string;
-  readonly accentColor?: string | undefined;
-}
-
-function memberDisplayName(
-  instanceId: ProviderInstanceId,
-  instance: ProviderInstanceConfig | undefined,
-  driver: ProviderDriverKind,
-): string {
-  const explicit = instance?.displayName?.trim();
-  if (explicit) return explicit;
-  if ((instanceId as string) === (defaultInstanceIdForDriver(driver) as string)) {
-    return driverDisplayLabel(driver);
-  }
-  return humanizeInstanceId(instanceId);
-}
-
-function humanizeInstanceId(instanceId: ProviderInstanceId): string {
-  const humanized = String(instanceId)
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-  return humanized.length > 0 ? humanized : String(instanceId);
 }
 
 const DEFAULT_EXHAUSTION_THRESHOLD_PERCENT = 95;
@@ -107,24 +78,6 @@ function parseExhaustionThresholdPercent(raw: string): number | null {
     return null;
   }
   return parsed;
-}
-
-function Field({
-  label,
-  description,
-  children,
-}: {
-  readonly label: string;
-  readonly description?: string;
-  readonly children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-sm font-medium text-foreground">{label}</span>
-      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
-      {children}
-    </div>
-  );
 }
 
 export function ProviderPoolEditorDialog({
@@ -200,7 +153,7 @@ export function ProviderPoolEditorDialog({
 
   // The driver's default slot is a valid member even without a settings entry.
   const defaultSlotId = defaultInstanceIdForDriver(driver);
-  const driverInstances: MemberRowModel[] = [];
+  const accounts: PickItem[] = [];
   const seen = new Set<string>();
   const configuredEntries = Object.entries(instances).filter(
     ([, instance]) => instance.driver === driver,
@@ -209,12 +162,11 @@ export function ProviderPoolEditorDialog({
   const pushMember = (instanceId: ProviderInstanceId, instance?: ProviderInstanceConfig) => {
     if (seen.has(instanceId as string)) return;
     seen.add(instanceId as string);
-    driverInstances.push({
-      instanceId,
-      displayName: memberDisplayName(instanceId, instance, driver),
-      ...(normalizeProviderAccentColor(instance?.accentColor)
-        ? { accentColor: normalizeProviderAccentColor(instance?.accentColor) }
-        : {}),
+    accounts.push({
+      id: instanceId,
+      driver,
+      name: providerAccountName(instanceId, instance, driver, m),
+      detail: instanceId,
     });
   };
   if (!hasExplicitDefault) pushMember(defaultSlotId, undefined);
@@ -228,21 +180,22 @@ export function ProviderPoolEditorDialog({
     }
   }
 
-  const orderedSelected = memberIds
-    .map((instanceId) => driverInstances.find((row) => row.instanceId === instanceId))
-    .filter((row) => row !== undefined);
-  const unselected = driverInstances.filter((row) => !memberIds.includes(row.instanceId));
+  const picked = memberIds.flatMap(
+    (instanceId) => accounts.find((account) => account.id === instanceId) ?? [],
+  );
+  const rest = accounts.filter((account) => !picked.includes(account));
 
-  const toggleMember = (instanceId: ProviderInstanceId) => {
+  const toggleMember = (id: string) => {
+    const instanceId = ProviderInstanceId.make(id);
     setMemberIds((current) =>
       current.includes(instanceId)
         ? current.filter((candidate) => candidate !== instanceId)
         : [...current, instanceId],
     );
   };
-  const moveMember = (instanceId: ProviderInstanceId, direction: -1 | 1) => {
+  const moveMember = (id: string, direction: -1 | 1) => {
     setMemberIds((current) => {
-      const index = current.indexOf(instanceId);
+      const index = current.indexOf(ProviderInstanceId.make(id));
       const nextIndex = index + direction;
       if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return current;
       const next = [...current];
@@ -322,7 +275,7 @@ export function ProviderPoolEditorDialog({
     const confirmed = await settlePromise(() =>
       ensureLocalApi().dialogs.confirm(
         `${gt`Remove this pool?`}\n${resolveNow(msg("The accounts stay configured; only routing across them stops."))}`,
-        { variant: "destructive" },
+        { variant: "destructive", confirmLabel: gt`Remove` },
       ),
     );
     if (confirmed._tag !== "Success" || !confirmed.value) return;
@@ -347,213 +300,169 @@ export function ProviderPoolEditorDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogPopup>
+        <DialogPopup className="max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {target.mode === "create" ? <T>Create pool</T> : <T>Edit pool</T>}
             </DialogTitle>
             <DialogDescription>
               <T>
-                Route threads across several <Var>{environmentLabel}</Var> accounts of one provider.
-                When one account hits its usage limit, the thread switches automatically to another.
+                Several accounts of one provider on <Var>{environmentLabel}</Var>, used as one. When
+                an account reaches its limit, its chats carry on with another.
               </T>
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
-            <div className="flex flex-col gap-5">
+            <div className="flex flex-col gap-6">
               {target.mode === "create" ? (
-                <Field label={gt`Provider`}>
-                  <Select
-                    value={driver}
-                    onValueChange={(value) => {
+                <EditorField label={gt`Provider`}>
+                  <EditorChoices
+                    label={gt`Provider`}
+                    className="grid-cols-2 sm:grid-cols-3"
+                    value={driver as string}
+                    onChange={(next) => {
                       // Switching drivers invalidates the member list; the picks restart.
-                      setDriver(ProviderDriverKind.make(value as string));
+                      setDriver(ProviderDriverKind.make(next));
                       setMemberIds([]);
                     }}
-                  >
-                    <SelectTrigger aria-label={gt`Provider`}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup>
-                      {driverOptions.map((option) => (
-                        <SelectItem key={option} value={option}>
-                          {driverDisplayLabel(option)}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                </Field>
+                    options={driverOptions.map((option) => ({
+                      value: option as string,
+                      content: (
+                        <>
+                          <ProviderInstanceIcon
+                            driverKind={option}
+                            displayName={driverDisplayLabel(option)}
+                            className="size-4"
+                            iconClassName="size-4"
+                          />
+                          <ChoiceCardText title={driverDisplayLabel(option)} />
+                        </>
+                      ),
+                    }))}
+                  />
+                </EditorField>
               ) : null}
 
-              <Field label={gt`Name`} description={gt`Shown in the model picker.`}>
+              <EditorField label={gt`Name`} description={gt`Shown in the model picker.`}>
                 <Input
                   value={displayName}
                   placeholder={defaultName}
+                  aria-label={gt`Name`}
                   onChange={(event) => setDisplayName(event.target.value)}
                 />
-              </Field>
+              </EditorField>
 
-              <Field
+              <EditorField
                 label={gt`Accounts`}
-                description={gt`All accounts in a pool share the same provider. Order is used when Priority order is selected.`}
+                description={
+                  strategy === "priority"
+                    ? gt`The first one that is not at its limit takes every new chat.`
+                    : gt`Pick the ones that share the work.`
+                }
+                error={showMembersError ? membersError : null}
               >
-                <div className="flex flex-col gap-1">
-                  {orderedSelected.map((row, index) => (
-                    <MemberRow
-                      key={row.instanceId}
-                      row={row}
-                      driver={driver}
-                      selected
-                      canMoveUp={index > 0}
-                      canMoveDown={index < orderedSelected.length - 1}
-                      onToggle={() => toggleMember(row.instanceId)}
-                      onMove={(direction) => moveMember(row.instanceId, direction)}
-                    />
-                  ))}
-                  {unselected.map((row) => (
-                    <MemberRow
-                      key={row.instanceId}
-                      row={row}
-                      driver={driver}
-                      selected={false}
-                      canMoveUp={false}
-                      canMoveDown={false}
-                      onToggle={() => toggleMember(row.instanceId)}
-                      onMove={() => undefined}
-                    />
-                  ))}
-                  {driverInstances.length === 0 ? (
-                    <p className="px-1 py-2 text-xs text-muted-foreground">
-                      <T>No accounts of this provider yet.</T>
-                    </p>
-                  ) : null}
-                </div>
-                {showMembersError ? (
-                  <p className="text-xs text-destructive">{membersError}</p>
-                ) : null}
-                <div>
-                  <Button size="xs" variant="outline" onClick={() => setAddAccountOpen(true)}>
-                    <PlusIcon className="size-3" aria-hidden />
-                    <T>Add account</T>
-                  </Button>
-                </div>
-              </Field>
-
-              <Field label={gt`Strategy`} description={poolStrategyDescription(strategy, m)}>
-                <Select
-                  value={strategy}
-                  onValueChange={(value) => setStrategy(value as ProviderPoolConfig["strategy"])}
-                >
-                  <SelectTrigger aria-label={gt`Strategy`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {POOL_STRATEGIES.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {poolStrategyLabel(option, m)}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </Field>
-
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium text-foreground">
-                    <T>Auto-switch on limit</T>
-                  </span>
-                  <p className="text-xs text-muted-foreground">
-                    <T>Continue the thread on another account when one reaches its usage limit.</T>
-                  </p>
-                </div>
-                <Switch
-                  checked={autoFailover}
-                  onCheckedChange={(checked) => setAutoFailover(checked === true)}
-                  aria-label={gt`Auto-switch on limit`}
+                <PickList
+                  picked={picked}
+                  rest={rest}
+                  ranked={strategy === "priority"}
+                  onToggle={toggleMember}
+                  onMove={moveMember}
                 />
-              </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="self-start"
+                  onClick={() => setAddAccountOpen(true)}
+                >
+                  <PlusIcon aria-hidden />
+                  <T>Add account</T>
+                </Button>
+              </EditorField>
 
-              <div className="border-t border-border/60 pt-3">
-                <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
-                  <CollapsibleTrigger className="group flex w-full items-center gap-1.5 rounded-md py-1 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                    <ChevronRightIcon
-                      aria-hidden
-                      className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+              <EditorField label={gt`Strategy`} description={gt`Who takes the next new chat.`}>
+                <EditorChoices
+                  label={gt`Strategy`}
+                  className="grid-cols-1 sm:grid-cols-2"
+                  value={strategy}
+                  onChange={setStrategy}
+                  options={POOL_STRATEGIES.map((option) => ({
+                    value: option,
+                    content: (
+                      <ChoiceCardText
+                        title={poolStrategyLabel(option, m)}
+                        detail={poolStrategyDescription(option, m)}
+                      />
+                    ),
+                  }))}
+                />
+              </EditorField>
+
+              <SwitchRows>
+                <SwitchRow
+                  title={gt`Auto-switch on limit`}
+                  detail={gt`Continue the thread on another account when one reaches its usage limit.`}
+                  checked={autoFailover}
+                  onCheckedChange={setAutoFailover}
+                />
+              </SwitchRows>
+
+              <EditorAdvanced open={advancedOpen} onOpenChange={setAdvancedOpen}>
+                {target.mode === "create" ? (
+                  <EditorField
+                    label={gt`Pool ID`}
+                    description={gt`Internal identifier used in settings. Generated automatically from the name.`}
+                    error={showPoolIdError ? poolIdError : null}
+                  >
+                    <Input
+                      value={poolIdOverride ?? rawPoolId}
+                      aria-label={gt`Pool ID`}
+                      aria-invalid={showPoolIdError || undefined}
+                      onChange={(event) => setPoolIdOverride(event.target.value)}
                     />
-                    <T>Advanced settings</T>
-                  </CollapsibleTrigger>
-                  <CollapsiblePanel>
-                    <div className="flex flex-col gap-5 pt-4">
-                      {target.mode === "create" ? (
-                        <Field
-                          label={gt`Pool ID`}
-                          description={gt`Internal identifier used in settings. Generated automatically from the name.`}
-                        >
-                          <Input
-                            value={poolIdOverride ?? rawPoolId}
-                            aria-label={gt`Pool ID`}
-                            aria-invalid={showPoolIdError || undefined}
-                            onChange={(event) => setPoolIdOverride(event.target.value)}
-                          />
-                          {showPoolIdError ? (
-                            <p role="alert" className="text-xs text-destructive">
-                              {poolIdError}
-                            </p>
-                          ) : null}
-                        </Field>
-                      ) : null}
+                  </EditorField>
+                ) : null}
 
-                      <Field
-                        label={gt`Rotation threshold`}
-                        description={gt`Switch away from an account once its usage reaches this percentage (50–100%). Default is 95%.`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="number"
-                            inputMode="numeric"
-                            min={MIN_EXHAUSTION_THRESHOLD_PERCENT}
-                            max={MAX_EXHAUSTION_THRESHOLD_PERCENT}
-                            step={1}
-                            value={exhaustionThresholdText}
-                            aria-label={gt`Rotation threshold`}
-                            aria-invalid={showThresholdError || undefined}
-                            className="w-24"
-                            onChange={(event) => setExhaustionThresholdText(event.target.value)}
-                          />
-                          <span aria-hidden className="text-xs text-muted-foreground">
-                            %
-                          </span>
-                        </div>
-                        {showThresholdError ? (
-                          <p role="alert" className="text-xs text-destructive">
-                            {thresholdError}
-                          </p>
-                        ) : null}
-                      </Field>
+                <EditorField
+                  label={gt`Rotation threshold`}
+                  description={gt`Switch away from an account once its usage reaches this percentage (50–100%). Default is 95%.`}
+                  error={showThresholdError ? thresholdError : null}
+                >
+                  <div className="flex items-center gap-3">
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={MIN_EXHAUSTION_THRESHOLD_PERCENT}
+                      max={MAX_EXHAUSTION_THRESHOLD_PERCENT}
+                      step={1}
+                      value={exhaustionThresholdText}
+                      aria-label={gt`Rotation threshold`}
+                      aria-invalid={showThresholdError || undefined}
+                      className="w-24"
+                      onChange={(event) => setExhaustionThresholdText(event.target.value)}
+                    />
+                    <span aria-hidden className="text-xs text-muted-foreground">
+                      %
+                    </span>
+                    {parsedThresholdPercent === null ? null : (
+                      <AccountMeter
+                        className="flex-1"
+                        tone="low"
+                        percent={parsedThresholdPercent}
+                        mark={parsedThresholdPercent}
+                      />
+                    )}
+                  </div>
+                </EditorField>
 
-                      <div className="flex items-center justify-between gap-4">
-                        <div className="flex flex-col gap-0.5">
-                          <span className="text-sm font-medium text-foreground">
-                            <T>Keep threads on one account</T>
-                          </span>
-                          <p className="text-xs text-muted-foreground">
-                            <T>
-                              Stay on the same account throughout a conversation for faster replies
-                              and lower token use. Turn off to pick a fresh account on each message
-                              or background worker.
-                            </T>
-                          </p>
-                        </div>
-                        <Switch
-                          checked={stickyThread}
-                          onCheckedChange={(checked) => setStickyThread(checked === true)}
-                          aria-label={gt`Keep threads on one account`}
-                        />
-                      </div>
-                    </div>
-                  </CollapsiblePanel>
-                </Collapsible>
-              </div>
+                <SwitchRows>
+                  <SwitchRow
+                    title={gt`Keep threads on one account`}
+                    detail={gt`Stay on the same account throughout a conversation for faster replies and lower token use. Turn off to pick a fresh account on each message or background worker.`}
+                    checked={stickyThread}
+                    onCheckedChange={setStickyThread}
+                  />
+                </SwitchRows>
+              </EditorAdvanced>
             </div>
           </DialogPanel>
           <DialogFooter>
@@ -563,7 +472,7 @@ export function ProviderPoolEditorDialog({
                 disabled={isSaving}
                 onClick={() => void handleDelete()}
               >
-                <Trash2Icon className="size-3.5" aria-hidden />
+                <Trash2Icon aria-hidden />
                 <T>Remove pool</T>
               </Button>
             ) : null}
@@ -600,86 +509,5 @@ export function ProviderPoolEditorDialog({
         />
       ) : null}
     </>
-  );
-}
-
-function MemberRow({
-  row,
-  driver,
-  selected,
-  canMoveUp,
-  canMoveDown,
-  onToggle,
-  onMove,
-}: {
-  readonly row: MemberRowModel;
-  readonly driver: ProviderDriverKind;
-  readonly selected: boolean;
-  readonly canMoveUp: boolean;
-  readonly canMoveDown: boolean;
-  readonly onToggle: () => void;
-  readonly onMove: (direction: -1 | 1) => void;
-}) {
-  const gt = useGT();
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-2 rounded-lg px-2 py-1.5 ring-1 ring-transparent",
-        selected && "bg-primary/6 ring-primary/30",
-      )}
-    >
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={selected}
-        aria-label={gt`Toggle ${{ account: row.displayName }}`}
-        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        onClick={onToggle}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            "grid size-4 shrink-0 place-items-center rounded-sm border border-input",
-            selected && "border-primary bg-primary text-primary-foreground",
-          )}
-        >
-          {selected ? <CheckIcon className="size-3" /> : null}
-        </span>
-        <ProviderInstanceIcon
-          driverKind={driver}
-          displayName={row.displayName}
-          accentColor={row.accentColor}
-          showBadge={row.accentColor !== undefined}
-          className="size-5"
-          iconClassName="size-4"
-        />
-        <span className="min-w-0 flex-1 truncate text-sm text-foreground">{row.displayName}</span>
-        <span className="hidden shrink-0 font-mono text-2xs text-muted-foreground sm:inline">
-          {row.instanceId}
-        </span>
-      </button>
-      {selected ? (
-        <span className="flex shrink-0 items-center">
-          <Button
-            size="icon-micro"
-            variant="ghost-muted"
-            disabled={!canMoveUp}
-            aria-label={gt`Move ${{ account: row.displayName }} up`}
-            onClick={() => onMove(-1)}
-          >
-            <ArrowUpIcon className="size-3.5" />
-          </Button>
-          <Button
-            size="icon-micro"
-            variant="ghost-muted"
-            disabled={!canMoveDown}
-            aria-label={gt`Move ${{ account: row.displayName }} down`}
-            onClick={() => onMove(1)}
-          >
-            <ArrowDownIcon className="size-3.5" />
-          </Button>
-        </span>
-      ) : null}
-    </div>
   );
 }

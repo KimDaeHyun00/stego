@@ -19,7 +19,6 @@ import {
 } from "@stego-dev/client-runtime/state/runtime";
 import * as Option from "effect/Option";
 
-import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
 import { Input } from "../ui/input";
 import { CommandShortcut } from "../ui/command";
@@ -33,7 +32,9 @@ import {
 } from "../ui/autocomplete";
 import {
   Dialog,
+  DialogClose,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -43,6 +44,7 @@ import {
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { ChoiceCard, ChoiceCardMark, ChoiceCardText } from "../ui/choice-card";
 import { AnimatedHeight } from "../AnimatedHeight";
 import { environmentCatalog } from "~/connection/catalog";
 import {
@@ -383,42 +385,22 @@ export function AddEnvironmentDialog({
     readonly mode: "remote" | "ssh";
     readonly title: string;
     readonly description: string;
-    readonly icon?: ReactNode;
+    readonly icon: ReactNode;
   }) => {
     const selected = savedBackendMode === input.mode;
     return (
-      <button
-        type="button"
+      <ChoiceCard
         aria-pressed={selected}
-        className={cn(
-          "group flex min-h-24 items-start gap-3 rounded-lg border p-4 text-left",
-          selected ? "border-primary/50 bg-primary/5" : "border-border/60 hover:bg-muted/40",
-        )}
         disabled={isAddingSavedBackend}
         onClick={() => {
           if (!selected) onErrorChange(null);
           setSavedBackendMode(input.mode);
         }}
       >
-        {input.icon ? (
-          <span
-            className={cn(
-              "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border",
-              selected
-                ? "border-primary/30 bg-primary/10 text-primary"
-                : "border-border/70 bg-background text-muted-foreground group-hover:text-foreground",
-            )}
-          >
-            {input.icon}
-          </span>
-        ) : null}
-        <span className="min-w-0">
-          <span className="block text-sm font-medium text-foreground">{input.title}</span>
-          <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-            {input.description}
-          </span>
-        </span>
-      </button>
+        {input.icon}
+        <ChoiceCardText title={input.title} detail={input.description} />
+        <ChoiceCardMark />
+      </ChoiceCard>
     );
   };
 
@@ -496,7 +478,7 @@ export function AddEnvironmentDialog({
   const renderRemoteModeBody = () => (
     <div className="space-y-4">
       {relayRouteOffer !== null ? (
-        <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
+        <div className="glass-panel flex items-center justify-between gap-3 rounded-xl px-3 py-2.5">
           <p className="text-xs text-muted-foreground">
             <T>This machine is on your Stego Connect account. Use it as a fallback route.</T>
           </p>
@@ -512,15 +494,6 @@ export function AddEnvironmentDialog({
       ) : null}
       {renderRemoteFields()}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      <Button
-        variant="outline"
-        className="w-full"
-        disabled={isAddingSavedBackend}
-        onClick={() => void handleAddSavedBackend()}
-      >
-        <PlusIcon className="size-3.5" />
-        {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
-      </Button>
     </div>
   );
   const renderSshFields = () => (
@@ -643,15 +616,6 @@ export function AddEnvironmentDialog({
             <AlertDescription>{error ?? discoveredSshHostsError}</AlertDescription>
           </Alert>
         ) : null}
-        <Button
-          variant="outline"
-          className="w-full"
-          disabled={isAddingSavedBackend}
-          onClick={() => void handleAddSavedBackend()}
-        >
-          <PlusIcon className="size-3.5" />
-          {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
-        </Button>
       </div>
     </div>
   );
@@ -662,7 +626,7 @@ export function AddEnvironmentDialog({
         render={
           <DialogTrigger
             render={
-              <Button size="xs" variant="ghost-muted" aria-label={gt`Add environment`}>
+              <Button size="xs" variant="outline" aria-label={gt`Add environment`}>
                 <PlusIcon className="size-3" />
                 <span>
                   <T>Add environment</T>
@@ -696,27 +660,40 @@ export function AddEnvironmentDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {renderConnectionModeCard({
-                mode: "remote",
-                title: gt`Remote link`,
-                description: gt`Enter a backend host and pairing code.`,
-                icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
-              })}
-              {desktopBridge
-                ? renderConnectionModeCard({
-                    mode: "ssh",
-                    title: SSH_PROTOCOL_NAME,
-                    description: gt`Use local SSH config, agent, and tunnels for the backend.`,
-                    icon: <TerminalIcon aria-hidden className="size-4" />,
-                  })
-                : null}
-            </div>
+            {desktopBridge ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {renderConnectionModeCard({
+                  mode: "remote",
+                  title: gt`Remote link`,
+                  description: gt`Enter a backend host and pairing code.`,
+                  icon: (
+                    <ChevronsLeftRightEllipsisIcon
+                      aria-hidden
+                      className="size-4 shrink-0 text-icon-muted"
+                    />
+                  ),
+                })}
+                {renderConnectionModeCard({
+                  mode: "ssh",
+                  title: SSH_PROTOCOL_NAME,
+                  description: gt`Use local SSH config, agent, and tunnels for the backend.`,
+                  icon: <TerminalIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />,
+                })}
+              </div>
+            ) : null}
             <AnimatedHeight>
               {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
             </AnimatedHeight>
           </div>
         </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </DialogClose>
+          <Button disabled={isAddingSavedBackend} onClick={() => void handleAddSavedBackend()}>
+            {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+          </Button>
+        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );

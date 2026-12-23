@@ -41,13 +41,16 @@ If a turn fails because its workspace folder is missing, Stego pauses sending an
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors—collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
+Enabled by default (**Settings → General → Working section**, per device). It applies to unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors.
+
+- **Web and desktop**: The sidebar stacks from the top: your bots, **Needs you** (threads waiting for an approval, an answer, or a decision on a plan), **Working**, then every other thread. A thread that finishes or fails returns to the top of the others. Click a section's name to fold it.
+- **Mobile**: Working threads collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
 ### Group threads by project (beta)
 
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Working section and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
+Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Needs you and Working sections and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
 
 ## Settle, snooze, and archive
 

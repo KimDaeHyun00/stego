@@ -91,7 +91,7 @@ function StegoConnectEnvironmentRow(props: {
         <CollapsiblePanel>
           <div className="pt-3">
             <div
-              className="rounded-lg border border-input bg-muted/32 px-5 py-4 shadow-xs/5"
+              className="glass-panel rounded-xl px-5 py-4"
               role="group"
               aria-label={gt`Confirm deregistration of ${{ environment: environment.label }}`}
             >

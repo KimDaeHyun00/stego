@@ -1,0 +1,122 @@
+import type { BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { useGT } from "gt-react";
+import { FileIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useAssetUrls } from "~/assets/assetUrls";
+import type { BotOutgoing } from "~/state/bots";
+import { isImageAttachment } from "~/types";
+import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
+import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
+
+type MessageFile = {
+  readonly id: string;
+  readonly name: string;
+  readonly image: boolean;
+  readonly url: string | null;
+};
+
+function MessageFiles({ files }: { readonly files: ReadonlyArray<MessageFile> }) {
+  const gt = useGT();
+  const [preview, setPreview] = useState<ExpandedImagePreview | null>(null);
+  const images = files.filter((file) => file.image);
+  const documents = files.filter((file) => !file.image);
+  return (
+    <>
+      {images.length > 0 ? (
+        <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+          {images.map((file, index) => (
+            <button
+              key={file.id}
+              type="button"
+              disabled={file.url === null}
+              aria-label={gt`Open ${{ name: file.name }}`}
+              onClick={() =>
+                setPreview({
+                  images: images.map((image) => ({ src: image.url, name: image.name })),
+                  index,
+                })
+              }
+              className="group/image relative h-36 max-w-60 min-w-24 cursor-zoom-in overflow-hidden rounded-xl border border-border/60 bg-muted outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
+            >
+              {file.url === null ? null : (
+                <img
+                  src={file.url}
+                  alt={file.name}
+                  className="size-full object-cover transition-[opacity,scale] duration-300 ease-out starting:opacity-0 motion-reduce:transition-none motion-safe:group-hover/image:scale-103"
+                />
+              )}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {documents.length > 0 ? (
+        <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+          {documents.map((file) => (
+            <span
+              key={file.id}
+              className="inline-flex max-w-60 items-center gap-1.5 glass-panel rounded-lg px-2.5 py-1.5 text-xs text-foreground"
+            >
+              <FileIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+              <span className="truncate">{file.name}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {preview === null ? null : (
+        <ExpandedImageDialog preview={preview} onClose={() => setPreview(null)} />
+      )}
+    </>
+  );
+}
+
+function StoredAttachments({
+  attachments,
+  environmentId,
+}: {
+  readonly attachments: NonNullable<BotTask["attachments"]>;
+  readonly environmentId: EnvironmentId;
+}) {
+  const images = attachments.filter(isImageAttachment);
+  const urls = useAssetUrls(
+    environmentId,
+    images.map((image) => ({ _tag: "attachment" as const, attachmentId: image.id })),
+  );
+  const urlById = new Map(images.map((image, index) => [image.id, urls[index] ?? null] as const));
+  return (
+    <MessageFiles
+      files={attachments.map((attachment) => ({
+        id: attachment.id,
+        name: attachment.name,
+        image: urlById.has(attachment.id),
+        url: urlById.get(attachment.id) ?? null,
+      }))}
+    />
+  );
+}
+
+/** Images show as images. A message sent from here keeps its local previews, so none reload. */
+export function BotMessageAttachments({
+  task,
+  outgoing,
+  environmentId,
+}: {
+  readonly task: BotTask | null;
+  readonly outgoing: BotOutgoing | null;
+  readonly environmentId: EnvironmentId;
+}) {
+  if (outgoing !== null) {
+    return (
+      <MessageFiles
+        files={outgoing.attachments.map((attachment) => ({
+          id: attachment.id,
+          name: attachment.name,
+          image: attachment.type === "image",
+          url: attachment.type === "image" ? attachment.previewUrl : null,
+        }))}
+      />
+    );
+  }
+  if (task?.attachments === undefined || task.attachments.length === 0) return null;
+  return <StoredAttachments attachments={task.attachments} environmentId={environmentId} />;
+}

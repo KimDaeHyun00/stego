@@ -1,4 +1,9 @@
-import { EnvironmentId, ProjectId, ThreadId } from "@stego-dev/contracts";
+import {
+  type ConfirmDialogOptions,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+} from "@stego-dev/contracts";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -13,7 +18,7 @@ const state = vi.hoisted(() => ({
   openLink: vi.fn(async () => undefined),
   navigate: vi.fn(async (): Promise<void> => undefined),
   openScratchProject: vi.fn(async () => null),
-  confirm: vi.fn(async (_message: string) => true),
+  confirm: vi.fn(async (_message: string, _options?: ConfirmDialogOptions) => true),
   connectPairing: vi.fn(async (_input: { pairingUrl: string }) => ({ _tag: "Success" })),
   localEnvironmentDisabled: false,
 }));
@@ -250,6 +255,7 @@ it("adds the backend from a pairing link after the user confirms its host", asyn
   );
   expect(state.confirm).toHaveBeenCalledExactlyOnceWith(
     "Add the backend at https://vps.example.com?",
+    { confirmLabel: "Add" },
   );
   expect(state.navigate).not.toHaveBeenCalled();
 });

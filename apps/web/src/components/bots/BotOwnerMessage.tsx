@@ -1,0 +1,292 @@
+import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { useNavigate } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import {
+  ChevronRightIcon,
+  CircleSlashIcon,
+  ClipboardListIcon,
+  PanelRightIcon,
+  ReplyIcon,
+} from "lucide-react";
+
+import { cn } from "~/lib/utils";
+import { pendingBotRequests, type BotOutgoing } from "~/state/bots";
+import { useEnvironmentPresentation } from "~/state/presentation";
+import { MessageCopyButton } from "../chat/MessageCopyButton";
+import { DotMatrix } from "../DotMatrix";
+import { InlineButton } from "../ui/button";
+import { BotAvatar } from "./BotAvatar";
+import {
+  exchangeMessageText,
+  taskSource,
+  wasTakenBack,
+  type BotExchange,
+} from "./BotConversation.logic";
+import {
+  FoldingText,
+  MessageAction,
+  MessageActions,
+  MessageTime,
+  arriveClassName,
+  botToneStyle,
+} from "./BotMessage";
+import { BotMessageAttachments } from "./BotMessageAttachments";
+import { useBotOutcome } from "./BotOutcome";
+
+export type BotMessageHandlers = {
+  readonly onPromoteToTask?: ((task: BotTask) => void) | undefined;
+  readonly onViewWork?: ((task: BotTask, opener: HTMLButtonElement) => void) | undefined;
+  readonly onRetrySend?: ((message: BotOutgoing) => void) | undefined;
+  readonly onEditUnsent?: ((message: BotOutgoing) => void) | undefined;
+  readonly onDiscardUnsent?: ((message: BotOutgoing) => void) | undefined;
+};
+
+function UnsentNotice({
+  message,
+  onRetrySend,
+  onEditUnsent,
+  onDiscardUnsent,
+}: { readonly message: BotOutgoing } & Pick<
+  BotMessageHandlers,
+  "onRetrySend" | "onEditUnsent" | "onDiscardUnsent"
+>) {
+  const gt = useGT();
+  return (
+    <div
+      role="alert"
+      className="flex max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-xs"
+    >
+      <span className="flex min-w-0 items-center gap-2 text-error-foreground">
+        <DotMatrix mark="failed" />
+        <span className="min-w-0 wrap-anywhere">
+          {message.failure === null ? gt`Not sent.` : gt`Not sent. ${{ reason: message.failure }}`}
+        </span>
+      </span>
+      <InlineButton touchTarget="padded" onClick={() => onRetrySend?.(message)}>
+        <T>Try again</T>
+      </InlineButton>
+      <InlineButton tone="muted" touchTarget="padded" onClick={() => onEditUnsent?.(message)}>
+        <T context="verb, change a message that was not sent">Edit</T>
+      </InlineButton>
+      <InlineButton tone="muted" touchTarget="padded" onClick={() => onDiscardUnsent?.(message)}>
+        <T context="verb, drop a message that was not sent">Remove</T>
+      </InlineButton>
+    </div>
+  );
+}
+
+/** A send usually lands within a frame or two; only a slow one is worth a word. */
+function SendingLabel({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { presentation } = useEnvironmentPresentation(environmentId);
+  const away = presentation !== null && presentation.connection.phase !== "connected";
+  return (
+    <span className="transition-opacity delay-500 duration-300 starting:opacity-0 motion-reduce:duration-0">
+      {away
+        ? gt`Goes out once the server is back`
+        : gt({ context: "a message on its way" })`Sending…`}
+    </span>
+  );
+}
+
+function SourceLink({
+  source,
+  environmentId,
+}: {
+  readonly source: NonNullable<ReturnType<typeof taskSource>>;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      aria-label={gt`Open ${{ name: source.bot.name }}'s work this was assigned from`}
+      onClick={() =>
+        void navigate({
+          to: "/bots",
+          search: { environment: environmentId, bot: source.bot.id, task: source.task.id },
+        })
+      }
+      className="group/source flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1 text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <BotAvatar hue={source.bot.avatarHue} still className="size-4.5" />
+      <span className="truncate">
+        {gt({ context: "bot task provenance" })`Assigned by ${{ name: source.bot.name }}`}
+      </span>
+      <ChevronRightIcon
+        aria-hidden
+        className="size-3 shrink-0 transition-transform duration-150 motion-reduce:transition-none group-hover/source:translate-x-0.5"
+      />
+    </button>
+  );
+}
+
+/** A teammate reporting back. It is news for the bot, not something the owner said. */
+function BotReportCard({
+  source,
+  environmentId,
+  allTasks,
+}: {
+  readonly source: NonNullable<ReturnType<typeof taskSource>>;
+  readonly environmentId: EnvironmentId;
+  readonly allTasks: ReadonlyArray<BotTask>;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const outcome = useBotOutcome(
+    source.task,
+    pendingBotRequests(allTasks).some((task) => task.id === source.task.id),
+  );
+  return (
+    <button
+      type="button"
+      aria-label={gt`Open ${{ name: source.bot.name }}'s work this report covers`}
+      onClick={() =>
+        void navigate({
+          to: "/bots",
+          search: { environment: environmentId, bot: source.bot.id, task: source.task.id },
+        })
+      }
+      style={botToneStyle(source.bot.avatarHue)}
+      className={cn(
+        "bot-tone group/report flex w-full max-w-md min-w-0 cursor-pointer items-center gap-2.5 self-center glass-panel rounded-xl px-3 py-2 text-left outline-hidden hover:bg-foreground/3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring starting:translate-y-2 starting:scale-97",
+        arriveClassName,
+      )}
+    >
+      <BotAvatar hue={source.bot.avatarHue} still className="size-6" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-baseline gap-1.5 text-xs">
+          <span className="truncate font-medium text-foreground">{source.bot.name}</span>
+          <span className="shrink-0 text-muted-foreground">
+            {outcome === null
+              ? gt({ context: "a teammate bot's completion report" })`reported back`
+              : gt({
+                  context: "a teammate bot's completion report",
+                })`reported back · ${{ outcome: outcome.label }}`}
+          </span>
+        </span>
+        <span className="truncate text-xs leading-5 text-muted-foreground">
+          {source.task.prompt}
+        </span>
+      </span>
+      <ChevronRightIcon
+        aria-hidden
+        className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none group-hover/report:translate-x-0.5"
+      />
+    </button>
+  );
+}
+
+/** What the bot was asked: the owner's bubble, a teammate's assignment, or a teammate's report. */
+export function BotOwnerMessage({
+  exchange,
+  environmentId,
+  roster,
+  allTasks,
+  onPromoteToTask,
+  onViewWork,
+  onRetrySend,
+  onEditUnsent,
+  onDiscardUnsent,
+}: {
+  readonly exchange: BotExchange;
+  readonly environmentId: EnvironmentId;
+  readonly roster: ReadonlyArray<Bot>;
+  readonly allTasks: ReadonlyArray<BotTask>;
+} & BotMessageHandlers) {
+  const gt = useGT();
+  const { task, outgoing } = exchange;
+  const source = task === null ? null : taskSource(task, roster, allTasks);
+  if (source?.type === "report") {
+    return <BotReportCard source={source} environmentId={environmentId} allTasks={allTasks} />;
+  }
+  if (task?.reportForTaskId !== undefined) {
+    return (
+      <p className="self-center text-xs text-muted-foreground">
+        <T>A teammate reported back</T>
+      </p>
+    );
+  }
+  const text = exchangeMessageText(exchange);
+  const kind = task?.kind ?? outgoing?.kind ?? "chat";
+  const at = outgoing?.createdAt ?? task?.createdAt ?? "";
+  const isReply = (task?.replyToTaskId ?? outgoing?.replyToTaskId ?? null) !== null;
+  const unsent = outgoing?.status === "failed" ? outgoing : null;
+  const takenBack = task !== null && wasTakenBack(task);
+  return (
+    <div className="group/message flex w-full min-w-0 flex-col items-end gap-1">
+      {source === null ? null : <SourceLink source={source} environmentId={environmentId} />}
+      <BotMessageAttachments task={task} outgoing={outgoing} environmentId={environmentId} />
+      {text.trim() === "" ? null : (
+        <div
+          className={cn(
+            "max-w-[min(85%,36rem)] min-w-0 origin-bottom-right rounded-2xl rounded-ee-md px-3.5 py-2 text-sm leading-relaxed starting:translate-y-5 starting:scale-90",
+            takenBack
+              ? "border border-dashed border-muted-foreground/40 text-muted-foreground"
+              : source === null
+                ? "bg-message text-message-foreground"
+                : "bg-foreground/6 text-foreground",
+            unsent !== null && "opacity-60",
+            arriveClassName,
+          )}
+        >
+          <FoldingText text={text} />
+        </div>
+      )}
+      {unsent !== null ? (
+        <UnsentNotice
+          message={unsent}
+          onRetrySend={onRetrySend}
+          onEditUnsent={onEditUnsent}
+          onDiscardUnsent={onDiscardUnsent}
+        />
+      ) : (
+        <div className="flex h-5 items-center gap-1.5 pe-0.5 text-2xs text-muted-foreground">
+          <MessageActions>
+            {text.trim() === "" ? null : (
+              <MessageCopyButton text={text} size="icon-xs" variant="ghost" />
+            )}
+            {task !== null &&
+            !takenBack &&
+            task.kind === "chat" &&
+            onPromoteToTask !== undefined ? (
+              <MessageAction
+                icon={ClipboardListIcon}
+                label={gt`Send this as work`}
+                onClick={() => onPromoteToTask(task)}
+              />
+            ) : null}
+            {task !== null && !takenBack && task.kind === "task" && onViewWork !== undefined ? (
+              <MessageAction
+                icon={PanelRightIcon}
+                label={gt`View work detail`}
+                onClick={(opener) => onViewWork(task, opener)}
+              />
+            ) : null}
+          </MessageActions>
+          {outgoing?.status === "sending" ? <SendingLabel environmentId={environmentId} /> : null}
+          {takenBack ? (
+            <span className="flex items-center gap-1">
+              <CircleSlashIcon aria-hidden className="size-3" />
+              {gt({
+                context: "a message the owner took out of the line before the bot read it",
+              })`Cancelled before it was read`}
+            </span>
+          ) : isReply ? (
+            <span className="flex items-center gap-1">
+              <ReplyIcon aria-hidden className="size-3" />
+              {gt({ context: "a message that answers the bot's question" })`Your answer`}
+            </span>
+          ) : kind === "task" ? (
+            <span className="flex items-center gap-1">
+              <ClipboardListIcon aria-hidden className="size-3" />
+              {gt({ context: "label on a message that was sent as tracked work" })`Task`}
+            </span>
+          ) : null}
+          {at === "" ? null : <MessageTime at={at} />}
+        </div>
+      )}
+    </div>
+  );
+}

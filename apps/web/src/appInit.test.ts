@@ -46,13 +46,8 @@ function emitSettingsChange(): void {
   }
 }
 
-function setFrostedWorkspace(enabled: boolean): void {
-  settingsHarness.settings = { ...DEFAULT_CLIENT_SETTINGS, frostedWorkspace: enabled };
-  emitSettingsChange();
-}
-
-function setDuskLandscape(enabled: boolean): void {
-  settingsHarness.settings = { ...DEFAULT_CLIENT_SETTINGS, duskLandscape: enabled };
+function setGlassWorkspace(enabled: boolean): void {
+  settingsHarness.settings = { ...DEFAULT_CLIENT_SETTINGS, glassWorkspace: enabled };
   emitSettingsChange();
 }
 
@@ -62,54 +57,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("startClientAppearance frosted workspace", () => {
-  it("applies the initial opt-in and removes it when settings change back", () => {
-    const root = createRoot();
-    vi.stubGlobal("document", { documentElement: root });
-    settingsHarness.settings = { ...DEFAULT_CLIENT_SETTINGS, frostedWorkspace: true };
-
-    startClientAppearance();
-    expect(root.dataset.stegoFrosted).toBe("true");
-
-    setFrostedWorkspace(false);
-    expect(root.dataset.stegoFrosted).toBeUndefined();
-  });
-
-  it("starts without the attribute by default and applies it reactively", () => {
+describe("startClientAppearance glass workspace", () => {
+  it("starts with glass by default and removes it when the person turns it off", () => {
     const root = createRoot();
     vi.stubGlobal("document", { documentElement: root });
     settingsHarness.settings = DEFAULT_CLIENT_SETTINGS;
 
     startClientAppearance();
+    expect(root.dataset.stegoFrosted).toBe("true");
+
+    setGlassWorkspace(false);
+    expect(root.dataset.stegoFrosted).toBeUndefined();
+  });
+
+  it("starts without the attribute after an opt-out and applies it reactively", () => {
+    const root = createRoot();
+    vi.stubGlobal("document", { documentElement: root });
+    settingsHarness.settings = { ...DEFAULT_CLIENT_SETTINGS, glassWorkspace: false };
+
+    startClientAppearance();
     expect(root.dataset.stegoFrosted).toBeUndefined();
 
-    setFrostedWorkspace(true);
+    setGlassWorkspace(true);
     expect(root.dataset.stegoFrosted).toBe("true");
-  });
-});
-
-describe("startClientAppearance dusk landscape", () => {
-  it("applies the initial opt-in and removes it when settings change back", () => {
-    const root = createRoot();
-    vi.stubGlobal("document", { documentElement: root });
-    settingsHarness.settings = { ...DEFAULT_CLIENT_SETTINGS, duskLandscape: true };
-
-    startClientAppearance();
-    expect(root.dataset.stegoDusk).toBe("true");
-
-    setDuskLandscape(false);
-    expect(root.dataset.stegoDusk).toBeUndefined();
-  });
-
-  it("starts without the attribute by default and applies it reactively", () => {
-    const root = createRoot();
-    vi.stubGlobal("document", { documentElement: root });
-    settingsHarness.settings = DEFAULT_CLIENT_SETTINGS;
-
-    startClientAppearance();
-    expect(root.dataset.stegoDusk).toBeUndefined();
-
-    setDuskLandscape(true);
-    expect(root.dataset.stegoDusk).toBe("true");
   });
 });

@@ -28,6 +28,7 @@ import { AgentElapsed } from "./AgentElapsed";
 import { findRevealRef } from "./markdownFindContext";
 import { useTallEnoughToFold } from "./useTallEnoughToFold";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
+import { AgentStatusMark } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 
 const FOLDED_SCRIPT_MASK = "linear-gradient(to bottom, black calc(100% - 1.75rem), transparent)";
@@ -154,11 +155,11 @@ function WorkflowMemberRow(props: {
             )
           }
         >
+          <AgentStatusMark status={member.status} />
           <EnvironmentSubagentAvatar
             environmentId={props.environmentId}
             providerInstanceId={props.providerInstanceId}
             driver={props.driver}
-            status={member.status}
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium text-foreground">

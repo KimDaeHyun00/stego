@@ -251,9 +251,9 @@ export function McpAppFrame(props: {
       };
     };
     // Return inline so approvals stay visible above the app.
-    const ask = async (message: string) => {
+    const ask = async (message: string, confirmLabel: string) => {
       flushSync(() => setDisplayMode("inline"));
-      const approved = await requestConfirmDialog(message);
+      const approved = await requestConfirmDialog(message, { confirmLabel });
       if (approved === undefined) {
         throw new McpAppHostRefusal({ message: "Stego could not ask for approval here." });
       }
@@ -295,6 +295,7 @@ export function McpAppFrame(props: {
         if (!info.value.readOnly) {
           const approved = await ask(
             `${m(msg`Allow ${{ server: app.server }} to run ${{ tool: info.value.title ?? name }}?`)}\n${JSON.stringify(args, null, 2)}`,
+            m(msg("Allow")),
           );
           if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         }
@@ -327,6 +328,7 @@ export function McpAppFrame(props: {
           throw new McpAppHostRefusal({ message: "Messages are not available here." });
         const approved = await ask(
           `${m(msg`Send this message from ${{ server: app.server }}?`)}\n${text}`,
+          m(msg("Send")),
         );
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         requireCurrentDocument();
@@ -363,7 +365,10 @@ export function McpAppFrame(props: {
       },
       downloadFile: async (files) => {
         const names = files.map((file) => file.name).join(", ");
-        const approved = await ask(m(msg`Save ${{ names }} from ${{ server: app.server }}?`));
+        const approved = await ask(
+          m(msg`Save ${{ names }} from ${{ server: app.server }}?`),
+          m(msg("Save")),
+        );
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         for (const file of files) {
           requireCurrentDocument();
@@ -432,7 +437,7 @@ export function McpAppFrame(props: {
 
   if (closed) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
+      <div className="glass-panel flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-muted-foreground text-xs">
         <span>
           <T>
             The <Var>{app.server}</Var> app was closed
@@ -459,7 +464,7 @@ export function McpAppFrame(props: {
     (appDocument === null && asset._tag === "Success" && asset.mcpAppDocumentProof === undefined)
   ) {
     return (
-      <p className="rounded-lg border border-border px-3 py-2 text-muted-foreground text-xs">
+      <p className="glass-panel rounded-lg px-3 py-2 text-muted-foreground text-xs">
         <T>
           The <Var>{app.server}</Var> app needs a newer <Var>{APP_BASE_NAME}</Var> server on this
           environment. Update the server to use it.

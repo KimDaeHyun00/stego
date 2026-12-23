@@ -41,6 +41,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "../settings/itemRows";
 import { Checkbox } from "../ui/checkbox";
 import { Button } from "../ui/button";
+import { ChoiceCard, ChoiceCardText } from "../ui/choice-card";
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
@@ -364,10 +365,7 @@ export function CloudEnvironmentConnectRows({
                     `Stego Connect · ${notAdded} · ${gt`Relay status unavailable`}`);
     if (selection) {
       return (
-        <label
-          key={environment.environmentId}
-          className="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 has-disabled:cursor-default"
-        >
+        <ChoiceCard key={environment.environmentId} render={<label />}>
           <Checkbox
             checked={!unsupported && selection.selectedIds.has(environment.environmentId)}
             disabled={unsupported || connectingEnvironmentIds.has(environment.environmentId)}
@@ -383,16 +381,9 @@ export function CloudEnvironmentConnectRows({
           <EnvironmentMachineIcon
             aria-hidden
             kind={machineKind}
-            className="size-4 shrink-0 text-muted-foreground"
+            className="size-4 shrink-0 text-icon-muted"
           />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{environment.label}</span>
-            {unsupportedDetail !== null ? (
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                {unsupportedDetail}
-              </span>
-            ) : null}
-          </span>
+          <ChoiceCardText title={environment.label} detail={unsupportedDetail} />
           <Tooltip>
             <TooltipTrigger
               render={<span tabIndex={0} />}
@@ -414,7 +405,7 @@ export function CloudEnvironmentConnectRows({
             </TooltipTrigger>
             <TooltipPopup>{unsupportedDetail ?? statusText}</TooltipPopup>
           </Tooltip>
-        </label>
+        </ChoiceCard>
       );
     }
     return (
@@ -424,11 +415,9 @@ export function CloudEnvironmentConnectRows({
             <div className="flex items-center gap-2">
               <ConnectionStatusDot
                 dotClassName={dotClassName}
-                pingClassName={
+                underWay={
                   savedConnection?.tone === "connecting" ||
                   (savedConnection === null && availability === "checking")
-                    ? "bg-warning/60 duration-2000"
-                    : null
                 }
                 tooltipText={
                   unsupportedDetail !== null

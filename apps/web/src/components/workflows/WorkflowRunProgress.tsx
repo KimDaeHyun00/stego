@@ -6,27 +6,60 @@ import {
 import { useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
+import { DotMatrix } from "../DotMatrix";
+import type { DotMatrixMark } from "../dotMatrix.logic";
 
 const SLOTS = 8;
 // Past this long without a change, a run that says it is working is worth a second look.
 const QUIET_MS = 15 * 60_000;
 
-const DOT_TONE: Record<WorkflowRunTone, string> = {
-  input: "bg-warning border-warning",
-  failed: "bg-destructive border-destructive",
-  working: "bg-info border-info",
-  quiet: "bg-muted-foreground border-muted-foreground",
-  done: "bg-success border-success",
+// Colour says what is live, so done is quiet. A paused run waits for somebody; the step that failed
+// is the red one.
+const MARK_TONE: Partial<Record<DotMatrixMark, string>> = {
+  paused: "text-warning-foreground",
+  done: "text-muted-foreground",
 };
+
+/** How a run or one of its steps stands, in the marks the rest of the app uses for it. */
+export function WorkflowMark({
+  mark,
+  className,
+}: {
+  readonly mark: DotMatrixMark;
+  readonly className?: string;
+}) {
+  return <DotMatrix mark={mark} className={cn(MARK_TONE[mark], className)} />;
+}
+
+/** The mark that goes with the word `workflowRunState` has for a run. */
+export function workflowRunMark({ run }: WorkflowRunNode, tone: WorkflowRunTone): DotMatrixMark {
+  switch (tone) {
+    case "input":
+      return "approve";
+    case "working":
+      return "working";
+    case "failed":
+      return "paused";
+    case "done":
+      return "done";
+    case "quiet":
+      if (run.status === "waiting") {
+        return run.detail?.startsWith("sleep ") ? "scheduled" : "queued";
+      }
+      return run.status === "stopped" ? "stopped" : "cancelled";
+  }
+}
+
 export const WORKFLOW_TONE_TEXT: Record<WorkflowRunTone, string> = {
   input: "text-warning-foreground",
-  failed: "text-destructive-foreground",
+  // The tone of a run that paused because a step failed.
+  failed: "text-warning-foreground",
   working: "text-foreground",
   quiet: "text-muted-foreground",
   done: "text-muted-foreground",
 };
 
-/** A run's steps as a fixed-width track: done ones filled, the one it is on ringed. */
+/** How far a run has come, in small dots: one for each step that is over, then the one it is on. */
 export function WorkflowRunTrack({
   node,
   className,
@@ -34,26 +67,20 @@ export function WorkflowRunTrack({
   readonly node: WorkflowRunNode;
   readonly className?: string;
 }) {
-  const m = useMessages();
-  const { tone } = workflowRunState(node, m);
   const ended = node.run.endedAt !== null;
   const filled = Math.min(node.run.progress?.done ?? 0, ended ? SLOTS : SLOTS - 1);
   return (
-    <span
-      aria-hidden
-      className={cn("relative flex w-14 shrink-0 items-center justify-between", className)}
-    >
-      <span className="absolute inset-x-0.5 top-1/2 h-px -translate-y-1/2 bg-border" />
+    <span aria-hidden className={cn("flex w-14 shrink-0 items-center justify-between", className)}>
       {Array.from({ length: SLOTS }, (_, index) => (
         <span
           key={index}
           className={cn(
-            "relative rounded-full border",
-            !ended && index === filled
-              ? cn("size-2 bg-background bg-clip-content p-px ring-2", DOT_TONE[tone])
-              : index < filled
-                ? cn("size-1.5", ended ? DOT_TONE[tone] : "border-foreground/70 bg-foreground/70")
-                : "size-1.5 border-border bg-background",
+            "size-1 rounded-full",
+            index < filled
+              ? "bg-foreground/45"
+              : !ended && index === filled
+                ? "bg-foreground"
+                : "bg-foreground/12",
           )}
         />
       ))}
@@ -71,6 +98,7 @@ export function useWorkflowRunPhase(
 ): {
   readonly text: string;
   readonly tone: WorkflowRunTone;
+  readonly mark: DotMatrixMark;
   readonly since: string;
 } {
   const gt = useGT();
@@ -91,6 +119,8 @@ export function useWorkflowRunPhase(
   return {
     text: stalled ? `${text} · ${gt`may be stalled`}` : text,
     tone: stalled ? "input" : state.tone,
+    // Work that may have stopped does not go on moving.
+    mark: stalled ? "problem" : workflowRunMark(node, state.tone),
     since: ended ? (run.endedAt ?? run.updatedAt) : onStep ? step.startedAt : run.updatedAt,
   };
 }

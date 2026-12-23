@@ -29,12 +29,10 @@ import {
 import { part, plural, T, useGT, Var } from "gt-react";
 import {
   ArrowLeftIcon,
-  CheckIcon,
   CircleDotIcon,
   ExternalLinkIcon,
   Maximize2Icon,
   PanelsTopLeftIcon,
-  WorkflowIcon,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
@@ -49,6 +47,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
+import { ChoiceCard, ChoiceCardText } from "../ui/choice-card";
 import { Input } from "../ui/input";
 import { Kbd } from "../ui/kbd";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -65,7 +64,12 @@ import {
 import WorkflowThreadPane from "./WorkflowThreadPane";
 import { WorkflowChip } from "./WorkflowChip";
 import { RelativeLabel, WorkflowRunFeed, type WorkflowThreadTarget } from "./WorkflowRunFeed";
-import { useWorkflowRunPhase, WORKFLOW_TONE_TEXT, WorkflowRunTrack } from "./WorkflowRunProgress";
+import {
+  useWorkflowRunPhase,
+  WORKFLOW_TONE_TEXT,
+  WorkflowMark,
+  WorkflowRunTrack,
+} from "./WorkflowRunProgress";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
 import {
   workflowInboxLinks,
@@ -1232,7 +1236,7 @@ export function WorkflowInbox({
             <div role="status" aria-label={gt`Loading workflow runs`} className="flex-1 py-1">
               {SKELETON_ROWS.map((index) => (
                 <div key={index} className="flex h-8 items-center gap-2 px-3">
-                  <span className="size-3.5 rounded-full bg-muted" />
+                  <span className="size-4 rounded bg-muted" />
                   <span
                     className="h-2.5 rounded bg-muted"
                     style={{ width: `${40 + ((index * 17) % 45)}%` }}
@@ -1414,9 +1418,8 @@ export function WorkflowInbox({
   );
 }
 
-function ItemGlyph({ item }: { readonly item: WorkflowInboxRow["item"] }) {
-  const Icon =
-    item === "pr" ? PullRequestGlyph.pullRequest : item === "issue" ? CircleDotIcon : WorkflowIcon;
+function ItemGlyph({ item }: { readonly item: "issue" | "pr" }) {
+  const Icon = item === "pr" ? PullRequestGlyph.pullRequest : CircleDotIcon;
   return <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />;
 }
 
@@ -1466,8 +1469,8 @@ function InboxList({
 }
 
 /**
- * One row, the same in either scope: what it is, its title, its run's progress, where it stands
- * and since when. A row with a question open says the question's kind, in the colour of waiting.
+ * One row, the same in either scope: how its run stands, its title, how far the run has come,
+ * where it is and since when. A row with a question open says the question's kind, in the colour of waiting.
  */
 function InboxRowItem({
   row,
@@ -1516,13 +1519,14 @@ function InboxRowItem({
       )}
       onClick={onPick}
     >
-      {answered !== null ? (
-        <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-      ) : pending !== null ? (
-        <Spinner className="size-3.5 shrink-0" />
-      ) : (
-        <ItemGlyph item={row.item} />
-      )}
+      {answered !== null || pending !== null || asks ? (
+        <WorkflowMark
+          mark={answered !== null ? "done" : pending !== null ? "connecting" : "approve"}
+        />
+      ) : node !== null ? (
+        <RunMark node={node} nowMs={nowMs} />
+      ) : null}
+      {row.item === "other" ? null : <ItemGlyph item={row.item} />}
       <span className={cn("min-w-0 flex-1 truncate", answered !== null && "line-through")}>
         {title}
       </span>
@@ -1548,6 +1552,10 @@ function InboxRowItem({
       )}
     </div>
   );
+}
+
+function RunMark({ node, nowMs }: { readonly node: WorkflowRunNode; readonly nowMs: number }) {
+  return <WorkflowMark mark={useWorkflowRunPhase(node, nowMs).mark} />;
 }
 
 function RunPhase({ node, nowMs }: { readonly node: WorkflowRunNode; readonly nowMs: number }) {
@@ -1743,7 +1751,7 @@ function InboxPreview({
           </p>
         ) : answered !== null ? (
           <p className="flex items-center gap-2 text-sm">
-            <CheckIcon aria-hidden className="size-4 text-success" />
+            <WorkflowMark mark="done" className="text-success-foreground" />
             <T>
               Answered <Var>{answered}</Var>. The run goes on without you.
             </T>
@@ -1755,30 +1763,23 @@ function InboxPreview({
                 const isArmed = choice.value === armed;
                 const isPending = choice.value === pending;
                 return (
-                  <button
+                  <ChoiceCard
                     key={choice.value}
-                    type="button"
                     disabled={locked}
                     aria-pressed={isArmed}
                     onClick={() => onSubmit(choice)}
-                    className={cn(
-                      "flex cursor-pointer flex-col items-start gap-0.5 rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none disabled:cursor-default disabled:opacity-60",
-                      isArmed
-                        ? "border-primary bg-primary/8 ring-1 ring-primary"
-                        : "hover:border-foreground/25 hover:bg-accent/50",
-                    )}
                   >
-                    <span className="flex w-full items-center gap-2 text-sm font-medium">
-                      <Kbd variant="outline">{index + 1}</Kbd>
-                      <span className="min-w-0 flex-1 truncate">{choice.value}</span>
-                      {isPending ? <Spinner className="size-3.5" /> : null}
-                    </span>
-                    {choice.description === null ? null : (
-                      <span className="line-clamp-2 text-xs text-muted-foreground">
-                        {choice.description}
-                      </span>
-                    )}
-                  </button>
+                    <Kbd variant="outline">{index + 1}</Kbd>
+                    <ChoiceCardText
+                      title={choice.value}
+                      detail={
+                        choice.description === null ? null : (
+                          <span className="line-clamp-2">{choice.description}</span>
+                        )
+                      }
+                    />
+                    {isPending ? <Spinner className="size-3.5" /> : null}
+                  </ChoiceCard>
                 );
               })}
             </div>
@@ -2103,7 +2104,7 @@ function QueueClear({
   const gt = useGT();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
-      <CheckIcon aria-hidden className="size-6 text-success" />
+      <WorkflowMark mark="done" className="size-8 text-success-foreground" />
       <p className="text-sm font-medium">
         {answered === 0 ? gt`Nothing here waits on you.` : gt`Queue clear.`}
       </p>

@@ -216,7 +216,8 @@ describe("index.html boot script", () => {
 
       expect(boot.themeId).toBeUndefined();
       expect(boot.isDark).toBe(appearance === "dark");
-      expectEquivalentColor(boot.bootVariables["--boot-background"], colors.canvas);
+      // The splash fills the window, and the window around the pages is chrome.
+      expectEquivalentColor(boot.bootVariables["--boot-background"], colors.chrome);
       expectEquivalentColor(boot.bootVariables["--boot-foreground"], colors.text);
       expectEquivalentColor(boot.bootVariables["--boot-accent"], colors.accent);
       expectEquivalentColor(boot.backgroundColor, colors.chrome);

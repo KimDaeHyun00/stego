@@ -1,73 +1,16 @@
-import type { BotId, BotRoutine, BotRoutineId, EnvironmentId } from "@stego-dev/contracts";
+import type { BotId, BotRoutineId, EnvironmentId } from "@stego-dev/contracts";
 import { T } from "gt-react";
-import { RepeatIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 
-import { useClientSettings } from "~/hooks/useSettings";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { scheduleLabel } from "../settings/scheduledTasksSettings.logic";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { BotRoutineClock } from "./BotRoutineClock";
+import { useRoutineStatus, useScheduleLabel } from "./BotRoutines";
+import { isFinishedRoutine } from "./botRoutines.logic";
 
-function finishedOneOff(routine: BotRoutine): boolean {
-  return routine.schedule.type === "once" && routine.nextRunAt === null;
-}
-
-function RoutineSummaryRow({
-  routine,
-  schedule,
-  onOpen,
-}: {
-  readonly routine: BotRoutine;
-  readonly schedule: string;
-  readonly onOpen: () => void;
-}) {
-  const subdued = !routine.enabled || finishedOneOff(routine);
-  return (
-    <SharedTooltipTrigger
-      render={
-        <button
-          type="button"
-          onClick={onOpen}
-          className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-left outline-hidden transition-colors motion-reduce:transition-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        />
-      }
-      label={
-        <span className="block max-w-64">
-          <span className="block font-medium">{routine.name}</span>
-          <span className="mt-0.5 block text-muted-foreground">{schedule}</span>
-        </span>
-      }
-    >
-      <RepeatIcon
-        aria-hidden
-        className={cn(
-          "size-4 shrink-0",
-          subdued ? "text-muted-foreground/50" : "text-muted-foreground",
-        )}
-      />
-      <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            "block truncate text-sm font-medium",
-            subdued ? "text-muted-foreground" : "text-foreground",
-          )}
-        >
-          {routine.name}
-        </span>
-        <span
-          className={cn(
-            "mt-0.5 line-clamp-2 break-words text-xs leading-4",
-            subdued ? "text-muted-foreground/60" : "text-muted-foreground",
-          )}
-        >
-          {schedule}
-        </span>
-      </span>
-    </SharedTooltipTrigger>
-  );
-}
-
+/** The bot's routines beside its work, each one a step away from its editor. */
 export function BotRoutineSummary({
   environmentId,
   botId,
@@ -77,28 +20,58 @@ export function BotRoutineSummary({
   readonly botId: BotId;
   readonly onOpenRoutine: (id: BotRoutineId) => void;
 }) {
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const scheduleText = useScheduleLabel(environmentId);
+  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
+  const routineStatus = useRoutineStatus();
   const query = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
   const routines = (query.data?.routines ?? []).filter((routine) => routine.botId === botId);
-
   if (routines.length === 0) return null;
 
   return (
-    <section className="w-full min-w-0 overflow-hidden rounded-xl bg-muted/35">
-      <h3 className="px-3 pb-1 pt-2.5 text-xs font-medium text-muted-foreground">
+    <section className="flex min-w-0 flex-col gap-2">
+      <h3 className="text-xs font-medium text-muted-foreground">
         <T>Routines</T>
       </h3>
-      <ul className="pb-1">
-        {routines.map((routine, index) => (
-          <li key={routine.id} className="min-w-0">
-            {index > 0 ? <div aria-hidden className="ml-10 mr-3 h-px bg-border/60" /> : null}
-            <RoutineSummaryRow
-              routine={routine}
-              schedule={scheduleLabel(routine.schedule, timestampFormat)}
-              onOpen={() => onOpenRoutine(routine.id)}
-            />
-          </li>
-        ))}
+      <ul className="flex min-w-0 flex-col divide-y divide-border/60 overflow-hidden glass-panel rounded-xl">
+        {routines.map((routine) => {
+          const status = routineStatus(routine, nowMs);
+          const resting = !routine.enabled || isFinishedRoutine(routine);
+          return (
+            <li key={routine.id} className="min-w-0 list-none">
+              <button
+                type="button"
+                onClick={() => onOpenRoutine(routine.id)}
+                className="group/routine flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-3 py-2 text-start outline-hidden transition-colors hover:bg-foreground/4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
+              >
+                <BotRoutineClock
+                  schedule={routine.schedule}
+                  className={cn("size-4", resting && "opacity-50")}
+                />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span
+                    className={cn(
+                      "truncate text-sm leading-5",
+                      resting ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {routine.name}
+                  </span>
+                  <span className="line-clamp-2 text-xs leading-4.5 wrap-anywhere text-muted-foreground">
+                    {scheduleText(routine.schedule)}
+                    {" · "}
+                    <span className={cn(status.tone === "error" && "text-error-foreground")}>
+                      {status.label}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-hover/routine:translate-x-0.5 motion-reduce:transition-none"
+                />
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

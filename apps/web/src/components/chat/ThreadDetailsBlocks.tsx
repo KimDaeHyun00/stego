@@ -200,7 +200,7 @@ export function ThreadDetailsBlocks(props: {
             <div
               className={cn(
                 THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS,
-                "flex w-fit items-center border-border/65 bg-popover shadow-md",
+                "dropdown-glass flex w-fit items-center",
               )}
             >
               <GripVerticalIcon className="size-3 text-muted-foreground" aria-hidden />

@@ -412,6 +412,13 @@ export function useMergedSettings<T = UnifiedSettings>(
   });
 }
 
+/** What a stored choice stands for today: the picture "artwork" once was is the version pill now. */
+export function currentEnvironmentIdentificationMode(
+  mode: EnvironmentIdentificationMode,
+): Exclude<EnvironmentIdentificationMode, "artwork"> {
+  return mode === "artwork" ? "pill" : mode;
+}
+
 function resolveEnvironmentIdentificationMode(input: {
   mode: EnvironmentIdentificationMode;
   settingsHydrated: boolean;
@@ -419,10 +426,9 @@ function resolveEnvironmentIdentificationMode(input: {
   paletteThemeAllowsArtwork?: boolean;
 }): EnvironmentIdentificationMode {
   if (!input.settingsHydrated) return "none";
-  const isArtwork = input.mode !== "pill" && input.mode !== "none";
-  return input.paletteThemeActive && !input.paletteThemeAllowsArtwork && isArtwork
-    ? "pill"
-    : input.mode;
+  const mode = currentEnvironmentIdentificationMode(input.mode);
+  const isArtwork = mode !== "pill" && mode !== "none";
+  return input.paletteThemeActive && !input.paletteThemeAllowsArtwork && isArtwork ? "pill" : mode;
 }
 
 export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMode {

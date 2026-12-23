@@ -1,11 +1,12 @@
 import type { OrchestrationV2PlanStep } from "@stego-dev/contracts";
-import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import { type TaskListPlan } from "../../session-logic";
+import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
@@ -34,7 +35,7 @@ export function ThreadDetailsTasks({
     <span
       className={cn(
         "text-2xs font-medium tabular-nums",
-        done === plan.steps.length ? "text-success-foreground" : "text-muted-foreground",
+        done === plan.steps.length ? "text-foreground" : "text-muted-foreground",
       )}
     >
       {done}/{plan.steps.length}
@@ -90,25 +91,16 @@ export function ThreadDetailsTasks({
         ) : null}
         {(expanded ? plan.steps : current ? [current] : []).map((step) => (
           <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1">
-            <span
-              aria-hidden
-              className={cn(
-                "flex h-4 shrink-0 items-center [&>svg]:size-3.5",
+            <DotMatrix
+              mark={
                 step.status === "completed"
-                  ? "text-success"
+                  ? "done"
                   : step.status === "running"
-                    ? "text-primary"
-                    : "text-muted-foreground/40",
-              )}
-            >
-              {step.status === "completed" ? (
-                <CheckIcon />
-              ) : step.status === "running" ? (
-                <CircleDotIcon />
-              ) : (
-                <CircleIcon />
-              )}
-            </span>
+                    ? "working"
+                    : "idle"
+              }
+              className={step.status === "completed" ? "text-muted-foreground" : undefined}
+            />
             <span
               className={cn(
                 "min-w-0 flex-1 wrap-anywhere",

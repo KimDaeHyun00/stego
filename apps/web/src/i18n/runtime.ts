@@ -38,6 +38,9 @@ function applyLanguageSetting(): void {
 
 export function startI18n(): void {
   initializeI18n();
+  subscribeI18n(() => {
+    document.documentElement.lang = snapshot.locale;
+  });
   subscribeClientSettings(applyLanguageSetting);
   window.addEventListener("languagechange", applyLanguageSetting);
   applyLanguageSetting();

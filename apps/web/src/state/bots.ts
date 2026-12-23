@@ -1,32 +1,61 @@
-import type { Bot, BotId, BotTask, BotTaskKind, EnvironmentId } from "@stego-dev/contracts";
+import type {
+  Bot,
+  BotId,
+  BotTask,
+  BotTaskId,
+  BotTaskKind,
+  EnvironmentId,
+} from "@stego-dev/contracts";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
+import { useAtomValue } from "@effect/atom-react";
 import { useRouterState } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 
+import { usePageInView } from "../components/sidebar/mainAppLocation";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../composerDraftStore";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "./environments";
+import { environmentSummaries } from "./presentation";
 
 /**
- * The URL owns the environment choice: an explicit `?environment=` that names a connected server
- * wins outright and never falls back to another server when unavailable. Without it the bots
- * world follows the thread the code world is looking at, then the primary/first connection.
+ * The servers this page has been connected to, for as long as they stay switched on. A dropped
+ * connection must not take a conversation off the screen while it comes back.
+ */
+const metEnvironmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => {
+  const previous = Option.getOrNull(get.self<ReadonlyArray<EnvironmentId>>()) ?? [];
+  const next = get(environmentSummaries.environmentsAtom)
+    .filter(
+      ({ environmentId, isEnabled, connectionState }) =>
+        isEnabled && (connectionState === "connected" || previous.includes(environmentId)),
+    )
+    .map(({ environmentId }) => environmentId);
+  return next.length === previous.length && next.every((id, index) => id === previous[index])
+    ? previous
+    : next;
+}).pipe(Atom.keepAlive, Atom.withLabel("bots:met-environments"));
+
+/**
+ * The URL owns the environment choice: an explicit `?environment=` that names a server this page
+ * has met wins outright and never falls back to another server when unavailable. Without it the
+ * bots world follows the thread the code world is looking at, then the primary/first connection.
  */
 export function useBotsEnvironmentId(): EnvironmentId | null {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const connectedIds = useConnectedEnvironmentIds();
-  const explicitEnvironment = useRouterState({
-    select: (state) =>
-      state.location.pathname === "/bots"
-        ? (state.location.search as { readonly environment?: unknown }).environment
-        : undefined,
-  });
+  const metIds = useAtomValue(metEnvironmentIdsAtom);
+  const explicitEnvironment = usePageInView((location) =>
+    location.pathname === "/bots"
+      ? (location.search as { readonly environment?: unknown }).environment
+      : undefined,
+  );
   const threadRouteEnvironment = useRouterState({
     select: (state) =>
       (state.matches.at(-1)?.params as { readonly environmentId?: string } | undefined)
         ?.environmentId,
   });
   if (typeof explicitEnvironment === "string" && explicitEnvironment !== "") {
-    return connectedIds.find((id) => id === explicitEnvironment) ?? null;
+    return [...connectedIds, ...metIds].find((id) => id === explicitEnvironment) ?? null;
   }
   if (
     typeof threadRouteEnvironment === "string" &&
@@ -37,7 +66,7 @@ export function useBotsEnvironmentId(): EnvironmentId | null {
   if (primaryEnvironmentId !== null && connectedIds.includes(primaryEnvironmentId)) {
     return primaryEnvironmentId;
   }
-  return connectedIds[0] ?? null;
+  return connectedIds[0] ?? metIds.find((id) => id === primaryEnvironmentId) ?? metIds[0] ?? null;
 }
 
 export interface BotTaskGroups {
@@ -203,7 +232,11 @@ export function botActivity(
     if (latest === null || task.ordinal > latest.ordinal) latest = task;
     if (task.status === "awaiting_approval") needsApproval = true;
     if (task.threadId !== null) matchedThreadIds.add(task.threadId);
-    if (task.status !== "active" && task.status !== "planning") continue;
+    // A message in line counts too: the bot takes the next one the moment it is free, and it must
+    // not look idle for the instant between two turns.
+    if (task.status !== "active" && task.status !== "planning" && task.status !== "queued") {
+      continue;
+    }
     working = true;
     const wait = task.threadId === null ? undefined : waits?.get(task.threadId);
     if (!wait || wait.botId !== task.botId) continue;
@@ -323,21 +356,156 @@ export function patchBotDraft(key: string, patch: Partial<BotDraft>): void {
   notifyComposerDrafts();
 }
 
-export function getBotKind(parentKey: string): "chat" | "task" {
-  return kinds.get(parentKey) ?? "chat";
+/** `fallback` is the kind a composer opens with until its owner picks one. */
+export function getBotKind(parentKey: string, fallback: "chat" | "task" = "chat"): "chat" | "task" {
+  return kinds.get(parentKey) ?? fallback;
 }
 
-function setBotKind(parentKey: string, kind: "chat" | "task"): void {
-  if (kind === "chat") kinds.delete(parentKey);
-  else kinds.set(parentKey, kind);
+export function setBotKind(parentKey: string, kind: "chat" | "task"): void {
+  kinds.set(parentKey, kind);
   notifyComposerDrafts();
+}
+
+/**
+ * A message the owner already sent. It is on screen before the server has a row for it, and
+ * `key` stays the message's identity once that row arrives, so its bubble never remounts.
+ */
+export type BotOutgoing = {
+  readonly key: string;
+  /** What the owner typed. `prompt` is what the bot gets, with slash commands expanded. */
+  readonly text: string;
+  readonly prompt: string;
+  readonly kind: "chat" | "task";
+  readonly attachments: BotDraft["attachments"];
+  readonly replyToTaskId: BotTaskId | null;
+  readonly createdAt: string;
+  /** Rows up to this ordinal existed before the send, so none of them can be this message. */
+  readonly afterOrdinal: number;
+  readonly status: "sending" | "sent" | "failed";
+  readonly taskId: BotTaskId | null;
+  readonly failure: string | null;
+  /** The connection went down before the server answered, so it may have this message already. */
+  readonly unconfirmed: boolean;
+};
+
+const NO_OUTGOING: ReadonlyArray<BotOutgoing> = [];
+const outgoing = new Map<string, ReadonlyArray<BotOutgoing>>();
+const deliveries = new Map<string, Promise<void>>();
+
+function setBotOutgoing(parentKey: string, next: ReadonlyArray<BotOutgoing>): void {
+  if (next.length === 0) outgoing.delete(parentKey);
+  else outgoing.set(parentKey, next);
+  notifyComposerDrafts();
+}
+
+function getBotOutgoing(parentKey: string): ReadonlyArray<BotOutgoing> {
+  return outgoing.get(parentKey) ?? NO_OUTGOING;
+}
+
+/** The rows that already belong to a message of this session. */
+export function claimedBotTaskIds(parentKey: string): ReadonlySet<BotTaskId> {
+  return new Set(
+    getBotOutgoing(parentKey).flatMap(({ taskId }) => (taskId === null ? [] : [taskId])),
+  );
+}
+
+export function addBotOutgoing(parentKey: string, message: BotOutgoing): void {
+  setBotOutgoing(parentKey, [...getBotOutgoing(parentKey), message]);
+}
+
+export function patchBotOutgoing(
+  parentKey: string,
+  key: string,
+  patch: Partial<Omit<BotOutgoing, "key">>,
+): void {
+  setBotOutgoing(
+    parentKey,
+    getBotOutgoing(parentKey).map((message) =>
+      message.key === key ? { ...message, ...patch } : message,
+    ),
+  );
+}
+
+export function removeBotOutgoing(parentKey: string, key: string): void {
+  setBotOutgoing(
+    parentKey,
+    getBotOutgoing(parentKey).filter((message) => message.key !== key),
+  );
+}
+
+/** Forgets delivered messages once nothing shows them; what failed to send waits for the owner. */
+export function releaseDeliveredBotOutgoing(parentKey: string): void {
+  const messages = getBotOutgoing(parentKey);
+  const kept = messages.filter((message) => message.status !== "sent");
+  if (kept.length === messages.length) return;
+  for (const message of messages) {
+    if (message.status !== "sent") continue;
+    for (const attachment of message.attachments) {
+      if (attachment.type === "image") URL.revokeObjectURL(attachment.previewUrl);
+    }
+  }
+  setBotOutgoing(parentKey, kept);
+}
+
+export function useBotOutgoing(parentKey: string): ReadonlyArray<BotOutgoing> {
+  return useSyncExternalStore(subscribeComposerDrafts, () => getBotOutgoing(parentKey));
+}
+
+/** Messages to one bot are delivered in the order they were sent, even while a file uploads. */
+export function deliverInOrder(parentKey: string, deliver: () => Promise<void>): Promise<void> {
+  const previous = deliveries.get(parentKey) ?? Promise.resolve();
+  const next = previous.then(deliver, deliver);
+  deliveries.set(parentKey, next);
+  const release = () => {
+    if (deliveries.get(parentKey) === next) deliveries.delete(parentKey);
+  };
+  void next.then(release, release);
+  return next;
+}
+
+/** A swarm's request while it is written, kept here so reading another run never costs it. */
+export type SwarmDraft = {
+  readonly request: string;
+  /** Null until the owner types one; the last one that worked stands in for it. */
+  readonly baseRef: string | null;
+  /**
+   * One per draft: sending the same words again reuses it, so the server never starts the same
+   * request twice. An edited draft is a new one.
+   */
+  readonly idempotencyKey: string | null;
+  readonly sending: boolean;
+};
+
+const NO_SWARM_DRAFT: SwarmDraft = {
+  request: "",
+  baseRef: null,
+  idempotencyKey: null,
+  sending: false,
+};
+const swarmDrafts = new Map<string, SwarmDraft>();
+
+export function patchSwarmDraft(parentKey: string, patch: Partial<SwarmDraft>): void {
+  swarmDrafts.set(parentKey, { ...(swarmDrafts.get(parentKey) ?? NO_SWARM_DRAFT), ...patch });
+  notifyComposerDrafts();
+}
+
+export function clearSwarmDraft(parentKey: string): void {
+  swarmDrafts.delete(parentKey);
+  notifyComposerDrafts();
+}
+
+export function useSwarmDraft(parentKey: string): SwarmDraft {
+  return useSyncExternalStore(
+    subscribeComposerDrafts,
+    () => swarmDrafts.get(parentKey) ?? NO_SWARM_DRAFT,
+  );
 }
 
 export function useBotComposerDraft(key: string): BotDraft {
   return useSyncExternalStore(subscribeComposerDrafts, () => getBotDraft(key));
 }
 
-export function useBotComposerKind(parentKey: string) {
-  const kind = useSyncExternalStore(subscribeComposerDrafts, () => getBotKind(parentKey));
+export function useBotComposerKind(parentKey: string, fallback: "chat" | "task" = "chat") {
+  const kind = useSyncExternalStore(subscribeComposerDrafts, () => getBotKind(parentKey, fallback));
   return [kind, (next: "chat" | "task") => setBotKind(parentKey, next)] as const;
 }

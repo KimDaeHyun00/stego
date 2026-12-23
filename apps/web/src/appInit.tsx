@@ -108,18 +108,11 @@ export function startClientAppearance(): void {
         root.style.removeProperty("--glass-blur");
       }
     }
-    if (previous?.frostedWorkspace !== settings.frostedWorkspace) {
-      if (settings.frostedWorkspace) {
+    if (previous?.glassWorkspace !== settings.glassWorkspace) {
+      if (settings.glassWorkspace) {
         root.dataset.stegoFrosted = "true";
       } else {
         delete root.dataset.stegoFrosted;
-      }
-    }
-    if (previous?.duskLandscape !== settings.duskLandscape) {
-      if (settings.duskLandscape) {
-        root.dataset.stegoDusk = "true";
-      } else {
-        delete root.dataset.stegoDusk;
       }
     }
     if (

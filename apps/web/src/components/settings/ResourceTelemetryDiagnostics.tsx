@@ -944,7 +944,7 @@ function ResourceTelemetryDiagnosticsBody({
       try {
         confirmed = await ensureLocalApi().dialogs.confirm(
           gt`Send SIGKILL to process ${{ pid: process.identity.pid }}? This cannot be handled by the process.`,
-          { variant: "destructive" },
+          { variant: "destructive", confirmLabel: gt`Kill` },
         );
       } catch (error) {
         clearSignaling();
@@ -1295,7 +1295,7 @@ function ResourceTelemetryDiagnosticsBody({
                 />
               </>
             ) : (
-              <div className="rounded-xl border border-dashed border-border/70 bg-muted/20 px-4 py-5">
+              <div className="glass-panel rounded-xl px-4 py-3">
                 <div className="text-sm font-medium text-foreground">
                   <T>Desktop host signals not connected</T>
                 </div>

@@ -1,0 +1,175 @@
+import type { Bot, BotId, BotTask, EnvironmentId, ThreadId } from "@stego-dev/contracts";
+import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
+import * as DateTime from "effect/DateTime";
+
+import {
+  botRuntimeWaits,
+  botStandaloneScanShells,
+  isBotShellActive,
+  pendingBotRequests,
+  type BotWaitShell,
+} from "~/state/bots";
+import { settledReplyText, taskTitle, wasTakenBack } from "./BotConversation.logic";
+
+type HomeShell = BotWaitShell & Partial<Pick<EnvironmentThreadShell, "source">>;
+
+export type HomeAttention = {
+  readonly key: string;
+  readonly botId: BotId;
+  readonly kind: "plan" | "question" | "permission" | "input";
+  /** The bot's own words, when it left any. */
+  readonly question: string | null;
+  /** What it was asked to do, or null for a scan nobody asked for by name. */
+  readonly title: string | null;
+  readonly at: string;
+  readonly task: BotTask | null;
+};
+
+export type HomeWork = {
+  readonly key: string;
+  readonly botId: BotId;
+  readonly kind: "planning" | "working" | "reviewing" | "looking-around";
+  readonly title: string | null;
+  readonly threadId: ThreadId | null;
+  readonly startedAt: string | null;
+  readonly task: BotTask | null;
+};
+
+export type HomeBoard = {
+  readonly attention: ReadonlyArray<HomeAttention>;
+  readonly working: ReadonlyArray<HomeWork>;
+  readonly queued: ReadonlyArray<BotTask>;
+  readonly finished: ReadonlyArray<BotTask>;
+};
+
+const FINISHED_SHOWN = 5;
+
+/** The last thing the bot said during this work; anything older belongs to an earlier turn. */
+export function latestBotWords(
+  shell: HomeShell | null | undefined,
+  since: string | null,
+): string | null {
+  const message = shell?.source?.latestVisibleMessage;
+  if (message == null || message.role !== "assistant") return null;
+  if (since !== null && DateTime.toEpochMillis(message.updatedAt) < Date.parse(since)) return null;
+  return message.text;
+}
+
+const newestFirst = <T>(rows: ReadonlyArray<T>, at: (row: T) => string): ReadonlyArray<T> =>
+  rows.toSorted((left, right) => at(right).localeCompare(at(left)));
+
+/**
+ * Everything the team is holding. Who waits on the owner comes from the same two sources the
+ * sidebar, palette and notifications read, so the home can never disagree with them.
+ */
+export function buildHomeBoard({
+  bots,
+  tasks,
+  shells,
+  environmentId,
+}: {
+  readonly bots: ReadonlyArray<Bot>;
+  readonly tasks: ReadonlyArray<BotTask>;
+  readonly shells: ReadonlyArray<HomeShell>;
+  readonly environmentId: EnvironmentId;
+}): HomeBoard {
+  const activeBotIds = new Set(bots.filter((bot) => bot.archivedAt === null).map((bot) => bot.id));
+  const own = tasks.filter((task) => activeBotIds.has(task.botId));
+  const waits = botRuntimeWaits(shells, environmentId);
+  const shellById = new Map<string, HomeShell>();
+  for (const shell of shells) {
+    if (shell.environmentId === environmentId) shellById.set(shell.id, shell);
+  }
+
+  const attention: Array<HomeAttention> = [];
+  const waitingTaskIds = new Set<string>();
+  for (const task of pendingBotRequests(own)) {
+    const plan = task.status === "awaiting_approval";
+    waitingTaskIds.add(task.id);
+    attention.push({
+      key: task.id,
+      botId: task.botId,
+      kind: plan ? "plan" : "question",
+      question: (plan ? task.plan : settledReplyText(task)) || null,
+      title: taskTitle(task, tasks),
+      at: task.completedAt ?? task.startedAt ?? task.createdAt,
+      task,
+    });
+  }
+
+  const working: Array<HomeWork> = [];
+  for (const task of own) {
+    if (task.status !== "active" && task.status !== "planning") continue;
+    if (waitingTaskIds.has(task.id)) continue;
+    const shell = task.threadId === null ? undefined : shellById.get(task.threadId);
+    const wait = task.threadId === null ? undefined : waits.get(task.threadId);
+    if (wait !== undefined && wait.botId === task.botId) {
+      attention.push({
+        key: task.id,
+        botId: task.botId,
+        kind: wait.hasPendingApprovals ? "permission" : "input",
+        question: latestBotWords(shell, task.startedAt),
+        title: taskTitle(task, tasks),
+        at: wait.updatedAt ?? task.startedAt ?? task.createdAt,
+        task,
+      });
+      continue;
+    }
+    working.push({
+      key: task.id,
+      botId: task.botId,
+      kind:
+        task.kind === "review" ? "reviewing" : task.status === "planning" ? "planning" : "working",
+      title: taskTitle(task, tasks),
+      threadId: task.threadId,
+      startedAt: task.startedAt,
+      task,
+    });
+  }
+
+  for (const shell of botStandaloneScanShells(shells, tasks, environmentId, {
+    includeInactive: false,
+  })) {
+    const botId = shell.botId;
+    if (botId == null || !activeBotIds.has(botId)) continue;
+    if (shell.hasPendingApprovals || shell.hasPendingUserInput) {
+      attention.push({
+        key: shell.id,
+        botId,
+        kind: shell.hasPendingApprovals ? "permission" : "input",
+        question: latestBotWords(shell, null),
+        title: null,
+        at: shell.updatedAt ?? shell.createdAt ?? "",
+        task: null,
+      });
+    } else if (isBotShellActive(shell)) {
+      working.push({
+        key: shell.id,
+        botId,
+        kind: "looking-around",
+        title: null,
+        threadId: shell.id,
+        startedAt: null,
+        task: null,
+      });
+    }
+  }
+
+  return {
+    attention: newestFirst(attention, (row) => row.at),
+    working: newestFirst(working, (row) => row.startedAt ?? ""),
+    queued: own
+      .filter((task) => task.status === "queued")
+      .toSorted((left, right) => left.ordinal - right.ordinal),
+    finished: newestFirst(
+      own.filter(
+        (task) =>
+          task.kind === "task" &&
+          (task.status === "done" || task.status === "failed" || task.status === "cancelled") &&
+          !wasTakenBack(task) &&
+          !waitingTaskIds.has(task.id),
+      ),
+      (task) => task.completedAt ?? task.createdAt,
+    ).slice(0, FINISHED_SHOWN),
+  };
+}

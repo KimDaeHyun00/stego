@@ -40,7 +40,7 @@ function layout(
       (item.marker === "pinned-header" || item.marker === "pinned-divider");
     const height =
       item.kind === "thread"
-        ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
+        ? (item.section === "snoozed" || item.section === "settled" ? 36 : cardHeight) * scale
         : boundary
           ? 24 * scale
           : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
@@ -104,14 +104,16 @@ describe("sidebar collision detection", () => {
   }
 
   it.each([
-    { sourceSection: "active", pins: 0 },
-    { sourceSection: "active", pins: 1 },
-    { sourceSection: "pinned", pins: 1 },
-    { sourceSection: "settled", pins: 1 },
+    { sourceSection: "active", pins: 0, live: false },
+    { sourceSection: "active", pins: 1, live: false },
+    { sourceSection: "active", pins: 1, live: true },
+    { sourceSection: "pinned", pins: 1, live: false },
+    { sourceSection: "settled", pins: 1, live: false },
   ] as const)(
-    "switches on crossing the divider row from $sourceSection with $pins pins",
-    ({ sourceSection, pins }) => {
+    "switches on crossing the divider row from $sourceSection with $pins pins (live groups: $live)",
+    ({ sourceSection, pins, live }) => {
       const items = [
+        ...(live ? [marker("working-header"), thread("w", "working")] : []),
         pinnedHeader,
         ...(pins ? [thread("p", "pinned")] : []),
         ...(sourceSection === "pinned" ? [thread("source", "pinned")] : []),
@@ -268,6 +270,28 @@ describe("sidebar drag projection", () => {
       expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(0);
     },
   );
+
+  it("leaves the groups above the threads where they are", () => {
+    const live = [
+      marker("waiting-header"),
+      thread("q", "waiting"),
+      marker("working-header"),
+      thread("w", "working"),
+    ];
+    const alone = preview(
+      { items: pinned, settledOrder: [], settledExpanded: true },
+      "a1",
+      sidebarMarkerId("pinned-header"),
+    );
+    const below = preview(
+      { items: [...live, ...pinned], settledOrder: [], settledExpanded: true },
+      "a1",
+      sidebarMarkerId("pinned-header"),
+    );
+    for (const item of live) expect(below.get(sidebarListItemId(item))).toEqual(stationary);
+    expect(alone.get("p1")?.y).toBe(83);
+    for (const [id, transform] of alone) expect(below.get(id), id).toEqual(transform);
+  });
 
   it("uses the canonical settled rank and the destination's slim height", () => {
     const items = [

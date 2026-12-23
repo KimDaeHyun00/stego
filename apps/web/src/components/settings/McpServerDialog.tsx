@@ -253,7 +253,7 @@ function McpServerForm({
           {mode.kind === "preset" ? (
             <section
               aria-label={gt`Official connection details`}
-              className="grid gap-3 rounded-lg border border-border/70 bg-muted/25 p-3 text-xs leading-5 text-muted-foreground"
+              className="grid gap-3 rounded-lg glass-panel p-3 text-xs leading-5 text-muted-foreground"
             >
               <div className="grid gap-1">
                 <span className="font-medium text-foreground">
@@ -530,7 +530,7 @@ function McpServerForm({
           ) : null}
         </form>
       </DialogPanel>
-      <DialogFooter variant="bare">
+      <DialogFooter>
         <Button variant="outline" onClick={onClose}>
           <T>Cancel</T>
         </Button>

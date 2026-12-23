@@ -2,8 +2,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import {
-  T3_CODE_DARK_THEME_COLORS,
-  T3_CODE_LIGHT_THEME_COLORS,
+  STEGO_DARK_THEME_COLORS,
+  STEGO_LIGHT_THEME_COLORS,
   type ThemeAppearance,
   type ThemeColorRole,
 } from "@stego-dev/shared/themePalettes";
@@ -41,8 +41,8 @@ const STATIC_TOKEN_ROLES: ReadonlyArray<readonly [string, ThemeColorRole]> = [
   ["--card-foreground", "text"],
   ["--popover", "surfaceOverlay"],
   ["--popover-foreground", "text"],
-  ["--primary", "messageAction"],
-  ["--primary-foreground", "messageActionForeground"],
+  ["--primary", "accent"],
+  ["--primary-foreground", "accentForeground"],
   ["--secondary", "secondary"],
   ["--secondary-foreground", "secondaryForeground"],
   ["--muted", "muted"],
@@ -90,7 +90,7 @@ const STATIC_TOKEN_ROLES: ReadonlyArray<readonly [string, ThemeColorRole]> = [
 
 function themeHex(value: string): string {
   const hex = themeColorToHex(value);
-  if (!hex || hex.length !== 7) throw new Error(`Expected an opaque theme color, got ${value}`);
+  if (!hex) throw new Error(`Expected a theme color, got ${value}`);
   return hex;
 }
 
@@ -124,8 +124,9 @@ function computedTokenHex(token: string, parent: HTMLElement = document.body): s
   try {
     const color = getComputedStyle(probe).backgroundColor;
     const hex = themeColorToHex(color);
-    if (!hex || hex.length !== 7) {
-      throw new Error(`Expected ${token} to resolve to an opaque color, got ${color}`);
+    // An unset token leaves the probe transparent, which is also how a missing color reads.
+    if (!hex || (hex.length === 9 && hex.endsWith("00"))) {
+      throw new Error(`Expected ${token} to resolve to a color, got ${color}`);
     }
     return hex;
   } finally {
@@ -198,7 +199,7 @@ async function captureScreenshot(name: string) {
 
 it("resolves static light and dark fallback tokens to the standard runtime palette", async () => {
   for (const appearance of ["light", "dark"] as const) {
-    const palette = appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS;
+    const palette = appearance === "light" ? STEGO_LIGHT_THEME_COLORS : STEGO_DARK_THEME_COLORS;
     await withRootState(() => {
       delete document.documentElement.dataset.themeId;
       document.documentElement.classList.toggle("dark", appearance === "dark");
@@ -213,7 +214,7 @@ it("resolves static light and dark fallback tokens to the standard runtime palet
 
 it("resolves sidebar-scoped fallback tokens to the standard runtime palette", async () => {
   for (const appearance of ["light", "dark"] as const) {
-    const palette = appearance === "light" ? T3_CODE_LIGHT_THEME_COLORS : T3_CODE_DARK_THEME_COLORS;
+    const palette = appearance === "light" ? STEGO_LIGHT_THEME_COLORS : STEGO_DARK_THEME_COLORS;
     await withRootState(() => {
       delete document.documentElement.dataset.themeId;
       document.documentElement.classList.toggle("dark", appearance === "dark");

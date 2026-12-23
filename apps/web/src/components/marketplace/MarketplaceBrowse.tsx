@@ -1,157 +1,61 @@
-import {
-  AuthProvidersManageScope,
-  PROVIDER_DISPLAY_NAMES,
-  type EnvironmentId,
-  type McpGatewayServer,
-  type McpServerConfig,
-  type ServerProvider,
-} from "@stego-dev/contracts";
-import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
-import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages } from "gt-react";
-import { BotIcon, ExternalLinkIcon, PlugIcon, PuzzleIcon, SearchIcon } from "lucide-react";
-import { useState } from "react";
+import type { EnvironmentId, McpGatewayServer, McpServerConfig } from "@stego-dev/contracts";
+import { part, plural, T, useGT, useMessages } from "gt-react";
+import { ArrowUpRightIcon } from "lucide-react";
 
-import type { MessageResolver } from "~/i18n/messages";
-import { readLocalApi } from "~/localApi";
-import { deriveProviderInstanceEntries } from "~/providerInstances";
-import { useEnvironmentScope } from "~/state/session";
-import { ProviderInstanceIcon } from "~/components/chat/ProviderInstanceIcon";
+import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { MCP_APPS, type McpApp } from "~/components/mcp/mcpApps";
 import { openUseInAnotherApp } from "~/components/mcp/useInAnotherAppDialogStore";
-import { AddProviderInstanceDialog } from "~/components/settings/AddProviderInstanceDialog";
-import {
-  getProviderStatusKey,
-  getProviderSummary,
-  getProviderVersionLabel,
-} from "~/components/settings/providerStatus";
-import { Badge } from "~/components/ui/badge";
+import { configOf } from "~/components/settings/toolsSettings.logic";
 import { Button } from "~/components/ui/button";
-import { Spinner } from "~/components/ui/spinner";
-import { toastManager } from "~/components/ui/toast";
 import {
-  MARKETPLACE_AGENT_GROUP_LABELS,
-  MARKETPLACE_SKILL_SOURCE_LABELS,
-  OFFICIAL_MCP_GUIDES,
-  collectMarketplaceSkillEntries,
-  findMarketplaceConnectorConflict,
-  groupMarketplaceSkillEntries,
-  marketplaceAgentGroup,
-  marketplaceAgentStatusMessage,
+  MarketplaceCopyField,
+  MarketplaceDetail,
+  MarketplaceDetailSection,
+  MarketplaceDocumentationButton,
+  MarketplacePermissions,
+  MarketplaceSteps,
+} from "./MarketplaceDetail";
+import {
+  MarketplaceGrid,
+  MarketplaceItem,
+  MarketplaceNotice,
+  MarketplaceShelf,
+  MarketplaceStatus,
+  MarketplaceTile,
+} from "./MarketplacePrimitives";
+import {
+  marketplaceConnectorOffersSignIn,
+  marketplaceToolState,
   matchesMarketplaceQuery,
+  OFFICIAL_MCP_GUIDES,
+  searchMarketplaceGuides,
   type MarketplaceOfficialConnectorPreset,
   type MarketplaceOfficialGuide,
   type MarketplaceOfficialGuideId,
+  type MarketplaceToolState,
 } from "./marketplaceData";
-import { DriveGlyph, NotionGlyph, SlackGlyph } from "./MarketplaceIcons";
-import {
-  MarketplaceAppRow,
-  MarketplaceCard,
-  MarketplaceEmpty,
-  MarketplaceGroup,
-  MarketplaceNotice,
-} from "./MarketplacePrimitives";
+import { openMarketplaceLink } from "./marketplaceLinks";
+import googleDriveLogo from "./logos/google-drive.svg";
+import notionLogo from "./logos/notion.svg";
+import slackLogo from "./logos/slack.svg";
 
-const GUIDE_ICONS: Record<MarketplaceOfficialGuideId, typeof NotionGlyph> = {
-  notion: NotionGlyph,
-  slack: SlackGlyph,
-  "google-drive": DriveGlyph,
+const GUIDE_LOGOS: Record<MarketplaceOfficialGuideId, string> = {
+  notion: notionLogo,
+  slack: slackLogo,
+  "google-drive": googleDriveLogo,
 };
 
-const PROVIDER_STATUS_BADGE_VARIANTS = {
-  disabled: "outline",
-  error: "error",
-  neutral: "info",
-  ready: "success",
-  warning: "warning",
-} as const;
-
-function openExternalLink(url: string, resolve: MessageResolver): void {
-  void readLocalApi()
-    ?.shell.openExternal(url)
-    .catch((error: unknown) =>
-      toastManager.add({
-        type: "error",
-        title: resolve(msg("Could not open the link")),
-        description: thrownErrorMessage(error, resolve) ?? url,
-      }),
-    );
+function GuideLogo({ guide }: { readonly guide: MarketplaceOfficialGuide }) {
+  return <img src={GUIDE_LOGOS[guide.id]} alt="" className="size-full" />;
 }
 
-function OfficialGuideDetails({ guide }: { readonly guide: MarketplaceOfficialGuide }) {
-  const m = useMessages();
-  const connector = guide.kind === "connector" ? guide.connector : undefined;
-  return (
-    <div className="grid gap-2 text-xs leading-4 text-muted-foreground">
-      <p className="text-foreground/85">{m(guide.description)}</p>
-      {connector === undefined ? null : (
-        <>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-            <span className="shrink-0 font-medium text-foreground">
-              <T>Endpoint</T>
-            </span>
-            <code className="min-w-0 break-all rounded bg-muted px-1 py-0.5 font-mono text-2xs">
-              {connector.endpointUrl}
-            </code>
-          </div>
-          <p>{m(connector.accessSummary)}</p>
-          <ul className="list-disc space-y-0.5 pl-4">
-            {connector.permissions.map((permission) => {
-              const label = m(permission);
-              return <li key={label}>{label}</li>;
-            })}
-          </ul>
-        </>
-      )}
-    </div>
-  );
+function AppLogo({ app }: { readonly app: McpApp }) {
+  return <img src={app.logo} alt="" className="size-full object-cover" />;
 }
 
-function McpAppDetails({
-  app,
-  description,
-}: {
-  readonly app: McpApp;
-  readonly description: string;
-}) {
-  const m = useMessages();
-  return (
-    <div className="grid gap-2 text-xs leading-4 text-muted-foreground">
-      <p className="text-foreground/85">{description}</p>
-      <ol className="list-decimal space-y-1 pl-4">
-        {app.steps.map((step) => (
-          <li key={step}>{m(step)}</li>
-        ))}
-      </ol>
-      {app.note === undefined ? null : <p>{m(app.note)}</p>}
-    </div>
-  );
-}
-
-export function MarketplaceApps({
-  environmentId,
-  query,
-  configs,
-  servers,
-  canAddMcpServer,
-  onAddMcpServer,
-  onAddOfficialConnector,
-  onEditMcpServer,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly query: string;
-  readonly configs: Readonly<Record<string, McpServerConfig>>;
-  readonly servers: ReadonlyArray<McpGatewayServer> | null;
-  readonly canAddMcpServer: boolean;
-  readonly onAddMcpServer: () => void;
-  readonly onAddOfficialConnector: (connector: MarketplaceOfficialConnectorPreset) => void;
-  readonly onEditMcpServer: (name: string, config: McpServerConfig) => void;
-}) {
+function useAppTagline(): (app: McpApp) => string {
   const gt = useGT();
-  const m = useMessages();
-  const customTagline = gt`Connect a command or URL.`;
-  const customDescription = gt`Add any MCP server by command or URL, then finish its sign-in from Installed.`;
-  const appTagline = (app: McpApp): string => {
+  return (app) => {
     switch (app.handoff.kind) {
       case "open":
         return gt`Add Stego as a connector.`;
@@ -161,495 +65,454 @@ export function MarketplaceApps({
         return gt`Send Stego's MCP details to ${{ app: app.name }}.`;
       case "commands":
         return gt`Install Stego with terminal commands.`;
-      default: {
-        const exhaustive: never = app.handoff;
-        throw new Error(`Unknown MCP app handoff: ${JSON.stringify(exhaustive)}`);
-      }
     }
   };
-  const showCustomServer = matchesMarketplaceQuery(query, [
-    "custom mcp server",
-    "mcp",
-    customTagline,
-    customDescription,
-  ]);
-  const guides = OFFICIAL_MCP_GUIDES.filter((guide) =>
-    matchesMarketplaceQuery(query, [
-      guide.name,
-      m(guide.tagline),
-      m(guide.description),
-      guide.kind === "connector" ? guide.connector.endpointUrl : null,
-      ...(guide.kind === "connector" ? guide.connector.permissions.map((entry) => m(entry)) : []),
-    ]),
-  );
-  const apps = MCP_APPS.filter(
-    (app) =>
-      !app.hidden &&
-      matchesMarketplaceQuery(query, [
-        app.name,
-        appTagline(app),
-        gt`Use Stego from ${{ app: app.name }} through MCP.`,
-      ]),
-  );
-  const connectionCount = (showCustomServer ? 1 : 0) + guides.length;
+}
 
-  if (connectionCount === 0 && apps.length === 0) {
-    return (
-      <MarketplaceEmpty
-        icon={<SearchIcon aria-hidden />}
-        title={<T>No matching apps</T>}
-        description={<T>Try another search, or add a custom MCP server.</T>}
-        action={
-          <Button size="sm" variant="outline" disabled={!canAddMcpServer} onClick={onAddMcpServer}>
-            <PlugIcon aria-hidden />
-            <T>Add custom MCP</T>
-          </Button>
-        }
-      />
-    );
+/** What the Apps list shows for a search. The page counts the same list for its tab. */
+export function useMarketplaceAppsSearch(query: string) {
+  const gt = useGT();
+  const m = useMessages();
+  const appTagline = useAppTagline();
+  return {
+    guides: searchMarketplaceGuides(query, m),
+    apps: MCP_APPS.filter(
+      (app) =>
+        !app.hidden &&
+        matchesMarketplaceQuery(query, [
+          app.name,
+          appTagline(app),
+          gt`Use Stego from ${{ app: app.name }} through MCP.`,
+        ]),
+    ),
+  };
+}
+
+function ToolStatus({ state }: { readonly state: MarketplaceToolState }) {
+  const gt = useGT();
+  switch (state.kind) {
+    case "connected":
+      return <MarketplaceStatus tone="success">{gt`Connected`}</MarketplaceStatus>;
+    case "asking":
+      return (
+        <MarketplaceStatus tone="warning" mark="approve">
+          {gt`Sign-in pending`}
+        </MarketplaceStatus>
+      );
+    case "added":
+      return <MarketplaceStatus tone="neutral">{gt`Already added`}</MarketplaceStatus>;
+    case "name-taken":
+      return <MarketplaceStatus tone="warning">{gt`Name in use`}</MarketplaceStatus>;
+    case "guide":
+    case "new":
+      return null;
   }
+}
 
+/** A server that has no entry on this page and waits for someone to sign in to it. */
+function WaitingServers({
+  servers,
+  canSignIn,
+  onSignIn,
+  onShowInstalled,
+}: {
+  readonly servers: ReadonlyArray<McpGatewayServer>;
+  readonly canSignIn: boolean;
+  readonly onSignIn: (name: string) => void;
+  readonly onShowInstalled: () => void;
+}) {
+  const gt = useGT();
+  const [first] = servers;
+  if (first === undefined) return null;
+  const alone = servers.length === 1;
   return (
-    <div className="space-y-6">
-      {connectionCount > 0 ? (
-        <MarketplaceGroup
-          id="marketplace-connect-tools"
-          title={gt`Connect tools`}
-          count={connectionCount}
-          compactColumns
-        >
-          {showCustomServer ? (
-            <MarketplaceAppRow
-              icon={<PlugIcon aria-hidden className="size-4.5" />}
-              title={gt`Custom MCP server`}
-              tagline={customTagline}
-              action={
-                <Button
-                  size="sm-touch"
-                  variant="outline"
-                  data-marketplace-row-action=""
-                  disabled={!canAddMcpServer}
-                  onClick={onAddMcpServer}
-                >
-                  <PlugIcon aria-hidden />
-                  <T>Add server</T>
-                </Button>
-              }
-              details={
-                <p className="text-xs leading-4 text-muted-foreground">{customDescription}</p>
-              }
-              detailsLabel={gt`Show details for the custom MCP server`}
-            />
-          ) : null}
-          {guides.map((guide) => {
-            const Icon = GUIDE_ICONS[guide.id];
-            const connector = guide.kind === "connector" ? guide.connector : undefined;
-            const conflict =
-              connector === undefined
-                ? undefined
-                : findMarketplaceConnectorConflict(configs, connector);
-            const installedServer =
-              conflict?.kind === "endpoint"
-                ? servers?.find((server) => server.name === conflict.name)
-                : undefined;
-            const status =
-              conflict?.kind === "endpoint" ? (
-                installedServer?.signIn === "signed-in" &&
-                installedServer.unavailable === undefined ? (
-                  <Badge variant="success" size="sm">
-                    <T>Connected</T>
-                  </Badge>
-                ) : installedServer?.signIn === "signed-out" &&
-                  installedServer.unavailable === undefined ? (
-                  <Badge variant="warning" size="sm">
-                    <T>Sign-in pending</T>
-                  </Badge>
-                ) : (
-                  <Badge variant="success" size="sm">
-                    <T>Already added</T>
-                  </Badge>
-                )
-              ) : conflict?.kind === "name" ? (
-                <Badge variant="warning" size="sm">
-                  <T>Name in use</T>
-                </Badge>
-              ) : undefined;
-            const documentationAction = (
-              <Button
-                size="sm-touch"
-                variant="outline"
-                data-marketplace-row-action=""
-                aria-label={gt`Open documentation for ${{ app: guide.name }}`}
-                onClick={() => openExternalLink(guide.documentationUrl, m)}
-              >
-                <ExternalLinkIcon aria-hidden />
-                <T>Open documentation</T>
-              </Button>
-            );
-            const documentationSecondary = (
-              <Button
-                size="icon-sm"
-                variant="ghost-muted"
-                data-marketplace-icon-action=""
-                aria-label={gt`Open documentation for ${{ app: guide.name }}`}
-                onClick={() => openExternalLink(guide.documentationUrl, m)}
-              >
-                <ExternalLinkIcon aria-hidden />
-              </Button>
-            );
-            return (
-              <MarketplaceAppRow
-                key={guide.id}
-                icon={<Icon className="size-4.5" />}
-                title={guide.name}
-                tagline={m(guide.tagline)}
-                status={status}
-                action={
-                  connector === undefined ? (
-                    documentationAction
-                  ) : conflict === undefined ? (
-                    <Button
-                      size="sm-touch"
-                      variant="outline"
-                      data-marketplace-row-action=""
-                      disabled={!canAddMcpServer}
-                      aria-label={gt`Review setup for ${{ app: guide.name }}`}
-                      onClick={() => onAddOfficialConnector(connector)}
-                    >
-                      <PlugIcon aria-hidden />
-                      <T>Review setup</T>
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm-touch"
-                      variant="outline"
-                      data-marketplace-row-action=""
-                      disabled={!canAddMcpServer}
-                      onClick={() => onEditMcpServer(conflict.name, conflict.config)}
-                    >
-                      <T>Review server</T>
-                    </Button>
-                  )
-                }
-                secondaryActions={connector === undefined ? undefined : documentationSecondary}
-                details={<OfficialGuideDetails guide={guide} />}
-                detailsLabel={gt`Show details for ${{ app: guide.name }}`}
-              />
-            );
-          })}
-        </MarketplaceGroup>
-      ) : null}
-      {apps.length > 0 ? (
-        <MarketplaceGroup
-          id="marketplace-use-stego"
-          title={gt`Use Stego in another app`}
-          count={apps.length}
-          compactColumns
-        >
-          {apps.map((app) => {
-            const description = gt`Use Stego from ${{ app: app.name }} through MCP.`;
-            return (
-              <MarketplaceAppRow
-                key={app.id}
-                icon={<img src={app.logo} alt="" className="size-5 rounded-sm object-cover" />}
-                title={app.name}
-                tagline={appTagline(app)}
-                action={
-                  <Button
-                    size="sm-touch"
-                    variant="outline"
-                    data-marketplace-row-action=""
-                    onClick={() => openUseInAnotherApp(environmentId)}
-                  >
-                    <PlugIcon aria-hidden />
-                    <T>Open setup</T>
-                  </Button>
-                }
-                secondaryActions={
-                  app.docs ? (
-                    <Button
-                      size="icon-sm"
-                      variant="ghost-muted"
-                      data-marketplace-icon-action=""
-                      aria-label={gt`Open documentation for ${{ app: app.name }}`}
-                      onClick={() => openExternalLink(app.docs ?? "", m)}
-                    >
-                      <ExternalLinkIcon aria-hidden />
-                    </Button>
-                  ) : undefined
-                }
-                details={<McpAppDetails app={app} description={description} />}
-                detailsLabel={gt`Show details for ${{ app: app.name }}`}
-              />
-            );
-          })}
-        </MarketplaceGroup>
-      ) : null}
-    </div>
+    <MarketplaceNotice
+      tone="warning"
+      mark="approve"
+      action={
+        !alone ? (
+          <Button size="xs" variant="outline" onClick={onShowInstalled}>
+            <T>Show installed</T>
+          </Button>
+        ) : canSignIn ? (
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={gt`Sign in to ${{ server: first.name }}`}
+            onClick={() => onSignIn(first.name)}
+          >
+            <T>Sign in</T>
+          </Button>
+        ) : undefined
+      }
+    >
+      {alone
+        ? gt`${{ tool: first.name }} is waiting for your sign-in`
+        : gt`${plural(
+            { count: servers.length },
+            {
+              one: part`${{ count: servers.length }} tool is waiting for your sign-in`,
+              other: part`${{ count: servers.length }} tools are waiting for your sign-in`,
+            },
+          )}`}
+    </MarketplaceNotice>
   );
 }
 
-export function MarketplaceAgents({
+/** What the list and an open entry both need to know and do about the services. */
+export interface MarketplaceToolControls {
+  readonly configs: Readonly<Record<string, McpServerConfig>>;
+  readonly servers: ReadonlyArray<McpGatewayServer> | null;
+  readonly canAddMcpServer: boolean;
+  readonly canSignIn: boolean;
+  readonly onAddOfficialConnector: (connector: MarketplaceOfficialConnectorPreset) => void;
+  readonly onEditMcpServer: (name: string, config: McpServerConfig) => void;
+  readonly onSignIn: (name: string) => void;
+}
+
+/** The one thing to do about a service now, or null when there is nothing. */
+function useToolAction({
+  canAddMcpServer,
+  canSignIn,
+  onAddOfficialConnector,
+  onEditMcpServer,
+  onSignIn,
+}: MarketplaceToolControls) {
+  const gt = useGT();
+  return (
+    guide: MarketplaceOfficialGuide,
+    state: MarketplaceToolState,
+  ): {
+    readonly label: string;
+    readonly name: string;
+    readonly disabled: boolean;
+    readonly run: () => void;
+  } | null => {
+    switch (state.kind) {
+      case "guide":
+        return null;
+      case "new":
+        return {
+          label: gt({ context: "button, connects a service to Stego" })`Connect`,
+          name: gt`Connect ${{ app: guide.name }}`,
+          disabled: !canAddMcpServer,
+          run: () => onAddOfficialConnector(state.connector),
+        };
+      case "asking":
+        return canSignIn
+          ? {
+              label: gt`Sign in`,
+              name: gt`Sign in to ${{ server: guide.name }}`,
+              disabled: false,
+              run: () => onSignIn(state.name),
+            }
+          : null;
+      case "connected":
+      case "added":
+      case "name-taken":
+        return {
+          label: gt({ context: "button, opens a server's settings to check them" })`Review`,
+          name: gt`Review the server for ${{ app: guide.name }}`,
+          disabled: !canAddMcpServer,
+          run: () => onEditMcpServer(state.name, state.config),
+        };
+    }
+  };
+}
+
+type MarketplaceAppEntry =
+  | { readonly kind: "tool"; readonly name: string; readonly guide: MarketplaceOfficialGuide }
+  | { readonly kind: "app"; readonly name: string; readonly app: McpApp };
+
+/** The service or app the address names. */
+export function findMarketplaceApp(id: string | undefined): MarketplaceAppEntry | undefined {
+  const guide = OFFICIAL_MCP_GUIDES.find((candidate) => candidate.id === id);
+  if (guide !== undefined) return { kind: "tool", name: guide.name, guide };
+  const app = MCP_APPS.find((candidate) => candidate.id === id && !candidate.hidden);
+  return app === undefined ? undefined : { kind: "app", name: app.name, app };
+}
+
+export function MarketplaceApps({
   environmentId,
-  environmentLabel,
   query,
-  providers,
+  controls,
+  onOpen,
+  onShowInstalled,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
   readonly query: string;
-  readonly providers: ReadonlyArray<ServerProvider> | null;
+  readonly controls: MarketplaceToolControls;
+  readonly onOpen: (id: string) => void;
+  readonly onShowInstalled: () => void;
 }) {
+  const gt = useGT();
   const m = useMessages();
-  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const [addingAgent, setAddingAgent] = useState(false);
+  const appTagline = useAppTagline();
+  const toolAction = useToolAction(controls);
+  const { guides, apps } = useMarketplaceAppsSearch(query);
+  const { configs, servers, canSignIn, onSignIn } = controls;
+  const searching = query.trim().length > 0;
+  // An app outside reaches this environment through Stego Connect, which not every build has.
+  const reachable = hasCloudPublicConfig();
 
-  if (providers === null) {
-    return (
-      <MarketplaceEmpty
-        icon={<Spinner size="md" />}
-        title={<T>Checking agents</T>}
-        description={<T>Waiting for this environment to report its agent runtimes.</T>}
-      />
-    );
-  }
-
-  const entries = deriveProviderInstanceEntries(providers);
-  const visibleEntries = entries.filter((entry) => {
-    const provider = entry.snapshot;
-    const summary = getProviderSummary(provider, m);
-    const driverLabel = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
-    return matchesMarketplaceQuery(query, [
-      entry.displayName,
-      driverLabel,
-      provider.instanceId,
-      summary.headline,
-      summary.detail,
-    ]);
-  });
-  const groups = (["ready", "needs-setup", "disabled"] as const)
-    .map((group) => ({
-      group,
-      entries: visibleEntries.filter((entry) => marketplaceAgentGroup(entry.snapshot) === group),
-    }))
-    .filter((group) => group.entries.length > 0);
-  const addButton = canManageProviders ? (
-    <Button size="xs" onClick={() => setAddingAgent(true)}>
-      <BotIcon aria-hidden />
-      <T>Add agent</T>
-    </Button>
-  ) : null;
+  const tools = guides.map((guide) => ({
+    guide,
+    state: marketplaceToolState(guide, configs, servers),
+  }));
+  const listedNames = new Set(
+    tools.flatMap(({ state }) =>
+      state.kind === "guide" || state.kind === "new" || state.kind === "name-taken"
+        ? []
+        : [state.name],
+    ),
+  );
+  const waiting = searching
+    ? []
+    : (servers ?? []).filter(
+        (server) =>
+          !listedNames.has(server.name) &&
+          marketplaceConnectorOffersSignIn(server) &&
+          configOf(configs, server.name)?.enabled !== false,
+      );
 
   return (
-    <div className="space-y-5">
-      <MarketplaceNotice action={addButton}>
-        <T>
-          Agent templates are not available yet. These are the agent runtimes reported by this
-          environment.
-        </T>
-      </MarketplaceNotice>
-      {entries.length === 0 ? (
-        <MarketplaceEmpty
-          icon={<BotIcon aria-hidden />}
-          title={<T>No agents reported</T>}
-          description={<T>Add an agent provider before using it in Stego.</T>}
-          action={addButton ?? undefined}
-        />
-      ) : visibleEntries.length === 0 ? (
-        <MarketplaceEmpty
-          icon={<SearchIcon aria-hidden />}
-          title={<T>No matching agents</T>}
-          description={<T>Try another agent name, provider, or status.</T>}
-        />
-      ) : (
-        groups.map(({ group, entries: groupEntries }) => (
-          <MarketplaceGroup
-            key={group}
-            id={`marketplace-agents-${group}`}
-            title={m(MARKETPLACE_AGENT_GROUP_LABELS[group])}
-            count={groupEntries.length}
-          >
-            {groupEntries.map((entry) => {
-              const provider = entry.snapshot;
-              const summary = getProviderSummary(provider, m);
-              const driverLabel = PROVIDER_DISPLAY_NAMES[provider.driver] ?? provider.driver;
-              const version = getProviderVersionLabel(
-                provider.version ?? provider.installedVersion ?? null,
-              );
-              const facts = [driverLabel, version].filter(
-                (value): value is string => value !== null,
-              );
-              const description = summary.detail ?? facts.join(" · ");
-              const statusKey = getProviderStatusKey(provider);
+    <div className="flex flex-col gap-8">
+      <WaitingServers
+        servers={waiting}
+        canSignIn={canSignIn}
+        onSignIn={onSignIn}
+        onShowInstalled={onShowInstalled}
+      />
+      {tools.length > 0 ? (
+        <MarketplaceShelf
+          id="marketplace-connect-tools"
+          title={gt`Connect tools`}
+          count={tools.length}
+          description={gt`Services your agents can read from and write to.`}
+        >
+          <MarketplaceGrid layoutKey={guides.map((guide) => guide.id).join()}>
+            {tools.map(({ guide, state }, index) => {
+              const action = toolAction(guide, state);
               return (
-                <MarketplaceCard
-                  key={entry.instanceId}
-                  icon={
-                    <ProviderInstanceIcon
-                      driverKind={entry.driverKind}
-                      displayName={entry.displayName}
-                      accentColor={entry.accentColor}
-                      acpRegistryIconUrl={entry.acpRegistryIconUrl}
-                      iconClassName="size-5"
-                    />
+                <MarketplaceItem
+                  key={guide.id}
+                  index={index}
+                  tile={
+                    <MarketplaceTile>
+                      <GuideLogo guide={guide} />
+                    </MarketplaceTile>
                   }
-                  title={entry.displayName}
-                  description={description}
-                  status={
-                    <Badge variant={PROVIDER_STATUS_BADGE_VARIANTS[statusKey]} size="sm">
-                      {m(marketplaceAgentStatusMessage(provider))}
-                    </Badge>
+                  title={guide.name}
+                  line={
+                    state.kind === "guide" || state.kind === "new" ? (
+                      m(guide.tagline)
+                    ) : (
+                      <ToolStatus state={state} />
+                    )
                   }
-                  actions={
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      render={
-                        <Link
-                          to="/settings/providers"
-                          search={{ environmentId, instanceId: entry.instanceId }}
-                        />
-                      }
-                    >
-                      <T>Open setup</T>
-                    </Button>
+                  openLabel={gt`Show details for ${{ app: guide.name }}`}
+                  onOpen={() => onOpen(guide.id)}
+                  action={
+                    state.kind === "guide" ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        aria-label={gt`Open documentation for ${{ app: guide.name }}`}
+                        onClick={() => openMarketplaceLink(guide.documentationUrl, m)}
+                      >
+                        <T context="button, opens a service's setup guide">Guide</T>
+                        <ArrowUpRightIcon aria-hidden />
+                      </Button>
+                    ) : action === null ? undefined : (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={action.disabled}
+                        aria-label={action.name}
+                        onClick={action.run}
+                      >
+                        {action.label}
+                      </Button>
+                    )
                   }
                 />
               );
             })}
-          </MarketplaceGroup>
-        ))
-      )}
-      {addingAgent ? (
-        <AddProviderInstanceDialog
-          open={addingAgent}
-          environmentId={environmentId}
-          environmentLabel={environmentLabel}
-          onOpenChange={setAddingAgent}
-        />
+          </MarketplaceGrid>
+        </MarketplaceShelf>
+      ) : null}
+      {apps.length > 0 ? (
+        <MarketplaceShelf
+          id="marketplace-use-stego"
+          title={gt`Use Stego in another app`}
+          count={apps.length}
+          description={
+            reachable
+              ? gt`Start and follow Stego's work from the assistants you already use.`
+              : gt`These apps reach Stego through Stego Connect, which this build does not include.`
+          }
+        >
+          <MarketplaceGrid layoutKey={apps.map((app) => app.id).join()}>
+            {apps.map((app, index) => (
+              <MarketplaceItem
+                key={app.id}
+                index={index}
+                tile={
+                  <MarketplaceTile>
+                    <AppLogo app={app} />
+                  </MarketplaceTile>
+                }
+                title={app.name}
+                line={appTagline(app)}
+                openLabel={gt`Show details for ${{ app: app.name }}`}
+                onOpen={() => onOpen(app.id)}
+                action={
+                  reachable ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      aria-label={gt`Set up ${{ app: app.name }}`}
+                      onClick={() => openUseInAnotherApp(environmentId, app.id)}
+                    >
+                      <T context="button, starts connecting an app">Set up</T>
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ))}
+          </MarketplaceGrid>
+        </MarketplaceShelf>
       ) : null}
     </div>
   );
 }
 
-export function MarketplaceSkills({
+/** One service or app, opened from the list. */
+export function MarketplaceAppDetail({
+  entry,
   environmentId,
-  query,
-  providers,
+  controls,
 }: {
+  readonly entry: MarketplaceAppEntry;
   readonly environmentId: EnvironmentId;
-  readonly query: string;
-  readonly providers: ReadonlyArray<ServerProvider> | null;
+  readonly controls: MarketplaceToolControls;
+}) {
+  return entry.kind === "tool" ? (
+    <ToolDetail guide={entry.guide} controls={controls} />
+  ) : (
+    <AppDetail app={entry.app} environmentId={environmentId} />
+  );
+}
+
+function ToolDetail({
+  guide,
+  controls,
+}: {
+  readonly guide: MarketplaceOfficialGuide;
+  readonly controls: MarketplaceToolControls;
 }) {
   const gt = useGT();
   const m = useMessages();
-
-  if (providers === null) {
-    return (
-      <MarketplaceEmpty
-        icon={<Spinner size="md" />}
-        title={<T>Checking skills</T>}
-        description={<T>Waiting for installed agents to report their skills.</T>}
-      />
-    );
-  }
-
-  const entries = collectMarketplaceSkillEntries(providers, query);
-  const groups = groupMarketplaceSkillEntries(entries);
-  const hasStaleCatalogs = entries.some((entry) => entry.catalogStale);
-
+  const state = marketplaceToolState(guide, controls.configs, controls.servers);
+  const action = useToolAction(controls)(guide, state);
+  const connector = guide.kind === "connector" ? guide.connector : undefined;
   return (
-    <div className="space-y-5">
-      <MarketplaceNotice>
-        <T>
-          Only user-invocable skills already reported by agents are listed. Installing or activating
-          new skills is not available here yet.
-        </T>
-      </MarketplaceNotice>
-      {hasStaleCatalogs ? (
-        <MarketplaceNotice tone="warning">
-          <T>
-            Some agent skill catalogs may be stale because the environment has not loaded their
-            current catalog.
-          </T>
-        </MarketplaceNotice>
-      ) : null}
-      {entries.length === 0 ? (
-        <MarketplaceEmpty
-          icon={query.trim().length > 0 ? <SearchIcon aria-hidden /> : <PuzzleIcon aria-hidden />}
-          title={query.trim().length > 0 ? <T>No matching skills</T> : <T>No skills reported</T>}
-          description={
-            query.trim().length > 0 ? (
-              <T>Try another skill name, description, scope, or agent.</T>
-            ) : (
-              <T>Installed agents have not reported user-invocable skills.</T>
-            )
-          }
-        />
-      ) : (
-        groups.map(({ sourceKind, entries: groupEntries }) => (
-          <MarketplaceGroup
-            key={sourceKind}
-            id={`marketplace-skills-${sourceKind}`}
-            title={m(MARKETPLACE_SKILL_SOURCE_LABELS[sourceKind])}
-            count={groupEntries.length}
-          >
-            {groupEntries.map((entry) => {
-              const description =
-                entry.skill.shortDescription ??
-                entry.skill.description ??
-                gt({
-                  context: "marketplace skill without a description",
-                })`No description reported.`;
-              return (
-                <MarketplaceCard
-                  key={entry.key}
-                  icon={<PuzzleIcon aria-hidden className="size-5" />}
-                  title={entry.skillName}
-                  description={description}
-                  status={
-                    entry.catalogStale ? (
-                      <Badge variant="warning" size="sm">
-                        <T>May be stale</T>
-                      </Badge>
-                    ) : (
-                      <Badge variant="success" size="sm">
-                        <T>Available</T>
-                      </Badge>
-                    )
-                  }
-                  actions={
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      render={
-                        <Link
-                          to="/settings/providers"
-                          search={{ environmentId, instanceId: entry.provider.instanceId }}
-                        />
-                      }
-                    >
-                      <T>Open agent</T>
-                    </Button>
-                  }
-                >
-                  <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                    <ProviderInstanceIcon
-                      driverKind={entry.provider.driver}
-                      displayName={entry.providerName}
-                      accentColor={entry.provider.accentColor}
-                      acpRegistryIconUrl={entry.provider.iconUrl}
-                      size="compact"
-                      iconClassName="size-3.5"
-                    />
-                    <span className="truncate">{entry.providerName}</span>
-                  </div>
-                </MarketplaceCard>
-              );
-            })}
-          </MarketplaceGroup>
-        ))
+    <MarketplaceDetail
+      picture={
+        <MarketplaceTile size="lg">
+          <GuideLogo guide={guide} />
+        </MarketplaceTile>
+      }
+      title={guide.name}
+      description={m(guide.description)}
+      status={
+        state.kind === "guide" || state.kind === "new" ? (
+          <p className="text-sm leading-5 text-muted-foreground">{m(guide.tagline)}</p>
+        ) : (
+          <ToolStatus state={state} />
+        )
+      }
+      actions={
+        <>
+          <MarketplaceDocumentationButton
+            onClick={() => openMarketplaceLink(guide.documentationUrl, m)}
+          />
+          {action === null ? null : (
+            <Button
+              variant={state.kind === "new" || state.kind === "asking" ? "default" : "outline"}
+              disabled={action.disabled}
+              onClick={action.run}
+            >
+              {action.label}
+            </Button>
+          )}
+        </>
+      }
+    >
+      {connector === undefined ? null : (
+        <>
+          <MarketplaceDetailSection title={gt({ context: "what a service may do" })`Access`}>
+            <MarketplacePermissions
+              items={connector.permissions.map((permission) => m(permission))}
+            />
+            <p className="text-xs leading-5 text-pretty text-muted-foreground">
+              {m(connector.accessSummary)}
+            </p>
+          </MarketplaceDetailSection>
+          <MarketplaceDetailSection title={gt({ context: "web address of a server" })`Address`}>
+            <MarketplaceCopyField value={connector.endpointUrl} />
+          </MarketplaceDetailSection>
+        </>
       )}
-    </div>
+    </MarketplaceDetail>
+  );
+}
+
+function AppDetail({
+  app,
+  environmentId,
+}: {
+  readonly app: McpApp;
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const tagline = useAppTagline()(app);
+  const reachable = hasCloudPublicConfig();
+  const { docs } = app;
+  return (
+    <MarketplaceDetail
+      picture={
+        <MarketplaceTile size="lg">
+          <AppLogo app={app} />
+        </MarketplaceTile>
+      }
+      title={app.name}
+      status={<p className="text-sm leading-5 text-muted-foreground">{tagline}</p>}
+      description={
+        reachable
+          ? undefined
+          : gt`These apps reach Stego through Stego Connect, which this build does not include.`
+      }
+      actions={
+        <>
+          {docs === undefined ? null : (
+            <MarketplaceDocumentationButton onClick={() => openMarketplaceLink(docs, m)} />
+          )}
+          {reachable ? (
+            <Button onClick={() => openUseInAnotherApp(environmentId, app.id)}>
+              <T context="button, starts connecting an app">Set up</T>
+            </Button>
+          ) : null}
+        </>
+      }
+    >
+      <MarketplaceDetailSection title={gt`By hand`}>
+        <MarketplaceSteps items={app.steps.map((step) => m(step))} />
+        {app.note === undefined ? null : (
+          <p className="text-xs leading-5 text-pretty text-muted-foreground">{m(app.note)}</p>
+        )}
+      </MarketplaceDetailSection>
+    </MarketplaceDetail>
   );
 }

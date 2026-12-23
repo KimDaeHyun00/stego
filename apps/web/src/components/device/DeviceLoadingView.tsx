@@ -19,9 +19,7 @@ export function DeviceLoadingView(props: {
       className="flex size-full items-center justify-center bg-background px-6 py-10"
     >
       <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-        <div className="grid size-12 place-items-center rounded-xl border bg-muted/30">
-          <Smartphone className="size-6 text-muted-foreground" />
-        </div>
+        <Smartphone aria-hidden strokeWidth={1.5} className="size-7 text-muted-foreground/80" />
         <div className="space-y-1">
           <p className="text-sm font-medium">{props.name}</p>
           {props.description ? (

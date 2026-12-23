@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveEnvironmentMachineKind } from "@stego-dev/contracts";
 import { fileDisplayName } from "@stego-dev/shared/path";
-import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
+import { CheckIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 
@@ -18,7 +18,6 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { ProjectPinButton } from "../ProjectPinButton";
-import { Button } from "../ui/button";
 import {
   Combobox,
   ComboboxEmpty,
@@ -37,6 +36,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
+import { SelectButton } from "../ui/select";
 import { PickerRowContent } from "../ui/picker-row-content";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { resolveSettingsScope, type SettingsScopeSearch } from "./settingsScope";
@@ -232,16 +232,13 @@ function ScopeMenu({
   const trigger = (
     <Trigger
       aria-label={`${ariaLabel}: ${label}`}
-      render={<Button variant="outline" size="sm" />}
-      className="min-w-0 max-w-[min(100%,18rem)]"
+      render={<SelectButton size="sm" />}
+      className="w-auto min-w-0 max-w-[min(100%,18rem)]"
     >
-      {icon}
-      <span className="min-w-0 truncate">{label}</span>
-      <ChevronDownIcon
-        aria-hidden
-        strokeWidth={1.75}
-        className="-me-0.5 size-3.5 shrink-0 text-muted-foreground opacity-70"
-      />
+      <span className="flex min-w-0 items-center gap-1.5">
+        {icon}
+        <span className="truncate">{label}</span>
+      </span>
     </Trigger>
   );
   const choices = allOption ? [allOption, ...orderedOptions] : orderedOptions;

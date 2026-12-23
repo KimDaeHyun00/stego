@@ -288,6 +288,59 @@ export function formatDayAwareTimestamp(
   return `${formatNumericDate(date, messageDay.year === today.year, timeZone)} ${time}`;
 }
 
+const dayHeadingFormatter = new Intl.DateTimeFormat(timestampLocale, {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  timeZone: "UTC",
+});
+const dayHeadingWithYearFormatter = new Intl.DateTimeFormat(timestampLocale, {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** Heads one day of a conversation: "Today", "Yesterday", then the weekday and date. */
+export function formatDayHeading(
+  isoDate: string,
+  nowMs: number = Date.now(),
+  resolve: MessageResolver = m,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const today = calendarDay(new Date(nowMs), undefined);
+  const day = calendarDay(date, undefined);
+  const dayDiff = today.index - day.index;
+  if (dayDiff <= 0) return resolve(msg({ context: "heading over messages from this day" })`Today`);
+  if (dayDiff === 1) {
+    return resolve(msg({ context: "heading over messages from the day before" })`Yesterday`);
+  }
+  return (day.year === today.year ? dayHeadingFormatter : dayHeadingWithYearFormatter).format(
+    wallClockAsUtc(date),
+  );
+}
+
+/** Heads one day of an agenda: "Today", "Tomorrow", then the weekday and date. */
+export function formatUpcomingDayHeading(
+  isoDate: string,
+  nowMs: number = Date.now(),
+  resolve: MessageResolver = m,
+): string {
+  const date = parseTimestampDate(isoDate);
+  if (!date) return "";
+  const today = calendarDay(new Date(nowMs), undefined);
+  const day = calendarDay(date, undefined);
+  const daysAway = day.index - today.index;
+  if (daysAway <= 0) return resolve(msg({ context: "heading over what runs today" })`Today`);
+  if (daysAway === 1) {
+    return resolve(msg({ context: "heading over what runs the day after today" })`Tomorrow`);
+  }
+  return (day.year === today.year ? dayHeadingFormatter : dayHeadingWithYearFormatter).format(
+    wallClockAsUtc(date),
+  );
+}
+
 /** `timeZone` overrides the system's current zone. */
 export function formatUpcomingTimestamp(
   isoDate: string,
@@ -393,6 +446,17 @@ export function formatRelativeTime(
 ): RelativeTimeParts | null {
   const elapsedMs = relativeTimeElapsedMs(isoDate, nowMs);
   return elapsedMs === null ? null : formatRelativeElapsed(elapsedMs, resolve);
+}
+
+/** The shortest form, for the end of a list row: "now", "5m", "3h", "2d". */
+export function formatCompactRelativeTime(
+  isoDate: string,
+  nowMs: number,
+  resolve: MessageResolver = m,
+): string {
+  const parts = formatRelativeTime(isoDate, nowMs, resolve);
+  if (parts === null) return "";
+  return parts.suffix === null ? resolve(msg({ context: "relative time" })`now`) : parts.value;
 }
 
 export function formatRelativeTimeLabel(

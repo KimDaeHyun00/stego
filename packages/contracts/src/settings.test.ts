@@ -197,17 +197,17 @@ describe("ClientSettings quit confirmation", () => {
   });
 });
 
-describe("ClientSettings frosted workspace", () => {
-  it("defaults to off for settings written before it existed", () => {
-    expect(decodeClientSettings({}).frostedWorkspace).toBe(false);
+describe("ClientSettings glass workspace", () => {
+  it("is on for settings saved while glass was opt-in", () => {
+    expect(decodeClientSettings({ frostedWorkspace: false }).glassWorkspace).toBe(true);
   });
 
-  it("round-trips the opt-in and accepts reset patches", () => {
-    const settings = decodeClientSettings({ frostedWorkspace: true });
+  it("round-trips the opt-out and accepts reset patches", () => {
+    const settings = decodeClientSettings({ glassWorkspace: false });
 
-    expect(decodeClientSettings(encodeClientSettings(settings)).frostedWorkspace).toBe(true);
-    expect(decodeClientSettingsPatch({ frostedWorkspace: false })).toEqual({
-      frostedWorkspace: false,
+    expect(decodeClientSettings(encodeClientSettings(settings)).glassWorkspace).toBe(false);
+    expect(decodeClientSettingsPatch({ glassWorkspace: true })).toEqual({
+      glassWorkspace: true,
     });
   });
 });

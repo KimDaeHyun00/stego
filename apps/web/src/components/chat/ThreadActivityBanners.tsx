@@ -22,18 +22,17 @@ import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 import { msg, T, Var } from "gt-react";
 import {
-  CircleDashedIcon,
   CircleStopIcon,
   GitBranchIcon,
   MessageCircleIcon,
   ShieldQuestionIcon,
   TargetIcon,
-  TerminalIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import { Fragment } from "react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
+import { DotMatrix } from "../DotMatrix";
 import { BackgroundWorkDetails } from "./BackgroundWorkDetails";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -255,7 +254,19 @@ export function backgroundWorkNowItem(
   const startedAtMs = only?.startedAtMs ?? null;
   return {
     id: `background-work:${input.threadId}`,
-    icon: rows.every(isCommand) ? <TerminalIcon /> : <CircleDashedIcon />,
+    icon: (
+      <DotMatrix
+        mark={
+          presentation.waiting
+            ? "queued"
+            : rows.every(isCommand)
+              ? "running"
+              : only
+                ? "working"
+                : "team"
+        }
+      />
+    ),
     title:
       only && typeof only.label !== "string" && only.task.label !== only.task.kind ? (
         <>

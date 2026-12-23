@@ -1,18 +1,17 @@
 import { workflowStepTime, type WorkflowFeedRow } from "@stego-dev/client-runtime/workflows";
 import type { WorkflowQuestion } from "@stego-dev/contracts";
 import { part, plural, useGT, useMessages } from "gt-react";
-import {
-  BotIcon,
-  ChevronsUpDownIcon,
-  HourglassIcon,
-  MessageCircleQuestionIcon,
-  MoonIcon,
-} from "lucide-react";
+import { ChevronsUpDownIcon, MessageCircleQuestionIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import { arriveClassName, enableMotionAfterPaint } from "../bots/BotMessage";
+import type { DotMatrixMark } from "../dotMatrix.logic";
+import { FlowDot } from "../FlowLine";
 import { WorkflowChip } from "./WorkflowChip";
+import { WorkflowMark } from "./WorkflowRunProgress";
 import {
   masterSwarmJobIdFromStepName,
   workflowDiagramIsMasterSwarm,
@@ -25,14 +24,17 @@ import {
   type WorkflowDiagramWave,
 } from "./workflowRunDiagram.logic";
 
-// The sub-rows of the feed's own parallel branches: one language of dots for the same states.
-const DOT_TONE: Record<WorkflowDiagramTone, string> = {
-  working: "border-info bg-info",
-  input: "border-warning bg-warning",
-  quiet: "border-muted-foreground/50 bg-background",
-  done: "border-transparent bg-muted-foreground/45",
-  failed: "border-destructive bg-destructive",
+/** The feed's own marks for the same states. */
+const TONE_MARK: Record<WorkflowDiagramTone, DotMatrixMark> = {
+  working: "working",
+  input: "approve",
+  quiet: "queued",
+  done: "done",
+  failed: "failed",
 };
+
+/** Where the run goes on from its last step, in the pixels of the tail under the spine. */
+const TAIL_LINE = { x1: 4, y1: 0, x2: 4, y2: 24 } as const;
 
 function stateWord(tone: WorkflowDiagramTone, gt: ReturnType<typeof useGT>): string {
   switch (tone) {
@@ -114,20 +116,22 @@ function nodeLabel(
   return masterSwarmStepLabel(node.name, gt);
 }
 
+/** What a step is, for the few kinds that neither its state nor its name gives away. */
 function KindMark({ node }: { readonly node: WorkflowDiagramNode }) {
-  const className = "size-3 shrink-0 text-muted-foreground";
   switch (node.kind) {
-    case "agent":
-      return <BotIcon aria-hidden className={className} />;
-    case "sleep":
-      return <MoonIcon aria-hidden className={className} />;
-    case "wait":
-    case "queue":
-      return <HourglassIcon aria-hidden className={className} />;
     case "ask":
-      return <MessageCircleQuestionIcon aria-hidden className={className} />;
+      return (
+        <MessageCircleQuestionIcon
+          aria-hidden
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+      );
     case "run":
       return <WorkflowChip name={node.childWorkflow ?? node.name} />;
+    case "agent":
+    case "sleep":
+    case "wait":
+    case "queue":
     case "step":
     case "quick":
       return null;
@@ -146,13 +150,12 @@ function SwarmSummaryButton({
     <button
       type="button"
       onClick={() => onPick(summary)}
-      className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-background px-1.5 py-0.5 text-xs whitespace-nowrap text-foreground/80 hover:bg-accent/60"
+      className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md py-0.5 pe-1.5 text-xs whitespace-nowrap text-foreground/80 hover:text-foreground"
     >
-      <span
-        aria-hidden
-        className={cn("size-2.5 shrink-0 rounded-full border-2", DOT_TONE[summary.tone])}
-      />
-      <span>{swarmSummaryText(summary.tone, summary.count, gt)}</span>
+      <WorkflowMark mark={TONE_MARK[summary.tone]} />
+      <span key={summary.count} className="motion-safe:in-data-[motion=on]:animate-label-in">
+        {swarmSummaryText(summary.tone, summary.count, gt)}
+      </span>
       {summary.retries > 0 ? (
         <span className="text-muted-foreground">· {retriesText(summary.retries, gt)}</span>
       ) : null}
@@ -186,14 +189,13 @@ function DiagramNode({
       aria-current={selected}
       onClick={() => onPick(node.key)}
       className={cn(
-        "inline-flex min-w-0 max-w-60 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-1 text-left",
+        "inline-flex min-w-0 max-w-60 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-1 text-left outline-hidden transition-[border-color,background-color,scale] duration-200 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-safe:active:scale-97 motion-reduce:transition-none",
         selected ? "bg-accent" : "bg-background hover:bg-accent/60",
         current && !selected ? "border-foreground/30" : null,
       )}
     >
-      <span
-        aria-hidden
-        className={cn("size-2.5 shrink-0 rounded-full border-2", DOT_TONE[node.tone])}
+      <WorkflowMark
+        mark={node.kind === "sleep" && node.tone === "quiet" ? "scheduled" : TONE_MARK[node.tone]}
       />
       <KindMark node={node} />
       <span className="min-w-0 truncate text-xs text-foreground/85">{label}</span>
@@ -203,7 +205,13 @@ function DiagramNode({
           <span className="sr-only">{gt`${{ count: node.attempts }} attempts`}</span>
         </span>
       ) : null}
-      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{duration}</span>
+      {/* A duration that still grows stays out of the button's name. */}
+      <span
+        aria-hidden={node.live || undefined}
+        className="shrink-0 text-xs text-muted-foreground tabular-nums"
+      >
+        {duration}
+      </span>
       <span className="sr-only">{stateWord(node.tone, gt)}</span>
     </button>
   );
@@ -242,7 +250,7 @@ function WaveNodes({
     <div
       role="group"
       aria-label={gt`${{ count: wave.nodes.length }} steps at the same time`}
-      className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg border border-border/60 bg-muted/50 p-1.5"
+      className="flex min-w-0 flex-wrap items-center gap-1.5 rounded-lg glass-panel p-1.5"
     >
       {wave.nodes.map((node) => (
         <DiagramNode
@@ -315,7 +323,7 @@ export function WorkflowRunDiagram({
   if (foldable && foldAt >= waves.length) rowsList.push("fold");
   const lastRow = rowsList.length - 1;
   return (
-    <nav aria-label={gt`Step diagram`} className="min-w-0">
+    <nav ref={enableMotionAfterPaint} aria-label={gt`Step diagram`} className="min-w-0">
       {swarm.length > 0 ? (
         <ul
           aria-label={gt`Step states`}
@@ -362,7 +370,13 @@ export function WorkflowRunDiagram({
             );
           }
           return (
-            <li key={row.key} className="relative ps-4 pb-1.5 last:pb-0">
+            <li
+              key={row.key}
+              className={cn(
+                "relative ps-4 pb-1.5 last:pb-0 starting:-translate-y-1.5",
+                arriveClassName,
+              )}
+            >
               {spine}
               <WaveNodes
                 wave={row}
@@ -376,10 +390,13 @@ export function WorkflowRunDiagram({
         })}
       </ol>
       {live ? (
-        <span
-          aria-hidden
-          className="ms-[3px] block h-4 w-0 border-s-2 border-dashed border-border"
-        />
+        <span ref={observeVisibleAnimation} aria-hidden className="relative block h-6">
+          <span className="ms-[3px] block h-full w-0 border-s-2 border-dashed border-border" />
+          {/* A paused run is still open, but nothing travels on from it. */}
+          {swarm.some((summary) => summary.tone === "working") ? (
+            <FlowDot line={TAIL_LINE} small className="bg-info" />
+          ) : null}
+        </span>
       ) : null}
     </nav>
   );

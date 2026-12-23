@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
+
 import "./DuskLandscape.css";
 
 type Point = readonly [number, number];
@@ -558,7 +560,7 @@ function ContourDotPaths({
   return <DotStrokePaths paths={paths} prefix={prefix} tones={CONTOUR_TONES} opacity={opacity} />;
 }
 
-export function DuskLandscape() {
+function DuskLandscape() {
   const idPrefix = useId().replaceAll(":", "");
   const [artwork] = useState(createDuskArtwork);
   const {
@@ -674,4 +676,9 @@ export function DuskLandscape() {
       </svg>
     </div>
   );
+}
+
+/** The landscape behind a start page, for those who turned it on. */
+export function DuskBackdrop() {
+  return useClientSettings((settings) => settings.duskLandscape) ? <DuskLandscape /> : null;
 }

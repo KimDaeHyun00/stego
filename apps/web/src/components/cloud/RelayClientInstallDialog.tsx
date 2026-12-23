@@ -1,4 +1,3 @@
-import { DownloadIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 import type { RelayClientInstallProgressStage } from "@stego-dev/contracts";
@@ -65,9 +64,6 @@ export function RelayClientInstallDialog() {
     >
       <DialogPopup className="max-w-md" showCloseButton={isConfirming}>
         <DialogHeader>
-          <div className="flex size-9 items-center justify-center rounded-lg border border-border/70 bg-muted/60">
-            <DownloadIcon aria-hidden className="size-4.5 text-muted-foreground" />
-          </div>
           <DialogTitle>
             {isInstalling ? gt`Installing relay client` : gt`Install relay client?`}
           </DialogTitle>
@@ -99,7 +95,7 @@ export function RelayClientInstallDialog() {
               </p>
             </div>
           ) : (
-            <div className="rounded-xl border border-border/70 bg-muted/35 p-3">
+            <div className="rounded-xl glass-panel p-3">
               <p className="text-sm font-medium text-foreground">
                 <T>Managed relay client</T>
               </p>

@@ -1,6 +1,12 @@
 import "~/index.css";
 
-import { BotId, BotTaskId, EnvironmentId, ThreadId } from "@stego-dev/contracts";
+import {
+  BotId,
+  BotTaskId,
+  EnvironmentId,
+  ProviderDriverKind,
+  ThreadId,
+} from "@stego-dev/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -30,6 +36,7 @@ function threadEntry(
     kind: "thread",
     environmentId,
     threadId: ThreadId.make(id),
+    provider: { driverKind: ProviderDriverKind.make("codex"), displayName: "Codex main" },
     title,
     context: "Main project",
     providerName: "Codex main",
@@ -52,6 +59,8 @@ function botTaskEntry(
     environmentId,
     botId: BotId.make("bot-nine"),
     taskId: BotTaskId.make(id),
+    avatarHue: 210,
+    ask: null,
     title,
     context: "Build bot",
     providerName: "Codex main",
@@ -71,6 +80,7 @@ function groups(
     active,
     attentionCount: needsYou.length,
     totalCount: needsYou.length + active.length,
+    team: [],
   };
 }
 
@@ -115,11 +125,8 @@ describe("AgentInboxButton", () => {
       name: "Agent inbox, 2 items need attention",
     });
     await expect.element(trigger).toBeVisible();
-    const circles = trigger.element().querySelectorAll("circle");
-    expect(circles).toHaveLength(9);
-    expect(
-      new Set(Array.from(circles).map((circle) => circle.getAttribute("r"))).size,
-    ).toBeGreaterThan(1);
+    // Messages keep landing in the tray only while an agent is at work.
+    expect(trigger.element().querySelector('[data-rail-icon="inbox"][data-live]')).not.toBeNull();
     expect(trigger.element().textContent).toContain("2");
 
     await userEvent.hover(trigger);
@@ -193,7 +200,6 @@ describe("AgentInboxButton", () => {
         environment: "env-one",
         bot: "bot-nine",
         task: "task-seven",
-        panel: "work",
       });
     });
   });
@@ -301,7 +307,7 @@ describe("AgentInboxDecisionCue", () => {
     const cue = screen.getByRole("button", { name: /Open next decision: Needs approval/ });
     await expect.element(cue).toBeVisible();
     expect(document.activeElement).not.toBe(cue.element());
-    await expect.element(cue.getByText("2 decisions", { exact: true })).toBeVisible();
+    await expect.element(cue.getByText("and 1 more", { exact: true })).toBeVisible();
     await expect.element(cue.getByText("Needs approval", { exact: true })).toBeVisible();
     await expect
       .element(cue.getByText("Approve deploy · Main project", { exact: true }))

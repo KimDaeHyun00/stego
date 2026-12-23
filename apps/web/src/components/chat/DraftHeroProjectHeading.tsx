@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "~/lib/observeResize";
+import { cn } from "~/lib/utils";
 
 const PROJECT_SLOT = "\uE000";
 
@@ -50,7 +51,7 @@ export function DraftHeroProjectHeading({
           ref={inlineRef}
           className="flex w-max items-baseline gap-2 whitespace-nowrap font-normal text-3xl tracking-tight"
         >
-          <span>{buildIn}</span>
+          {buildIn === "" ? null : <span>{buildIn}</span>}
           <span>
             <span className="font-medium">{projectName}</span>
             {buildInSuffix}
@@ -58,7 +59,14 @@ export function DraftHeroProjectHeading({
         </span>
       </span>
       <h1 className="flex w-full flex-col items-center justify-center gap-2 text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl lg:group-data-[inline=true]/draft-hero:flex-row">
-        <span className="max-w-full lg:group-data-[inline=true]/draft-hero:shrink-0 [@media(max-height:28rem)]:sr-only">
+        <span
+          className={cn(
+            "max-w-full lg:group-data-[inline=true]/draft-hero:shrink-0 [@media(max-height:28rem)]:sr-only",
+            // Some languages open with the project's name. An empty part would still take the gap
+            // and push the line off the composer's centre.
+            buildIn === "" && "lg:group-data-[inline=true]/draft-hero:hidden",
+          )}
+        >
           <span className="lg:group-data-[inline=true]/draft-hero:hidden">
             {gt`What should we build?`}
           </span>

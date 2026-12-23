@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { currentEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
@@ -247,7 +248,7 @@ function AboutVersionSection() {
           getDesktopUpdateInstallConfirmationMessage(
             updateState ?? { availableVersion: null, downloadedVersion: null },
           ),
-          { initialFocus: "confirm" },
+          { initialFocus: "confirm", confirmLabel: gt`Restart to update` },
         );
       } catch (error) {
         setIsUpdateActionPending(false);
@@ -537,7 +538,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.panelAnimationDurationMs !== DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs
       ? [gt`Panel animations`]
       : []),
-    ...(settings.environmentIdentificationMode !==
+    ...(currentEnvironmentIdentificationMode(settings.environmentIdentificationMode) !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
       ? [gt`Environment identification`]
       : []),
@@ -682,7 +683,7 @@ export function useSettingsRestore(onRestored?: () => void) {
         gt`Restore default settings?`,
         gt`This will reset: ${{ settings: changedSettingLabels.join(", ") }}.`,
       ].join("\n"),
-      { variant: "destructive" },
+      { variant: "destructive", confirmLabel: gt`Reset` },
     );
     if (!confirmed) return;
 
@@ -982,8 +983,8 @@ export function GeneralSettingsPanel() {
           {...setting("working-shelf")}
           description={
             <T>
-              Fold working and monitoring threads into a Working section. They return to the top of
-              the inbox when they need you. The boring sidebar in Labs has no Working section.
+              Show threads that need you and threads at work in their own sections above the rest.
+              The boring sidebar in Labs has no such sections.
             </T>
           }
           resetAction={

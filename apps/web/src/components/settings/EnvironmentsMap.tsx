@@ -68,7 +68,8 @@ import { relayEnvironmentDiscovery } from "~/state/relay";
 import { preparedConnectionsAtom, useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { accessConfig } from "../auth/ConnectAgentSurface";
-import { connectionPhaseDotClassName } from "../ConnectionStatusDot";
+import { connectionPhaseDotClassName, isConnectionUnderWay } from "../ConnectionStatusDot";
+import { DotMatrix } from "../DotMatrix";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
@@ -1070,7 +1071,7 @@ function FleetCanvas({
       {/* Below the canvas, not over it: nothing on the map can end up under the controls. */}
       <div className="flex items-center justify-between gap-3 bg-background/50 px-3 py-1">
         <FleetLegend twoWay={fleetTwoWayLinks(graph).size > 0} />
-        <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border/60 bg-popover/90 p-0.5 shadow-xs/5">
+        <div className="glass-panel flex shrink-0 items-center gap-1 rounded-lg p-0.5">
           <Button
             size="icon-xs"
             variant="ghost"
@@ -2110,15 +2111,19 @@ const FleetScene = memo(function FleetScene({
                 APPEAR,
               )}
             >
-              <span
-                aria-hidden
-                className={cn(
-                  "size-2 shrink-0 rounded-full",
-                  node.kind === "environment" && node.enabled
-                    ? connectionPhaseDotClassName(node.phase)
-                    : "bg-muted-foreground/40",
-                )}
-              />
+              {node.kind === "environment" && node.enabled && isConnectionUnderWay(node.phase) ? (
+                <DotMatrix mark="connecting" className="-mx-1" />
+              ) : (
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2 shrink-0 rounded-full",
+                    node.kind === "environment" && node.enabled
+                      ? connectionPhaseDotClassName(node.phase)
+                      : "bg-muted-foreground/40",
+                  )}
+                />
+              )}
               <span className="truncate text-2xs leading-none">{node.label}</span>
             </button>
           );
@@ -2165,6 +2170,7 @@ const FleetScene = memo(function FleetScene({
             ? status
             : gt`${{ status: environment ? savedBackendStatus(environment, m).text : status }}. Links unknown`;
         const dimmed = !node.enabled || node.phase === "unsupported";
+        const underWay = node.enabled && isConnectionUnderWay(node.phase);
         const handle = layout.handles.get(node.id);
         const over = linkDrag?.overId === node.id;
         return (
@@ -2196,15 +2202,17 @@ const FleetScene = memo(function FleetScene({
                 )}
               >
                 <EnvironmentMachineIcon kind={node.machine ?? "server"} className="size-3.5" />
-                <span
-                  aria-hidden
-                  className={cn(
-                    "absolute -right-1 -bottom-1 size-2.5 rounded-full border-2 border-card",
-                    node.enabled
-                      ? connectionPhaseDotClassName(node.phase)
-                      : "bg-muted-foreground/40",
-                  )}
-                />
+                {underWay ? null : (
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute -right-1 -bottom-1 size-2.5 rounded-full border-2 border-card",
+                      node.enabled
+                        ? connectionPhaseDotClassName(node.phase)
+                        : "bg-muted-foreground/40",
+                    )}
+                  />
+                )}
               </span>
               <span className={cn("min-w-0 flex-1 pr-1.5", dimmed && "opacity-70")}>
                 <span className="line-clamp-2 text-xs leading-4 font-semibold [overflow-wrap:anywhere]">
@@ -2212,13 +2220,14 @@ const FleetScene = memo(function FleetScene({
                 </span>
                 <span
                   className={cn(
-                    "block truncate text-2xs leading-4",
+                    "flex min-w-0 items-center gap-1 text-2xs leading-4",
                     node.outgoing === "error" && node.phase === "connected"
                       ? "text-destructive"
                       : "text-muted-foreground",
                   )}
                 >
-                  {status}
+                  {underWay ? <DotMatrix mark="connecting" /> : null}
+                  <span className="min-w-0 truncate">{status}</span>
                 </span>
               </span>
             </button>
@@ -2285,7 +2294,7 @@ function DragHint({ x, y, children }: { x: number; y: number; children: ReactNod
     <p
       role="status"
       style={{ left: x + 14, top: y + 14 }}
-      className="pointer-events-none absolute z-10 rounded-md border border-border bg-popover px-2 py-1 text-2xs whitespace-nowrap text-popover-foreground shadow-sm/5"
+      className="dropdown-glass pointer-events-none absolute z-10 rounded-md px-2 py-1 text-2xs whitespace-nowrap text-popover-foreground"
     >
       {children}
     </p>

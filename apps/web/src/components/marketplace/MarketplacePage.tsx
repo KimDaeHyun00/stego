@@ -7,63 +7,191 @@ import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, SearchIcon, StoreIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
+import { workspaceAreaProps } from "~/lib/workspaceFocus";
+import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { AppRouteModal, AppRouteModalClose } from "~/components/AppRouteModal";
 import { useMcpSignInDialog } from "~/components/chat/McpSignInDialog";
-import { MCP_APPS } from "~/components/mcp/mcpApps";
 import { useMcpServerDialog } from "~/components/settings/McpServerDialog";
-import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbBack,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+} from "~/components/WorkspaceBreadcrumb";
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
-import { MarketplaceAgents, MarketplaceApps, MarketplaceSkills } from "./MarketplaceBrowse";
+import { ScrollArea } from "~/components/ui/scroll-area";
+import { MarketplaceAgents, searchMarketplaceAgents } from "./MarketplaceAgents";
+import {
+  findMarketplaceApp,
+  MarketplaceAppDetail,
+  MarketplaceApps,
+  useMarketplaceAppsSearch,
+  type MarketplaceToolControls,
+} from "./MarketplaceBrowse";
 import { MarketplaceCategoryNav } from "./MarketplaceCategoryNav";
 import { MarketplaceInstalled } from "./MarketplaceInstalled";
 import { MarketplaceEmpty } from "./MarketplacePrimitives";
+import { MarketplaceSkillDetail, MarketplaceSkills } from "./MarketplaceSkills";
 import {
-  OFFICIAL_MCP_GUIDES,
+  MARKETPLACE_CATEGORIES,
+  MARKETPLACE_CATEGORY_LABELS,
   collectMarketplaceSkillEntries,
+  groupMarketplaceSkills,
   marketplaceConnectorOffersSignIn,
   type MarketplaceCategory,
 } from "./marketplaceData";
+import { useMarketplaceAddress, type MarketplaceAddress } from "./useMarketplaceAddress";
+import { useMarketplaceSkills } from "./useMarketplaceSkills";
+import { useMcpServerSearch } from "./useMcpServerStatus";
 
+/** A window over the page it was opened from, which is still there when it closes. */
 export function MarketplacePage() {
+  const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const environment = useEnvironment(primaryEnvironmentId);
-
-  if (primaryEnvironmentId === null) {
-    return <MarketplaceNoEnvironment />;
-  }
+  const { environments } = useEnvironments();
+  const address = useMarketplaceAddress();
+  const [query, setQuery] = useState("");
+  const label = environments.find(
+    (environment) => environment.environmentId === primaryEnvironmentId,
+  )?.label;
 
   return (
-    <MarketplaceEnvironmentPage
-      key={primaryEnvironmentId}
-      environmentId={primaryEnvironmentId}
-      environmentLabel={environment?.label ?? "Stego"}
-    />
+    <AppRouteModal
+      label={gt`Marketplace`}
+      size="medium"
+      // One step at a time: out of the open entry, then out of the search, then out of the window.
+      onEscape={() => {
+        if (address.item !== undefined) address.closeItem();
+        else if (query !== "") setQuery("");
+        else return false;
+        return true;
+      }}
+    >
+      {primaryEnvironmentId === null ? (
+        <>
+          <MarketplaceHeader />
+          <MarketplaceEmpty
+            icon={<StoreIcon aria-hidden />}
+            title={<T>Connect an environment first</T>}
+            description={
+              <T>
+                The marketplace reads agents, skills, and MCP servers from a connected environment.
+              </T>
+            }
+            action={
+              <Button size="sm" variant="outline" render={<Link to="/settings/connections" />}>
+                <T>Open connections</T>
+              </Button>
+            }
+          />
+        </>
+      ) : (
+        <MarketplaceEnvironment
+          key={primaryEnvironmentId}
+          environmentId={primaryEnvironmentId}
+          environmentLabel={label ?? "Stego"}
+          namesEnvironment={environments.length > 1}
+          address={address}
+          query={query}
+          onQueryChange={setQuery}
+        />
+      )}
+    </AppRouteModal>
   );
 }
 
-function MarketplaceNoEnvironment() {
+/** The top of the window: where you are, the way back from an open entry, and the way out. */
+function MarketplaceHeader({
+  about,
+  opened,
+  onBack,
+  action,
+}: {
+  readonly about?: string | undefined;
+  /** The name of the entry that is open. */
+  readonly opened?: string | undefined;
+  readonly onBack?: () => void;
+  readonly action?: ReactNode;
+}) {
+  const gt = useGT();
   return (
-    <WorkspacePageContainer width="expanded" className="@container/marketplace">
-      <MarketplaceEmpty
-        icon={<StoreIcon aria-hidden />}
-        title={<T>Connect an environment first</T>}
-        description={
-          <T>The marketplace reads agents, skills, and MCP servers from a connected environment.</T>
-        }
-        action={
-          <Button size="sm" render={<Link to="/settings/connections" />}>
-            <T>Open connections</T>
-          </Button>
-        }
-      />
-    </WorkspacePageContainer>
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
+      <WorkspaceBreadcrumb ariaLabel={gt`Marketplace breadcrumb`}>
+        {opened === undefined ? (
+          <WorkspaceBreadcrumbItem current>
+            <T>Marketplace</T>
+          </WorkspaceBreadcrumbItem>
+        ) : (
+          <>
+            <WorkspaceBreadcrumbItem>
+              <WorkspaceBreadcrumbBack onClick={onBack}>
+                <T>Marketplace</T>
+              </WorkspaceBreadcrumbBack>
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator />
+            <WorkspaceBreadcrumbItem current>
+              <span className="truncate">{opened}</span>
+            </WorkspaceBreadcrumbItem>
+          </>
+        )}
+      </WorkspaceBreadcrumb>
+      {about === undefined || opened !== undefined ? null : (
+        <p className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden">{about}</p>
+      )}
+      <div className="ms-auto flex shrink-0 items-center gap-1.5">
+        {action}
+        <AppRouteModalClose />
+      </div>
+    </header>
+  );
+}
+
+/** Nothing in this list matches, and which of the others do. */
+function MarketplaceNoMatches({
+  query,
+  elsewhere,
+  onShow,
+}: {
+  readonly query: string;
+  readonly elsewhere: ReadonlyArray<{
+    readonly category: MarketplaceCategory;
+    readonly count: number;
+  }>;
+  readonly onShow: (category: MarketplaceCategory) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  return (
+    <MarketplaceEmpty
+      icon={<SearchIcon aria-hidden />}
+      title={gt`No results for "${{ query: query.trim() }}"`}
+      description={
+        elsewhere.length === 0 ? (
+          <T>Try another name or a shorter word.</T>
+        ) : (
+          <T>There are results in another list.</T>
+        )
+      }
+      action={
+        elsewhere.length === 0 ? undefined : (
+          <div className="flex flex-wrap justify-center gap-2">
+            {elsewhere.map(({ category, count }) => (
+              <Button key={category} size="sm" variant="outline" onClick={() => onShow(category)}>
+                {m(MARKETPLACE_CATEGORY_LABELS[category])}
+                <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
+              </Button>
+            ))}
+          </div>
+        )
+      }
+    />
   );
 }
 
@@ -73,17 +201,39 @@ type GuidedConnectorSignInRequest = {
   readonly armed: boolean;
 };
 
-function MarketplaceEnvironmentPage({
+function takeFocus(element: HTMLElement | null) {
+  element?.focus({ preventScroll: true });
+}
+
+function MarketplaceEnvironment({
   environmentId,
   environmentLabel,
+  namesEnvironment,
+  address,
+  query,
+  onQueryChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
+  /** Says which environment this is about, as there are others. */
+  readonly namesEnvironment: boolean;
+  readonly address: MarketplaceAddress;
+  readonly query: string;
+  readonly onQueryChange: (query: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [category, setCategory] = useState<MarketplaceCategory>("apps");
-  const [query, setQuery] = useState("");
+  const idPrefix = useId();
+  const { category, item, showList } = address;
+  const [{ shown, from }, setShown] = useState<{
+    readonly shown: MarketplaceCategory;
+    /** Which way the list came in; null for the first one, which is just there. */
+    readonly from: "back" | "forward" | null;
+  }>({ shown: category, from: null });
+  if (shown !== category) {
+    const back = MARKETPLACE_CATEGORIES.indexOf(category) < MARKETPLACE_CATEGORIES.indexOf(shown);
+    setShown({ shown: category, from: back ? "back" : "forward" });
+  }
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
   const providersValue = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const providers = providersValue ?? null;
@@ -100,19 +250,19 @@ function MarketplaceEnvironmentPage({
       current?.attempt === attempt ? { ...current, armed: false } : current,
     );
   };
+  const signIn = (name: string) =>
+    setGuidedSignIn({ attempt: ++guidedSignInAttempt.current, name, armed: true });
   const serverDialog = useMcpServerDialog({
     environmentId,
     names: serverNames,
-    onAdded: () => setCategory("installed"),
+    onAdded: () => showList("installed"),
   });
   const guidedServerDialog = useMcpServerDialog({
     environmentId,
     names: serverNames,
     onAdded: (name, config) => {
-      setCategory("installed");
-      if (config.transport.type === "http") {
-        setGuidedSignIn({ attempt: ++guidedSignInAttempt.current, name, armed: true });
-      }
+      showList("installed");
+      if (config.transport.type === "http") signIn(name);
     },
   });
   const canManageMcp = useAtomValue(
@@ -127,98 +277,186 @@ function MarketplaceEnvironmentPage({
       : settings === null
         ? gt`Settings are still loading.`
         : undefined;
-  const allSkillEntries = providers === null ? null : collectMarketplaceSkillEntries(providers, "");
-  const counts: Record<MarketplaceCategory, number | null> = {
-    apps: 1 + OFFICIAL_MCP_GUIDES.length + MCP_APPS.filter((app) => !app.hidden).length,
-    agents: providers?.length ?? null,
-    skills: allSkillEntries?.length ?? null,
-    installed: serversQuery.data?.servers.length ?? null,
+  const { guides, apps } = useMarketplaceAppsSearch(query);
+  const searchServers = useMcpServerSearch();
+  const servers = serversQuery.data?.servers ?? null;
+  const controls: MarketplaceToolControls = {
+    configs,
+    servers,
+    canAddMcpServer: canEditMcp,
+    canSignIn: canManageMcp,
+    onAddOfficialConnector: guidedServerDialog.addPreset,
+    onEditMcpServer: serverDialog.edit,
+    onSignIn: signIn,
   };
+  const skillsReport = useMarketplaceSkills({
+    environmentId,
+    providers,
+    wanted: category === "skills",
+  });
+  const skillGroups = (text: string) =>
+    groupMarketplaceSkills(collectMarketplaceSkillEntries(skillsReport.providers ?? [], text));
+  const foundSkills = skillGroups(query);
+  const counts: Record<MarketplaceCategory, number | null> = {
+    apps: guides.length + apps.length,
+    agents: providers === null ? null : searchMarketplaceAgents(providers, query, m).length,
+    skills:
+      providers === null || skillsReport.reading
+        ? null
+        : foundSkills.reduce((total, group) => total + group.skills.length, 0),
+    installed: servers === null ? null : searchServers(servers, configs, query).length,
+  };
+  const searching = query.trim() !== "";
+
+  const openedApp = category === "apps" ? findMarketplaceApp(item) : undefined;
+  const openedSkill =
+    category === "skills" && item !== undefined
+      ? skillGroups("")
+          .flatMap((group) => group.skills)
+          .find((skill) => skill.key === item)
+      : undefined;
+  const opened = openedApp?.name ?? openedSkill?.name;
+  const covered = opened !== undefined;
+  const openedFrom = useRef<HTMLElement | null>(null);
+  const openItem = (id: string) => {
+    openedFrom.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    address.openItem(id);
+  };
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- moves DOM focus back to the row once its list can take it again
+  useEffect(() => {
+    if (covered) return;
+    takeFocus(openedFrom.current);
+    openedFrom.current = null;
+  }, [covered]);
 
   return (
-    <WorkspacePageContainer width="expanded" className="@container/marketplace">
-      <header className="flex flex-col gap-4 @min-[48rem]/marketplace:flex-row @min-[48rem]/marketplace:items-end @min-[48rem]/marketplace:justify-between">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-lg border border-border/70 bg-card text-muted-foreground shadow-xs/5">
-              <StoreIcon aria-hidden className="size-4" />
-            </span>
-            <h1 className="text-xl font-semibold tracking-tight text-foreground">
-              <T>Marketplace</T>
-            </h1>
+    <>
+      <MarketplaceHeader
+        about={namesEnvironment ? environmentLabel : undefined}
+        opened={opened}
+        onBack={address.closeItem}
+        action={
+          covered ? undefined : (
+            <Button
+              size="compact"
+              variant="outline"
+              disabled={!canEditMcp}
+              onClick={serverDialog.add}
+            >
+              <PlusIcon aria-hidden />
+              <T>Custom MCP</T>
+            </Button>
+          )
+        }
+      />
+      <div
+        {...workspaceAreaProps("marketplace", 1)}
+        className="@container/marketplace relative flex min-h-0 flex-1 flex-col overflow-hidden outline-hidden"
+      >
+        {/* The list stays under an open entry, scrolled to where it was. It can be seen, and take
+            focus, as soon as it is back. */}
+        <div
+          inert={covered}
+          data-covered={covered ? "" : undefined}
+          className="flex min-h-0 flex-1 flex-col transition-[opacity,translate] duration-300 ease-drawer data-covered:invisible data-covered:-translate-x-5 data-covered:opacity-0 data-covered:transition-[opacity,translate,visibility] data-covered:duration-150 motion-reduce:transition-none"
+        >
+          <div className="flex shrink-0 flex-col gap-3 px-5 pt-4 pb-3 @min-[48rem]/marketplace:flex-row @min-[48rem]/marketplace:items-center @min-[48rem]/marketplace:justify-between">
+            <MarketplaceCategoryNav
+              ariaLabel={gt`Marketplace categories`}
+              idPrefix={idPrefix}
+              category={category}
+              counts={counts}
+              countingSkills={skillsReport.reading}
+              onChange={showList}
+            />
+            <InputGroup className="min-w-0 @min-[48rem]/marketplace:w-72">
+              <InputGroupAddon>
+                <SearchIcon aria-hidden />
+              </InputGroupAddon>
+              <InputGroupInput
+                type="search"
+                value={query}
+                aria-label={gt`Search the marketplace`}
+                placeholder={gt`Search marketplace`}
+                onChange={(event) => onQueryChange(event.target.value)}
+              />
+            </InputGroup>
           </div>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            {gt`Connections, agents, and skills for ${{ environment: environmentLabel }}.`}
-          </p>
+          <ScrollArea key={category} scrollFade observeContent className="min-h-0 flex-1">
+            <div
+              id={`${idPrefix}-${category}-panel`}
+              role="tabpanel"
+              aria-labelledby={`${idPrefix}-${category}-tab`}
+              data-from={from}
+              className="min-w-0 px-5 pt-3 pb-10 transition-[opacity,translate] duration-350 ease-drawer data-[from]:starting:opacity-0 data-[from=back]:starting:-translate-x-5 data-[from=forward]:starting:translate-x-5 motion-reduce:transition-none"
+            >
+              {searching && counts[category] === 0 ? (
+                <MarketplaceNoMatches
+                  query={query}
+                  elsewhere={MARKETPLACE_CATEGORIES.map((value) => ({
+                    category: value,
+                    count: counts[value] ?? 0,
+                  })).filter(({ count }) => count > 0)}
+                  onShow={showList}
+                />
+              ) : category === "apps" ? (
+                <MarketplaceApps
+                  environmentId={environmentId}
+                  query={query}
+                  controls={controls}
+                  onOpen={openItem}
+                  onShowInstalled={() => showList("installed")}
+                />
+              ) : category === "agents" ? (
+                <MarketplaceAgents
+                  environmentId={environmentId}
+                  environmentLabel={environmentLabel}
+                  query={query}
+                  providers={providers}
+                />
+              ) : category === "skills" ? (
+                <MarketplaceSkills groups={foundSkills} report={skillsReport} onOpen={openItem} />
+              ) : (
+                <MarketplaceInstalled
+                  environmentId={environmentId}
+                  query={query}
+                  serversQuery={serversQuery}
+                  configs={configs}
+                  canManage={canManageMcp}
+                  canEdit={canEditMcp}
+                  editDisabledReason={editDisabledReason}
+                  onAdd={serverDialog.add}
+                  onEdit={serverDialog.edit}
+                  onSignIn={signIn}
+                  onBrowse={() => showList("apps")}
+                />
+              )}
+            </div>
+          </ScrollArea>
         </div>
-        <div className="flex min-w-0 flex-col gap-2 @min-[40rem]/marketplace:flex-row @min-[40rem]/marketplace:items-center">
-          <InputGroup className="min-w-0 @min-[40rem]/marketplace:w-72">
-            <InputGroupAddon>
-              <SearchIcon aria-hidden />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              value={query}
-              aria-label={gt`Search the marketplace`}
-              placeholder={gt`Search marketplace`}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </InputGroup>
-          <Button
-            size="sm-touch"
-            className="w-full @min-[40rem]/marketplace:w-auto"
-            disabled={!canEditMcp}
-            onClick={serverDialog.add}
+        {covered ? (
+          <div
+            key={item}
+            ref={takeFocus}
+            role="group"
+            aria-label={opened}
+            tabIndex={-1}
+            className="absolute inset-0 outline-hidden transition-[opacity,translate] duration-300 ease-drawer starting:translate-x-5 starting:opacity-0 motion-reduce:transition-none"
           >
-            <PlusIcon aria-hidden />
-            <T>Custom MCP</T>
-          </Button>
-        </div>
-      </header>
-
-      <div className="flex min-w-0 flex-col gap-5 @min-[48rem]/marketplace:flex-row @min-[48rem]/marketplace:gap-6">
-        <MarketplaceCategoryNav
-          ariaLabel={gt`Marketplace categories`}
-          category={category}
-          counts={counts}
-          onChange={setCategory}
-        />
-
-        <div className="min-w-0 flex-1 @min-[48rem]/marketplace:border-l @min-[48rem]/marketplace:border-border/60 @min-[48rem]/marketplace:pl-6">
-          {category === "apps" ? (
-            <MarketplaceApps
-              environmentId={environmentId}
-              query={query}
-              configs={configs}
-              servers={serversQuery.data?.servers ?? null}
-              canAddMcpServer={canEditMcp}
-              onAddMcpServer={serverDialog.add}
-              onAddOfficialConnector={guidedServerDialog.addPreset}
-              onEditMcpServer={serverDialog.edit}
-            />
-          ) : category === "agents" ? (
-            <MarketplaceAgents
-              environmentId={environmentId}
-              environmentLabel={environmentLabel}
-              query={query}
-              providers={providers}
-            />
-          ) : category === "skills" ? (
-            <MarketplaceSkills environmentId={environmentId} query={query} providers={providers} />
-          ) : (
-            <MarketplaceInstalled
-              environmentId={environmentId}
-              query={query}
-              serversQuery={serversQuery}
-              configs={configs}
-              canManage={canManageMcp}
-              canEdit={canEditMcp}
-              editDisabledReason={editDisabledReason}
-              onAdd={serverDialog.add}
-              onEdit={serverDialog.edit}
-            />
-          )}
-        </div>
+            <ScrollArea scrollFade observeContent>
+              {openedApp !== undefined ? (
+                <MarketplaceAppDetail
+                  entry={openedApp}
+                  environmentId={environmentId}
+                  controls={controls}
+                />
+              ) : openedSkill !== undefined ? (
+                <MarketplaceSkillDetail skill={openedSkill} environmentId={environmentId} />
+              ) : null}
+            </ScrollArea>
+          </div>
+        ) : null}
       </div>
       {serverDialog.dialog}
       {guidedServerDialog.dialog}
@@ -228,13 +466,13 @@ function MarketplaceEnvironmentPage({
           attempt={guidedSignIn.attempt}
           environmentId={environmentId}
           serverName={guidedSignIn.name}
-          server={serversQuery.data?.servers.find((server) => server.name === guidedSignIn.name)}
+          server={servers?.find((server) => server.name === guidedSignIn.name)}
           armed={guidedSignIn.armed}
           canManage={canManageMcp}
           onDisarmed={disarmGuidedSignIn}
         />
       )}
-    </WorkspacePageContainer>
+    </>
   );
 }
 

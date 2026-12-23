@@ -37,6 +37,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useServerConfigs } from "~/state/entities";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { environmentPresentations } from "~/state/presentation";
+import { DotMatrix } from "./DotMatrix";
 import { ManagedControl } from "./ManagedPolicy";
 import { manualServerUpdateCommand } from "~/versionSkew";
 import { crossesReleaseTrack } from "@stego-dev/shared/cliRelease";
@@ -218,7 +219,7 @@ export function ServerUpdatesAction({
         const confirmed =
           (await requestConfirmDialog(
             gt`Update the Stego desktop apps on ${{ servers: desktopTargets.map((target) => target.serverLabel).join(", ") }}? They will close and relaunch on those machines.`,
-            { initialFocus: "confirm" },
+            { initialFocus: "confirm", confirmLabel: gt`Update` },
           )) ?? true;
         if (!confirmed) return;
       }
@@ -256,7 +257,7 @@ export function ServerUpdateProgress({
   if (state.status === "failed") {
     return (
       <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-destructive" role="alert">
-        <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden="true" />
+        <DotMatrix mark="failed" />
         <SharedTooltipTrigger
           render={
             <span className="min-w-0 truncate">{serverUpdateFailureText(state, messages)}</span>
@@ -268,7 +269,7 @@ export function ServerUpdateProgress({
   }
   return (
     <div className="mt-1 flex items-center gap-2 text-xs font-medium text-foreground">
-      <span className="size-1.5 shrink-0 rounded-full bg-foreground" aria-hidden="true" />
+      <DotMatrix mark="connecting" />
       <span>{serverUpdateStageLabel(state.stage, messages)}</span>
     </div>
   );
@@ -340,7 +341,7 @@ export function ServerUpdateAction({
       const confirmed =
         (await requestConfirmDialog(
           gt`Update the Stego desktop app that runs the ${{ serverLabel }}? It will close and relaunch on that machine.`,
-          { initialFocus: "confirm" },
+          { initialFocus: "confirm", confirmLabel: gt`Update` },
         )) ?? true;
       if (!confirmed) {
         return;

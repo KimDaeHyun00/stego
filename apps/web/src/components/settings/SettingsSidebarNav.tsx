@@ -13,7 +13,6 @@ import {
   BotIcon,
   PlugIcon,
   createLucideIcon,
-  CalendarClockIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FileDiffIcon,
@@ -28,7 +27,6 @@ import {
   KeyRoundIcon,
   MicIcon,
   PaletteIcon,
-  SearchIcon,
   ServerIcon,
   Settings2Icon,
   ShieldCheckIcon,
@@ -43,8 +41,9 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { cn } from "../../lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
-import { StegoHorizon } from "../StegoHorizon";
+import { RoutineIcon } from "../RoutineIcon";
+import { SlidingHighlight } from "../SlidingHighlight";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Kbd } from "../ui/kbd";
@@ -56,7 +55,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarInput,
+  SidebarSearchField,
 } from "../ui/sidebar";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
@@ -118,7 +117,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
-  "/settings/scheduled-tasks": CalendarClockIcon,
+  "/settings/scheduled-tasks": RoutineIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
   "/settings/connections": ServerIcon,
@@ -151,7 +150,10 @@ function SettingsSectionIcon({ to, active = false }: { to: SettingsPath; active?
   const Icon = SETTINGS_SECTION_ICONS[to];
   return (
     <Icon
-      className={cn("size-4 shrink-0", active ? "text-primary" : "text-(--sidebar-icon-color)")}
+      className={cn(
+        "size-4 shrink-0",
+        active ? "text-sidebar-foreground" : "text-(--sidebar-icon-color)",
+      )}
     />
   );
 }
@@ -183,7 +185,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const isNarrow = useMediaQuery("max-md");
-  const showDefaultHorizon = useEnvironmentIdentificationMode() === "artwork";
   const searchableItems = useAvailableSettingsSearchItems();
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
@@ -322,41 +323,30 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   };
 
   const searchControl = (
-    <div
-      className={cn(
-        "flex h-8 items-center gap-2 rounded-lg border border-sidebar-border/80 bg-sidebar-control-surface px-2 text-sm text-sidebar-foreground focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring/24",
-        isNarrow && "h-10 min-w-0 flex-1",
-      )}
+    <SidebarSearchField
+      ref={searchInputRef}
+      // Native search inputs clear on Escape even during IME composition.
+      type="text"
+      value={query}
+      onChange={(event) => {
+        setQuery(event.currentTarget.value);
+        setScrollActiveResult(true);
+        setActiveResultIndex(0);
+      }}
+      onKeyDown={handleSearchKeyDown}
+      placeholder={gt`Search settings`}
+      aria-label={gt`Search settings`}
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={isSearching && hasResults}
+      aria-controls={isSearching && hasResults ? "settings-search-results" : undefined}
+      aria-activedescendant={
+        isSearching && results[activeResultIndex]
+          ? `settings-search-result-${results[activeResultIndex].id}`
+          : undefined
+      }
+      className={isNarrow ? "h-10" : "flex-none"}
     >
-      <SearchIcon className="size-4 shrink-0 text-sidebar-muted-foreground/80" />
-      {/* Native search inputs clear on Escape even during IME composition. */}
-      <SidebarInput
-        ref={searchInputRef}
-        nativeInput
-        type="text"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.currentTarget.value);
-          setScrollActiveResult(true);
-          setActiveResultIndex(0);
-        }}
-        onKeyDown={handleSearchKeyDown}
-        placeholder={gt`Search settings`}
-        aria-label={gt`Search settings`}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={isSearching && hasResults}
-        aria-controls={isSearching && hasResults ? "settings-search-results" : undefined}
-        aria-activedescendant={
-          isSearching && results[activeResultIndex]
-            ? `settings-search-result-${results[activeResultIndex].id}`
-            : undefined
-        }
-        className={cn(
-          "min-w-0 flex-1 [&_[data-slot=input]]:min-h-8",
-          isNarrow && "[&_[data-slot=input]]:min-h-10",
-        )}
-      />
       {isSearching ? (
         <Button
           type="button"
@@ -371,7 +361,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       ) : (
         <Kbd className="pointer-coarse:hidden">/</Kbd>
       )}
-    </div>
+    </SidebarSearchField>
   );
 
   const searchResults = isSearching ? (
@@ -421,7 +411,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </span>
                 }
                 description={
-                  <span className="truncate text-2xs text-sidebar-muted-foreground/75">
+                  <span className="truncate text-2xs text-sidebar-muted-foreground">
                     {m(SETTINGS_SECTION_LABELS[item.to])}
                   </span>
                 }
@@ -433,14 +423,19 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     )
   ) : null;
 
+  const isActiveSection = (to: SettingsPath) =>
+    activePath === to || activePath.startsWith(`${to}/`);
+
   const renderSectionItem = (to: SettingsPath) => {
-    const isActive = activePath === to || activePath.startsWith(`${to}/`);
+    const isActive = isActiveSection(to);
     return (
       <SidebarMenuItem key={to}>
         <SidebarMenuButton
+          data-highlight-key={to}
           data-settings-section={to}
           aria-current={isActive ? "page" : undefined}
           isActive={isActive}
+          variant="marked"
           size={isNarrow ? "default" : "sm"}
           className={cn(isNarrow && "min-h-11")}
           onPointerEnter={() => preloadSection(to)}
@@ -452,9 +447,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
           </span>
           <span className="min-w-0 flex-1 truncate">{m(SETTINGS_NAV_LABELS[to])}</span>
           {to === "/settings/accounts" ? (
-            <span className="ms-auto shrink-0 rounded-full border border-sidebar-border/80 bg-sidebar-control-surface px-1.5 py-0.5 text-3xs font-medium leading-none text-sidebar-muted-foreground">
+            <Badge size="sm" variant="secondary" className="ms-auto">
               <T>Optional</T>
-            </span>
+            </Badge>
           ) : null}
         </SidebarMenuButton>
       </SidebarMenuItem>
@@ -464,8 +459,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const navigationSections = (
     <div
       onKeyDown={handleSettingsSectionKeyDown}
-      className={cn("flex flex-col", isNarrow ? "gap-1 px-1 pb-1" : "gap-2")}
+      className={cn("relative isolate flex flex-col", isNarrow ? "gap-1 px-1 pb-1" : "gap-2")}
     >
+      <SlidingHighlight
+        activeKey={navGroups.flatMap((group) => group.paths).find(isActiveSection) ?? null}
+        layoutKey={`${isNarrow}:${advancedOpen}:${navGroups.length}`}
+        className={cn("-z-10", isNarrow ? "inset-x-1" : "inset-x-0")}
+      />
       {navGroups.map((group, index) => {
         const advanced = isAdvancedSettingsGroup(group.paths);
         const groupLabelId = `settings-nav-group-${index}`;
@@ -473,16 +473,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         const staticGroup = (
           <div
             key={group.paths.join("|")}
-            className={cn(
-              "flex flex-col gap-1",
-              separated && "border-t border-sidebar-border/70 pt-2",
-            )}
+            className={cn("flex flex-col gap-1", separated && "pt-2")}
           >
             {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
             <h3
               id={groupLabelId}
               className={cn(
-                "flex min-h-5 items-center px-2 text-2xs font-medium text-sidebar-muted-foreground/80",
+                "flex min-h-5 items-center px-2 text-2xs font-medium text-sidebar-muted-foreground",
                 isNarrow && "px-2.5",
                 group.headingHidden && "sr-only",
               )}
@@ -496,10 +493,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
         );
         if (!advanced) return staticGroup;
         return (
-          <div
-            key={group.paths.join("|")}
-            className={cn("flex flex-col", separated && "border-t border-sidebar-border/70 pt-1")}
-          >
+          <div key={group.paths.join("|")} className={cn("flex flex-col", separated && "pt-1")}>
             <Collapsible open={advancedOpen} onOpenChange={setAdvancedNavOpen}>
               <CollapsibleTrigger
                 id={groupLabelId}
@@ -576,11 +570,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       role="navigation"
       className="flex w-60 shrink-0 flex-col border-e border-sidebar-border bg-sidebar text-sidebar-foreground"
     >
-      {showDefaultHorizon ? (
-        <div className="relative h-[52px] shrink-0 overflow-hidden border-b border-sidebar-border/70">
-          <StegoHorizon variant="strip" />
-        </div>
-      ) : null}
       <SidebarContent className="overflow-x-hidden">
         <SidebarGroup>
           <div className="flex flex-col gap-2">

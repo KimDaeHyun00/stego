@@ -59,7 +59,6 @@ import {
   applyProviderInstanceSettings,
   brandProviderInstanceEntries,
   deriveProviderInstanceEntries,
-  hasInstanceBadge,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
@@ -67,6 +66,7 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
+import { AgentStatusMark } from "./ThreadRelationshipIcon";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
@@ -133,11 +133,9 @@ export function V2LifecycleRow(props: {
       return (
         <div
           data-v2-item-type={item.type}
-          className="flex min-w-0 items-center gap-3 rounded-lg border border-border/60 p-3"
+          className="glass-panel flex min-w-0 items-center gap-2.5 rounded-xl px-3 py-2.5"
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted/60">
-            <MessageSquareIcon className="size-4 text-secondary-label" aria-hidden />
-          </span>
+          <MessageSquareIcon className="size-4 shrink-0 text-icon-muted" aria-hidden />
           <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {item.title ?? gt`Created thread`}
           </span>
@@ -203,32 +201,16 @@ export function V2LifecycleRow(props: {
   return null;
 }
 
-const STATUS_VISUALS: Record<
-  OrchestrationV2TurnItem["status"],
-  { dotClass: string; label: string | Msg }
-> = {
-  pending: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Queued` },
-  running: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Running` },
-  waiting: { dotClass: "bg-info", label: msg({ context: "subagent status" })`Waiting` },
-  idle: {
-    dotClass: "bg-muted-foreground/50",
-    label: msg({ context: "subagent status" })`Idle · resumable`,
-  },
-  completed: { dotClass: "bg-success", label: msg({ context: "subagent status" })`Completed` },
-  failed: { dotClass: "bg-destructive", label: msg({ context: "subagent status" })`Failed` },
-  cancelled: {
-    dotClass: "bg-muted-foreground/60",
-    label: msg({ context: "subagent status" })`Stopped`,
-  },
-  interrupted: {
-    dotClass: "bg-muted-foreground/60",
-    label: msg({ context: "subagent status" })`Stopped`,
-  },
+const SUBAGENT_STATUS_LABELS: Record<OrchestrationV2TurnItem["status"], string | Msg> = {
+  pending: msg({ context: "subagent status" })`Queued`,
+  running: msg({ context: "subagent status" })`Running`,
+  waiting: msg({ context: "subagent status" })`Waiting`,
+  idle: msg({ context: "subagent status" })`Idle · resumable`,
+  completed: msg({ context: "subagent status" })`Completed`,
+  failed: msg({ context: "subagent status" })`Failed`,
+  cancelled: msg({ context: "subagent status" })`Stopped`,
+  interrupted: msg({ context: "subagent status" })`Stopped`,
 };
-
-function subagentStatusVisual(status: OrchestrationV2TurnItem["status"]) {
-  return STATUS_VISUALS[status];
-}
 
 const SETTLED_SUBAGENT_STATUSES = new Set<OrchestrationV2TurnItem["status"]>([
   "completed",
@@ -251,8 +233,6 @@ function SubagentAvatar({
   iconUrl,
   accentColor,
   showBadge,
-  anyInstanceBadge,
-  status,
   className,
 }: {
   driver?: ProviderDriverKind | undefined;
@@ -260,8 +240,6 @@ function SubagentAvatar({
   iconUrl?: string | undefined;
   accentColor?: string | undefined;
   showBadge: boolean;
-  anyInstanceBadge: boolean;
-  status?: OrchestrationV2TurnItem["status"] | undefined;
   className?: string;
 }) {
   return (
@@ -286,15 +264,6 @@ function SubagentAvatar({
       ) : (
         <BotIcon className="size-3.5 text-muted-foreground" />
       )}
-      {status ? (
-        <span
-          className={cn(
-            "absolute -right-px size-2 rounded-full ring-2 ring-background",
-            anyInstanceBadge ? "-top-px" : "-bottom-px",
-            subagentStatusVisual(status).dotClass,
-          )}
-        />
-      ) : null}
     </span>
   );
 }
@@ -312,7 +281,6 @@ export function EnvironmentSubagentAvatar({
   driver?: ProviderDriverKind | undefined;
   /** A task in a linked environment runs a provider instance there; its driver here is only a label. */
   remote?: OrchestrationV2RemoteTaskChild | undefined;
-  status?: OrchestrationV2TurnItem["status"] | undefined;
 }) {
   const providerEnvironmentId = remote?.environmentId ?? environmentId;
   const providersAtom = serverEnvironment.providersValueAtom(providerEnvironmentId);
@@ -341,9 +309,6 @@ export function EnvironmentSubagentAvatar({
     const entry = all.find((candidate) => candidate.instanceId === providerInstanceId);
     return entry !== undefined && shouldShowInstanceBadge(entry, all);
   });
-  const anyInstanceBadge = useAtomValue(providersAtom, (providers) =>
-    hasInstanceBadge(entries(providers)),
-  );
   const iconUrl = useAtomValue(
     providersAtom,
     (providers) =>
@@ -357,7 +322,6 @@ export function EnvironmentSubagentAvatar({
       iconUrl={iconUrl}
       accentColor={accentColor}
       showBadge={showBadge}
-      anyInstanceBadge={anyInstanceBadge}
     />
   );
 }
@@ -486,7 +450,7 @@ function SubagentTimelineLink(props: {
   const panel = threadId !== null || remoteOpener?.mode === "linked";
   const liveStatus = agent?.status ?? props.status;
   const status = props.event ? props.event.status : liveStatus;
-  const statusLabel = props.event?.label ?? m(subagentStatusVisual(liveStatus).label);
+  const statusLabel = props.event?.label ?? m(SUBAGENT_STATUS_LABELS[liveStatus]);
   const result = (agent?.result ?? props.result)?.trim();
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
@@ -500,12 +464,12 @@ function SubagentTimelineLink(props: {
   };
   const content = (
     <>
+      <AgentStatusMark status={status ?? liveStatus} />
       <EnvironmentSubagentAvatar
         environmentId={props.parentRef.environmentId}
         providerInstanceId={props.providerInstanceId}
         driver={props.driver}
         remote={remote}
-        status={status ?? undefined}
       />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">

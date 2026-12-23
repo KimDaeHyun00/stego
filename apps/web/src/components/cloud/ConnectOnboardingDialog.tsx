@@ -45,7 +45,7 @@ import { TunnelLimitAlert } from "./TunnelUsage";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Dialog } from "../ui/dialog";
-import { Switch } from "../ui/switch";
+import { SwitchRow, SwitchRows } from "../ui/switch-row";
 import { toastManager } from "../ui/toast";
 import { WizardSteps, WizardPopup, WizardHeader, WizardPanel, WizardFooter } from "../ui/wizard";
 
@@ -367,31 +367,31 @@ function PublishStep({
   const gt = useGT();
   return (
     <div className="space-y-3">
-      <div className="rounded-lg border">
-        <OnboardingToggleRow
+      <SwitchRows>
+        <SwitchRow
           title={gt`Publish this environment`}
-          description={gt`Make this environment available to your other devices through Stego Connect.`}
+          detail={gt`Make this environment available to your other devices through Stego Connect.`}
           checked={exposeEnvironment}
           disabled={disabled}
           onCheckedChange={onExposeEnvironmentChange}
         />
-        <OnboardingToggleRow
+        <SwitchRow
           title={gt`Publish agent activity`}
-          description={gt`Send activity from this environment to your mobile clients for push notifications and Live Activities.`}
+          detail={gt`Send activity from this environment to your mobile clients for push notifications and Live Activities.`}
           checked={publishAgentActivity}
           disabled={disabled}
           onCheckedChange={onPublishAgentActivityChange}
         />
         {requireDeviceApproval !== null ? (
-          <OnboardingToggleRow
+          <SwitchRow
             title={gt`Require approval for new devices`}
-            description={gt`Devices that sign in to your Stego Connect account wait until someone already connected here approves them.`}
+            detail={gt`Devices that sign in to your Stego Connect account wait until someone already connected here approves them.`}
             checked={requireDeviceApproval}
             disabled={disabled || requireDeviceApprovalLocked}
             onCheckedChange={onRequireDeviceApprovalChange}
           />
         ) : null}
-      </div>
+      </SwitchRows>
       {operationError ? <p className="text-xs text-destructive">{operationError}</p> : null}
       {tunnelLimit !== null ? (
         <OnboardingTunnelLimitAlert onOpenAccountPage={onOpenAccountPage} />
@@ -415,35 +415,6 @@ function OnboardingTunnelLimitAlert({
   );
 }
 
-function OnboardingToggleRow({
-  title,
-  description,
-  checked,
-  disabled,
-  onCheckedChange,
-}: {
-  readonly title: string;
-  readonly description: string;
-  readonly checked: boolean;
-  readonly disabled: boolean;
-  readonly onCheckedChange: (enabled: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-t border-border/60 px-4 py-3 first:border-t-0">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">{title}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-      </div>
-      <Switch
-        aria-label={title}
-        checked={checked}
-        disabled={disabled}
-        onCheckedChange={onCheckedChange}
-      />
-    </div>
-  );
-}
-
 function DevicesStep() {
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -452,7 +423,7 @@ function DevicesStep() {
   );
 
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="glass-panel overflow-hidden rounded-xl">
       <CloudEnvironmentConnectRows
         primaryEnvironmentId={primaryEnvironment?.environmentId ?? null}
         savedEnvironments={savedEnvironments}

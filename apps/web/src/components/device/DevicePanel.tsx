@@ -373,9 +373,10 @@ export function DevicePanel(props: {
                               key={deviceKey(device)}
                               className="flex items-center gap-3 px-3 py-3"
                             >
-                              <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border/60">
-                                <Smartphone className="size-4" />
-                              </span>
+                              <Smartphone
+                                aria-hidden
+                                className="size-4 shrink-0 text-muted-foreground"
+                              />
                               <div className="flex min-w-0 flex-1 flex-col">
                                 <span className="truncate text-sm font-medium text-foreground">
                                   {device.name}

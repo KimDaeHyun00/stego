@@ -142,15 +142,15 @@ describe("persistClientSettingsPatch", () => {
     expect(persistenceMocks.setClientSettings).toHaveBeenNthCalledWith(2, secondSettings);
   });
 
-  it("persists frostedWorkspace opt-in and reset patches in order", async () => {
+  it("persists glassWorkspace opt-out and reset patches in order", async () => {
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
 
-    await persistClientSettingsPatch({ frostedWorkspace: true });
-    await persistClientSettingsPatch({ frostedWorkspace: false });
+    await persistClientSettingsPatch({ glassWorkspace: false });
+    await persistClientSettingsPatch({ glassWorkspace: true });
 
     expect(persistenceMocks.setClientSettings).toHaveBeenNthCalledWith(1, {
       ...DEFAULT_CLIENT_SETTINGS,
-      frostedWorkspace: true,
+      glassWorkspace: false,
     });
     expect(persistenceMocks.setClientSettings).toHaveBeenNthCalledWith(2, DEFAULT_CLIENT_SETTINGS);
   });
