@@ -1232,6 +1232,19 @@ export interface DesktopBridge {
   onMenuAction: (listener: (action: string) => void) => () => void;
   onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => () => void;
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;
+  /**
+   * The window's own close button quits the app on Windows and Linux, and with it the servers it
+   * runs. While guarded, a press on it asks the page first.
+   */
+  windowClose?: {
+    setGuarded: (guarded: boolean) => Promise<void>;
+    onRequest: (listener: () => void) => () => void;
+    /** The page has put its question up. Without this the window closes after a moment. */
+    acknowledge: () => Promise<void>;
+    confirm: () => Promise<void>;
+  };
+  /** The window buttons are drawn over the page, so they recede with it while a dialog covers it. */
+  dimWindowControls?: (dimmed: boolean) => Promise<void>;
   getWindowFullscreenState: () => boolean;
   onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => () => void;
   getWindowZoomFactor: () => number;
@@ -1445,6 +1458,10 @@ export type ConfirmDialogVariant = "default" | "destructive";
 
 export interface ConfirmDialogOptions {
   readonly variant?: ConfirmDialogVariant;
+  /** What the button does, such as "Delete". A question with a verb needs it. */
+  readonly confirmLabel?: string;
+  /** What saying no leaves in place, where "Cancel" would read as something else. */
+  readonly cancelLabel?: string;
   /** Which button takes focus on open. Defaults to Cancel; destructive confirms always keep Cancel. */
   readonly initialFocus?: "confirm" | "cancel";
 }

@@ -53,6 +53,8 @@ import { safariPermissionCheck } from "../../preview/BrowserImport/SafariPermiss
 import { m } from "../../i18n/messages.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import * as DesktopWindow from "../../window/DesktopWindow.ts";
+import { windowCloseGuardOf } from "../../window/WindowCloseGuard.ts";
 import {
   extractDistroFromUncPath,
   resolveWslPickFolderDefaultPath,
@@ -541,6 +543,48 @@ export const revealWindow = DesktopIpc.makeIpcMethod({
       return;
     }
     yield* electronWindow.reveal(window.value);
+  }),
+});
+
+export const setWindowCloseGuarded = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOW_CLOSE_GUARD_CHANNEL,
+  payload: Schema.Boolean,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.setWindowCloseGuarded")(function* (guarded) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const main = yield* electronWindow.main;
+    if (Option.isSome(main)) windowCloseGuardOf(main.value)?.setGuarded(guarded);
+  }),
+});
+
+export const acknowledgeWindowClose = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOW_CLOSE_ACKNOWLEDGE_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.acknowledgeWindowClose")(function* () {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const main = yield* electronWindow.main;
+    if (Option.isSome(main)) windowCloseGuardOf(main.value)?.acknowledge();
+  }),
+});
+
+export const confirmWindowClose = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOW_CLOSE_CONFIRM_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.confirmWindowClose")(function* () {
+    const electronApp = yield* ElectronApp.ElectronApp;
+    yield* electronApp.quit;
+  }),
+});
+
+export const dimWindowControls = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.DIM_WINDOW_CONTROLS_CHANNEL,
+  payload: Schema.Boolean,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.dimWindowControls")(function* (dimmed) {
+    const desktopWindow = yield* DesktopWindow.DesktopWindow;
+    yield* desktopWindow.dimMainControls(dimmed);
   }),
 });
 

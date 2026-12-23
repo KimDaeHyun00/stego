@@ -49,11 +49,10 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
+import { guardWindowClose } from "./WindowCloseGuard.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
-
-const WINDOWS_TITLEBAR_HEIGHT = 40;
 
 class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyError>()(
   "ContextMenuImageCopyError",
@@ -63,7 +62,8 @@ class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyE
     return "Could not copy the context-menu image.";
   }
 }
-// Match --workspace-topbar-height in apps/web/src/index.css; native macOS buttons stay 14 points at any zoom.
+// Match --window-bar-height in apps/web/src/index.css, so the native buttons sit in line with the
+// page's own controls; native macOS buttons stay 14 points at any zoom.
 const WORKSPACE_TOPBAR_HEIGHT = 52;
 const MACOS_WINDOW_BUTTON_RADIUS = 7;
 
@@ -96,6 +96,9 @@ function syncMacosWindowButtons(window: Electron.BrowserWindow): void {
 const TITLEBAR_COLOR = "#01000000"; // #00000000 does not work correctly on Linux
 const TITLEBAR_LIGHT_SYMBOL_COLOR = "#1f2937";
 const TITLEBAR_DARK_SYMBOL_COLOR = "#f8fafc";
+// The symbols above as they look under the backdrop of a dialog, which cannot cover them itself.
+const TITLEBAR_LIGHT_DIMMED_SYMBOL_COLOR = "#9ca3af";
+const TITLEBAR_DARK_DIMMED_SYMBOL_COLOR = "#6b7280";
 const MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS = 500;
 const DEVELOPMENT_LOAD_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const;
 const RENDERER_RECOVERY_RELOAD_DELAY_MS = 500;
@@ -153,6 +156,8 @@ export class DesktopWindow extends Context.Service<
     readonly zoomMain: (direction: MainWindowZoomDirection) => Effect.Effect<void>;
     readonly runMainContentsCommand: (command: MainWindowContentsCommand) => Effect.Effect<void>;
     readonly syncAppearance: Effect.Effect<void>;
+    /** Lets the native window buttons recede with the page while a dialog covers it. */
+    readonly dimMainControls: (dimmed: boolean) => Effect.Effect<void>;
   }
 >()("@stego-dev/desktop/window/DesktopWindow") {}
 
@@ -333,9 +338,19 @@ function concealPendingQuitWindow(
   window.setOpacity(0);
 }
 
+function getTitleBarSymbolColor(shouldUseDarkColors: boolean, dimmed: boolean): string {
+  if (dimmed) {
+    return shouldUseDarkColors
+      ? TITLEBAR_DARK_DIMMED_SYMBOL_COLOR
+      : TITLEBAR_LIGHT_DIMMED_SYMBOL_COLOR;
+  }
+  return shouldUseDarkColors ? TITLEBAR_DARK_SYMBOL_COLOR : TITLEBAR_LIGHT_SYMBOL_COLOR;
+}
+
 function getWindowTitleBarOptions(
   shouldUseDarkColors: boolean,
   platform: NodeJS.Platform,
+  dimmed = false,
 ): WindowTitleBarOptions {
   if (platform === "darwin") {
     return {
@@ -351,8 +366,8 @@ function getWindowTitleBarOptions(
     titleBarStyle: "hidden",
     titleBarOverlay: {
       color: TITLEBAR_COLOR,
-      height: platform === "win32" ? WINDOWS_TITLEBAR_HEIGHT : WORKSPACE_TOPBAR_HEIGHT,
-      symbolColor: shouldUseDarkColors ? TITLEBAR_DARK_SYMBOL_COLOR : TITLEBAR_LIGHT_SYMBOL_COLOR,
+      height: WORKSPACE_TOPBAR_HEIGHT,
+      symbolColor: getTitleBarSymbolColor(shouldUseDarkColors, dimmed),
     },
   };
 }
@@ -362,6 +377,7 @@ function syncWindowAppearance(
   hasTitleBarOverlay: boolean,
   shouldUseDarkColors: boolean,
   platform: NodeJS.Platform,
+  dimmed: boolean,
 ): Effect.Effect<void> {
   return Effect.sync(() => {
     if (window.isDestroyed()) {
@@ -369,7 +385,7 @@ function syncWindowAppearance(
     }
 
     window.setBackgroundColor(getInitialWindowBackgroundColor(shouldUseDarkColors));
-    const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform);
+    const { titleBarOverlay } = getWindowTitleBarOptions(shouldUseDarkColors, platform, dimmed);
     if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
       window.setTitleBarOverlay(titleBarOverlay);
     }
@@ -418,6 +434,7 @@ export const make = Effect.gen(function* () {
   const runPromise = Effect.runPromiseWith(context);
   const mainWindowMutex = yield* Semaphore.make(1);
   const pendingMainReveals = new WeakMap<Electron.BrowserWindow, Effect.Effect<void>>();
+  const dimmedControls = new WeakSet<Electron.BrowserWindow>();
   const revealMain = Effect.fn("desktop.window.revealMain")((window: Electron.BrowserWindow) =>
     Effect.suspend(() => pendingMainReveals.get(window) ?? electronWindow.reveal(window)),
   );
@@ -814,6 +831,11 @@ export const make = Effect.gen(function* () {
       );
       if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
     }
+    window.webContents.on("did-start-navigation", (details) => {
+      // The dialog that dimmed the window buttons went with its page.
+      if (!details.isMainFrame || details.isSameDocument || !dimmedControls.delete(window)) return;
+      runFork(syncAppearance);
+    });
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -895,8 +917,14 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
-    window.on("close", () => {
+    // Closing the window keeps the app running on macOS.
+    const closeGuard =
+      environment.platform === "darwin"
+        ? undefined
+        : guardWindowClose(window, () => void runPromise(electronApp.quit));
+    window.on("close", (event) => {
       runFork(flushBoundsPersist);
+      if (closeGuard?.hold() === true) event.preventDefault();
     });
 
     if (environment.platform === "darwin") {
@@ -1243,6 +1271,19 @@ export const make = Effect.gen(function* () {
     yield* dispatch;
   });
 
+  const syncAppearance = Effect.gen(function* () {
+    const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
+    yield* electronWindow.syncAllAppearance((window, { titleBarOverlay }) =>
+      syncWindowAppearance(
+        window,
+        titleBarOverlay,
+        shouldUseDarkColors,
+        environment.platform,
+        dimmedControls.has(window),
+      ),
+    );
+  }).pipe(Effect.withSpan("desktop.window.syncAppearance"));
+
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
@@ -1319,12 +1360,14 @@ export const make = Effect.gen(function* () {
       else if (command === "forceReload") webContents.reloadIgnoringCache();
       else webContents.toggleDevTools();
     }),
-    syncAppearance: Effect.gen(function* () {
-      const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
-      yield* electronWindow.syncAllAppearance((window, { titleBarOverlay }) =>
-        syncWindowAppearance(window, titleBarOverlay, shouldUseDarkColors, environment.platform),
-      );
-    }).pipe(Effect.withSpan("desktop.window.syncAppearance")),
+    syncAppearance,
+    dimMainControls: Effect.fn("desktop.window.dimMainControls")(function* (dimmed) {
+      const window = yield* electronWindow.main;
+      if (Option.isNone(window) || dimmedControls.has(window.value) === dimmed) return;
+      if (dimmed) dimmedControls.add(window.value);
+      else dimmedControls.delete(window.value);
+      yield* syncAppearance;
+    }),
   });
 });
 
