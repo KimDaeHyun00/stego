@@ -1,5 +1,5 @@
 import type { EnvironmentProject } from "@stego-dev/client-runtime/state/models";
-import type { Bot, EnvironmentId } from "@stego-dev/contracts";
+import { AuthOrchestrationOperateScope, type Bot, type EnvironmentId } from "@stego-dev/contracts";
 import { T, msg, useGT, useMessages } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
@@ -12,6 +12,7 @@ import {
   useSwarmDraft,
 } from "~/state/bots";
 import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { Button } from "../ui/button";
@@ -44,19 +45,20 @@ const IDEAS: ReadonlyArray<BotStarter> = [
 ];
 
 /** Why no swarm can start, in the order a person would ask about them. */
-type Block = "archived" | "permission" | "project" | "models-loading" | "no-models" | "no-model";
+type Block = "archived" | "permission" | "project" | "loading" | "no-models" | "no-model";
 
 function swarmBlock(input: {
   readonly bot: Bot;
+  readonly readOnly: boolean;
   readonly canOperate: boolean;
   readonly hasProject: boolean;
   readonly providersLoaded: boolean;
   readonly noModelsConnected: boolean;
 }): Block | null {
   if (input.bot.archivedAt !== null) return "archived";
-  if (!input.canOperate) return "permission";
+  if (input.readOnly) return "permission";
   if (!input.hasProject) return "project";
-  if (!input.providersLoaded) return "models-loading";
+  if (!input.canOperate || !input.providersLoaded) return "loading";
   if (input.noModelsConnected) return "no-models";
   return input.bot.modelSelection == null ? "no-model" : null;
 }
@@ -83,7 +85,7 @@ function BlockNote({ block }: { readonly block: Block }) {
           this bot first.
         </T>
       );
-    case "models-loading":
+    case "loading":
       return null;
   }
 }
@@ -140,8 +142,10 @@ export function BotSwarmComposer({
     label: "master swarm start",
     reportFailure: false,
   });
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const block = swarmBlock({
     bot,
+    readOnly,
     canOperate,
     hasProject: workspaceProject !== undefined,
     providersLoaded,
@@ -248,7 +252,7 @@ export function BotSwarmComposer({
               </ComposerSurface.Footer>
             </ComposerSurface.Host>
           </ComposerSurface.Shell>
-          {block === null || block === "models-loading" ? (
+          {block === null || block === "loading" ? (
             <p className="px-1 pt-2 text-xs leading-5 text-muted-foreground">
               <T>Every worker starts from the branch you name here.</T>
             </p>
@@ -258,7 +262,7 @@ export function BotSwarmComposer({
             </p>
           )}
         </form>
-        {block !== null && block !== "models-loading" ? null : (
+        {block !== null && block !== "loading" ? null : (
           <BotStarterRows
             starters={IDEAS}
             disabled={sending}

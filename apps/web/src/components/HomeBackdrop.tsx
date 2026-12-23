@@ -1,5 +1,5 @@
 import { homeBackdropOf } from "@stego-dev/contracts/settings";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
@@ -47,8 +47,18 @@ export function HomeBackdrop({
  * Behind a start page that goes on below: its parent stands on the horizon, and what follows reads
  * on plain ground. The landscape has no ground to read on, so it stays away.
  */
-export function HomeHorizon({ underfoot }: { readonly underfoot: string }) {
+export function HomeHorizon({
+  underfoot,
+  children,
+}: {
+  readonly underfoot: string;
+  /** Who stands there only because there is a horizon. */
+  readonly children?: ReactNode;
+}) {
   return useClientSettings(homeBackdropOf) === "horizon" ? (
-    <Horizon underfoot={underfoot} className="-z-10" />
+    <>
+      <Horizon underfoot={underfoot} className="-z-10" />
+      {children}
+    </>
   ) : null;
 }

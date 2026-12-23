@@ -1,11 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { Bot, EnvironmentId } from "@stego-dev/contracts";
+import { AuthOrchestrationOperateScope, type Bot, type EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect } from "react";
 
 import { useProjects } from "~/state/entities";
-import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { InlineButton } from "../ui/button";
 import { BotComposer } from "./BotComposer";
 import { botHomeEditorRef } from "./botHomeEditor";
@@ -26,7 +25,7 @@ export function BotHomeComposer({
 }) {
   const navigate = useNavigate();
   const delivery = useBotDelivery({ environmentId, botId: bot.id, latestOrdinal });
-  const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const providers = useBotProviders(environmentId, bot.projectId);
   const project = useProjects().find(
     (candidate) => candidate.environmentId === environmentId && candidate.id === bot.projectId,
@@ -47,7 +46,7 @@ export function BotHomeComposer({
         defaultKind="task"
         environmentId={environmentId}
         cwd={project === undefined || project.isScratch === true ? null : project.workspaceRoot}
-        disabled={!canOperate || !providers.loaded || providers.noneConnected}
+        disabled={readOnly || !providers.loaded || providers.noneConnected}
         canSetModel={false}
         onSetModel={() => Promise.resolve()}
         onSend={(message) => {
@@ -58,7 +57,7 @@ export function BotHomeComposer({
         onStop={() => {}}
         editorRef={botHomeEditorRef}
       />
-      {!canOperate ? (
+      {readOnly ? (
         <p className="px-3 text-center text-xs leading-5 text-muted-foreground">
           <T>You do not have permission to run bots on this environment.</T>
         </p>

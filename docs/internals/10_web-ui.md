@@ -69,7 +69,12 @@ with colors of its own. The ground keeps the pane's color. Lists, chats and sett
 - Words right on the sky take `data-on-sky`, because the muted colors are made for the pane.
 - [`StartPage`](../../apps/web/src/components/StartPage.tsx) scrolls such a page up behind the window's
   bar. While its data is on its way, show
-  [`HomeWaiting`](../../apps/web/src/components/HomeWaiting.tsx) and not an empty pane.
+  [`HomeWaiting`](../../apps/web/src/components/HomeWaiting.tsx), or the page's own horizon as
+  `BotsHomeWaiting` does, and not an empty pane.
+  [`LoadingNote`](../../apps/web/src/components/LoadingNote.tsx) says so once that takes a moment.
+- What a client may do is known a moment later than what the page shows, and a `permissionAtom` is false
+  until then. A page that says that somebody lacks a permission asks `useEnvironmentScopeDenied`, or the
+  sentence flashes up at every start.
 - [`StegoFigure`](../../apps/web/src/components/StegoFigure.tsx) is made of whole pixels. Center it by
   layout, because a transform blurs it. `busy` is how it shows that something is loading.
 - The loading screen in [`index.html`](../../apps/web/index.html) is the same picture, and the start

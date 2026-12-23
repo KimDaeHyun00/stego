@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
 import {
+  AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
   type Bot,
   type BotRoutineId,
@@ -40,7 +41,7 @@ import {
 } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentScope, useEnvironmentScopeDenied } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
@@ -311,6 +312,7 @@ export function BotDetailView({
     reportFailure: false,
   });
   const canOperate = useAtomValue(serverEnvironment.enqueueBotTask.permissionAtom(environmentId));
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const canStartMasterSwarm = useAtomValue(
     serverEnvironment.startMasterSwarm.permissionAtom(environmentId),
   );
@@ -970,7 +972,7 @@ ${starter}`,
                       This bot is archived. Unarchive it from the menu to continue the conversation.
                     </T>
                   </BotComposerNotice>
-                ) : !canOperate ? (
+                ) : readOnly ? (
                   <BotComposerNotice>
                     <T>You do not have permission to run bots on this environment.</T>
                   </BotComposerNotice>

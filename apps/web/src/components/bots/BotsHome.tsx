@@ -1,5 +1,5 @@
-import { useAtomValue } from "@effect/atom-react";
 import {
+  AuthOrchestrationOperateScope,
   type Bot,
   type BotId,
   type BotSuggestion,
@@ -13,9 +13,11 @@ import { useState } from "react";
 
 import { botActivity, botRuntimeWaits } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
-import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { HomeHorizon } from "../HomeBackdrop";
+import { LoadingNote } from "../LoadingNote";
 import { StartPage } from "../StartPage";
+import { StegoFigure } from "../StegoFigure";
 import { InlineButton } from "../ui/button";
 import { BotHomeComposer } from "./BotHomeComposer";
 import { BotHomeSuggestions } from "./BotHomeSuggestions";
@@ -27,8 +29,30 @@ import { readLastBotId, rememberLastBotId } from "./BotsPage";
 import { BotTeamPicker } from "./BotTeamPicker";
 import { rememberBotDetailSurface } from "./masterSwarm.logic";
 
+const columnClassName =
+  "isolate mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 pt-8 pb-10 sm:px-5 sm:pt-20";
 const headlineClassName =
   "max-w-full text-xl leading-8 font-medium tracking-tight text-balance wrap-anywhere text-foreground sm:text-2xl sm:leading-9";
+
+/** The home while its team is not known yet. Stego keeps the team's place once that takes a moment. */
+export function BotsHomeWaiting() {
+  return (
+    <StartPage aria-busy="true">
+      <div className={columnClassName}>
+        <div className="flex min-w-0 flex-col items-center gap-3">
+          <div className="relative h-13 w-full">
+            <HomeHorizon underfoot="90%">
+              <div className="absolute inset-x-0 bottom-1/10 flex animate-late-in justify-center">
+                <StegoFigure busy />
+              </div>
+            </HomeHorizon>
+          </div>
+          <LoadingNote />
+        </div>
+      </div>
+    </StartPage>
+  );
+}
 
 /**
  * The bots mode landing: who to talk to, one composer to hand work to any of them, and everything
@@ -49,7 +73,7 @@ export function BotsHome({
   const gt = useGT();
   const resolve = useMessages();
   const navigate = useNavigate();
-  const canCreate = useAtomValue(serverEnvironment.createBot.permissionAtom(environmentId));
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const shells = useQuietThreadShells();
 
   const team = bots
@@ -90,7 +114,7 @@ export function BotsHome({
 
   return (
     <StartPage data-bots-home="">
-      <div className="isolate mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 pt-8 pb-10 sm:px-5 sm:pt-20">
+      <div className={columnClassName}>
         <div className="flex min-w-0 flex-col gap-5">
           <header className="flex min-w-0 flex-col items-center gap-3 text-center">
             <div className="relative w-full">
@@ -104,14 +128,14 @@ export function BotsHome({
                   rememberLastBotId(environmentId, botId);
                 }}
                 onCreate={
-                  canCreate
-                    ? () =>
+                  readOnly
+                    ? undefined
+                    : () =>
                         void navigate({
                           to: "/bots",
                           search: { environment: environmentId, create: true },
                           replace: true,
                         })
-                    : undefined
                 }
               />
             </div>

@@ -1,9 +1,9 @@
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 
 import { isElectron } from "../env";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { DotMatrix } from "./DotMatrix";
 import { HomeBackdrop } from "./HomeBackdrop";
+import { LoadingNote } from "./LoadingNote";
 import { SidebarInset } from "./ui/sidebar";
 import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
@@ -25,13 +25,7 @@ export function HomeWaiting() {
         <HomeBackdrop busy />
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="relative flex flex-1 items-center justify-center p-6">
-          <p
-            role="status"
-            className="flex animate-late-in items-center gap-2.5 text-sm text-foreground"
-          >
-            <DotMatrix mark="connecting" className="text-foreground" />
-            <T>Loading…</T>
-          </p>
+          <LoadingNote />
         </div>
       </div>
     </SidebarInset>

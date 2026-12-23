@@ -1,4 +1,4 @@
-import type { Bot, EnvironmentId } from "@stego-dev/contracts";
+import { AuthOrchestrationOperateScope, type Bot, type EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -10,17 +10,18 @@ import { useBotsEnvironmentId } from "~/state/bots";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { BackgroundThreadContext } from "../chat/backgroundThread";
 import { useKeptPageSearch } from "../KeptPage";
+import { LoadingNote } from "../LoadingNote";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SidebarInset } from "../ui/sidebar";
-import { Spinner } from "../ui/spinner";
 import { BotConnectionNotice, BotServerAway } from "./BotConnectionNotice";
 import { BotDetailView } from "./BotDetailView";
 import { BotsFirstRun } from "./BotsFirstRun";
-import { BotsHome } from "./BotsHome";
+import { BotsHome, BotsHomeWaiting } from "./BotsHome";
 import { CreateBotDialog } from "./CreateBotDialog";
 
 export interface BotsSearch {
@@ -70,6 +71,8 @@ export function BotsPage() {
       null,
   );
   const canCreate = useAtomValue(serverEnvironment.createBot.permissionAtom(environmentId ?? null));
+  // The bots arrive before the server has said what this client may do with them.
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const creating = search.create === true;
   const setCreating = (open: boolean, recipe?: string) => {
     void navigate({
@@ -143,13 +146,16 @@ export function BotsPage() {
     query.data !== null &&
     (askedTask === null || selectedTaskBelongsElsewhere);
 
+  const waiting = query.data === null && query.isPending;
+  const waitsForHome = waiting && search.bot === undefined && search.task === undefined;
   const showsBot = selectedBot !== null && !selectedTaskMissing;
   const showsStart =
     environmentId !== null &&
-    query.data !== null &&
-    (bots.length === 0
-      ? canCreate
-      : selectedBot === null && !missingAskedBot && !selectedTaskMissing);
+    (query.data === null
+      ? waitsForHome
+      : bots.length === 0
+        ? !readOnly
+        : selectedBot === null && !missingAskedBot && !selectedTaskMissing);
 
   const contentArea = workspaceAreaProps("bots", 1, gt({ context: "workspace area" })`Bots`);
   const onCreated = (bot: Bot) => {
@@ -187,9 +193,11 @@ export function BotsPage() {
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
-      ) : query.data === null && query.isPending ? (
-        <div className="flex flex-1 items-center justify-center" role="status" aria-busy="true">
-          <Spinner size="lg" tone="muted" />
+      ) : waitsForHome ? (
+        <BotsHomeWaiting />
+      ) : waiting ? (
+        <div className="flex flex-1 items-center justify-center p-6" aria-busy="true">
+          <LoadingNote />
         </div>
       ) : query.error !== null && query.data === null ? (
         <Empty className="flex-1">
@@ -208,12 +216,7 @@ export function BotsPage() {
           </EmptyContent>
         </Empty>
       ) : bots.length === 0 ? (
-        canCreate ? (
-          <BotsFirstRun
-            environmentId={environmentId}
-            onStart={(recipe) => setCreating(true, recipe)}
-          />
-        ) : (
+        readOnly ? (
           <Empty className="flex-1">
             <EmptyHeader>
               <EmptyTitle>
@@ -224,6 +227,11 @@ export function BotsPage() {
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
+        ) : (
+          <BotsFirstRun
+            environmentId={environmentId}
+            onStart={(recipe) => setCreating(true, recipe)}
+          />
         )
       ) : missingAskedBot ? (
         <Empty className="flex-1">

@@ -18,19 +18,6 @@ vi.mock("~/state/use-atom-command", () => ({
         : undefined,
   }),
 }));
-vi.mock("~/state/server", async (importOriginal) => {
-  const original = await importOriginal<typeof import("~/state/server")>();
-  const { Atom } = await import("effect/reactivity");
-  const allowed = Atom.make(true);
-  return {
-    ...original,
-    serverEnvironment: {
-      ...original.serverEnvironment,
-      createBot: { permissionAtom: () => allowed },
-      enqueueBotTask: { permissionAtom: () => allowed },
-    },
-  };
-});
 vi.mock("./BotHomeComposer", () => ({
   BotHomeComposer: ({ bot }: { readonly bot: Bot }) => (
     <div data-testid="composer-stub" className="h-28 bg-background">

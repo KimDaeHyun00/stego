@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { readWorkflowQuestion } from "@stego-dev/client-runtime/workflows";
-import type { EnvironmentId, WorkflowQuestion } from "@stego-dev/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type WorkflowQuestion,
+} from "@stego-dev/contracts";
 import { T, useGT } from "gt-react";
 import { GitBranchIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -8,6 +12,7 @@ import { useState, type ReactNode } from "react";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import ChatMarkdown from "../ChatMarkdown";
 import { DotMatrix } from "../DotMatrix";
@@ -216,6 +221,7 @@ export function SwarmDecisionBar({
   const permitted = useAtomValue(
     serverEnvironment.answerWorkflowQuestion.permissionAtom(environmentId),
   );
+  const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const [answering, setAnswering] = useState<string | null>(null);
   if (shown === null) return null;
   const view = readWorkflowQuestion(shown);
@@ -247,7 +253,7 @@ export function SwarmDecisionBar({
                 {title}
               </h3>
               <p className="text-xs leading-4.5 text-muted-foreground">
-                {!canAnswer || !permitted ? (
+                {readOnly ? (
                   <T>You do not have permission to answer.</T>
                 ) : isPlan ? (
                   <T>Nobody starts until you approve.</T>
