@@ -20,9 +20,12 @@ export function hasOwnContextMenu(event: MouseEvent<HTMLElement>): boolean {
   );
 }
 
-export interface ContextMenuAction extends Omit<ContextMenuItem, "id" | "header" | "children"> {
-  readonly run: () => void;
-}
+export type ContextMenuAction = Omit<ContextMenuItem, "id" | "header" | "children"> &
+  (
+    | { readonly run: () => void }
+    /** Opens a menu of its own. */
+    | { readonly children: ReadonlyArray<ContextMenuAction> }
+  );
 
 /** Shows `actions` at the pointer and runs the one that is picked. */
 export function openContextMenu(event: MouseEvent, actions: ReadonlyArray<ContextMenuAction>) {
@@ -30,15 +33,18 @@ export function openContextMenu(event: MouseEvent, actions: ReadonlyArray<Contex
   if (!api || actions.length === 0) return;
   event.preventDefault();
   event.stopPropagation();
+  const runs: Array<() => void> = [];
+  const itemsOf = (list: ReadonlyArray<ContextMenuAction>): ReadonlyArray<ContextMenuItem> =>
+    list.map((action) => {
+      if ("children" in action) return { ...action, id: "", children: itemsOf(action.children) };
+      const { run, ...item } = action;
+      return { ...item, id: String(runs.push(run) - 1) };
+    });
   void api.contextMenu
-    .show(
-      actions.map(({ run: _run, ...item }, index) => ({ ...item, id: String(index) })),
-      { x: event.clientX, y: event.clientY },
-      contextMenuSourceOf(event),
-    )
+    .show(itemsOf(actions), { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
     .then(
       (picked) => {
-        if (picked !== null) actions[Number(picked)]?.run();
+        if (picked !== null) runs[Number(picked)]?.();
       },
       () => undefined,
     );

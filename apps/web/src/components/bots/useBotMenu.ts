@@ -9,6 +9,7 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useSidebarMobile } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
+import { useMoveBot } from "./useMoveBot";
 
 /** What a right click on a bot offers, wherever it is listed or drawn. */
 export function useBotMenu(environmentId: EnvironmentId | null) {
@@ -20,6 +21,7 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
     reportFailure: false,
   });
   const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
+  const { placeActions } = useMoveBot(environmentId);
 
   const openSettings = (bot: Bot) => {
     if (isMobile) setOpenMobile(false);
@@ -48,6 +50,9 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
     const archived = bot.archivedAt !== null;
     openContextMenu(event, [
       { label: gt`Bot settings`, icon: "settings", run: () => openSettings(bot) },
+      ...(archived ? [] : placeActions(bot)).map((action, index) =>
+        index === 0 ? { ...action, separatorBefore: true } : action,
+      ),
       {
         label: archived ? gt`Unarchive bot` : gt`Archive bot`,
         icon: "archive",

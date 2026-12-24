@@ -50,6 +50,11 @@
     var(--tw-ring-shadow), var(--tw-shadow);
 }
 
+/* Picked up, to be put down on another one. */
+[data-slot="swarm-stage"] .dragging [data-slot="swarm-card"] {
+  --tw-shadow: 0 4px 10px rgb(23 44 76 / 12%), 0 18px 36px -12px rgb(23 44 76 / 34%);
+}
+
 /* Opaque, so that lines on one track do not add up to a darker one. */
 [data-slot="swarm-stage"] [data-slot="swarm-line"] {
   --swarm-ink: 36%;
@@ -169,8 +174,9 @@
     animation: swarm-beat 1400ms ease-out;
   }
 
-  /* Everyone glides to their new place when the team grows, and the picture with them. */
-  [data-slot="swarm-stage"][data-motion="on"] .react-flow__node,
+  /* Everyone glides to their new place when the team grows, and the picture with them. Only a
+     card that is dragged stays with the pointer. */
+  [data-slot="swarm-stage"][data-motion="on"] .react-flow__node:not(.dragging),
   [data-slot="swarm-stage"][data-motion="on"][data-fits] .react-flow__viewport {
     transition: transform 500ms var(--ease-drawer);
   }

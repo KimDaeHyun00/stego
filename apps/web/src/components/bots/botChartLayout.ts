@@ -20,7 +20,7 @@ export interface BotChartLayout extends Shown {
 }
 
 export const CHART_OWNER = "owner";
-/** The place of whoever leads all projects, taken or not. */
+/** The place of whoever leads all projects, while nobody does. */
 export const CHART_CHIEF = "chief";
 
 const OWNER = { width: 96, height: 32 };
@@ -53,13 +53,13 @@ export function botChartLayout({
   teams,
   width,
 }: {
-  /** There is a place for a master. */
-  readonly chief: boolean;
+  /** The card in the master's place. Null where there is no such place. */
+  readonly chief: string | null;
   readonly teams: ReadonlyArray<ChartTeam>;
   readonly width: number;
   readonly height: number;
 }): BotChartLayout {
-  const top = OWNER.height + (chief ? OWNER_GAP + CHIEF.height : 0);
+  const top = OWNER.height + (chief === null ? 0 : OWNER_GAP + CHIEF.height);
   const arrange = (perRow: number, columns: number) => {
     const rows = chunks(
       teams.map((team) => {
@@ -82,7 +82,7 @@ export function botChartLayout({
     );
     const heights = rows.map((row) => Math.max(...row.map((team) => team.height)));
     const size = {
-      width: Math.max(chief ? CHIEF.width : OWNER.width, total(widths, TEAM_GAP)),
+      width: Math.max(chief === null ? OWNER.width : CHIEF.width, total(widths, TEAM_GAP)),
       height: top + (rows.length === 0 ? 0 : CHIEF_GAP + total(heights, ROW_GAP)),
     };
     const shown = showing(size, { width, height }, MARGIN, SMALLEST);
@@ -105,16 +105,16 @@ export function botChartLayout({
     [CHART_OWNER, { ...OWNER, x: middle - OWNER.width / 2, y: 0 }],
   ]);
   const lines: Array<ChartLine> = [];
-  if (chief) {
+  if (chief !== null) {
     const y = OWNER.height + OWNER_GAP;
-    cards.set(CHART_CHIEF, { ...CHIEF, x: middle - CHIEF.width / 2, y });
+    cards.set(chief, { ...CHIEF, x: middle - CHIEF.width / 2, y });
     const path = steps([
       { x: middle, y: OWNER.height },
       { x: middle, y },
     ]).path;
-    lines.push({ from: CHART_OWNER, to: CHART_CHIEF, path, side: "top" });
+    lines.push({ from: CHART_OWNER, to: chief, path, side: "top" });
   }
-  const root = chief ? CHART_CHIEF : CHART_OWNER;
+  const root = chief ?? CHART_OWNER;
   const trunk = [
     { x: middle, y: top },
     { x: middle, y: top + CHIEF_GAP / 2 },

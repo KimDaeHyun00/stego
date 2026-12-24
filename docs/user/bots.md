@@ -30,6 +30,10 @@ Whatever waits for you stands in the master's chat, whichever bot it comes from:
 
 **Org chart** in the bots' sidebar shows everyone, what they work on, and who needs you. Point at a card to see only its lines, and select it to open that chat.
 
+To move a bot, drag its card onto another one. A label says what happens when you let go: the two trade places, or the bot joins the other one's team. Cards it cannot go to turn pale, and Esc lets go of it. A right click on a bot, here or in the sidebar, offers the same: **Make it the master**, **Make it the captain**, or **Move to another project**. **Undo** in the notice takes the move back.
+
+A bot can leave its project once it has finished its work there. In the new one it works in that project's folder and starts a new conversation with its AI. Your earlier messages stay in its chat.
+
 ## Usage
 
 Every bot is a conversation with its own AI, so each level uses quota. Give small work straight to one bot: that is faster and costs less. For a larger piece a captain can also lead a [live swarm](./live-swarms.md).

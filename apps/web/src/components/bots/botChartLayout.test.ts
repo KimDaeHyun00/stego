@@ -23,7 +23,7 @@ describe("botChartLayout", () => {
   // Adapted from Paperclip's test of its org chart layout (MIT).
   it.each(
     companies.flatMap((company) =>
-      panes.flatMap((pane) => [true, false].map((chief) => [company, pane, chief] as const)),
+      panes.flatMap((pane) => ["chief", null].map((chief) => [company, pane, chief] as const)),
     ),
   )("keeps cards apart and lines off them: %j in %j", (company, pane, chief) => {
     const teams = company.map((bots, team) => ({
@@ -33,7 +33,7 @@ describe("botChartLayout", () => {
     const { cards, lines } = botChartLayout({ ...pane, chief, teams });
     const boxes = [...cards.values()];
     expect(cards.size).toBe(
-      1 + Number(chief) + teams.length + teams.flatMap((team) => team.reports).length,
+      1 + Number(chief !== null) + teams.length + teams.flatMap((team) => team.reports).length,
     );
     expect(lines.map((line) => line.to)).toEqual([...cards.keys()].slice(1));
     for (const [index, one] of boxes.entries())

@@ -477,13 +477,17 @@ export const BotUpdateInput = Schema.Struct({
   /** Only the settings fields; the bookkeeping the server owns is never part of an update. */
   lookAround: Schema.optional(BotLookAroundSettings),
   avatarHue: Schema.optional(BotAvatarHue),
-  /** Promoting to master demotes the project's current master in the same write. */
-  role: Schema.optional(Schema.Literals(["master", "teammate"])),
+  /** Whoever sits in the seat this takes gets the place the bot leaves, in the same write. */
+  role: Schema.optional(BotRole),
+  /** Moves the bot. Without a role it takes the captain's seat there only if that is free. */
+  projectId: Schema.optional(ProjectId),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
 
 export const BotMutationResult = Schema.Struct({
   bot: Bot,
+  /** Whose place changed along with it: who gave up the seat, or who took over the team it left. */
+  alsoMoved: Schema.optionalKey(Bot),
 });
 export type BotMutationResult = typeof BotMutationResult.Type;
 
@@ -700,5 +704,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   message: Schema.String,
   botId: Schema.optional(BotId),
   taskId: Schema.optional(BotTaskId),
+  /** `botId` has work to finish before it can leave its project. */
+  reason: Schema.optional(Schema.Literal("busy")),
   cause: Schema.optional(Schema.Defect()),
 }) {}

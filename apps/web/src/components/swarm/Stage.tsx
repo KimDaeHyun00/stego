@@ -5,6 +5,7 @@ import {
   Panel,
   Position,
   useReactFlow,
+  type CoordinateExtent,
   type Node,
   type Viewport,
 } from "@xyflow/react";
@@ -168,6 +169,12 @@ export function useStageView({
   const [moved, setMoved] = useState<Viewport | null>(null);
   const { x, y, zoom } = moved ?? view;
   const wholeInSight = view.zoom === whole.zoom;
+  /** It can be moved until its edge is in the middle, so that it never gets lost. */
+  const [across, down] = [width / 2 / zoom, height / 2 / zoom];
+  const translateExtent: CoordinateExtent = [
+    [-whole.x / whole.zoom - across, -whole.y / whole.zoom - down],
+    [(width - whole.x) / whole.zoom + across, (height - whole.y) / whole.zoom + down],
+  ];
   /** Brings a card back into sight once the keyboard gets there. */
   const reveal = (id: string) => {
     const card = cards.get(id);
@@ -196,6 +203,7 @@ export function useStageView({
       height,
       viewport: { x, y, zoom },
       onViewportChange: setMoved,
+      translateExtent,
       minZoom: Math.min(0.3, whole.zoom),
       maxZoom: 1.75,
       connectionMode: ConnectionMode.Loose,

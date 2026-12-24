@@ -13,8 +13,8 @@ below it. The [user guide](../user/bots.md) says what that does. This page says 
 
 The stored `master` is older than the levels, and other clients read it as the one that leads a project.
 So it stays, and `BOT_ROLE_TITLE` in [`botPreamble.ts`](../../apps/server/src/bots/botPreamble.ts) turns
-it into the word agents read. Whoever takes a seat makes the bot that sat there a teammate (`clearSeat`
-in [`BotService`](../../apps/server/src/bots/BotService.ts)).
+it into the word agents read. A new bot that takes a seat makes the bot that sat there a teammate
+(`clearSeat` in [`BotService`](../../apps/server/src/bots/BotService.ts)).
 
 ## Who reaches whom
 
@@ -47,8 +47,28 @@ for, the bot is made. In one another bot assigned, it becomes a `BotSuggestion` 
 owner to answer. Teammates cannot call it, which is what keeps the depth at three. A bot added to a project
 without a captain takes that seat, because the master reaches a project only through its captain.
 
+## Moving bots
+
+A bot's place is its role and its project, nothing else. `update` in `BotService` keeps every team led
+when one of them changes:
+
+- Whoever sits in the seat a bot takes gets the place that bot leaves.
+- A captain that leaves its team hands it to the bot that has been there longest.
+- A bot changes its project only once nothing is left to finish there. Its turns, the work it handed
+  on, the bots it asked for and a swarm it is part of belong to that project. A role within the
+  project can change at any time.
+- In its new project a bot starts a new thread, because a thread belongs to one folder. Its chat still
+  shows the old messages.
+
+`alsoMoved` names the other bot of such a trade, which is what lets a client take the move back. Older
+servers do none of this, so clients offer moves only with the `botPlaces` capability.
+
 ## The org chart
 
 [`botChartLayout`](../../apps/web/src/components/bots/botChartLayout.ts) decides where everyone stands,
 and [`Stage`](../../apps/web/src/components/swarm/Stage.tsx) is the canvas it shares with the swarm
 graph. Every card has to contain `Ports`: React Flow draws no line to a card without handles.
+
+[`dropOf`](../../apps/web/src/components/bots/botPlaces.ts) decides what a card dropped on another one
+does. The card is drawn where the pointer holds it, not where React Flow says it is: `Stage` controls the
+view, and React Flow loses count of a view it does not control while it pans at the edge.

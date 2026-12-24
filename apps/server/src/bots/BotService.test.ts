@@ -22,6 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerConfig from "../config.ts";
@@ -693,6 +694,115 @@ it.effect("unarchiving a former master steps down while another master is active
     const secondRoster = yield* service.list();
     assert.strictEqual(secondRoster.bots.find((bot) => bot.id === first.id)?.role, "master");
     assert.strictEqual(secondRoster.bots.find((bot) => bot.id === second.id)?.role, "teammate");
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("whoever loses a place to a bot gets the one it leaves, and no team stays unled", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const hire = (name: string, input: Record<string, unknown> = {}) =>
+      decodeCreate({ name, projectId, ...input }).pipe(
+        Effect.flatMap(service.create),
+        Effect.map(({ bot }) => bot),
+        Effect.tap(() => TestClock.adjust("1 minute")),
+      );
+    const move = (bot: Bot, place: Record<string, unknown>) =>
+      decodeUpdate({ id: bot.id, ...place }).pipe(Effect.flatMap(service.update));
+    const places = Effect.map(service.list(), ({ bots }) =>
+      Object.fromEntries(bots.map((bot) => [bot.name, `${bot.role} in ${bot.projectId}`])),
+    );
+    const chief = yield* hire("Chief", { role: "chief" });
+    const lead = yield* hire("Lead");
+    const painter = yield* hire("Painter");
+    const tester = yield* hire("Tester");
+    yield* hire("Clerk", { projectId: "project:admin" });
+    const before = yield* places;
+
+    const raised = yield* move(lead, { role: "chief" });
+    assert.strictEqual(raised.alsoMoved?.id, chief.id);
+    assert.deepStrictEqual(yield* places, {
+      ...before,
+      Lead: "chief in project:scratch",
+      Chief: "master in project:test",
+    });
+    yield* move(chief, { role: "chief" });
+    assert.deepStrictEqual(yield* places, before);
+
+    // Told only where to go, it pushes nobody out there, and the team it led gets a new captain.
+    const sent = yield* move(lead, { projectId: "project:admin" });
+    assert.strictEqual(sent.alsoMoved?.id, painter.id);
+    assert.deepStrictEqual(yield* places, {
+      ...before,
+      Lead: "teammate in project:admin",
+      Painter: "master in project:test",
+    });
+    const alone = yield* move(tester, { projectId: "project:new" });
+    assert.strictEqual(alone.bot.role, "master");
+    assert.isUndefined(alone.alsoMoved);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a bot leaves its project once nothing there waits for it", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const hire = (name: string, input: Record<string, unknown> = {}) =>
+      decodeCreate({ name, projectId, ...input }).pipe(
+        Effect.flatMap(service.create),
+        Effect.map(({ bot }) => bot),
+      );
+    const move = (bot: Bot, place: Record<string, unknown>) =>
+      decodeUpdate({ id: bot.id, ...place }).pipe(Effect.orDie, Effect.flatMap(service.update));
+    const refusal = (bot: Bot, place: Record<string, unknown>) =>
+      Effect.map(Effect.flip(move(bot, place)), ({ botId, reason }) => ({ botId, reason }));
+    const chief = yield* hire("Chief", { role: "chief" });
+    const lead = yield* hire("Lead");
+    const painter = yield* hire("Painter");
+    const { task } = yield* enqueue(service, lead.id, "rebuild the page");
+    const elsewhere = { projectId: "project:admin" };
+    assert.deepStrictEqual(yield* refusal(lead, elsewhere), { botId: lead.id, reason: "busy" });
+    // To trade places the master would have to take over a project, and this one in the middle.
+    assert.deepStrictEqual(yield* refusal(chief, { role: "master", projectId }), {
+      botId: lead.id,
+      reason: "busy",
+    });
+
+    yield* service.delegateTask({
+      targetBotId: painter.id,
+      prompt: "draw the header",
+      kind: "task",
+      sourceBotId: lead.id,
+      sourceTaskId: task.id,
+    });
+    yield* sql`UPDATE bot_tasks SET status = 'done' WHERE task_id = ${task.id}`;
+    assert.deepStrictEqual(yield* refusal(lead, elsewhere), { botId: lead.id, reason: "busy" });
+    // Within the project everything stays where it is, so places there change at any time.
+    yield* move(painter, { role: "master" });
+    yield* move(lead, { role: "master" });
+
+    // Archived, the painter starts nothing any more, so nobody waits for it.
+    yield* move(painter, { archived: true });
+    assert.strictEqual((yield* move(lead, elsewhere)).bot.projectId, "project:admin");
+
+    // A swarm goes on in the project it began in, and everyone who is part of it with it.
+    const tester = yield* hire("Tester", elsewhere);
+    yield* sql`
+      INSERT INTO live_swarms (swarm_id, bot_id, status, payload_json, created_at)
+      VALUES ('swarm-1', ${lead.id}, 'running', '{}', '2026-01-01T00:00:00.000Z')
+    `;
+    yield* sql`
+      INSERT INTO live_swarm_rows (swarm_id, kind, row_id, payload_json)
+      VALUES ('swarm-1', 'member', 'tester', json_object('state', 'working', 'botId', ${tester.id}))
+    `;
+    for (const { id: botId } of [lead, tester]) {
+      const error = yield* Effect.flip(service.update({ id: botId, projectId }));
+      assert.deepStrictEqual(
+        { botId: error.botId, reason: error.reason },
+        { botId, reason: "busy" },
+      );
+    }
+    yield* sql`UPDATE live_swarms SET status = 'stopped'`;
+    assert.strictEqual((yield* move(tester, { projectId })).bot.projectId, projectId);
   }).pipe(Effect.provide(serviceLayer)),
 );
 

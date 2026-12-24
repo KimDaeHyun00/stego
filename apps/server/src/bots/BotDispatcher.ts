@@ -865,7 +865,11 @@ const make = Effect.gen(function* () {
 
     if (candidateThreadId !== undefined) {
       const shell = yield* usableShell(bot, candidateThreadId);
-      if (shell !== undefined) {
+      // A bot that moved to another project starts afresh there, in that project's folder.
+      if (
+        shell !== undefined &&
+        (inheritedThreadId !== undefined || shell.projectId === bot.projectId)
+      ) {
         // Bind before dispatch: if the server exits after accepting the message, recovery can
         // resume the same thread instead of losing the only durable pointer to it.
         if (task.threadId === null) yield* assignThread(task, candidateThreadId);

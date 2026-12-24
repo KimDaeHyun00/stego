@@ -187,11 +187,15 @@ export class BotService extends Context.Service<
   }
 >()("stego/bots/BotService") {}
 
-function botError(message: string, input?: { botId?: BotId; taskId?: BotTaskId; cause?: unknown }) {
+function botError(
+  message: string,
+  input?: { botId?: BotId; taskId?: BotTaskId; reason?: "busy"; cause?: unknown },
+) {
   return new BotError({
     message,
     ...(input?.botId === undefined ? {} : { botId: input.botId }),
     ...(input?.taskId === undefined ? {} : { taskId: input.taskId }),
+    ...(input?.reason === undefined ? {} : { reason: input.reason }),
     ...(input?.cause === undefined ? {} : { cause: input.cause }),
   });
 }
@@ -505,8 +509,8 @@ const make = Effect.gen(function* () {
   // the seat asks the sitting bot to step down in the same write, rather than failing on them.
   const clearSeat = (bot: Pick<Bot, "id" | "role" | "projectId">, now: string) =>
     bot.role === "teammate"
-      ? Effect.void
-      : sql`
+      ? Effect.succeed([])
+      : sql<{ readonly bot_id: string }>`
           UPDATE bots
           SET role = 'teammate',
               updated_at = ${now}
@@ -514,16 +518,70 @@ const make = Effect.gen(function* () {
             AND (role = 'chief' OR project_id = ${bot.projectId})
             AND archived_at IS NULL
             AND bot_id <> ${bot.id}
+          RETURNING bot_id
         `;
+
+  const scratchProjectId = managedFolders.ensureScratchProject.pipe(
+    Effect.map(({ projectId }) => projectId),
+    // Scratch errors are built for the user, so their messages carry through.
+    Effect.mapError((cause) => botError(cause.message, { cause })),
+  );
+
+  // What a bot has to finish belongs to the project it is in: its own turns, whatever it handed
+  // on, however far down, a bot it asked the owner for, and a swarm it is part of.
+  const findBusy = Effect.fn("BotService.findBusy")(function* (ids: ReadonlyArray<string>) {
+    const rows = yield* sql<{ readonly bot_id: string; readonly name: string }>`
+      WITH RECURSIVE unfinished(task_id) AS (
+        SELECT t.task_id
+        FROM bot_tasks t
+        JOIN bots b ON b.bot_id = t.bot_id
+        WHERE t.status IN ('planning', 'active')
+          -- An archived bot starts none of these, so nobody waits for them.
+          OR (t.status IN ('queued', 'awaiting_approval', 'reviewing') AND b.archived_at IS NULL)
+        UNION
+        SELECT json_extract(hire_json, '$.forTaskId')
+        FROM bot_suggestions
+        WHERE status = 'pending' AND hire_json IS NOT NULL
+        UNION
+        SELECT a.delegated_by_task_id
+        FROM unfinished
+        JOIN bot_tasks t ON t.task_id = unfinished.task_id
+        JOIN bot_tasks a ON a.task_id = COALESCE(t.continues_task_id, t.task_id)
+        WHERE a.delegated_by_task_id IS NOT NULL
+      )
+      SELECT b.bot_id, b.name
+      FROM bots b
+      WHERE ${sql.in("b.bot_id", ids)}
+        AND (
+          EXISTS (
+            SELECT 1
+            FROM unfinished
+            JOIN bot_tasks t ON t.task_id = unfinished.task_id
+            WHERE t.bot_id = b.bot_id
+          )
+          OR EXISTS (
+            SELECT 1
+            FROM live_swarms swarm
+            LEFT JOIN live_swarm_rows member
+              ON member.swarm_id = swarm.swarm_id
+              AND member.kind = 'member'
+              AND json_extract(member.payload_json, '$.state') IS NOT 'retired'
+            WHERE swarm.status IN ('planning', 'awaiting_approval', 'running')
+              AND b.bot_id IN (swarm.bot_id, json_extract(member.payload_json, '$.botId'))
+          )
+        )
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load the bots' work.", { cause })),
+    );
+    return rows[0];
+  });
 
   const addBot = Effect.fn("BotService.addBot")(function* (input: BotCreateInput) {
     const projectId =
       // The chief stands over every project, so it lives in none of them.
-      (input.role === "chief" ? undefined : input.projectId) ??
-      (yield* managedFolders.ensureScratchProject.pipe(
-        // Scratch errors are built for the user, so their messages carry through.
-        Effect.mapError((cause) => botError(cause.message, { cause })),
-      )).projectId;
+      (input.role === "chief" ? undefined : input.projectId) ?? (yield* scratchProjectId);
     const id = BotId.make(`bot:${yield* newUuid("Could not generate bot id.")}`);
     const avatarSeedBytes = yield* random
       .randomBytes(8)
@@ -633,31 +691,40 @@ const make = Effect.gen(function* () {
         : input.archived
           ? (existing.archivedAt ?? now)
           : null;
-    let role = input.role ?? existing.role;
-    if (
-      existing.archivedAt !== null &&
-      archivedAt === null &&
-      role !== "teammate" &&
-      input.role !== "master"
-    ) {
-      // Unarchiving a former master, or a former chief, while another bot already has the seat
-      // must not dead-end: the returning bot steps down to teammate. Passing `role: "master"`
-      // explicitly still hands the project over in this same write.
-      const sitting = yield* sql<{ readonly bot_id: string }>`
-        SELECT bot_id
-        FROM bots
-        WHERE role = ${role}
-          AND (role = 'chief' OR project_id = ${existing.projectId})
-          AND archived_at IS NULL
-          AND bot_id <> ${existing.id}
-      `.pipe(
-        NodeSqliteClient.readOnly,
-        Effect.mapError((cause) =>
-          botError("Could not load project master.", { botId: existing.id, cause }),
-        ),
-      );
-      if (sitting.length > 0) {
-        role = "teammate";
+    const projectId =
+      input.role === "chief" ? yield* scratchProjectId : (input.projectId ?? existing.projectId);
+    const moves = projectId !== existing.projectId;
+    const returns = existing.archivedAt !== null && archivedAt === null;
+    const seat = input.role ?? (moves ? "master" : existing.role);
+    const sitting =
+      (moves || returns) && seat !== "teammate"
+        ? yield* sql<{ readonly bot_id: string }>`
+            SELECT bot_id
+            FROM bots
+            WHERE role = ${seat}
+              AND (role = 'chief' OR project_id = ${projectId})
+              AND archived_at IS NULL
+              AND bot_id <> ${existing.id}
+          `.pipe(
+            NodeSqliteClient.readOnly,
+            Effect.mapError((cause) =>
+              botError("Could not load project master.", { botId: existing.id, cause }),
+            ),
+          )
+        : [];
+    // Unarchiving a former master, or a former chief, while another bot already has the seat must
+    // not dead-end: the returning bot steps down to teammate, and so does one that is only sent to
+    // another project. Passing the role explicitly still takes the seat in this same write.
+    const role = input.role === undefined && sitting.length > 0 ? "teammate" : seat;
+    if (moves) {
+      // Whoever has to leave the seat trades places, so it changes its project as well.
+      const leaving = role === seat ? sitting.map((row) => row.bot_id) : [];
+      const busy = yield* findBusy([existing.id, ...leaving]);
+      if (busy !== undefined) {
+        return yield* botError(
+          `${busy.name} still has work to finish in its project. Move it when that is done.`,
+          { botId: BotId.make(busy.bot_id), reason: "busy" },
+        );
       }
     }
     // Rescheduling is wall-clock absolute, so recomputing on any settings write is idempotent:
@@ -695,6 +762,7 @@ const make = Effect.gen(function* () {
           : input.purpose.trim().length > 0
             ? input.purpose.trim()
             : DEFAULT_BOT_PURPOSE,
+      projectId,
       role,
       modelSelection:
         input.modelSelection === undefined ? existing.modelSelection : input.modelSelection,
@@ -710,15 +778,16 @@ const make = Effect.gen(function* () {
       updatedAt: now,
       archivedAt,
     };
-    const rows = yield* sql
+    const { alsoMoved, rows } = yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          if (bot.archivedAt === null) yield* clearSeat(bot, now);
-          return yield* sql<{ readonly bot_id: string }>`
+          const [stoodUp] = bot.archivedAt === null ? yield* clearSeat(bot, now) : [];
+          const rows = yield* sql<{ readonly bot_id: string }>`
           UPDATE bots
           SET name = ${bot.name},
               purpose = ${bot.purpose},
               avatar_hue = COALESCE(${input.avatarHue ?? null}, avatar_hue),
+              project_id = ${bot.projectId},
               role = ${bot.role},
               model_selection_json = ${bot.modelSelection === null ? null : encodeModelSelectionJson(bot.modelSelection)},
               review_model_selection_json = ${encodeOptionalModelSelectionJson(bot.reviewModelSelection)},
@@ -733,6 +802,36 @@ const make = Effect.gen(function* () {
           WHERE bot_id = ${bot.id}
           RETURNING bot_id
         `;
+          // An archived bot had no place that somebody could take over.
+          if (existing.archivedAt !== null) return { alsoMoved: stoodUp, rows };
+          if (stoodUp !== undefined) {
+            yield* sql`
+              UPDATE bots
+              SET role = ${existing.role}, project_id = ${existing.projectId}
+              WHERE bot_id = ${stoodUp.bot_id}
+            `;
+            return { alsoMoved: stoodUp, rows };
+          }
+          if (existing.role !== "master" || !(moves || role === "chief")) {
+            return { alsoMoved: undefined, rows };
+          }
+          // A captain that leaves its team hands it to whoever has been there longest, because the
+          // master reaches a project only through its captain.
+          const [next] = yield* sql<{ readonly bot_id: string }>`
+            UPDATE bots
+            SET role = 'master', updated_at = ${now}
+            WHERE bot_id = (
+              SELECT bot_id
+              FROM bots
+              WHERE project_id = ${existing.projectId}
+                AND role = 'teammate'
+                AND archived_at IS NULL
+              ORDER BY created_at ASC, bot_id ASC
+              LIMIT 1
+            )
+            RETURNING bot_id
+          `;
+          return { alsoMoved: next, rows };
         }),
       )
       .pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
@@ -746,7 +845,12 @@ const make = Effect.gen(function* () {
       yield* dispatcher.wake(bot.id);
     }
     yield* changeEvents.notify;
-    return { bot } satisfies BotMutationResult;
+    return {
+      bot,
+      ...(alsoMoved === undefined
+        ? {}
+        : { alsoMoved: yield* loadBot(BotId.make(alsoMoved.bot_id)) }),
+    } satisfies BotMutationResult;
   });
 
   const listTasks: BotService["Service"]["listTasks"] = Effect.fn("BotService.listTasks")(

@@ -248,6 +248,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   liveSwarms: Schema.optionalKey(Schema.Boolean),
   /** Knows the `chief` role, one master bot over every project; older servers refuse to create it. */
   botChief: Schema.optionalKey(Schema.Boolean),
+  /** `bots.update` changes a bot's project and seats a master; older servers ignore the project. */
+  botPlaces: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */
   wsAckWindow: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });

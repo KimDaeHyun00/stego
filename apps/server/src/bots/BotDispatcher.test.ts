@@ -1009,6 +1009,54 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("a bot that moved to another project starts afresh in that project's folder", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: "Hello.",
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const { bot } = yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      );
+      const talk = Effect.fn(function* () {
+        yield* enqueue(bots, { botId: bot.id, prompt: "hello", kind: "chat" });
+        yield* dispatcher.drain;
+      });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* talk();
+      yield* talk();
+      assert.strictEqual((yield* Ref.get(sends)).length, 1);
+
+      const elsewhere = ProjectId.make("project:elsewhere");
+      yield* bots.update({ id: bot.id, projectId: elsewhere });
+      yield* talk();
+      assert.deepStrictEqual(
+        (yield* Ref.get(launches)).map((launch) => launch.projectId),
+        [projectId, elsewhere],
+      );
+      assert.strictEqual((yield* Ref.get(sends)).length, 1);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("a tightened permission mode is enforced on the reused execution thread", () =>
   Effect.gen(function* () {
     const baseDir = yield* makeTempBaseDir();
