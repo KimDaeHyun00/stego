@@ -224,7 +224,7 @@ export const hiddenFromSubagents = (): boolean => {
 export const hiddenFromNonBotThreads = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread?.botId === undefined;
+  return scope?.thread?.botId !== undefined;
 };
 
 /**

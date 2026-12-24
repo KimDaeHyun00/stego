@@ -64,6 +64,31 @@ it.effect("refuses thread-owned capabilities to a caller signed in from outside 
   });
 });
 
+it.effect("offers the bot tools to a bot's own thread and to nobody else", () => {
+  const shownTo = (thread: McpInvocationContext.McpThreadCaller | undefined) =>
+    Effect.sync(McpInvocationContext.hiddenFromNonBotThreads).pipe(
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        environmentId: EnvironmentId.make("environment-1"),
+        requestNamespace: "caller",
+        thread,
+        client: undefined,
+        capabilities: new Set(["orchestration"] as const),
+        issuedAt: 1,
+      }),
+    );
+  const thread = {
+    threadId: ThreadId.make("thread-1"),
+    providerSessionId: "provider-session-1",
+    providerInstanceId: ProviderInstanceId.make("codex"),
+  };
+
+  return Effect.gen(function* () {
+    expect(yield* shownTo({ ...thread, botId: "bot-1" })).toBe(true);
+    expect(yield* shownTo(thread)).toBe(false);
+    expect(yield* shownTo(undefined)).toBe(false);
+  });
+});
+
 it("acts at an administrator's ceiling for a client approved above it", () => {
   const scope = (
     access: McpInvocationContext.McpClientCaller["access"],
