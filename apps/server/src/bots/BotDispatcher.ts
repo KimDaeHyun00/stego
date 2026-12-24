@@ -54,6 +54,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   renderBotPreamble,
+  type BotPreambleGuardrailNote,
   type BotPreambleReviewFeedback,
   type BotPreambleTeammate,
   type BotTaskProvenance,
@@ -68,6 +69,116 @@ const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
 // A reviewer and its writer disagree at most this many times before the task closes as it is:
 // beyond that the loop burns tokens on taste, and the owner reads the open question instead.
 const MAX_REVIEW_ROUNDS = 2;
+export const BOT_MEMORY_L0_MAX_LINES = 60;
+export const BOT_MEMORY_L0_MAX_BYTES = 1_536;
+const BOT_GUARDRAIL_MAX_BYTES = 1_024;
+const BOT_MEMORY_L0_TRUNCATED_MARKER =
+  "... [L0 memory index truncated; inspect MEMORY.md in bot home for full notes]";
+
+function sliceUtf8ToBytes(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (Buffer.byteLength(text.slice(0, mid), "utf8") <= maxBytes) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
+  }
+  let end = low;
+  const lastCode = end > 0 ? text.charCodeAt(end - 1) : 0;
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, Math.max(0, end));
+}
+
+function trimLineToBytes(line: string, maxBytes: number): string {
+  if (Buffer.byteLength(line, "utf8") <= maxBytes) return line;
+  if (maxBytes <= 3) return sliceUtf8ToBytes(line, maxBytes);
+  return `${sliceUtf8ToBytes(line, maxBytes - 3).trimEnd()}...`;
+}
+
+/** Compresses MEMORY.md into a normalized L0 index bounded to <= 60 lines and <= 1.5KB. */
+export function compactBotMemoryIndex(rawMemory: string): string {
+  const normalizedLines: Array<string> = [];
+  let previousBlank = false;
+  for (const rawLine of rawMemory.replace(/\r\n?/g, "\n").split("\n")) {
+    const line = rawLine.trimEnd();
+    if (line.trim().length === 0) {
+      if (normalizedLines.length > 0 && !previousBlank) {
+        normalizedLines.push("");
+        previousBlank = true;
+      }
+      continue;
+    }
+    normalizedLines.push(line);
+    previousBlank = false;
+  }
+  while (normalizedLines.length > 0 && normalizedLines.at(-1) === "") {
+    normalizedLines.pop();
+  }
+  if (normalizedLines.length === 0) return "";
+
+  const normalized = normalizedLines.join("\n");
+  if (
+    normalizedLines.length <= BOT_MEMORY_L0_MAX_LINES &&
+    Buffer.byteLength(normalized, "utf8") <= BOT_MEMORY_L0_MAX_BYTES
+  ) {
+    return normalized;
+  }
+
+  // Prefer markdown headings and concise bullets while dropping trailing prose overflow.
+  const compactedLines = normalizedLines
+    .filter((line) => line.length > 0 && line !== "[memory truncated]")
+    .map((line) => {
+      const compact = line.replace(/\s+/g, " ").trim();
+      return trimLineToBytes(compact, compact.startsWith("#") ? 120 : 180);
+    });
+
+  const markerBytes = Buffer.byteLength(BOT_MEMORY_L0_TRUNCATED_MARKER, "utf8");
+  const maxBodyLines = Math.max(1, BOT_MEMORY_L0_MAX_LINES - 1);
+  const maxBodyBytes = Math.max(0, BOT_MEMORY_L0_MAX_BYTES - markerBytes - 1);
+  const selected: Array<string> = [];
+  let usedBytes = 0;
+
+  for (const line of compactedLines) {
+    if (selected.length >= maxBodyLines) break;
+    const sepBytes = selected.length === 0 ? 0 : 1;
+    const remaining = maxBodyBytes - usedBytes - sepBytes;
+    if (remaining <= 0) break;
+    const fitted =
+      Buffer.byteLength(line, "utf8") <= remaining ? line : trimLineToBytes(line, remaining);
+    if (fitted.length === 0) break;
+    selected.push(fitted);
+    usedBytes += sepBytes + Buffer.byteLength(fitted, "utf8");
+  }
+
+  selected.push(BOT_MEMORY_L0_TRUNCATED_MARKER);
+  return selected.join("\n");
+}
+
+function boundGuardrailNotesBytes(
+  notes: ReadonlyArray<BotPreambleGuardrailNote>,
+  maxBytes = BOT_GUARDRAIL_MAX_BYTES,
+): ReadonlyArray<BotPreambleGuardrailNote> {
+  if (notes.length === 0) return notes;
+  const bounded: Array<BotPreambleGuardrailNote> = [];
+  let usedBytes = 0;
+  for (const note of notes) {
+    const remaining = maxBytes - usedBytes;
+    if (remaining < 24 && bounded.length > 0) break;
+    const summary = trimLineToBytes(note.summary, remaining);
+    const bytes = Buffer.byteLength(summary, "utf8");
+    if (bytes === 0 || usedBytes + bytes > maxBytes) break;
+    bounded.push({ ...note, summary });
+    usedBytes += bytes;
+  }
+  return bounded;
+}
 
 export class BotDispatcher extends Context.Service<
   BotDispatcher,
@@ -804,13 +915,16 @@ const make = Effect.gen(function* () {
         : [];
     const guardrailNotes =
       task.kind === "task"
-        ? yield* guardrails
-            .selectForTask({
-              projectId: bot.projectId,
-              prompt: task.prompt,
-              excludeTaskId: task.id,
-            })
-            .pipe(Effect.orElseSucceed(() => []))
+        ? boundGuardrailNotesBytes(
+            yield* guardrails
+              .selectForTask({
+                projectId: bot.projectId,
+                prompt: task.prompt,
+                excludeTaskId: task.id,
+                maxTotalChars: BOT_GUARDRAIL_MAX_BYTES,
+              })
+              .pipe(Effect.orElseSucceed(() => [])),
+          )
         : [];
     const swarmNote =
       bot.role === "master" && task.kind !== "review"
@@ -825,7 +939,7 @@ const make = Effect.gen(function* () {
       bot,
       task: inputTask,
       homeDir,
-      memory,
+      memory: compactBotMemoryIndex(memory),
       platform,
       mode,
       approvedPlan: mode === "execute" ? task.plan : null,

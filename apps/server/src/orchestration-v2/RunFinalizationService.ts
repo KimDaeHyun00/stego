@@ -1,4 +1,6 @@
 import { CheckpointScopeId, ProjectId, RunId, ThreadId } from "@stego-dev/contracts";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
@@ -7,6 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -68,7 +71,36 @@ const make = Effect.gen(function* () {
   const checkpointCapture = yield* CheckpointCapture.CheckpointCaptureServiceV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const observer = yield* RunFinalizationObserver;
+  const projectMemory = yield* Effect.serviceOption(ProjectMemoryService.ProjectMemoryService);
   const refreshes = yield* FiberSet.make<void>();
+
+  const recordRunMemory = Effect.fn("RunFinalizationService.recordRunMemory")(function* (
+    memory: ProjectMemoryService.ProjectMemoryServiceShape,
+    input: { readonly threadId: ThreadId; readonly runId: RunId },
+  ) {
+    const records = yield* projections
+      .getThreadRecords(input.threadId, ["runs", "turnItems"], {
+        includeLatestRun: true,
+        turnItemRunIds: [input.runId],
+      })
+      .pipe(NodeSqliteClient.readOnly);
+    const run = records.runs.find((candidate) => candidate.id === input.runId);
+    const runStatus =
+      run?.status === "completed" ||
+      run?.status === "failed" ||
+      run?.status === "interrupted" ||
+      run?.status === "cancelled" ||
+      run?.status === "rolled_back"
+        ? run.status
+        : "completed";
+    yield* memory.recordTurnOutcome({
+      projectId: records.thread.projectId,
+      threadId: input.threadId,
+      runId: input.runId,
+      runStatus,
+      turnItems: records.turnItems,
+    });
+  });
 
   const finalize: RunFinalizationService["Service"]["finalize"] = Effect.fn(
     "RunFinalizationService.finalize",
@@ -99,6 +131,20 @@ const make = Effect.gen(function* () {
               cause,
             }),
         }),
+        FiberSet.run(refreshes),
+      );
+    }
+    if (Option.isSome(projectMemory)) {
+      // Tier-0 extraction runs off the hot path so recording failures or latency never affect turns.
+      yield* recordRunMemory(projectMemory.value, input).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("Failed to record project memory after run finalization", {
+              ...input,
+              cause,
+            }),
+        ),
         FiberSet.run(refreshes),
       );
     }

@@ -73,6 +73,8 @@ const fileFingerprint = (source: ReviewDiffPreviewSource | undefined, file: Revi
   source?.files?.find((stat) => stat.path === file.path && stat.previousPath === file.previousPath)
     ?.fingerprint;
 
+export const REVIEW_USER_REFRESHES_IDLE_TTL_MS = 15 * 60_000;
+
 export function createReviewEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
   options: {
@@ -80,11 +82,20 @@ export function createReviewEnvironmentAtoms<R, E>(
       ReviewDiffPreviewInput,
       ReviewDiffPreviewResult
     >;
+    readonly userRefreshesIdleTtlMs?: number;
   } = {},
 ) {
   const patchReads = Semaphore.makeUnsafe(4);
-  // Kept alive so a swept node does not reset the count and fake a Refresh.
-  const userRefreshes = Atom.family((_previewKey: string) => Atom.make(0).pipe(Atom.keepAlive));
+  const userRefreshesIdleTtlMs =
+    options.userRefreshesIdleTtlMs ?? REVIEW_USER_REFRESHES_IDLE_TTL_MS;
+  // Retained while a review panel stays mounted and across short reopens; idle TTL prevents
+  // unbounded soak growth once comparisons are closed.
+  const userRefreshes = Atom.family((_previewKey: string) =>
+    Atom.make(0).pipe(
+      Atom.setIdleTTL(userRefreshesIdleTtlMs),
+      Atom.withLabel("environment-data:review:user-refreshes"),
+    ),
+  );
   const previewKey = (target: { readonly environmentId: string; readonly input: unknown }) =>
     JSON.stringify([target.environmentId, target.input]);
   const diffFileScheduler = createAtomCommandScheduler();
@@ -153,8 +164,9 @@ export function createReviewEnvironmentAtoms<R, E>(
         return 0;
       }
       let { checked, revision } = previous;
-      // A user Refresh re-reads every loaded patch once its preview settles.
-      let userRefreshPending = previous.userRefreshPending || refreshes !== previous.userRefreshes;
+      // A user Refresh re-reads every loaded patch once its preview settles. Comparing with `>`
+      // keeps an idle-TTL reset back to 0 from faking a Refresh.
+      let userRefreshPending = previous.userRefreshPending || refreshes > previous.userRefreshes;
       // A failed refresh keeps its last value, which was already checked.
       const settled = result.waiting ? undefined : latest;
       if (settled !== undefined && settled !== checked) {

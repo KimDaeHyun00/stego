@@ -1,52 +1,41 @@
 import type { ScopedThreadRef } from "@stego-dev/contracts";
-import { useEffect, useRef } from "react";
+import { useEffect, type PointerEvent as ReactPointerEvent } from "react";
 
-import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadStateAtom } from "~/state/threads";
-
-const INTENT_DELAY_MS = 150;
-// A tap leaves the row before its click opens the thread, so the hold outlives the pointer.
-const RELEASE_DELAY_MS = 1_000;
+import {
+  cancelThreadIntentPrefetch,
+  scheduleThreadIntentPrefetch,
+  triggerThreadIntentPrefetch,
+} from "~/state/threadIntentPrefetch";
 
 /**
- * Loads a thread's detail once the pointer rests on its row, or at pointerdown, so the click
- * renders the timeline in its first frame instead of an empty one. The opened thread holds its own
- * subscription, so the row lets go soon after the pointer leaves.
+ * Prefetches a thread's read-only HTTP snapshot after an 80ms hover/focus intent
+ * delay without opening a WebSocket subscription.
  */
 export function useThreadIntentPrefetch(threadRef: ScopedThreadRef) {
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const release = useRef<(() => void) | null>(null);
-  const stop = () => {
-    clearTimeout(timer.current);
-    release.current?.();
-    release.current = null;
-  };
-  const start = () => {
-    clearTimeout(timer.current);
-    if (release.current !== null) return;
-    release.current = appAtomRegistry.mount(
-      environmentThreadStateAtom(threadRef.environmentId, threadRef.threadId),
-    );
-  };
-  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- releases a held thread subscription when the row unmounts
+  const { environmentId, threadId } = threadRef;
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- cancels a pending intent timer when the row unmounts or changes target
   useEffect(
     () => () => {
-      clearTimeout(timer.current);
-      release.current?.();
-      release.current = null;
+      cancelThreadIntentPrefetch({ environmentId, threadId });
     },
-    [],
+    [environmentId, threadId],
   );
   return {
-    onPointerEnter: (event: React.PointerEvent) => {
+    onPointerEnter: (event: ReactPointerEvent) => {
       if (event.pointerType !== "mouse") return;
-      clearTimeout(timer.current);
-      timer.current = setTimeout(start, release.current === null ? INTENT_DELAY_MS : 0);
+      scheduleThreadIntentPrefetch({ environmentId, threadId });
     },
     onPointerLeave: () => {
-      clearTimeout(timer.current);
-      if (release.current !== null) timer.current = setTimeout(stop, RELEASE_DELAY_MS);
+      cancelThreadIntentPrefetch({ environmentId, threadId });
     },
-    onPointerDown: start,
+    onFocus: () => {
+      scheduleThreadIntentPrefetch({ environmentId, threadId });
+    },
+    onBlur: () => {
+      cancelThreadIntentPrefetch({ environmentId, threadId });
+    },
+    onPointerDown: () => {
+      triggerThreadIntentPrefetch({ environmentId, threadId });
+    },
   };
 }

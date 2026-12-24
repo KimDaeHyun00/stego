@@ -84,8 +84,10 @@ import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotLookAroundService from "../bots/BotLookAroundService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { isCodexSharedAppServerPrewarmer } from "./Adapters/CodexAdapterV2.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
@@ -209,8 +211,10 @@ const composeMemoryPressureBeforeTrimHooks = (
     }
   });
 
-// Central memory-pressure trim hub: drains SQLite caches and inactive terminal histories before GC.
-// Subsystems built above the runtime layer (e.g. ServerBrowser) attach via `registerBeforeTrimHook`.
+const layerProjectMemoryServiceProvided = ProjectMemoryService.layer;
+
+// Central memory-pressure trim hub: drains SQLite caches, project memory LRU, prewarmed Codex,
+// and inactive terminal histories before GC. Subsystems above runtime attach via registerBeforeTrimHook.
 const layerMemoryPressureTrimmerProvided = Layer.unwrap(
   Effect.gen(function* () {
     const hooks: Array<MemoryPressureBeforeTrimEntry> = [];
@@ -225,6 +229,16 @@ const layerMemoryPressureTrimmerProvided = Layer.unwrap(
           ),
       });
     }
+    const projectMemoryOption = yield* Effect.serviceOption(
+      ProjectMemoryService.ProjectMemoryService,
+    );
+    if (Option.isSome(projectMemoryOption)) {
+      const projectMemory = projectMemoryOption.value;
+      hooks.push({
+        name: "project-memory",
+        run: () => projectMemory.trimCache,
+      });
+    }
     const terminalManagerOption = yield* Effect.serviceOption(TerminalManager.TerminalManager);
     if (
       Option.isSome(terminalManagerOption) &&
@@ -236,11 +250,49 @@ const layerMemoryPressureTrimmerProvided = Layer.unwrap(
         run: () => trimInactiveHistory(),
       });
     }
+    const adapterRegistryOption = yield* Effect.serviceOption(
+      ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    );
+    if (Option.isSome(adapterRegistryOption)) {
+      const adapterRegistry = adapterRegistryOption.value;
+      hooks.push({
+        name: "codex-prewarm",
+        run: ({ aggressive }) =>
+          aggressive
+            ? adapterRegistry.list().pipe(
+                Effect.flatMap((instanceIds) =>
+                  Effect.forEach(
+                    instanceIds,
+                    (instanceId) =>
+                      adapterRegistry.get(instanceId).pipe(
+                        Effect.flatMap((adapter) =>
+                          isCodexSharedAppServerPrewarmer(adapter)
+                            ? adapter.releasePrewarmedAppServer()
+                            : Effect.void,
+                        ),
+                        Effect.ignore,
+                      ),
+                    { discard: true },
+                  ),
+                ),
+                Effect.ignore,
+              )
+            : Effect.void,
+      });
+    }
     return MemoryPressureTrimmer.layerWithOptions({
       onBeforeTrim: composeMemoryPressureBeforeTrimHooks(hooks),
     });
   }),
-).pipe(Layer.provide(layerProviderSessionManagerProvided));
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerProviderSessionManagerProvided,
+      layerProjectMemoryServiceProvided,
+      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+    ),
+  ),
+);
 
 const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStore.layer, layerProviderSessionManagerProvided)),
@@ -268,6 +320,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerEventSink,
       IdAllocator.layer,
       BotTaskInputs.layer,
+      layerProjectMemoryServiceProvided,
       ProjectionStore.layer,
       layerProviderSessionManagerProvided,
       layerProviderAuthServiceProvided,
@@ -318,7 +371,13 @@ const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pip
   ),
 );
 const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
-  Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerCheckpointCaptureServiceProvided,
+      ProjectionStore.layer,
+      layerProjectMemoryServiceProvided,
+    ),
+  ),
 );
 
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
@@ -603,6 +662,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProviderContinuationWorkerProvided,
+  layerProjectMemoryServiceProvided,
   layerMemoryPressureTrimmerProvided,
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,

@@ -7,10 +7,14 @@ import {
   type RunId,
   type ThreadId,
 } from "@stego-dev/contracts";
+import * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -27,6 +31,7 @@ export const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const projectMemory = yield* Effect.serviceOption(ProjectMemoryService.ProjectMemoryService);
   const lastTriggeredByThread = new Map<ThreadId, AutoCompactHistoryGuard>();
 
   const compactIfOverLimit = Effect.fn("AutoCompactService.compactIfOverLimit")(
@@ -101,6 +106,39 @@ export const make = Effect.gen(function* () {
         providerThreadId: decision.providerThreadId,
         lastTriggeredAtTokens: decision.usedTokens,
       });
+
+      if (Option.isSome(projectMemory)) {
+        const runTurnItems = yield* projections
+          .getThreadRecords(threadId, ["turnItems"], { turnItemRunIds: [decision.runId] })
+          .pipe(
+            Effect.map((result) => result.turnItems),
+            Effect.orElseSucceed(() => records.turnItems),
+          );
+        yield* projectMemory.value
+          .recordPreCompactionSnapshot({
+            projectId: records.thread.projectId,
+            threadId,
+            runId: decision.runId,
+            trigger: "auto_compaction",
+            threadTitle: records.thread.title,
+            messages: records.messages,
+            turnItems: runTurnItems,
+            usedTokens: decision.usedTokens,
+          })
+          .pipe(
+            Effect.timeoutOption(Duration.millis(500)),
+            Effect.catchCauseIf(
+              (cause) => !Cause.hasInterruptsOnly(cause),
+              (cause) =>
+                Effect.logWarning("pre-compaction project memory snapshot skipped", {
+                  threadId,
+                  runId: decision.runId,
+                  cause,
+                }),
+            ),
+            Effect.asVoid,
+          );
+      }
 
       yield* orchestrator.dispatch({
         type: "message.dispatch",

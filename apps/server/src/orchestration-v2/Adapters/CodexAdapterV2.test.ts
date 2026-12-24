@@ -52,6 +52,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Sink from "effect/Sink";
@@ -12816,4 +12817,186 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       ),
     );
   });
+});
+
+describe("CodexAdapterV2 shared app-server prewarming", () => {
+  const makePrewarmHarness = (options?: {
+    readonly memoryHold?: () => boolean;
+    readonly prewarmIdleTtl?: "60 seconds" | "5 seconds";
+    readonly enabled?: boolean;
+  }) =>
+    Effect.gen(function* () {
+      let openCount = 0;
+      let closedCount = 0;
+      let initializeCount = 0;
+      let initializedNotifyCount = 0;
+      const firstClosed = yield* Deferred.make<void>();
+      const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        settings: { ...DEFAULT_CODEX_SETTINGS, enabled: options?.enabled ?? true },
+        environment: {},
+        readHostPressureDetails: () => ({ memoryHold: options?.memoryHold?.() ?? false }),
+        ...(options?.prewarmIdleTtl === undefined
+          ? {}
+          : { prewarmIdleTtl: options.prewarmIdleTtl }),
+        clientFactory: {
+          open: () =>
+            Effect.gen(function* () {
+              openCount += 1;
+              const terminated = yield* Deferred.make<void>();
+              yield* Effect.addFinalizer(() =>
+                Effect.sync(() => {
+                  closedCount += 1;
+                }).pipe(
+                  Effect.andThen(Deferred.succeed(terminated, undefined)),
+                  Effect.andThen(Deferred.succeed(firstClosed, undefined)),
+                ),
+              );
+              return {
+                request: (method: string) => {
+                  if (method === "initialize") {
+                    initializeCount += 1;
+                    return Effect.succeed({ userAgent: "codex-cli/0.172.0" }) as never;
+                  }
+                  if (method === "config/read") {
+                    return Effect.succeed({ config: {}, origins: {} }) as never;
+                  }
+                  return Effect.succeed({}) as never;
+                },
+                notify: (method: string) => {
+                  if (method === "initialized") initializedNotifyCount += 1;
+                  return Effect.void;
+                },
+                awaitTermination: Deferred.await(terminated),
+                notifications: Stream.empty,
+                requests: Stream.empty,
+                handleServerNotification: () => Effect.void,
+                handleServerRequest: () => Effect.void,
+                respond: () => Effect.void,
+                respondError: () => Effect.void,
+                raw: {
+                  request: () => Effect.succeed({}) as never,
+                  notify: () => Effect.void,
+                  handleServerNotification: () => Effect.void,
+                  handleServerRequest: () => Effect.void,
+                },
+              } as unknown as CodexClient.CodexAppServerClient["Service"];
+            }),
+        },
+        digest: yield* Digest.Digest,
+        fileSystem: yield* FileSystem.FileSystem,
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig("codex-prewarm").pipe(
+          Effect.orDie,
+        ),
+      });
+      return {
+        adapter,
+        firstClosed,
+        openCount: () => openCount,
+        closedCount: () => closedCount,
+        initializeCount: () => initializeCount,
+        initializedNotifyCount: () => initializedNotifyCount,
+      };
+    });
+
+  it.effect("skips prewarming immediately as a no-op when memoryHold is true", () =>
+    Effect.gen(function* () {
+      const harness = yield* makePrewarmHarness({ memoryHold: () => true });
+
+      const result = yield* CodexAdapterV2.prewarmSharedAppServer(harness.adapter);
+
+      assert.deepEqual(result, { status: "skipped_memory_hold" });
+      assert.equal(harness.openCount(), 0);
+      assert.equal(harness.initializeCount(), 0);
+      assert.equal(yield* harness.adapter.hasPrewarmedAppServer, false);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect(
+    "prewarms at most one shared app-server, hands it off to openSession without respawning, and skips while active",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makePrewarmHarness();
+
+        const first = yield* harness.adapter.prewarmSharedAppServer();
+        const second = yield* harness.adapter.prewarmSharedAppServer();
+
+        assert.deepEqual(first, { status: "prewarmed" });
+        assert.deepEqual(second, { status: "already_warm" });
+        assert.equal(harness.openCount(), 1);
+        assert.equal(harness.initializeCount(), 1);
+        assert.equal(harness.initializedNotifyCount(), 1);
+        assert.equal(yield* harness.adapter.hasPrewarmedAppServer, true);
+
+        // openSession claims the prewarmed process without opening or initializing another.
+        const sessionScope = yield* Scope.make();
+        yield* harness.adapter
+          .openSession({
+            threadId: ThreadId.make("thread-prewarm-claim"),
+            providerSessionId: ProviderSessionId.make("session-prewarm-claim"),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          })
+          .pipe(Effect.provideService(Scope.Scope, sessionScope));
+
+        assert.equal(harness.openCount(), 1);
+        assert.equal(harness.initializeCount(), 1);
+        assert.equal(yield* harness.adapter.hasPrewarmedAppServer, false);
+
+        // While a session is active, prewarming is a no-op.
+        const whileActive = yield* harness.adapter.prewarmSharedAppServer();
+        assert.deepEqual(whileActive, { status: "already_active" });
+        assert.equal(harness.openCount(), 1);
+
+        // Closing the session scope closes the handed-off app-server scope.
+        yield* Scope.close(sessionScope, Exit.void);
+        assert.equal(harness.closedCount(), 1);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect("closes an unclaimed prewarmed shared app-server after its idle TTL", () =>
+    Effect.gen(function* () {
+      const harness = yield* makePrewarmHarness({ prewarmIdleTtl: "5 seconds" });
+
+      const result = yield* harness.adapter.prewarmSharedAppServer();
+      assert.deepEqual(result, { status: "prewarmed" });
+      assert.equal(harness.openCount(), 1);
+      assert.equal(harness.closedCount(), 0);
+      assert.equal(yield* harness.adapter.hasPrewarmedAppServer, true);
+
+      yield* TestClock.adjust("5 seconds");
+      yield* Deferred.await(harness.firstClosed);
+
+      assert.equal(harness.closedCount(), 1);
+      assert.equal(yield* harness.adapter.hasPrewarmedAppServer, false);
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 });

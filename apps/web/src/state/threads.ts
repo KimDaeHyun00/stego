@@ -1,4 +1,5 @@
 import { createChildThreadApprovalsAtom } from "@stego-dev/client-runtime/state/thread-requests";
+import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentCatalogState,
@@ -22,9 +23,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
+import { registerThreadIntentPrefetcher } from "./threadIntentPrefetch";
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,
@@ -41,6 +44,13 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
   environmentShell.commandHistoryAtom,
 );
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
+registerThreadIntentPrefetcher(async (threadRef, { signal }) => {
+  await runAtomCommand(appAtomRegistry, environmentThreads.prefetchSnapshotCommand, threadRef, {
+    signal,
+    reportFailure: false,
+    reportDefect: false,
+  });
+});
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,

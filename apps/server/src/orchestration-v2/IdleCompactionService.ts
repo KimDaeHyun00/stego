@@ -7,12 +7,15 @@ import {
   type RunId,
   type ThreadId,
 } from "@stego-dev/contracts";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { idleCompactionWindow } from "./IdleCompaction.ts";
@@ -29,6 +32,7 @@ export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const projectMemory = yield* Effect.serviceOption(ProjectMemoryService.ProjectMemoryService);
 
   const compactWhenDue = Effect.fn("IdleCompactionService.compactWhenDue")(
     function* (threadId: ThreadId, completedRunId: RunId) {
@@ -105,6 +109,41 @@ export const make = Effect.gen(function* () {
         if (nowMs < window.startMs) {
           yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
           continue;
+        }
+        if (Option.isSome(projectMemory)) {
+          const runTurnItems = yield* projections
+            .getThreadRecords(threadId, ["turnItems"], { turnItemRunIds: [runId] })
+            .pipe(
+              Effect.map((result) => result.turnItems),
+              Effect.orElseSucceed(() => records.turnItems),
+            );
+          const usedTokens =
+            records.providerTurns[0]?.tokenUsage?.usedTokens ??
+            records.providerThreads[0]?.contextUsage?.usedTokens;
+          yield* projectMemory.value
+            .recordPreCompactionSnapshot({
+              projectId: records.thread.projectId,
+              threadId,
+              runId,
+              trigger: "idle_compaction",
+              threadTitle: records.thread.title,
+              messages: records.messages,
+              turnItems: runTurnItems,
+              ...(usedTokens === undefined ? {} : { usedTokens }),
+            })
+            .pipe(
+              Effect.timeoutOption(Duration.millis(500)),
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                (cause) =>
+                  Effect.logWarning("pre-compaction project memory snapshot skipped", {
+                    threadId,
+                    runId,
+                    cause,
+                  }),
+              ),
+              Effect.asVoid,
+            );
         }
         yield* orchestrator.dispatch({
           type: "message.dispatch",

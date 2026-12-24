@@ -84,6 +84,7 @@ import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
+import * as ToolOutputOffload from "../memory/ToolOutputOffload.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
@@ -1415,12 +1416,62 @@ function screenshotToolOutput(result: unknown): Record<string, unknown> | undefi
  * completion. Recording each thread-scoped call's compact result before returning lets adapters
  * recover sent messages, IDs, counts, and error flags without depending on output passthrough.
  */
+const TOOL_OUTPUT_OFFLOAD_EXEMPT_TOOLS = new Set([
+  HTML_RENDER_TOOL_NAME,
+  "stego_thread_read",
+  "tool_search",
+]);
+
+const offloadLargeCallToolResult = Effect.fnUntraced(function* (
+  offload: ToolOutputOffload.ToolOutputOffloadShape,
+  toolName: string,
+  thread: McpInvocationContext.McpThreadInvocationScope["thread"] | undefined,
+  result: McpSchema.CallToolResult,
+): Effect.fn.Return<McpSchema.CallToolResult> {
+  if (TOOL_OUTPUT_OFFLOAD_EXEMPT_TOOLS.has(toolName)) {
+    return result;
+  }
+  let changed = false;
+  const nextContent: Array<McpSchema.CallToolResult["content"][number]> = [];
+  for (const part of result.content) {
+    if (
+      part.type !== "text" ||
+      Buffer.byteLength(part.text, "utf8") <= ToolOutputOffload.TOOL_OUTPUT_OFFLOAD_THRESHOLD_BYTES
+    ) {
+      nextContent.push(part);
+      continue;
+    }
+    const offloaded = yield* offload.offloadIfLarge({
+      output: part.text,
+      toolName,
+      ...(thread === undefined ? {} : { threadId: thread.threadId }),
+    });
+    if (offloaded.offloaded) {
+      changed = true;
+      nextContent.push({ ...part, text: offloaded.text });
+    } else {
+      nextContent.push(part);
+    }
+  }
+  return changed
+    ? new McpSchema.CallToolResult({
+        content: nextContent,
+        ...(result.isError === undefined ? {} : { isError: result.isError }),
+        ...(result.structuredContent === undefined
+          ? {}
+          : { structuredContent: result.structuredContent }),
+        ...(result._meta === undefined ? {} : { _meta: result._meta }),
+      })
+    : result;
+});
+
 const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(function* <A, E, R>(
   registration: Effect.Effect<A, E, R>,
 ) {
   const server = yield* McpServer.McpServer;
   const mcpSessions = yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions);
-  if (Option.isNone(mcpSessions)) {
+  const toolOutputOffload = yield* Effect.serviceOption(ToolOutputOffload.ToolOutputOffload);
+  if (Option.isNone(mcpSessions) && Option.isNone(toolOutputOffload)) {
     return yield* registration;
   }
   const capturingServer = McpServer.McpServer.of({
@@ -1440,13 +1491,24 @@ const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(f
           );
           const thread = Option.getOrUndefined(scopeOption)?.thread;
           const epoch =
-            thread === undefined
+            thread === undefined || Option.isNone(mcpSessions)
               ? undefined
               : yield* mcpSessions.value.toolResultEpoch(thread.threadId);
-          return yield* options.handle(payload).pipe(
+          return yield* Effect.gen(function* () {
+            const handled = yield* options.handle(payload);
+            if (Option.isSome(toolOutputOffload) && isCallToolResult(handled)) {
+              return yield* offloadLargeCallToolResult(
+                toolOutputOffload.value,
+                toolName,
+                thread,
+                handled,
+              );
+            }
+            return handled;
+          }).pipe(
             Effect.onExit(
               Effect.fnUntraced(function* (exit) {
-                if (thread === undefined) return;
+                if (thread === undefined || Option.isNone(mcpSessions)) return;
                 if (exit._tag === "Success" && isInputRequired(exit.value)) {
                   return;
                 }

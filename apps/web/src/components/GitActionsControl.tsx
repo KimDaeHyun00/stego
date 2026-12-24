@@ -141,6 +141,7 @@ import { sourceControlClients } from "@stego-dev/client-runtime/source-control-c
 import { scopeProjectRef } from "@stego-dev/client-runtime/environment";
 import { formatDiffCount } from "@stego-dev/client-runtime/diff-count";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
+import { prewarmDiffWorkerPool } from "./DiffWorkerPoolProvider";
 import { DotMatrix } from "./DotMatrix";
 import { useOpenLink } from "~/browser/useOpenLink";
 
@@ -1739,6 +1740,8 @@ function CheckoutGitActionsControl({
                 size="sm"
                 part="row"
                 disabled={!onOpenChanges}
+                onPointerEnter={onOpenChanges ? prewarmDiffWorkerPool : undefined}
+                onFocus={onOpenChanges ? prewarmDiffWorkerPool : undefined}
                 onClick={onOpenChanges}
               />
             }

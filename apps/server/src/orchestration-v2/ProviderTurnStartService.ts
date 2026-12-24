@@ -17,6 +17,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
+  type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   isDeliveredProviderTurn,
@@ -35,6 +36,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -87,6 +89,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
 } from "@stego-dev/provider-core/server/failure";
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
@@ -442,6 +445,7 @@ export const layer: Layer.Layer<
     // test compositions without bot rows legitimately have none. Captured here because a lookup
     // inside `start` would read the caller's fiber environment, not this layer's dependencies.
     const botTaskInputStore = yield* Effect.serviceOption(BotTaskInputs.BotTaskInputStore);
+    const projectMemory = yield* Effect.serviceOption(ProjectMemoryService.ProjectMemoryService);
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -703,15 +707,42 @@ export const layer: Layer.Layer<
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
+      const manualResume =
+        attempt !== undefined &&
+        run.manualContinuationOfRunId !== undefined &&
+        attempt.reason !== "steering_restart";
+      const resumeSource = manualResume
+        ? unsentManualContinuationSource(run, projection)
+        : undefined;
+      const unsentResumeMessage =
+        resumeSource !== undefined
+          ? projection.messages.find((source) => source.id === resumeSource.userMessageId)
+          : undefined;
+      const candidateProviderMessage = unsentResumeMessage ?? message;
       // Bot-owned messages are never slash commands, whatever their prompt starts with: the
       // provider receives the rendered operating input around the owner's words, never the bare
-      // text. Load the owned set once for every classification below.
-      const botOwnedMessageIds = yield* Option.match(botTaskInputStore, {
-        onNone: () => Effect.succeed(new Set<string>()),
+      // text. Load both independent bot task input reads concurrently while preserving error order.
+      const [botOwnedMessageIds, botTaskInputResult] = yield* Option.match(botTaskInputStore, {
+        onNone: () =>
+          Effect.succeed([
+            new Set<string>(),
+            Result.succeed<string | undefined>(undefined),
+          ] as const),
         onSome: (store) =>
-          store
-            .ownedMessageIds()
-            .pipe(Effect.mapError((cause) => new ProviderTurnStartError({ runId, cause }))),
+          Effect.all(
+            [
+              store
+                .ownedMessageIds()
+                .pipe(Effect.mapError((cause) => new ProviderTurnStartError({ runId, cause }))),
+              candidateProviderMessage === undefined
+                ? Effect.succeed(Result.succeed<string | undefined>(undefined))
+                : store.forMessage(candidateProviderMessage.id).pipe(
+                    Effect.mapError((cause) => new ProviderTurnStartError({ runId, cause })),
+                    Effect.result,
+                  ),
+            ],
+            { concurrency: "unbounded" },
+          ),
       });
       const isThreadSlashCommandMessage = (candidate: {
         readonly id: string;
@@ -897,27 +928,15 @@ export const layer: Layer.Layer<
         });
         if (!retired.committed) return;
       }
-      const manualResume =
-        run.manualContinuationOfRunId !== undefined && attempt.reason !== "steering_restart";
-      const resumeSource = manualResume
-        ? unsentManualContinuationSource(run, projection)
-        : undefined;
-      const unsentResumeMessage =
-        resumeSource !== undefined
-          ? projection.messages.find((source) => source.id === resumeSource.userMessageId)
-          : undefined;
-      const providerMessage = unsentResumeMessage ?? message;
+      const providerMessage = candidateProviderMessage!;
       // Bot dispatches store the owner's request as the visible message and keep the operating
       // input server-side. This is the one boundary where text becomes provider input, so the
       // stored input joins here — for the first start and every retry alike. A lookup failure
       // fails the start: a bot turn must never run bare, without its identity and rules.
-      const botTaskInputText = yield* Option.match(botTaskInputStore, {
-        onNone: () => Effect.undefined,
-        onSome: (store) =>
-          store
-            .forMessage(providerMessage.id)
-            .pipe(Effect.mapError((cause) => new ProviderTurnStartError({ runId, cause }))),
-      });
+      if (botTaskInputResult._tag === "Failure") {
+        return yield* botTaskInputResult.failure;
+      }
+      const botTaskInputText = botTaskInputResult.success;
       const hasBotTaskInput = botTaskInputText !== undefined;
       const effectiveMessageText = botTaskInputText ?? providerMessage.text;
       const settleStartFailure = Effect.fn("ProviderTurnStartService.settleStartFailure")(
@@ -1147,12 +1166,23 @@ export const layer: Layer.Layer<
           }),
         };
       }
-      const inheritedBackgroundResult = yield* Effect.result(
-        projectionStore.getInheritedBackgroundTurnItems({
-          threadId: projection.thread.id,
-          currentProviderThreadId: providerThread.id,
-          currentRunOrdinal: run.ordinal,
-        }),
+      const [inheritedBackgroundResult, resolvedPolicy] = yield* Effect.all(
+        [
+          Effect.result(
+            projectionStore.getInheritedBackgroundTurnItems({
+              threadId: projection.thread.id,
+              currentProviderThreadId: providerThread.id,
+              currentRunOrdinal: run.ordinal,
+            }),
+          ),
+          runtimePolicy
+            .resolve({
+              thread: projection.thread,
+              modelSelection: run.modelSelection,
+            })
+            .pipe(Effect.result),
+        ],
+        { concurrency: "unbounded" },
       );
       if (inheritedBackgroundResult._tag === "Failure") {
         if (input.willRetry === true) return yield* inheritedBackgroundResult.failure;
@@ -1176,12 +1206,6 @@ export const layer: Layer.Layer<
       });
       const { isCurrentAttemptInStatus } = runControls;
 
-      const resolvedPolicy = yield* runtimePolicy
-        .resolve({
-          thread: projection.thread,
-          modelSelection: run.modelSelection,
-        })
-        .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
@@ -1256,17 +1280,26 @@ export const layer: Layer.Layer<
         );
         providerTurns = providerTurns.map((turn) => repairedTurns.get(turn.id) ?? turn);
       }
-      const sourceOrdinalWithinScope = yield* findBaselineSourceOrdinal(
-        projection.runs,
-        run,
-        (messageId) =>
-          projectionStore
-            .getTurnItem({ threadId, itemId: idAllocator.derive.userTurnItem({ messageId }) })
-            .pipe(Effect.orElseSucceed(() => null)),
-        (checkpointId) =>
-          projectionStore
-            .getThreadRecords(threadId, ["checkpoints"], { checkpointIds: [checkpointId] })
-            .pipe(Effect.orElseSucceed(() => ({ checkpoints: [] }))),
+      const brokenNativeThread = providerThread.status === "error";
+      const [sourceOrdinalWithinScope, sessionIsLive] = yield* Effect.all(
+        [
+          findBaselineSourceOrdinal(
+            projection.runs,
+            run,
+            (messageId) =>
+              projectionStore
+                .getTurnItem({ threadId, itemId: idAllocator.derive.userTurnItem({ messageId }) })
+                .pipe(Effect.orElseSucceed(() => null)),
+            (checkpointId) =>
+              projectionStore
+                .getThreadRecords(threadId, ["checkpoints"], { checkpointIds: [checkpointId] })
+                .pipe(Effect.orElseSucceed(() => ({ checkpoints: [] }))),
+          ),
+          brokenNativeThread && providerThread.nativeThreadRef !== null
+            ? providerSessions.isLive(providerSessionId)
+            : Effect.succeed(false),
+        ],
+        { concurrency: "unbounded" },
       );
       // Opening a session does not prompt the provider, so the workspace is still unchanged.
       const baseline = yield* runExecution.forkBaseline({
@@ -1275,12 +1308,9 @@ export const layer: Layer.Layer<
         checkpointScope,
         sourceOrdinalWithinScope,
       });
-      const brokenNativeThread = providerThread.status === "error";
       // Opened without the broken native id, a session that was not live starts fresh.
       const opensFreshSession =
-        brokenNativeThread &&
-        providerThread.nativeThreadRef !== null &&
-        !(yield* providerSessions.isLive(providerSessionId));
+        brokenNativeThread && providerThread.nativeThreadRef !== null && !sessionIsLive;
       const sessionResult = yield* Effect.result(
         providerSessions.open({
           threadId: projection.thread.id,
@@ -1516,8 +1546,21 @@ export const layer: Layer.Layer<
       // The turn start context omits settled tasks, so read them only after a Stop disposed some.
       // A failed read fails the start: a turn that ran without the note would count as telling it.
       const stoppedRunIds = stoppedRunIdsOnProviderThread(projection.runs, run.providerThreadId);
+      const [stoppedSubagents, tokenCap] = yield* Effect.all(
+        [
+          stoppedRunIds.length === 0 || compactionMessageIds().has(run.userMessageId)
+            ? Effect.succeed<ReadonlyArray<OrchestrationV2Subagent>>([])
+            : projectionStore
+                .getThreadRecords(projection.thread.id, ["subagents"], {
+                  subagentRunIds: stoppedRunIds,
+                })
+                .pipe(Effect.map((records) => records.subagents)),
+          handoffTokenCapConfig.pipe(Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP)),
+        ],
+        { concurrency: "unbounded" },
+      );
       const stoppedTasks =
-        stoppedRunIds.length === 0 || compactionMessageIds().has(run.userMessageId)
+        stoppedSubagents.length === 0
           ? []
           : pendingStoppedDelegatedTasks({
               providerThreadId: run.providerThreadId,
@@ -1525,11 +1568,7 @@ export const layer: Layer.Layer<
               providerTurns: projection.providerTurns,
               attempts: projection.attempts,
               compactionMessageIds: compactionMessageIds(),
-              subagents: (yield* projectionStore.getThreadRecords(
-                projection.thread.id,
-                ["subagents"],
-                { subagentRunIds: stoppedRunIds },
-              )).subagents,
+              subagents: stoppedSubagents,
             });
       const restartNote = [
         restartCancelledWork.length === 0
@@ -1539,9 +1578,6 @@ export const layer: Layer.Layer<
       ]
         .filter((part) => part !== "")
         .join("\n\n");
-      const tokenCap = yield* handoffTokenCapConfig.pipe(
-        Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
-      );
       const handoffContextForThread = (loadedProviderThread: OrchestrationV2ProviderThread) => {
         const measuredContext = latestNativeContextUsage(projection, providerThread);
         const previousSelection =
@@ -2714,6 +2750,30 @@ export const layer: Layer.Layer<
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
           const text = slashCommand ? userText : withInlineContext(context, requestText);
+          const memorySessionRevisionKey = `${targetThread.id}:${targetThread.nativeThreadRef?.nativeId ?? "new"}`;
+          const memoryContext =
+            !compact && !slashCommand && Option.isSome(projectMemory)
+              ? yield* projectMemory.value.buildTurnMemoryContextBounded({
+                  projectId: projection.thread.projectId,
+                  threadId: projection.thread.id,
+                  sessionRevisionKey: memorySessionRevisionKey,
+                  prompt: requestText,
+                })
+              : Option.none<ProjectMemoryService.TurnMemoryContext>();
+          const memoryUpdatedAt = Option.isSome(memoryContext)
+            ? DateTime.formatIso(yield* DateTime.now)
+            : undefined;
+          const baseStartInput = prompted ? contextInput : startInput;
+          const mergedAppContext = Option.isSome(memoryContext)
+            ? [
+                ...(baseStartInput.appContext ?? []),
+                {
+                  key: "project_memory",
+                  text: memoryContext.value.text,
+                  updatedAt: memoryUpdatedAt!,
+                },
+              ]
+            : baseStartInput.appContext;
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -2724,7 +2784,8 @@ export const layer: Layer.Layer<
                   }),
                 ))
               : start({
-                  ...(prompted ? contextInput : startInput),
+                  ...baseStartInput,
+                  ...(mergedAppContext === undefined ? {} : { appContext: mergedAppContext }),
                   message: {
                     ...turnInput.message,
                     text,
@@ -2740,12 +2801,25 @@ export const layer: Layer.Layer<
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
             Effect.tapError((error) =>
               refusedBeforePrompt(error) || nativeSessionLoadFailed(error)
-                ? delivery.unsent.pipe(
-                    Effect.catchCause(() =>
-                      Effect.logWarning("Failed to restore unsent context handoffs", {
-                        runId: run.id,
-                      }),
-                    ),
+                ? Effect.all(
+                    [
+                      delivery.unsent.pipe(
+                        Effect.catchCause(() =>
+                          Effect.logWarning("Failed to restore unsent context handoffs", {
+                            runId: run.id,
+                          }),
+                        ),
+                      ),
+                      Option.isSome(memoryContext) && Option.isSome(projectMemory)
+                        ? projectMemory.value
+                            .releaseSessionRevisionPin(
+                              projection.thread.id,
+                              memorySessionRevisionKey,
+                            )
+                            .pipe(Effect.ignore)
+                        : Effect.void,
+                    ],
+                    { discard: true },
                   )
                 : Effect.void,
             ),

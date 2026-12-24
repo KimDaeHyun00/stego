@@ -136,12 +136,253 @@ export function handoffBudget(input: {
 }
 
 const HANDOFF_COMMAND_OUTPUT_CHARS = 2_000;
+export const LARGE_OUTPUT_THRESHOLD_BYTES = 16 * 1024;
+const MAX_DIGEST_LINE_CHARS = 240;
+
+const ERROR_PRIORITY_LINE_PATTERN =
+  /(?:\b(?:error|err!|exception|fatal|panic|fail(?:ed|ure)?|assertionerror|typeerror|syntaxerror|referenceerror|rangeerror|traceback|caused by|exit code [1-9]\d*|enoent|eacces|eaddrinuse|etimedout|unhandled|segfault)\b|\berror\s+ts\d+\b|^\s+at\s+\S+|^\s*file\s+"[^"]+",\s+line\s+\d+|^\s*✕|^\s*×|^\s*FAIL\s)/i;
+
+const STACK_FRAME_LINE_PATTERN =
+  /(?:^\s+at\s+\S+|^\s*file\s+"[^"]+",\s+line\s+\d+|^\s*caused by:|^\s*\d+\s*\||^\s*\^+\s*$)/i;
+
+export interface LargeOutputDigestOptions {
+  readonly thresholdBytes?: number;
+  readonly maxChars?: number;
+}
+
+export interface LargeOutputDigestResult {
+  readonly summarized: boolean;
+  readonly digest: string;
+  readonly originalBytes: number;
+  readonly errorLineCount: number;
+}
+
+function safeSliceStart(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  if (maxChars <= 0) return "";
+  let end = maxChars;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, Math.max(0, end));
+}
+
+function safeSliceEnd(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  if (maxChars <= 0) return "";
+  return text.slice(-maxChars).replace(/^[\uDC00-\uDFFF]/u, "");
+}
+
+function clipDigestLine(line: string, maxChars = MAX_DIGEST_LINE_CHARS): string {
+  if (line.length <= maxChars) return line;
+  return `${safeSliceStart(line, Math.max(1, maxChars - 3))}...`;
+}
+
+function takeLinesWithinBudget(lines: ReadonlyArray<string>, budgetChars: number): string {
+  if (budgetChars <= 0 || lines.length === 0) return "";
+  const kept: Array<string> = [];
+  let used = 0;
+  for (const rawLine of lines) {
+    const line = clipDigestLine(rawLine, Math.min(MAX_DIGEST_LINE_CHARS, budgetChars));
+    const added = kept.length === 0 ? line.length : line.length + 1;
+    if (used + added > budgetChars) {
+      if (kept.length === 0) {
+        kept.push(safeSliceStart(line, budgetChars));
+      }
+      break;
+    }
+    kept.push(line);
+    used += added;
+  }
+  return kept.join("\n");
+}
+
+function takeTailLinesWithinBudget(lines: ReadonlyArray<string>, budgetChars: number): string {
+  if (budgetChars <= 0 || lines.length === 0) return "";
+  const kept: Array<string> = [];
+  let used = 0;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = clipDigestLine(lines[index]!, Math.min(MAX_DIGEST_LINE_CHARS, budgetChars));
+    const added = kept.length === 0 ? line.length : line.length + 1;
+    if (used + added > budgetChars) {
+      if (kept.length === 0) {
+        kept.unshift(safeSliceEnd(line, budgetChars));
+      }
+      break;
+    }
+    kept.unshift(line);
+    used += added;
+  }
+  return kept.join("\n");
+}
+
+/** Summarizes oversized output (> 16KB by default), prioritizing errors, stack traces, and tail verdicts. */
+export function summarizeLargeOutputErrorFirst(
+  output: string,
+  options: LargeOutputDigestOptions = {},
+): LargeOutputDigestResult {
+  const thresholdBytes = Math.max(
+    1,
+    Math.floor(options.thresholdBytes ?? LARGE_OUTPUT_THRESHOLD_BYTES),
+  );
+  const maxChars = Math.max(64, Math.floor(options.maxChars ?? HANDOFF_COMMAND_OUTPUT_CHARS));
+  const originalBytes = Buffer.byteLength(output, "utf8");
+
+  if (originalBytes <= thresholdBytes && output.length <= maxChars) {
+    return {
+      summarized: false,
+      digest: output,
+      originalBytes,
+      errorLineCount: 0,
+    };
+  }
+
+  const normalized = output.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  const errorIndices: Array<number> = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    if (line.trim().length === 0) continue;
+    if (ERROR_PRIORITY_LINE_PATTERN.test(line)) {
+      errorIndices.push(index);
+    }
+  }
+
+  const header = `[truncated; ${originalBytes} bytes -> error-priority digest]`;
+  const remainingAfterHeader = maxChars - header.length - 1;
+  if (remainingAfterHeader <= 32) {
+    return {
+      summarized: true,
+      digest: safeSliceStart(
+        `${header}\n${safeSliceEnd(normalized, remainingAfterHeader)}`,
+        maxChars,
+      ),
+      originalBytes,
+      errorLineCount: errorIndices.length,
+    };
+  }
+
+  const sections: Array<string> = [header];
+  let budget = remainingAfterHeader;
+
+  if (errorIndices.length > 0) {
+    // Expand matched error lines with immediate stack frames and 1 preceding context line.
+    const pickedIndices = new Set<number>();
+    for (const matchIndex of errorIndices) {
+      if (matchIndex > 0 && lines[matchIndex - 1]!.trim().length > 0) {
+        pickedIndices.add(matchIndex - 1);
+      }
+      pickedIndices.add(matchIndex);
+      for (let offset = 1; offset <= 4; offset += 1) {
+        const nextIndex = matchIndex + offset;
+        if (nextIndex >= lines.length) break;
+        const nextLine = lines[nextIndex]!;
+        if (
+          offset === 1 ||
+          STACK_FRAME_LINE_PATTERN.test(nextLine) ||
+          ERROR_PRIORITY_LINE_PATTERN.test(nextLine)
+        ) {
+          pickedIndices.add(nextIndex);
+        } else {
+          break;
+        }
+      }
+      if (pickedIndices.size >= 40) break;
+    }
+
+    const sortedErrorLines = Array.from(pickedIndices)
+      .toSorted((left, right) => left - right)
+      .map((index) => `L${index + 1}: ${lines[index]!}`);
+
+    const errorBudget = Math.floor(budget * 0.62);
+    const tailBudget = Math.floor(budget * 0.25);
+    const headBudget = Math.max(0, budget - errorBudget - tailBudget);
+
+    const headText = takeLinesWithinBudget(
+      lines.slice(0, Math.min(6, lines.length)).filter((line) => line.trim().length > 0),
+      Math.max(0, headBudget - 10),
+    );
+    if (headText.length > 0) {
+      const block = `[head]\n${headText}`;
+      if (block.length + 1 <= budget) {
+        sections.push(block);
+        budget -= block.length + 1;
+      }
+    }
+
+    const errorText = takeLinesWithinBudget(
+      sortedErrorLines,
+      Math.max(0, Math.min(errorBudget, budget) - 24),
+    );
+    if (errorText.length > 0) {
+      const block = `[errors/stacktrace]\n${errorText}`;
+      if (block.length + 1 <= budget) {
+        sections.push(block);
+        budget -= block.length + 1;
+      }
+    }
+
+    const tailText = takeTailLinesWithinBudget(
+      lines.slice(Math.max(0, lines.length - 12)).filter((line) => line.trim().length > 0),
+      Math.max(0, budget - 10),
+    );
+    if (tailText.length > 0) {
+      const block = `[tail]\n${tailText}`;
+      if (block.length + 1 <= budget) {
+        sections.push(block);
+      }
+    }
+  } else {
+    const headBudget = Math.floor(budget * 0.3);
+    const tailBudget = Math.max(0, budget - headBudget);
+
+    const nonEmptyHead = lines
+      .slice(0, Math.min(8, lines.length))
+      .filter((line) => line.trim().length > 0);
+    const headText = takeLinesWithinBudget(nonEmptyHead, Math.max(0, headBudget - 10));
+    if (headText.length > 0) {
+      const block = `[head]\n${headText}`;
+      if (block.length + 1 <= budget) {
+        sections.push(block);
+        budget -= block.length + 1;
+      }
+    }
+
+    const tailCandidate = lines
+      .slice(Math.max(0, lines.length - 20))
+      .filter((line) => line.trim().length > 0);
+    const tailText =
+      tailCandidate.length > 0
+        ? takeTailLinesWithinBudget(tailCandidate, Math.max(0, Math.min(tailBudget, budget) - 10))
+        : safeSliceEnd(normalized, Math.max(0, budget - 10));
+    if (tailText.length > 0) {
+      const block = `[tail]\n${tailText}`;
+      if (block.length + 1 <= budget) {
+        sections.push(block);
+      }
+    }
+  }
+
+  return {
+    summarized: true,
+    digest: safeSliceStart(sections.join("\n"), maxChars),
+    originalBytes,
+    errorLineCount: errorIndices.length,
+  };
+}
 
 // Keep handed-off command evidence small so it cannot crowd out conversation; verdicts are at the tail.
 export function limitCommandOutput(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   if (item.type !== "command_execution" || item.output === undefined) return item;
+  if (Buffer.byteLength(item.output, "utf8") > LARGE_OUTPUT_THRESHOLD_BYTES) {
+    const summarized = summarizeLargeOutputErrorFirst(item.output, {
+      maxChars: HANDOFF_COMMAND_OUTPUT_CHARS,
+    });
+    return { ...item, output: summarized.digest };
+  }
   if (item.output.length <= HANDOFF_COMMAND_OUTPUT_CHARS) return item;
-  const tail = item.output.slice(-HANDOFF_COMMAND_OUTPUT_CHARS).replace(/^[\uDC00-\uDFFF]/u, "");
+  const tail = safeSliceEnd(item.output, HANDOFF_COMMAND_OUTPUT_CHARS);
   return { ...item, output: `[truncated]\n${tail}` };
 }
 

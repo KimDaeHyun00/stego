@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
+  ProjectId,
   RunId,
   ThreadId,
   type OrchestrationV2ThreadShell,
@@ -11,6 +12,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as ProjectEnrichment from "../project/ProjectEnrichmentService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -171,5 +173,66 @@ it.effect.each(
     yield* observer.refresh({ cwd: "/repo", threadId, runId });
     if (scenario.expected.length > 0) yield* Deferred.await(lookedUp);
     assert.deepEqual(refreshed, [...scenario.expected]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("records Tier-0 project memory asynchronously without blocking finalization", () => {
+  const projectId = ProjectId.make("project:finalization-memory");
+  const threadId = ThreadId.make("thread:finalization-memory");
+  const runId = RunId.make("run:finalization-memory");
+  const scopeId = CheckpointScopeId.make("scope:finalization-memory");
+  const recorded = Deferred.makeUnsafe<ProjectMemoryService.RecordTurnOutcomeInput>();
+  const release = Deferred.makeUnsafe<void>();
+
+  const layer = RunFinalization.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.mock(CheckpointCapture.CheckpointCaptureServiceV2)({
+          execute: () => Effect.void,
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getCheckpointRefresh: () =>
+            Effect.succeed({
+              scopes: [{ id: scopeId, cwd: "/repo", hasCheckpointForRun: false }],
+            }),
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: { id: threadId, projectId },
+              runs: [{ id: runId, status: "completed" }],
+              turnItems: [],
+            } as never),
+        }),
+        Layer.succeed(RunFinalization.RunFinalizationObserver, {
+          refresh: () => Effect.void,
+          refreshAfterTurn: () => Effect.void,
+          refreshRepositories: () => Effect.void,
+        }),
+        Layer.mock(ProjectMemoryService.ProjectMemoryService)({
+          recordTurnOutcome: (input) =>
+            Deferred.await(release).pipe(
+              Effect.andThen(Deferred.succeed(recorded, input)),
+              Effect.as(1),
+            ),
+        }),
+      ),
+    ),
+  );
+
+  return Effect.gen(function* () {
+    const service = yield* RunFinalization.RunFinalizationService;
+    const finalizeFiber = yield* service
+      .finalize({ threadId, runId, scopeId })
+      .pipe(Effect.timeoutOption("1 minute"), Effect.forkChild({ startImmediately: true }));
+    yield* TestClock.adjust("1 minute");
+    assert.isTrue(
+      Option.isSome(yield* Fiber.join(finalizeFiber)),
+      "finalization waited on project memory extraction",
+    );
+    yield* Deferred.succeed(release, undefined);
+    const captured = yield* Deferred.await(recorded);
+    assert.strictEqual(captured.projectId, projectId);
+    assert.strictEqual(captured.threadId, threadId);
+    assert.strictEqual(captured.runId, runId);
+    assert.strictEqual(captured.runStatus, "completed");
   }).pipe(Effect.provide(layer));
 });

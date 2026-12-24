@@ -2320,3 +2320,71 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "compactBotMemoryIndex bounds MEMORY.md to <= 60 lines and <= 1.5KB in bot preambles",
+  () =>
+    Effect.gen(function* () {
+      const oversized = [
+        "# MEMORY.md",
+        "",
+        ...Array.from(
+          { length: 120 },
+          (_, index) =>
+            `- Lesson #${index + 1}: Keep SQLite queries readOnly on hot path ${"detail ".repeat(8)}`,
+        ),
+      ].join("\n");
+
+      const compacted = BotDispatcher.compactBotMemoryIndex(oversized);
+      const lines = compacted.split("\n");
+      assert.isAtMost(lines.length, BotDispatcher.BOT_MEMORY_L0_MAX_LINES);
+      assert.isAtMost(Buffer.byteLength(compacted, "utf8"), BotDispatcher.BOT_MEMORY_L0_MAX_BYTES);
+      assert.include(compacted, "# MEMORY.md");
+      assert.include(compacted, "L0 memory index truncated");
+
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "completed",
+        replyText: `Done.\n\n\`\`\`receipt json\n{"outcome":"verified","summary":"Completed.","verification":"Checked.","remainingRisks":null}\n\`\`\``,
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const bot = (yield* bots.create(
+          yield* decodeCreate({
+            name: "Linus",
+            projectId,
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+          }),
+        )).bot;
+
+        const memoryPath = path.join(baseDir, "bots", bot.id.replaceAll(":", "-"), "MEMORY.md");
+        yield* fs.makeDirectory(path.dirname(memoryPath), { recursive: true });
+        yield* fs.writeFileString(memoryPath, oversized);
+
+        const task = yield* enqueue(bots, { botId: bot.id, prompt: "Inspect hot path" });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+
+        const rendered = yield* taskInputs.forMessage(
+          MessageId.make(`bot-task-message:${task.task.id}`),
+        );
+        assert.ok(rendered !== undefined);
+        assert.include(rendered, "L0 memory index truncated");
+        assert.notInclude(rendered, "Lesson #120:");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);

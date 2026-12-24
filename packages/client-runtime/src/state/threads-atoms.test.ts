@@ -2,6 +2,7 @@ import {
   EnvironmentId,
   EventId,
   ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2ThreadHistoryPage,
   type OrchestrationV2ThreadProjection,
@@ -35,7 +36,14 @@ import type { RpcSession } from "../rpc/session.ts";
 import { createEnvironmentThreadDetailAtoms } from "./threadDetail.ts";
 import { v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
-import { createEnvironmentThreadStateAtoms, type EnvironmentThreadState } from "./threads.ts";
+import {
+  createEnvironmentThreadStateAtoms,
+  THREAD_RESUME_CACHE_MAX_ENTRIES,
+  THREAD_RESUME_PREFETCH_MAX_ENTRIES,
+  THREAD_RESUME_VISITED_MAX_ENTRIES,
+  type EnvironmentThreadState,
+  type ThreadResumeCacheLimits,
+} from "./threads.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
 
 const TARGET = new PrimaryConnectionTarget({
@@ -54,8 +62,13 @@ const SNAPSHOT: OrchestrationV2ThreadDetailSnapshot = { snapshotSequence: 7, pro
 const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?: {
   readonly snapshot?: OrchestrationV2ThreadDetailSnapshot;
   readonly socketSnapshot?: false;
+  readonly resumeCacheLimits?: ThreadResumeCacheLimits;
+  readonly prepared?: Option.Option<PreparedConnection>;
+  readonly snapshotByThreadId?: ReadonlyMap<ThreadId, OrchestrationV2ThreadDetailSnapshot>;
+  readonly onHttpLoad?: (threadId: ThreadId) => Effect.Effect<void>;
 }) {
   const subscriptions = yield* Queue.unbounded<{
+    readonly threadId: ThreadId;
     readonly afterSequence: number | undefined;
     readonly events: Queue.Queue<OrchestrationV2ThreadStreamItem>;
     readonly closed: Deferred.Deferred<void>;
@@ -66,12 +79,27 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     readonly closed: Deferred.Deferred<void>;
   }>();
   const snapshot = options?.snapshot ?? SNAPSHOT;
+  const snapshotFor = (threadId: ThreadId): OrchestrationV2ThreadDetailSnapshot =>
+    options?.snapshotByThreadId?.get(threadId) ?? {
+      ...snapshot,
+      projection: {
+        ...snapshot.projection,
+        thread: {
+          ...snapshot.projection.thread,
+          id: threadId,
+          title: `Thread ${threadId}`,
+        },
+      },
+    };
   let httpLoads = 0;
   let diskLoads = 0;
   let opened = 0;
   let active = 0;
   const client = {
-    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly afterSequence?: number }) =>
+    [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: {
+      readonly threadId: ThreadId;
+      readonly afterSequence?: number;
+    }) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const events = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
@@ -86,10 +114,15 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
                 active -= 1;
               }).pipe(Effect.andThen(Deferred.succeed(closed, undefined))),
           );
-          yield* Queue.offer(subscriptions, { afterSequence: input.afterSequence, events, closed });
+          yield* Queue.offer(subscriptions, {
+            threadId: input.threadId,
+            afterSequence: input.afterSequence,
+            events,
+            closed,
+          });
           // Like a paging server, a fresh subscribe opens with the bounded snapshot.
           if (input.afterSequence === undefined && options?.socketSnapshot !== false) {
-            yield* Queue.offer(events, { kind: "snapshot", ...snapshot });
+            yield* Queue.offer(events, { kind: "snapshot", ...snapshotFor(input.threadId) });
           }
           return Stream.fromQueue(events);
         }),
@@ -113,14 +146,15 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
     state: yield* SubscriptionRef.make(AVAILABLE_CONNECTION_STATE),
     session: yield* SubscriptionRef.make(Option.some(session)),
     prepared: yield* SubscriptionRef.make<Option.Option<PreparedConnection>>(
-      Option.some({
-        environmentId: TARGET.environmentId,
-        label: TARGET.label,
-        httpBaseUrl: TARGET.httpBaseUrl,
-        socketUrl: TARGET.wsBaseUrl,
-        httpAuthorization: null,
-        target: TARGET,
-      }),
+      options?.prepared ??
+        Option.some({
+          environmentId: TARGET.environmentId,
+          label: TARGET.label,
+          httpBaseUrl: TARGET.httpBaseUrl,
+          socketUrl: TARGET.wsBaseUrl,
+          httpAuthorization: null,
+          target: TARGET,
+        }),
     ),
     connect: Effect.void,
     disconnect: Effect.void,
@@ -196,19 +230,23 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
       Layer.succeed(
         ThreadSnapshotLoader.ThreadSnapshotLoader,
         ThreadSnapshotLoader.ThreadSnapshotLoader.of({
-          load: () =>
-            Effect.sync(() => {
+          load: (_prepared, threadId) =>
+            Effect.gen(function* () {
               httpLoads += 1;
+              if (options?.onHttpLoad !== undefined) {
+                yield* options.onHttpLoad(threadId);
+              }
+              const loaded = snapshotFor(threadId);
               return {
                 _tag: "present" as const,
-                snapshot,
-                ...(snapshot.historyCursor === undefined
+                snapshot: loaded,
+                ...(loaded.historyCursor === undefined
                   ? {}
                   : {
                       history: {
-                        historyCursor: snapshot.historyCursor,
-                        hasMoreHistory: snapshot.hasMoreHistory ?? false,
-                        latestLocalTurnOrdinal: snapshot.latestLocalTurnOrdinal ?? null,
+                        historyCursor: loaded.historyCursor,
+                        hasMoreHistory: loaded.hasMoreHistory ?? false,
+                        latestLocalTurnOrdinal: loaded.latestLocalTurnOrdinal ?? null,
                       },
                     }),
               };
@@ -217,7 +255,12 @@ const makeHarness = Effect.fn("TestThreadAtoms.makeHarness")(function* (options?
       ),
     ),
   );
-  const raw = createEnvironmentThreadStateAtoms(runtime);
+  const raw = createEnvironmentThreadStateAtoms(
+    runtime,
+    options?.resumeCacheLimits === undefined
+      ? undefined
+      : { resumeCacheLimits: options.resumeCacheLimits },
+  );
   const details = createEnvironmentThreadDetailAtoms(raw.stateAtom);
   const ref = { environmentId: TARGET.environmentId, threadId: THREAD_ID };
   const stateAtom = details.stateAtom(ref);
@@ -457,3 +500,213 @@ it.effect("keeps snapshot boundaries and completion markers ordered inside a rep
     yield* Deferred.await(next.closed);
   }),
 );
+
+describe("resumeFamily unified 12-slot bounded LRU and read-only HTTP prefetch", () => {
+  const visitAndUnmount = Effect.fn("TestThreadAtoms.visitAndUnmount")(function* (
+    h: Effect.Success<ReturnType<typeof makeHarness>>,
+    threadId: ThreadId,
+  ) {
+    const atom = h.details.stateAtom({ environmentId: TARGET.environmentId, threadId });
+    const unmount = h.registry.mount(atom);
+    const sub = yield* Queue.take(h.subscriptions);
+    yield* Queue.offer(sub.events, { kind: "synchronized" });
+    yield* observeState(h.registry, atom, (state) => state.status === "live");
+    unmount();
+    yield* Deferred.await(sub.closed);
+    return sub;
+  });
+
+  it("uses unified 12-slot limits (10 visited + 2 prefetch) by default", () => {
+    expect(THREAD_RESUME_CACHE_MAX_ENTRIES).toBe(12);
+    expect(THREAD_RESUME_VISITED_MAX_ENTRIES).toBe(10);
+    expect(THREAD_RESUME_PREFETCH_MAX_ENTRIES).toBe(2);
+  });
+
+  it.effect(
+    "bounds visited entries to 10 slots and evicts the oldest visited snapshot on overflow",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const threadIds = Array.from({ length: 11 }, (_, index) =>
+          ThreadId.make(`visited-thread-${index + 1}`),
+        );
+
+        for (const id of threadIds) {
+          const sub = yield* visitAndUnmount(h, id);
+          expect(sub.afterSequence).toBeUndefined();
+        }
+
+        const stats = h.rawAtoms.resumeCacheStats(h.registry);
+        expect(stats.visited).toBe(10);
+        expect(stats.prefetch).toBe(0);
+        expect(stats.total).toBe(10);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, threadIds[0]!)).toBe(
+          false,
+        );
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, threadIds[1]!)).toBe(
+          true,
+        );
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, threadIds[10]!)).toBe(
+          true,
+        );
+
+        // Reopening the evicted oldest thread loads fresh (no afterSequence), whereas a retained
+        // thread resumes warmly from sequence 7.
+        const evictedReopen = yield* visitAndUnmount(h, threadIds[0]!);
+        expect(evictedReopen.afterSequence).toBeUndefined();
+
+        const retainedReopen = yield* visitAndUnmount(h, threadIds[10]!);
+        expect(retainedReopen.afterSequence).toBe(7);
+      }),
+  );
+
+  it.effect(
+    "prefetches over HTTP without opening WS subscriptions, bounds prefetch to 2 slots, and promotes on open",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const p1 = ThreadId.make("prefetch-1");
+        const p2 = ThreadId.make("prefetch-2");
+        const p3 = ThreadId.make("prefetch-3");
+
+        expect(yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p1)).toEqual({
+          _tag: "prefetched",
+        });
+        expect(yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p2)).toEqual({
+          _tag: "prefetched",
+        });
+        // Zero WS subscriptions opened during prefetch.
+        expect(h.counts()).toEqual({ httpLoads: 2, diskLoads: 0, opened: 0, active: 0 });
+        expect(h.rawAtoms.resumeCacheStats(h.registry)).toMatchObject({
+          total: 2,
+          visited: 0,
+          prefetch: 2,
+        });
+
+        // Re-prefetching an already cached thread is a no-op with zero extra HTTP loads.
+        expect(yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p2)).toEqual({
+          _tag: "noop",
+          reason: "cached",
+        });
+        expect(h.counts().httpLoads).toBe(2);
+
+        // A 3rd prefetch evicts the oldest prefetch entry (p1), retaining p2 and p3.
+        expect(yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p3)).toEqual({
+          _tag: "prefetched",
+        });
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, p1)).toBe(false);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, p2)).toBe(true);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, p3)).toBe(true);
+        expect(h.counts().opened).toBe(0);
+
+        // Opening p3 promotes it from prefetch -> visited and resumes immediately via afterSequence.
+        const atom = h.details.stateAtom({ environmentId: TARGET.environmentId, threadId: p3 });
+        const unmount = h.registry.mount(atom);
+        expect(Option.getOrThrow(h.registry.get(atom).data).thread.id).toBe(p3);
+        const sub = yield* Queue.take(h.subscriptions);
+        expect(sub.afterSequence).toBe(7);
+        expect(h.rawAtoms.resumeCacheStats(h.registry)).toMatchObject({
+          total: 2,
+          visited: 1,
+          prefetch: 1,
+        });
+        // Prefetching a live visited thread is a no-op.
+        expect(yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p3)).toEqual({
+          _tag: "noop",
+          reason: "cached",
+        });
+        expect(h.counts().httpLoads).toBe(3);
+
+        unmount();
+        yield* Deferred.await(sub.closed);
+      }),
+  );
+
+  it.effect(
+    "evicts prefetch partition before oldest visited when exceeding unified total capacity",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          resumeCacheLimits: { maxTotal: 4, maxVisited: 4, maxPrefetch: 2 },
+        });
+        const v1 = ThreadId.make("v-1");
+        const v2 = ThreadId.make("v-2");
+        const v3 = ThreadId.make("v-3");
+        const v4 = ThreadId.make("v-4");
+        const p1 = ThreadId.make("p-1");
+        const p2 = ThreadId.make("p-2");
+
+        yield* visitAndUnmount(h, v1);
+        yield* visitAndUnmount(h, v2);
+        yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p1);
+        yield* h.rawAtoms.prefetchSnapshot(h.registry, TARGET.environmentId, p2);
+        expect(h.rawAtoms.resumeCacheStats(h.registry)).toMatchObject({
+          total: 4,
+          visited: 2,
+          prefetch: 2,
+        });
+
+        // Adding v3 pushes total over 4 -> evicts oldest prefetch (p1) first, keeping v1 & v2.
+        yield* visitAndUnmount(h, v3);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, p1)).toBe(false);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, p2)).toBe(true);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, v1)).toBe(true);
+
+        // Adding v4 evicts remaining prefetch (p2) before touching any visited entry.
+        yield* visitAndUnmount(h, v4);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, p2)).toBe(false);
+        expect(h.rawAtoms.resumeCacheStats(h.registry)).toMatchObject({
+          total: 4,
+          visited: 4,
+          prefetch: 0,
+        });
+
+        // Once prefetch is empty, a 5th visited entry evicts oldest visited (v1).
+        const v5 = ThreadId.make("v-5");
+        yield* visitAndUnmount(h, v5);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, v1)).toBe(false);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, v2)).toBe(true);
+        expect(h.rawAtoms.hasCachedSnapshot(h.registry, TARGET.environmentId, v5)).toBe(true);
+      }),
+  );
+
+  it.effect("deduplicates concurrent in-flight prefetches and skips when not prepared", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const started = yield* Deferred.make<void>();
+      const h = yield* makeHarness({
+        onHttpLoad: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      });
+      const targetId = ThreadId.make("dedupe-prefetch");
+
+      const first = yield* h.rawAtoms
+        .prefetchSnapshot(h.registry, TARGET.environmentId, targetId)
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
+      const second = yield* h.rawAtoms
+        .prefetchSnapshot(h.registry, TARGET.environmentId, targetId)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.yieldNow;
+
+      yield* Deferred.succeed(gate, undefined);
+      expect(yield* Fiber.join(first)).toEqual({ _tag: "prefetched" });
+      expect(yield* Fiber.join(second)).toEqual({ _tag: "prefetched" });
+      expect(h.counts().httpLoads).toBe(1);
+      expect(h.counts().opened).toBe(0);
+
+      const unprepared = yield* makeHarness({ prepared: Option.none() });
+      expect(
+        yield* unprepared.rawAtoms.prefetchSnapshot(
+          unprepared.registry,
+          TARGET.environmentId,
+          targetId,
+        ),
+      ).toEqual({
+        _tag: "noop",
+        reason: "not-prepared",
+      });
+      expect(unprepared.counts().httpLoads).toBe(0);
+    }),
+  );
+});

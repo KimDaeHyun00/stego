@@ -54,6 +54,7 @@ import {
   parseGoalCommand,
   ProviderDriverKind,
   ProviderMcpSignInError,
+  ProviderSessionId,
   ProviderSetupError,
   type ServerProviderCompatibilityAdvisory,
   type ServerProviderModel,
@@ -113,6 +114,7 @@ import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -131,6 +133,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { resolveAttachmentPath, resolveAttachmentPathById } from "../../attachmentStore.ts";
+import { readHostPressureDetails, type HostPressureDetails } from "../../harness/HostPressure.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
@@ -2409,6 +2412,51 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   });
 });
 
+const DEFAULT_CODEX_PREWARM_IDLE_TTL: Duration.Input = "60 seconds";
+const CODEX_PREWARM_THREAD_ID = ThreadId.make("codex-prewarm");
+
+export type CodexSharedAppServerPrewarmStatus =
+  | "prewarmed"
+  | "already_warm"
+  | "already_active"
+  | "skipped_memory_hold"
+  | "skipped_disabled"
+  | "failed";
+
+export interface CodexSharedAppServerPrewarmResult {
+  readonly status: CodexSharedAppServerPrewarmStatus;
+}
+
+export interface CodexSharedAppServerPrewarmer {
+  readonly prewarmSharedAppServer: () => Effect.Effect<CodexSharedAppServerPrewarmResult>;
+  readonly releasePrewarmedAppServer: () => Effect.Effect<void>;
+  readonly hasPrewarmedAppServer: Effect.Effect<boolean>;
+}
+
+/** Type guard for adapters exposing shared app-server prewarming. */
+export function isCodexSharedAppServerPrewarmer(
+  value: unknown,
+): value is CodexSharedAppServerPrewarmer {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof Reflect.get(value, "prewarmSharedAppServer") === "function"
+  );
+}
+
+/** Prewarms at most one idle Codex shared app-server unless memory pressure holds. */
+export function prewarmSharedAppServer(
+  adapter: CodexSharedAppServerPrewarmer,
+): Effect.Effect<CodexSharedAppServerPrewarmResult> {
+  return adapter.prewarmSharedAppServer();
+}
+
+function codexCompactionKeepsAdditionalContext(userAgent: string | null | undefined): boolean {
+  const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
+  const parsedVersion = version ? parseSemver(version) : null;
+  return parsedVersion !== null && (parsedVersion.major > 0 || parsedVersion.minor >= 171);
+}
+
 export interface CodexAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
   readonly settings: CodexSettings;
@@ -2433,6 +2481,19 @@ export interface CodexAdapterV2Options {
   };
   /** Omitting this reports a command the user stopped as one that finished by itself. */
   readonly watchCommandStops?: PortScanner.PortDiscovery["Service"]["watchAgentCommandStops"];
+  /** Overrides host memory-pressure inspection for shared app-server prewarming tests. */
+  readonly readHostPressureDetails?: () => Pick<HostPressureDetails, "memoryHold">;
+  /** Idle TTL before an unclaimed prewarmed shared app-server is closed. */
+  readonly prewarmIdleTtl?: Duration.Input;
+}
+
+interface PrewarmedCodexAppServer {
+  readonly client: CodexClient.CodexAppServerClient["Service"];
+  readonly scope: Scope.Closeable;
+  readonly environment: NodeJS.ProcessEnv;
+  readonly userAgent: string | null;
+  readonly idleFiber: Fiber.Fiber<void, never>;
+  readonly watchFiber: Fiber.Fiber<void, never>;
 }
 
 export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
@@ -2455,11 +2516,226 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
+  const readPressureDetails = adapterOptions.readHostPressureDetails ?? readHostPressureDetails;
+  const prewarmIdleTtl = adapterOptions.prewarmIdleTtl ?? DEFAULT_CODEX_PREWARM_IDLE_TTL;
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
   const shownMcpStartupFailures = new Map<string, Map<string, string>>();
+  const activeSessionCount = yield* Ref.make(0);
+  const warmSlot = yield* Ref.make<PrewarmedCodexAppServer | undefined>(undefined);
+  const inFlightPrewarm = yield* Ref.make<
+    Deferred.Deferred<PrewarmedCodexAppServer | undefined> | undefined
+  >(undefined);
 
-  return ProviderAdapter.ProviderAdapterV2.of({
+  const closeWarmSlot = (slot: PrewarmedCodexAppServer) =>
+    Effect.all(
+      [
+        Fiber.interrupt(slot.idleFiber).pipe(Effect.ignore),
+        Fiber.interrupt(slot.watchFiber).pipe(Effect.ignore),
+      ],
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.andThen(Scope.close(slot.scope, Exit.void).pipe(Effect.ignore)));
+
+  const releasePrewarmedAppServer = Effect.fn("CodexAdapterV2.releasePrewarmedAppServer")(
+    function* () {
+      const slot = yield* Ref.getAndSet(warmSlot, undefined);
+      if (slot !== undefined) {
+        yield* closeWarmSlot(slot);
+      }
+    },
+  );
+
+  const initializePrewarmedClient = Effect.fn("CodexAdapterV2.initializePrewarmedClient")(
+    function* (
+      client: CodexClient.CodexAppServerClient["Service"],
+      providerSessionId: OrchestrationV2ProviderSession["id"],
+    ) {
+      const userAgent = yield* client
+        .request("initialize", {
+          clientInfo: buildCodexInitializeParams().clientInfo,
+          capabilities: CODEX_CLIENT_CAPABILITIES,
+        })
+        .pipe(
+          Effect.map((response) => response.userAgent),
+          Effect.catchTags({
+            CodexAppServerRequestError: (error) =>
+              error.code === -32600 && error.errorMessage === "Already initialized"
+                ? Effect.succeed(null)
+                : Effect.fail(error),
+          }),
+          Effect.timeoutOrElse({
+            duration: CODEX_INITIALIZE_TIMEOUT,
+            orElse: () =>
+              Effect.fail(
+                new ProviderAdapter.ProviderAdapterEventStreamError({
+                  driver: CODEX_PROVIDER,
+                  providerSessionId,
+                  cause: `Codex app-server did not answer initialize within ${CODEX_INITIALIZE_TIMEOUT}.`,
+                }),
+              ),
+          }),
+        );
+      const version = userAgent && /\/(\S+)/u.exec(userAgent)?.[1];
+      const advisory =
+        version && adapterOptions.compatibility
+          ? yield* adapterOptions.compatibility(version)
+          : undefined;
+      const refused =
+        version &&
+        brokenRuntimeError({
+          instanceId: adapterOptions.instanceId,
+          name: "Codex",
+          version,
+          advisory,
+        });
+      if (refused) return yield* refused;
+      yield* client.notify("initialized", undefined);
+      return userAgent ?? null;
+    },
+  );
+
+  const prewarmSharedAppServer = Effect.fn("CodexAdapterV2.prewarmSharedAppServer")(function* () {
+    if (readPressureDetails().memoryHold) {
+      return { status: "skipped_memory_hold" } satisfies CodexSharedAppServerPrewarmResult;
+    }
+    if (!adapterOptions.settings.enabled) {
+      return { status: "skipped_disabled" } satisfies CodexSharedAppServerPrewarmResult;
+    }
+    if ((yield* Ref.get(activeSessionCount)) > 0) {
+      return { status: "already_active" } satisfies CodexSharedAppServerPrewarmResult;
+    }
+    const existingWarm = yield* Ref.get(warmSlot);
+    if (existingWarm !== undefined) {
+      return { status: "already_warm" } satisfies CodexSharedAppServerPrewarmResult;
+    }
+    const deferred = yield* Deferred.make<PrewarmedCodexAppServer | undefined>();
+    const claimed = yield* Ref.modify(inFlightPrewarm, (current) =>
+      current !== undefined ? [false, current] : [true, deferred],
+    );
+    if (!claimed) {
+      return { status: "already_warm" } satisfies CodexSharedAppServerPrewarmResult;
+    }
+
+    const warmScope = yield* Scope.make();
+    const exit = yield* Effect.exit(
+      Effect.gen(function* () {
+        const resolvedRuntime =
+          adapterOptions.resolveRuntime === undefined
+            ? undefined
+            : yield* adapterOptions.resolveRuntime.pipe(
+                Effect.provideService(Scope.Scope, warmScope),
+              );
+        if (readPressureDetails().memoryHold) {
+          return { _tag: "skipped_memory_hold" as const };
+        }
+        const effectiveSettings = resolvedRuntime?.config ?? adapterOptions.settings;
+        const effectiveEnvironment = resolvedRuntime?.environment ?? adapterOptions.environment;
+        const prewarmSessionId = ProviderSessionId.make(
+          `codex-prewarm:${adapterOptions.instanceId}`,
+        );
+        const client = yield* clientFactory
+          .open({
+            instanceId: adapterOptions.instanceId,
+            threadId: CODEX_PREWARM_THREAD_ID,
+            providerSessionId: prewarmSessionId,
+            runtimePolicy: {
+              runtimeMode: "approval-required",
+              interactionMode: "default",
+              cwd: null,
+            },
+            settings: effectiveSettings,
+            environment: effectiveEnvironment,
+          })
+          .pipe(Effect.provideService(Scope.Scope, warmScope));
+        const userAgent = yield* initializePrewarmedClient(client, prewarmSessionId);
+        if ((yield* Ref.get(activeSessionCount)) > 0) {
+          return { _tag: "already_active" as const };
+        }
+        if (readPressureDetails().memoryHold) {
+          return { _tag: "skipped_memory_hold" as const };
+        }
+        let slot!: PrewarmedCodexAppServer;
+        const readySignal = yield* Deferred.make<void>();
+        const dropSelf = Effect.fn("CodexAdapterV2.dropPrewarmedAppServer")(function* (
+          source: "idle" | "watch",
+        ) {
+          yield* Deferred.await(readySignal);
+          const removed = yield* Ref.modify(warmSlot, (current) =>
+            current === slot ? [true, undefined] : [false, current],
+          );
+          if (!removed) return;
+          yield* Scope.close(warmScope, Exit.void).pipe(Effect.ignore);
+          yield* Fiber.interrupt(source === "idle" ? slot.watchFiber : slot.idleFiber).pipe(
+            Effect.forkDetach,
+          );
+        });
+        const idleFiber = yield* Effect.sleep(prewarmIdleTtl).pipe(
+          Effect.andThen(dropSelf("idle")),
+          Effect.forkDetach({ startImmediately: true }),
+        );
+        const watchFiber = yield* client.awaitTermination.pipe(
+          Effect.ignore,
+          Effect.andThen(dropSelf("watch")),
+          Effect.forkDetach({ startImmediately: true }),
+        );
+        slot = {
+          client,
+          scope: warmScope,
+          environment: effectiveEnvironment,
+          userAgent,
+          idleFiber,
+          watchFiber,
+        };
+        yield* Ref.set(warmSlot, slot);
+        yield* Deferred.succeed(readySignal, undefined);
+        return { _tag: "prewarmed" as const, slot };
+      }),
+    );
+
+    if (Exit.isSuccess(exit) && exit.value._tag === "prewarmed") {
+      yield* Ref.set(inFlightPrewarm, undefined);
+      yield* Deferred.succeed(deferred, exit.value.slot);
+      return { status: "prewarmed" } satisfies CodexSharedAppServerPrewarmResult;
+    }
+
+    yield* Scope.close(warmScope, Exit.void).pipe(Effect.ignore);
+    yield* Ref.set(inFlightPrewarm, undefined);
+    yield* Deferred.succeed(deferred, undefined);
+
+    if (Exit.isSuccess(exit)) {
+      return { status: exit.value._tag } satisfies CodexSharedAppServerPrewarmResult;
+    }
+    yield* Effect.logDebug("Codex shared app-server prewarm failed.", {
+      instanceId: adapterOptions.instanceId,
+      cause: Cause.pretty(exit.cause),
+    });
+    return { status: "failed" } satisfies CodexSharedAppServerPrewarmResult;
+  });
+
+  const takePrewarmedClient = Effect.fn("CodexAdapterV2.takePrewarmedClient")(function* (
+    sessionScope: Scope.Scope,
+  ) {
+    let slot = yield* Ref.getAndSet(warmSlot, undefined);
+    if (slot === undefined) {
+      const pending = yield* Ref.get(inFlightPrewarm);
+      if (pending !== undefined) {
+        yield* Deferred.await(pending);
+        slot = yield* Ref.getAndSet(warmSlot, undefined);
+      }
+    }
+    if (slot === undefined) return undefined;
+    yield* Effect.all(
+      [
+        Fiber.interrupt(slot.idleFiber).pipe(Effect.ignore),
+        Fiber.interrupt(slot.watchFiber).pipe(Effect.ignore),
+      ],
+      { concurrency: "unbounded", discard: true },
+    );
+    yield* Scope.addFinalizer(sessionScope, Scope.close(slot.scope, Exit.void).pipe(Effect.ignore));
+    return slot;
+  });
+
+  const adapter = ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
     driver: CODEX_PROVIDER,
     checksVersionAtHandshake: adapterOptions.compatibility !== undefined,
@@ -2472,8 +2748,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     openSession: Effect.fn("CodexAdapterV2.openSession")(
       function* (input) {
         const scope = yield* Scope.Scope;
+        const prewarmed = yield* takePrewarmedClient(scope);
         const resolvedRuntime =
-          adapterOptions.resolveRuntime === undefined
+          prewarmed !== undefined || adapterOptions.resolveRuntime === undefined
             ? undefined
             : yield* adapterOptions.resolveRuntime.pipe(
                 Effect.mapError(
@@ -2485,21 +2762,32 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
-        const client = yield* clientFactory.open({
-          instanceId: adapterOptions.instanceId,
-          threadId: input.threadId,
-          providerSessionId: input.providerSessionId,
-          runtimePolicy: input.runtimePolicy,
-          settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
-        });
-        const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
+        const client =
+          prewarmed !== undefined
+            ? prewarmed.client
+            : yield* clientFactory.open({
+                instanceId: adapterOptions.instanceId,
+                threadId: input.threadId,
+                providerSessionId: input.providerSessionId,
+                runtimePolicy: input.runtimePolicy,
+                settings: resolvedRuntime?.config ?? adapterOptions.settings,
+                environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+              });
+        yield* Ref.update(activeSessionCount, (count) => count + 1);
+        yield* Scope.addFinalizer(
+          scope,
+          Ref.update(activeSessionCount, (count) => Math.max(0, count - 1)),
+        );
+        const codexZone = codexTimeZone(
+          prewarmed?.environment ?? resolvedRuntime?.environment ?? adapterOptions.environment,
+        );
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
         );
         const threadsAwaitingContextRestore = yield* Ref.make(new Set<string>());
         // Codex 0.171 began keeping additionalContext in the compacted history; restoring it there duplicates it.
-        let compactionKeepsAdditionalContext = false;
+        let compactionKeepsAdditionalContext =
+          prewarmed !== undefined && codexCompactionKeepsAdditionalContext(prewarmed.userAgent);
         // Older Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapterV2.restoreAdditionalContext")(
@@ -2539,7 +2827,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ProviderAdapter.ProviderAdapterV2Event,
           ProviderAdapter.ProviderAdapterEventStreamError
         >();
-        const initialized = yield* Ref.make(false);
+        const initialized = yield* Ref.make(prewarmed !== undefined);
         // After a timeout the session is retiring; waiters must not re-send to the hung app-server.
         const initializeTimeout = yield* Ref.make<
           ProviderAdapter.ProviderAdapterEventStreamError | undefined
@@ -10548,4 +10836,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         ),
     ),
   });
+
+  return {
+    ...adapter,
+    prewarmSharedAppServer,
+    releasePrewarmedAppServer,
+    hasPrewarmedAppServer: Ref.get(warmSlot).pipe(Effect.map((slot) => slot !== undefined)),
+  } satisfies ProviderAdapter.ProviderAdapterV2["Service"] & CodexSharedAppServerPrewarmer;
 });

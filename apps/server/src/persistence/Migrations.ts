@@ -163,6 +163,7 @@ import Migration0149 from "./Migrations/149_BotReviewModelSelection.ts";
 import Migration0150 from "./Migrations/150_BotSwarmRoutes.ts";
 import Migration0151 from "./Migrations/151_LiveSwarms.ts";
 import Migration0152 from "./Migrations/152_BotTree.ts";
+import Migration0153 from "./Migrations/153_ProjectMemory.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -318,6 +319,7 @@ const migrationEntries = [
   [150, "BotSwarmRoutes", Migration0150],
   [151, "LiveSwarms", Migration0151],
   [152, "BotTree", Migration0152],
+  [153, "ProjectMemory", Migration0153],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
