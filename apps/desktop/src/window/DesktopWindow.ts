@@ -163,9 +163,14 @@ const { logInfo: logWindowInfo, logWarning: logWindowWarning } =
 
 function getIconOption(
   iconPaths: DesktopAssets.DesktopIconPaths,
-  platform: NodeJS.Platform,
+  {
+    platform,
+    isPackaged,
+  }: Pick<DesktopEnvironment.DesktopEnvironment["Service"], "platform" | "isPackaged">,
 ): { icon: string } | Record<string, never> {
-  if (platform === "darwin") return {};
+  // Windows takes a window's own icon at 32 px and shrinks it to 24 for the taskbar, which blurs
+  // it. Without one it reads the right size from the program file; only a packaged app has ours.
+  if (platform === "darwin" || (platform === "win32" && isPackaged)) return {};
   const ext = platform === "win32" ? "ico" : "png";
   return Option.match(iconPaths[ext], {
     onNone: () => ({}),
@@ -464,7 +469,7 @@ export const make = Effect.gen(function* () {
     yield* previewManager.getBrowserSession();
     const applicationUrl = getDesktopUrl(environment.isDevelopment);
     const iconPaths = yield* assets.iconPaths;
-    const iconOption = getIconOption(iconPaths, environment.platform);
+    const iconOption = getIconOption(iconPaths, environment);
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
     const persistedBounds = persistedSettings.mainWindowBounds;

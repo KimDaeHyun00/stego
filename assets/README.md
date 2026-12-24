@@ -1,6 +1,8 @@
 # Brand icons
 
-The three Icon Composer projects are the source of truth for full application icons:
+`node scripts/draw-app-icons.ts` draws the desktop, web, docs and marketing icons, on any system; `docs/BRAND.md` says how they look. The rest of this page is about the icons of the mobile apps, which T3 Code's Icon Composer projects still make. Do not run `vp run icons:export` for the others: it would overwrite them.
+
+The three Icon Composer projects are the source of truth for the mobile application icons:
 
 - `dev/app-icon.icon`
 - `nightly/app-icon.icon`

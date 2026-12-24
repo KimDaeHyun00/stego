@@ -4,16 +4,16 @@ Stego's identity is a crisp pixel-art Stegosaurus: durable, angular, and a littl
 
 ## Core colors
 
-| Token            | Value     | Use                                                |
-| ---------------- | --------- | -------------------------------------------------- |
-| Obsidian         | `#0d0e11` | Primary dark canvas, icon badge, banner background |
-| Cobalt           | `#346bf1` | Primary mark and hero silhouette                   |
-| Cobalt bright    | `#4f7cff` | Small-icon contrast, interactive accents           |
-| Cobalt highlight | `#6b94ff` | Pixel stipple and top-edge highlights              |
-| Fringe red       | `#ff2e63` | Subtle chromatic offset only                       |
-| Fringe mint      | `#22e58a` | Subtle chromatic offset only                       |
-| White            | `#ffffff` | Mono lockup on dark surfaces                       |
-| Ink              | `#0d0e11` | Mono lockup on light surfaces                      |
+| Token            | Value     | Use                                       |
+| ---------------- | --------- | ----------------------------------------- |
+| Obsidian         | `#0d0e11` | Primary dark canvas, banner background    |
+| Cobalt           | `#346bf1` | Primary mark, hero silhouette, icon badge |
+| Cobalt bright    | `#4f7cff` | Small-icon contrast, interactive accents  |
+| Cobalt highlight | `#6b94ff` | Pixel stipple and top-edge highlights     |
+| Fringe red       | `#ff2e63` | Subtle chromatic offset only              |
+| Fringe mint      | `#22e58a` | Subtle chromatic offset only              |
+| White            | `#ffffff` | Mono lockup on dark surfaces              |
+| Ink              | `#0d0e11` | Mono lockup on light surfaces             |
 
 ## Symbol
 
@@ -27,6 +27,15 @@ The symbol is a side-profile Stegosaurus on a strict pixel grid. Required featur
 
 Use `shape-rendering="crispEdges"` for SVG pixel artwork. Do not round individual pixels.
 
+## App icon
+
+Stego in white on a cobalt badge that is a little lighter at the top. White on cobalt stands out on a dark and on a light taskbar; the obsidian badge it replaces vanished on the dark one.
+
+- Every size is made of whole pixels, never scaled down from a larger one. Below 30 px the figure has fewer plates and details.
+- Nothing else is on the badge: no halftone, no fringe.
+- A nightly build has a violet badge, a development build an obsidian one.
+- `node scripts/draw-app-icons.ts` draws all of them.
+
 ## Horizon
 
 The picture behind the loading screen and the start pages: one cobalt light low behind the edge of a planet, fine grain in the sky, and Stego on the highest point.
@@ -38,17 +47,17 @@ The picture behind the loading screen and the start pages: one cobalt light low 
 
 ## Asset inventory
 
-| File                             | Purpose                                                |
-| -------------------------------- | ------------------------------------------------------ |
-| `assets/brand/logo-mark.svg`     | 24×24 cobalt pixel mark                                |
-| `assets/brand/favicon.svg`       | 16×16 favicon badge                                    |
-| `assets/brand/logo-icon.svg`     | 128×128 app icon with obsidian badge and halftone grid |
-| `assets/brand/logo-wordmark.svg` | Pixel-accented `STEGO` wordmark                        |
-| `assets/brand/logo-full.svg`     | Horizontal mark + wordmark lockup                      |
-| `assets/brand/logo-white.svg`    | White monochrome lockup for dark backgrounds           |
-| `assets/brand/logo-black.svg`    | Ink monochrome lockup for light backgrounds            |
-| `assets/brand/banner-github.svg` | 1280×360 GitHub hero banner                            |
-| `apps/web/public/favicon.svg`    | Web favicon copy                                       |
+| File                             | Purpose                                      |
+| -------------------------------- | -------------------------------------------- |
+| `assets/brand/logo-mark.svg`     | 24×24 cobalt pixel mark                      |
+| `assets/brand/favicon.svg`       | 16×16 favicon badge                          |
+| `assets/brand/logo-icon.svg`     | 128×128 app icon                             |
+| `assets/brand/logo-wordmark.svg` | Pixel-accented `STEGO` wordmark              |
+| `assets/brand/logo-full.svg`     | Horizontal mark + wordmark lockup            |
+| `assets/brand/logo-white.svg`    | White monochrome lockup for dark backgrounds |
+| `assets/brand/logo-black.svg`    | Ink monochrome lockup for light backgrounds  |
+| `assets/brand/banner-github.svg` | 1280×360 GitHub hero banner                  |
+| `apps/web/public/favicon.svg`    | Web favicon copy                             |
 
 ## Usage
 

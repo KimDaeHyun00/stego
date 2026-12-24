@@ -1,4 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
-<rect width="16" height="16" rx="3" fill="#0d0e11"/>
-<g fill="#4f7cff"><rect x="2" y="9" width="9" height="1"/><rect x="5" y="10" width="2" height="1"/><rect x="9" y="10" width="2" height="1"/><rect x="4" y="6" width="10" height="1"/><rect x="15" y="6" width="1" height="1"/><rect x="0" y="8" width="15" height="1"/><rect x="4" y="5" width="11" height="1"/><rect x="5" y="11" width="2" height="1"/><rect x="9" y="11" width="2" height="1"/><rect x="8" y="2" width="1" height="1"/><rect x="5" y="12" width="2" height="1"/><rect x="9" y="12" width="2" height="1"/><rect x="2" y="7" width="14" height="1"/><rect x="7" y="3" width="3" height="1"/><rect x="4" y="13" width="4" height="1"/><rect x="9" y="13" width="3" height="1"/><rect x="5" y="4" width="1" height="1"/><rect x="7" y="4" width="3" height="1"/><rect x="11" y="4" width="1" height="1"/></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Stego">
+<linearGradient id="badge" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5585ff"/><stop offset="1" stop-color="#2a5ce6"/></linearGradient>
+<rect width="16" height="16" rx="3.36" fill="url(#badge)"/>
+<path fill="#fff" shape-rendering="crispEdges" d="M6 3h1v1h-1zM2 4h2v1h-2zM5 4h3v1h-3zM9 4h2v1h-2zM2 5h2v1h-2zM5 5h3v1h-3zM9 5h2v1h-2zM1 6h1v1h-1zM4 6h5v1h-5zM2 7h9v1h-9zM2 8h11v1h-11zM3 9h8v1h-8zM12 9h2v1h-2zM3 10h11v1h-11zM3 11h2v1h-2zM6 11h2v1h-2zM9 11h2v1h-2zM3 12h2v1h-2zM6 12h2v1h-2zM9 12h2v1h-2z"/>
 </svg>
