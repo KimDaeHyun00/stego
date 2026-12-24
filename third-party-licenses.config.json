@@ -98,6 +98,56 @@
       ]
     },
     {
+      "name": "Hermes memory, soul and skill rules",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/NousResearch/hermes-agent",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2025 Nous Research"]
+        }
+      ]
+    },
+    {
+      "name": "OpenClaw memory and soul rules",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/openclaw/openclaw",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 OpenClaw Foundation"]
+        }
+      ]
+    },
+    {
+      "name": "OpenMausBot reply habits and team rules",
+      "bundles": ["web"],
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/milind-soni/OpenMausBot",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": [
+            "Copyright 2026 Supamaus Software Private Limited and OpenMausBot contributors"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CopilotKit OpenBot reply rules",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/CopilotKit/OpenBot",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 CopilotKit"]
+        }
+      ]
+    },
+    {
       "name": "Pretendard",
       "bundles": ["desktop", "web"],
       "license": "OFL-1.1",
