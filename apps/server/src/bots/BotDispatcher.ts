@@ -615,7 +615,7 @@ const make = Effect.gen(function* () {
       (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
     const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
-    const { homeDir, memory } = yield* prepareHome(bot);
+    const home = yield* prepareHome(bot);
     // The selection frozen at enqueue decides which account this task runs on, even when the
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
     const selectionBot =
@@ -822,10 +822,9 @@ const make = Effect.gen(function* () {
           )
         : undefined;
     const renderedInput = renderBotPreamble({
+      ...home,
       bot,
       task: inputTask,
-      homeDir,
-      memory,
       platform,
       mode,
       approvedPlan: mode === "execute" ? task.plan : null,
@@ -1305,6 +1304,8 @@ const make = Effect.gen(function* () {
       "Verify the claims against reality rather than taking the summary at its word:",
       "- If the assignment asks for code or file changes, read the changed code, run the checks the task implies, and look for what the report does not mention.",
       "- If the assignment is a response-only, read-only, lookup, or analysis task (or forbids file edits or running commands), judge whether the requested output and constraints were satisfied and no unintended repository changes were introduced; do not reject it just because no commands were run.",
+      "",
+      "Write your summary and verification in the language of the assignment above, in short plain sentences.",
       "",
       "End with a completion receipt of your own:",
       "- outcome verified means the work truly finishes the assignment under the criteria above; your verification names what you checked yourself.",

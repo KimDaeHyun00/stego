@@ -1753,6 +1753,7 @@ const make = Effect.gen(function* () {
   const readFile: BotService["Service"]["readFile"] = Effect.fn("BotService.readFile")(
     function* (input) {
       const bot = yield* loadBot(input.id);
+      if (input.file === "skill") return yield* botError("Bot file not found.", { botId: bot.id });
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const serverConfig = yield* ServerConfig.ServerConfig;
@@ -1771,6 +1772,7 @@ const make = Effect.gen(function* () {
   const writeFile: BotService["Service"]["writeFile"] = Effect.fn("BotService.writeFile")(
     function* (input) {
       const bot = yield* loadBot(input.id);
+      if (input.file === "skill") return yield* botError("Bot file not found.", { botId: bot.id });
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const serverConfig = yield* ServerConfig.ServerConfig;

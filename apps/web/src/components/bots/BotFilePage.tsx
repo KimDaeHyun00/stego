@@ -4,18 +4,19 @@ import {
 } from "@stego-dev/client-runtime/state/runtime";
 import type { BotFileKind, BotId, EnvironmentId } from "@stego-dev/contracts";
 import { T, useGT } from "gt-react";
-import { EyeIcon, PencilIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
-import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
-import { Segmented } from "../Segmented";
+import { MarkdownPage } from "./MarkdownPage";
 
-export const BOT_FILE_NAME: Record<BotFileKind, string> = {
+/** The two documents every bot has; it can have many skills. */
+export type BotDocument = Exclude<BotFileKind, "skill">;
+
+export const BOT_FILE_NAME: Record<BotDocument, string> = {
   soul: "SOUL.md",
   memory: "MEMORY.md",
 };
@@ -47,9 +48,9 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
     label: "bot file write",
     reportFailure: false,
   });
-  const [files, setFiles] = useState<Partial<Record<BotFileKind, BotFileState>>>({});
+  const [files, setFiles] = useState<Partial<Record<BotDocument, BotFileState>>>({});
 
-  const patch = (file: BotFileKind, change: (current: BotFileState) => BotFileState) => {
+  const patch = (file: BotDocument, change: (current: BotFileState) => BotFileState) => {
     setFiles((current) => {
       const entry = current[file];
       return entry === undefined ? current : { ...current, [file]: change(entry) };
@@ -79,7 +80,7 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
   useEffect(() => load(), []);
 
   const write = async (
-    file: BotFileKind,
+    file: BotDocument,
     content: string,
     baseContent: string,
   ): Promise<boolean> => {
@@ -113,14 +114,14 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
   // read the owner's own words as someone else's change.
   const sending = useRef<
     Partial<
-      Record<BotFileKind, { readonly content: string; readonly landed: Promise<boolean> } | null>
+      Record<BotDocument, { readonly content: string; readonly landed: Promise<boolean> } | null>
     >
   >({});
 
   /** Saves with optimistic concurrency. True means nothing blocks closing the sheet: the text
    * landed, there was nothing to write, or the owner is leaving a conflicted draft they can see.
    * False keeps the sheet open with the conflict or error visible. */
-  const save = async (file: BotFileKind): Promise<boolean> => {
+  const save = async (file: BotDocument): Promise<boolean> => {
     const current = files[file];
     if (current === undefined || current.conflict) return true;
     const { draft, disk } = current;
@@ -142,13 +143,13 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
     patch,
     save,
     saveAll: () => Promise.all(BOT_FILES.map((file) => save(file))),
-    reload: async (file: BotFileKind) => {
+    reload: async (file: BotDocument) => {
       const result = await readBotFile({ environmentId, input: { id: botId, file } });
       if (result._tag !== "Success") return;
       const { content } = result.value;
       patch(file, (entry) => ({ ...freshFile(content), editing: entry.editing }));
     },
-    overwrite: async (file: BotFileKind) => {
+    overwrite: async (file: BotDocument) => {
       const current = files[file];
       if (current === undefined) return;
       const content = current.draft;
@@ -178,7 +179,7 @@ export function BotFilePage({
   onReload,
   onOverwrite,
 }: {
-  readonly file: BotFileKind;
+  readonly file: BotDocument;
   readonly state: BotFileState | null;
   readonly readOnly: boolean;
   readonly onModeChange: (editing: boolean) => void;
@@ -211,76 +212,40 @@ export function BotFilePage({
         : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {readOnly ? null : (
-        <div className="flex shrink-0 items-center gap-3 px-4 pt-3 pb-1">
-          <Segmented
-            label={gt`View for ${name}`}
-            value={state.editing ? "edit" : "read"}
-            options={[
-              { value: "read", label: gt`Read`, icon: EyeIcon },
-              { value: "edit", label: gt`Edit`, icon: PencilIcon },
-            ]}
-            onChange={(mode) => onModeChange(mode === "edit")}
-          />
-          {status === null ? null : (
-            <span
-              key={status}
-              role="status"
-              className="ms-auto min-w-0 truncate text-xs text-muted-foreground motion-safe:animate-label-in"
+      <MarkdownPage
+        id={`bot-file-${file}`}
+        name={name}
+        text={state.disk}
+        draft={state.draft}
+        editing={state.editing}
+        readOnly={readOnly}
+        status={status}
+        notice={
+          state.conflict ? (
+            <div
+              role="alert"
+              className="mx-4 mt-2 flex shrink-0 flex-col gap-2.5 rounded-xl border border-warning/45 bg-card px-3 py-2.5 text-xs leading-5 transition-[opacity,translate] duration-350 ease-drawer starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none"
             >
-              {status}
-            </span>
-          )}
-        </div>
-      )}
-      {state.conflict ? (
-        <div
-          role="alert"
-          className="mx-4 mt-2 flex shrink-0 flex-col gap-2.5 rounded-xl border border-warning/45 bg-card px-3 py-2.5 text-xs leading-5 transition-[opacity,translate] duration-350 ease-drawer starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none"
-        >
-          <p className="text-foreground">
-            {file === "memory"
-              ? gt`The bot updated this file while you were editing.`
-              : gt`This file changed while you were editing.`}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button size="xs" variant="outline" onClick={onReload}>
-              <T>Reload file</T>
-            </Button>
-            <Button size="xs" variant="outline" onClick={onOverwrite}>
-              <T>Keep my version</T>
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {state.editing ? (
-        <textarea
-          aria-label={gt`Edit ${name}`}
-          className="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-3 font-mono text-xs leading-5 text-foreground outline-hidden"
-          value={state.draft}
-          readOnly={readOnly}
-          onChange={(event) => onDraftChange(event.currentTarget.value)}
-          onBlur={onSave}
-          spellCheck={false}
-        />
-      ) : (
-        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-4 py-3 text-sm text-foreground">
-          {state.disk.trim() === "" ? (
-            <p className="py-8 text-center text-xs text-muted-foreground">
-              <T>This file is empty.</T>
-            </p>
-          ) : (
-            <ChatMarkdown
-              text={state.disk}
-              previewMarkdownFences
-              cwd={undefined}
-              isStreaming={false}
-              streamingId={`bot-file-${file}`}
-              lineBreaks
-            />
-          )}
-        </div>
-      )}
+              <p className="text-foreground">
+                {file === "memory"
+                  ? gt`The bot updated this file while you were editing.`
+                  : gt`This file changed while you were editing.`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="xs" variant="outline" onClick={onReload}>
+                  <T>Reload file</T>
+                </Button>
+                <Button size="xs" variant="outline" onClick={onOverwrite}>
+                  <T>Keep my version</T>
+                </Button>
+              </div>
+            </div>
+          ) : null
+        }
+        onModeChange={onModeChange}
+        onDraftChange={onDraftChange}
+        onLeave={onSave}
+      />
       <p className="shrink-0 border-t border-border/60 px-4 py-3 text-xs leading-5 text-pretty text-muted-foreground">
         <T>
           The bot reads this before every turn and can edit it too. If it changed while you were

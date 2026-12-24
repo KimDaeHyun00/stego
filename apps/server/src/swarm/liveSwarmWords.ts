@@ -8,6 +8,7 @@ import {
   type LiveSwarmTask,
 } from "@stego-dev/contracts";
 
+import type { BotHome } from "../bots/botHome.ts";
 import { botIdentity, CODING_RULES, markdownFence, shellRules } from "../bots/botPreamble.ts";
 import { excerpt } from "./liveSwarm.logic.ts";
 import {
@@ -25,10 +26,8 @@ const SWARM_NEWS_MS = 7 * 24 * 60 * 60 * 1_000;
 const TASK_LINE_LENGTH = 160;
 
 /** What a bot brings to every conversation it works in. */
-export interface SwarmBotHome {
+export interface SwarmBotHome extends BotHome {
   readonly bot: Bot;
-  readonly homeDir: string;
-  readonly memory: string;
 }
 
 /** A model or a teammate the lead may give a member. */

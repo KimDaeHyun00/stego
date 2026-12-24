@@ -354,7 +354,35 @@ export const BOT_SUGGESTION_TITLE_MAX_LENGTH = 80;
 export const BOT_SUGGESTION_WHY_MAX_LENGTH = 400;
 export const BOT_SUGGESTION_ASK_MAX_LENGTH = 2000;
 
-/** A bot that a chief or a captain asks the owner for. */
+/** A team the owner decides on at once: three projects with a captain and three bots each. */
+export const BOT_TEAM_MAX = 12;
+/** What the owner can approve of a bot's character, its memory and one skill. */
+export const BOT_SOUL_LIMIT = 4_000;
+export const BOT_MEMORY_LIMIT = 4_000;
+export const BOT_SKILL_LIMIT = 12_000;
+
+/** One bot of a proposed team, as the owner sees it before it exists. */
+export const BotHireMember = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  purpose: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  /** Null rides the project and environment defaults, as for any bot. */
+  modelSelection: Schema.NullOr(ModelSelection),
+  /** Its first SOUL.md; blank when the request came without one. */
+  soul: Schema.String,
+  /** Why this AI suits it, in one sentence; blank when the request gave none. */
+  reason: Schema.String,
+  /** Absent leaves the face to the server. */
+  avatarHue: Schema.optionalKey(BotAvatarHue),
+  /** Absent gives it the mode of the bot that asks. */
+  runtimeMode: Schema.optionalKey(RuntimeMode),
+});
+export type BotHireMember = typeof BotHireMember.Type;
+
+/**
+ * The bots a chief or a captain asks the owner for. The fields beside `members` describe the
+ * first of them, or all in words, for clients and rows that know one bot per request.
+ */
 export const BotHire = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)),
   purpose: TrimmedNonEmptyString,
@@ -363,8 +391,58 @@ export const BotHire = Schema.Struct({
   modelSelection: Schema.NullOr(ModelSelection),
   /** The work it is wanted for, which goes on once the owner has decided. */
   forTaskId: BotTaskId,
+  /** In the order they are made: the first of a project without a captain becomes its captain. */
+  members: Schema.optionalKey(Schema.Array(BotHireMember)),
 });
 export type BotHire = typeof BotHire.Type;
+
+export const hireMembers = (hire: BotHire): ReadonlyArray<BotHireMember> =>
+  hire.members ?? [
+    {
+      name: hire.name,
+      purpose: hire.purpose,
+      projectId: hire.projectId,
+      modelSelection: hire.modelSelection,
+      soul: "",
+      reason: "",
+    },
+  ];
+
+/** What a bot keeps between turns: its character, what it knows, and ways of working. */
+export const BotFileKind = Schema.Literals(["soul", "memory", "skill"]);
+export type BotFileKind = typeof BotFileKind.Type;
+
+export const BotSkillName = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+);
+
+/** A change to one of a bot's files that the owner decides on. */
+export const BotLearn = Schema.Struct({
+  file: BotFileKind,
+  /** Set when `file` is a skill. */
+  skill: Schema.optionalKey(BotSkillName),
+  /** The exact text that goes; null when text is only added. Without a limit: one long row must not fail the whole list. */
+  before: Schema.NullOr(Schema.String),
+  /** The text that comes; null when text is only removed. */
+  after: Schema.NullOr(Schema.String),
+  /** The turn it came from; null for a change found on disk. */
+  forTaskId: Schema.NullOr(BotTaskId),
+  /** Found in the file, not proposed: the bot does not use it before the owner has approved. */
+  outside: Schema.optionalKey(Schema.Boolean),
+  /** An outside change that looks like a hidden instruction or a secret. */
+  suspicious: Schema.optionalKey(Schema.Boolean),
+});
+export type BotLearn = typeof BotLearn.Type;
+
+/** A way of working the owner approved, as lists show it. */
+export const BotSkill = Schema.Struct({
+  botId: BotId,
+  name: BotSkillName,
+  description: Schema.String,
+  updatedAt: IsoDateTime,
+});
+export type BotSkill = typeof BotSkill.Type;
 
 /**
  * `pending` waits on the owner on the home surface. `started` became a real task in the bot's
@@ -385,8 +463,10 @@ export const BotSuggestion = Schema.Struct({
   ask: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_ASK_MAX_LENGTH)),
   /** The issue or pull request it is about, when the scan named one. */
   link: Schema.NullOr(Schema.String),
-  /** Set when this asks for a new bot: Start makes it, and either answer goes back to `botId`. */
+  /** Set when this asks for new bots: Start makes them, and either answer goes back to `botId`. */
   hire: Schema.optionalKey(BotHire),
+  /** Set when this changes what the bot keeps: Start saves it and no turn follows. */
+  learn: Schema.optionalKey(BotLearn),
   status: BotSuggestionStatus,
   createdAt: IsoDateTime,
   decidedAt: Schema.NullOr(IsoDateTime),
@@ -401,6 +481,19 @@ export const BotSuggestionStartInput = Schema.Struct({
   id: BotSuggestionId,
   /** The owner's answer to a bot that asked for a new one, in the owner's language. */
   message: Schema.optionalKey(BotSuggestionMessage),
+  /** The team as the owner left it: edited, without the ones taken out. Absent makes it as proposed. */
+  members: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        ...BotHireMember.fields,
+        name: BotHireMember.fields.name.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)),
+        purpose: BotHireMember.fields.purpose.check(Schema.isMaxLength(2_000)),
+        soul: Schema.String.check(Schema.isMaxLength(BOT_SOUL_LIMIT)),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(BOT_TEAM_MAX)),
+  ),
+  /** What the bot keeps, in the owner's wording. Absent keeps the proposed one. */
+  text: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SKILL_LIMIT))),
 });
 export type BotSuggestionStartInput = typeof BotSuggestionStartInput.Type;
 
@@ -514,6 +607,13 @@ export const BotSubscriptionSnapshot = Schema.Struct({
   ),
   /** Pending suggestions only: started work shows as the task it became, dismissed is history. */
   suggestions: Schema.optional(ForwardCompatibleArray(BotSuggestion)).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  /** The newest approved changes to what the bots keep. Apart from `suggestions`, where older clients would list them as open. */
+  learned: Schema.optional(ForwardCompatibleArray(BotSuggestion)).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  skills: Schema.optional(ForwardCompatibleArray(BotSkill)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
 });
@@ -663,16 +763,14 @@ export const BotUsageBoardResult = Schema.Struct({
 });
 export type BotUsageBoardResult = typeof BotUsageBoardResult.Type;
 
-/** The two owner-facing documents in a bot's home: SOUL.md is its identity, MEMORY.md its lessons. */
-export const BotFileKind = Schema.Literals(["soul", "memory"]);
-export type BotFileKind = typeof BotFileKind.Type;
-
-/** Owner edits stay human-sized; the bot's own appends fit well under this too. */
+/** Owner edits stay human-sized. */
 const BOT_FILE_MAX_LENGTH = 100_000;
 
 export const BotFileReadInput = Schema.Struct({
   id: BotId,
   file: BotFileKind,
+  /** Which skill, when `file` is one. */
+  skill: Schema.optionalKey(BotSkillName),
 });
 export type BotFileReadInput = typeof BotFileReadInput.Type;
 
@@ -685,6 +783,8 @@ export type BotFileReadResult = typeof BotFileReadResult.Type;
 export const BotFileWriteInput = Schema.Struct({
   id: BotId,
   file: BotFileKind,
+  /** Which skill, when `file` is one. An emptied skill is deleted. */
+  skill: Schema.optionalKey(BotSkillName),
   content: Schema.String.check(Schema.isMaxLength(BOT_FILE_MAX_LENGTH)),
   /**
    * The text the editor loaded, when it loaded one: a write whose base no longer matches the

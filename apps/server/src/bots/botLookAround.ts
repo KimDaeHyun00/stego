@@ -165,6 +165,7 @@ export function buildLookAroundPrompt(input: {
     "- why: one sentence on why now.",
     "- ask: the message your owner would send you to do it, written as them.",
     "- link: the issue or pull request it is about when one exists, else null.",
+    "- Write title, why and ask in the language of your purpose and of the titles above.",
     "Suggest only things with a concrete next step; when nothing is worth it, answer with an empty list.",
   ].join("\n");
 }

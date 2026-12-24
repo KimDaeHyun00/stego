@@ -131,6 +131,7 @@ describe("V2 preview upgrade", () => {
         [150, "BotSwarmRoutes"],
         [151, "LiveSwarms"],
         [152, "BotTree"],
+        [154, "BotLearning"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);
       assert.deepStrictEqual(yield* sql`SELECT * FROM orchestration_v2_legacy_imports`, imports);

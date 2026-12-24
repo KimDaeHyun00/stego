@@ -2,7 +2,7 @@
 // BotService (subscription snapshots) so the two never drift on what a stored suggestion means.
 // The snapshot reader cannot depend on the look-around service — the service depends on it for
 // enqueueing started work.
-import { BotError, BotHire, BotSuggestion } from "@stego-dev/contracts";
+import { BotError, BotHire, BotLearn, BotSuggestion } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -14,6 +14,7 @@ export interface BotSuggestionRow {
   readonly ask: string;
   readonly link: string | null;
   readonly hire_json: string | null;
+  readonly learn_json: string | null;
   readonly status: string;
   readonly created_at: string;
   readonly decided_at: string | null;
@@ -27,6 +28,7 @@ export const BOT_SUGGESTION_COLUMNS = `
   ask,
   link,
   hire_json,
+  learn_json,
   status,
   created_at,
   decided_at
@@ -35,6 +37,8 @@ export const BOT_SUGGESTION_COLUMNS = `
 const decodeSuggestion = Schema.decodeUnknownEffect(BotSuggestion);
 export const BotHireJson = Schema.fromJsonString(BotHire);
 const decodeHireJson = Schema.decodeUnknownEffect(BotHireJson);
+export const BotLearnJson = Schema.fromJsonString(BotLearn);
+const decodeLearnJson = Schema.decodeUnknownEffect(BotLearnJson);
 
 export const decodeBotSuggestionRow = Effect.fnUntraced(
   function* (row: BotSuggestionRow) {
@@ -46,6 +50,7 @@ export const decodeBotSuggestionRow = Effect.fnUntraced(
       ask: row.ask,
       link: row.link,
       ...(row.hire_json === null ? {} : { hire: yield* decodeHireJson(row.hire_json) }),
+      ...(row.learn_json === null ? {} : { learn: yield* decodeLearnJson(row.learn_json) }),
       status: row.status,
       createdAt: row.created_at,
       decidedAt: row.decided_at,

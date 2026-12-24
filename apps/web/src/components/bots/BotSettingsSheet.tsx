@@ -6,7 +6,6 @@ import {
 import {
   DEFAULT_BOT_PURPOSE,
   type Bot,
-  type BotFileKind,
   type BotRoutineId,
   type BotTaskUsage,
   type BotUpdateInput,
@@ -44,7 +43,7 @@ import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
-import { BOT_FILE_NAME, BotFilePage, useBotFiles } from "./BotFilePage";
+import { BOT_FILE_NAME, type BotDocument, BotFilePage, useBotFiles } from "./BotFilePage";
 import { BotLookAroundPage, useEveryLabels } from "./BotLookAroundPage";
 import { botToneStyle } from "./BotMessage";
 import { BotModelPicker } from "./BotModelPicker";
@@ -64,7 +63,7 @@ import { BotWorkerRoutes } from "./BotWorkerRoutes";
 
 type SheetPage =
   | "root"
-  | BotFileKind
+  | BotDocument
   | "routes"
   | "routines"
   | "routine-editor"
