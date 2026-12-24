@@ -14,6 +14,7 @@ import type * as EffectAcpSchema from "effect-acp/compat";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import {
   applyAntigravityAcpModelSelection,
+  antigravityModelWithoutThinking,
   antigravityPermissionDisposition,
   antigravityServesStego,
   antigravitySessionMeta,
@@ -65,6 +66,24 @@ describe("antigravityServesStego", () => {
     ["1.5.1", true],
   ] as const)("%s → %s", (version, serves) => {
     expect(antigravityServesStego(version)).toBe(serves);
+  });
+});
+
+describe("antigravityModelWithoutThinking", () => {
+  const thinking = {
+    id: "thought_level",
+    name: "Thinking Level",
+    category: "thought_level",
+    type: "select",
+    currentValue: "xhigh",
+    options: [{ value: "xhigh", name: "Extra" }],
+  } satisfies EffectAcpSchema.SessionConfigOption;
+  it.each([
+    ["gemini-saved-xhigh", "gemini-saved"],
+    ["gemini-saved", "gemini-saved"],
+    ["gemini-rerouted-xhigh", "gemini-rerouted-xhigh"],
+  ])("%s → %s", (reported, model) => {
+    expect(antigravityModelWithoutThinking([modelConfig, thinking], reported)).toBe(model);
   });
 });
 

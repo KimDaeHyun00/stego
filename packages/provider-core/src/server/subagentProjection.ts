@@ -191,6 +191,11 @@ export function withExecutedModelNote(
     : `Requested model ${requestedModel}; the provider reported running ${executedModel}.\n\n${result}`;
 }
 
+/** The result as its author wrote it: the note is for the agent that delegated, not for a person. */
+export function withoutExecutedModelNote(result: string): string {
+  return result.replace(/^Requested model .+; the provider reported running .+\.\n\n/u, "");
+}
+
 /** Run signal of the notice that carries a provider's stop reason on a completed run. */
 export const PROVIDER_STOP_REASON_SIGNAL = "provider-stop-reason";
 

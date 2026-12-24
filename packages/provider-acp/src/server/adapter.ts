@@ -798,7 +798,10 @@ export interface AcpAdapterV2Flavor {
    */
   readonly hasPendingReply?: (sessionId: string) => Effect.Effect<boolean>;
   /** The model the agent ran the session's latest reply on, when ACP does not report it. */
-  readonly executedModel?: (sessionId: string) => Effect.Effect<string | undefined>;
+  readonly executedModel?: (
+    sessionId: string,
+    configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  ) => Effect.Effect<string | undefined>;
   readonly assertComplete?: Effect.Effect<void, EffectAcpErrors.AcpError>;
   /** Interrupt the local prompt fiber before `session/cancel` (Grok wedged prompts). */
   readonly interruptPromptOnCancel?: boolean;
@@ -10633,7 +10636,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const executedModel =
             flavor.executedModel === undefined
               ? undefined
-              : yield* flavor.executedModel(context.nativeThreadId);
+              : yield* flavor.executedModel(
+                  context.nativeThreadId,
+                  yield* runtime.getConfigOptions,
+                );
           const settledTurn = providerTurnPayload(context, settledStatus, now);
           const turn: OrchestrationV2ProviderTurn =
             executedModel === undefined

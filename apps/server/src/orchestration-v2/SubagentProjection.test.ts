@@ -21,6 +21,7 @@ import {
   subagentResultForRun,
   makeSubagentConversationArtifacts,
 } from "@stego-dev/provider-core/server/subagentProjection";
+import { botProse } from "../bots/botProse.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const parentThreadId = ThreadId.make("thread:subagent-snoozed-parent");
@@ -391,11 +392,13 @@ it("orders a task's assistant messages by turn item, not by timestamps", () => {
   assert.equal(result.messageId, report.message.id);
   assert.equal(result.turnItemId, report.turnItem.id);
   const reported = { runAttemptId: run.activeAttemptId, ordinal: 1, model: "gpt-5.4-mini" };
+  const noted = subagentResultForRun(
+    { ...projection, messages: [report.message], providerTurns: [reported as never] },
+    run,
+  ).text;
   assert.equal(
-    subagentResultForRun(
-      { ...projection, messages: [report.message], providerTurns: [reported as never] },
-      run,
-    ).text,
+    noted,
     "Requested model gpt-5.4; the provider reported running gpt-5.4-mini.\n\nAll steps passed.",
   );
+  assert.equal(botProse(noted), "All steps passed.");
 });

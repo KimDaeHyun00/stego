@@ -23,6 +23,7 @@ import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@stego-dev/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityAppendsSystemPrompt,
+  antigravityModelWithoutThinking,
   antigravityPermissionDisposition,
   antigravityPermissionMode,
   antigravityRuntimeModeForSessionMode,
@@ -401,8 +402,14 @@ export function makeAntigravityAcpAdapterFlavor(
               profileDirectory,
               sessionId,
             }),
-          executedModel: (sessionId: string) =>
-            readAntigravityExecutedModel({ profileDirectory, sessionId }),
+          executedModel: (sessionId, configOptions) =>
+            readAntigravityExecutedModel({ profileDirectory, sessionId }).pipe(
+              Effect.map((model) =>
+                model === undefined
+                  ? undefined
+                  : antigravityModelWithoutThinking(configOptions, model),
+              ),
+            ),
         }),
   };
 }

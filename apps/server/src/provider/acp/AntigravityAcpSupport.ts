@@ -275,6 +275,18 @@ export function antigravityThinkingConfig(
   return option?.type === "select" ? option : undefined;
 }
 
+/** The listed model agy's transcript means: it writes the thinking level into the name as well. */
+export function antigravityModelWithoutThinking(
+  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
+  model: string,
+) {
+  const suffix = `-${antigravityThinkingConfig(configOptions)?.currentValue}`;
+  return (
+    antigravityModelOptions(configOptions).find((option) => `${option.value}${suffix}` === model)
+      ?.value ?? model
+  );
+}
+
 /**
  * The listed model a runtime 1.3 ID belongs to: 1.4 lists `gemini-3.8-flash` where 1.3 listed
  * `gemini-3.8-flash-high`. The agent still accepts a saved old ID, so pass it through; the
