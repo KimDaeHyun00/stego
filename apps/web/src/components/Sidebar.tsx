@@ -147,7 +147,8 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectGroupUpdate, useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useRemoveProjectMembers } from "../hooks/useRemoveProjectMembers";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -171,7 +172,6 @@ import {
   useServerConfigs,
   useQuietThreadShells,
 } from "../state/entities";
-import { useBotsEnvironmentId } from "../state/bots";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
@@ -255,6 +255,8 @@ import {
 import { ProjectFavicon } from "./ProjectFavicon";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { useThreadFamily } from "./sidebar/SidebarSubagents";
+import { sidebarSubagentGroups, type SidebarSubagentView } from "./sidebar/sidebarSubagents.logic";
 import {
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
@@ -406,7 +408,7 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
-  /** Boring mode: folders list active threads by the user's latest message. */
+  /** Grouped by project: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
@@ -456,9 +458,9 @@ function useSidebarThreads(input: {
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
-  // Set in boring mode: the project groups to fold active threads into, in order.
+  // Set when grouped by project: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
-  // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
+  // Keeps folders with no active threads, so the project stays in reach and can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
 }) {
   const {
@@ -475,7 +477,7 @@ function useSidebarThreads(input: {
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  // Folders already separate the work, so boring mode has no groups by state.
+  // Folders already separate the work, so they come without groups by state.
   const workingShelfEnabled =
     useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
   const inboxReturnsVersion = useSyncExternalStore(
@@ -1054,7 +1056,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     },
   });
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const groupedByProject = useClientSettings((settings) => settings.sidebarGroupByProject);
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -1206,6 +1208,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const [subagentViews, setSubagentViews] = useState<ReadonlyMap<string, SidebarSubagentView>>(
+    () => new Map(),
+  );
+  const changeSubagentView = (threadKey: string, view: SidebarSubagentView) =>
+    setSubagentViews((views) => new Map(views).set(threadKey, view));
+  const hidesSubagents = resolveSidebarRowLayout(storedRowLayout).hidden.some(
+    (item) => item.id === "subagents",
+  );
+  const subagentGroups = sidebarSubagentGroups({
+    // Without their item in the row, nothing could fold them.
+    threads: hidesSubagents ? [] : threads,
+    openKey: routeThreadKey,
+    views: subagentViews,
+  });
+  useThreadFamily(routeRowThreadKey);
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1355,6 +1372,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
+  const { updateProjectGroup } = useProjectGroupUpdate();
+  const removeProjectMembers = useRemoveProjectMembers();
+  const [renamingProjectKey, setRenamingProjectKey] = useState<string | null>(null);
+  const renameProjectFolder = useStableCallback(
+    (group: SidebarProjectSnapshot, title: string | null) => {
+      setRenamingProjectKey(null);
+      const name = title?.trim();
+      if (name === undefined || name === group.displayName) return;
+      if (name === "") {
+        toastManager.add({ type: "warning", title: gt`Project title cannot be empty` });
+        return;
+      }
+      void updateProjectGroup(group.memberProjects, { title: name }, gt`Failed to rename project`);
+    },
+  );
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1363,12 +1395,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const readOnly = !group.memberProjects.every((member) =>
+        readEnvironmentScope(member.environmentId, AuthOrchestrationOperateScope),
+      );
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
+              { id: "new-thread", label: gt`New thread`, icon: "message-square-plus" },
+              { id: "copy-path", label: gt`Copy path`, icon: "copy" },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1376,7 +1411,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
+              {
+                id: "rename-project",
+                label: gt`Rename project`,
+                icon: "pencil",
+                disabled: readOnly,
+              },
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              {
+                id: "remove-project",
+                label: gt`Remove project`,
+                icon: "trash",
+                destructive: true,
+                disabled: readOnly,
+                separatorBefore: true,
+              },
             ],
             position,
             source,
@@ -1394,8 +1443,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "unpin":
             setProjectGroupPinned(group, clicked.value === "pin");
             return;
+          case "rename-project":
+            setRenamingProjectKey(group.projectKey);
+            return;
           case "project-settings":
             openProjectSettings(group);
+            return;
+          case "remove-project":
+            void removeProjectMembers(group.memberProjects, group, group.memberProjects);
             return;
         }
       })();
@@ -1451,14 +1506,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
+    folderGroups: groupedByProject
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      scopedProjectGroups.length > 0 || (!group.archived && (group.pinned || !group.isScratch)),
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -2192,11 +2247,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
       ),
   );
-  const botsAboveThreads = useBotsEnvironmentId() !== null;
-  // The threads need a name once something stands above them, and only while there are any.
+  // The name also holds the view menu, so the list has it whenever there is something to list.
   const threadsNamed =
-    (botsAboveThreads || waitingThreads.length + workingThreads.length > 0) &&
-    (hasProjectFolders || pinnedThreads.length + activeThreads.length + draftIds.length > 0);
+    hasProjectFolders || pinnedThreads.length + activeThreads.length + draftIds.length > 0;
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
@@ -2206,7 +2259,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         return { kind: "thread", key, section };
       });
-    // Boring mode keeps a pinned open project or one the user filtered to, so it can start a thread.
+    // An open project keeps its folder without threads, so it can start one.
     if (
       !hasProjectFolders &&
       waitingThreads.length +
@@ -2287,6 +2340,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedShelfExpanded,
     settledShelfExpanded,
     showEmptyState,
+    ...[...subagentGroups].map(([key, group]) => `${key}=${group.rows.length}`),
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
@@ -3314,7 +3368,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       // The folder sidebar's header button always opens the picker.
-      scopedProjectGroups: boringSidebarEnabled ? [] : scopedProjectGroups,
+      scopedProjectGroups: groupedByProject ? [] : scopedProjectGroups,
       viewed: newThreadContext.activeThread ?? newThreadContext.activeDraftThread,
     });
     if (scopedProjectRef) {
@@ -3845,9 +3899,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                          isActive={routeRowThreadKey === threadKey}
+                          // An open subagent with a row of its own takes the highlight.
+                          isActive={
+                            routeRowThreadKey === threadKey &&
+                            !subagentGroups
+                              .get(threadKey)
+                              ?.rows.some((row) => row.key === routeThreadKey)
+                          }
                           revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
+                          subagents={subagentGroups.get(threadKey)}
+                          openThreadRef={routeRowThreadKey === threadKey ? routeThreadRef : null}
+                          onSubagentViewChange={changeSubagentView}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
                           environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
@@ -3893,7 +3956,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     const from = isContextDrag ? null : (dragState?.activeSection ?? null);
                     const items: ReactNode[] = [];
                     const startThreads = () => {
-                      if (threadsNamed) items.push(<SidebarThreadsTitle key="threads-title" />);
+                      if (threadsNamed) {
+                        items.push(
+                          <SidebarThreadsTitle key="threads-title" grouped={groupedByProject} />,
+                        );
+                      }
                       items.push(
                         <SidebarDraftBlock
                           key="draft-sessions"
@@ -3929,6 +3996,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              isRenaming={renamingProjectKey === folder.group.projectKey}
+                              onRename={renameProjectFolder}
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}

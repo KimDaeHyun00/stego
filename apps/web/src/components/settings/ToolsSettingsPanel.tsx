@@ -15,6 +15,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { BuildingIcon, CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { useRowMenu } from "../../hooks/useRowMenu";
 import { cn } from "../../lib/utils";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
@@ -406,6 +407,7 @@ function McpGatewayServerRow({
   const save = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   const [signingOut, setSigningOut] = useState(false);
   const [removing, setRemoving] = useState<"confirm" | "busy" | null>(null);
+  const rowMenu = useRowMenu();
   const input = { server: server.name };
   const { begin, dialog } = useMcpSignInDialog({
     server: server.name,
@@ -514,7 +516,7 @@ function McpGatewayServerRow({
       {config === undefined ? (
         <span aria-hidden className="inline-block size-8 shrink-0 sm:size-7" />
       ) : (
-        <Menu>
+        <Menu {...rowMenu.menu}>
           <EditControl lockedReason={lockedReason} disabledReason={editDisabledReason}>
             <MenuTrigger
               render={
@@ -529,7 +531,7 @@ function McpGatewayServerRow({
               <EllipsisIcon aria-hidden />
             </MenuTrigger>
           </EditControl>
-          <MenuPopup align="end">
+          <MenuPopup {...rowMenu.popup}>
             <MenuItem onClick={() => onEdit(server.name, config)}>
               <T>Edit</T>
             </MenuItem>
@@ -545,6 +547,11 @@ function McpGatewayServerRow({
   return (
     <>
       <div
+        onContextMenu={
+          canEdit && lockedReason === undefined && config !== undefined
+            ? rowMenu.onContextMenu
+            : undefined
+        }
         className={cn(
           "grid min-h-10.5 items-center gap-y-0.5 px-4 py-2 transition-colors last:rounded-b-xl hover:bg-muted/25 @min-[42rem]/tools-table:py-1.5",
           canManage ? "grid-cols-[minmax(0,1fr)_auto] gap-x-3" : "grid-cols-1",

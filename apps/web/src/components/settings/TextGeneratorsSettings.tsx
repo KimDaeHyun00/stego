@@ -15,6 +15,7 @@ import { CheckIcon, MoreVertical, PlusIcon, ServerIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 
+import { RowMenu } from "../../hooks/useRowMenu";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import {
   checkTextGeneratorConfig,
@@ -116,66 +117,70 @@ export function TextGeneratorsSettings({
         {generators.map(([id, config]) => {
           const name = textGeneratorDisplayName(config, messages);
           return (
-            <SettingsRow
-              key={id}
-              title={
-                <span className="inline-flex items-center gap-2.5">
-                  <ProviderInstanceIcon
-                    driverKind={textGeneratorBrand(config)}
-                    displayName={name}
-                    badgeContent="none"
-                  />
-                  {name}
-                </span>
-              }
-              description={
-                // Indented past the icon so it lines up with the name.
-                <span className="block truncate ps-7.5">
-                  {config.enabled ? "" : gt`Off · `}
-                  {config.baseUrl.replace(/^https?:\/\//, "")}
-                </span>
-              }
-              control={
-                readOnly ? null : (
-                  <div className="flex items-center gap-2">
-                    <Menu>
-                      <MenuTrigger
-                        render={
-                          <Button
-                            size="icon-sm"
-                            variant="ghost-muted"
-                            aria-label={gt`More actions for ${{ name }}`}
-                          />
-                        }
-                      >
-                        <MoreVertical />
-                      </MenuTrigger>
-                      <MenuPopup align="end">
-                        <MenuItem onClick={() => setEditing({ id, config })}>
-                          <T>Edit</T>
-                        </MenuItem>
-                        <MenuItem
-                          disabled={!config.enabled}
-                          onClick={() => setViewing({ id, config })}
-                        >
-                          <T>Show models</T>
-                        </MenuItem>
-                        <MenuItem variant="destructive" onClick={() => setRemoving(id)}>
-                          <T>Remove</T>
-                        </MenuItem>
-                      </MenuPopup>
-                    </Menu>
-                    <Switch
-                      checked={config.enabled}
-                      onCheckedChange={(enabled) =>
-                        updateSettings({ textGenerators: { [id]: { ...config, enabled } } })
-                      }
-                      aria-label={gt`Enable ${{ name }}`}
-                    />
-                  </div>
-                )
-              }
-            />
+            <RowMenu key={id}>
+              {(rowMenu) => (
+                <SettingsRow
+                  onContextMenu={readOnly ? undefined : rowMenu.onContextMenu}
+                  title={
+                    <span className="inline-flex items-center gap-2.5">
+                      <ProviderInstanceIcon
+                        driverKind={textGeneratorBrand(config)}
+                        displayName={name}
+                        badgeContent="none"
+                      />
+                      {name}
+                    </span>
+                  }
+                  description={
+                    // Indented past the icon so it lines up with the name.
+                    <span className="block truncate ps-7.5">
+                      {config.enabled ? "" : gt`Off · `}
+                      {config.baseUrl.replace(/^https?:\/\//, "")}
+                    </span>
+                  }
+                  control={
+                    readOnly ? null : (
+                      <div className="flex items-center gap-2">
+                        <Menu {...rowMenu.menu}>
+                          <MenuTrigger
+                            render={
+                              <Button
+                                size="icon-sm"
+                                variant="ghost-muted"
+                                aria-label={gt`More actions for ${{ name }}`}
+                              />
+                            }
+                          >
+                            <MoreVertical />
+                          </MenuTrigger>
+                          <MenuPopup {...rowMenu.popup}>
+                            <MenuItem onClick={() => setEditing({ id, config })}>
+                              <T>Edit</T>
+                            </MenuItem>
+                            <MenuItem
+                              disabled={!config.enabled}
+                              onClick={() => setViewing({ id, config })}
+                            >
+                              <T>Show models</T>
+                            </MenuItem>
+                            <MenuItem variant="destructive" onClick={() => setRemoving(id)}>
+                              <T>Remove</T>
+                            </MenuItem>
+                          </MenuPopup>
+                        </Menu>
+                        <Switch
+                          checked={config.enabled}
+                          onCheckedChange={(enabled) =>
+                            updateSettings({ textGenerators: { [id]: { ...config, enabled } } })
+                          }
+                          aria-label={gt`Enable ${{ name }}`}
+                        />
+                      </div>
+                    )
+                  }
+                />
+              )}
+            </RowMenu>
           );
         })}
       </SettingsSection>

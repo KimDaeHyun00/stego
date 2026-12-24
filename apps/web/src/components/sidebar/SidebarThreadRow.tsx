@@ -24,13 +24,8 @@ import {
   resolveThreadActivityTimestamp,
 } from "@stego-dev/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@stego-dev/client-runtime/state/thread-search";
-import {
-  formatWorkingDurationLabel,
-  resolveThreadProviderStack,
-  workingDurationShownMs,
-} from "@stego-dev/client-runtime/state/models";
+import { resolveThreadProviderStack } from "@stego-dev/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@stego-dev/client-runtime/environment";
-import { secondTick, toServerClock } from "@stego-dev/client-runtime/clock";
 import {
   AuthOrchestrationOperateScope,
   type ContextMenuSource,
@@ -63,9 +58,7 @@ import {
 import {
   memo,
   Fragment,
-  useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -80,7 +73,6 @@ import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
 import { useThreadSelectionStore } from "../../threadSelectionStore";
-import { useNowMinute } from "../../hooks/useNowMinute";
 import { vcsEnvironment, vcsBranchRevalidation } from "../../state/vcs";
 import { useSidebarLinkedIssueState } from "../../state/issues";
 import { useEnvironmentQuery } from "../../state/query";
@@ -90,11 +82,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import {
-  formatCompactRelativeTime,
-  formatFullTimestamp,
-  parseTimestampDate,
-} from "../../timestampFormat";
+import { formatFullTimestamp, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -144,6 +132,7 @@ import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SidebarRenameInput } from "./SidebarRenameInput";
 import {
   SidebarThreadHostPressureIcon,
   SidebarThreadHostPressureLine,
@@ -162,6 +151,9 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
+import { RelativeTimeLabel, WorkingDuration } from "./SidebarRowTime";
+import { SidebarSubagentToggle, SidebarSubagentTree } from "./SidebarSubagents";
+import type { SidebarSubagentGroup, SidebarSubagentView } from "./sidebarSubagents.logic";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -193,16 +185,6 @@ function PendingSyncLabel() {
   );
 }
 
-// Subscribes to the minute tick itself, so only the label re-renders each
-// minute. The minute is passed as the clock so it is the formatter's input.
-function RelativeTimeLabel(props: { timestamp: string | null }) {
-  const nowMinute = useNowMinute();
-  const m = useMessages();
-  return props.timestamp === null
-    ? null
-    : formatCompactRelativeTime(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m);
-}
-
 export function JumpHintBadge(props: { label: string }) {
   return (
     <Kbd aria-hidden data-jump-hint>
@@ -215,23 +197,6 @@ export const JUMP_HINT_SLOT_CLASS_NAME =
   "[&>:not([data-jump-hint])]:invisible [&>:not([data-jump-hint])]:absolute";
 const LINKED_BADGE_NARROW_LABEL_CLASS_NAME =
   "@max-[13rem]/sidebar-thread-row:[&>span>span:last-child]:hidden";
-
-function WorkingDuration(props: { environmentId: EnvironmentId; startedAt: string | null }) {
-  const startedMs = props.startedAt !== null ? Date.parse(props.startedAt) : Number.NaN;
-  if (Number.isNaN(startedMs)) return null;
-  return <WorkingDurationLabel environmentId={props.environmentId} startedMs={startedMs} />;
-}
-
-// Self-ticking on the shared clock, keeping the snapshot stable until the displayed duration changes.
-function WorkingDurationLabel(props: { environmentId: EnvironmentId; startedMs: number }) {
-  const readShownMs = () =>
-    workingDurationShownMs(
-      toServerClock(props.environmentId, secondTick.getSnapshot()) - props.startedMs,
-    );
-  const shownMs = useSyncExternalStore(secondTick.subscribe, readShownMs, readShownMs);
-  const messages = useMessages();
-  return <span className="tabular-nums">{formatWorkingDurationLabel(shownMs, messages)}</span>;
-}
 
 function terminalProcessLabel(count: number, resolve: MessageResolver): string {
   return resolve(
@@ -729,7 +694,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
-  // "folder" is a one-line row inside a boring sidebar project folder;
+  // "folder" is a one-line row inside a project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   variant: "card" | "slim" | "folder" | "folder-multiline";
   layout: SidebarRowLayout;
@@ -788,55 +753,13 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
+  subagents?: SidebarSubagentGroup | undefined;
+  /** The thread on screen when it is this one or one of its subagents. */
+  openThreadRef?: ScopedThreadRef | null | undefined;
+  onSubagentViewChange?: ((threadKey: string, view: SidebarSubagentView) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
 };
-
-// Mounted only while renaming, so each rename starts uncommitted.
-function ThreadRenameInput(props: {
-  title: string;
-  onTitleChange: (title: string) => void;
-  onCommit: () => void;
-  onCancel: () => void;
-  className?: string | undefined;
-}) {
-  // Enter and Escape blur the input as it unmounts; that blur must not commit again.
-  const settledRef = useRef(false);
-  const gt = useGT();
-  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    event.stopPropagation();
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      settledRef.current = true;
-      props.onCommit();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      settledRef.current = true;
-      props.onCancel();
-    }
-  };
-  return (
-    <input
-      autoFocus
-      value={props.title}
-      dir="auto"
-      aria-label={gt`Thread title`}
-      onChange={(event) => props.onTitleChange(event.target.value)}
-      onFocus={(event) => event.currentTarget.select()}
-      onKeyDown={handleKeyDown}
-      onBlur={() => {
-        if (!settledRef.current) props.onCommit();
-      }}
-      onClick={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-      className={cn(
-        "min-w-0 flex-1 rounded-sm bg-card px-1 text-sm font-medium text-card-foreground outline-none ring-1 ring-inset ring-input focus:ring-foreground",
-        props.className,
-      )}
-    />
-  );
-}
 
 /** Lines joined into one keep a spacer only where it separates two items. */
 function withoutStraySpacers(tokens: ReadonlyArray<SidebarRowToken>) {
@@ -1322,7 +1245,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
   const title = isRenaming ? (
-    <ThreadRenameInput
+    <SidebarRenameInput
+      label={gt`Thread title`}
       title={renamingTitle}
       onTitleChange={onRenameTitleChange}
       onCommit={() => onCommitRename(threadRef, renamingTitle)}
@@ -1599,8 +1523,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       other: part`${n} subagents running`,
     },
   )}`;
+  const { onSubagentViewChange, subagents } = props;
   const subagentsBadge =
-    runningSubagents > 0 ? (
+    subagents && onSubagentViewChange ? (
+      <SidebarSubagentToggle
+        threadKey={threadKey}
+        group={subagents}
+        onViewChange={onSubagentViewChange}
+      />
+    ) : runningSubagents > 0 ? (
       <SharedTooltipTrigger
         render={
           <span
@@ -1615,6 +1546,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
         {runningSubagents}
       </SharedTooltipTrigger>
+    ) : null;
+  const subagentTree =
+    subagents?.expanded && onSubagentViewChange ? (
+      <SidebarSubagentTree
+        threadKey={threadKey}
+        group={subagents}
+        panelRef={props.openThreadRef ?? null}
+        onThreadActivate={onThreadActivate}
+        onViewChange={onSubagentViewChange}
+      />
     ) : null;
   const inFolder = variant === "folder" || variant === "folder-multiline";
   // Narrow rows leave the title's line to the title, and the mark in front of it.
@@ -1897,6 +1838,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
+          subagentTree !== null && "[content-visibility:visible]",
           sortable?.isDragging && "relative z-20 [content-visibility:visible]",
         )}
       >
@@ -1953,6 +1895,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {titleWithMarks}
             {multiline ? titleLineItems : null}
+            {multiline || !shows("subagents") ? null : subagentsBadge}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
             {sortable?.isDragging ? (
@@ -2077,6 +2020,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {subagentTree}
       </li>
     );
   }
@@ -2090,6 +2034,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        subagentTree !== null && "[content-visibility:visible]",
         sortable?.isDragging && "relative z-20 [content-visibility:visible]",
       )}
       style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
@@ -2266,6 +2211,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {subagentTree}
     </li>
   );
 });

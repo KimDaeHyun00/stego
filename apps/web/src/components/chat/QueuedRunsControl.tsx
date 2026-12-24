@@ -39,6 +39,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 
+import { openMessageMenu } from "~/contextMenuActions";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { threadEnvironment } from "../../state/threads";
 import { useQuietThreadProjection, useQuietThreadShell } from "../../state/entities";
@@ -322,6 +323,7 @@ export function QueuedRunsControl({
               aria-setsize={items.length}
               aria-current={isEditing ? "true" : undefined}
               className="group/queued flex w-full flex-col items-end gap-1"
+              onContextMenu={(event) => openMessageMenu(event)}
             >
               <QueuedMessage
                 environmentId={props.environmentId}
@@ -680,7 +682,9 @@ function QueuedMessage(props: {
             />
           </span>
         ) : null}
-        {props.children}
+        <span data-message-actions="" className="contents">
+          {props.children}
+        </span>
       </div>
     </>
   );

@@ -99,6 +99,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { RowMenu } from "~/hooks/useRowMenu";
 import {
   getClientSettings,
   persistClientSettingsUpdate,
@@ -1453,93 +1454,102 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
           const builtIn = isBuiltInBrowserProfileId(profile.id);
           const isDefault = profile.id === resolvedDefaultId;
           return (
-            <div key={profile.id} className="flex items-center gap-3 px-3 py-2">
-              <span className="flex min-w-0 flex-1 items-center gap-2">
-                {builtIn ? (
-                  <span
-                    className={cn(
-                      "truncate text-sm text-foreground",
-                      profileWritesDisabled && "opacity-64",
-                    )}
-                  >
-                    {profile.name}
-                  </span>
-                ) : (
-                  <DraftInput
-                    nativeInput
-                    size="sm"
-                    className="w-full max-w-56"
-                    aria-label={gt`Rename ${{ name: profile.name }}`}
-                    disabled={profileWritesDisabled || importInFlight}
-                    maxLength={BROWSER_PROFILE_NAME_MAX_LENGTH}
-                    value={profile.name}
-                    onCommit={(next) => renameProfile(profile.id, next)}
-                  />
-                )}
-                {isDefault ? (
-                  <span className={cn("flex", profileWritesDisabled && "opacity-64")}>
-                    <Badge>{gt({ context: "default browser profile badge" })`Default`}</Badge>
-                  </span>
-                ) : null}
-              </span>
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      disabled={profileWritesDisabled || importInFlight}
-                      aria-label={gt`${{ name: profile.name }} options`}
-                    />
+            <RowMenu key={profile.id}>
+              {(rowMenu) => (
+                <div
+                  onContextMenu={
+                    profileWritesDisabled || importInFlight ? undefined : rowMenu.onContextMenu
                   }
+                  className="flex items-center gap-3 px-3 py-2"
                 >
-                  <MoreVertical />
-                </MenuTrigger>
-                <MenuPopup align="end">
-                  <MenuItem
-                    disabled={!settingsHydrated || isDefault || defaultProfileReadOnly}
-                    onClick={() => {
-                      if (settingsHydrated) {
-                        updateDefaultProfile({ browserDefaultProfileId: profile.id });
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    {builtIn ? (
+                      <span
+                        className={cn(
+                          "truncate text-sm text-foreground",
+                          profileWritesDisabled && "opacity-64",
+                        )}
+                      >
+                        {profile.name}
+                      </span>
+                    ) : (
+                      <DraftInput
+                        nativeInput
+                        size="sm"
+                        className="w-full max-w-56"
+                        aria-label={gt`Rename ${{ name: profile.name }}`}
+                        disabled={profileWritesDisabled || importInFlight}
+                        maxLength={BROWSER_PROFILE_NAME_MAX_LENGTH}
+                        value={profile.name}
+                        onCommit={(next) => renameProfile(profile.id, next)}
+                      />
+                    )}
+                    {isDefault ? (
+                      <span className={cn("flex", profileWritesDisabled && "opacity-64")}>
+                        <Badge>{gt({ context: "default browser profile badge" })`Default`}</Badge>
+                      </span>
+                    ) : null}
+                  </span>
+                  <Menu {...rowMenu.menu}>
+                    <MenuTrigger
+                      render={
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          disabled={profileWritesDisabled || importInFlight}
+                          aria-label={gt`${{ name: profile.name }} options`}
+                        />
                       }
-                    }}
-                  >
-                    <T>Set as default</T>
-                  </MenuItem>
-                  <MenuItem
-                    disabled={!settingsHydrated || !removalAvailable}
-                    onClick={() => {
-                      if (serverProfileData.environmentIds.length > 0) {
-                        setProfilePendingClear(profile);
-                      } else clearProfileData(profile.id, profile.name);
-                    }}
-                  >
-                    <T>Clear cookies and cache</T>
-                  </MenuItem>
-                  {builtIn ? null : (
-                    <MenuItem
-                      variant="destructive"
-                      disabled={!settingsHydrated || !removalAvailable}
-                      onClick={() => {
-                        if (settingsHydrated) setProfilePendingRemoval(profile);
-                      }}
                     >
-                      <T>Remove profile and data</T>
-                    </MenuItem>
-                  )}
-                  {!removalAvailable ? (
-                    <>
-                      <MenuSeparator />
-                      <MenuItem disabled>
-                        {environmentsReady
-                          ? gt`Connect to an environment to clear profile data`
-                          : gt`Checking environments…`}
+                      <MoreVertical />
+                    </MenuTrigger>
+                    <MenuPopup {...rowMenu.popup}>
+                      <MenuItem
+                        disabled={!settingsHydrated || isDefault || defaultProfileReadOnly}
+                        onClick={() => {
+                          if (settingsHydrated) {
+                            updateDefaultProfile({ browserDefaultProfileId: profile.id });
+                          }
+                        }}
+                      >
+                        <T>Set as default</T>
                       </MenuItem>
-                    </>
-                  ) : null}
-                </MenuPopup>
-              </Menu>
-            </div>
+                      <MenuItem
+                        disabled={!settingsHydrated || !removalAvailable}
+                        onClick={() => {
+                          if (serverProfileData.environmentIds.length > 0) {
+                            setProfilePendingClear(profile);
+                          } else clearProfileData(profile.id, profile.name);
+                        }}
+                      >
+                        <T>Clear cookies and cache</T>
+                      </MenuItem>
+                      {builtIn ? null : (
+                        <MenuItem
+                          variant="destructive"
+                          disabled={!settingsHydrated || !removalAvailable}
+                          onClick={() => {
+                            if (settingsHydrated) setProfilePendingRemoval(profile);
+                          }}
+                        >
+                          <T>Remove profile and data</T>
+                        </MenuItem>
+                      )}
+                      {!removalAvailable ? (
+                        <>
+                          <MenuSeparator />
+                          <MenuItem disabled>
+                            {environmentsReady
+                              ? gt`Connect to an environment to clear profile data`
+                              : gt`Checking environments…`}
+                          </MenuItem>
+                        </>
+                      ) : null}
+                    </MenuPopup>
+                  </Menu>
+                </div>
+              )}
+            </RowMenu>
           );
         })}
       </div>

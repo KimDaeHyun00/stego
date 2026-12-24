@@ -52,6 +52,7 @@ import {
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
 import { getActiveLocale, m } from "../../i18n/messages";
 
+import { useRowMenu } from "../../hooks/useRowMenu";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -789,6 +790,7 @@ function ScheduledTaskRow({
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [busy, setBusy] = useState(false);
   const [deliveriesOpen, setDeliveriesOpen] = useState(false);
+  const rowMenu = useRowMenu();
   const isWebhook = task.schedule.type === "webhook";
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: "scheduled task enabled",
@@ -830,6 +832,7 @@ function ScheduledTaskRow({
   };
   return (
     <SettingsRow
+      onContextMenu={busy || !canOperate ? undefined : rowMenu.onContextMenu}
       title={task.title}
       description={<span className="line-clamp-2">{task.prompt}</span>}
       status={
@@ -888,7 +891,7 @@ function ScheduledTaskRow({
             aria-label={gt`Enable ${{ title: task.title }}`}
             onCheckedChange={() => void act("toggle")}
           />
-          <Menu>
+          <Menu {...rowMenu.menu}>
             <MenuTrigger
               render={
                 <Button
@@ -901,7 +904,7 @@ function ScheduledTaskRow({
             >
               <MoreHorizontalIcon className="size-4" />
             </MenuTrigger>
-            <MenuPopup align="end">
+            <MenuPopup {...rowMenu.popup}>
               <MenuItem onClick={onEdit}>
                 <PencilIcon />
                 <T>Edit</T>

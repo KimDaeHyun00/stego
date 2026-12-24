@@ -10,6 +10,7 @@ import {
   type SidebarListMarker,
 } from "../Sidebar.logic";
 import { SIDEBAR_SORTABLE_DRAG_DISABLED } from "./SidebarThreadRow";
+import { SidebarViewMenu } from "./SidebarViewMenu";
 
 function SortableSidebarMarker(props: {
   marker: SidebarListMarker;
@@ -112,13 +113,14 @@ export function SidebarDragBoundary(props: {
 }
 
 /** Names the threads below the bots and the live groups. It never moves in a drag. */
-export function SidebarThreadsTitle() {
+export function SidebarThreadsTitle(props: { grouped: boolean }) {
   const gt = useGT();
   return (
-    <li className="list-none">
-      <h2 className="flex h-8 items-center px-(--sidebar-row-content-inset) text-xs font-medium text-sidebar-muted-foreground">
-        <span className="truncate">{gt`Threads`}</span>
+    <li className="flex h-8 list-none items-center gap-1 ps-(--sidebar-row-content-inset)">
+      <h2 className="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground">
+        {props.grouped ? gt`Projects` : gt`Threads`}
       </h2>
+      <SidebarViewMenu />
     </li>
   );
 }

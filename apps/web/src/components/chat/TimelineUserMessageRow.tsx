@@ -1,3 +1,4 @@
+import { openMessageMenu } from "~/contextMenuActions";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@stego-dev/shared/filePreview";
@@ -363,7 +364,11 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
   const bodyMounted = expanded || ctx.findActive;
 
   return (
-    <div className="group flex flex-col items-end gap-1" data-user-message-attribution="automation">
+    <div
+      className="group flex flex-col items-end gap-1"
+      data-user-message-attribution="automation"
+      onContextMenu={(event) => openMessageMenu(event)}
+    >
       {row.message.inputIntent === "steer" ||
       row.message.inputIntent === "promoted_queued_to_steer" ? (
         <UserMessageIntentMarker
@@ -418,7 +423,7 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
               timestampFormat={ctx.timestampFormat}
               alwaysVisible
             />
-            <div className="flex items-center gap-0.5">
+            <div data-message-actions="" className="flex items-center gap-0.5">
               {typeof revertTurnCount === "number" && (
                 <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
               )}
@@ -905,6 +910,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const floatActions = row.groupedWithNext === true && !coarsePointer;
   const messageActions = (
     <div
+      data-message-actions=""
       className={cn(
         "flex items-center justify-end gap-x-2 gap-y-0.5",
         floatActions ? "flex-wrap" : "shrink-0",
@@ -962,6 +968,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     <div
       className="group @container flex flex-col items-end gap-1"
       data-user-message-attribution={folded ? "agent" : undefined}
+      onContextMenu={(event) => openMessageMenu(event)}
     >
       {userMessage.attribution === "stego" ? (
         <p className="me-1 text-2xs text-muted-foreground/70" data-user-message-attribution="stego">

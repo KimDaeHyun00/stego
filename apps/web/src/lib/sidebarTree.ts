@@ -34,6 +34,12 @@ export function installSidebarTree(root: HTMLElement) {
       : null;
   };
 
+  /** What opens and closes a row's children: the row itself, or a button in it. */
+  const disclosureOf = (row: HTMLElement) =>
+    root.querySelector<HTMLElement>(
+      `[data-sidebar-disclosure-for="${CSS.escape(row.dataset.sidebarRow!)}"]`,
+    ) ?? row;
+
   const focusRow = (row: HTMLElement) => {
     // Revealing before focusing also materializes content-visibility:auto descendants.
     row.scrollIntoView({ block: "nearest" });
@@ -123,14 +129,14 @@ export function installSidebarTree(root: HTMLElement) {
         target = rows.at(-1);
         break;
       case "ArrowRight":
-        if (row.getAttribute("aria-expanded") === "false") row.click();
+        if (disclosureOf(row).getAttribute("aria-expanded") === "false") disclosureOf(row).click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarParent === row.dataset.sidebarRow,
           );
         break;
       case "ArrowLeft":
-        if (row.getAttribute("aria-expanded") === "true") row.click();
+        if (disclosureOf(row).getAttribute("aria-expanded") === "true") disclosureOf(row).click();
         else
           target = rows.find(
             (candidate) => candidate.dataset.sidebarRow === row.dataset.sidebarParent,

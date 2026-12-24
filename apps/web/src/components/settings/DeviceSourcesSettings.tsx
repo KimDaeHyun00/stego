@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { type RowMenuProps, useRowMenu } from "../../hooks/useRowMenu";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -97,7 +98,7 @@ interface SourceRow {
    * pool), so its platforms are the same for all of them. Local simulators differ per machine.
    */
   readonly shared: boolean;
-  readonly actions?: ReactNode;
+  readonly actions?: (rowMenu: RowMenuProps) => ReactNode;
 }
 
 type Editing =
@@ -362,33 +363,34 @@ export function DeviceSourcesSettings(props: {
   const retry = (environmentId: EnvironmentId, hostId: string) =>
     void list({ environmentId, input: { retryHostId: hostId } });
 
-  const rowActions = (onEdit: () => void, onRemove: () => void, extra?: ReactNode) => (
-    <>
-      <Button size="sm" variant="outline" disabled={disabled} onClick={onEdit}>
-        <T>Edit</T>
-      </Button>
-      <Menu>
-        <MenuTrigger
-          render={
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              disabled={disabled}
-              aria-label={gt`More`}
-            />
-          }
-        >
-          <MoreVertical />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          {extra}
-          <MenuItem variant="destructive" onClick={onRemove}>
-            {gt({ context: "verb, removes a device source" })`Remove`}
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-    </>
-  );
+  const rowActions =
+    (onEdit: () => void, onRemove: () => void, extra?: ReactNode) => (rowMenu: RowMenuProps) => (
+      <>
+        <Button size="sm" variant="outline" disabled={disabled} onClick={onEdit}>
+          <T>Edit</T>
+        </Button>
+        <Menu {...rowMenu.menu}>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost-muted"
+                disabled={disabled}
+                aria-label={gt`More`}
+              />
+            }
+          >
+            <MoreVertical />
+          </MenuTrigger>
+          <MenuPopup {...rowMenu.popup}>
+            {extra}
+            <MenuItem variant="destructive" onClick={onRemove}>
+              {gt({ context: "verb, removes a device source" })`Remove`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </>
+    );
 
   const rows: SourceRow[] = [];
 
@@ -616,7 +618,7 @@ export function DeviceSourcesSettings(props: {
   return (
     <SettingsSection id="device-sources" title={gt`Device sources`} headerAction={addMenu}>
       {rows.map((row) => (
-        <DeviceSourceRow key={row.key} row={row} />
+        <DeviceSourceRow key={row.key} row={row} disabled={disabled} />
       ))}
       {editing?.kind === "ssh" ? (
         <DeviceHostEditor
@@ -804,8 +806,9 @@ function PlatformIcon(props: {
   );
 }
 
-function DeviceSourceRow(props: { row: SourceRow }) {
+function DeviceSourceRow(props: { row: SourceRow; disabled: boolean }) {
   const { row } = props;
+  const rowMenu = useRowMenu();
   const several = row.environments.length > 1;
   const issues = row.environments.filter(
     (environment): environment is SourceEnvironment & { status: SourceStatus } =>
@@ -814,7 +817,10 @@ function DeviceSourceRow(props: { row: SourceRow }) {
   const problems = issues.filter((environment) => environment.status.tone !== "pending");
   const pending = issues.find((environment) => environment.status.tone === "pending");
   return (
-    <div className="flex items-center gap-3 border-t border-border/60 px-3 py-3 first:border-t-0 sm:px-4">
+    <div
+      onContextMenu={row.actions && !props.disabled ? rowMenu.onContextMenu : undefined}
+      className="flex items-center gap-3 border-t border-border/60 px-3 py-3 first:border-t-0 sm:px-4"
+    >
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
           <p className="truncate text-sm font-medium">{row.title}</p>
@@ -873,7 +879,9 @@ function DeviceSourceRow(props: { row: SourceRow }) {
           <SourcePlatforms row={row} />
         </div>
       )}
-      {row.actions ? <div className="flex shrink-0 items-center gap-1">{row.actions}</div> : null}
+      {row.actions ? (
+        <div className="flex shrink-0 items-center gap-1">{row.actions(rowMenu)}</div>
+      ) : null}
     </div>
   );
 }

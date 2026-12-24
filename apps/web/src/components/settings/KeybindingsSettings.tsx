@@ -49,6 +49,7 @@ import { formatShortcutKeyParts, formatShortcutLabel } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { serverEnvironment } from "../../state/server";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { type RowMenuProps, useRowMenu } from "../../hooks/useRowMenu";
 import { useClientSettings } from "../../hooks/useSettings";
 import { Badge } from "../ui/badge";
 import { Skeleton } from "../ui/skeleton";
@@ -997,12 +998,14 @@ function WhenClauseControl({
 
 function KeybindingRowMenu({
   row,
+  rowMenu,
   isSaving,
   onReset,
   onUnassign,
   onRemove,
 }: {
   row: KeybindingRow;
+  rowMenu: RowMenuProps;
   isSaving: boolean;
   onReset: (row: KeybindingRow) => void;
   onUnassign: (row: KeybindingRow) => void;
@@ -1016,7 +1019,7 @@ function KeybindingRowMenu({
   const canRemove = row.source !== "Default" && !row.isUnassigned;
 
   return (
-    <Menu>
+    <Menu {...rowMenu.menu}>
       <MenuTrigger
         render={
           <Button
@@ -1030,7 +1033,7 @@ function KeybindingRowMenu({
       >
         <EllipsisIcon className="size-3.5" />
       </MenuTrigger>
-      <MenuPopup align="end">
+      <MenuPopup {...rowMenu.popup}>
         {canReset ? (
           <MenuItem disabled={isSaving} onClick={() => onReset(row)}>
             <T>Reset to default</T>
@@ -1101,6 +1104,7 @@ function KeybindingRowWhen({
 
 function KeybindingHoverRowMenu(props: {
   row: KeybindingRow;
+  rowMenu: RowMenuProps;
   isSaving: boolean;
   onReset: (row: KeybindingRow) => void;
   onUnassign: (row: KeybindingRow) => void;
@@ -1117,10 +1121,12 @@ function KeybindingSettingsRow(props: KeybindingRowProps) {
   const { row, isSaving, anchorId, allRows, variables, onSave, onReset, onUnassign, onRemove } =
     props;
   const editor = useKeybindingRowEditor({ row, allRows, onSave });
+  const rowMenu = useRowMenu();
 
   return (
     <SettingsRow
       id={anchorId}
+      onContextMenu={isSaving ? undefined : rowMenu.onContextMenu}
       className="group/row rounded-none"
       title={<KeybindingRowTitle row={row} />}
       description={
@@ -1135,6 +1141,7 @@ function KeybindingSettingsRow(props: KeybindingRowProps) {
           <KeybindingConflictWarning labels={editor.conflictLabels} />
           <KeybindingHoverRowMenu
             row={row}
+            rowMenu={rowMenu}
             isSaving={isSaving}
             onReset={onReset}
             onUnassign={onUnassign}

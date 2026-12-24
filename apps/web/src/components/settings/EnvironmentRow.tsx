@@ -7,7 +7,7 @@ import {
 import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import { msg, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
@@ -82,6 +82,7 @@ export function EnvironmentRow({
   detail,
   dimmed = false,
   className,
+  onContextMenu,
   children,
 }: {
   readonly kind: EnvironmentMachineKind;
@@ -91,10 +92,12 @@ export function EnvironmentRow({
   readonly detail?: ReactNode;
   readonly dimmed?: boolean;
   readonly className?: string;
+  readonly onContextMenu?: MouseEventHandler<HTMLElement> | undefined;
   readonly children?: ReactNode;
 }) {
   return (
     <div
+      onContextMenu={onContextMenu}
       className={cn(
         "group/env-row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-2.5 sm:px-4",
         className,

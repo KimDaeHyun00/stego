@@ -36,6 +36,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Spinner } from "~/components/ui/spinner";
 import { Switch } from "~/components/ui/switch";
 import { toastManager } from "~/components/ui/toast";
+import { useRowMenu } from "../../hooks/useRowMenu";
 import { MarketplaceBotAccess } from "./MarketplaceBotAccess";
 import { MarketplaceStatus, MarketplaceTile } from "./MarketplacePrimitives";
 import { marketplaceConnectorOffersSignIn } from "./marketplaceData";
@@ -78,6 +79,7 @@ export function MarketplaceServerRow({
   const [signingOut, setSigningOut] = useState(false);
   const [savingAccess, setSavingAccess] = useState(false);
   const [removing, setRemoving] = useState<"confirm" | "busy" | null>(null);
+  const rowMenu = useRowMenu();
   // Where the switch was just put, until the environment says the same.
   const [switching, setSwitching] = useState<boolean | null>(null);
   const { name } = server;
@@ -163,8 +165,13 @@ export function MarketplaceServerRow({
       />
     );
 
+  const hasMenu = canManage && (canEdit || server.signIn === "signed-in");
+
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+    <li
+      onContextMenu={hasMenu ? rowMenu.onContextMenu : undefined}
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5"
+    >
       <MarketplaceTile muted={shownConfig?.enabled === false}>
         <McpServerIcon
           icon={server.icon}
@@ -258,20 +265,20 @@ export function MarketplaceServerRow({
               </span>
             </SharedTooltipTrigger>
           )}
-          <Menu>
+          <Menu {...rowMenu.menu}>
             <MenuTrigger
               render={
                 <Button
                   size="icon-sm"
                   variant="ghost-muted"
-                  disabled={!canEdit && server.signIn !== "signed-in"}
+                  disabled={!hasMenu}
                   aria-label={gt`More actions for ${{ server: name }}`}
                 />
               }
             >
               {signingOut ? <Spinner size="sm" /> : <EllipsisIcon aria-hidden />}
             </MenuTrigger>
-            <MenuPopup align="end">
+            <MenuPopup {...rowMenu.popup}>
               <MenuItem
                 disabled={!canEdit}
                 onClick={() => {

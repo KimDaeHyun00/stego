@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { useRowMenu } from "../../hooks/useRowMenu";
 import { cn } from "../../lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -251,6 +252,7 @@ export function ProviderAccountRow({
   const gt = useGT();
   const accountName = useAccountName();
   const [renaming, setRenaming] = useState(false);
+  const rowMenu = useRowMenu();
   const name = accountName(account);
   const standing = accountStanding(account);
   const { label, hint } = useAccountWords()(account);
@@ -273,6 +275,7 @@ export function ProviderAccountRow({
     <li
       data-account-row={account.instanceId}
       aria-current={account.isActive || undefined}
+      onContextMenu={renaming || busy ? undefined : rowMenu.onContextMenu}
       className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2.5 px-3 py-3 @min-[40rem]/accounts:grid-cols-[minmax(0,1fr)_20rem_minmax(6rem,auto)] sm:px-4"
     >
       <div className="flex min-w-0 flex-col">
@@ -359,7 +362,7 @@ export function ProviderAccountRow({
           ) : (
             <AccountAction account={account} canSelect={canSelect} busy={busy} onPress={onSelect} />
           )}
-          <Menu>
+          <Menu {...rowMenu.menu}>
             <MenuTrigger
               render={
                 <Button
@@ -372,7 +375,7 @@ export function ProviderAccountRow({
             >
               <EllipsisIcon />
             </MenuTrigger>
-            <MenuPopup align="end">
+            <MenuPopup {...rowMenu.popup}>
               {editable ? (
                 <MenuItem onClick={() => setRenaming(true)}>
                   <PencilIcon />

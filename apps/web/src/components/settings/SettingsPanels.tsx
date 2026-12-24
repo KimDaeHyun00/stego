@@ -558,6 +558,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
       ? [gt`Project order`]
       : []),
+    ...(settings.sidebarGroupByProject !== DEFAULT_UNIFIED_SETTINGS.sidebarGroupByProject
+      ? [gt`Group threads by project`]
+      : []),
+    ...(settings.boringSidebarMultilineRows !== DEFAULT_UNIFIED_SETTINGS.boringSidebarMultilineRows
+      ? [gt`Two-line rows`]
+      : []),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
@@ -758,6 +764,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      sidebarGroupByProject: DEFAULT_UNIFIED_SETTINGS.sidebarGroupByProject,
+      boringSidebarMultilineRows: DEFAULT_UNIFIED_SETTINGS.boringSidebarMultilineRows,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -980,11 +988,53 @@ export function GeneralSettingsPanel() {
           }
         />
         <SettingsRow
+          {...setting("group-by-project")}
+          description={
+            <T>
+              Keep the threads of a project together under its name. Pinned threads stay on top, and
+              Snoozed and Settled stay below the projects.
+            </T>
+          }
+          control={
+            <Switch
+              checked={settings.sidebarGroupByProject}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarGroupByProject: Boolean(checked) })
+              }
+              aria-label={gt`Group threads by project`}
+            />
+          }
+        >
+          {settings.sidebarGroupByProject ? (
+            <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+              <SettingsRow
+                {...setting("group-by-project-two-lines")}
+                className="px-0 py-2 sm:px-0"
+                description={
+                  <T>
+                    Show a project's threads on two lines: the title, then the items you place on
+                    the sidebar thread card in Appearance.
+                  </T>
+                }
+                control={
+                  <Switch
+                    checked={settings.boringSidebarMultilineRows}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
+                    }
+                    aria-label={gt`Two-line rows`}
+                  />
+                }
+              />
+            </div>
+          ) : null}
+        </SettingsRow>
+        <SettingsRow
           {...setting("working-shelf")}
           description={
             <T>
               Show threads that need you and threads at work in their own sections above the rest.
-              The boring sidebar in Labs has no such sections.
+              Only while threads are not grouped by project.
             </T>
           }
           resetAction={

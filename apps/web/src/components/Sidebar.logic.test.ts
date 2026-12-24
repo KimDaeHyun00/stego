@@ -797,7 +797,7 @@ describe("groupSidebarThreadsByProject", () => {
       { projectKey: "notes", threads: [] },
     ]);
     expect(summarize(() => false)).toEqual([{ projectKey: "stego", threads: ["a", "b"] }]);
-    // A pinned project keeps its empty folder while other empty projects drop out.
+    // Only the empty folders the caller asks for stay.
     expect(summarize((group) => group.projectKey === "fleet")).toEqual([
       { projectKey: "stego", threads: ["a", "b"] },
       { projectKey: "fleet", threads: [] },

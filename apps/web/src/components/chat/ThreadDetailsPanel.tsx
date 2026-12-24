@@ -10,6 +10,7 @@ import type {
 import { scopeProjectRef } from "@stego-dev/client-runtime/environment";
 import { isScratchProject } from "@stego-dev/client-runtime/state/projects";
 
+import { hasOwnContextMenu } from "~/contextMenuActions";
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useStegoProjectFileState } from "../../hooks/useStegoProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
@@ -167,20 +168,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         .map((item) => item.id)
         .join()}`}
       onContextMenu={(event) => {
-        // Popups the card opens bubble here through React; they, fields, links, and selected text
-        // keep their own menus.
-        const target = event.target;
-        const selection = window.getSelection();
-        if (
-          !(target instanceof Element) ||
-          !event.currentTarget.contains(target) ||
-          target.closest("input, textarea, [contenteditable], a[href]") ||
-          (selection &&
-            !selection.isCollapsed &&
-            (event.currentTarget.contains(selection.anchorNode) ||
-              event.currentTarget.contains(selection.focusNode)))
-        )
-          return;
+        if (hasOwnContextMenu(event)) return;
         event.preventDefault();
         setMenuPosition({ x: event.clientX, y: event.clientY });
       }}

@@ -4,7 +4,7 @@ import { groupIconFallbacks } from "@stego-dev/client-runtime/state/project-grou
 import type { ContextMenuSource } from "@stego-dev/contracts";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -15,6 +15,7 @@ import { DotMatrix } from "../DotMatrix";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { SidebarRenameInput } from "./SidebarRenameInput";
 
 const FOLDER_MARKS = {
   attention: "approve",
@@ -35,8 +36,35 @@ export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
+/** The folder's header while its name is being written. */
+function RenamedProjectFolder(props: {
+  group: SidebarProjectSnapshot;
+  onRename: (group: SidebarProjectSnapshot, title: string | null) => void;
+}) {
+  const gt = useGT();
+  const { group, onRename } = props;
+  const [title, setTitle] = useState(group.displayName);
+  return (
+    <li className="relative mt-2 flex h-8 list-none items-center gap-2.5 px-(--sidebar-row-content-inset) first:mt-0">
+      <ProjectFavicon
+        project={group}
+        fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+        className="size-4 shrink-0"
+      />
+      <SidebarRenameInput
+        label={gt`Project name`}
+        title={title}
+        onTitleChange={setTitle}
+        onCommit={() => onRename(group, title)}
+        onCancel={() => onRename(group, null)}
+        className="-mx-1"
+      />
+    </li>
+  );
+}
+
 /**
- * A project folder in the boring sidebar. It reads like a shelf header: a trailing
+ * A project folder. It reads like a shelf header: a trailing
  * count and chevron, with the count only while closed and a status mark whenever hidden
  * threads need you.
  */
@@ -44,6 +72,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  isRenaming: boolean;
+  /** Null leaves the name as it is. */
+  onRename: (group: SidebarProjectSnapshot, title: string | null) => void;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
@@ -72,6 +103,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       )
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
+  if (props.isRenaming) return <RenamedProjectFolder group={group} onRename={props.onRename} />;
   return (
     <li
       data-testid="sidebar-project-folder"

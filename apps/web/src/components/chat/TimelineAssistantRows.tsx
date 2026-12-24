@@ -1,3 +1,5 @@
+import { useCopyMessageMenu } from "~/hooks/useCopyMessageMenu";
+import { openMessageMenu } from "~/contextMenuActions";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import { APP_BASE_NAME } from "../../branding";
 import {
@@ -42,6 +44,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const copyMenu = useCopyMessageMenu();
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -50,7 +53,12 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-1.5">
+      <div
+        className="relative min-w-0 px-1 py-1.5"
+        onContextMenu={(event) =>
+          openMessageMenu(event, row.showAssistantMeta ? [] : copyMenu(text))
+        }
+      >
         <MessageAuthorHeading>{APP_BASE_NAME}</MessageAuthorHeading>
         <div
           data-thread-find-text="true"
@@ -118,9 +126,13 @@ export function SentMessageTimelineRow({
   row: Extract<TimelineRow, { kind: "sent-message" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const copyMenu = useCopyMessageMenu();
 
   return (
-    <div className="min-w-0 px-1 py-1.5">
+    <div
+      className="min-w-0 px-1 py-1.5"
+      onContextMenu={(event) => openMessageMenu(event, copyMenu(row.text))}
+    >
       <MessageAuthorHeading>{APP_BASE_NAME}</MessageAuthorHeading>
       {/* Sent messages have no message id; citations name their turn item instead. */}
       <AssistantCitationSource
@@ -203,7 +215,7 @@ export function AssistantMetaTimelineRow({
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
   return (
-    <div className="px-1">
+    <div className="px-1" onContextMenu={(event) => openMessageMenu(event)}>
       <AssistantMessageMeta
         className="mt-0.5"
         projectedItem={row.projectedItem}
@@ -236,6 +248,7 @@ function AssistantMessageMeta({
 
   return (
     <div
+      data-message-actions=""
       className={cn(
         "flex items-center gap-2 text-xs tabular-nums transition-opacity duration-200",
         alwaysVisible

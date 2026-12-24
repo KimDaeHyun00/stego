@@ -11,6 +11,13 @@ test(
   "A thread draft discarded while its pasted image compresses stays discarded and can be restored",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    // Rows in a project folder discard a draft from their menu, not with a button.
+    await browser.addInitScript(() => {
+      localStorage.setItem(
+        "t3code:client-settings:v1",
+        JSON.stringify({ sidebarGroupByProject: false }),
+      );
+    });
     await holdImageCompression(browser);
     const project = await t3.project("demo");
     const source = await t3.thread({ project, title: "Screenshot work", messages: ["first"] });

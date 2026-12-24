@@ -6,6 +6,13 @@ test(
   "Sending a new thread's first message leaves the sidebar where it was",
   WEB,
   async ({ t3, app, browser, screen }) => {
+    // Only the ungrouped list has a Working shelf.
+    await browser.addInitScript(() => {
+      localStorage.setItem(
+        "t3code:client-settings:v1",
+        JSON.stringify({ sidebarGroupByProject: false }),
+      );
+    });
     const project = await t3.project("demo");
     for (let index = 1; index <= 12; index += 1) {
       await t3.thread({ project, title: `Earlier work ${index}`, messages: ["first"] });

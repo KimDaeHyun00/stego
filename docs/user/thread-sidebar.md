@@ -33,6 +33,8 @@ If a turn fails because its workspace folder is missing, Stego pauses sending an
 
 ## Sidebar layout and organization
 
+- **Right-click** (web/desktop): Threads, projects, subagents, bots, bot tasks, routines, swarms and messages each have a menu, also in the inbox and on the bots' home page. A project's menu renames or removes it; a message's menu holds what its buttons do.
+- **Subagents** (web/desktop): The agents a thread started stand below it as a tree while one of them works. Click the count on the thread's row to fold or show them.
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).
@@ -41,16 +43,18 @@ If a turn fails because its workspace folder is missing, Stego pauses sending an
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). It applies to unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors.
+On web and desktop it shows in the ungrouped list (see [below](#group-threads-by-project)). Enabled by default (**Settings → General → Working section**, per device). It applies to unpinned threads that are actively running—or waiting on subagents, watched PRs, or monitors.
 
 - **Web and desktop**: The sidebar stacks from the top: your bots, **Needs you** (threads waiting for an approval, an answer, or a decision on a plan), **Working**, then every other thread. A thread that finishes or fails returns to the top of the others. Click a section's name to fold it.
 - **Mobile**: Working threads collapse into a **Working** section below Active, and return to the top of Active when they finish, fail, or need input.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
-### Group threads by project (beta)
+### Group threads by project
 
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active threads into collapsible project folders. Pinned threads stay above; Snoozed and Settled stay below. In this mode, the Needs you and Working sections and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
+Web and desktop group active threads into collapsible project folders. A project stays listed when it has no active threads. Pinned threads stay above; Snoozed and Settled stay below. To go back to one list, open the view menu next to **Projects** and turn off **Group by project** (also under **Settings → General**, per device). The same menu shows threads on two lines. On mobile, enable **Settings → Labs → Boring sidebar (group by project)**.
+
+While grouped, the Needs you and Working sections and active thread reordering are disabled (dragging a thread onto the composer on web/desktop still works).
 
 ## Settle, snooze, and archive
 

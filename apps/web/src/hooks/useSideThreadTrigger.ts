@@ -5,9 +5,8 @@ import {
 import { useGT } from "gt-react";
 import { createContext, use, type KeyboardEvent, type MouseEvent } from "react";
 
-import { contextMenuSourceOf } from "../contextMenuSource";
+import { type ContextMenuAction, openContextMenu } from "../contextMenuActions";
 import { isMacPlatform } from "../lib/utils";
-import { readLocalApi } from "../localApi";
 
 /**
  * False where the threads a view names cannot be opened from it, such as a read-only timeline
@@ -16,15 +15,18 @@ import { readLocalApi } from "../localApi";
 export const SideThreadsOpenContext = createContext(true);
 
 /**
- * The handlers every row, card and chip that opens a subagent, a side chat or a linked thread
- * shares: click and Enter open it where the setting says, the modifier or a middle click in the
- * other place, and the context menu names both. Pass `panel: false` where no panel can show it.
+ * What every row, card and chip that opens a subagent, a side chat or a linked thread shares:
+ * click and Enter open it where the setting says, the modifier or a middle click in the other
+ * place, and the context menu names both, then `menu`. `panel: false`: no panel can show it.
  * Where threads cannot be opened (`SideThreadsOpenContext`) it gives no handlers at all.
  */
 export function useSideThreadTrigger() {
   const gt = useGT();
   const canOpen = use(SideThreadsOpenContext);
-  return (open: (intent: SideThreadOpenIntent) => void, options?: { readonly panel?: boolean }) => {
+  return (
+    open: (intent: SideThreadOpenIntent) => void,
+    options?: { readonly panel?: boolean; readonly menu?: ReadonlyArray<ContextMenuAction> },
+  ) => {
     if (!canOpen) return {};
     const mac = isMacPlatform(navigator.platform);
     return {
@@ -43,26 +45,14 @@ export function useSideThreadTrigger() {
         event.preventDefault();
         open("alternate");
       },
-      onContextMenu: (event: MouseEvent) => {
-        const api = readLocalApi();
-        if (!api) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const items = [
+      onContextMenu: (event: MouseEvent) =>
+        openContextMenu(event, [
           ...(options?.panel === false
             ? []
-            : ([{ id: "panel", label: gt`Open in side panel` }] as const)),
-          { id: "main", label: gt`Open in main view` },
-        ] as const;
-        void api.contextMenu
-          .show(items, { x: event.clientX, y: event.clientY }, contextMenuSourceOf(event))
-          .then(
-            (clicked) => {
-              if (clicked === "panel" || clicked === "main") open(clicked);
-            },
-            () => undefined,
-          );
-      },
+            : [{ label: gt`Open in side panel`, run: () => open("panel") }]),
+          { label: gt`Open in main view`, run: () => open("main") },
+          ...(options?.menu ?? []),
+        ]),
     };
   };
 }

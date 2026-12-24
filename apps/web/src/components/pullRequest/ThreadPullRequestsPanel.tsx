@@ -28,12 +28,13 @@ import {
 } from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
 import { msg, T, useGT, useMessages, Var, select, plural, part, type Msg } from "gt-react";
-import { memo, useState } from "react";
+import { memo } from "react";
 
 import {
   COMPOSER_PULL_REQUEST_DRAG_TYPE,
   encodePullRequestDragPayload,
 } from "~/components/chat/composerMentionDrag";
+import { useRowMenu } from "~/hooks/useRowMenu";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { pullRequestLinkPanelTarget, useOpenPrLink } from "~/lib/openPullRequestLink";
 import { preloadPullRequestDetailPanel } from "../chat/rightPanelSurfacePreload";
@@ -129,11 +130,7 @@ function LinkRowImpl({
   const gt = useGT();
   const resolve = useMessages();
   const openPrLink = useOpenPrLink(threadRef);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
-  const menuAnchor = menuPosition
-    ? { getBoundingClientRect: () => new DOMRect(menuPosition.x, menuPosition.y, 0, 0) }
-    : undefined;
+  const rowMenu = useRowMenu();
   const { link, depth, stack } = line;
   const snapshot = link.snapshot;
   const summary = useSharedPullRequestSummary(threadRef.environmentId, reference, {
@@ -181,8 +178,7 @@ function LinkRowImpl({
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        setMenuPosition({ x: event.clientX, y: event.clientY });
-        setMenuOpen(true);
+        rowMenu.openAt(event);
       }}
       style={{ paddingLeft: `${0.5 + Math.min(depth, 3) * 1.25}rem` }}
     >
@@ -350,13 +346,7 @@ function LinkRowImpl({
         )}
       >
         <span aria-hidden className="absolute inset-0 bg-accent/60" />
-        <Menu
-          open={menuOpen}
-          onOpenChange={(open) => {
-            setMenuOpen(open);
-            if (!open) setMenuPosition(null);
-          }}
-        >
+        <Menu {...rowMenu.menu}>
           <MenuTrigger
             render={
               <Button
@@ -369,12 +359,7 @@ function LinkRowImpl({
               </Button>
             }
           />
-          <MenuPopup
-            anchor={menuAnchor}
-            align={menuPosition ? "start" : "end"}
-            side="bottom"
-            sideOffset={menuPosition ? 0 : 4}
-          >
+          <MenuPopup {...rowMenu.popup}>
             <MenuItem
               onClick={() =>
                 void writeTextToClipboard(link.url, {

@@ -901,7 +901,7 @@ export { resolveProjectFolderDot as resolveSidebarFolderDot } from "@stego-dev/c
 
 /**
  * Keys the old per-project sidebar saved folder open state under, most
- * specific first, for `resolveProjectExpanded`. Boring folders read and write
+ * specific first, for `resolveProjectExpanded`. Folders read and write
  * the same keys, so a legacy user's closed folders stay closed after regrouping.
  */
 export function sidebarFolderExpansionKeys(group: {
@@ -919,7 +919,7 @@ export function sidebarFolderExpansionKeys(group: {
 }
 
 /**
- * Boring sidebar folders. Folders follow `groups` order and threads keep their
+ * Project folders. They follow `groups` order and threads keep their
  * input order. A project with no threads gets a folder only when `keepEmpty` says so.
  * A thread whose project is in no group has no folder and is left out.
  */

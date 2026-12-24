@@ -66,10 +66,6 @@ test(
       } as typeof WebSocket.prototype.addEventListener;
     }, project);
 
-    await t3.open("/settings/labs");
-    await screen.getByLabel("Boring sidebar (group by project)", { exact: true }).tap();
-    await screen.getByLabel("Two-line folder rows", { exact: true }).waitFor();
-
     await t3.open("/settings/general");
     const openFolder = screen.getByTestId("sidebar-project-folder");
     await expect(openFolder).toContainText("No project", { timeout: 60_000 });
