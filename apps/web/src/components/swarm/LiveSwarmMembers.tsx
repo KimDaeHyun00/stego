@@ -51,6 +51,7 @@ function MemberRow({
     <li className="min-w-0 list-none">
       <button
         type="button"
+        data-swarm-member={member.handle}
         aria-pressed={picked}
         onClick={() => onOpen(member.handle)}
         style={botToneStyle(member.avatarHue)}

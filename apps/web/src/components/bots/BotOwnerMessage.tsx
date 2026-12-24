@@ -9,8 +9,9 @@ import {
   ReplyIcon,
 } from "lucide-react";
 
+import { openMessageMenu } from "~/contextMenuActions";
 import { cn } from "~/lib/utils";
-import { pendingBotRequests, type BotOutgoing } from "~/state/bots";
+import type { BotOutgoing } from "~/state/bots";
 import { useEnvironmentPresentation } from "~/state/presentation";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { DotMatrix } from "../DotMatrix";
@@ -32,6 +33,7 @@ import {
 } from "./BotMessage";
 import { BotMessageAttachments } from "./BotMessageAttachments";
 import { useBotOutcome } from "./BotOutcome";
+import { useBotTaskMenu } from "./useBotTaskMenu";
 
 export type BotMessageHandlers = {
   readonly onPromoteToTask?: ((task: BotTask) => void) | undefined;
@@ -54,6 +56,7 @@ function UnsentNotice({
   return (
     <div
       role="alert"
+      data-message-actions=""
       className="flex max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-xs"
     >
       <span className="flex min-w-0 items-center gap-2 text-error-foreground">
@@ -134,10 +137,11 @@ function BotReportCard({
 }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const outcome = useBotOutcome(
-    source.task,
-    pendingBotRequests(allTasks).some((task) => task.id === source.task.id),
-  );
+  const { openMenu } = useBotTaskMenu(environmentId);
+  const outcome = useBotOutcome(source.task, false);
+  // It may report on what it was given long before the turn that ended this work.
+  const about =
+    allTasks.find((task) => task.id === source.task.continuesTaskId)?.prompt ?? source.task.prompt;
   return (
     <button
       type="button"
@@ -148,6 +152,7 @@ function BotReportCard({
           search: { environment: environmentId, bot: source.bot.id, task: source.task.id },
         })
       }
+      onContextMenu={(event) => openMenu(source.task, event)}
       style={botToneStyle(source.bot.avatarHue)}
       className={cn(
         "bot-tone group/report flex w-full max-w-md min-w-0 cursor-pointer items-center gap-2.5 self-center glass-panel rounded-xl px-3 py-2 text-left outline-hidden hover:bg-foreground/3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring starting:translate-y-2 starting:scale-97",
@@ -159,16 +164,16 @@ function BotReportCard({
         <span className="flex min-w-0 items-baseline gap-1.5 text-xs">
           <span className="truncate font-medium text-foreground">{source.bot.name}</span>
           <span className="shrink-0 text-muted-foreground">
-            {outcome === null
-              ? gt({ context: "a teammate bot's completion report" })`reported back`
-              : gt({
-                  context: "a teammate bot's completion report",
-                })`reported back · ${{ outcome: outcome.label }}`}
+            {source.task.outcome === "needs_input"
+              ? gt({ context: "a teammate bot's completion report" })`has a question`
+              : outcome === null
+                ? gt({ context: "a teammate bot's completion report" })`reported back`
+                : gt({
+                    context: "a teammate bot's completion report",
+                  })`reported back · ${{ outcome: outcome.label }}`}
           </span>
         </span>
-        <span className="truncate text-xs leading-5 text-muted-foreground">
-          {source.task.prompt}
-        </span>
+        <span className="truncate text-xs leading-5 text-muted-foreground">{about}</span>
       </span>
       <ChevronRightIcon
         aria-hidden
@@ -215,7 +220,10 @@ export function BotOwnerMessage({
   const unsent = outgoing?.status === "failed" ? outgoing : null;
   const takenBack = task !== null && wasTakenBack(task);
   return (
-    <div className="group/message flex w-full min-w-0 flex-col items-end gap-1">
+    <div
+      className="group/message flex w-full min-w-0 flex-col items-end gap-1"
+      onContextMenu={(event) => openMessageMenu(event)}
+    >
       {source === null ? null : <SourceLink source={source} environmentId={environmentId} />}
       <BotMessageAttachments task={task} outgoing={outgoing} environmentId={environmentId} />
       {text.trim() === "" ? null : (

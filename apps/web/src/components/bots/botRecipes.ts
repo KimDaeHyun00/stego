@@ -32,7 +32,7 @@ export interface BotRecipe {
   readonly worksAnywhere?: boolean;
 }
 
-/** Bots that belong together. The master joins them where the project has none yet. */
+/** Bots that belong together. A captain joins them where the project has none yet. */
 export interface BotTeamRecipe {
   readonly id: string;
   readonly name: string | Msg;
@@ -47,10 +47,22 @@ export interface BotTeamRecipe {
  * a schedule once its owner has seen it work. The words are ours.
  */
 
+/** The one over every project, for the role `chief`. */
+export const CHIEF_RECIPE: BotRecipe = {
+  id: "chief",
+  avatarHue: 224,
+  name: msg({ context: "recommended bot name, coordinates the others" })`Master`,
+  line: msg`The one you talk to. Leads every project through its captain`,
+  purpose: msg`Be the one I talk to about all my projects. Give each piece of work to the captain of its project, follow it until it is done, and bring me one answer: what was done, what was checked, and what still needs me.`,
+  sample: msg`The shop's new checkout page is done and its tests pass. The admin page needs one decision from you: may it delete old orders?`,
+  ask: msg`Look at my projects and suggest which ones should get a captain first, and on which AI.`,
+};
+
+/** The one that leads a project's bots, for the role `master`. */
 export const MASTER_RECIPE: BotRecipe = {
   id: "master",
   avatarHue: 222,
-  name: msg({ context: "recommended bot name, coordinates the others" })`Master`,
+  name: msg({ context: "recommended bot name, leads the other bots of its project" })`Captain`,
   line: msg`Takes a goal, splits it and hands it out`,
   purpose: msg`Be the first one I turn to. Understand the goal, split it into clear pieces and hand each one to the teammate it fits. Finish small things yourself. Bring me one answer: what was done, what was checked, and what still needs me.`,
   sample: msg`Split into three: the fix is in, its tests pass, and the docs are being updated. One thing needs you: should the old setting stay?`,
@@ -218,13 +230,14 @@ export const BOT_RECIPE_GROUPS: ReadonlyArray<{
 ];
 
 export const BOT_RECIPES: ReadonlyArray<BotRecipe> = [
+  CHIEF_RECIPE,
   MASTER_RECIPE,
   ...BOT_RECIPE_GROUPS.flatMap((group) => group.recipes),
 ];
 
-/** A goal is talked through with the master. The others start on theirs as a task. */
+/** A goal is talked through with whoever leads. The others start on theirs as a task. */
 export function recipeAskKind(recipe: BotRecipe): "chat" | "task" {
-  return recipe === MASTER_RECIPE ? "chat" : "task";
+  return recipe === CHIEF_RECIPE || recipe === MASTER_RECIPE ? "chat" : "task";
 }
 
 /** The recipe a bot still follows word for word. */

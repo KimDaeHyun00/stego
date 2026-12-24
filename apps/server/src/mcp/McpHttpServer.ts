@@ -22,6 +22,7 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   AuthSessionId,
+  type BotRole,
   DeviceToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
@@ -352,13 +353,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
   const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
-  /** Whether a bot leads its project. One row by its key, so a change of roles counts at once. */
-  const isMasterBot = (botId: string): Effect.Effect<boolean | undefined> =>
+  /** One row by its key, so a change of roles counts at once. */
+  const roleOfBot = (botId: string): Effect.Effect<BotRole | undefined> =>
     Option.isNone(sql)
       ? Effect.undefined
-      : sql.value<{ readonly role: string }>`SELECT role FROM bots WHERE bot_id = ${botId}`.pipe(
+      : sql.value<{ readonly role: BotRole }>`SELECT role FROM bots WHERE bot_id = ${botId}`.pipe(
           NodeSqliteClient.readOnly,
-          Effect.map((rows) => rows[0]?.role === "master"),
+          Effect.map((rows) => rows[0]?.role),
           Effect.orElseSucceed(() => undefined),
         );
   // Auth runs once per request, so a response that streams on ends when the outside client's
@@ -448,8 +449,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.timeoutOption(FORGE_LOOKUP_WAIT),
             Effect.map(Option.getOrUndefined),
           );
-    const masterBot =
-      limited.thread?.botId === undefined ? undefined : yield* isMasterBot(limited.thread.botId);
+    const botRole =
+      limited.thread?.botId === undefined ? undefined : yield* roleOfBot(limited.thread.botId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -458,7 +459,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       origin,
       ...(forge === undefined ? {} : { forge }),
-      ...(masterBot === undefined ? {} : { masterBot }),
+      ...(botRole === undefined ? {} : { botRole }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });

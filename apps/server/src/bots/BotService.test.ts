@@ -349,7 +349,7 @@ it.effect("a failed suggestion task insert rolls back the pending claim and allo
       END
     `;
 
-    const failed = yield* Effect.exit(service.startSuggestion(suggestionId));
+    const failed = yield* Effect.exit(service.decideSuggestion("started", { id: suggestionId }));
     assert.isTrue(Exit.isFailure(failed));
     assert.deepStrictEqual(
       yield* sql<{ readonly status: string; readonly decided_at: string | null }>`
@@ -360,7 +360,7 @@ it.effect("a failed suggestion task insert rolls back the pending claim and allo
     assert.strictEqual((yield* sql`SELECT task_id FROM bot_tasks`).length, 0);
 
     yield* sql`DROP TRIGGER fail_bot_task_insert`;
-    yield* service.startSuggestion(suggestionId);
+    yield* service.decideSuggestion("started", { id: suggestionId });
     assert.deepStrictEqual(
       (yield* sql<{ readonly status: string }>`
         SELECT status FROM bot_suggestions WHERE suggestion_id = ${suggestionId}
@@ -509,6 +509,125 @@ it.effect("the first bot of a project becomes its master and later hires join as
       }),
     )).bot;
     assert.strictEqual(hired.role, "teammate");
+    // That project still has nobody to lead it, so the seat goes to the next bot.
+    const captain = (yield* service.create(
+      yield* decodeCreate({ name: "Captain", projectId: ProjectId.make("project:hired") }),
+    )).bot;
+    assert.strictEqual(captain.role, "master");
+    // Nobody picked their faces, and they still look different from each other.
+    const faces = new Set([first, second, elsewhere, hired, captain].map((bot) => bot.avatarHue));
+    assert.strictEqual(faces.size, 5);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("one chief stands over every project, and only captains reach back up to it", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const hire = (name: string, input: Record<string, unknown> = {}) =>
+      decodeCreate({ name, projectId, ...input }).pipe(
+        Effect.flatMap(service.create),
+        Effect.map(({ bot }) => bot),
+      );
+    const first = yield* hire("First chief", { role: "chief" });
+    assert.strictEqual(first.projectId, "project:scratch");
+    // The chief leads no project, so the first bot beside it still becomes that project's captain.
+    assert.strictEqual((yield* hire("Notes", { projectId: "project:scratch" })).role, "master");
+
+    const chief = yield* hire("Chief", { role: "chief" });
+    const roleOf = (id: string) =>
+      Effect.map(service.list(), ({ bots }) => bots.find((bot) => bot.id === id)?.role);
+    assert.strictEqual(yield* roleOf(first.id), "teammate");
+    yield* service.update(yield* decodeUpdate({ id: chief.id, archived: true }));
+    const second = yield* hire("Second chief", { role: "chief" });
+    // The seat is taken when it comes back, so it steps down instead of failing on the index.
+    yield* service.update(yield* decodeUpdate({ id: chief.id, archived: false }));
+    assert.strictEqual(yield* roleOf(chief.id), "teammate");
+
+    const captain = yield* hire("Captain");
+    const helper = yield* hire("Helper");
+    const elsewhere = yield* hire("Elsewhere", { projectId: "project:other" });
+    const handOver = Effect.fn(function* (from: Bot, to: Bot) {
+      const { task } = yield* enqueue(service, from.id, "coordinate");
+      return yield* Effect.exit(
+        service.delegateTask({
+          targetBotId: to.id,
+          prompt: "do a part",
+          kind: "task",
+          sourceBotId: from.id,
+          sourceTaskId: task.id,
+        }),
+      );
+    });
+    assert.isTrue(Exit.isSuccess(yield* handOver(second, elsewhere)));
+    assert.isTrue(Exit.isSuccess(yield* handOver(second, helper)));
+    assert.isTrue(Exit.isSuccess(yield* handOver(captain, second)));
+    assert.isTrue(Exit.isFailure(yield* handOver(helper, second)));
+    assert.isTrue(Exit.isFailure(yield* handOver(captain, elsewhere)));
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a bot asks for new bots, and hears the owner's answer in the work it asked for", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const captain = (yield* service.create(yield* decodeCreate({ name: "Captain", projectId })))
+      .bot;
+    const { task } = yield* enqueue(service, captain.id, "build the checkout");
+    yield* sql`UPDATE bot_tasks SET delegated_by_task_id = 'task:chief' WHERE task_id = ${task.id}`;
+    const ask = (name: string) =>
+      service.requestHire({
+        botId: captain.id,
+        hire: { name, purpose: "Draws", projectId, modelSelection: null, forTaskId: task.id },
+        reason: "Every page needs one.",
+      });
+    const pending = sql<{ readonly suggestion_id: string; readonly title: string }>`
+      SELECT suggestion_id, title FROM bot_suggestions WHERE status = 'pending' ORDER BY title
+    `;
+    yield* ask("Designer");
+    yield* ask("Designer");
+    yield* ask("Tester");
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(ask("Writer"))));
+    const [designer, tester] = yield* pending;
+    assert.deepStrictEqual([designer?.title, tester?.title], ["Designer", "Tester"]);
+
+    yield* service.decideSuggestion("started", {
+      id: BotSuggestionId.make(designer!.suggestion_id),
+      message: "응, 추가해.",
+    });
+    yield* service.decideSuggestion("dismissed", {
+      id: BotSuggestionId.make(tester!.suggestion_id),
+      message: "지금은 말고.",
+    });
+    assert.deepStrictEqual(
+      (yield* service.list()).bots.map((bot) => [bot.name, bot.role]).toSorted(),
+      [
+        ["Captain", "master"],
+        ["Designer", "teammate"],
+      ],
+    );
+    // Both answers belong to the work the chief assigned, so its result still reaches the chief.
+    assert.deepStrictEqual(
+      (yield* service.listTasks({ botId: captain.id })).tasks
+        .slice(1)
+        .map((row) => [row.prompt, row.continuesTaskId]),
+      [
+        ["응, 추가해.", task.id],
+        ["지금은 말고.", task.id],
+      ],
+    );
+
+    // The owner may answer in words, and the captain then adds the bot without the card.
+    yield* ask("Writer");
+    yield* service.create(yield* decodeCreate({ name: "Writer", projectId }));
+    assert.deepStrictEqual(yield* pending, []);
+    assert.strictEqual(
+      (yield* service.list()).bots.filter((bot) => bot.name === "Writer").length,
+      1,
+    );
+    assert.strictEqual(
+      (yield* service.listTasks({ botId: captain.id })).tasks.at(-1)?.continuesTaskId,
+      task.id,
+    );
   }).pipe(Effect.provide(serviceLayer)),
 );
 

@@ -216,10 +216,12 @@ export function exchangeMessageText(exchange: BotExchange): string {
  * wrote for the model, so they are named after the work they are about.
  */
 export function taskTitle(task: BotTask, allTasks: ReadonlyArray<BotTask>): string {
-  const subjectId = task.kind === "review" ? task.reviewForTaskId : task.reportForTaskId;
-  const subject =
-    subjectId === undefined ? undefined : allTasks.find((candidate) => candidate.id === subjectId);
-  return collapseHarnessPrompt(splitLegacyReviewFeedback((subject ?? task).prompt).prompt);
+  const find = (id: BotTask["id"] | undefined) =>
+    id === undefined ? undefined : allTasks.find((candidate) => candidate.id === id);
+  const subject = find(task.kind === "review" ? task.reviewForTaskId : task.reportForTaskId);
+  // The turn that ended the work may be long after the one it was assigned in.
+  const { prompt } = find(subject?.continuesTaskId) ?? subject ?? task;
+  return collapseHarnessPrompt(splitLegacyReviewFeedback(prompt).prompt);
 }
 
 /** The teammate's work a row came from: what it was assigned from, or what it reports on. */

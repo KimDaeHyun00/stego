@@ -7,6 +7,7 @@ import { isShownUnderParent } from "@stego-dev/client-runtime/state/threads";
 import {
   type Bot,
   type BotId,
+  type BotSuggestion,
   type BotTask,
   type BotTaskId,
   type EnvironmentId,
@@ -15,7 +16,7 @@ import {
 
 import type { ProviderInstanceEntry } from "~/providerInstances";
 import { isLatestRunSettled } from "~/session-logic";
-import { botRuntimeWaits, pendingBotRequests } from "~/state/bots";
+import { botRuntimeWaits, openHireRequests, pendingBotRequests } from "~/state/bots";
 import { settledReplyText, taskTitle } from "../bots/BotConversation.logic";
 import { latestBotWords } from "../bots/BotsHome.logic";
 
@@ -61,14 +62,18 @@ export type AgentInboxEntry = AgentInboxEntryBase &
         readonly kind: "thread";
         readonly threadId: ThreadId;
         readonly provider: AgentInboxProvider | null;
+        readonly projectCwd: string | null;
       }
     | {
         readonly kind: "bot-task";
         readonly botId: BotId;
         readonly taskId: BotTaskId;
+        readonly task?: BotTask | undefined;
         readonly avatarHue: number;
         /** What the bot wants to know or have approved, in its own words. */
         readonly ask: string | null;
+        /** It asks for one more bot, and the title is that bot's name. */
+        readonly hires?: true;
       }
   );
 
@@ -84,6 +89,7 @@ export interface AgentInboxGroups {
 export interface AgentInboxBotSnapshotInput {
   readonly environmentId: EnvironmentId;
   readonly bots: ReadonlyArray<Bot>;
+  readonly suggestions?: ReadonlyArray<BotSuggestion> | undefined;
   readonly tasks: ReadonlyArray<BotTask>;
 }
 
@@ -273,14 +279,16 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
       thread.environmentId,
       thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId,
     );
+    const project = projectByKey.get(scopedIdKey(thread.environmentId, thread.projectId));
     const entry: AgentInboxEntry = {
       id: `thread:${scopedIdKey(thread.environmentId, thread.id)}`,
       kind: "thread",
       environmentId: thread.environmentId,
       threadId: thread.id,
       provider,
+      projectCwd: project?.workspaceRoot ?? null,
       title: thread.title,
-      context: projectByKey.get(scopedIdKey(thread.environmentId, thread.projectId))?.title ?? null,
+      context: project?.title ?? null,
       providerName: provider?.displayName ?? null,
       environmentLabel: input.environmentLabels.get(thread.environmentId) ?? null,
       group,
@@ -295,6 +303,32 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
   for (const snapshot of input.botSnapshots) {
     const activeBots = snapshot.bots.filter((bot) => bot.archivedAt === null);
     const activeBotIds = new Set(activeBots.map((bot) => bot.id));
+    for (const { botId, createdAt, hire, id, why } of openHireRequests(snapshot.suggestions)) {
+      const bot = activeBots.find((candidate) => candidate.id === botId);
+      if (bot === undefined) continue;
+      needsRows.push({
+        entry: {
+          id: `bot-hire:${scopedIdKey(snapshot.environmentId, id)}`,
+          kind: "bot-task",
+          environmentId: snapshot.environmentId,
+          botId,
+          taskId: hire.forTaskId,
+          task: snapshot.tasks.find((task) => task.id === hire.forTaskId),
+          avatarHue: bot.avatarHue,
+          ask: why,
+          hires: true,
+          title: hire.name,
+          context: bot.name,
+          providerName: null,
+          environmentLabel: input.environmentLabels.get(snapshot.environmentId) ?? null,
+          group: "needsYou",
+          state: "approval",
+          activityAt: createdAt,
+        },
+        rank: attentionRank("approval"),
+        time: timeMs(createdAt),
+      });
+    }
     const ownTasks = snapshot.tasks.filter((task) => activeBotIds.has(task.botId));
     if (ownTasks.length === 0) continue;
     const pendingTaskIds = new Set(pendingBotRequests(ownTasks).map((task) => task.id));
@@ -324,6 +358,7 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
         environmentId: snapshot.environmentId,
         botId: task.botId,
         taskId: task.id,
+        task,
         avatarHue: bot.avatarHue,
         ask:
           (attentionState === null

@@ -13,7 +13,7 @@ import {
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { countRepliesSince, newestReplyAt } from "~/state/botReplies";
-import { pendingBotRequests, type BotActivity } from "~/state/bots";
+import { openBotRequests, type BotActivity } from "~/state/bots";
 import { useBotLiveSwarms } from "~/state/liveSwarms";
 import { ScrollToEndButton } from "../chat/TimelineOverlays";
 import { LiveSwarmCard } from "../swarm/LiveSwarmCard";
@@ -191,7 +191,7 @@ export function BotConversation({
   );
   const newestKey = newest?.type === "exchange" ? newest.exchange.key : null;
   const waitingOnOwner = new Set(
-    pendingBotRequests(tasks)
+    openBotRequests(tasks)
       .filter((task) => task.status === "done" && task.outcome === "needs_input")
       .map((task) => task.id),
   );

@@ -1,7 +1,8 @@
 import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useGT, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
+import { useLiveSwarmMenu } from "../swarm/useLiveSwarmActions";
 import { cn } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 import { formatCompactRelativeTime } from "../../timestampFormat";
@@ -17,6 +18,7 @@ import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
 import {
   latestBotWords,
   type HomeAttention,
+  type HomeHire,
   type HomeSwarm,
   type HomeWork,
 } from "./BotsHome.logic";
@@ -53,6 +55,7 @@ function HomeRow({
   aside,
   team,
   onOpen,
+  onContextMenu,
   children,
 }: {
   readonly bot: Bot;
@@ -62,6 +65,7 @@ function HomeRow({
   /** Everyone's faces, when it is not the work of this bot alone. */
   readonly team?: ReactNode;
   readonly onOpen: () => void;
+  readonly onContextMenu: MouseEventHandler;
   /** A second line, for what is worth more than a title. */
   readonly children?: ReactNode;
 }) {
@@ -69,6 +73,7 @@ function HomeRow({
     <button
       type="button"
       onClick={onOpen}
+      onContextMenu={onContextMenu}
       style={botToneStyle(bot.avatarHue)}
       className={cn(
         "bot-tone cursor-pointer outline-hidden transition-colors duration-150 hover:bg-foreground/4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",
@@ -97,11 +102,13 @@ export function HomeAttentionRow({
   bot,
   nowMs,
   onOpen,
+  onContextMenu,
 }: {
   readonly row: HomeAttention;
   readonly bot: Bot;
   readonly nowMs: number;
   readonly onOpen: () => void;
+  readonly onContextMenu: MouseEventHandler;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -126,6 +133,7 @@ export function HomeAttentionRow({
       title={row.title ?? gt`Look around scan`}
       aside={formatCompactRelativeTime(row.at, nowMs, messages)}
       onOpen={onOpen}
+      onContextMenu={onContextMenu}
     >
       <span className={cn("line-clamp-2 wrap-anywhere", detailClassName)}>
         <span className={decision ? "text-warning-foreground" : "text-info-foreground"}>
@@ -137,17 +145,52 @@ export function HomeAttentionRow({
   );
 }
 
+/** A bot that wants one more on the team, and why. It is answered in the chat of the one that asks. */
+export function HomeHireRow({
+  row: { at, request },
+  bot,
+  nowMs,
+  onOpen,
+  onContextMenu,
+}: {
+  readonly row: HomeHire;
+  readonly bot: Bot;
+  readonly nowMs: number;
+  readonly onOpen: () => void;
+  readonly onContextMenu: MouseEventHandler;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  return (
+    <HomeRow
+      bot={bot}
+      mark={<DotMatrix mark="approve" />}
+      title={gt`Wants to add ${{ bot: request.hire.name }}`}
+      aside={formatCompactRelativeTime(at, nowMs, messages)}
+      onOpen={onOpen}
+      onContextMenu={onContextMenu}
+    >
+      <span className={cn("line-clamp-2 wrap-anywhere", detailClassName)}>
+        <span className="text-warning-foreground">{gt`Approval needed`}</span>
+        {` · ${request.why}`}
+      </span>
+    </HomeRow>
+  );
+}
+
 /** A bot at work: what it was asked, the last thing it said, and how long it has been. */
 export function HomeWorkingRow({
   row,
   bot,
   environmentId,
   onOpen,
+  onContextMenu,
 }: {
   readonly row: HomeWork;
   readonly bot: Bot;
   readonly environmentId: EnvironmentId;
   readonly onOpen: () => void;
+  readonly onContextMenu: MouseEventHandler;
 }) {
   const gt = useGT();
   const shell = useThreadShell(
@@ -179,6 +222,7 @@ export function HomeWorkingRow({
         )
       }
       onOpen={onOpen}
+      onContextMenu={onContextMenu}
     >
       <span key={words} className={cn("truncate motion-safe:animate-label-in", detailClassName)}>
         {words}
@@ -204,8 +248,10 @@ export function HomeSwarmRow({
   const messages = useMessages();
   const words = useLiveSwarmWords();
   const line = words.line(swarm, phase);
+  const openMenu = useLiveSwarmMenu(environmentId, swarm);
   return (
     <HomeRow
+      onContextMenu={openMenu}
       bot={bot}
       mark={<PhaseMark phase={phase} />}
       title={swarm.title}
@@ -236,10 +282,12 @@ export function HomeQueuedRow({
   bot,
   title,
   onOpen,
+  onContextMenu,
 }: {
   readonly bot: Bot;
   readonly title: string;
   readonly onOpen: () => void;
+  readonly onContextMenu: MouseEventHandler;
 }) {
   return (
     <HomeRow
@@ -248,6 +296,7 @@ export function HomeQueuedRow({
       title={title}
       aside={null}
       onOpen={onOpen}
+      onContextMenu={onContextMenu}
     />
   );
 }
@@ -258,12 +307,14 @@ export function HomeFinishedRow({
   title,
   nowMs,
   onOpen,
+  onContextMenu,
 }: {
   readonly bot: Bot;
   readonly task: BotTask;
   readonly title: string;
   readonly nowMs: number;
   readonly onOpen: () => void;
+  readonly onContextMenu: MouseEventHandler;
 }) {
   const messages = useMessages();
   const outcome = useBotOutcome(task, false);
@@ -283,6 +334,7 @@ export function HomeFinishedRow({
       }
       aside={formatCompactRelativeTime(task.completedAt ?? task.createdAt, nowMs, messages)}
       onOpen={onOpen}
+      onContextMenu={onContextMenu}
     />
   );
 }

@@ -49,6 +49,34 @@ const TEAM_STARTER: Starter = {
   })),
 };
 
+/** The master works in no project, so what the others are asked says nothing to it. */
+const CHIEF_STARTERS: ReadonlyArray<Starter> = [
+  {
+    id: "captains",
+    label: msg`Add a captain to a project`,
+    prompt: msg`Add a captain to each of these projects, on the AI I name: `,
+    kind: "chat",
+    steps: inOrder(thinking, writing),
+  },
+  {
+    id: "goal",
+    label: msg`Hand out a goal`,
+    prompt: msg`Give this to the captain of the project it belongs to, and tell me when it is done: `,
+    kind: "chat",
+    steps: inOrder(thinking, (resolve) => ({
+      mark: "team",
+      label: resolve(msg({ context: "bot sidebar row status" })`Working`),
+    })),
+  },
+  {
+    id: "standing",
+    label: msg`How do my projects stand?`,
+    prompt: msg`Tell me in a few lines what every captain is working on, what is done and what waits for me.`,
+    kind: "chat",
+    steps: inOrder(thinking, writing),
+  },
+];
+
 const STARTERS: ReadonlyArray<Starter> = [
   {
     id: "intro",
@@ -116,8 +144,11 @@ export function BotEmptyConversation({
             steps: inOrder(running("git"), thinking, writing),
           },
         ]),
-    ...(bot.role === "master" ? [TEAM_STARTER] : []),
-    ...STARTERS,
+    ...(bot.role === "chief"
+      ? CHIEF_STARTERS
+      : bot.role === "master"
+        ? [TEAM_STARTER, ...STARTERS]
+        : STARTERS),
   ].slice(0, 4);
   // Round counts the shows, so the same first line can be acted out twice in a row.
   const [shown, setShown] = useState({ id: starters[0]!.id, round: 0 });

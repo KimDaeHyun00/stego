@@ -153,9 +153,10 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(toolHandlerServices),
 );
 
-/** Offered only to a swarm's agents and to the master bot that leads one. */
+/** Offered only to a swarm's agents, to the captain that leads one, and to the master above. */
 const swarmOnly = new Set<unknown>([
   McpInvocationContext.onlySwarmMasters,
+  McpInvocationContext.onlyLeadBots,
   McpInvocationContext.onlySwarmMembers,
   McpInvocationContext.onlySwarmVoices,
   McpInvocationContext.onlySwarmLeads,

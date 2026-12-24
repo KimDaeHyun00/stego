@@ -72,14 +72,14 @@ const newestFirst = (posts: ReadonlyArray<LiveSwarmPost>) => posts.toReversed();
 export const layer = McpToolAccess.toLayer(SwarmToolkit, {
   swarm_start: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const { masterBot, thread } = yield* McpInvocationContext.McpInvocationContext;
+      const { botRole, thread } = yield* McpInvocationContext.McpInvocationContext;
       const store = yield* LiveSwarmStore.LiveSwarmStore;
       const swarms = yield* LiveSwarmService.LiveSwarmService;
       const random = yield* SecureRandom.SecureRandom;
       if (thread?.botId === undefined || thread.swarm !== undefined)
         return yield* refuse("Only a bot can start a swarm, from its own conversation.");
-      if (masterBot === false)
-        return yield* refuse("Only the project's master bot can lead a swarm.");
+      if (botRole !== undefined && botRole !== "master")
+        return yield* refuse("Only a project's captain can lead a swarm.");
       const running = (yield* store.list.pipe(Effect.mapError(refused))).find(
         (swarm) => swarm.botId === thread.botId && isLive(swarm) && swarm.goal === input.goal,
       );

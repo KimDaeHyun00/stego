@@ -407,18 +407,20 @@ export function BotSettingsSheet({
                 void update({ runtimeMode }, gt`Could not change the permission mode.`)
               }
             />
-            <BotSettingsToggleRow
-              icon={<CrownIcon />}
-              label={<T>Master: coordinates the team</T>}
-              checked={bot.role === "master"}
-              disabled={!editable}
-              onCheckedChange={(master) =>
-                void update(
-                  { role: master ? "master" : "teammate" },
-                  gt`Could not change the bot's role.`,
-                )
-              }
-            />
+            {bot.role === "chief" ? null : (
+              <BotSettingsToggleRow
+                icon={<CrownIcon />}
+                label={<T>Captain: leads the project&apos;s bots</T>}
+                checked={bot.role === "master"}
+                disabled={!editable}
+                onCheckedChange={(captain) =>
+                  void update(
+                    { role: captain ? "master" : "teammate" },
+                    gt`Could not change the bot's role.`,
+                  )
+                }
+              />
+            )}
           </BotSettingsSection>
 
           <BotSettingsSection

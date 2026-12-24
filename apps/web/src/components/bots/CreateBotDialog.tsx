@@ -2,7 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@stego-dev/client-runtime/state/runtime";
-import type { Bot, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotRole, EnvironmentId } from "@stego-dev/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -13,6 +13,7 @@ import {
   nextDefaultBotName,
   patchBotDraft,
   setBotKind,
+  useCanAddChief,
 } from "~/state/bots";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -32,6 +33,7 @@ import { BotRecipeList, OWN_BOT } from "./BotRecipeList";
 import {
   BOT_RECIPES,
   BOT_TEAM_RECIPES,
+  CHIEF_RECIPE,
   MASTER_RECIPE,
   recipeAskKind,
   type BotRecipe,
@@ -41,6 +43,9 @@ import type { NewBot, NewBotChange } from "./newBot";
 import { NewBotForm } from "./NewBotForm";
 import { NewBotTeam } from "./NewBotTeam";
 import { useNewBotWorkspace } from "./NewBotWorkspace";
+
+const roleOf = (recipe: BotRecipe): BotRole =>
+  recipe === CHIEF_RECIPE ? "chief" : recipe === MASTER_RECIPE ? "master" : "teammate";
 
 /**
  * Meeting new teammates. The list has what to start from: nothing, a recommended bot, or a team of
@@ -78,11 +83,15 @@ export function CreateBotDialog({
     reportFailure: false,
   });
 
+  const offersChief = useCanAddChief(environmentId, existingBots);
+  const recipes = offersChief ? BOT_RECIPES : BOT_RECIPES.filter((entry) => entry !== CHIEF_RECIPE);
   const [startedWith] = useState(() => {
     if (template !== undefined) return OWN_BOT;
-    if ([...BOT_RECIPES, ...BOT_TEAM_RECIPES].some((entry) => entry.id === start)) return start!;
+    if ([...recipes, ...BOT_TEAM_RECIPES].some((entry) => entry.id === start)) return start!;
     // The first bot somebody has is the one that can take anything.
-    return existingBots.some((bot) => bot.archivedAt === null) ? OWN_BOT : MASTER_RECIPE.id;
+    return existingBots.some((bot) => bot.archivedAt === null)
+      ? OWN_BOT
+      : (offersChief ? CHIEF_RECIPE : MASTER_RECIPE).id;
   });
   const [picked, setPicked] = useState(startedWith);
   const team = BOT_TEAM_RECIPES.find((entry) => entry.id === picked);
@@ -91,12 +100,13 @@ export function CreateBotDialog({
     environmentId,
     existingBots,
     needsProject: team !== undefined || (recipe !== null && recipe.worksAnywhere !== true),
+    everywhere: recipe === CHIEF_RECIPE,
     template,
   });
-  const projectBots = existingBots.filter(
-    (bot) => bot.archivedAt === null && bot.projectId === workspace.projectId,
+  const sittingMaster = existingBots.find(
+    (bot) =>
+      bot.archivedAt === null && bot.role === "master" && bot.projectId === workspace.projectId,
   );
-  const sittingMaster = projectBots.find((bot) => bot.role === "master");
 
   // Prefer the first character nobody else wears, then walk the roster so duplicates stay rare.
   const [freeHue] = useState(
@@ -175,9 +185,7 @@ export function CreateBotDialog({
           planGate: bot.planGate,
           avatarHue: bot.avatarHue,
           // One without a recipe leads its project when it is the first there; the server knows.
-          ...(bot.recipe === null
-            ? {}
-            : { role: bot.recipe === MASTER_RECIPE ? ("master" as const) : ("teammate" as const) }),
+          ...(bot.recipe === null ? {} : { role: roleOf(bot.recipe) }),
         },
       });
       if (created._tag !== "Success") {
@@ -266,6 +274,7 @@ export function CreateBotDialog({
             {template === undefined ? (
               <BotRecipeList
                 value={picked}
+                offersChief={offersChief}
                 teamsNeedMaster={sittingMaster === undefined}
                 compact={compact}
                 disabled={creating || made.size > 0}
@@ -293,9 +302,12 @@ export function CreateBotDialog({
                     key={picked}
                     environmentId={environmentId}
                     bot={single}
-                    master={
-                      recipe === MASTER_RECIPE ||
-                      (recipe === null && !workspace.missing && projectBots.length === 0)
+                    role={
+                      recipe !== null
+                        ? roleOf(recipe)
+                        : !workspace.missing && sittingMaster === undefined
+                          ? "master"
+                          : "teammate"
                     }
                     workspace={workspace}
                     showsCharacters={recipe === null && template === undefined}

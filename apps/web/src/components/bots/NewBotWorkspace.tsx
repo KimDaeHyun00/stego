@@ -25,12 +25,15 @@ export function useNewBotWorkspace({
   environmentId,
   existingBots,
   needsProject,
+  everywhere,
   template,
 }: {
   readonly environmentId: EnvironmentId;
   readonly existingBots: ReadonlyArray<Bot>;
   /** The private workspace would leave the bot without anything to read, so it is no default. */
   readonly needsProject: boolean;
+  /** It leads all projects and works in none, so there is nothing to choose but its model. */
+  readonly everywhere: boolean;
   readonly template: Bot | undefined;
 }) {
   const allProjects = useProjects();
@@ -67,7 +70,7 @@ export function useNewBotWorkspace({
     scratchAvailable && !needsProject
       ? SCRATCH_WORKSPACE
       : (latestBot?.projectId ?? recentProject?.id ?? null);
-  const value = picked ?? fallback;
+  const value = everywhere ? SCRATCH_WORKSPACE : (picked ?? fallback);
   const project = projects.find((candidate) => candidate.id === value) ?? null;
   const missing = value === SCRATCH_WORKSPACE ? !scratchAvailable : project === null;
   // The private workspace is the scratch project in disguise.
@@ -79,6 +82,7 @@ export function useNewBotWorkspace({
   const instanceEntries = providerInstanceEntriesFor(providers, settings, project?.id ?? null);
 
   return {
+    everywhere,
     value: missing ? null : value,
     project,
     projects,
@@ -119,38 +123,40 @@ export function NewBotWorkspaceControls({
   const gt = useGT();
   return (
     <>
-      <Select
-        value={workspace.value}
-        onValueChange={(value) => {
-          if (value) workspace.pick(value);
-        }}
-        items={[
-          ...(workspace.scratchAvailable
-            ? [{ value: SCRATCH_WORKSPACE, label: gt`Personal workspace` }]
-            : []),
-          ...workspace.projects.map((project) => ({
-            value: project.id as string,
-            label: project.title as string,
-          })),
-        ]}
-      >
-        <ComposerSelectControl aria-label={gt`Workspace`} className="min-w-0 max-w-56">
-          <FolderIcon aria-hidden />
-          <SelectValue placeholder={gt`Choose a project`} />
-        </ComposerSelectControl>
-        <SelectPopup alignItemWithTrigger={false} matchTriggerWidth={false}>
-          {workspace.scratchAvailable ? (
-            <SelectItem value={SCRATCH_WORKSPACE}>
-              <T>Personal workspace</T>
-            </SelectItem>
-          ) : null}
-          {workspace.projects.map((project) => (
-            <SelectItem key={project.id} value={project.id}>
-              {project.title}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
+      {workspace.everywhere ? null : (
+        <Select
+          value={workspace.value}
+          onValueChange={(value) => {
+            if (value) workspace.pick(value);
+          }}
+          items={[
+            ...(workspace.scratchAvailable
+              ? [{ value: SCRATCH_WORKSPACE, label: gt`Personal workspace` }]
+              : []),
+            ...workspace.projects.map((project) => ({
+              value: project.id as string,
+              label: project.title as string,
+            })),
+          ]}
+        >
+          <ComposerSelectControl aria-label={gt`Workspace`} className="min-w-0 max-w-56">
+            <FolderIcon aria-hidden />
+            <SelectValue placeholder={gt`Choose a project`} />
+          </ComposerSelectControl>
+          <SelectPopup alignItemWithTrigger={false} matchTriggerWidth={false}>
+            {workspace.scratchAvailable ? (
+              <SelectItem value={SCRATCH_WORKSPACE}>
+                <T>Personal workspace</T>
+              </SelectItem>
+            ) : null}
+            {workspace.projects.map((project) => (
+              <SelectItem key={project.id} value={project.id}>
+                {project.title}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      )}
       <div role="group" aria-label={gt`Model`} className="flex min-w-0">
         <BotModelPicker
           environmentId={environmentId}
@@ -191,6 +197,8 @@ export function NewBotWorkspaceNote({
           <T>A copy must start in a different workspace than the original bot.</T>
         ) : project !== null ? (
           <StartTruncatedPath path={project.workspaceRoot} className="block" />
+        ) : workspace.everywhere ? (
+          <T>Leads all your projects. The work itself is done by their captains and bots.</T>
         ) : (
           <T>Its own private folder, separate from your projects.</T>
         )}

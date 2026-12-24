@@ -1,8 +1,9 @@
-import type { LiveSwarm, WorkflowQuestion, WorkflowRun } from "@stego-dev/contracts";
+import type { EnvironmentId, LiveSwarm, WorkflowQuestion, WorkflowRun } from "@stego-dev/contracts";
 import { T, part, plural, useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
+import { openContextMenu } from "~/contextMenuActions";
 import { useListMotion } from "~/hooks/useListMotion";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
@@ -11,6 +12,7 @@ import { DotMatrix } from "../DotMatrix";
 import { SlidingHighlight } from "../SlidingHighlight";
 import { liveSwarmPhase } from "../swarm/liveSwarm.logic";
 import { FaceStack, PhaseMark, PhaseWord } from "../swarm/LiveSwarmPeople";
+import { useLiveSwarmMenu } from "../swarm/useLiveSwarmActions";
 import { useLiveSwarmWords } from "../swarm/useLiveSwarmWords";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -23,6 +25,7 @@ import {
   readSwarmRunJobCounts,
   swarmJobIdFromStepName,
 } from "./masterSwarm.logic";
+import { useSwarmRunActions } from "./useSwarmRunActions";
 import {
   useSwarmCountsText,
   useSwarmEndingText,
@@ -126,6 +129,7 @@ function Row({
   at,
   nowMs,
   onSelect,
+  onContextMenu,
   children,
 }: {
   readonly entryKey: string;
@@ -135,6 +139,7 @@ function Row({
   readonly at: string;
   readonly nowMs: number;
   readonly onSelect: (key: string) => void;
+  readonly onContextMenu: MouseEventHandler;
   /** The second line. */
   readonly children: ReactNode;
 }) {
@@ -145,6 +150,7 @@ function Row({
       data-highlight-key={entryKey}
       aria-current={active ? "true" : undefined}
       onClick={() => onSelect(entryKey)}
+      onContextMenu={onContextMenu}
       className={rowClassName}
     >
       {mark}
@@ -179,14 +185,18 @@ interface RowProps {
 
 function RunRow({
   run,
+  environmentId,
   question,
   botName,
   ...row
 }: RowProps & {
   readonly run: WorkflowRun;
+  readonly environmentId: EnvironmentId;
   readonly question: WorkflowQuestion | null;
   readonly botName: string;
 }) {
+  const gt = useGT();
+  const { disabled, stop, resume } = useSwarmRunActions(run, environmentId);
   const phase = swarmPhase(run, question !== null);
   const word = useSwarmPhaseWord()(phase);
   const line = useRunLine()(run, phase, question);
@@ -194,6 +204,14 @@ function RunRow({
     <Row
       {...row}
       entryKey={run.runId}
+      onContextMenu={(event) =>
+        openContextMenu(event, [
+          ...(stop === null
+            ? []
+            : [{ label: gt`Stop`, destructive: true, disabled, run: () => void stop() }]),
+          ...(resume === null ? [] : [{ label: gt`Resume`, disabled, run: () => void resume() }]),
+        ])
+      }
       mark={<SwarmPhaseMark phase={phase} className="mt-0.5" />}
       title={masterSwarmDisplayTitle(run.title, botName)}
       at={run.updatedAt}
@@ -206,13 +224,24 @@ function RunRow({
   );
 }
 
-function LiveRow({ swarm, ...row }: RowProps & { readonly swarm: LiveSwarm }) {
+function LiveRow({
+  swarm,
+  environmentId,
+  onRemoved,
+  ...row
+}: RowProps & {
+  readonly swarm: LiveSwarm;
+  readonly environmentId: EnvironmentId;
+  readonly onRemoved: (key: string) => void;
+}) {
   const words = useLiveSwarmWords();
+  const openMenu = useLiveSwarmMenu(environmentId, swarm, () => onRemoved(swarm.id));
   const phase = liveSwarmPhase(swarm);
   return (
     <Row
       {...row}
       entryKey={swarm.id}
+      onContextMenu={openMenu}
       mark={<PhaseMark phase={phase} className="mt-0.5" />}
       title={swarm.title}
       at={swarm.updatedAt}
@@ -229,6 +258,7 @@ const statusOf = (entry: SwarmListEntry) =>
 
 /** Every swarm this master has led, newest first, and the way to start another. */
 export function BotSwarmRunList({
+  environmentId,
   entries,
   questions,
   botName,
@@ -239,7 +269,9 @@ export function BotSwarmRunList({
   onRetry,
   onSelect,
   onNew,
+  onRemoved,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly entries: ReadonlyArray<SwarmListEntry>;
   readonly questions: ReadonlyArray<WorkflowQuestion>;
   readonly botName: string;
@@ -252,6 +284,7 @@ export function BotSwarmRunList({
   readonly onRetry: () => void;
   readonly onSelect: (key: string) => void;
   readonly onNew: () => void;
+  readonly onRemoved: (key: string) => void;
 }) {
   const gt = useGT();
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
@@ -322,10 +355,16 @@ export function BotSwarmRunList({
                 return (
                   <li key={entry.key} className="list-none">
                     {entry.kind === "live" ? (
-                      <LiveRow swarm={entry.swarm} {...row} />
+                      <LiveRow
+                        swarm={entry.swarm}
+                        environmentId={environmentId}
+                        onRemoved={onRemoved}
+                        {...row}
+                      />
                     ) : (
                       <RunRow
                         run={entry.run}
+                        environmentId={environmentId}
                         question={
                           questions.find((question) => question.runId === entry.key) ?? null
                         }

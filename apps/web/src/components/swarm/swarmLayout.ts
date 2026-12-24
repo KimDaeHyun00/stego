@@ -49,27 +49,28 @@ interface View extends Point {
   readonly zoom: number;
 }
 
-export interface SwarmLayout {
+/** How a picture is shown in its pane. */
+export interface Shown {
+  /** Shows it in the middle of the pane, and its top when not all of it has room. */
+  readonly view: View;
+  /** Shows all of it, however small. */
+  readonly whole: View;
+}
+
+export interface SwarmLayout extends Shown {
   /** The cards have room for what everyone does, not only for the names. */
   readonly roomy: boolean;
   /** Where everyone stands, the owner and the master too. */
   readonly cards: ReadonlyMap<string, Box>;
   readonly frames: ReadonlyArray<Frame>;
   readonly branches: ReadonlyArray<Branch>;
-  /** Shows it in the middle of the pane, and the master at the top when not all of it has room. */
-  readonly view: View;
-  /** Shows all of it, however small. */
-  readonly whole: View;
   /** Null when one of the two is not there. */
   readonly way: (from: string, to: string) => Way | null;
   /** To everyone else at once, along the branches. */
   readonly waysToAll: (from: string) => ReadonlyArray<Way>;
 }
 
-/**
- * A crowd gets smaller cards before it gets a smaller picture. Names can be read down to `smallest`:
- * a picture that would have to be smaller goes on below the pane instead.
- */
+/** A crowd gets smaller cards before it gets a smaller picture. */
 const CARDS = [
   { roomy: true, width: 208, height: 56, worth: 1, smallest: 0.64 },
   { roomy: false, width: 158, height: 40, worth: 0.87, smallest: 0.75 },
@@ -96,12 +97,12 @@ const MOST_COLUMNS = 3;
 /** The words that are being said stand under the picture. */
 const MARGIN = { side: 20, top: 16, bottom: 84 };
 
-const chunks = <Item>(items: ReadonlyArray<Item>, size: number) =>
+export const chunks = <Item>(items: ReadonlyArray<Item>, size: number) =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) =>
     items.slice(index * size, (index + 1) * size),
   );
 
-const total = (sizes: ReadonlyArray<number>, gap: number) =>
+export const total = (sizes: ReadonlyArray<number>, gap: number) =>
   sizes.reduce((sum, size) => sum + size, 0) + gap * Math.max(0, sizes.length - 1);
 
 /** Without the points it only passes on a straight line, which would each be drawn as a bend. */
@@ -122,7 +123,7 @@ const bends = (points: ReadonlyArray<Point>) =>
 const distance = (one: Point, other: Point) => Math.hypot(one.x - other.x, one.y - other.y);
 
 /** Level and upright lines with round corners. */
-function steps(points: ReadonlyArray<Point>): Pick<Way, "path" | "length"> {
+export function steps(points: ReadonlyArray<Point>): Pick<Way, "path" | "length"> {
   const corners = bends(points);
   const path = corners.map((corner, index) => {
     const [before, after] = [corners[index - 1], corners[index + 1]];
@@ -139,6 +140,32 @@ function steps(points: ReadonlyArray<Point>): Pick<Way, "path" | "length"> {
       (sum, corner, index) => sum + (index === 0 ? 0 : distance(corners[index - 1]!, corner)),
       0,
     ),
+  };
+}
+
+/**
+ * How large a picture can be shown, and what that is worth. Names can be read down to `smallest`: a
+ * picture that would have to be smaller goes on below the pane instead.
+ */
+export function showing(
+  size: { readonly width: number; readonly height: number },
+  pane: { readonly width: number; readonly height: number },
+  margin: { readonly side: number; readonly top: number; readonly bottom: number },
+  smallest: number,
+): Shown & { readonly worth: number } {
+  const room = pane.height - margin.top - margin.bottom;
+  const across = Math.min(1, (pane.width - 2 * margin.side) / size.width);
+  const fits = Math.min(across, room / size.height);
+  const zoom = Math.max(fits, Math.min(smallest, across));
+  const at = (zoom: number): View => ({
+    x: Math.round((pane.width - size.width * zoom) / 2),
+    y: Math.round(margin.top + Math.max(0, (room - size.height * zoom) / 2)),
+    zoom,
+  });
+  return {
+    worth: zoom * Math.min(1, zoom / smallest) * Math.sqrt(fits / zoom),
+    view: at(zoom),
+    whole: at(fits),
   };
 }
 
@@ -170,7 +197,6 @@ export function swarmLayout({
       .map((one) => ({ group: null, handles: [one.handle] })),
   ].filter((team) => team.handles.length > 0);
 
-  const room = height - MARGIN.top - MARGIN.bottom;
   const arrange = (card: (typeof CARDS)[number], columns: number, perRow: number) => {
     const rows = chunks(
       teams.map((team) => {
@@ -202,17 +228,13 @@ export function swarmLayout({
         LEAD.height +
         (rows.length === 0 ? 0 : LEAD_GAP + total(heights, ROW_GAP) + UNDERPASS),
     };
-    const across = Math.min(1, (width - 2 * MARGIN.side) / size.width);
-    const fits = Math.min(across, room / size.height);
-    const zoom = Math.max(fits, Math.min(card.smallest, across));
+    const shown = showing(size, { width, height }, MARGIN, card.smallest);
     const worth =
-      zoom *
-      Math.min(1, zoom / card.smallest) *
-      Math.sqrt(fits / zoom) *
+      shown.worth *
       card.worth *
       WORTH_OF_ROW ** (rows.length - 1) *
       WORTH_OF_COLUMN ** (columns - 1);
-    return { card, rows, widths, heights, size, fits, zoom, worth };
+    return { card, rows, widths, heights, size, shown, worth };
   };
   const all = CARDS.flatMap((card) =>
     Array.from({ length: MOST_COLUMNS }, (_, more) =>
@@ -221,7 +243,7 @@ export function swarmLayout({
         : teams.map((_, rows) => arrange(card, more + 1, Math.ceil(teams.length / (rows + 1)))),
     ).flat(),
   );
-  const { card, fits, heights, rows, size, widths, zoom } = all.reduce((best, one) =>
+  const { card, heights, rows, shown, size, widths } = all.reduce((best, one) =>
     one.worth > best.worth ? one : best,
   );
 
@@ -387,18 +409,13 @@ export function swarmLayout({
     ];
   };
 
-  const viewAt = (zoom: number): View => ({
-    x: Math.round((width - size.width * zoom) / 2),
-    y: Math.round(MARGIN.top + Math.max(0, (room - size.height * zoom) / 2)),
-    zoom,
-  });
   return {
     roomy: card.roomy,
     cards,
     frames,
     branches: branches.map(({ stem, ...branch }) => ({ ...branch, way: alongTree(root, stem) })),
-    view: viewAt(zoom),
-    whole: viewAt(fits),
+    view: shown.view,
+    whole: shown.whole,
     way,
     waysToAll,
   };

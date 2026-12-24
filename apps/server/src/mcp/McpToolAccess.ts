@@ -451,6 +451,7 @@ const THREAD_ONLY = new Set<unknown>([
   // A bot's or a swarm's thread is a narrower calling thread, so these gates keep the same rule.
   McpInvocationContext.hiddenFromNonBotThreads,
   McpInvocationContext.onlySwarmMasters,
+  McpInvocationContext.onlyLeadBots,
   McpInvocationContext.onlySwarmMembers,
   McpInvocationContext.onlySwarmVoices,
   McpInvocationContext.onlySwarmLeads,

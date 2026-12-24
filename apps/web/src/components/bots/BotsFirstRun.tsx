@@ -4,11 +4,18 @@ import { PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { HomeHorizon } from "../HomeBackdrop";
+import { useCanAddChief } from "~/state/bots";
 import { StartPage } from "../StartPage";
 import { ChoiceCard } from "../ui/choice-card";
 import { BotAvatar } from "./BotAvatar";
 import { BotTeamFaces, OWN_BOT } from "./BotRecipeList";
-import { BOT_RECIPES, BOT_TEAM_RECIPES, MASTER_RECIPE, type BotRecipe } from "./botRecipes";
+import {
+  BOT_RECIPES,
+  BOT_TEAM_RECIPES,
+  CHIEF_RECIPE,
+  MASTER_RECIPE,
+  type BotRecipe,
+} from "./botRecipes";
 import { BotRoutineClock } from "./BotRoutineClock";
 import { useScheduleLabel } from "./BotRoutines";
 
@@ -81,13 +88,18 @@ export function BotsFirstRun({
   readonly onStart: (id: string) => void;
 }) {
   const resolve = useMessages();
+  const offersChief = useCanAddChief(environmentId, []);
   return (
     <StartPage>
       <div className="isolate mx-auto flex w-full max-w-4xl flex-col gap-8 px-3 pt-8 pb-12 sm:px-5 sm:pt-14">
         <header className="flex flex-col items-center gap-4 text-center">
           <div className="relative">
             <HomeHorizon underfoot="90%" />
-            <BotAvatar hue={MASTER_RECIPE.avatarHue} large className="size-24" />
+            <BotAvatar
+              hue={(offersChief ? CHIEF_RECIPE : MASTER_RECIPE).avatarHue}
+              large
+              className="size-24"
+            />
           </div>
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl leading-8 font-medium tracking-tight text-balance text-foreground sm:text-2xl sm:leading-9">
@@ -103,14 +115,16 @@ export function BotsFirstRun({
         </header>
         <Section title={<T>Start with one bot</T>}>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {BOT_RECIPES.map((recipe) => (
-              <RecipeCard
-                key={recipe.id}
-                environmentId={environmentId}
-                recipe={recipe}
-                onPick={() => onStart(recipe.id)}
-              />
-            ))}
+            {BOT_RECIPES.filter((recipe) => offersChief || recipe !== CHIEF_RECIPE).map(
+              (recipe) => (
+                <RecipeCard
+                  key={recipe.id}
+                  environmentId={environmentId}
+                  recipe={recipe}
+                  onPick={() => onStart(recipe.id)}
+                />
+              ),
+            )}
             <button
               type="button"
               onClick={() => onStart(OWN_BOT)}

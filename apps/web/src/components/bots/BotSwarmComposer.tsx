@@ -81,7 +81,7 @@ function BlockNote({ block }: { readonly block: Block }) {
     case "no-model":
       return (
         <T>
-          The master bot needs a model selection. Pick a model, account pool, or fallback chain for
+          The captain needs a model selection. Pick a model, account pool, or fallback chain for
           this bot first.
         </T>
       );

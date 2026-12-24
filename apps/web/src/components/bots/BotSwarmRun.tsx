@@ -17,16 +17,12 @@ import { useRef, useState, type ReactNode } from "react";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useQuietThreadShell } from "~/state/entities";
-import { serverEnvironment } from "~/state/server";
 import { environmentThreadShells } from "~/state/threads";
-import { useAtomCommand } from "~/state/use-atom-command";
-import { requestConfirmDialog } from "../../confirmDialog";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import type { BotFace } from "./BotAvatar";
-import { reportBotActionFailure } from "./BotDetailHeader";
 import { WorkElapsed } from "./BotLiveTurn";
 import { botToneStyle, enableMotionAfterPaint } from "./BotMessage";
 import { BotSwarmJobs } from "./BotSwarmJobs";
@@ -53,6 +49,7 @@ import {
   readSwarmPlanData,
   swarmJobIdFromStepName,
 } from "./masterSwarm.logic";
+import { useSwarmRunActions } from "./useSwarmRunActions";
 import { useSwarmEndingText, useSwarmPhaseWord } from "./useSwarmWords";
 
 const masterFaces: Record<SwarmPhase, BotFace> = {
@@ -104,70 +101,26 @@ function useAccountCount(steps: ReadonlyArray<WorkflowStep>, environmentId: Envi
   );
 }
 
-/** Stop and resume, where the run's own state says they apply. */
+/** The head's button for what the run's own state allows. */
 function RunActions({
   run,
   environmentId,
-  canOperate,
 }: {
   readonly run: WorkflowRun;
   readonly environmentId: EnvironmentId;
-  readonly canOperate: boolean;
 }) {
-  const gt = useGT();
-  const [busy, setBusy] = useState(false);
-  const cancel = useAtomCommand(serverEnvironment.cancelWorkflowRun, {
-    label: "master swarm cancel",
-    reportFailure: false,
-  });
-  const resume = useAtomCommand(serverEnvironment.resumeWorkflowRun, {
-    label: "master swarm resume",
-    reportFailure: false,
-  });
-  const canCancel = useAtomValue(serverEnvironment.cancelWorkflowRun.permissionAtom(environmentId));
-  const canResume = useAtomValue(serverEnvironment.resumeWorkflowRun.permissionAtom(environmentId));
-  const target = { environmentId, input: { runId: run.runId } };
-
-  const stopRun = async () => {
-    if (busy) return;
-    setBusy(true);
-    const confirmed = await (requestConfirmDialog(
-      gt`Stop ${{ title: run.title }}? Its agents stop and the run cannot be resumed.`,
-      { variant: "destructive", confirmLabel: gt`Stop` },
-    ) ?? Promise.resolve(false));
-    if (!confirmed) {
-      setBusy(false);
-      return;
-    }
-    const result = await cancel(target);
-    setBusy(false);
-    reportBotActionFailure(result, gt`Could not stop the run`);
-  };
-  const resumeRun = async () => {
-    if (busy) return;
-    setBusy(true);
-    const result = await resume(target);
-    setBusy(false);
-    reportBotActionFailure(result, gt`Could not resume the run`);
-  };
-
-  if (!canOperate) return null;
-  if ((run.status === "running" || run.status === "waiting") && canCancel) {
+  const { busy, disabled, stop, resume } = useSwarmRunActions(run, environmentId);
+  if (stop !== null) {
     return (
-      <Button
-        size="sm-touch"
-        variant="outline"
-        disabled={busy || run.retired}
-        onClick={() => void stopRun()}
-      >
+      <Button size="sm-touch" variant="outline" disabled={disabled} onClick={() => void stop()}>
         {busy ? <Spinner size="xs" /> : <CircleStopIcon />}
         <T>Stop</T>
       </Button>
     );
   }
-  if (run.status === "paused" && canResume) {
+  if (resume !== null) {
     return (
-      <Button size="sm-touch" disabled={busy || run.retired} onClick={() => void resumeRun()}>
+      <Button size="sm-touch" disabled={disabled} onClick={() => void resume()}>
         {busy ? <Spinner size="xs" /> : <PlayIcon />}
         <T>Resume</T>
       </Button>
@@ -499,7 +452,7 @@ export function BotSwarmRun({
                 )}
               </p>
             </div>
-            <RunActions run={run} environmentId={environmentId} canOperate={canOperate} />
+            {canOperate ? <RunActions run={run} environmentId={environmentId} /> : null}
           </div>
           <div
             ref={enableMotionAfterPaint}

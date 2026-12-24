@@ -79,11 +79,11 @@ export const startMasterSwarm = Effect.fn("MasterSwarmService.startMasterSwarm")
     .pipe(Effect.mapError(() => requestError("Could not load the bot roster.")));
   const bot = roster.bots.find((candidate) => candidate.id === input.botId);
   if (bot === undefined || bot.archivedAt !== null || bot.role !== "master") {
-    return yield* requestError("Only an active master bot can start a master swarm.");
+    return yield* requestError("Only a project's active captain can start a swarm.");
   }
   const selection = bot.modelSelection;
   if (selection === null) {
-    return yield* requestError("The master bot needs a model selection.");
+    return yield* requestError("The captain needs a model selection.");
   }
   const reviewer = bot.reviewGate ? (bot.reviewModelSelection ?? selection) : undefined;
   const workerRoutes = buildWorkerRoutes(bot, roster.bots);

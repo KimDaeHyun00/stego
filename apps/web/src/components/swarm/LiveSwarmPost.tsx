@@ -7,6 +7,8 @@ import { T, useGT } from "gt-react";
 import { ClipboardCheckIcon, ReplyIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { useCopyMessageMenu } from "~/hooks/useCopyMessageMenu";
+import { openMessageMenu } from "~/contextMenuActions";
 import { cn } from "~/lib/utils";
 import { BotAvatar } from "../bots/BotAvatar";
 import {
@@ -229,6 +231,7 @@ export function BoardPost({
   readonly onReply: (handle: string) => void;
 }) {
   const gt = useGT();
+  const copyMenu = useCopyMessageMenu();
   if (post.kind === "notice" || post.from === null)
     return <NoticeRow post={post} people={people} words={words} />;
   const { from } = post;
@@ -239,6 +242,7 @@ export function BoardPost({
       data-post-seq={post.seq}
       aria-label={gt`Post ${{ number: post.seq }} by ${{ name }}`}
       style={person === undefined ? undefined : botToneStyle(person.hue)}
+      onContextMenu={(event) => openMessageMenu(event, copyMenu(post.body))}
       className={cn(
         "bot-tone group/message relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-xl px-2 py-1 starting:translate-y-3",
         open && "bg-info/6",

@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -6,12 +5,11 @@ import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 
-import { contextMenuSourceOf } from "~/contextMenuSource";
+import { useBotMenu } from "./useBotMenu";
 import { isElectron } from "~/env";
 import { useListMotion } from "~/hooks/useListMotion";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNowMinute } from "~/hooks/useNowMinute";
-import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { countUnreadReplies, useSeenBotReplies } from "~/state/botReplies";
 import { botActivity, botRuntimeWaits, botWaitTarget, useBotsEnvironmentId } from "~/state/bots";
@@ -19,7 +17,6 @@ import { useQuietThreadShells } from "~/state/entities";
 import { useBotSwarmSignals } from "~/state/liveSwarms";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
-import { useAtomCommand } from "~/state/use-atom-command";
 import { SlidingHighlight } from "../SlidingHighlight";
 import type { BotSidebarSection } from "../sidebar/GlobalNavigationRail";
 import { usePageInView } from "../sidebar/mainAppLocation";
@@ -29,14 +26,15 @@ import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
-import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
 import { BotRoutineSidebarList, NewRoutineButton } from "./BotRoutineSidebarList";
-import { BotHomeRow, BotSidebarRow } from "./BotSidebarRow";
+import { BotChartRow, BotHomeRow, BotSidebarRow } from "./BotSidebarRow";
 import { BotSidebarSearch } from "./BotSidebarSearch";
 import { classifyBotStatus, waitsForOwner } from "./BotStatus.logic";
 import { BotTaskList } from "./BotTaskList";
+import { inTreeOrder } from "./botTree";
 import { CreateBotDialog } from "./CreateBotDialog";
+import { useBotProjectName } from "./useBotProjectName";
 
 const BOTS_SIDEBAR_ARCHIVED_EXPANDED_KEY = "t3code:bot-sidebar:archived-expanded";
 const BOTS_SIDEBAR_NEEDS_YOU_EXPANDED_KEY = "t3code:bot-sidebar:needs-you-expanded";
@@ -159,12 +157,19 @@ export function BotSidebar({
   const bots = rosterQuery.data?.bots ?? [];
   const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
   const swarms = useBotSwarmSignals(environmentId);
+  const projectName = useBotProjectName(environmentId);
   const activityByBotId = new Map(
     bots.map(
       (bot) =>
         [
           bot.id,
-          botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id, swarms.get(bot.id)),
+          botActivity(
+            tasksByBotId.get(bot.id) ?? [],
+            waits,
+            bot.id,
+            swarms.get(bot.id),
+            rosterQuery.data?.suggestions,
+          ),
         ] as const,
     ),
   );
@@ -180,11 +185,13 @@ export function BotSidebar({
     (bot, index) => matchesSearch(bot) && waitsForOwner(statuses[index] ?? "idle"),
   );
   const needingYouIds = new Set(needingYou.map((bot) => bot.id));
-  // The master fronts its team: the roster reads coordinator first, then every teammate.
-  const listedActive = activeBots
-    .filter(matchesSearch)
-    .filter((bot) => !needsYouExpanded || !needingYouIds.has(bot.id))
-    .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1));
+  const listedActive = inTreeOrder(
+    activeBots
+      .filter(matchesSearch)
+      .filter((bot) => !needsYouExpanded || !needingYouIds.has(bot.id)),
+  );
+  const severalProjects =
+    new Set(activeBots.flatMap((bot) => (bot.role === "chief" ? [] : [bot.projectId]))).size > 1;
   const listedArchived = bots.filter((bot) => bot.archivedAt !== null && matchesSearch(bot));
   const nothingMatches =
     rosterQuery.data !== null &&
@@ -193,10 +200,15 @@ export function BotSidebar({
     listedActive.length === 0 &&
     listedArchived.length === 0;
 
-  const homeActive = usePageInView(
-    (location) => location.pathname === "/bots" && location.search.bot === undefined,
+  const teamPage = usePageInView((location) =>
+    location.pathname !== "/bots" || location.search.bot !== undefined
+      ? null
+      : location.search.chart === true
+        ? "chart"
+        : "home",
   );
   const layoutKey = JSON.stringify([
+    activeBots.length > 0,
     query === "",
     needsYouExpanded ? needingYou.map((bot) => bot.id) : needingYou.length > 0,
     listedActive.map((bot) => bot.id),
@@ -204,11 +216,11 @@ export function BotSidebar({
   ]);
   const attachListMotion = useListMotion(layoutKey);
 
-  const openHome = () => {
+  const openTeamPage = (page: { readonly chart?: true } = {}) => {
     if (isMobile) setOpenMobile(false);
     void navigate({
       to: "/bots",
-      search: environmentId !== null ? { environment: environmentId } : {},
+      search: { ...(environmentId !== null ? { environment: environmentId } : {}), ...page },
     });
   };
 
@@ -224,68 +236,7 @@ export function BotSidebar({
     });
   };
 
-  const updateBot = useAtomCommand(serverEnvironment.updateBot, {
-    label: "bot sidebar update",
-    reportFailure: false,
-  });
-  const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
-
-  const openSettings = (botId: BotId) => {
-    if (isMobile) setOpenMobile(false);
-    void navigate({
-      to: "/bots",
-      search: {
-        ...(environmentId !== null ? { environment: environmentId } : {}),
-        bot: botId,
-        settings: true,
-      },
-    });
-  };
-
-  const setArchived = async (bot: Bot, archived: boolean) => {
-    if (environmentId === null) return;
-    const result = await updateBot({ environmentId, input: { id: bot.id, archived } });
-    if (result._tag !== "Success") {
-      toastManager.add({
-        type: "error",
-        title: archived ? gt`Could not archive the bot.` : gt`Could not unarchive the bot.`,
-      });
-    }
-  };
-
-  const openBotContextMenu = (bot: Bot, event: React.MouseEvent) => {
-    const api = readLocalApi();
-    if (!api) return;
-    const archived = bot.archivedAt !== null;
-    void api.contextMenu
-      .show(
-        [
-          { id: "settings", label: gt`Bot settings`, icon: "settings" },
-          archived
-            ? {
-                id: "unarchive",
-                label: gt`Unarchive bot`,
-                icon: "archive",
-                disabled: !canUpdateBot,
-                separatorBefore: true,
-              }
-            : {
-                id: "archive",
-                label: gt`Archive bot`,
-                icon: "archive",
-                disabled: !canUpdateBot,
-                separatorBefore: true,
-              },
-        ],
-        { x: event.clientX, y: event.clientY },
-        contextMenuSourceOf(event),
-      )
-      .then((action) => {
-        if (action === "settings") openSettings(bot.id);
-        else if (action === "archive") void setArchived(bot, true);
-        else if (action === "unarchive") void setArchived(bot, false);
-      });
-  };
+  const openBotMenu = useBotMenu(environmentId);
 
   const renderRow = (bot: Bot, archived: boolean) => {
     const target = archived ? {} : botWaitTarget(activityByBotId.get(bot.id));
@@ -303,7 +254,7 @@ export function BotSidebar({
           nowMs={nowMs}
           isRouteActive={routeBotId === bot.id}
           onActivate={(botId) => activate(botId, target)}
-          onContextMenu={openBotContextMenu}
+          onContextMenu={openBotMenu}
         />
       </li>
     );
@@ -361,20 +312,20 @@ export function BotSidebar({
           </SidebarGroup>
         )}
         <div className="relative min-h-0 flex-1">
-          {environmentId !== null ? (
+          {environmentId !== null && rosterQuery.data !== null ? (
             <>
               <BotSidebarSectionPanel active={effectiveSection === "tasks"}>
                 <BotTaskList
                   key={environmentId}
                   bots={bots}
-                  tasks={rosterQuery.data?.tasks ?? []}
+                  tasks={rosterQuery.data.tasks}
                   environmentId={environmentId}
                 />
               </BotSidebarSectionPanel>
               <BotSidebarSectionPanel active={effectiveSection === "routines"}>
                 <BotRoutineSidebarList
                   bots={bots}
-                  routines={rosterQuery.data?.routines ?? []}
+                  routines={rosterQuery.data.routines ?? []}
                   environmentId={environmentId}
                 />
               </BotSidebarSectionPanel>
@@ -384,20 +335,28 @@ export function BotSidebar({
             <SidebarContent className="min-h-full">
               <SidebarGroup className="isolate flex-1" role="presentation">
                 <SlidingHighlight
-                  activeKey={homeActive ? "home" : routeBotId}
+                  activeKey={teamPage ?? routeBotId}
                   layoutKey={layoutKey}
                   className="-z-10"
                 />
                 <ul ref={attachListMotion} className="relative flex flex-col gap-0.5">
                   <li key="home" className="list-none">
                     <BotHomeRow
-                      active={homeActive}
+                      active={teamPage === "home"}
                       known={rosterQuery.data !== null}
                       workingCount={workingCount}
                       waitingCount={waitingCount}
-                      onActivate={openHome}
+                      onActivate={() => openTeamPage()}
                     />
                   </li>
+                  {activeBots.length === 0 ? null : (
+                    <li key="chart" className="list-none">
+                      <BotChartRow
+                        active={teamPage === "chart"}
+                        onActivate={() => openTeamPage({ chart: true })}
+                      />
+                    </li>
+                  )}
                   {needingYou.length > 0 ? (
                     <li key="needs-you" className="list-none pt-1.5">
                       <CollapsibleSectionHeader
@@ -422,7 +381,26 @@ export function BotSidebar({
                       {gt({ context: "bot sidebar section, every bot that is not waiting" })`Team`}
                     </li>
                   ) : null}
-                  {listedActive.map((bot) => renderRow(bot, false))}
+                  {listedActive.flatMap((bot, index) => {
+                    const before = listedActive[index - 1];
+                    const startsProject =
+                      severalProjects &&
+                      bot.role !== "chief" &&
+                      (before === undefined ||
+                        before.role === "chief" ||
+                        before.projectId !== bot.projectId);
+                    return startsProject
+                      ? [
+                          <li
+                            key={`project:${bot.projectId}`}
+                            className="list-none truncate px-(--sidebar-row-content-inset) pt-2 pb-0.5 text-2xs text-sidebar-muted-foreground"
+                          >
+                            {projectName(bot.projectId)}
+                          </li>,
+                          renderRow(bot, false),
+                        ]
+                      : [renderRow(bot, false)];
+                  })}
                   {rosterQuery.data !== null ||
                   environmentId === null ? null : rosterQuery.error === null ? (
                     <li key="loading" className="list-none">

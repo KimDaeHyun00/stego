@@ -6,40 +6,37 @@ import {
 } from "@stego-dev/contracts";
 import {
   Background,
-  BaseEdge,
-  ConnectionMode,
   EdgeLabelRenderer,
-  Handle,
-  Panel,
-  Position,
   ReactFlow,
-  useReactFlow,
   ViewportPortal,
   type Edge,
   type EdgeProps,
   type Node,
   type NodeProps,
-  type Viewport,
 } from "@xyflow/react";
 import { part, plural, useGT } from "gt-react";
-import { MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
-import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { botToneStyle, enableMotionAfterPaint } from "../bots/BotMessage";
 import { compactBotPreviewText } from "../bots/BotStatus.logic";
 import { DotMatrix } from "../DotMatrix";
-import { Button } from "../ui/button";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { memberMark, type ShownMember, type ShownState, type Talk } from "./liveSwarm.logic";
 import { MemberFace, MemberStanding, OwnerFace } from "./LiveSwarmPeople";
-import { swarmLayout, type Box, type Side, type Way } from "./swarmLayout";
+import {
+  hidden,
+  Light,
+  lightAround,
+  placed,
+  Ports,
+  StageControls,
+  StageFrame,
+  StageLine,
+  useStageView,
+  type LightNode,
+} from "./Stage";
+import { swarmLayout, type Way } from "./swarmLayout";
 import type { LiveSwarmWords } from "./useLiveSwarmWords";
-
-import "@xyflow/react/dist/base.css";
-import "../Horizon.css";
-import "./SwarmStage.css";
 
 /** Someone on the stage at the moment that is shown. */
 export type StagePerson = Pick<
@@ -104,8 +101,6 @@ type GroupNode = Node<
   "team"
 >;
 
-type LightNode = Node<Record<string, never>, "light">;
-
 type LineEdge = Edge<
   {
     readonly way: Way;
@@ -118,32 +113,6 @@ type LineEdge = Edge<
   },
   "line"
 >;
-
-const ends: ReadonlyArray<{
-  readonly side: Side;
-  readonly position: Position;
-  readonly x: number;
-  readonly y: number;
-}> = [
-  { side: "top", position: Position.Top, x: 0.5, y: 0 },
-  { side: "right", position: Position.Right, x: 1, y: 0.5 },
-  { side: "bottom", position: Position.Bottom, x: 0.5, y: 1 },
-  { side: "left", position: Position.Left, x: 0, y: 0.5 },
-];
-
-/** Where lines end at a card. Only the ones in use are drawn. */
-function Ports({ used }: { readonly used: ReadonlySet<string> }) {
-  return ends.map(({ position, side }) => (
-    <Handle
-      key={side}
-      id={side}
-      type="source"
-      position={position}
-      isConnectable={false}
-      data-used={used.has(side) || undefined}
-    />
-  ));
-}
 
 function Beats({ beats }: { readonly beats: ReadonlyArray<Beat> }) {
   return beats.map(({ delay, key, tone }) => (
@@ -207,6 +176,7 @@ function PersonCard({
         <button
           type="button"
           data-slot="swarm-card"
+          data-swarm-member={person.handle}
           aria-label={`${person.name}, ${standing}`}
           aria-pressed={picked}
           onClick={() => onPick(person.handle)}
@@ -271,31 +241,17 @@ function GroupFrame({ data: { begun, count, name, ports } }: NodeProps<GroupNode
   );
 }
 
-/** The light the master stands in. */
-function Light() {
-  return <span data-slot="swarm-light" className="block size-full" />;
-}
-
 function Line({ data }: EdgeProps<LineEdge>) {
   const { light, posts, talk, tone, way } = data!;
   return (
     <>
-      <BaseEdge
+      <StageLine
         path={way.path}
-        interactionWidth={talk === null ? 0 : 18}
-        strokeLinecap="round"
-        style={{
-          ...tone,
-          strokeWidth:
-            talk === null ? 1.5 : 1.25 + Math.min(2.25, Math.log2(talk.there + talk.back) / 2),
-        }}
-        data-slot="swarm-line"
-        data-light={light}
-        data-chart={talk === null || undefined}
-        className={cn(
-          "transition-[stroke,stroke-width] duration-200 motion-reduce:transition-none",
-          tone !== undefined && "bot-tone",
-        )}
+        light={light}
+        tone={tone}
+        width={
+          talk === null ? undefined : 1.25 + Math.min(2.25, Math.log2(talk.there + talk.back) / 2)
+        }
       />
       {posts === null ? null : (
         <EdgeLabelRenderer>
@@ -316,63 +272,6 @@ function Line({ data }: EdgeProps<LineEdge>) {
 
 const nodeTypes = { person: PersonCard, owner: OwnerCard, team: GroupFrame, light: Light };
 const edgeTypes = { line: Line };
-/** Everything here is told by the cards themselves, so nothing is a "node" to assistive technology. */
-const unnamed = { "aria-roledescription": undefined };
-const hidden = { "aria-hidden": true, "aria-roledescription": undefined } as const;
-
-/** Closer, farther, and all of it again. */
-function StageControls({
-  fits,
-  onFit,
-}: {
-  /** All of it is in sight already. */
-  readonly fits: boolean;
-  readonly onFit: () => void;
-}) {
-  const gt = useGT();
-  const { zoomIn, zoomOut } = useReactFlow();
-  const controls = [
-    {
-      label: gt`Zoom in`,
-      icon: PlusIcon,
-      disabled: false,
-      act: () => void zoomIn({ duration: 180 }),
-    },
-    {
-      label: gt`Zoom out`,
-      icon: MinusIcon,
-      disabled: false,
-      act: () => void zoomOut({ duration: 180 }),
-    },
-    { label: gt`Show the whole team`, icon: ScanIcon, disabled: fits, act: onFit },
-  ];
-  return (
-    <Panel
-      position="bottom-right"
-      className="m-3 flex flex-col rounded-xl border border-foreground/8 surface-glass p-0.5 shadow-xs"
-    >
-      {controls.map(({ act, disabled, icon: Icon, label }) => (
-        <SharedTooltipTrigger
-          key={label}
-          render={
-            <Button
-              size="icon-sm"
-              variant="ghost-muted"
-              aria-label={label}
-              disabled={disabled}
-              onClick={act}
-            />
-          }
-          side="left"
-          label={label}
-        >
-          <Icon aria-hidden />
-        </SharedTooltipTrigger>
-      ))}
-    </Panel>
-  );
-}
-
 /** What is said, or who somebody is, under the team. */
 function Caption({
   names,
@@ -461,27 +360,10 @@ export function SwarmStage({
   /** What stands over it while nobody is there yet. */
   readonly children?: ReactNode;
 }) {
-  const [size, setSize] = useState<{ readonly width: number; readonly height: number } | null>(
-    null,
-  );
-  const attach = (frame: HTMLDivElement | null) => {
-    if (frame === null) return;
-    const measure = () => {
-      const { clientHeight: height, clientWidth: width } = frame;
-      setSize((before) =>
-        before?.width === width && before.height === height ? before : { width, height },
-      );
-    };
-    measure();
-    return observeResize(frame, measure);
-  };
   return (
-    <div ref={attach} className="relative size-full min-h-0 overflow-hidden">
-      {size === null || size.width === 0 || size.height === 0 ? null : (
-        <Canvas {...stage} width={size.width} height={size.height} />
-      )}
+    <StageFrame render={(size) => <Canvas {...stage} width={size.width} height={size.height} />}>
       {children}
-    </div>
+    </StageFrame>
   );
 }
 
@@ -491,9 +373,6 @@ const postsIn = (talks: ReadonlyArray<Talk>) =>
   talks.reduce((sum, talk) => sum + talk.there + talk.back, 0);
 /** How long words take from one card to another. */
 const travels = (way: Way | null) => (way === null ? 0 : Math.min(1_150, 380 + way.length * 0.9));
-
-const LIGHT = { width: 760, height: 420 };
-const IN_SIGHT = 16;
 
 function Canvas({
   people,
@@ -513,10 +392,8 @@ function Canvas({
   const gt = useGT();
   /** Someone's handle, or the key of a conversation. */
   const [pointed, setPointed] = useState<string | null>(null);
-  /** Where the reader moved the picture to. Until then all of it is in sight. */
-  const [view, setView] = useState<Viewport | null>(null);
   const layout = swarmLayout({ members: people, groups, width, height });
-  const { x, y, zoom } = view ?? layout.view;
+  const { controls, flow, reveal } = useStageView({ ...layout, width, height });
   const picture = onPick === undefined;
 
   const focus = pointed ?? pickedHandle;
@@ -625,56 +502,13 @@ function Canvas({
         },
       ];
     });
-  /** Brings a card back into sight once the keyboard gets there. */
-  const reveal = (handle: string) => {
-    const card = layout.cards.get(handle);
-    if (card === undefined) return;
-    const shift = (at: number, size: number, from: number, room: number) =>
-      from +
-      Math.max(0, IN_SIGHT - (at * zoom + from)) -
-      Math.max(0, (at + size) * zoom + from - (room - IN_SIGHT));
-    const next = {
-      x: shift(card.x, card.width, x, width),
-      y: shift(card.y, card.height, y, height),
-      zoom,
-    };
-    if (next.x !== x || next.y !== y) setView(next);
-  };
-
   const none: ReadonlySet<string> = new Set();
-  const place = ({ height: tall, width: wide, x: left, y: top }: Box) => ({
-    position: { x: left, y: top },
-    width: wide,
-    height: tall,
-    // Known in advance. React Flow would measure them again after each change, without any lines.
-    handles: ends.flatMap(({ position, side, x: along, y: down }) =>
-      (["source", "target"] as const).map((type) => ({
-        id: side,
-        type,
-        position,
-        x: along * wide,
-        y: down * tall,
-      })),
-    ),
-    domAttributes: unnamed,
-  });
-  const lead = layout.cards.get(LIVE_SWARM_LEAD)!;
   const nodes: Array<PersonNode | OwnerNode | GroupNode | LightNode> = [
-    {
-      id: "light",
-      type: "light",
-      ...place({
-        ...LIGHT,
-        x: lead.x + (lead.width - LIGHT.width) / 2,
-        y: lead.y + (lead.height - LIGHT.height) / 2,
-      }),
-      zIndex: -1,
-      data: {},
-    },
+    lightAround(layout.cards.get(LIVE_SWARM_LEAD)!),
     {
       id: LIVE_SWARM_OWNER,
       type: "owner",
-      ...place(layout.cards.get(LIVE_SWARM_OWNER)!),
+      ...placed(layout.cards.get(LIVE_SWARM_OWNER)!),
       zIndex: 3,
       data: {
         name: nameOf(LIVE_SWARM_OWNER),
@@ -688,7 +522,7 @@ function Canvas({
       return {
         id,
         type: "team",
-        ...place(frame),
+        ...placed(frame),
         zIndex: 0,
         data: {
           name: frame.group.name,
@@ -705,7 +539,7 @@ function Canvas({
         {
           id: person.handle,
           type: "person",
-          ...place(box),
+          ...placed(box),
           zIndex: 3,
           data: {
             person,
@@ -752,41 +586,20 @@ function Canvas({
             text: pointedPerson.role || null,
           }
         : null;
-  const wholeInSight = layout.view.zoom === layout.whole.zoom;
 
   return (
     <ReactFlow
       ref={enableMotionAfterPaint}
-      data-slot="swarm-stage"
-      data-fits={view === null || undefined}
+      {...flow}
       aria-label={gt`Who talks to whom`}
       nodes={nodes}
       edges={lines}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
-      width={width}
-      height={height}
-      viewport={{ x, y, zoom }}
-      onViewportChange={setView}
-      minZoom={Math.min(0.3, layout.whole.zoom)}
-      maxZoom={1.75}
-      connectionMode={ConnectionMode.Loose}
-      nodesDraggable={false}
-      nodesConnectable={false}
-      nodesFocusable={false}
-      edgesFocusable={false}
-      elementsSelectable={false}
-      disableKeyboardA11y
-      deleteKeyCode={null}
-      selectionKeyCode={null}
-      multiSelectionKeyCode={null}
-      panActivationKeyCode={null}
       panOnDrag={!picture}
       panOnScroll={!picture}
       zoomOnPinch={!picture}
-      zoomOnDoubleClick={false}
       preventScrolling={!picture}
-      attributionPosition="bottom-left"
       onEdgeMouseEnter={(_, line) => setPointed(line.data?.talk?.key ?? null)}
       onEdgeMouseLeave={() => setPointed(null)}
       onEdgeClick={(_, line) => {
@@ -827,12 +640,7 @@ function Canvas({
         />
       )}
       {about === null ? null : <Caption {...about} />}
-      {picture ? null : (
-        <StageControls
-          fits={view === null && wholeInSight}
-          onFit={() => setView(wholeInSight ? null : layout.whole)}
-        />
-      )}
+      {picture ? null : <StageControls {...controls} />}
     </ReactFlow>
   );
 }

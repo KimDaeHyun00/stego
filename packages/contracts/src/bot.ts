@@ -35,14 +35,19 @@ export type BotTaskId = typeof BotTaskId.Type;
 /** Blank or missing purposes fall back to this, so a bot always carries instructions. */
 export const DEFAULT_BOT_PURPOSE = "General-purpose assistant";
 
+/** The hue of each character the app can show (`botCharacters.ts`), so a new bot gets a face of its own. */
+export const BOT_CHARACTER_HUES = [
+  223, 21, 142, 258, 331, 37, 201, 47, 4, 26, 173, 273, 216, 230, 31, 224, 222, 20, 42, 5, 200,
+] as const;
+
 export const BotAvatarHue = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 359 }));
 
 /**
- * `master` is the project's front-door coordinator: the first bot created there, or one the owner
- * promotes. At most one active master exists per project; every other bot is a `teammate` any bot
- * can delegate to. Rows predating roles read as teammates.
+ * `chief` stands over every project, one active in all, and lives in the scratch project. `master`
+ * leads one project, one active in each, and owners read it as the project's captain. The rest are
+ * `teammate`s, and so are rows predating roles.
  */
-export const BotRole = Schema.Literals(["master", "teammate"]);
+export const BotRole = Schema.Literals(["chief", "master", "teammate"]);
 export type BotRole = typeof BotRole.Type;
 
 /**
@@ -248,6 +253,12 @@ export const BotTask = Schema.Struct({
   reviewRound: Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   /** The finished task this review inspects; set only on rows of kind 'review'. */
   reviewForTaskId: Schema.optionalKey(BotTaskId),
+  /**
+   * The work another bot assigned here that this turn carries on: a report on what the bot handed
+   * further down, or the owner's answer along the way. The assigning bot hears back once nothing
+   * of it is left.
+   */
+  continuesTaskId: Schema.optionalKey(BotTaskId),
   createdAt: IsoDateTime,
   /** When execution actually began — the claim moment, not the enqueue. Null while queued and on rows predating the column. */
   startedAt: Schema.NullOr(IsoDateTime),
@@ -343,6 +354,18 @@ export const BOT_SUGGESTION_TITLE_MAX_LENGTH = 80;
 export const BOT_SUGGESTION_WHY_MAX_LENGTH = 400;
 export const BOT_SUGGESTION_ASK_MAX_LENGTH = 2000;
 
+/** A bot that a chief or a captain asks the owner for. */
+export const BotHire = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)),
+  purpose: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  /** Null rides the project and environment defaults, as for any bot. */
+  modelSelection: Schema.NullOr(ModelSelection),
+  /** The work it is wanted for, which goes on once the owner has decided. */
+  forTaskId: BotTaskId,
+});
+export type BotHire = typeof BotHire.Type;
+
 /**
  * `pending` waits on the owner on the home surface. `started` became a real task in the bot's
  * queue; `dismissed` is the owner's never-again, which every later scan prompt is told. Both
@@ -362,19 +385,28 @@ export const BotSuggestion = Schema.Struct({
   ask: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_ASK_MAX_LENGTH)),
   /** The issue or pull request it is about, when the scan named one. */
   link: Schema.NullOr(Schema.String),
+  /** Set when this asks for a new bot: Start makes it, and either answer goes back to `botId`. */
+  hire: Schema.optionalKey(BotHire),
   status: BotSuggestionStatus,
   createdAt: IsoDateTime,
   decidedAt: Schema.NullOr(IsoDateTime),
 });
 export type BotSuggestion = typeof BotSuggestion.Type;
 
+const BotSuggestionMessage = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(BOT_SUGGESTION_ASK_MAX_LENGTH),
+);
+
 export const BotSuggestionStartInput = Schema.Struct({
   id: BotSuggestionId,
+  /** The owner's answer to a bot that asked for a new one, in the owner's language. */
+  message: Schema.optionalKey(BotSuggestionMessage),
 });
 export type BotSuggestionStartInput = typeof BotSuggestionStartInput.Type;
 
 export const BotSuggestionDismissInput = Schema.Struct({
   id: BotSuggestionId,
+  message: Schema.optionalKey(BotSuggestionMessage),
 });
 export type BotSuggestionDismissInput = typeof BotSuggestionDismissInput.Type;
 
@@ -422,7 +454,7 @@ export const BotCreateInput = Schema.Struct({
   runtimeMode: Schema.optional(RuntimeMode),
   /** Omit on creation to let the server pick a hue. */
   avatarHue: Schema.optional(BotAvatarHue),
-  /** Absent makes the project-first bot its master and every later one a teammate. */
+  /** Absent makes it the captain of a project without one, and a teammate otherwise. */
   role: Schema.optional(BotRole),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
@@ -446,7 +478,7 @@ export const BotUpdateInput = Schema.Struct({
   lookAround: Schema.optional(BotLookAroundSettings),
   avatarHue: Schema.optional(BotAvatarHue),
   /** Promoting to master demotes the project's current master in the same write. */
-  role: Schema.optional(BotRole),
+  role: Schema.optional(Schema.Literals(["master", "teammate"])),
 });
 export type BotUpdateInput = typeof BotUpdateInput.Type;
 

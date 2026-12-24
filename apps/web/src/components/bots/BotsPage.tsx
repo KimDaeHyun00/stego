@@ -18,8 +18,10 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 import { SidebarInset } from "../ui/sidebar";
+import { BotChart } from "./BotChart";
 import { BotConnectionNotice, BotServerAway } from "./BotConnectionNotice";
 import { BotDetailView } from "./BotDetailView";
+import { CHIEF_RECIPE } from "./botRecipes";
 import { BotsFirstRun } from "./BotsFirstRun";
 import { BotsHome, BotsHomeWaiting } from "./BotsHome";
 import { CreateBotDialog } from "./CreateBotDialog";
@@ -30,6 +32,8 @@ export interface BotsSearch {
   readonly task?: string | undefined;
   readonly panel?: "work" | "changes" | "activity" | undefined;
   readonly create?: boolean | undefined;
+  /** Who leads whom, in place of the home. */
+  readonly chart?: boolean | undefined;
   /** What the creation dialog opens with: a recommended bot or a team of them. */
   readonly recipe?: string | undefined;
   readonly settings?: boolean | undefined;
@@ -87,6 +91,7 @@ export function BotsPage() {
         ...(search.panel !== undefined ? { panel: search.panel } : {}),
         ...(search.swarm !== undefined ? { swarm: search.swarm } : {}),
         ...(search.member !== undefined ? { member: search.member } : {}),
+        ...(search.chart === true ? { chart: true } : {}),
         ...(open ? { create: true, recipe } : {}),
       },
       replace: true,
@@ -130,6 +135,7 @@ export function BotsPage() {
       ...(search.panel !== undefined ? { panel: search.panel } : {}),
       ...(search.swarm !== undefined ? { swarm: search.swarm } : {}),
       ...(search.member !== undefined ? { member: search.member } : {}),
+      ...(search.chart === true ? { chart: true } : {}),
       ...(search.create === true ? { create: true, recipe: search.recipe } : {}),
       ...(search.settings === true ? { settings: true } : {}),
     };
@@ -285,6 +291,14 @@ export function BotsPage() {
           key={`${environmentId}:${selectedBot.id}`}
           bot={selectedBot}
           environmentId={environmentId}
+        />
+      ) : search.chart === true ? (
+        <BotChart
+          environmentId={environmentId}
+          bots={bots}
+          tasks={tasks}
+          suggestions={suggestions}
+          onAddChief={canCreate ? () => setCreating(true, CHIEF_RECIPE.id) : undefined}
         />
       ) : (
         <BotsHome

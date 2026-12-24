@@ -1,4 +1,11 @@
-import { BotId, BotTaskId, EnvironmentId, ThreadId, type BotTask } from "@stego-dev/contracts";
+import {
+  BotId,
+  BotTaskId,
+  EnvironmentId,
+  ThreadId,
+  type BotSuggestion,
+  type BotTask,
+} from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -7,6 +14,7 @@ import {
   botComposerReplyKey,
   botRuntimeWaits,
   botStandaloneScanShells,
+  openBotRequests,
   pendingBotRequests,
   type BotWaitShell,
 } from "./bots";
@@ -74,11 +82,51 @@ describe("pendingBotRequests", () => {
     expect(pendingBotRequests([question, chat]).map((t) => t.id)).toEqual([question.id]);
   });
 
+  it("what the owner says in the thread that asked does", () => {
+    const threadId = ThreadId.make("thread:master");
+    const asked = task({ ordinal: 2, outcome: "needs_input", threadId });
+    const before = task({ ordinal: 1, kind: "chat", threadId });
+    const report = task({ ordinal: 3, threadId });
+    const said = task({ ordinal: 4, kind: "chat", threadId });
+    expect(openBotRequests([before, asked, report]).map((t) => t.id)).toEqual([asked.id]);
+    expect(openBotRequests([before, asked, report, said])).toEqual([]);
+  });
+
   it("several outstanding questions stay independently open", () => {
     const first = task({ ordinal: 1, status: "done", outcome: "needs_input" });
     const second = task({ ordinal: 2, status: "done", outcome: "needs_input" });
     const answer = task({ ordinal: 3, status: "done", replyToTaskId: first.id });
     expect(pendingBotRequests([first, second, answer]).map((t) => t.id)).toEqual([second.id]);
+  });
+});
+
+describe("a question about work another bot assigned", () => {
+  const assignment = BotTaskId.make("bot-task:assignment");
+  const asked = task({
+    ordinal: 1,
+    status: "done",
+    outcome: "needs_input",
+    delegatedByTaskId: assignment,
+  });
+  const askedLater = task({
+    ordinal: 2,
+    status: "done",
+    outcome: "needs_input",
+    continuesTaskId: asked.id,
+  });
+
+  it("waits for that bot, not for the owner, who can still answer it in the chat", () => {
+    expect(pendingBotRequests([asked])).toEqual([]);
+    expect(openBotRequests([asked]).map((t) => t.id)).toEqual([asked.id]);
+  });
+
+  it("is settled once the bot goes on with something", () => {
+    expect(openBotRequests([asked, askedLater]).map((t) => t.id)).toEqual([askedLater.id]);
+  });
+
+  it("does not hide a plan the owner has to approve", () => {
+    const plan = task({ ordinal: 3, status: "awaiting_approval", delegatedByTaskId: assignment });
+    expect(pendingBotRequests([asked, plan]).map((t) => t.id)).toEqual([plan.id]);
   });
 });
 
@@ -89,6 +137,22 @@ describe("botActivity pending", () => {
     const activity = botActivity([approval, question]);
     expect(activity.pending?.id).toBe(question.id);
     expect(activity.needsApproval).toBe(true);
+  });
+
+  it("waits for the owner while the bot asks for one more bot", () => {
+    const request = {
+      id: "bot-suggestion:hire",
+      botId: BotId.make("bot:a"),
+      status: "pending",
+      hire: { name: "Painter" },
+    } as unknown as BotSuggestion;
+    const other = { ...request, botId: BotId.make("bot:b") };
+    const answered = { ...request, status: "started" } as BotSuggestion;
+    const own = [task({ ordinal: 1, status: "active" })];
+    const activity = (suggestions: ReadonlyArray<BotSuggestion>) =>
+      botActivity(own, undefined, undefined, undefined, suggestions);
+    expect(activity([request])).toMatchObject({ needsApproval: true, hire: request });
+    expect(activity([other, answered])).toMatchObject({ needsApproval: false, hire: null });
   });
 
   it("falls back to the earliest open question", () => {

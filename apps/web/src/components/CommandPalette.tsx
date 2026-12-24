@@ -2083,10 +2083,17 @@ function OpenCommandPaletteDialog(props: {
     }
     for (const bot of paletteBots) {
       const botTasks = paletteBotTasks.filter((task) => task.botId === bot.id);
-      const activity = botActivity(botTasks, waits, bot.id, botSwarms.get(bot.id));
+      const activity = botActivity(
+        botTasks,
+        waits,
+        bot.id,
+        botSwarms.get(bot.id),
+        botsLiveQuery.data?.suggestions,
+      );
       const { pending } = activity;
       const waitTarget = botWaitTarget(activity);
       const swarmWaits = waitTarget.swarm !== undefined;
+      const waiting = pending !== null || swarmWaits || activity.hire !== null;
       actionItems.push({
         kind: "action",
         value: `action:bot:${bot.id}`,
@@ -2094,9 +2101,7 @@ function OpenCommandPaletteDialog(props: {
           "bot",
           "switch",
           bot.name,
-          ...(pending !== null || swarmWaits
-            ? ["approval", "answer", "waiting", "needs you", "swarm"]
-            : []),
+          ...(waiting ? ["approval", "answer", "waiting", "needs you", "swarm"] : []),
         ],
         title:
           pending !== null && activity.pendingPermission !== true
@@ -2106,10 +2111,9 @@ function OpenCommandPaletteDialog(props: {
             : swarmWaits
               ? gt`Open the swarm of ${{ bot: bot.name }}`
               : gt`Switch to ${{ bot: bot.name }}`,
-        description:
-          pending !== null || swarmWaits
-            ? gt`Waiting for your decision`
-            : (botLine(bot, messages) ?? undefined),
+        description: waiting
+          ? gt`Waiting for your decision`
+          : (botLine(bot, messages) ?? undefined),
         icon: <BotAvatar hue={bot.avatarHue} activity={activity} className="size-5" still />,
         run: async () => {
           await navigate({

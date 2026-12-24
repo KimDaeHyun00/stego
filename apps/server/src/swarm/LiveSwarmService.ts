@@ -1081,7 +1081,7 @@ const make = Effect.gen(function* () {
       if (member === undefined || member.state !== "starting" || !isLive(swarm)) return;
       const team = yield* roster;
       const leader = team.find((bot) => bot.id === swarm.botId);
-      if (leader === undefined) return yield* fail("The master bot is gone.", swarmId);
+      if (leader === undefined) return yield* fail("The captain is gone.", swarmId);
       const lead = handle === LIVE_SWARM_LEAD;
       const own = member.botId === null ? undefined : team.find((bot) => bot.id === member.botId);
       if (member.botId !== null && own === undefined)
@@ -1318,8 +1318,7 @@ const make = Effect.gen(function* () {
     function* (input) {
       const bot = (yield* roster).find((candidate) => candidate.id === input.botId);
       if (bot === undefined) return yield* fail("This bot is not there any more.");
-      if (bot.role !== "master")
-        return yield* fail("Only the project's master bot can lead a swarm.");
+      if (bot.role !== "master") return yield* fail("Only a project's captain can lead a swarm.");
       const key = yield* digest
         .digest(Digest.sha256, new TextEncoder().encode(`${bot.id}:${input.clientRequestId}`))
         .pipe(

@@ -3,7 +3,7 @@ import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import { useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
-import { pendingBotRequests } from "~/state/bots";
+import { openBotRequests } from "~/state/bots";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { taskDurationMs, taskTitle } from "./BotConversation.logic";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
@@ -68,7 +68,7 @@ export function BotHistoryList({
   readonly onOpen: (task: BotTask) => void;
 }) {
   const gt = useGT();
-  const waiting = new Set(pendingBotRequests(allTasks).map((task) => task.id));
+  const waiting = new Set(openBotRequests(allTasks).map((task) => task.id));
   return (
     <div className="flex max-h-[min(26rem,var(--available-height))] flex-col">
       <h2 className="flex items-baseline gap-2 px-3.5 pt-3 pb-1.5 text-xs font-medium text-muted-foreground">

@@ -3,6 +3,7 @@ import { T, part, plural, useGT } from "gt-react";
 import { ChevronDownIcon, ClipboardListIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { openMessageMenu } from "~/contextMenuActions";
 import { cn } from "~/lib/utils";
 import { DotMatrix } from "../DotMatrix";
 import { Button, InlineButton } from "../ui/button";
@@ -34,6 +35,7 @@ function QueuedMessage({
   return (
     <li
       data-bot-task-id={task?.id}
+      onContextMenu={(event) => openMessageMenu(event)}
       className="flex max-w-[85%] min-w-0 origin-bottom-right items-start gap-1 rounded-2xl rounded-ee-md border border-dashed border-muted-foreground/40 py-1 ps-1 pe-1 text-sm text-muted-foreground transition-[opacity,translate,scale] duration-450 ease-spring starting:translate-y-3 starting:scale-95 starting:opacity-0 motion-reduce:transition-none"
     >
       <span className="flex min-w-0 flex-col items-end gap-1.5">
@@ -76,6 +78,7 @@ function QueuedMessage({
             <Button
               variant="ghost-muted"
               size="icon-xs-pill"
+              data-message-actions=""
               aria-label={gt`Cancel queued task`}
               disabled={cancelling !== null}
               onClick={() => onCancel(task)}

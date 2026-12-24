@@ -35,6 +35,18 @@
       "noticeFile": "apps/web/src/components/files/office/LICENSE.opencode"
     },
     {
+      "name": "Orca sidebar view menu, sub-agent lines, chat menu and handoff words",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/stablyai/orca",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 Lovecast Inc."]
+        }
+      ]
+    },
+    {
       "name": "Threadlines composer add menu",
       "bundles": ["web"],
       "license": "MIT",
@@ -46,6 +58,42 @@
             "Copyright (c) 2026 T3 Tools Inc.",
             "Copyright (c) 2026 Wilfredo Leon and Threadlines contributors."
           ]
+        }
+      ]
+    },
+    {
+      "name": "Paperclip org chart and hire approval",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/paperclipai/paperclip",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2025 Paperclip AI"]
+        }
+      ]
+    },
+    {
+      "name": "Crewly team lead rules",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/stevehuang0115/crewly",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 Crewly AI"]
+        }
+      ]
+    },
+    {
+      "name": "Overstory orchestrator rules",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/jayminwest/overstory",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2026 Jaymin West"]
         }
       ]
     },

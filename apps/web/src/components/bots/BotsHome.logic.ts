@@ -1,12 +1,23 @@
-import type { Bot, BotId, BotTask, EnvironmentId, LiveSwarm, ThreadId } from "@stego-dev/contracts";
+import type {
+  Bot,
+  BotId,
+  BotSuggestion,
+  BotTask,
+  EnvironmentId,
+  LiveSwarm,
+  ThreadId,
+} from "@stego-dev/contracts";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
 
 import {
   botRuntimeWaits,
   botStandaloneScanShells,
+  isAssigned,
   isBotShellActive,
+  openHireRequests,
   pendingBotRequests,
+  type BotHireRequest,
   type BotWaitShell,
 } from "~/state/bots";
 import {
@@ -29,6 +40,15 @@ export type HomeAttention = {
   readonly title: string | null;
   readonly at: string;
   readonly task: BotTask | null;
+};
+
+/** A bot that wants one more on the team. */
+export type HomeHire = {
+  readonly key: string;
+  readonly botId: BotId;
+  readonly kind: "hire";
+  readonly at: string;
+  readonly request: BotHireRequest;
 };
 
 export type HomeWork = {
@@ -61,7 +81,7 @@ export type HomeSwarm = {
 };
 
 export type HomeBoard = {
-  readonly attention: ReadonlyArray<HomeAttention | HomeSwarm>;
+  readonly attention: ReadonlyArray<HomeAttention | HomeHire | HomeSwarm>;
   readonly working: ReadonlyArray<HomeWork | HomeSwarm>;
   readonly queued: ReadonlyArray<BotTask>;
   readonly finished: ReadonlyArray<HomeResult | HomeSwarm>;
@@ -90,12 +110,14 @@ const newestFirst = <T>(rows: ReadonlyArray<T>, at: (row: T) => string): Readonl
 export function buildHomeBoard({
   bots,
   tasks,
+  suggestions,
   shells,
   swarms,
   environmentId,
 }: {
   readonly bots: ReadonlyArray<Bot>;
   readonly tasks: ReadonlyArray<BotTask>;
+  readonly suggestions: ReadonlyArray<BotSuggestion>;
   readonly shells: ReadonlyArray<HomeShell>;
   readonly swarms: ReadonlyArray<LiveSwarm>;
   readonly environmentId: EnvironmentId;
@@ -108,7 +130,21 @@ export function buildHomeBoard({
     if (shell.environmentId === environmentId) shellById.set(shell.id, shell);
   }
 
-  const attention: Array<HomeAttention | HomeSwarm> = [];
+  const attention: Array<HomeAttention | HomeHire | HomeSwarm> = openHireRequests(
+    suggestions,
+  ).flatMap((request) =>
+    activeBotIds.has(request.botId)
+      ? [
+          {
+            key: request.id,
+            botId: request.botId,
+            kind: "hire",
+            at: request.createdAt,
+            request,
+          },
+        ]
+      : [],
+  );
   const waitingTaskIds = new Set<string>();
   for (const task of pendingBotRequests(own)) {
     const plan = task.status === "awaiting_approval";
@@ -182,8 +218,11 @@ export function buildHomeBoard({
     }
   }
 
+  // What one bot did for another is in that bot's answer, and an answered question in what followed.
   const finished: Array<HomeResult | HomeSwarm> = own.flatMap((task) =>
     task.kind === "task" &&
+    !isAssigned(task) &&
+    task.outcome !== "needs_input" &&
     (task.status === "done" || task.status === "failed" || task.status === "cancelled") &&
     !wasTakenBack(task) &&
     !waitingTaskIds.has(task.id)

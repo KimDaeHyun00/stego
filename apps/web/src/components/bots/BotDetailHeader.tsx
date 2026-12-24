@@ -611,22 +611,26 @@ export function BotDetailHeader({
             >
               <T>Require plan approval</T>
             </MenuCheckboxItem>
-            <MenuCheckboxItem
-              variant="switch"
-              checked={bot.role === "master"}
-              onCheckedChange={(checked) =>
-                void update(
-                  { role: checked === true ? "master" : "teammate" },
-                  gt`Could not update the team role.`,
-                )
-              }
-            >
-              <T>Master: coordinates the team</T>
-            </MenuCheckboxItem>
-            <MenuSeparator />
-            <MenuItem onClick={onCopyBot}>
-              <T>Copy to another project</T>
-            </MenuItem>
+            {bot.role === "chief" ? null : (
+              <>
+                <MenuCheckboxItem
+                  variant="switch"
+                  checked={bot.role === "master"}
+                  onCheckedChange={(checked) =>
+                    void update(
+                      { role: checked === true ? "master" : "teammate" },
+                      gt`Could not update the team role.`,
+                    )
+                  }
+                >
+                  <T>Captain: leads the project&apos;s bots</T>
+                </MenuCheckboxItem>
+                <MenuSeparator />
+                <MenuItem onClick={onCopyBot}>
+                  <T>Copy to another project</T>
+                </MenuItem>
+              </>
+            )}
             <MenuSeparator />
             {archived ? (
               <MenuItem

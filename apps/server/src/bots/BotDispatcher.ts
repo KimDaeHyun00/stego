@@ -26,6 +26,7 @@ import {
 import { readBotHome } from "./botHome.ts";
 import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
+import { botReaches } from "./botReach.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -54,6 +55,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import {
   renderBotPreamble,
   type BotPreambleReviewFeedback,
+  type BotPreambleTeammate,
   type BotTaskProvenance,
 } from "./botPreamble.ts";
 import { BotGuardrailService, makeBotGuardrailService } from "./BotGuardrailService.ts";
@@ -132,6 +134,7 @@ interface BotTaskRow {
   readonly report_for_task_id: string | null;
   readonly review_round: number;
   readonly review_for_task_id: string | null;
+  readonly continues_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
@@ -243,6 +246,7 @@ const make = Effect.gen(function* () {
         ...(row.report_for_task_id === null ? {} : { reportForTaskId: row.report_for_task_id }),
         reviewRound: row.review_round,
         ...(row.review_for_task_id === null ? {} : { reviewForTaskId: row.review_for_task_id }),
+        ...(row.continues_task_id === null ? {} : { continuesTaskId: row.continues_task_id }),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -311,6 +315,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         review_round,
         review_for_task_id,
+        continues_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -374,6 +379,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         review_round,
         review_for_task_id,
+        continues_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -555,15 +561,17 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => botError("Could not prepare bot home.", { botId: bot.id, cause })),
     );
 
+  // A bot keeps talk out of its working session. The chief only talks: what a report made it ask
+  // or tell the owner is what the owner's next message is about, so both share one thread.
   const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (
-    botId: BotId,
+    { id: botId, role }: Bot,
     kind: "chat" | "task",
   ) {
     const rows = yield* sql<{ readonly thread_id: string }>`
       SELECT thread_id
       FROM bot_tasks
       WHERE bot_id = ${botId}
-        AND kind = ${kind}
+        AND ${role === "chief" ? sql`kind <> 'review'` : sql`kind = ${kind}`}
         AND thread_id IS NOT NULL
       ORDER BY ordinal DESC
       LIMIT 1
@@ -673,35 +681,54 @@ const make = Effect.gen(function* () {
     const teammates = yield* sql<{
       readonly bot_id: string;
       readonly name: string;
-      readonly role: string;
+      readonly role: Bot["role"];
       readonly purpose: string;
+      readonly project_id: ProjectId;
     }>`
-      SELECT bot_id, name, role, purpose
+      SELECT bot_id, name, role, purpose, project_id
       FROM bots
-      WHERE project_id = ${bot.projectId}
-        AND archived_at IS NULL
+      WHERE archived_at IS NULL
       ORDER BY created_at ASC, bot_id ASC
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.map((rows) =>
-        rows.map((row) => ({
-          id: row.bot_id,
-          name: row.name,
-          role: row.role === "master" ? ("master" as const) : ("teammate" as const),
-          purpose: row.purpose,
-        })),
+        rows.filter((row) =>
+          // The chief works through the captains; `bot_list` shows it who stands below them.
+          bot.role === "chief"
+            ? row.role !== "teammate"
+            : botReaches(bot, { role: row.role, projectId: row.project_id }),
+        ),
       ),
-      Effect.orElseSucceed(() => []),
+      Effect.flatMap((rows) =>
+        Effect.forEach(rows, (row) =>
+          Effect.map(
+            bot.role !== "chief" || row.role === "chief"
+              ? Effect.succeedNone
+              : projects.getById(row.project_id),
+            (project): BotPreambleTeammate => ({
+              id: row.bot_id,
+              name: row.name,
+              role: row.role,
+              purpose: row.purpose,
+              ...(Option.isNone(project) ? {} : { project: project.value.title }),
+            }),
+          ),
+        ),
+      ),
+      Effect.orElseSucceed((): ReadonlyArray<BotPreambleTeammate> => []),
     );
     // Provenance decides whose voice the frame speaks in. Unlike the roster it is not advisory:
     // a misframed first write is baked into the turn permanently, so a failed read fails the
     // dispatch — the retry then renders it properly. A missing parent row cannot happen through
     // the write path; owner framing there keeps the work moving.
-    const lineageBotName = Effect.fn("BotDispatcher.lineageBotName")(function* (
-      lineageTaskId: string,
-    ) {
-      const rows = yield* sql<{ readonly name: string }>`
-        SELECT b.name AS name
+    const lineageBot = Effect.fn("BotDispatcher.lineageBot")(function* (lineageTaskId: string) {
+      const rows = yield* sql<{
+        readonly name: string;
+        readonly role: Bot["role"];
+        readonly outcome: string | null;
+        readonly delegated_by_task_id: string | null;
+      }>`
+        SELECT b.name, b.role, t.outcome, t.delegated_by_task_id
         FROM bot_tasks t
         JOIN bots b ON b.bot_id = t.bot_id
         WHERE t.task_id = ${lineageTaskId}
@@ -711,22 +738,26 @@ const make = Effect.gen(function* () {
           botError("Could not read bot task lineage.", { botId: bot.id, taskId: task.id, cause }),
         ),
       );
-      return rows[0]?.name ?? null;
+      return rows[0];
     });
     const provenance: BotTaskProvenance =
       task.delegatedByTaskId !== undefined
-        ? yield* Effect.map(lineageBotName(task.delegatedByTaskId), (name) =>
-            name === null
-              ? ({ kind: "owner" } as const)
-              : ({ kind: "delegated", byName: name } as const),
+        ? yield* Effect.map(lineageBot(task.delegatedByTaskId), (by) =>
+            by === undefined ? ({ kind: "owner" } as const) : ({ kind: "delegated", by } as const),
           )
         : task.reportForTaskId !== undefined
-          ? yield* Effect.map(lineageBotName(task.reportForTaskId), (name) =>
-              name === null
+          ? yield* Effect.map(lineageBot(task.reportForTaskId), (from) =>
+              from === undefined
                 ? ({ kind: "owner" } as const)
-                : ({ kind: "report", fromName: name } as const),
+                : ({ kind: "report", from, asks: from.outcome === "needs_input" } as const),
             )
           : ({ kind: "owner" } as const);
+    const assignment =
+      task.continuesTaskId === undefined ? undefined : yield* lineageBot(task.continuesTaskId);
+    const answersTo =
+      assignment === undefined || assignment.delegated_by_task_id === null
+        ? undefined
+        : yield* lineageBot(assignment.delegated_by_task_id);
     const reviewFeedbacks: ReadonlyArray<BotPreambleReviewFeedback> =
       task.reviewRound > 0
         ? yield* sql<{
@@ -800,6 +831,7 @@ const make = Effect.gen(function* () {
       approvedPlan: mode === "execute" ? task.plan : null,
       teammates,
       provenance,
+      ...(answersTo === undefined ? {} : { answersTo }),
       ...(swarmNote === undefined ? {} : { swarmNote }),
       ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
       ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
@@ -829,7 +861,7 @@ const make = Effect.gen(function* () {
     // crash-retried review keeps its own thread, which is recovery rather than inheritance.
     const candidateThreadId =
       inheritedThreadId ??
-      (task.kind === "review" ? undefined : yield* latestBotThreadId(bot.id, task.kind));
+      (task.kind === "review" ? undefined : yield* latestBotThreadId(bot, task.kind));
 
     if (candidateThreadId !== undefined) {
       const shell = yield* usableShell(bot, candidateThreadId);
@@ -1231,8 +1263,8 @@ const make = Effect.gen(function* () {
     readonly kind: string;
     readonly reply_excerpt: string | null;
     readonly target_bot_name: string;
-    readonly parent_task_id: string;
     readonly delegating_bot_id: string;
+    readonly continues_task_id: string | null;
   }
 
   // The reviewer reads the work, never the writing session: its prompt carries the assignment
@@ -1289,7 +1321,9 @@ const make = Effect.gen(function* () {
     // Plain prose, not markdown: the owner reads this verbatim in the master's conversation
     // bubble, where decoration renders as noise — and the model parses labels either way.
     const lines: Array<string> = [
-      `Report: ${row.target_bot_name} finished the work you delegated.`,
+      row.outcome === "needs_input"
+        ? `Report: ${row.target_bot_name} has a question about the work you delegated.`
+        : `Report: ${row.target_bot_name} is back on the work you delegated.`,
       `Task #${row.ordinal} ended ${row.status}${row.outcome === null ? "" : `, outcome: ${row.outcome}`}.`,
       "",
       "What you assigned:",
@@ -1423,12 +1457,21 @@ const make = Effect.gen(function* () {
     }
   });
 
+  // An assignment (`a`) ends with its last turn, not its first: a bot that hands parts of it
+  // further down goes on when each part reports back. So only the turn (`t`) that nothing follows
+  // and that waits for no other bot answers whoever assigned it. A question never waits, except
+  // whether to add a bot: the owner reads that one as a request, and the answer goes on from there.
   const reconcileReports = Effect.fn("BotDispatcher.reconcileReports")(function* () {
+    // An archived bot finishes the turn it is in and starts no other, so nobody waits for those.
+    const comesBack = (bot: "tb" | "hb") =>
+      sql.literal(
+        `(${bot}.archived_at IS NULL OR y.status NOT IN ('queued', 'awaiting_approval', 'reviewing'))`,
+      );
     const owed = yield* sql<OwedReportRow>`
       SELECT
         t.task_id,
-        t.ordinal,
-        t.prompt,
+        a.ordinal,
+        a.prompt,
         t.status,
         t.outcome,
         t.outcome_detail_json,
@@ -1436,17 +1479,67 @@ const make = Effect.gen(function* () {
         t.kind,
         t.reply_excerpt,
         tb.name AS target_bot_name,
-        p.task_id AS parent_task_id,
-        p.bot_id AS delegating_bot_id
+        p.bot_id AS delegating_bot_id,
+        COALESCE(
+          p.continues_task_id,
+          CASE WHEN p.delegated_by_task_id IS NOT NULL THEN p.task_id END
+        ) AS continues_task_id
       FROM bot_tasks t
       JOIN bots tb ON tb.bot_id = t.bot_id
-      JOIN bot_tasks p ON p.task_id = t.delegated_by_task_id
-      WHERE t.delegated_by_task_id IS NOT NULL
-        AND t.status IN ('done', 'failed', 'cancelled')
+      JOIN bot_tasks a ON a.task_id = COALESCE(t.continues_task_id, t.task_id)
+      JOIN bot_tasks p ON p.task_id = a.delegated_by_task_id
+      WHERE t.status IN ('done', 'failed', 'cancelled')
         AND NOT EXISTS (
           SELECT 1
           FROM bot_tasks r
           WHERE r.report_for_task_id = t.task_id
+        )
+        AND (
+          (
+            t.outcome = 'needs_input'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM bot_suggestions s
+              WHERE json_extract(s.hire_json, '$.forTaskId') = t.task_id
+            )
+          )
+          OR (
+            NOT EXISTS (
+              SELECT 1
+              FROM bot_tasks y
+              WHERE y.continues_task_id = a.task_id
+                AND y.ordinal > t.ordinal
+                AND ${comesBack("tb")}
+            )
+            AND NOT EXISTS (
+              SELECT 1
+              FROM bot_suggestions s
+              JOIN bots sb ON sb.bot_id = s.bot_id AND sb.archived_at IS NULL
+              JOIN bot_tasks y ON y.task_id = json_extract(s.hire_json, '$.forTaskId')
+              WHERE s.status = 'pending'
+                AND (y.task_id = a.task_id OR y.continues_task_id = a.task_id)
+            )
+            AND NOT EXISTS (
+              SELECT 1
+              FROM bot_tasks g
+              JOIN bot_tasks h ON h.delegated_by_task_id = g.task_id
+              JOIN bots hb ON hb.bot_id = h.bot_id
+              JOIN bot_tasks l ON l.task_id = (
+                SELECT y.task_id
+                FROM bot_tasks y
+                WHERE (y.task_id = h.task_id OR y.continues_task_id = h.task_id)
+                  AND ${comesBack("hb")}
+                ORDER BY y.ordinal DESC
+                LIMIT 1
+              )
+              WHERE (g.task_id = a.task_id OR g.continues_task_id = a.task_id)
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM bot_tasks r
+                  WHERE r.report_for_task_id = l.task_id
+                )
+            )
+          )
         )
     `.pipe(
       NodeSqliteClient.readOnly,
@@ -1489,6 +1582,7 @@ const make = Effect.gen(function* () {
           reply_to_task_id,
           delegated_by_task_id,
           report_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           completed_at
@@ -1509,6 +1603,7 @@ const make = Effect.gen(function* () {
           NULL,
           NULL,
           ${row.task_id},
+          ${row.continues_task_id},
           NULL,
           ${now},
           NULL

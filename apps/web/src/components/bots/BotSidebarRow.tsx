@@ -1,6 +1,7 @@
 import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
 import { part, plural, useGT, useMessages } from "gt-react";
-import { HomeIcon } from "lucide-react";
+import { HomeIcon, NetworkIcon, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import type { BotActivity } from "~/state/bots";
@@ -10,13 +11,59 @@ import { BotAvatar } from "./BotAvatar";
 import { taskTitle } from "./BotConversation.logic";
 import { botToneStyle } from "./BotMessage";
 import { botLine } from "./botRecipes";
-import { BotMasterTag, BotStatusMark } from "./BotStatus";
+import { BotRoleTag, BotStatusMark, useBotRoleName, useBotStatusWord } from "./BotStatus";
 import { classifyBotStatus, compactBotPreviewText, waitsForOwner } from "./BotStatus.logic";
 
 const rowClassName =
   "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-(--sidebar-row-content-inset) py-2 text-left outline-hidden transition-colors duration-150 not-data-active:hover:bg-sidebar-row-hover/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none";
 
-/** The team's room, first in the list so the highlight can travel to it like to any bot. */
+/** A page about all of them, in the list so the highlight can travel to it like to any bot. */
+function TeamPageRow({
+  id,
+  icon: Icon,
+  label,
+  active,
+  onActivate,
+  children,
+}: {
+  readonly id: string;
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly active: boolean;
+  readonly onActivate: () => void;
+  readonly children?: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      data-active={active || undefined}
+      data-highlight-key={id}
+      aria-current={active ? "page" : undefined}
+      onClick={onActivate}
+      className={cn(rowClassName, "min-h-8 py-1 pointer-coarse:min-h-11")}
+    >
+      <Icon aria-hidden className="size-4 shrink-0 text-(--sidebar-icon-color)" />
+      <span className="min-w-0 flex-1 truncate text-sm leading-5 text-sidebar-foreground">
+        {label}
+      </span>
+      {children}
+    </button>
+  );
+}
+
+export function BotChartRow(props: { readonly active: boolean; readonly onActivate: () => void }) {
+  const gt = useGT();
+  return (
+    <TeamPageRow
+      id="chart"
+      icon={NetworkIcon}
+      label={gt({ context: "who leads whom among the bots" })`Org chart`}
+      {...props}
+    />
+  );
+}
+
+/** The team's room. */
 export function BotHomeRow({
   active,
   known,
@@ -33,18 +80,13 @@ export function BotHomeRow({
 }) {
   const gt = useGT();
   return (
-    <button
-      type="button"
-      data-active={active || undefined}
-      data-highlight-key="home"
-      aria-current={active ? "page" : undefined}
-      onClick={onActivate}
-      className={cn(rowClassName, "min-h-8 py-1 pointer-coarse:min-h-11")}
+    <TeamPageRow
+      id="home"
+      icon={HomeIcon}
+      label={gt({ context: "bot sidebar home row" })`Home`}
+      active={active}
+      onActivate={onActivate}
     >
-      <HomeIcon aria-hidden className="size-4 shrink-0 text-(--sidebar-icon-color)" />
-      <span className="min-w-0 flex-1 truncate text-sm leading-5 text-sidebar-foreground">
-        {gt({ context: "bot sidebar home row" })`Home`}
-      </span>
       {!known || (waitingCount === 0 && workingCount === 0) ? null : (
         <span className="shrink-0 text-2xs text-sidebar-muted-foreground tabular-nums">
           {waitingCount > 0
@@ -64,7 +106,7 @@ export function BotHomeRow({
               )}`}
         </span>
       )}
-    </button>
+    </TeamPageRow>
   );
 }
 
@@ -97,6 +139,7 @@ export function BotSidebarRow({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const roleName = useBotRoleName()(bot.role);
   const status = archived || !statusKnown ? "idle" : classifyBotStatus(activity);
   const attention = waitsForOwner(status);
   const working = status === "working";
@@ -117,30 +160,22 @@ export function BotSidebarRow({
   const subjectText =
     subject !== null
       ? compactBotPreviewText(taskTitle(subject, allTasks))
-      : swarm !== null && (working || (attention && needsOwner(swarm.phase)))
-        ? swarm.title
-        : null;
+      : attention && activity?.hire != null
+        ? gt`Wants to add ${{ bot: activity.hire.hire.name }}`
+        : swarm !== null && (working || (attention && needsOwner(swarm.phase)))
+          ? swarm.title
+          : null;
   const fromOwner =
     subject !== null &&
     subject.kind !== "review" &&
     subject.delegatedByTaskId === undefined &&
     subject.reportForTaskId === undefined;
-  const statusText =
-    status === "approval"
-      ? gt({ context: "bot sidebar row status" })`Needs approval`
-      : status === "answer"
-        ? gt({ context: "bot sidebar row status" })`Answer needed`
-        : status === "stuck"
-          ? gt({ context: "state of a swarm that cannot go on alone" })`Stuck`
-          : working
-            ? gt({ context: "bot sidebar row status" })`Working`
-            : failed
-              ? gt({ context: "bot sidebar row status" })`Failed`
-              : null;
+  const statusWord = useBotStatusWord();
+  const statusText = status !== "idle" ? statusWord(status) : failed ? statusWord("failed") : null;
   const at = latest?.completedAt ?? latest?.startedAt ?? latest?.createdAt ?? null;
   const label = [
     archived ? gt`${{ bot: bot.name }} (archived)` : bot.name,
-    ...(bot.role === "master" ? [gt({ context: "bot sidebar master role" })`master`] : []),
+    ...(roleName === null ? [] : [roleName]),
     ...(statusText === null ? [] : [statusText]),
     ...(unread > 0 && !isRouteActive
       ? [
@@ -164,14 +199,7 @@ export function BotSidebarRow({
       aria-label={label}
       aria-current={isRouteActive ? "page" : undefined}
       onClick={() => onActivate(bot.id)}
-      onContextMenu={
-        onContextMenu === undefined
-          ? undefined
-          : (event) => {
-              event.preventDefault();
-              onContextMenu(bot, event);
-            }
-      }
+      onContextMenu={onContextMenu === undefined ? undefined : (event) => onContextMenu(bot, event)}
       style={botToneStyle(bot.avatarHue)}
       className={cn(
         rowClassName,
@@ -197,7 +225,7 @@ export function BotSidebarRow({
           >
             {bot.name}
           </span>
-          {bot.role === "master" ? <BotMasterTag name={bot.name} /> : null}
+          <BotRoleTag role={bot.role} name={bot.name} />
           {at === null ? null : (
             <time
               dateTime={at}
@@ -240,7 +268,7 @@ export function BotSidebarRow({
                 subjectText
               )
             ) : (
-              (botLine(bot, messages) ?? gt({ context: "bot sidebar row status" })`Idle`)
+              (botLine(bot, messages) ?? statusWord("idle"))
             )}
           </span>
           {showUnread ? (

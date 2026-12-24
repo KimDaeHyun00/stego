@@ -8,7 +8,7 @@ import { m } from "../../i18n/messages";
 import { getClientSettings, subscribeClientSettings } from "../../hooks/useSettings";
 import { environmentSummaries } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { pendingBotRequests } from "../../state/bots";
+import { openHireRequests, pendingBotRequests } from "../../state/bots";
 import { environmentLiveSwarmsAtom } from "../../state/liveSwarms";
 import {
   hasDesktopNotifications,
@@ -32,6 +32,8 @@ interface Announcement {
   readonly headline: string;
   readonly title: string;
   readonly target: { readonly task: string } | { readonly swarm: string };
+  /** The master, whose chat has everything its owner can approve. It is answered there then. */
+  readonly chiefId?: string | undefined;
 }
 
 /** What a swarm has to say to its owner in each phase that is worth a word. */
@@ -74,7 +76,7 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
   const seenAtWork = new Set<string>();
 
   /** The owner looks at it already: at the task, or at the bot whose page tells of its swarm. */
-  const viewing = (environmentId: EnvironmentId, { bot, target }: Announcement) => {
+  const viewing = (environmentId: EnvironmentId, { bot, chiefId, target }: Announcement) => {
     const location = router.state.location;
     if (location.pathname !== "/bots") return false;
     const search = location.search as {
@@ -83,7 +85,9 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
       readonly task?: string;
       readonly swarm?: string;
     };
-    if (search.bot !== bot.id || search.environment !== environmentId) return false;
+    if (search.environment !== environmentId || search.bot === undefined) return false;
+    if (search.bot === chiefId) return true;
+    if (search.bot !== bot.id) return false;
     return "task" in target
       ? search.task === target.task
       : search.swarm === undefined || search.swarm === target.swarm;
@@ -102,14 +106,17 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
     identity: string,
     announcement: Announcement,
   ): (() => void) => {
-    const { bot, face, headline, target, title, tone } = announcement;
+    const { bot, chiefId, face, headline, target, title, tone } = announcement;
     const heading = `${bot.name} · ${headline}`;
     const open = () => {
       window.focus();
       void window.desktopBridge?.revealWindow().catch(() => undefined);
       void router.navigate({
         to: "/bots",
-        search: { environment: environmentId, bot: bot.id, ...target },
+        search: {
+          environment: environmentId,
+          ...(chiefId === undefined ? { bot: bot.id, ...target } : { bot: chiefId }),
+        },
       });
     };
     const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
@@ -200,7 +207,24 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
     const activeBots = new Map(
       snapshot.bots.filter((bot) => bot.archivedAt === null).map((bot) => [bot.id as string, bot]),
     );
+    const chiefId = snapshot.bots.find(
+      (bot) => bot.role === "chief" && bot.archivedAt === null,
+    )?.id;
     const due: Array<Announcement> = [];
+    for (const { botId, hire, id } of openHireRequests(snapshot.suggestions)) {
+      const bot = activeBots.get(botId);
+      if (bot === undefined) continue;
+      due.push({
+        key: [botId, id, "hire"],
+        bot,
+        face: "asking",
+        tone: "warning",
+        headline: m(msg("Approval needed")),
+        title: truncate(m(msg`Wants to add ${{ bot: hire.name }}`), 120),
+        target: { task: hire.forTaskId },
+        chiefId,
+      });
+    }
     const tasksByBot = new Map<string, (typeof snapshot.tasks)[number][]>();
     for (const task of snapshot.tasks) {
       const list = tasksByBot.get(task.botId as string);
@@ -221,6 +245,7 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
           headline: approval ? m(msg("Approval needed")) : m(msg("Answer needed")),
           title: truncate(taskTitle(task, snapshot.tasks), 120),
           target: { task: task.id },
+          chiefId: approval ? chiefId : undefined,
         });
       }
     }

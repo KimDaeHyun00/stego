@@ -3,7 +3,7 @@ import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import { useListMotion } from "~/hooks/useListMotion";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -19,12 +19,13 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
 import { BotAvatar } from "./BotAvatar";
-import { firstWorkPanel, isLiveTask, taskTitle } from "./BotConversation.logic";
+import { isLiveTask, taskTitle } from "./BotConversation.logic";
 import { botHomeEditorRef } from "./botHomeEditor";
 import { botToneStyle } from "./BotMessage";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
 import { BotSidebarSearch } from "./BotSidebarSearch";
 import { compactBotPreviewText } from "./BotStatus.logic";
+import { useBotTaskMenu } from "./useBotTaskMenu";
 
 type WaitKind = "approval" | "answer";
 type TaskSection = "waiting" | "running" | "queued" | "finished";
@@ -62,6 +63,7 @@ function BotTaskRow({
   waitKind,
   nowMs,
   onActivate,
+  onContextMenu,
 }: {
   readonly bot: Bot;
   readonly task: BotTask;
@@ -70,6 +72,7 @@ function BotTaskRow({
   readonly waitKind: WaitKind | null;
   readonly nowMs: number;
   readonly onActivate: (task: BotTask) => void;
+  readonly onContextMenu: (task: BotTask, event: MouseEvent) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -98,6 +101,7 @@ function BotTaskRow({
       aria-current={selected ? "page" : undefined}
       aria-label={[title, bot.name, status, age].join(", ")}
       onClick={() => onActivate(task)}
+      onContextMenu={(event) => onContextMenu(task, event)}
       style={botToneStyle(bot.avatarHue)}
       className="bot-tone relative flex min-h-13 w-full min-w-0 cursor-pointer items-start gap-2.5 rounded-lg px-(--sidebar-row-content-inset) py-2 text-start outline-hidden transition-colors duration-150 not-data-active:hover:bg-sidebar-row-hover/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none"
     >
@@ -257,18 +261,7 @@ export function BotTaskList({
     finished: gt({ context: "bot task list section" })`Finished`,
   };
 
-  const openTask = (task: BotTask) => {
-    if (isMobile) setOpenMobile(false);
-    void navigate({
-      to: "/bots",
-      search: {
-        environment: environmentId,
-        bot: task.botId,
-        task: task.id,
-        panel: firstWorkPanel(task),
-      },
-    });
-  };
+  const { openTask, openMenu } = useBotTaskMenu(environmentId);
   /** New work starts on the home: that is where a teammate is picked and the words are written. */
   const assignWork = () => {
     if (isMobile) setOpenMobile(false);
@@ -336,6 +329,7 @@ export function BotTaskList({
                     waitKind={waitKinds.get(task.id) ?? null}
                     nowMs={nowMs}
                     onActivate={openTask}
+                    onContextMenu={openMenu}
                   />
                 </li>
               )),

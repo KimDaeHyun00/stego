@@ -1236,7 +1236,7 @@ describe("BotSwarmPanel", () => {
     await expect
       .element(
         screen.getByText(
-          /The master bot needs a model selection\. Pick a model, account pool, or fallback chain for this bot first\./,
+          /The captain needs a model selection\. Pick a model, account pool, or fallback chain for this bot first\./,
         ),
       )
       .toBeVisible();

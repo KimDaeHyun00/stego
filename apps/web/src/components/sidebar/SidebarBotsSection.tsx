@@ -18,7 +18,9 @@ import { serverEnvironment } from "~/state/server";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotSidebarRow } from "../bots/BotSidebarRow";
 import { classifyBotStatus } from "../bots/BotStatus.logic";
+import { inTreeOrder } from "../bots/botTree";
 import { CreateBotDialog } from "../bots/CreateBotDialog";
+import { useBotMenu } from "../bots/useBotMenu";
 import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
@@ -51,6 +53,7 @@ export function SidebarBotsSection() {
     environmentId === null ? null : serverEnvironment.botsLive({ environmentId, input: {} }),
   );
   const threadShells = useQuietThreadShells();
+  const openBotMenu = useBotMenu(environmentId);
 
   const bots = rosterQuery.data?.bots ?? [];
   const tasks = rosterQuery.data?.tasks ?? [];
@@ -62,16 +65,13 @@ export function SidebarBotsSection() {
   }
   const waits = botRuntimeWaits(threadShells, environmentId);
   const swarms = useBotSwarmSignals(environmentId);
-  // The master fronts its team, here as in the bot mode.
-  const team = bots
-    .filter((bot) => bot.archivedAt === null)
-    .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1))
-    .map((bot) => {
-      const own = tasksByBotId.get(bot.id) ?? [];
-      const activity = botActivity(own, waits, bot.id, swarms.get(bot.id));
-      const unread = countUnreadReplies(own, seenReplies, bot.id);
-      return { bot, activity, unread, status: classifyBotStatus(activity) };
-    });
+  const suggestions = rosterQuery.data?.suggestions;
+  const team = inTreeOrder(bots.filter((bot) => bot.archivedAt === null)).map((bot) => {
+    const own = tasksByBotId.get(bot.id) ?? [];
+    const activity = botActivity(own, waits, bot.id, swarms.get(bot.id), suggestions);
+    const unread = countUnreadReplies(own, seenReplies, bot.id);
+    return { bot, activity, unread, status: classifyBotStatus(activity) };
+  });
   const busy = team.filter(({ status }) => status !== "idle");
   const workingCount = busy.filter(({ status }) => status === "working").length;
   const waitingCount = busy.length - workingCount;
@@ -184,6 +184,7 @@ export function SidebarBotsSection() {
                       unread={teammate.unread}
                       nowMs={nowMs}
                       onActivate={() => openTeammate(teammate)}
+                      onContextMenu={openBotMenu}
                     />
                   </li>
                 ))}
@@ -205,6 +206,7 @@ export function SidebarBotsSection() {
                 teammates={resting}
                 teamSize={team.length}
                 onOpen={openTeammate}
+                onContextMenu={openBotMenu}
                 onOpenAll={() => openBots({})}
               />
             ) : null}

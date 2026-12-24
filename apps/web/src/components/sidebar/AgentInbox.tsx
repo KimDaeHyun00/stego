@@ -23,6 +23,7 @@ import {
   AgentInboxStateMark,
   inboxBadgeClassName,
   inboxStateLabel,
+  inboxTitle,
   inboxTone,
   inboxWordClassName,
 } from "./AgentInboxRows";
@@ -120,7 +121,7 @@ export function AgentInboxDecisionCue({
     },
   )}`;
   const tone = inboxTone(entry.state);
-  const title = entry.title || gt`Untitled thread`;
+  const title = inboxTitle(gt, entry);
   const action = inboxStateLabel(gt, entry.state);
   const context = [entry.context, entry.environmentLabel]
     .filter((value): value is string => value !== null && value.length > 0)

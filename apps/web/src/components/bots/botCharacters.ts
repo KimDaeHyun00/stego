@@ -1,3 +1,4 @@
+import type { BOT_CHARACTER_HUES } from "@stego-dev/contracts";
 import { msg } from "gt-react";
 
 import blue from "~/assets/bots/blue.webp";
@@ -317,7 +318,10 @@ export const botCharacters = [
     rest: 2,
     label: msg({ context: "bot character" })`Walking bean`,
   },
-] as const;
+] as const satisfies ReadonlyArray<{
+  readonly hue: (typeof BOT_CHARACTER_HUES)[number];
+  readonly [key: string]: unknown;
+}>;
 
 const legacyCharacters = botCharacters.slice(0, 6);
 

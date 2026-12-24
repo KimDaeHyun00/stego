@@ -37,6 +37,7 @@ function threadEntry(
     environmentId,
     threadId: ThreadId.make(id),
     provider: { driverKind: ProviderDriverKind.make("codex"), displayName: "Codex main" },
+    projectCwd: null,
     title,
     context: "Main project",
     providerName: "Codex main",

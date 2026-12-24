@@ -4,6 +4,7 @@
 import {
   Bot,
   BotError,
+  BOT_CHARACTER_HUES,
   BOT_LOOK_AROUND_DEFAULT,
   BotId,
   type BotSwarmRoute,
@@ -11,7 +12,9 @@ import {
   BotTask,
   BotTaskAttachments,
   BotTaskId,
-  type BotSuggestionId,
+  type BotHire,
+  BotSuggestionId,
+  type BotSuggestionStartInput,
   CompletionReceipt,
   OrchestrationV2ProviderFailure,
   DEFAULT_BOT_PURPOSE,
@@ -43,7 +46,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -61,6 +63,7 @@ import type { RateTable } from "../usage/usagePricing.ts";
 import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
 import {
   BOT_SUGGESTION_COLUMNS,
+  BotHireJson,
   decodeBotSuggestionRow,
   type BotSuggestionRow,
 } from "./botSuggestionRow.ts";
@@ -75,7 +78,18 @@ import * as ServerConfig from "../config.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
+import { botReaches } from "./botReach.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+
+/** The character that looks least like the bots already there. */
+function newFace(taken: ReadonlyArray<number>): number {
+  const free = BOT_CHARACTER_HUES.filter((hue) => !taken.includes(hue));
+  const apart = (hue: number) =>
+    Math.min(180, ...taken.map((other) => Math.abs(((other - hue + 540) % 360) - 180)));
+  return (free.length === 0 ? BOT_CHARACTER_HUES : free).reduce((best, hue) =>
+    apart(hue) > apart(best) ? hue : best,
+  );
+}
 
 export class BotService extends Context.Service<
   BotService,
@@ -102,7 +116,21 @@ export class BotService extends Context.Service<
       input: BotUsageBoardInput,
       pricing: { readonly table: RateTable; readonly overrides: RateTable },
     ) => Effect.Effect<BotUsageBoardResult, BotError>;
-    readonly startSuggestion: (id: BotSuggestionId) => Effect.Effect<void, BotError>;
+    /**
+     * The owner's word on a suggestion. Starting one queues its ask; starting a request for a new
+     * bot makes that bot. The bot that asked for one gets the owner's `message` as its next turn
+     * either way, because the work it was for has to go on.
+     */
+    readonly decideSuggestion: (
+      decision: "started" | "dismissed",
+      input: BotSuggestionStartInput,
+    ) => Effect.Effect<void, BotError>;
+    /** Asks the owner for a new bot. A retried call finds the request it already made. */
+    readonly requestHire: (input: {
+      readonly botId: BotId;
+      readonly hire: BotHire;
+      readonly reason: string;
+    }) => Effect.Effect<void, BotError>;
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
     ) => Effect.Effect<
@@ -209,6 +237,7 @@ interface BotTaskRow {
   readonly report_for_task_id: string | null;
   readonly review_round: number;
   readonly review_for_task_id: string | null;
+  readonly continues_task_id: string | null;
   readonly model_selection_json: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
@@ -273,6 +302,15 @@ const validateSwarmRoutesInput = Effect.fn("BotService.validateSwarmRoutesInput"
   }
   return decoded;
 });
+
+const encodeHireJson = Schema.encodeSync(BotHireJson);
+
+/** A bot waits for the owner on at most this many new ones, as many as Crewly's team leads get. */
+const MAX_OPEN_HIRES = 2;
+
+/** The work another bot assigned that a turn belongs to, null for the owner's own. */
+const assignmentOf = (task: BotTask): BotTaskId | null =>
+  task.continuesTaskId ?? (task.delegatedByTaskId === undefined ? null : task.id);
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -371,6 +409,7 @@ const make = Effect.gen(function* () {
         ...(row.report_for_task_id === null ? {} : { reportForTaskId: row.report_for_task_id }),
         reviewRound: row.review_round,
         ...(row.review_for_task_id === null ? {} : { reviewForTaskId: row.review_for_task_id }),
+        ...(row.continues_task_id === null ? {} : { continuesTaskId: row.continues_task_id }),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -462,9 +501,25 @@ const make = Effect.gen(function* () {
     return { bots } satisfies BotListResult;
   });
 
-  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* (input) {
+  // The partial indexes allow one captain per project and one chief over them all. Whoever takes
+  // the seat asks the sitting bot to step down in the same write, rather than failing on them.
+  const clearSeat = (bot: Pick<Bot, "id" | "role" | "projectId">, now: string) =>
+    bot.role === "teammate"
+      ? Effect.void
+      : sql`
+          UPDATE bots
+          SET role = 'teammate',
+              updated_at = ${now}
+          WHERE role = ${bot.role}
+            AND (role = 'chief' OR project_id = ${bot.projectId})
+            AND archived_at IS NULL
+            AND bot_id <> ${bot.id}
+        `;
+
+  const addBot = Effect.fn("BotService.addBot")(function* (input: BotCreateInput) {
     const projectId =
-      input.projectId ??
+      // The chief stands over every project, so it lives in none of them.
+      (input.role === "chief" ? undefined : input.projectId) ??
       (yield* managedFolders.ensureScratchProject.pipe(
         // Scratch errors are built for the user, so their messages carry through.
         Effect.mapError((cause) => botError(cause.message, { cause })),
@@ -473,61 +528,50 @@ const make = Effect.gen(function* () {
     const avatarSeedBytes = yield* random
       .randomBytes(8)
       .pipe(Effect.mapError((cause) => botError("Could not generate bot avatar.", { cause })));
-    const avatarHue = input.avatarHue ?? (yield* Random.nextIntBetween(0, 359));
     const now = yield* isoNow;
-    // Without an explicit role the team hires its own coordinator: the project's first active
-    // bot is its master, and every later hire joins as a teammate.
-    const activeCount = yield* sql<{ readonly n: number }>`
-      SELECT COUNT(*) AS n
-      FROM bots
-      WHERE project_id = ${projectId}
-        AND archived_at IS NULL
-    `.pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError((cause) => botError("Could not count project bots.", { cause })),
-    );
-    const role =
-      input.role ?? ((activeCount[0]?.n ?? 0) === 0 ? ("master" as const) : ("teammate" as const));
     const swarmRoutes = yield* validateSwarmRoutesInput(input.swarmRoutes, id);
-    const bot: Bot = {
-      id,
-      name: input.name.trim(),
-      purpose:
-        input.purpose !== undefined && input.purpose.trim().length > 0
-          ? input.purpose.trim()
-          : DEFAULT_BOT_PURPOSE,
-      avatarSeed: Buffer.from(avatarSeedBytes).toString("hex"),
-      avatarHue,
-      projectId,
-      role,
-      modelSelection: input.modelSelection ?? null,
-      reviewModelSelection: input.reviewModelSelection ?? null,
-      swarmRoutes,
-      planGate: input.planGate ?? false,
-      reviewGate: input.reviewGate ?? false,
-      runtimeMode: input.runtimeMode ?? "full-access",
-      // New bots start with look-around off: scanning spends tokens on a schedule, so it is
-      // the owner's explicit choice, never a default they did not ask for.
-      lookAround: BOT_LOOK_AROUND_DEFAULT,
-      createdAt: now,
-      updatedAt: now,
-      archivedAt: null,
-    };
-    yield* sql
+    const bot = yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          if (role === "master") {
-            // The partial unique index allows one master per project; an explicit master hire
-            // demotes the sitting one in the same transaction rather than failing on it.
-            yield* sql`
-            UPDATE bots
-            SET role = 'teammate',
-                updated_at = ${now}
+          // Without an explicit role the team hires its own coordinator: a project without an
+          // active captain makes the next bot its captain, and later ones join as teammates. Read
+          // inside the write, so bots that a master adds side by side get one captain between them.
+          const captains = yield* sql`
+            SELECT bot_id
+            FROM bots
             WHERE project_id = ${projectId}
               AND role = 'master'
               AND archived_at IS NULL
           `;
-          }
+          const faces = yield* sql<{ readonly avatar_hue: number }>`
+            SELECT avatar_hue FROM bots WHERE archived_at IS NULL
+          `;
+          const avatarHue = input.avatarHue ?? newFace(faces.map((row) => row.avatar_hue));
+          const bot: Bot = {
+            id,
+            name: input.name.trim(),
+            purpose:
+              input.purpose !== undefined && input.purpose.trim().length > 0
+                ? input.purpose.trim()
+                : DEFAULT_BOT_PURPOSE,
+            avatarSeed: Buffer.from(avatarSeedBytes).toString("hex"),
+            avatarHue,
+            projectId,
+            role: input.role ?? (captains.length === 0 ? "master" : "teammate"),
+            modelSelection: input.modelSelection ?? null,
+            reviewModelSelection: input.reviewModelSelection ?? null,
+            swarmRoutes,
+            planGate: input.planGate ?? false,
+            reviewGate: input.reviewGate ?? false,
+            runtimeMode: input.runtimeMode ?? "full-access",
+            // New bots start with look-around off: scanning spends tokens on a schedule, so it is
+            // the owner's explicit choice, never a default they did not ask for.
+            lookAround: BOT_LOOK_AROUND_DEFAULT,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+          };
+          yield* clearSeat(bot, now);
           yield* sql`
           INSERT INTO bots ${sql.insert({
             bot_id: bot.id,
@@ -549,10 +593,34 @@ const make = Effect.gen(function* () {
             archived_at: null,
           })}
         `;
+          return bot;
         }),
       )
-      .pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
+      .pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: id, cause })));
     yield* changeEvents.notify;
+    return bot;
+  });
+
+  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* (input) {
+    const bot = yield* addBot(input);
+    // A card may ask for this very bot, and the owner answered it in words instead.
+    const cards = yield* sql<{ readonly suggestion_id: string }>`
+      SELECT s.suggestion_id
+      FROM bot_suggestions s
+      JOIN bots b ON b.bot_id = s.bot_id AND b.archived_at IS NULL
+      WHERE s.status = 'pending'
+        AND json_extract(s.hire_json, '$.projectId') = ${bot.projectId}
+        AND json_extract(s.hire_json, '$.name') = ${bot.name}
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not load bot requests.", { botId: bot.id, cause }),
+      ),
+    );
+    yield* Effect.forEach(
+      cards,
+      (card) => decideSuggestion("started", { id: BotSuggestionId.make(card.suggestion_id) }),
+      { discard: true },
+    );
     return { bot } satisfies BotMutationResult;
   });
 
@@ -569,17 +637,17 @@ const make = Effect.gen(function* () {
     if (
       existing.archivedAt !== null &&
       archivedAt === null &&
-      role === "master" &&
+      role !== "teammate" &&
       input.role !== "master"
     ) {
-      // Unarchiving a former master while another bot already coordinates the project must not
-      // dead-end: the returning bot steps down to teammate. Passing `role: "master"` explicitly
-      // still hands the project over in this same write.
+      // Unarchiving a former master, or a former chief, while another bot already has the seat
+      // must not dead-end: the returning bot steps down to teammate. Passing `role: "master"`
+      // explicitly still hands the project over in this same write.
       const sitting = yield* sql<{ readonly bot_id: string }>`
         SELECT bot_id
         FROM bots
-        WHERE project_id = ${existing.projectId}
-          AND role = 'master'
+        WHERE role = ${role}
+          AND (role = 'chief' OR project_id = ${existing.projectId})
           AND archived_at IS NULL
           AND bot_id <> ${existing.id}
       `.pipe(
@@ -645,19 +713,7 @@ const make = Effect.gen(function* () {
     const rows = yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          if (bot.role === "master" && bot.archivedAt === null) {
-            // Promoting hands the project over in the same write: the sitting master steps down
-            // rather than the insert failing on the one-master index.
-            yield* sql`
-            UPDATE bots
-            SET role = 'teammate',
-                updated_at = ${now}
-            WHERE project_id = ${bot.projectId}
-              AND role = 'master'
-              AND archived_at IS NULL
-              AND bot_id <> ${bot.id}
-          `;
-          }
+          if (bot.archivedAt === null) yield* clearSeat(bot, now);
           return yield* sql<{ readonly bot_id: string }>`
           UPDATE bots
           SET name = ${bot.name},
@@ -684,7 +740,9 @@ const make = Effect.gen(function* () {
       // The bot was deleted between the read and the write.
       return yield* botError("Bot not found.", { botId: bot.id });
     }
-    if (existing.archivedAt !== null && bot.archivedAt === null) {
+    // A restored bot has a queue to go on with. An archived one leaves work undone, and whoever
+    // waits for it hears so now.
+    if ((existing.archivedAt === null) !== (bot.archivedAt === null)) {
       yield* dispatcher.wake(bot.id);
     }
     yield* changeEvents.notify;
@@ -713,6 +771,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -755,6 +814,7 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         review_round,
         review_for_task_id,
+        continues_task_id,
         model_selection_json,
         created_at,
         started_at,
@@ -781,6 +841,7 @@ const make = Effect.gen(function* () {
     readonly replyToTaskId: BotTaskId | null;
     readonly delegatedByTaskId: BotTaskId | null;
     readonly reportForTaskId: BotTaskId | null;
+    readonly continuesTaskId: BotTaskId | null;
     readonly modelSelectionJson: string | null;
     readonly now: string;
   }) =>
@@ -801,6 +862,7 @@ const make = Effect.gen(function* () {
         reply_to_task_id,
         delegated_by_task_id,
         report_for_task_id,
+        continues_task_id,
         model_selection_json,
         created_at,
         completed_at
@@ -821,6 +883,7 @@ const make = Effect.gen(function* () {
         ${params.replyToTaskId},
         ${params.delegatedByTaskId},
         ${params.reportForTaskId},
+        ${params.continuesTaskId},
         ${params.modelSelectionJson},
         ${params.now},
         NULL
@@ -845,38 +908,67 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         review_round,
         review_for_task_id,
+        continues_task_id,
         model_selection_json,
         created_at,
         started_at,
         completed_at
     `;
 
-  const startSuggestion: BotService["Service"]["startSuggestion"] = Effect.fn(
-    "BotService.startSuggestion",
-  )(function* (id) {
+  const decideSuggestion: BotService["Service"]["decideSuggestion"] = Effect.fn(
+    "BotService.decideSuggestion",
+  )(function* (decision, { id, message }) {
     const now = yield* isoNow;
     const taskId = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
     const botId = yield* sql
       .withTransaction(
         Effect.gen(function* () {
-          const [row] = yield* sql<{ bot_id: string; ask: string }>`
-          UPDATE bot_suggestions SET status = 'started', decided_at = ${now}
+          const [row] = yield* sql<BotSuggestionRow>`
+          UPDATE bot_suggestions SET status = ${decision}, decided_at = ${now}
           WHERE suggestion_id = ${id} AND status = 'pending'
-          RETURNING bot_id, ask
+          RETURNING ${sql.literal(BOT_SUGGESTION_COLUMNS)}
         `;
-          if (!row) return yield* botError("Only a pending suggestion can be started.");
-          const bot = yield* loadBot(BotId.make(row.bot_id));
-          if (bot.archivedAt !== null)
+          if (row === undefined) {
+            if (decision === "dismissed") return undefined;
+            return yield* botError("Only a pending suggestion can be started.");
+          }
+          const { ask, botId, hire } = yield* decodeBotSuggestionRow(row);
+          if (decision === "dismissed" && hire === undefined) return undefined;
+          const bot = yield* loadBot(botId);
+          if (bot.archivedAt !== null) {
+            if (decision === "dismissed") return undefined;
             return yield* botError("This bot is archived.", { botId: bot.id });
+          }
+          if (hire !== undefined && decision === "started") {
+            const there = yield* sql`
+              SELECT bot_id
+              FROM bots
+              WHERE project_id = ${hire.projectId}
+                AND name = ${hire.name}
+                AND archived_at IS NULL
+            `;
+            if (there.length === 0) {
+              yield* addBot({
+                name: hire.name,
+                purpose: hire.purpose,
+                projectId: hire.projectId,
+                ...(hire.modelSelection === null ? {} : { modelSelection: hire.modelSelection }),
+                runtimeMode: bot.runtimeMode,
+              });
+            }
+          }
+          const asking = hire === undefined ? undefined : yield* loadTask(hire.forTaskId);
           yield* insertQueuedTaskRow({
             id: taskId,
             botId: bot.id,
-            prompt: row.ask,
-            kind: "task",
+            prompt: message ?? (decision === "started" ? ask : "Not now. Go on without it."),
+            // The answer goes to the thread that asked, and a bot has one per kind.
+            kind: asking?.kind === "chat" ? "chat" : "task",
             attachmentsJson: null,
             replyToTaskId: null,
             delegatedByTaskId: null,
             reportForTaskId: null,
+            continuesTaskId: asking === undefined ? null : assignmentOf(asking),
             modelSelectionJson:
               bot.modelSelection === null ? "null" : encodeModelSelectionJson(bot.modelSelection),
             now,
@@ -890,8 +982,60 @@ const make = Effect.gen(function* () {
         ),
       );
     yield* changeEvents.notify;
-    yield* dispatcher.wake(botId);
+    if (botId !== undefined) yield* dispatcher.wake(botId);
   });
+
+  const requestHire: BotService["Service"]["requestHire"] = Effect.fn("BotService.requestHire")(
+    function* ({ botId, hire, reason }) {
+      const id = BotSuggestionId.make(
+        `bot-suggestion:${yield* newUuid("Could not generate request id.")}`,
+      );
+      const now = yield* isoNow;
+      yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const open = (yield* listSuggestionRows()).filter(
+              (suggestion) => suggestion.botId === botId && suggestion.hire !== undefined,
+            );
+            if (
+              open.some(
+                (suggestion) =>
+                  suggestion.title === hire.name && suggestion.hire?.projectId === hire.projectId,
+              )
+            )
+              return;
+            if (open.length >= MAX_OPEN_HIRES) {
+              return yield* botError(
+                `The owner has not answered your last ${MAX_OPEN_HIRES} requests for a bot yet. Go on with the bots you have.`,
+                { botId },
+              );
+            }
+            yield* sql`
+              INSERT INTO bot_suggestions ${sql.insert({
+                suggestion_id: id,
+                bot_id: botId,
+                title: hire.name,
+                why: reason,
+                ask: `Yes, add ${hire.name} and carry on.`,
+                link: null,
+                hire_json: encodeHireJson(hire),
+                status: "pending",
+                created_at: now,
+                decided_at: null,
+              })}
+            `;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "BotError"
+              ? cause
+              : botError("Could not ask the owner for a bot.", { botId, cause }),
+          ),
+        );
+      yield* changeEvents.notify;
+    },
+  );
 
   const enqueueTask: BotService["Service"]["enqueueTask"] = Effect.fn("BotService.enqueueTask")(
     function* (input) {
@@ -901,6 +1045,7 @@ const make = Effect.gen(function* () {
           botId: bot.id,
         });
       }
+      let continuesTaskId: BotTaskId | null = null;
       if (input.replyToTaskId !== undefined) {
         const parent = yield* loadTask(input.replyToTaskId).pipe(
           Effect.catchTags({
@@ -917,6 +1062,7 @@ const make = Effect.gen(function* () {
         ) {
           return yield* botError("This task is not waiting for an answer.", { botId: bot.id });
         }
+        continuesTaskId = assignmentOf(parent);
       }
       const now = yield* isoNow;
       const id = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
@@ -969,6 +1115,7 @@ const make = Effect.gen(function* () {
           replyToTaskId: input.replyToTaskId ?? null,
           delegatedByTaskId: null,
           reportForTaskId: null,
+          continuesTaskId,
           modelSelectionJson: JSON.stringify(bot.modelSelection),
           now,
         }).pipe(
@@ -1021,6 +1168,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1053,12 +1201,11 @@ const make = Effect.gen(function* () {
       // The source task anchors the report line: reconcile finds it through this row, so a
       // delegation naming a task that does not exist would never report back. The task must be
       // the caller's own — otherwise completion reports would flow to a bot that never delegated
-      // anything — and teams are project-scoped, so the target shares the source's project.
-      const sourceRows = yield* sql<{ readonly bot_id: string; readonly project_id: string }>`
-        SELECT t.bot_id AS bot_id, b.project_id AS project_id
-        FROM bot_tasks t
-        JOIN bots b ON b.bot_id = t.bot_id
-        WHERE t.task_id = ${input.sourceTaskId}
+      // anything — and only bots that work together hand work to each other.
+      const sourceRows = yield* sql<{ readonly bot_id: string }>`
+        SELECT bot_id
+        FROM bot_tasks
+        WHERE task_id = ${input.sourceTaskId}
       `.pipe(
         NodeSqliteClient.readOnly,
         Effect.mapError((cause) =>
@@ -1073,9 +1220,9 @@ const make = Effect.gen(function* () {
           botId: input.sourceBotId,
         });
       }
-      if (sourceRows[0].project_id !== target.projectId) {
+      if (!botReaches(yield* loadBot(input.sourceBotId), target)) {
         return yield* botError(
-          "Delegated work stays inside the team: the target bot is in a different project.",
+          "Delegated work stays inside the team: the target bot is in a different project. Work for another project goes through the master.",
           {
             botId: target.id,
           },
@@ -1112,6 +1259,7 @@ const make = Effect.gen(function* () {
         replyToTaskId: null,
         delegatedByTaskId: input.sourceTaskId,
         reportForTaskId: null,
+        continuesTaskId: null,
         modelSelectionJson:
           target.modelSelection === null ? "null" : encodeModelSelectionJson(target.modelSelection),
         now,
@@ -1147,6 +1295,7 @@ const make = Effect.gen(function* () {
             report_for_task_id,
             review_round,
             review_for_task_id,
+            continues_task_id,
             model_selection_json,
             created_at,
             started_at,
@@ -1196,6 +1345,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1243,6 +1393,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1280,6 +1431,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1343,6 +1495,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1406,6 +1559,7 @@ const make = Effect.gen(function* () {
           report_for_task_id,
           review_round,
           review_for_task_id,
+          continues_task_id,
           model_selection_json,
           created_at,
           started_at,
@@ -1734,7 +1888,8 @@ const make = Effect.gen(function* () {
     update,
     listTasks,
     enqueueTask,
-    startSuggestion,
+    decideSuggestion,
+    requestHire,
     delegateTask,
     cancelTask,
     approveTask,

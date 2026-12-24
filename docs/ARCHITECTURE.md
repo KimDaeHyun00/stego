@@ -42,7 +42,7 @@ The server reports each member's account-wide usage windows before every selecti
 
 If automatic failover is enabled, usage-limit recovery first tries the current pool again. A compatible same-driver move can restart and resume when the provider continuation identity matches. Otherwise the orchestrator creates a full-context handoff from the visible thread history.
 
-Cross-provider failover chains are ordered settings over pool targets or concrete instances. The first hop is the attachment point: starting there opts the thread into the chain. Later hops are probed only after the current route is exhausted. Chain cursors move forward, repeated targets and loops are skipped, and cross-provider continuation always uses a full-context handoff. That handoff can consume tokens. Failover is therefore explicit product behavior: it is visible in the timeline and represented in the event stream instead of being a silent rewrite.
+Cross-provider failover chains are ordered settings over pool targets or concrete instances. The first hop is the attachment point: starting there opts the thread into the chain. Later hops are probed only after the current route is exhausted. Chain cursors move forward, repeated targets and loops are skipped, and cross-provider continuation always uses a full-context handoff. That handoff can consume tokens. Failover is therefore explicit product behavior: it is visible in the timeline and represented in the event stream instead of being a silent rewrite. The timeline line gives the reason: how full the account was that the thread left, or that it reached its limit. A pool that will pick another account shows nothing beforehand, because the account is only chosen when the next turn starts.
 
 ## Transcript scanning
 

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@stego-dev/contracts";
+import type { BotRole, EnvironmentId } from "@stego-dev/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useState, type RefObject } from "react";
 
@@ -9,7 +9,7 @@ import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotFaceButton } from "./BotFaceButton";
 import { botToneStyle } from "./BotMessage";
 import { useScheduleLabel } from "./BotRoutines";
-import { BotMasterTag } from "./BotStatus";
+import { BotRoleTag } from "./BotStatus";
 import type { NewBot, NewBotChange } from "./newBot";
 import {
   NewBotWorkspaceControls,
@@ -24,7 +24,7 @@ import {
 export function NewBotForm({
   environmentId,
   bot,
-  master,
+  role,
   workspace,
   showsCharacters,
   disabled,
@@ -33,8 +33,8 @@ export function NewBotForm({
 }: {
   readonly environmentId: EnvironmentId;
   readonly bot: NewBot;
-  /** It will coordinate its project. */
-  readonly master: boolean;
+  /** What it will be once it is made. */
+  readonly role: BotRole;
   readonly workspace: NewBotWorkspace;
   /** Whether the characters are laid out before anybody asks for them. */
   readonly showsCharacters: boolean;
@@ -54,7 +54,7 @@ export function NewBotForm({
       ? resolve(recipe.sample)
       : described
         ? gt`What should I take on?`
-        : master
+        : role === "master"
           ? gt`Tell me a goal and I will split it across the team.`
           : gt`What should I be good at?`;
   return (
@@ -76,7 +76,7 @@ export function NewBotForm({
               <span className="truncate font-medium text-foreground">
                 {bot.name.trim() === "" ? gt`Name` : bot.name}
               </span>
-              {master ? <BotMasterTag name={bot.name} /> : null}
+              <BotRoleTag role={role} name={bot.name} />
               {recipe === null ? null : (
                 <span className="shrink-0 text-muted-foreground">
                   <T context="caption over a sample of what the bot writes">Example answer</T>

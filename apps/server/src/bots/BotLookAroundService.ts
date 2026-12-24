@@ -117,7 +117,7 @@ const make = Effect.gen(function* () {
 
   const start: BotLookAroundService["Service"]["start"] = Effect.fn("BotLookAroundService.start")(
     function* (input) {
-      yield* bots.startSuggestion(input.id);
+      yield* bots.decideSuggestion("started", input);
       return { suggestion: yield* loadSuggestion(input.id) } satisfies BotSuggestionMutationResult;
     },
   );
@@ -125,17 +125,7 @@ const make = Effect.gen(function* () {
   const dismiss: BotLookAroundService["Service"]["dismiss"] = Effect.fn(
     "BotLookAroundService.dismiss",
   )(function* (input) {
-    const row = yield* loadSuggestionRow(input.id);
-    if (row.status !== "pending") {
-      return { suggestion: yield* loadSuggestion(input.id) } satisfies BotSuggestionMutationResult;
-    }
-    const now = yield* isoNow;
-    yield* sql`
-      UPDATE bot_suggestions
-      SET status = 'dismissed', decided_at = ${now}
-      WHERE suggestion_id = ${input.id} AND status = 'pending'
-    `.pipe(Effect.mapError((cause) => lookError("Could not dismiss the suggestion.", { cause })));
-    yield* changeEvents.notify;
+    yield* bots.decideSuggestion("dismissed", input);
     return { suggestion: yield* loadSuggestion(input.id) } satisfies BotSuggestionMutationResult;
   });
 
@@ -147,6 +137,7 @@ const make = Effect.gen(function* () {
       SELECT ${sql.literal(BOT_SUGGESTION_COLUMNS)}
       FROM bot_suggestions
       WHERE bot_id = ${botId}
+        AND hire_json IS NULL
       ORDER BY created_at ASC
     `.pipe(
       NodeSqliteClient.readOnly,

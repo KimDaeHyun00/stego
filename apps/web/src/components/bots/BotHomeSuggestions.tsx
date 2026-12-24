@@ -42,6 +42,7 @@ export function BotHomeSuggestions({
     .filter(
       (suggestion) =>
         suggestion.status === "pending" &&
+        suggestion.hire === undefined &&
         activeBotIds.has(suggestion.botId) &&
         botsById.has(suggestion.botId),
     )

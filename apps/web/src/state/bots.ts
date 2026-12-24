@@ -1,6 +1,8 @@
 import type {
   Bot,
+  BotHire,
   BotId,
+  BotSuggestion,
   BotTask,
   BotTaskId,
   BotTaskKind,
@@ -19,6 +21,7 @@ import type { ComposerFileAttachment, ComposerImageAttachment } from "../compose
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "./environments";
 import type { BotSwarmSignal } from "./liveSwarms";
 import { environmentSummaries } from "./presentation";
+import { serverEnvironment } from "./server";
 
 /**
  * The servers this page has been connected to, for as long as they stay switched on. A dropped
@@ -84,6 +87,18 @@ export interface BotTaskGroups {
 
 const byOrdinalDesc = (left: BotTask, right: BotTask) => right.ordinal - left.ordinal;
 
+/** Nobody leads all projects yet, and this server can have somebody who does. */
+export function useCanAddChief(
+  environmentId: EnvironmentId | null,
+  bots: ReadonlyArray<Bot>,
+): boolean {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  return (
+    config?.environment.capabilities.botChief === true &&
+    !bots.some((bot) => bot.role === "chief" && bot.archivedAt === null)
+  );
+}
+
 /**
  * Null or a pre-upgrade missing key is not the server-wide Automatic choice here: a review
  * without its own selection follows the writer task's frozen model, in a fresh thread.
@@ -108,24 +123,63 @@ export function groupBotTasks(tasks: ReadonlyArray<BotTask>): BotTaskGroups {
   return { awaitingApproval, actives, queued, finished };
 }
 
+/** Work another bot handed out. What it asks goes to that bot, and reaches the owner through it. */
+export const isAssigned = (task: BotTask) =>
+  task.delegatedByTaskId !== undefined || task.continuesTaskId !== undefined;
+
 /**
- * The requests still waiting on the owner: plans awaiting approval, plus questions whose
- * needs-input task finished without any non-cancelled answer row pointing back at them. Shared
- * by the sidebar, palette, notifications and conversation so they never disagree.
+ * Everything the owner can answer in one bot's own conversation: plans awaiting approval, plus
+ * questions whose needs-input task finished without any non-cancelled answer row pointing back at
+ * them. A question about assigned work is open until the bot goes on with something, and one from
+ * a bot that talks and works in a single thread until the owner says something there.
  */
-export function pendingBotRequests(tasks: readonly BotTask[]): ReadonlyArray<BotTask> {
+export function openBotRequests(tasks: readonly BotTask[]): ReadonlyArray<BotTask> {
   const answered = new Set(
     tasks
       .filter((task) => task.status !== "cancelled" && task.replyToTaskId !== undefined)
       .map((task) => task.replyToTaskId),
   );
+  const newest = new Map<BotId, number>();
+  const spoken = new Map<string, number>();
+  for (const task of tasks) {
+    newest.set(task.botId, Math.max(task.ordinal, newest.get(task.botId) ?? 0));
+    if (task.kind === "chat" && task.threadId !== null && !isAssigned(task)) {
+      spoken.set(task.threadId, Math.max(task.ordinal, spoken.get(task.threadId) ?? 0));
+    }
+  }
   return tasks
     .filter(
       (task) =>
         task.status === "awaiting_approval" ||
-        (task.status === "done" && task.outcome === "needs_input" && !answered.has(task.id)),
+        (task.status === "done" &&
+          task.outcome === "needs_input" &&
+          !answered.has(task.id) &&
+          (task.threadId === null || (spoken.get(task.threadId) ?? 0) < task.ordinal) &&
+          (!isAssigned(task) || newest.get(task.botId) === task.ordinal)),
     )
     .toSorted((left, right) => left.ordinal - right.ordinal);
+}
+
+/**
+ * The requests waiting on the owner and nobody else. Shared by the sidebar, palette, home and
+ * notifications so they never disagree.
+ */
+export function pendingBotRequests(tasks: readonly BotTask[]): ReadonlyArray<BotTask> {
+  return openBotRequests(tasks).filter(
+    (task) => task.status === "awaiting_approval" || !isAssigned(task),
+  );
+}
+
+/** A bot asking its owner for one more bot. */
+export type BotHireRequest = BotSuggestion & { readonly hire: BotHire };
+
+export function openHireRequests(
+  suggestions: ReadonlyArray<BotSuggestion> = [],
+): ReadonlyArray<BotHireRequest> {
+  return suggestions.filter(
+    (suggestion): suggestion is BotHireRequest =>
+      suggestion.status === "pending" && suggestion.hire !== undefined,
+  );
 }
 
 export type BotWaitShell = Pick<
@@ -230,6 +284,7 @@ export function botActivity(
   botId?: BotId,
   /** The swarm this bot leads that is under way or waits for the owner. */
   swarm?: BotSwarmSignal,
+  suggestions?: ReadonlyArray<BotSuggestion>,
 ) {
   let latest: BotTask | null = null;
   let pending: BotTask | null = pendingBotRequests(tasks)[0] ?? null;
@@ -268,15 +323,18 @@ export function botActivity(
       }
     }
   }
+  const hire =
+    openHireRequests(suggestions).find((request) => request.botId === effectiveBotId) ?? null;
   return {
     latest,
     working: working || swarm !== undefined,
-    needsApproval: needsApproval || swarm?.phase === "approval",
+    needsApproval: needsApproval || swarm?.phase === "approval" || hire !== null,
     pending,
     pendingPermission,
     standaloneWait: standaloneWaits[0] ?? null,
     standaloneWaits,
     swarm: swarm ?? null,
+    hire,
   };
 }
 export type BotActivity = ReturnType<typeof botActivity>;

@@ -131,6 +131,7 @@ function MemberRequest({
     >
       <button
         type="button"
+        data-swarm-member={member.handle}
         onClick={() => onOpenPerson(member.handle)}
         className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md text-start text-xs outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
@@ -212,6 +213,7 @@ function TeamRow({
     <li className="min-w-0 list-none">
       <button
         type="button"
+        data-swarm-member={member.handle}
         onClick={() => onOpenPerson(member.handle)}
         style={botToneStyle(member.avatarHue)}
         className="bot-tone flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-start outline-hidden transition-colors duration-150 hover:bg-foreground/4 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none pointer-coarse:min-h-11"

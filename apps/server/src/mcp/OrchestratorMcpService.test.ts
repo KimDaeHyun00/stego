@@ -32,6 +32,7 @@ import {
   type OrchestrationV2StoredEvent,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
+  type OrchestratorMcpBotCreateInput,
 } from "@stego-dev/contracts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -4641,6 +4642,115 @@ describe("OrchestratorMcpService bots", () => {
         yield* Effect.repeat(send, { times: 7 });
         assert.strictEqual((yield* Effect.flip(send)).code, "bot_delegation_cycle");
       }).pipe(Effect.provide(layerBots));
+    }),
+  );
+
+  // A bot can only claim that the owner asked, so whose turn it is has to agree.
+  it.effect("adds a bot at once on the owner's word, and otherwise asks the owner", () =>
+    Effect.gen(function* () {
+      const shop = ProjectId.make("project:shop");
+      const blog = ProjectId.make("project:blog");
+      const roster = (
+        [
+          ["chief", ProjectId.make("project:scratch")],
+          ["master", shop],
+          ["teammate", shop],
+        ] as const
+      ).map(
+        ([role, projectId]) =>
+          ({ id: BotId.make(`bot:${role}`), name: role, role, projectId, archivedAt: null }) as Bot,
+      );
+      const done: Array<string> = [];
+      const layerBots = (delegated: boolean) =>
+        OrchestratorMcpService.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              NodeCrypto.layer,
+              ServerSettings.layerTest(),
+              Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+              Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+              Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+              Layer.mock(ProjectService.ProjectService)({
+                getById: (id) => Effect.succeedSome({ id, title: "Project" } as never),
+              }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              Layer.mock(BotService.BotService)({
+                list: () => Effect.succeed({ bots: roster }),
+                listTasks: ({ botId }) =>
+                  Effect.succeed({
+                    tasks: [
+                      {
+                        id: BotTaskId.make("task:1"),
+                        botId,
+                        threadId: ThreadId.make(`thread:${botId?.slice("bot:".length)}`),
+                        ordinal: 1,
+                        status: "active",
+                        kind: "chat",
+                        ...(delegated ? { delegatedByTaskId: BotTaskId.make("task:0") } : {}),
+                      } as BotTask,
+                    ],
+                  }),
+                create: (input) =>
+                  Effect.sync(() => {
+                    done.push(`create ${input.name} in ${input.projectId}`);
+                    return { bot: { ...roster[2], ...input, id: BotId.make("bot:new") } as Bot };
+                  }),
+                requestHire: ({ botId, hire }) =>
+                  Effect.sync(() => void done.push(`${botId} asks for ${hire.name}`)),
+              }),
+            ),
+          ),
+        );
+      const add = (
+        role: "chief" | "master" | "teammate",
+        input: Partial<OrchestratorMcpBotCreateInput>,
+        delegated = false,
+        thread = `thread:${role}`,
+      ) =>
+        Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          return yield* mcp.botCreate(
+            {
+              environmentId: EnvironmentId.make("environment:bots"),
+              requestNamespace: "bots",
+              thread: {
+                threadId: ThreadId.make(thread),
+                providerSessionId: "bots",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                botId: BotId.make(`bot:${role}`),
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration"]),
+              issuedAt: 1,
+            },
+            { name: "Ada", purpose: "Draws screens", requestedByOwner: true, ...input },
+          );
+        }).pipe(
+          Effect.match({ onFailure: ({ code }) => code, onSuccess: ({ status }) => status }),
+          Effect.provide(layerBots(delegated)),
+        );
+
+      assert.strictEqual(yield* add("chief", { projectId: blog }), "created");
+      assert.strictEqual(yield* add("master", {}), "created");
+      assert.strictEqual(yield* add("master", { name: "teammate" }), "exists");
+      assert.strictEqual(yield* add("master", { requestedByOwner: false }), "waiting_for_owner");
+      // The master's assignment is not the owner's word, whatever the captain claims.
+      assert.strictEqual(yield* add("master", { name: "Ben" }, true), "waiting_for_owner");
+      // A look-around scan reads what strangers wrote, and it runs while its owner is talking.
+      assert.strictEqual(yield* add("master", {}, false, "thread:scan"), "invalid_request");
+      assert.strictEqual(yield* add("chief", {}), "invalid_request");
+      assert.strictEqual(yield* add("master", { projectId: blog }), "capability_denied");
+      assert.strictEqual(yield* add("teammate", {}), "capability_denied");
+      assert.deepEqual(done, [
+        "create Ada in project:blog",
+        "create Ada in project:shop",
+        "bot:master asks for Ada",
+        "bot:master asks for Ben",
+      ]);
     }),
   );
 

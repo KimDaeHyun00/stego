@@ -34,8 +34,9 @@ import {
   getBotDraft,
   getBotKind,
   groupBotTasks,
+  openBotRequests,
+  openHireRequests,
   patchBotDraft,
-  pendingBotRequests,
   setBotKind,
   useBotOutgoing,
 } from "~/state/bots";
@@ -83,6 +84,7 @@ import {
 import { BotConversationIntro } from "./BotConversationIntro";
 import { BotDetailHeader, reportBotActionFailure, type BotSurface } from "./BotDetailHeader";
 import { BotEmptyConversation } from "./BotEmptyConversation";
+import { BotHireCard } from "./BotHireCard";
 import { BotLookAroundScanCard } from "./BotLookAroundScanCard";
 import { BotModelPicker } from "./BotModelPicker";
 import { BotPlanCard } from "./BotPlanCard";
@@ -93,6 +95,7 @@ import { BotRoutineOffer } from "./BotRoutineOffer";
 import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotSettingsSheet } from "./BotSettingsSheet";
 import { BotSwarmPanel } from "./BotSwarmPanel";
+import { BotTeamRequests } from "./BotTeamRequests";
 import { BotWorkPanel } from "./BotWorkPanel";
 import { rememberLastBotId, type BotsSearch } from "./BotsPage";
 import { CreateBotDialog } from "./CreateBotDialog";
@@ -104,6 +107,7 @@ import {
   rememberSelectedSwarmRunId,
 } from "./masterSwarm.logic";
 import { useBotDelivery } from "./useBotDelivery";
+import { useBotProjectName } from "./useBotProjectName";
 import { useBotProviders } from "./useBotProviders";
 
 function readRememberedSwarmBaseRef(environmentId: string, botId: string): string {
@@ -186,15 +190,14 @@ function SwarmWorkflowsDisabled({ environmentId }: { readonly environmentId: Env
           <EmptyDescription>
             {canWriteSettings ? (
               <T>
-                Master Swarm runs on Stego&apos;s background workflow engine to plan tasks, run
-                multiple agents in parallel, and resume across steps. It is currently off for this
-                server.
+                Swarms run on Stego&apos;s background workflow engine to plan tasks, run multiple
+                agents in parallel, and resume across steps. It is currently off for this server.
               </T>
             ) : (
               <T>
-                Master Swarm runs on Stego&apos;s background workflow engine to plan tasks, run
-                multiple agents in parallel, and resume across steps. Turn it on in Settings → Labs
-                → Workflows.
+                Swarms run on Stego&apos;s background workflow engine to plan tasks, run multiple
+                agents in parallel, and resume across steps. Turn it on in Settings → Labs →
+                Workflows.
               </T>
             )}
           </EmptyDescription>
@@ -477,7 +480,7 @@ export function BotDetailView({
   // target is never silently dropped: the draft survives aimed at a visibly closed door until
   // the owner cancels, because re-targeting it as a normal message would send the wrong words
   // to the wrong place.
-  const waitingRequests = pendingBotRequests(botTasks);
+  const waitingRequests = openBotRequests(botTasks);
   const replyTargetOpen =
     replyTarget !== null && waitingRequests.some((task) => task.id === replyTarget.id);
   const groups = groupBotTasks(botTasks);
@@ -534,6 +537,7 @@ export function BotDetailView({
     botRuntimeWaits(waitShells, environmentId),
     bot.id,
     swarmSignal,
+    tasksQuery.data?.suggestions,
   );
   const waitingScanShells = botStandaloneScanShells(
     allShells,
@@ -649,7 +653,7 @@ export function BotDetailView({
     if (!isMaster) {
       toastManager.add({
         type: "warning",
-        title: gt`Only a master bot can start a swarm.`,
+        title: gt`Only a captain can start a swarm.`,
       });
       return false;
     }
@@ -684,7 +688,7 @@ export function BotDetailView({
     if (bot.modelSelection === null || bot.modelSelection === undefined) {
       toastManager.add({
         type: "warning",
-        title: gt`The master bot needs a model selection. Pick a model, account pool, or fallback chain for this bot first.`,
+        title: gt`The captain needs a model selection. Pick a model, account pool, or fallback chain for this bot first.`,
       });
       return false;
     }
@@ -925,10 +929,8 @@ ${starter}`,
     }
   };
 
-  const workspaceLabel =
-    workspaceProject !== undefined && workspaceProject.isScratch !== true
-      ? workspaceProject.title
-      : gt`Personal workspace`;
+  const projectName = useBotProjectName(environmentId);
+  const workspaceLabel = bot.role === "chief" ? gt`All projects` : projectName(bot.projectId);
   const workspaceRoot =
     workspaceProject !== undefined && workspaceProject.isScratch !== true
       ? (workspaceProject.workspaceRoot ?? undefined)
@@ -1000,6 +1002,16 @@ ${starter}`,
       description: gt`The next message to ${{ bot: bot.name }} will open a clean thread.`,
     });
   };
+  const renderPlan = (task: BotTask) => (
+    <BotPlanCard
+      task={task}
+      deciding={decision?.taskId === task.id ? decision.kind : null}
+      canDecide={canOperate}
+      onApprove={(next, editedPlan) => void approve(next, editedPlan)}
+      onReject={(next) => void reject(next)}
+    />
+  );
+  const suggestions = tasksQuery.data?.suggestions ?? [];
   const recipe = recipeOfBot(bot, messages);
   const inlinePanelOpen = workKey !== null && isInlinePanel;
 
@@ -1140,15 +1152,7 @@ ${starter}`,
                   focusComposer();
                 }}
                 onDiscardUnsent={delivery.discard}
-                renderPlan={(task) => (
-                  <BotPlanCard
-                    task={task}
-                    deciding={decision?.taskId === task.id ? decision.kind : null}
-                    canDecide={canOperate}
-                    onApprove={(next, editedPlan) => void approve(next, editedPlan)}
-                    onReject={(next) => void reject(next)}
-                  />
-                )}
+                renderPlan={renderPlan}
               >
                 <BotConversationIntro bot={bot} />
               </BotConversation>
@@ -1222,6 +1226,29 @@ ${starter}`,
                     shell={shell}
                   />
                 ))}
+                {archived ? null : bot.role === "chief" ? (
+                  <BotTeamRequests
+                    environmentId={environmentId}
+                    chief={bot}
+                    bots={tasksQuery.data?.bots ?? []}
+                    tasks={tasksQuery.data?.tasks ?? []}
+                    suggestions={suggestions}
+                    canDecide={canOperate}
+                    renderPlan={renderPlan}
+                  />
+                ) : (
+                  openHireRequests(suggestions).map((request) =>
+                    request.botId === bot.id ? (
+                      <BotHireCard
+                        key={request.id}
+                        environmentId={environmentId}
+                        request={request}
+                        bot={bot}
+                        canDecide={canOperate}
+                      />
+                    ) : null,
+                  )
+                )}
                 {canWrite ? (
                   <BotRoutineOffer
                     environmentId={environmentId}

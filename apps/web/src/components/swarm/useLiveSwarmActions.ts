@@ -1,13 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AtomCommandResult } from "@stego-dev/client-runtime/state/runtime";
-import type { EnvironmentId, LiveSwarmId, ModelSelection } from "@stego-dev/contracts";
+import type { EnvironmentId, LiveSwarm, LiveSwarmId, ModelSelection } from "@stego-dev/contracts";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
+import { openContextMenu } from "~/contextMenuActions";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { reportBotActionFailure } from "../bots/BotDetailHeader";
+import { isRunning } from "./liveSwarm.logic";
 import { forgetSeenPosts } from "./swarmSeen";
 
 /** What the owner can do to a swarm and its members. Each one says so when it did not work. */
@@ -90,7 +92,7 @@ export function useLiveSwarmActions(environmentId: EnvironmentId, swarmId: LiveS
       ),
     retire: async (handle: string, name: string) =>
       (await confirmed(
-        gt`Take ${{ name }} off the team? Its work so far stays, and the master hands out what is left.`,
+        gt`Take ${{ name }} off the team? Its work so far stays, and the captain hands out what is left.`,
         gt`Take off the team`,
       )) &&
       run(
@@ -112,3 +114,47 @@ export function useLiveSwarmActions(environmentId: EnvironmentId, swarmId: LiveS
 }
 
 export type LiveSwarmActions = ReturnType<typeof useLiveSwarmActions>;
+
+/** What a right click on a swarm in a list offers: what the head of its page does. */
+export function useLiveSwarmMenu(
+  environmentId: EnvironmentId,
+  swarm: LiveSwarm,
+  onRemoved?: () => void,
+) {
+  const gt = useGT();
+  const actions = useLiveSwarmActions(environmentId, swarm.id);
+  const canPause = isRunning(swarm) || swarm.status === "awaiting_approval";
+  const disabled = actions.busy !== null || !actions.canOperate;
+  return (event: MouseEvent) =>
+    openContextMenu(event, [
+      ...(canPause
+        ? [
+            {
+              label: gt({ context: "button that halts a whole swarm" })`Pause`,
+              disabled,
+              run: () => void actions.stop(),
+            },
+          ]
+        : []),
+      ...(swarm.status === "stopped"
+        ? [
+            {
+              label: gt({ context: "button that lets a paused swarm go on" })`Go on`,
+              disabled,
+              run: () => void actions.resume(),
+            },
+          ]
+        : []),
+      {
+        label: gt({ context: "verb, remove for good" })`Delete`,
+        destructive: true,
+        // One at work has to be paused first.
+        disabled: disabled || canPause,
+        separatorBefore: canPause || swarm.status === "stopped",
+        run: () =>
+          void actions.remove(swarm.title).then((removed) => {
+            if (removed) onRemoved?.();
+          }),
+      },
+    ]);
+}

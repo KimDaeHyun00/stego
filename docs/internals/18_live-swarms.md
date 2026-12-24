@@ -1,6 +1,6 @@
 # Live swarms
 
-A live swarm is a team of agents on one board, led by a master bot. The
+A live swarm is a team of agents on one board, led by the [captain](./19_bots.md) of a project. The
 [user guide](../user/live-swarms.md) says what it does. This page says what has to stay true.
 
 ## Pieces
@@ -18,7 +18,7 @@ A live swarm is a team of agents on one board, led by a master bot. The
 
 ## A member is a thread
 
-Each member, and the master while it leads, has an ordinary thread that carries
+Each member, and the captain while it leads, has an ordinary thread that carries
 `swarm: { swarmId, handle }`. A swarm therefore runs on every provider that can call Stego's MCP tools,
 and no adapter knows about swarms. Do not add a swarm path to an adapter, and do not lean on a
 provider's own team feature: its members would be invisible to the board.
@@ -59,6 +59,6 @@ reset. Others hear of it only when neither helped.
 - The replay reads `moments`, one row for each change of state. A new state that should show in it has
   to be written as a moment.
 - [`SwarmStage`](../../apps/web/src/components/swarm/SwarmStage.tsx) also draws the start page's demo.
-  [React Flow](https://reactflow.dev) is only its canvas: `swarmLayout` decides where everyone stands
-  and how lines run. Its nodes carry their size and `handles`, because React Flow drops every line
+  [React Flow](https://reactflow.dev) is only its canvas (`Stage`, shared with the org chart of the
+  bots): `swarmLayout` decides where everyone stands and how lines run. Its nodes carry their size and `handles`, because React Flow drops every line
   while it measures a node again, and here they change several times a second.

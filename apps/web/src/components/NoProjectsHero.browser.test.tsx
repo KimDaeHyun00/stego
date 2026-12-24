@@ -50,6 +50,7 @@ function approvalEntry(): AgentInboxGroups["needsYou"][number] {
     environmentId,
     threadId: ThreadId.make("thread-approval"),
     provider: null,
+    projectCwd: null,
     title: "Approve deploy",
     context: "Main project",
     providerName: "Codex main",

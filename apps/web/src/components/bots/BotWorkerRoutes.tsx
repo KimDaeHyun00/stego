@@ -149,8 +149,8 @@ export function BotWorkerRoutes({
     <div className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
       <p className="text-xs leading-5 text-pretty text-muted-foreground">
         <T>
-          Lets the master planner assign jobs to different models, account pools, or fallback
-          chains. Active teammate bots in the same project with a model selection are also included
+          Lets the captain assign jobs to different models, account pools, or fallback chains.
+          Active teammate bots in the same project with a model selection are also included
           automatically.
         </T>
       </p>

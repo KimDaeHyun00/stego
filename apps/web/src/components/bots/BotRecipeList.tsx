@@ -17,6 +17,7 @@ import { BotAvatar } from "./BotAvatar";
 import {
   BOT_RECIPE_GROUPS,
   BOT_TEAM_RECIPES,
+  CHIEF_RECIPE,
   MASTER_RECIPE,
   type BotRecipe,
   type BotTeamRecipe,
@@ -32,7 +33,7 @@ export function BotTeamFaces({
   className,
 }: {
   readonly team: BotTeamRecipe;
-  /** The project has no master yet, so one joins. */
+  /** The project has no captain yet, so one joins. */
   readonly withMaster: boolean;
   readonly className: string;
 }) {
@@ -63,12 +64,14 @@ function EntryIcon({ icon: Icon }: { readonly icon: LucideIcon }) {
 /** What a new bot can start from: nothing, a recommended bot, or a team of them. */
 export function BotRecipeList({
   value,
+  offersChief,
   teamsNeedMaster,
   compact,
   disabled,
   onChange,
 }: {
   readonly value: string;
+  readonly offersChief: boolean;
   readonly teamsNeedMaster: boolean;
   /** One control in place of the list, where there is no room beside the form. */
   readonly compact: boolean;
@@ -96,6 +99,7 @@ export function BotRecipeList({
           name: gt`Make your own`,
           mark: <EntryIcon icon={PlusIcon} />,
         },
+        ...(offersChief ? [recipeEntry(CHIEF_RECIPE)] : []),
         recipeEntry(MASTER_RECIPE),
       ],
     },

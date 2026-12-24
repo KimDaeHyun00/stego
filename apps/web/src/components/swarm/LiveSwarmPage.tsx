@@ -1,5 +1,10 @@
 import type { LiveSwarmView } from "@stego-dev/client-runtime/state/live-swarms";
-import type { EnvironmentId, LiveSwarm, LiveSwarmId } from "@stego-dev/contracts";
+import {
+  LIVE_SWARM_LEAD,
+  type EnvironmentId,
+  type LiveSwarm,
+  type LiveSwarmId,
+} from "@stego-dev/contracts";
 import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import { part, plural, T, useGT, useMessages } from "gt-react";
 import {
@@ -12,9 +17,19 @@ import {
   UsersRoundIcon,
   WaypointsIcon,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { flushSync } from "react-dom";
 
+import { openContextMenu } from "~/contextMenuActions";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
@@ -282,6 +297,41 @@ function LoadedSwarm({
     showTab("board");
   };
 
+  /** The same for a member's row, its card in the graph and its place in the overview. */
+  const openMemberMenu = (event: MouseEvent<HTMLElement>) => {
+    const card = (event.target as Element).closest<HTMLElement>("[data-swarm-member]");
+    const member = shown.members.find(({ handle }) => handle === card?.dataset.swarmMember);
+    if (member === undefined) return;
+    const { handle, name, state } = member;
+    const present = member.retiredAt === null;
+    const disabled = actions.busy !== null;
+    openContextMenu(event, [
+      ...(actions.canOperate && present
+        ? [
+            {
+              label: gt({ context: "verb, send a message to a swarm member" })`Write`,
+              run: () => writeTo(handle),
+            },
+          ]
+        : []),
+      { label: gt`Show its posts`, run: () => showPostsOf(handle) },
+      ...(actions.canOperate && (state === "working" || state === "needs_owner")
+        ? [{ label: gt`Stop`, disabled, run: () => void actions.interrupt(handle) }]
+        : []),
+      ...(actions.canOperate && present && handle !== LIVE_SWARM_LEAD
+        ? [
+            {
+              label: gt`Take off the team`,
+              destructive: true,
+              disabled,
+              separatorBefore: true,
+              run: () => void actions.retire(handle, name),
+            },
+          ]
+        : []),
+    ]);
+  };
+
   const { active: panelMotion, durationMs } = usePanelAnimationSettings();
   const wanted = members.some((member) => member.handle === pickedHandle) ? pickedHandle : null;
   const { value: shownHandle } = usePanelPresence(
@@ -338,7 +388,10 @@ function LoadedSwarm({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-      <div className="@container/swarm flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        className="@container/swarm flex min-h-0 min-w-0 flex-1 flex-col"
+        onContextMenu={openMemberMenu}
+      >
         <header className="flex shrink-0 flex-col gap-3 border-b border-border/60 px-4 pt-3 pb-2.5 sm:px-6">
           <PageHeading
             swarm={swarm}

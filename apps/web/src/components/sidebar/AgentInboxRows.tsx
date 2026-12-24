@@ -1,13 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import { useGT, useMessages } from "gt-react";
 import { MessageSquareTextIcon } from "lucide-react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEventHandler } from "react";
 
+import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useListMotion } from "~/hooks/useListMotion";
+import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { cn } from "~/lib/utils";
 import { formatCompactRelativeTime } from "../../timestampFormat";
 import { BotAvatar } from "../bots/BotAvatar";
 import { botToneStyle } from "../bots/BotMessage";
 import { compactBotPreviewText } from "../bots/BotStatus.logic";
+import { useBotTaskMenu } from "../bots/useBotTaskMenu";
+import { canShareWithGuestAtom } from "../chat/guestShareAvailability";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
@@ -86,6 +92,11 @@ export function inboxStateLabel(gt: GT, state: AgentInboxRowState): string {
   }
 }
 
+export function inboxTitle(gt: GT, entry: AgentInboxEntry): string {
+  if (entry.kind === "bot-task" && entry.hires) return gt`Wants to add ${{ bot: entry.title }}`;
+  return entry.title || gt`Untitled thread`;
+}
+
 export function AgentInboxStateMark({
   state,
   className,
@@ -146,18 +157,21 @@ function rowKeyboardHandler(event: ReactKeyboardEvent<HTMLButtonElement>) {
   moveRowFocus(event.currentTarget, event.key);
 }
 
+interface RowProps<Entry extends AgentInboxEntry = AgentInboxEntry> {
+  readonly entry: Entry;
+  readonly nowMs: number;
+  readonly onOpen: (entry: AgentInboxEntry) => void;
+}
+
 function AgentInboxRow({
   entry,
   nowMs,
   onOpen,
-}: {
-  readonly entry: AgentInboxEntry;
-  readonly nowMs: number;
-  readonly onOpen: (entry: AgentInboxEntry) => void;
-}) {
+  onContextMenu,
+}: RowProps & { readonly onContextMenu: MouseEventHandler }) {
   const gt = useGT();
   const messages = useMessages();
-  const title = entry.title || gt`Untitled thread`;
+  const title = inboxTitle(gt, entry);
   const status = inboxStateLabel(gt, entry.state);
   const tone = inboxTone(entry.state);
   const details = [entry.context, entry.providerName, entry.environmentLabel].filter(
@@ -175,6 +189,7 @@ function AgentInboxRow({
       )}
       data-agent-inbox-row=""
       onClick={() => onOpen(entry)}
+      onContextMenu={onContextMenu}
       onKeyDown={rowKeyboardHandler}
       style={entry.kind === "bot-task" ? botToneStyle(entry.avatarHue) : undefined}
       type="button"
@@ -211,6 +226,32 @@ function AgentInboxRow({
   );
 }
 
+/** A thread's row offers what the thread offers in the sidebar. */
+function ThreadInboxRow(props: RowProps<Extract<AgentInboxEntry, { readonly kind: "thread" }>>) {
+  const { environmentId, projectCwd, threadId } = props.entry;
+  const { openMenu } = useThreadActionMenu({
+    threadRef: scopeThreadRef(environmentId, threadId),
+    projectCwd,
+    canShareWithGuest: useAtomValue(canShareWithGuestAtom(environmentId)),
+  });
+  return (
+    <AgentInboxRow
+      {...props}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        openMenu({ x: event.clientX, y: event.clientY }, contextMenuSourceOf(event));
+      }}
+    />
+  );
+}
+
+/** A bot's row offers what its task offers in the task list. */
+function BotInboxRow(props: RowProps<Extract<AgentInboxEntry, { readonly kind: "bot-task" }>>) {
+  const { environmentId, task } = props.entry;
+  const { openMenu } = useBotTaskMenu(environmentId);
+  return <AgentInboxRow {...props} onContextMenu={(event) => task && openMenu(task, event)} />;
+}
+
 /** Rows follow each other in as the inbox opens, then glide when one is settled elsewhere. */
 export function AgentInboxRows({
   entries,
@@ -230,7 +271,11 @@ export function AgentInboxRows({
           style={{ transitionDelay: `${Math.min(index, 6) * 40}ms` }}
           className="list-none transition-[opacity,translate] duration-400 ease-spring starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none"
         >
-          <AgentInboxRow entry={entry} nowMs={nowMs} onOpen={onOpen} />
+          {entry.kind === "thread" ? (
+            <ThreadInboxRow entry={entry} nowMs={nowMs} onOpen={onOpen} />
+          ) : (
+            <BotInboxRow entry={entry} nowMs={nowMs} onOpen={onOpen} />
+          )}
         </li>
       ))}
     </ul>

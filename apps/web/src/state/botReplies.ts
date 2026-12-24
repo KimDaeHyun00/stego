@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { useEffect } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { isAssigned } from "./bots";
 
 const SeenReplies = Schema.Struct({
   /** Replies from before this device first kept track are history, not news. */
@@ -44,7 +45,10 @@ export function countUnreadReplies(
   seen: SeenReplies,
   botId: BotId,
 ): number {
-  return countRepliesSince(tasks, seen.bots[botId] ?? seen.since);
+  return countRepliesSince(
+    tasks.filter((task) => !isAssigned(task)),
+    seen.bots[botId] ?? seen.since,
+  );
 }
 
 /** Marks a bot's replies read while its conversation is on screen in a visible window. */

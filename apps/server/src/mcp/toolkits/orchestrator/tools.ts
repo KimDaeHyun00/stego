@@ -1,4 +1,6 @@
 import {
+  OrchestratorMcpBotCreateInput,
+  OrchestratorMcpBotCreateResult,
   OrchestratorMcpBotListInput,
   OrchestratorMcpBotListResult,
   OrchestratorMcpBotSendInput,
@@ -139,7 +141,7 @@ const TaskCancelTool = Tool.make("task_cancel", {
 
 const BotListTool = Tool.make("bot_list", {
   description:
-    "List your project's teammate bots: name, role, purpose, availability. Call before `bot_send` and pick the bot whose purpose fits the work. Your own entry shows whether you are the master.",
+    "List the bots you can hand work to: name, role, purpose, project, availability. Call before `bot_send` and pick the bot whose purpose fits the work. A captain leads its project's teammates, the master leads the captains. You are listed too.",
   parameters: OrchestratorMcpBotListInput,
   success: OrchestratorMcpBotListResult,
   failure: OrchestratorMcpFailure,
@@ -180,6 +182,20 @@ const BotTasksTool = Tool.make("bot_tasks", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+const BotCreateTool = Tool.make("bot_create", {
+  description:
+    "Add a bot to a project, on the AI of your choice. A bot added to a project without a captain becomes its captain, later ones join its team, so add the captain first. When the owner asked for the bot it exists at once. Otherwise the owner gets a request with your `reason`, and the answer reaches you as a queued message.",
+  parameters: OrchestratorMcpBotCreateInput,
+  success: OrchestratorMcpBotCreateResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Add a bot")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyLeadBots);
 
 const WorkflowStopTool = Tool.make("stego_workflow_stop", {
   description:
@@ -439,6 +455,7 @@ export const OrchestratorToolkit = Toolkit.make(
   BotListTool,
   BotSendTool,
   BotTasksTool,
+  BotCreateTool,
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,

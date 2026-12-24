@@ -33,7 +33,9 @@ export function useAgentInboxGroups(): AgentInboxGroups {
     const result = snapshotResults[index];
     if (result === undefined) return [];
     const snapshot = AsyncResult.getOrElse(result, () => null);
-    return snapshot === null ? [] : [{ environmentId, bots: snapshot.bots, tasks: snapshot.tasks }];
+    if (snapshot === null) return [];
+    const { bots, suggestions, tasks } = snapshot;
+    return [{ environmentId, bots, suggestions, tasks }];
   });
 
   const environmentLabels = new Map<EnvironmentId, string>();

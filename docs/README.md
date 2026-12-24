@@ -62,6 +62,7 @@ anything.
 - [16 · Performance regression checks](./internals/16_performance-regressions.md)
 - [17 · Scripts](./internals/17_scripts.md)
 - [18 · Live swarms](./internals/18_live-swarms.md)
+- [19 · Bots that lead bots](./internals/19_bots.md)
 
 ### Runbooks
 

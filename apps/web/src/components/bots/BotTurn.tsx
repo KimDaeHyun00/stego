@@ -269,7 +269,7 @@ export function BotTurn({
             </span>
           </span>
           {onRetry === undefined && openWork === undefined ? null : (
-            <span className="flex flex-wrap items-center gap-1.5 ps-6">
+            <span data-message-actions="" className="flex flex-wrap items-center gap-1.5 ps-6">
               {onRetry === undefined ? null : (
                 <Button variant="outline" size="xs" onClick={() => onRetry(task)}>
                   <T>Try again</T>

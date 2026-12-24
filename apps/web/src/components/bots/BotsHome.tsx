@@ -11,9 +11,8 @@ import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
-import { botActivity, botRuntimeWaits } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
-import { botSwarmSignals, useEnvironmentLiveSwarms } from "~/state/liveSwarms";
+import { useEnvironmentLiveSwarms } from "~/state/liveSwarms";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import { HomeHorizon } from "../HomeBackdrop";
 import { LoadingNote } from "../LoadingNote";
@@ -28,7 +27,9 @@ import { botLine } from "./botRecipes";
 import { buildHomeBoard } from "./BotsHome.logic";
 import { readLastBotId, rememberLastBotId } from "./BotsPage";
 import { BotTeamPicker } from "./BotTeamPicker";
+import { inTreeOrder } from "./botTree";
 import { rememberBotDetailSurface } from "./masterSwarm.logic";
+import { useBotActivities } from "./useBotActivities";
 
 const columnClassName =
   "isolate mx-auto flex w-full max-w-3xl flex-col gap-8 px-3 pt-8 pb-10 sm:px-5 sm:pt-20";
@@ -78,28 +79,11 @@ export function BotsHome({
   const shells = useQuietThreadShells();
   const swarms = useEnvironmentLiveSwarms(environmentId);
 
-  const team = bots
-    .filter((bot) => bot.archivedAt === null)
-    .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1));
+  const team = inTreeOrder(bots.filter((bot) => bot.archivedAt === null));
   const teamIds = new Set(team.map((bot) => bot.id));
   const botsById = new Map(bots.map((bot) => [bot.id, bot] as const));
-  const waits = botRuntimeWaits(shells, environmentId);
-  const swarmSignals = botSwarmSignals(swarms);
-  const activityByBotId = new Map(
-    team.map(
-      (bot) =>
-        [
-          bot.id,
-          botActivity(
-            tasks.filter((task) => task.botId === bot.id),
-            waits,
-            bot.id,
-            swarmSignals.get(bot.id),
-          ),
-        ] as const,
-    ),
-  );
-  const board = buildHomeBoard({ bots, tasks, shells, swarms, environmentId });
+  const activityByBotId = useBotActivities({ environmentId, bots: team, tasks, suggestions });
+  const board = buildHomeBoard({ bots, tasks, suggestions, shells, swarms, environmentId });
 
   const [chosenBotId, setChosenBotId] = useState(() => readLastBotId(environmentId));
   const picked = team.find((bot) => bot.id === chosenBotId) ?? team[0] ?? null;

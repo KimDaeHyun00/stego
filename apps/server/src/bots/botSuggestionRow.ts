@@ -2,7 +2,7 @@
 // BotService (subscription snapshots) so the two never drift on what a stored suggestion means.
 // The snapshot reader cannot depend on the look-around service — the service depends on it for
 // enqueueing started work.
-import { BotError, BotSuggestion } from "@stego-dev/contracts";
+import { BotError, BotHire, BotSuggestion } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -13,6 +13,7 @@ export interface BotSuggestionRow {
   readonly why: string;
   readonly ask: string;
   readonly link: string | null;
+  readonly hire_json: string | null;
   readonly status: string;
   readonly created_at: string;
   readonly decided_at: string | null;
@@ -25,12 +26,15 @@ export const BOT_SUGGESTION_COLUMNS = `
   why,
   ask,
   link,
+  hire_json,
   status,
   created_at,
   decided_at
 `;
 
 const decodeSuggestion = Schema.decodeUnknownEffect(BotSuggestion);
+export const BotHireJson = Schema.fromJsonString(BotHire);
+const decodeHireJson = Schema.decodeUnknownEffect(BotHireJson);
 
 export const decodeBotSuggestionRow = Effect.fnUntraced(
   function* (row: BotSuggestionRow) {
@@ -41,6 +45,7 @@ export const decodeBotSuggestionRow = Effect.fnUntraced(
       why: row.why,
       ask: row.ask,
       link: row.link,
+      ...(row.hire_json === null ? {} : { hire: yield* decodeHireJson(row.hire_json) }),
       status: row.status,
       createdAt: row.created_at,
       decidedAt: row.decided_at,

@@ -104,7 +104,7 @@ export function NewBotTeam({
       </div>
       <p className="px-1 text-xs leading-5 text-pretty text-muted-foreground">
         <T>
-          Give the master a goal and it hands the pieces to the others. A lit time means the bot
+          Give the captain a goal and it hands the pieces to the others. A lit time means the bot
           starts by itself then; turn on the others once you have seen them work.
         </T>
       </p>

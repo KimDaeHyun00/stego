@@ -310,6 +310,7 @@ export function BotSwarmPanel({
           style={wide ? { width: SWARM_LIST_WIDTH } : undefined}
         >
           <BotSwarmRunList
+            environmentId={environmentId}
             entries={entries}
             questions={questions}
             botName={bot.name}
@@ -323,6 +324,11 @@ export function BotSwarmPanel({
             }}
             onSelect={open}
             onNew={() => open(NEW_SWARM_KEY)}
+            onRemoved={(key) => {
+              if (key !== page) return;
+              pick(null);
+              if (asked !== null) onAsk(null, null);
+            }}
           />
         </div>
       ) : null}

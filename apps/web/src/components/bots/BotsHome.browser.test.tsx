@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { SidebarProvider } from "../ui/sidebar";
 import { BotsHome } from "./BotsHome";
 
 vi.mock("~/state/entities", () => ({
@@ -59,14 +60,16 @@ function makeBot(name: string): Bot {
 function renderHome(names: ReadonlyArray<string>) {
   localStorage.clear();
   return render(
-    <div className="flex min-h-screen flex-col">
-      <BotsHome
-        environmentId={environmentId}
-        bots={names.map(makeBot)}
-        tasks={[]}
-        suggestions={[]}
-      />
-    </div>,
+    <SidebarProvider>
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <BotsHome
+          environmentId={environmentId}
+          bots={names.map(makeBot)}
+          tasks={[]}
+          suggestions={[]}
+        />
+      </div>
+    </SidebarProvider>,
     { router: "/bots" },
   );
 }

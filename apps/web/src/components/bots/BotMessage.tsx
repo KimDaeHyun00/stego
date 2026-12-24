@@ -3,6 +3,7 @@ import { useGT, useMessages } from "gt-react";
 import type { LucideIcon } from "lucide-react";
 import { useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
+import { openMessageMenu } from "~/contextMenuActions";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
@@ -98,6 +99,7 @@ export function BotTurnFrame({
     <div
       className="bot-tone group/message grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5"
       style={botToneStyle(bot.avatarHue)}
+      onContextMenu={(event) => openMessageMenu(event)}
     >
       <span className={cn("origin-bottom starting:scale-50", arriveClassName)}>
         <BotAvatar
@@ -129,6 +131,7 @@ export function MessageActions({
 }: ComponentProps<"div"> & { readonly pinned?: boolean }) {
   return (
     <div
+      data-message-actions=""
       className={cn(
         "flex shrink-0 items-center gap-0.5 transition-opacity duration-150 motion-reduce:transition-none",
         !pinned &&
@@ -157,6 +160,7 @@ export function MessageAction({
         <Button
           size="icon-xs"
           variant="ghost-muted"
+          data-message-actions=""
           aria-label={label}
           disabled={disabled}
           onClick={(event) => onClick(event.currentTarget)}

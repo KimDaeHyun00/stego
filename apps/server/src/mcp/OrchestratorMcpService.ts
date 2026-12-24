@@ -16,9 +16,12 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
+  BOT_SUGGESTION_WHY_MAX_LENGTH,
   BotId,
   type BotTask,
   ORCHESTRATOR_MCP_BOT_SEND_NEXT,
+  type OrchestratorMcpBotCreateInput,
+  type OrchestratorMcpBotCreateResult,
   type OrchestratorMcpBotListResult,
   type OrchestratorMcpBotSendInput,
   type OrchestratorMcpBotSendResult,
@@ -122,6 +125,8 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
+import { BOT_ROLE_TITLE } from "../bots/botPreamble.ts";
+import { botReaches } from "../bots/botReach.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
@@ -241,6 +246,10 @@ export interface OrchestratorMcpServiceShape {
   readonly botTasks: (
     scope: McpInvocationScope,
   ) => Effect.Effect<OrchestratorMcpBotTasksResult, OrchestratorMcpFailure>;
+  readonly botCreate: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpBotCreateInput,
+  ) => Effect.Effect<OrchestratorMcpBotCreateResult, OrchestratorMcpFailure>;
   readonly createThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpCreateThreadsInput,
@@ -2648,13 +2657,16 @@ const make = Effect.gen(function* () {
   });
 
   // The task whose turn is calling right now: at most one planning or active task can occupy a
-  // bot's serial slot, and a tool call only happens while its own turn is running.
+  // bot's serial slot. A look-around scan runs beside it in a thread of its own, and carries none.
   const callingBotTask = Effect.fn("OrchestratorMcpService.callingBotTask")(function* (
+    scope: McpInvocationScope,
     botId: BotId,
   ) {
     const { tasks } = yield* bots.listTasks({ botId }).pipe(Effect.mapError(botFailure));
     const occupying = tasks.filter(
-      (task) => task.status === "planning" || task.status === "active",
+      (task) =>
+        (task.status === "planning" || task.status === "active") &&
+        (task.threadId ?? scope.thread?.threadId) === scope.thread?.threadId,
     );
     return occupying.sort((a, b) => b.ordinal - a.ordinal)[0];
   });
@@ -2673,16 +2685,26 @@ const make = Effect.gen(function* () {
           )
           .map((task) => task.botId),
       );
+      const reachable = roster.filter(
+        (bot) => bot.archivedAt === null && (bot.id === callerBot.id || botReaches(callerBot, bot)),
+      );
+      const shells = yield* projects
+        .listShells({ projectIds: [...new Set(reachable.map((bot) => bot.projectId))] })
+        .pipe(Effect.mapError(botFailure));
+      const titles = new Map(shells.map((project) => [project.id, project.title]));
       return {
-        bots: roster
-          .filter((bot) => bot.projectId === callerBot.projectId && bot.archivedAt === null)
-          .map((bot) => ({
+        bots: reachable.map((bot) => {
+          const project = titles.get(bot.projectId);
+          return {
             botId: bot.id,
             name: bot.name,
-            role: bot.role,
+            role: BOT_ROLE_TITLE[bot.role],
             purpose: bot.purpose,
+            projectId: bot.projectId,
+            ...(project === undefined || bot.role === "chief" ? {} : { project }),
             availability: busy.has(bot.id) ? ("busy" as const) : ("available" as const),
-          })),
+          };
+        }),
       } satisfies OrchestratorMcpBotListResult;
     }),
 
@@ -2694,7 +2716,7 @@ const make = Effect.gen(function* () {
           "You cannot delegate to yourself. Do the work in this turn, or pick a teammate from bot_list.",
         );
       }
-      const sourceTask = yield* callingBotTask(callerBot.id);
+      const sourceTask = yield* callingBotTask(scope, callerBot.id);
       if (sourceTask === undefined) {
         return yield* failure(
           "invalid_request",
@@ -2720,17 +2742,21 @@ const make = Effect.gen(function* () {
       const { tasks: allTasks } = yield* bots.listTasks({}).pipe(Effect.mapError(botFailure));
       const byId = new Map(allTasks.map((task) => [task.id, task]));
       const chainBotIds = new Set<string>([callerBot.id]);
-      let cursor = sourceTask.delegatedByTaskId;
+      // A turn that carries an assignment on is as much below whoever assigned it as the first.
+      const assignedBy = (task: BotTask) =>
+        (task.continuesTaskId === undefined ? task : byId.get(task.continuesTaskId))
+          ?.delegatedByTaskId;
+      let cursor = assignedBy(sourceTask);
       while (cursor !== undefined) {
         const link: BotTask | undefined = byId.get(cursor);
         if (link === undefined || chainBotIds.has(link.botId)) break;
         chainBotIds.add(link.botId);
-        cursor = link.delegatedByTaskId;
+        cursor = assignedBy(link);
       }
       if (chainBotIds.has(target.id)) {
         return yield* failure(
           "bot_delegation_cycle",
-          `${target.name} is already upstream of this work, so delegating back to it would circle. Answer upstream yourself or pick a teammate outside the chain.`,
+          `${target.name} is already upstream of this work, so delegating back to it would circle. Your result reports back to it once this work ends; or pick a teammate outside the chain.`,
         );
       }
       // The check above stops at a report, so a teammate can be asked for another round. Counting
@@ -2753,7 +2779,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
       const widenedAccess = widenedMcpServerAccess(
-        resolveProjectSettings(settings, callerBot.projectId).settings.mcpServers,
+        resolveProjectSettings(settings, target.projectId).settings.mcpServers,
         callerBot.id,
         target.id,
       );
@@ -2796,6 +2822,12 @@ const make = Effect.gen(function* () {
           .filter((task) => task.reportForTaskId !== undefined)
           .map((task) => task.reportForTaskId),
       );
+      // An assignment is where its last turn is, and a bot's own tasks come in order.
+      const latestTurn = new Map(
+        allTasks.flatMap((task) =>
+          task.continuesTaskId === undefined ? [] : [[task.continuesTaskId, task] as const],
+        ),
+      );
       const nameOf = new Map(roster.map((bot) => [bot.id, bot.name]));
       const delegated = allTasks
         .filter((task) => task.delegatedByTaskId !== undefined && mine.has(task.delegatedByTaskId))
@@ -2803,11 +2835,12 @@ const make = Effect.gen(function* () {
         .slice(0, 20);
       return {
         tasks: delegated.map((task) => {
+          const turn = latestTurn.get(task.id) ?? task;
           const terminal =
-            task.status === "done" || task.status === "failed" || task.status === "cancelled";
+            turn.status === "done" || turn.status === "failed" || turn.status === "cancelled";
           const summary =
-            task.outcomeDetail?.summary ??
-            (task.kind === "chat" && task.status === "done" ? (task.replyExcerpt ?? null) : null);
+            turn.outcomeDetail?.summary ??
+            (turn.kind === "chat" && turn.status === "done" ? (turn.replyExcerpt ?? null) : null);
           return {
             taskId: task.id,
             botId: task.botId,
@@ -2815,12 +2848,124 @@ const make = Effect.gen(function* () {
             ordinal: task.ordinal,
             promptExcerpt:
               task.prompt.length <= 120 ? task.prompt : `${task.prompt.slice(0, 120)}…`,
-            status: task.status,
+            status: turn.status,
             outcomeSummary: terminal ? summary : null,
-            reportPending: !terminal || !reportedIds.has(task.id),
+            reportPending: !terminal || !reportedIds.has(turn.id),
           };
         }),
       } satisfies OrchestratorMcpBotTasksResult;
+    }),
+
+    botCreate: Effect.fn("OrchestratorMcpService.botCreate")(function* (scope, input) {
+      const { callerBot, roster } = yield* requireBotCaller(scope);
+      if (callerBot.role === "teammate") {
+        return yield* failure(
+          "capability_denied",
+          "Only the master and the captains add bots. Tell your captain what the team is missing.",
+        );
+      }
+      const projectId =
+        input.projectId ?? (callerBot.role === "chief" ? undefined : callerBot.projectId);
+      if (projectId === undefined) {
+        return yield* failure(
+          "invalid_request",
+          "Pass the projectId the bot is for. stego_project_list has them.",
+        );
+      }
+      if (callerBot.role === "master" && projectId !== callerBot.projectId) {
+        return yield* failure(
+          "capability_denied",
+          "A captain adds bots to its own project only. The master adds them elsewhere.",
+        );
+      }
+      const project = yield* requireProject(projectId);
+      const sourceTask = yield* callingBotTask(scope, callerBot.id);
+      if (sourceTask === undefined) {
+        return yield* failure(
+          "invalid_request",
+          "No running task of yours carries this call. Retry from the work itself.",
+        );
+      }
+      // The name is what makes a retried call find the bot it already added.
+      const existing = roster.find(
+        (bot) => bot.archivedAt === null && bot.projectId === projectId && bot.name === input.name,
+      );
+      if (existing !== undefined) {
+        return {
+          status: "exists",
+          botId: existing.id,
+          role: BOT_ROLE_TITLE[existing.role],
+          next: `${project.title} already has a bot with this name. Work with that one, or pick another name.`,
+        } satisfies OrchestratorMcpBotCreateResult;
+      }
+      let modelSelection: ModelSelection | null = null;
+      if (input.target !== undefined) {
+        const { parent } = yield* loadCaller(scope, []);
+        if (parent === undefined) {
+          return yield* failure("parent_not_active", "The calling thread is no longer available.");
+        }
+        // Resolved as if the call came from the bot's own project, whose settings it runs under.
+        const target = yield* resolveTargetRechecking({
+          parent: { thread: { ...parent.thread, projectId } },
+          target: input.target,
+          providers: yield* loadProviders,
+          cwd: undefined,
+        });
+        const enabled = yield* threadManagement.isProviderInstanceEnabledForProject({
+          projectId,
+          instanceId: target.modelSelection.instanceId,
+        });
+        if (!enabled) {
+          return yield* failure(
+            "provider_unavailable",
+            `${target.modelSelection.instanceId} is turned off for ${project.title}. Pick another AI, or ask the owner to turn it on.`,
+          );
+        }
+        modelSelection = target.modelSelection;
+      }
+      const ownersTurn =
+        sourceTask.delegatedByTaskId === undefined &&
+        sourceTask.reportForTaskId === undefined &&
+        sourceTask.kind !== "review";
+      if (input.requestedByOwner && ownersTurn) {
+        const { bot } = yield* bots
+          .create({
+            name: input.name,
+            purpose: input.purpose,
+            projectId,
+            ...(modelSelection === null ? {} : { modelSelection }),
+            runtimeMode: callerBot.runtimeMode,
+          })
+          .pipe(Effect.mapError(botFailure));
+        return {
+          status: "created",
+          botId: bot.id,
+          role: BOT_ROLE_TITLE[bot.role],
+          next:
+            bot.role === "master"
+              ? `It is the captain of ${project.title} now. Hand it work with bot_send, and tell the owner it is there.`
+              : `It joined the bots of ${project.title}. Hand it work with bot_send, and tell the owner it is there.`,
+        } satisfies OrchestratorMcpBotCreateResult;
+      }
+      yield* bots
+        .requestHire({
+          botId: callerBot.id,
+          hire: {
+            name: input.name,
+            purpose: input.purpose,
+            projectId,
+            modelSelection,
+            forTaskId: sourceTask.id,
+          },
+          reason: input.reason ?? input.purpose.slice(0, BOT_SUGGESTION_WHY_MAX_LENGTH),
+        })
+        .pipe(Effect.mapError(botFailure));
+      return {
+        status: "waiting_for_owner",
+        botId: null,
+        role: null,
+        next: 'The owner has your request, and the answer reaches you as a queued message, so do not ask again or end with "needs_input" for it. Go on with what does not need this bot, then end your turn.',
+      } satisfies OrchestratorMcpBotCreateResult;
     }),
 
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {

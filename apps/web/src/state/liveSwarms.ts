@@ -31,9 +31,7 @@ export const environmentLiveSwarmsAtom = Atom.family((environmentId: Environment
   }).pipe(Atom.withLabel("web-live-swarms:environment")),
 );
 
-export function botSwarmSignals(
-  swarms: ReadonlyArray<LiveSwarm>,
-): ReadonlyMap<string, BotSwarmSignal> {
+function botSwarmSignals(swarms: ReadonlyArray<LiveSwarm>): ReadonlyMap<string, BotSwarmSignal> {
   const signals = new Map<string, BotSwarmSignal>();
   for (const swarm of swarms) {
     const phase = liveSwarmPhase(swarm);

@@ -2,6 +2,7 @@ import {
   type AgentFeedbackMode,
   type AuthMcpClientAccess,
   type BotId,
+  type BotRole,
   type EnvironmentId,
   LIVE_SWARM_LEAD,
   type LiveSwarmThreadMember,
@@ -183,8 +184,8 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
-  /** Whether the calling thread's bot is its project's master; `/mcp` reads it per request. */
-  readonly masterBot?: boolean;
+  /** The role of the calling thread's bot; `/mcp` reads it per request. */
+  readonly botRole?: BotRole;
   /** Set from `stego-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -241,7 +242,11 @@ export const hiddenFromNonBotThreads = (): boolean => {
 
 /** `McpSchema.EnabledWhen` for tools of a master bot outside its swarms. The handler checks again. */
 export const onlySwarmMasters = (): boolean =>
-  hiddenFromNonBotThreads() && callingScope()?.masterBot === true;
+  hiddenFromNonBotThreads() && callingScope()?.botRole === "master";
+
+/** `McpSchema.EnabledWhen` for tools of the bots that lead others. The handler checks again. */
+export const onlyLeadBots = (): boolean =>
+  onlySwarmMasters() || (hiddenFromNonBotThreads() && callingScope()?.botRole === "chief");
 
 /** `McpSchema.EnabledWhen` for tools of everyone in a swarm. */
 export const onlySwarmMembers = (): boolean => callingScope()?.thread?.swarm !== undefined;

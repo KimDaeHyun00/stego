@@ -341,7 +341,7 @@ describe("SidebarBotsSection", () => {
     }
   });
 
-  it("renders consistent status dots and master badges in BotSidebar and GlobalNavigationRail", async () => {
+  it("renders consistent status dots and captain badges in BotSidebar and GlobalNavigationRail", async () => {
     const masterBot = makeBot({
       id: "bot-master",
       name: "Conductor",
@@ -386,9 +386,9 @@ describe("SidebarBotsSection", () => {
     // A working bot types; its row says what it is working on.
     await expect.element(workerRow.getByText("Run checks")).toBeVisible();
 
-    const masterRow = screen.getByRole("button", { name: "Conductor, master" });
+    const masterRow = screen.getByRole("button", { name: "Conductor, Captain" });
     await expect.element(masterRow).toBeVisible();
-    await expect.element(masterRow.getByText("Master", { exact: true })).toBeVisible();
+    await expect.element(masterRow.getByText("Captain", { exact: true })).toBeVisible();
 
     const approvalTasks: BotTask[] = [
       makeTask({

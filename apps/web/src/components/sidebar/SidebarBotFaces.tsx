@@ -1,5 +1,6 @@
 import type { Bot } from "@stego-dev/contracts";
 import { part, plural, useGT } from "gt-react";
+import type { MouseEvent } from "react";
 
 import { useGridMotion } from "~/hooks/useGridMotion";
 import { useMeasuredWidth } from "~/hooks/useMeasuredWidth";
@@ -29,9 +30,11 @@ const nameClassName =
 function TeammateFace({
   teammate: { bot, activity, unread },
   onOpen,
+  onContextMenu,
 }: {
   readonly teammate: SidebarTeammate;
   readonly onOpen: (teammate: SidebarTeammate) => void;
+  readonly onContextMenu: (bot: Bot, event: MouseEvent) => void;
 }) {
   const gt = useGT();
   const latest = activity.latest;
@@ -63,6 +66,7 @@ function TeammateFace({
           aria-label={label}
           data-sidebar-bot-face={bot.id}
           onClick={() => onOpen({ bot, activity, unread })}
+          onContextMenu={(event) => onContextMenu(bot, event)}
           className={tileClassName}
         />
       }
@@ -87,11 +91,13 @@ export function SidebarBotFaces({
   teammates,
   teamSize,
   onOpen,
+  onContextMenu,
   onOpenAll,
 }: {
   readonly teammates: ReadonlyArray<SidebarTeammate>;
   readonly teamSize: number;
   readonly onOpen: (teammate: SidebarTeammate) => void;
+  readonly onContextMenu: (bot: Bot, event: MouseEvent) => void;
   readonly onOpenAll: () => void;
 }) {
   const gt = useGT();
@@ -120,7 +126,7 @@ export function SidebarBotFaces({
             }}
             className="bot-tone flex min-w-0 list-none transition-[opacity,translate] duration-450 ease-spring starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none"
           >
-            <TeammateFace teammate={teammate} onOpen={onOpen} />
+            <TeammateFace teammate={teammate} onOpen={onOpen} onContextMenu={onContextMenu} />
           </li>
         ))}
         {hiddenCount > 0 ? (

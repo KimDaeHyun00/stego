@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 import { Collapsible, CollapsiblePanel } from "../ui/collapsible";
 import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotFaceButton } from "./BotFaceButton";
-import { BotMasterTag } from "./BotStatus";
+import { BotRoleTag } from "./BotStatus";
 
 const inlineFieldClassName =
   "w-full min-w-0 rounded-lg bg-transparent px-2 text-center outline-hidden transition-colors placeholder:text-placeholder enabled:hover:bg-foreground/5 focus-visible:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none";
@@ -73,7 +73,7 @@ export function BotSettingsHero({
           onKeyDown={finishOnEnter}
           className={cn(inlineFieldClassName, "h-8 text-base font-semibold text-foreground")}
         />
-        {bot.role === "master" ? <BotMasterTag name={bot.name} className="mb-0.5" /> : null}
+        <BotRoleTag role={bot.role} name={bot.name} className="mb-0.5" />
         <textarea
           aria-label={gt`Purpose`}
           dir="auto"

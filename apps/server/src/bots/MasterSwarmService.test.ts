@@ -123,7 +123,7 @@ it.effect("rejects missing, teammate, and archived bots before touching workflow
       const harness = makeHarness(bots);
       const error = yield* Effect.flip(harness.start(inputFor(master)));
       assert.strictEqual(error._tag, "WorkflowRequestError");
-      assert.include(error.message, "active master bot");
+      assert.include(error.message, "active captain");
       assert.lengthOf(harness.starts, 0);
     }
   }),

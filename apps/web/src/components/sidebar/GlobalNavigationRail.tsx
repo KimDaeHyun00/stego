@@ -66,7 +66,13 @@ export function GlobalNavigationRail({
     for (const bot of botsQuery.data.bots) {
       if (bot.archivedAt !== null) continue;
       const status = classifyBotStatus(
-        botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id, swarms.get(bot.id)),
+        botActivity(
+          tasksByBotId.get(bot.id) ?? [],
+          waits,
+          bot.id,
+          swarms.get(bot.id),
+          botsQuery.data.suggestions,
+        ),
       );
       if (status === "approval") {
         botRailStatus = "approval";
@@ -85,6 +91,7 @@ export function GlobalNavigationRail({
     readonly task?: unknown;
     readonly create?: unknown;
     readonly settings?: unknown;
+    readonly chart?: unknown;
   };
   const inBotsWorld = location.pathname === "/bots";
   const tasksActive = inBotsWorld && botSection === "tasks";
@@ -120,7 +127,8 @@ export function GlobalNavigationRail({
         : {};
     // Pressed again while the bots are already in front, it goes back to everyone's home.
     if (botsActive) {
-      if (botsLocationSearch.bot !== undefined) void navigate({ to: "/bots", search: environment });
+      if (botsLocationSearch.bot !== undefined || botsLocationSearch.chart === true)
+        void navigate({ to: "/bots", search: environment });
       return;
     }
     void navigate({
@@ -131,6 +139,7 @@ export function GlobalNavigationRail({
         ...(typeof botsLocationSearch.task === "string" ? { task: botsLocationSearch.task } : {}),
         ...(botsLocationSearch.create === true ? { create: true } : {}),
         ...(botsLocationSearch.settings === true ? { settings: true } : {}),
+        ...(botsLocationSearch.chart === true ? { chart: true } : {}),
       },
     });
   };

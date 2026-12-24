@@ -3,13 +3,17 @@ import type { Bot, BotId, BotRoutine, BotRoutineId, EnvironmentId } from "@stego
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
+import type { MouseEvent } from "react";
 
+import { requestConfirmDialog } from "~/confirmDialog";
+import { openContextMenu } from "~/contextMenuActions";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useListMotion } from "~/hooks/useListMotion";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { usePanelAnimationSettings } from "~/panelAnimations";
 import { serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { formatShortTimestamp, formatUpcomingDayHeading } from "../../timestampFormat";
 import { usePageInView } from "../sidebar/mainAppLocation";
 import { SlidingHighlight } from "../SlidingHighlight";
@@ -17,7 +21,9 @@ import { Button } from "../ui/button";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
+import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
+import { reportBotActionFailure } from "./BotDetailHeader";
 import { botToneStyle } from "./BotMessage";
 import { BotRoutineIdeas } from "./BotRoutineIdeas";
 import { BOT_ROUTINE_IDEAS } from "./botRoutineCatalog";
@@ -106,6 +112,76 @@ export function NewRoutineButton({
   );
 }
 
+/** What a right click on a routine offers: what its editor does, without opening it. */
+function useRoutineMenu(
+  environmentId: EnvironmentId,
+  routine: BotRoutine,
+  bot: Bot,
+  onEdit: () => void,
+) {
+  const gt = useGT();
+  const setEnabled = useAtomCommand(serverEnvironment.setBotRoutineEnabled, {
+    label: "bot routine switch",
+    reportFailure: false,
+  });
+  const runNow = useAtomCommand(serverEnvironment.runBotRoutineNow, {
+    label: "bot routine run now",
+    reportFailure: false,
+  });
+  const remove = useAtomCommand(serverEnvironment.deleteBotRoutine, {
+    label: "bot routine delete",
+    reportFailure: false,
+  });
+  const canWrite = useAtomValue(serverEnvironment.upsertBotRoutine.permissionAtom(environmentId));
+  const { enabled, id, name } = routine;
+
+  const run = async () => {
+    const result = await runNow({ environmentId, input: { id } });
+    if (result._tag !== "Success") {
+      reportBotActionFailure(result, gt`Could not run the routine.`);
+      return;
+    }
+    toastManager.add({
+      type: "success",
+      title: gt`Queued a run`,
+      description: gt`The instruction is in ${bot.name}'s queue.`,
+    });
+  };
+  const switchIt = async () => {
+    const result = await setEnabled({ environmentId, input: { id, enabled: !enabled } });
+    reportBotActionFailure(result, gt`Could not save the routine.`);
+  };
+  const removeIt = async () => {
+    const confirmed = await requestConfirmDialog(gt`Delete the routine ${{ name }}?`, {
+      variant: "destructive",
+      confirmLabel: gt({ context: "verb, remove for good" })`Delete`,
+    });
+    if (confirmed !== true) return;
+    const result = await remove({ environmentId, input: { id } });
+    reportBotActionFailure(result, gt`Could not delete the routine.`);
+  };
+
+  return (event: MouseEvent) =>
+    openContextMenu(event, [
+      { label: gt`Edit`, run: onEdit },
+      { label: gt`Run now`, disabled: !canWrite, run: () => void run() },
+      {
+        label: enabled
+          ? gt({ context: "verb, stop a routine from starting by itself" })`Pause`
+          : gt({ context: "verb, let a paused routine start by itself again" })`Resume`,
+        disabled: !canWrite,
+        run: () => void switchIt(),
+      },
+      {
+        label: gt({ context: "verb, remove for good" })`Delete`,
+        destructive: true,
+        disabled: !canWrite,
+        separatorBefore: true,
+        run: () => void removeIt(),
+      },
+    ]);
+}
+
 function RoutineRow({
   environmentId,
   routine,
@@ -125,9 +201,11 @@ function RoutineRow({
   const status = useRoutineStatus()(routine, nowMs);
   const recurrence = useScheduleLabel(environmentId)(routine.schedule);
   const scheduled = routine.enabled && routine.nextRunAt !== null;
+  const openMenu = useRoutineMenu(environmentId, routine, bot, onOpen);
   return (
     <button
       type="button"
+      onContextMenu={openMenu}
       data-active={selected || undefined}
       data-highlight-key={routine.id}
       aria-current={selected ? "true" : undefined}

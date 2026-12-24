@@ -2,9 +2,12 @@ import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  type Bot,
   BotCreateInput,
   BotUpdateInput,
   BotId,
+  BotSuggestionId,
+  BotTaskId,
   MessageId,
   ModelSelection,
   DEFAULT_SERVER_SETTINGS,
@@ -902,18 +905,22 @@ it.effect("the preamble fences memory as notes and keeps the quiet protocol", ()
     // otherwise learn the wrong social graph and thank the owner for a teammate's assignment.
     const delegated = renderBotPreamble({
       ...input,
-      provenance: { kind: "delegated", byName: "Master" },
+      provenance: { kind: "delegated", by: { name: "Ada", role: "master" } },
     });
-    assert.include(delegated, "Master, a teammate bot, assigned this to you");
-    assert.include(delegated, "the server reports your outcome back to Master automatically");
+    assert.include(delegated, "Ada, the project's captain, assigned this to you");
+    assert.include(delegated, "the server reports your outcome back to Ada automatically");
     assert.notInclude(delegated, "The owner's current request");
 
     const report = renderBotPreamble({
       ...input,
-      provenance: { kind: "report", fromName: "Worker" },
+      provenance: { kind: "report", from: { name: "Worker", role: "teammate" }, asks: true },
+      answersTo: { name: "Chief", role: "chief" },
     });
     assert.include(report, "completion report from Worker");
     assert.notInclude(report, "The owner's current request");
+    // A question it cannot answer climbs to whoever assigned the work, and so does the result.
+    assert.include(report, "so that it reaches Chief");
+    assert.include(report, "the summary of your receipt goes back to Chief as the result");
   }),
 );
 
@@ -1470,6 +1477,192 @@ it.effect("a finished delegated task reports back to the delegating bot exactly 
         WHERE report_for_task_id IS NOT NULL
       `;
       assert.strictEqual(allReports[0]?.n, 1);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("work handed down two levels climbs back as one answer, and a question at once", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyTextForRun: (runId) => `Done.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"Result of ${runId}.","verification":"Checked.","remainingRisks":null}
+\`\`\``,
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const sql = yield* SqlClient.SqlClient;
+      const hire = (name: string, role?: "chief") =>
+        decodeCreate({ name, projectId, role }).pipe(
+          Effect.flatMap(bots.create),
+          Effect.map(({ bot }) => bot),
+        );
+      const chief = yield* hire("Chief", "chief");
+      const captain = yield* hire("Captain");
+      const screens = yield* hire("Screens");
+      const api = yield* hire("Api");
+      const now = "2026-01-01T00:00:00.000Z";
+      const seed = (id: string, bot: Bot, fields: Record<string, string | number>) =>
+        sql`
+          INSERT INTO bot_tasks ${sql.insert({
+            task_id: id,
+            bot_id: bot.id,
+            prompt: id,
+            thread_id: null,
+            created_at: now,
+            ...fields,
+          })}
+        `;
+      yield* seed("task:owner", chief, { ordinal: 1, status: "done", completed_at: now });
+      const handOver = (from: Bot, sourceTaskId: string, to: Bot, prompt: string) =>
+        bots
+          .delegateTask({
+            targetBotId: to.id,
+            prompt,
+            kind: "task",
+            sourceBotId: from.id,
+            sourceTaskId: BotTaskId.make(sourceTaskId),
+          })
+          .pipe(Effect.map(({ task }) => task));
+
+      const assignment = yield* handOver(chief, "task:owner", captain, "build the checkout");
+      yield* handOver(captain, assignment.id, screens, "build the page");
+      yield* handOver(captain, assignment.id, api, "build the endpoint");
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+
+      const tasksOf = (bot: Bot) =>
+        Effect.map(bots.listTasks({ botId: bot.id }), ({ tasks }) => tasks);
+      // The captain's first turn only handed the work on, so it answered nothing: the chief hears
+      // once, from the turn that had both parts back.
+      const captainTasks = yield* tasksOf(captain);
+      assert.deepStrictEqual(
+        captainTasks.map((task) => task.continuesTaskId),
+        [undefined, assignment.id, assignment.id],
+      );
+      const reports = (yield* tasksOf(chief)).filter((task) => task.reportForTaskId !== undefined);
+      assert.deepStrictEqual(
+        reports.map((task) => task.reportForTaskId),
+        [captainTasks[2]?.id],
+      );
+      assert.include(reports[0]?.prompt, "build the checkout");
+      assert.include(reports[0]?.prompt, captainTasks[2]?.outcomeDetail?.summary);
+
+      // A part still waits for its plan to be approved, and the captain cannot go on.
+      yield* seed("task:asking", captain, {
+        ordinal: 10,
+        status: "done",
+        outcome: "needs_input",
+        delegated_by_task_id: "task:owner",
+        completed_at: now,
+      });
+      yield* seed("task:parked", api, {
+        ordinal: 10,
+        status: "awaiting_approval",
+        delegated_by_task_id: "task:asking",
+      });
+      yield* dispatcher.wake(chief.id);
+      yield* dispatcher.drain;
+      const question = (yield* tasksOf(chief)).find(
+        (task) => task.reportForTaskId === "task:asking",
+      );
+      assert.include(question?.prompt, "Captain has a question");
+
+      // Whether to add a bot is on a card in front of the owner already. The chief hears the end.
+      yield* seed("task:hiring", captain, {
+        ordinal: 20,
+        status: "done",
+        outcome: "needs_input",
+        delegated_by_task_id: "task:owner",
+        completed_at: now,
+      });
+      yield* bots.requestHire({
+        botId: captain.id,
+        hire: {
+          name: "Tester",
+          purpose: "Tests the checkout.",
+          projectId,
+          modelSelection: null,
+          forTaskId: BotTaskId.make("task:hiring"),
+        },
+        reason: "Nobody tests it yet.",
+      });
+      const aboutHiring = Effect.gen(function* () {
+        yield* dispatcher.wake(chief.id);
+        yield* dispatcher.drain;
+        const turns = (yield* tasksOf(captain)).filter(
+          (task) => task.id === "task:hiring" || task.continuesTaskId === "task:hiring",
+        );
+        return (yield* tasksOf(chief)).flatMap((task) =>
+          turns.some((turn) => turn.id === task.reportForTaskId) ? [task.reportForTaskId] : [],
+        );
+      });
+      assert.deepStrictEqual(yield* aboutHiring, []);
+      const [request] = yield* sql<{ readonly suggestion_id: string }>`
+        SELECT suggestion_id FROM bot_suggestions
+      `;
+      yield* bots.decideSuggestion("started", {
+        id: BotSuggestionId.make(request!.suggestion_id),
+      });
+      yield* dispatcher.wake(captain.id);
+      yield* dispatcher.drain;
+      const answered = (yield* tasksOf(captain)).find(
+        (task) => task.continuesTaskId === "task:hiring",
+      );
+      assert.deepStrictEqual(yield* aboutHiring, [answered!.id]);
+
+      // The chief is one conversation: the owner's words land where it read the reports.
+      const sessions = (yield* Ref.get(launches)).length;
+      yield* enqueue(bots, { botId: chief.id, prompt: "yes, do that", kind: "chat" });
+      yield* dispatcher.drain;
+      assert.strictEqual((yield* Ref.get(launches)).length, sessions);
+
+      // An archived bot leaves its queue alone, so nobody waits for that. What it is doing it ends.
+      const owned = { delegated_by_task_id: "task:owner", completed_at: now };
+      yield* seed("task:queued-below", captain, { ordinal: 30, status: "done", ...owned });
+      yield* seed("task:running-below", captain, { ordinal: 31, status: "done", ...owned });
+      yield* seed("task:never", api, {
+        ordinal: 11,
+        status: "queued",
+        delegated_by_task_id: "task:queued-below",
+      });
+      yield* seed("task:still", api, {
+        ordinal: 12,
+        status: "active",
+        delegated_by_task_id: "task:running-below",
+      });
+      const reported = Effect.map(tasksOf(chief), (tasks) =>
+        tasks.flatMap((task) =>
+          task.reportForTaskId?.endsWith("-below") ? [task.reportForTaskId] : [],
+        ),
+      );
+      yield* dispatcher.wake(chief.id);
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(yield* reported, []);
+      const archive = (bot: Bot) =>
+        bots.update({ id: bot.id, archived: true }).pipe(Effect.andThen(dispatcher.drain));
+      yield* archive(api);
+      assert.deepStrictEqual(yield* reported, ["task:queued-below"]);
+      // The report that would carry this on reaches a captain who is gone.
+      yield* archive(captain);
+      yield* sql`UPDATE bot_tasks SET status = 'done', completed_at = ${now} WHERE task_id = 'task:still'`;
+      yield* dispatcher.wake(chief.id);
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(yield* reported, ["task:queued-below", "task:running-below"]);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

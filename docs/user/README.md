@@ -57,7 +57,8 @@ Stego is an open-source control plane for coding agents. It gives the coding age
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
 - [Subagents and delegation](./subagents.md) — Parallel Stego-delegated and provider-native subagents.
-- [Live swarms](./live-swarms.md) — A team of agents led by a master bot, with one board, a live graph, and a replay.
+- [Master, captains, and bots](./bots.md) — One bot to talk to, a captain for each project, an AI of its own for every bot, and the org chart.
+- [Live swarms](./live-swarms.md) — A team of agents led by a captain, with one board, a live graph, and a replay.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
 - [Files in question answers](./question-attachments.md) — Attaching files and images when answering agent questions.
 - [Terminal](./terminal.md) — Integrated host terminals, scrollback limits, custom shells, and fish config.

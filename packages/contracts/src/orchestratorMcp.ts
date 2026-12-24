@@ -46,7 +46,14 @@ import {
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
-import { BotId, BotRole, BotTaskId, BotTaskStatus } from "./bot.ts";
+import {
+  BOT_SUGGESTION_ASK_MAX_LENGTH,
+  BOT_SUGGESTION_TITLE_MAX_LENGTH,
+  BOT_SUGGESTION_WHY_MAX_LENGTH,
+  BotId,
+  BotTaskId,
+  BotTaskStatus,
+} from "./bot.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -1115,11 +1122,18 @@ export class OrchestratorMcpFailure extends Schema.TaggedError<OrchestratorMcpFa
 ) {}
 
 /** One teammate bot as `bot_list` returns it. */
+/** The master leads the captains, and a captain leads the teammates of one project. */
+export const OrchestratorMcpBotRole = Schema.Literals(["master", "captain", "teammate"]);
+export type OrchestratorMcpBotRole = typeof OrchestratorMcpBotRole.Type;
+
 export const OrchestratorMcpBotSummary = Schema.Struct({
   botId: BotId,
   name: TrimmedNonEmptyString,
-  role: BotRole,
+  role: OrchestratorMcpBotRole,
   purpose: TrimmedNonEmptyString,
+  projectId: ProjectId,
+  /** The project's title. Absent for the master, who has none, and once the project is gone. */
+  project: Schema.optionalKey(Schema.String),
   /** busy means a task is executing or awaiting approval now; its queue still accepts more work. */
   availability: Schema.Literals(["available", "busy"]),
 });
@@ -1166,6 +1180,53 @@ export const OrchestratorMcpBotSendResult = Schema.Struct({
 });
 export type OrchestratorMcpBotSendResult = typeof OrchestratorMcpBotSendResult.Type;
 
+export const OrchestratorMcpBotCreateInput = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)).annotate({
+    description: "The name the owner gave it, or else a short one in the owner's language.",
+  }),
+  purpose: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_ASK_MAX_LENGTH)).annotate({
+    description:
+      "What it is for and good at, in one or two sentences. It reads this as its role, and other bots choose it by this.",
+  }),
+  projectId: Schema.optional(
+    ProjectId.annotate({
+      description:
+        "The project it works in, from `stego_project_list`. The master has to name one; a captain adds bots to its own project only.",
+    }),
+  ),
+  target: Schema.optional(
+    Schema.Struct({
+      providerInstanceId: OrchestratorMcpTarget.fields.providerInstanceId,
+      driverKind: OrchestratorMcpTarget.fields.driverKind,
+      model: OrchestratorMcpTarget.fields.model,
+      options: OrchestratorMcpTarget.fields.options,
+    }).annotate({
+      description:
+        "The AI it runs on, from `orchestrator_capabilities`. Leave it out unless one was named: the project's default applies.",
+    }),
+  ),
+  requestedByOwner: Schema.Boolean.annotate({
+    description:
+      "True only when the owner asked for this bot in the message you are answering. A question from the owner or an idea of yours is not a request: pass false and the owner decides first.",
+  }),
+  reason: Schema.optional(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_WHY_MAX_LENGTH)).annotate({
+      description:
+        "With `requestedByOwner` false: the work that needs it, in plain words and the owner's language. The owner reads this line to decide.",
+    }),
+  ),
+});
+export type OrchestratorMcpBotCreateInput = typeof OrchestratorMcpBotCreateInput.Type;
+
+export const OrchestratorMcpBotCreateResult = Schema.Struct({
+  status: Schema.Literals(["created", "exists", "waiting_for_owner"]),
+  /** Null until the owner has decided. */
+  botId: Schema.NullOr(BotId),
+  role: Schema.NullOr(OrchestratorMcpBotRole),
+  next: Schema.String,
+});
+export type OrchestratorMcpBotCreateResult = typeof OrchestratorMcpBotCreateResult.Type;
+
 /** One task this bot delegated, as `bot_tasks` returns it. */
 export const OrchestratorMcpBotTaskSummary = Schema.Struct({
   taskId: BotTaskId,
@@ -1176,7 +1237,7 @@ export const OrchestratorMcpBotTaskSummary = Schema.Struct({
   status: BotTaskStatus,
   /** The receipt summary once the task is done; null while it runs or when it produced none. */
   outcomeSummary: Schema.NullOr(Schema.String),
-  /** True while the task still runs and its completion report is yet to reach you. */
+  /** True until its result has reached you, also while the bot waits for work it handed on. */
   reportPending: Schema.Boolean,
 });
 export type OrchestratorMcpBotTaskSummary = typeof OrchestratorMcpBotTaskSummary.Type;
