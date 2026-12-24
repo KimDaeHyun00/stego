@@ -36,9 +36,12 @@ const tones: Record<DotMatrixMark, string> = {
  */
 export function DotMatrix({
   mark,
+  still = false,
   className,
 }: {
   readonly mark: DotMatrixMark;
+  /** Holds one frame: what the mark stands for is not going on right now. */
+  readonly still?: boolean;
   readonly className?: string | undefined;
 }) {
   // What was already over when it came on screen does not draw itself again.
@@ -47,11 +50,11 @@ export function DotMatrix({
   return (
     <span
       key={mark}
-      ref={strip.loops ? observeVisibleAnimation : undefined}
+      ref={strip.loops && !still ? observeVisibleAnimation : undefined}
       aria-hidden
       data-slot="dot-matrix"
       data-mark={mark}
-      data-plays={strip.loops ? "loop" : mark === first ? "rest" : "once"}
+      data-plays={strip.loops ? (still ? "still" : "loop") : mark === first ? "rest" : "once"}
       className={cn("size-4 shrink-0", tones[mark], className)}
       style={
         {

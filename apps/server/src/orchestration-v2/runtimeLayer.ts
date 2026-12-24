@@ -69,6 +69,8 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotDispatcher from "../bots/BotDispatcher.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
+import * as LiveSwarmService from "../swarm/LiveSwarmService.ts";
+import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as BotChangeEvents from "../bots/BotChangeEvents.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
@@ -169,6 +171,7 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       layerEventSink,
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
+      LiveSwarmStore.layer,
       ProjectionStore.layer,
       ProviderInstallationGate.layer,
       ThreadCommandExecutor.layer,
@@ -376,6 +379,7 @@ const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
       PlanArtifacts.layer,
       BotTaskInputs.layer,
       BotChangeEvents.layer,
+      LiveSwarmStore.layer,
     ),
   ),
 );
@@ -396,6 +400,17 @@ const layerBotLookAroundProvided = BotLookAroundService.layer.pipe(
     Layer.mergeAll(
       layerBotServiceProvided,
       BotChangeEvents.layer,
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+    ).pipe(Layer.provideMerge(layerProjectService)),
+  ),
+);
+const layerLiveSwarmProvided = LiveSwarmService.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerBotServiceProvided,
+      BotTaskInputs.layer,
+      LiveSwarmStore.layer,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
     ).pipe(Layer.provideMerge(layerProjectService)),
@@ -510,6 +525,8 @@ export const layerProduction = Layer.mergeAll(
   layerBotServiceProvided,
   layerBotRoutinesProvided,
   layerBotLookAroundProvided,
+  LiveSwarmStore.layer,
+  layerLiveSwarmProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

@@ -6,6 +6,7 @@ import {
   BotId,
   CommandId,
   type ChatAttachment,
+  type LiveSwarmThreadMember,
   type MessageId,
   type ModelSelection,
   type OrchestrationV2Actor,
@@ -136,6 +137,8 @@ export interface ThreadLaunchInput {
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
   /** The persistent bot this thread belongs to. */
   readonly botId?: BotId;
+  /** The live swarm this thread is a member of. */
+  readonly swarm?: LiveSwarmThreadMember;
 }
 
 type PreparationInput = Pick<
@@ -1639,6 +1642,7 @@ const make = Effect.gen(function* () {
                   : { delegatedFrom: input.delegatedFrom }),
                 ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
                 ...(input.botId === undefined ? {} : { botId: input.botId }),
+                ...(input.swarm === undefined ? {} : { swarm: input.swarm }),
                 createdBy: input.createdBy,
                 creationSource: input.creationSource,
                 ...(initialMessage === undefined

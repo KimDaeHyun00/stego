@@ -48,7 +48,9 @@ const state = vi.hoisted(() => ({
   tasks: [] as BotTask[],
   project: null as unknown,
   swarmCanOperate: null as boolean | null,
-  onStartSwarm: undefined as ((goal: string) => Promise<boolean>) | undefined,
+  onStartSwarm: undefined as
+    | ((goal: string, attachments: ReadonlyArray<never>) => Promise<boolean>)
+    | undefined,
   botOverrides: {} as Partial<Bot>,
 }));
 
@@ -146,6 +148,11 @@ vi.mock("~/state/threads", () => ({
   threadEnvironment: { interruptTurn: {} },
 }));
 
+vi.mock("~/state/liveSwarms", () => ({
+  useBotSwarmSignals: () => new Map(),
+  useHasLiveSwarms: () => false,
+}));
+
 vi.mock("~/state/environments", () => ({
   useConnectedEnvironmentIds: () => [environmentId],
   usePrimaryEnvironmentId: () => environmentId,
@@ -168,11 +175,7 @@ vi.mock("./BotWorkPanel", () => ({
   BotWorkPanel: () => <div data-testid="work-panel-stub" style={{ width: 20, height: 20 }} />,
 }));
 vi.mock("./BotComposer", () => ({
-  BotComposer: ({
-    onStartSwarm,
-  }: {
-    readonly onStartSwarm?: ((goal: string) => Promise<boolean>) | undefined;
-  }) => {
+  BotComposer: ({ onStartSwarm }: { readonly onStartSwarm?: typeof state.onStartSwarm }) => {
     state.onStartSwarm = onStartSwarm;
     return <div data-testid="composer-stub" />;
   },
@@ -540,7 +543,7 @@ describe("BotDetailView swarm availability", () => {
     await using screen = await mountDetail();
     expect(state.onStartSwarm).toBeTypeOf("function");
 
-    const started = await state.onStartSwarm!("병렬로 테스트 작성해줘");
+    const started = await state.onStartSwarm!("병렬로 테스트 작성해줘", []);
     expect(started).toBe(true);
     expect(callOrder).toEqual(["updateSettings", "startMasterSwarm"]);
     expect(state.updateSettings).toHaveBeenCalledWith({
@@ -568,7 +571,7 @@ describe("BotDetailView swarm availability", () => {
     localStorage.setItem(`t3code:bots:swarm-baseref:${environmentId}:${botId}`, "origin/main");
 
     await using screen = await mountDetail();
-    const started = await state.onStartSwarm!("프론트엔드 리팩터링");
+    const started = await state.onStartSwarm!("프론트엔드 리팩터링", []);
     expect(started).toBe(true);
     expect(state.updateSettings).not.toHaveBeenCalled();
     expect(state.startMasterSwarm).toHaveBeenCalledWith({
@@ -595,7 +598,7 @@ describe("BotDetailView swarm availability", () => {
     state.canWriteSettings = false;
     {
       await using _screen = await mountDetail();
-      expect(await state.onStartSwarm!("목표 1")).toBe(false);
+      expect(await state.onStartSwarm!("목표 1", [])).toBe(false);
       expect(state.updateSettings).not.toHaveBeenCalled();
       expect(state.startMasterSwarm).not.toHaveBeenCalled();
       expect(toastSpy).toHaveBeenCalledWith(
@@ -613,7 +616,7 @@ describe("BotDetailView swarm availability", () => {
     state.project = null;
     {
       await using _screen = await mountDetail();
-      expect(await state.onStartSwarm!("목표 2")).toBe(false);
+      expect(await state.onStartSwarm!("목표 2", [])).toBe(false);
       expect(state.startMasterSwarm).not.toHaveBeenCalled();
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -630,7 +633,7 @@ describe("BotDetailView swarm availability", () => {
     state.botOverrides = { modelSelection: null };
     {
       await using _screen = await mountDetail();
-      expect(await state.onStartSwarm!("목표 3")).toBe(false);
+      expect(await state.onStartSwarm!("목표 3", [])).toBe(false);
       expect(state.startMasterSwarm).not.toHaveBeenCalled();
       expect(toastSpy).toHaveBeenCalledWith(
         expect.objectContaining({

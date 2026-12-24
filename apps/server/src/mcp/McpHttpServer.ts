@@ -19,6 +19,7 @@ import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
 import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as SqlClient from "effect/sql/SqlClient";
 import {
   AuthSessionId,
   DeviceToolError,
@@ -67,6 +68,7 @@ import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,
 } from "@stego-dev/shared/toolOutput";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import {
@@ -122,6 +124,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
+import { SwarmToolkit } from "./toolkits/swarm/tools.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -347,6 +351,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  /** Whether a bot leads its project. One row by its key, so a change of roles counts at once. */
+  const isMasterBot = (botId: string): Effect.Effect<boolean | undefined> =>
+    Option.isNone(sql)
+      ? Effect.undefined
+      : sql.value<{ readonly role: string }>`SELECT role FROM bots WHERE bot_id = ${botId}`.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.map((rows) => rows[0]?.role === "master"),
+          Effect.orElseSucceed(() => undefined),
+        );
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -434,6 +448,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.timeoutOption(FORGE_LOOKUP_WAIT),
             Effect.map(Option.getOrUndefined),
           );
+    const masterBot =
+      limited.thread?.botId === undefined ? undefined : yield* isMasterBot(limited.thread.botId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
@@ -442,6 +458,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       workflows,
       origin,
       ...(forge === undefined ? {} : { forge }),
+      ...(masterBot === undefined ? {} : { masterBot }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
     };
   });
@@ -1576,6 +1593,8 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
+const layerSwarmToolkit = toolkitRegistration(SwarmToolkit, SwarmHandlers.layer);
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1682,6 +1701,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerSwarmToolkit,
 );
 
 const enabledWhenFallbackClient = {

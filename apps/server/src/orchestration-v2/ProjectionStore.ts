@@ -2170,6 +2170,7 @@ export function threadShellFromProjection(
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
     ...(projection.thread.botId === undefined ? {} : { botId: projection.thread.botId }),
+    ...(projection.thread.swarm === undefined ? {} : { swarm: projection.thread.swarm }),
     ...(projection.thread.handoff === undefined ? {} : { handoff: projection.thread.handoff }),
     latestRunId: latestRun?.id ?? null,
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
@@ -2506,6 +2507,7 @@ function shellFromState(input: {
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
     ...(input.state.thread.botId === undefined ? {} : { botId: input.state.thread.botId }),
+    ...(input.state.thread.swarm === undefined ? {} : { swarm: input.state.thread.swarm }),
     ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
     latestRunId: input.state.latestRunId,
     latestRunRequestedAt: input.state.latestRunRequestedAt,
@@ -6013,6 +6015,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
+        // A bot's task already ended as failed with its run, but a swarm waits for its member.
+        const outlivesFailure = sql.literal(
+          "(json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.swarm') IS NOT NULL)",
+        );
         const rows = yield* sql<{
           readonly payload_json: string;
           readonly run_payload_json: string;
@@ -6079,7 +6085,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               )
               OR (
                 json_extract(item.payload_json, '$.failure.resetAt') IS NULL
-                AND json_extract(t.payload_json, '$.botId') IS NULL
+                AND ${outlivesFailure}
                 AND (
                   json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
                   OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
@@ -6103,16 +6109,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   OR json_extract(t.payload_json, '$.limitRecovery.resetAt') IS NOT json_extract(item.payload_json, '$.failure.resetAt')
                 )
                 -- Before the reset a pool or chain may still move the thread, whatever the two
-                -- settings say. Not a bot's: its task already ended as failed with this run.
+                -- settings say.
                 AND (
                   ${booleanInt(options.autoResume)}
                   OR (
                     julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
-                    AND (${booleanInt(options.snooze)} OR json_extract(t.payload_json, '$.botId') IS NULL)
+                    AND (${booleanInt(options.snooze)} OR ${outlivesFailure})
                   )
                   OR (
                     json_extract(item.payload_json, '$.failure.resetAt') IS NULL
-                    AND json_extract(t.payload_json, '$.botId') IS NULL
+                    AND ${outlivesFailure}
                     AND (
                       json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
                       OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
@@ -6135,6 +6141,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request
               WHERE request.thread_id = t.thread_id AND request.status = 'pending'
+            )
+            -- A swarm the owner stopped, or a member that left it, must not start working again.
+            AND (
+              json_extract(t.payload_json, '$.swarm') IS NULL
+              OR EXISTS (
+                SELECT 1 FROM live_swarms swarm
+                INNER JOIN live_swarm_rows member ON member.swarm_id = swarm.swarm_id
+                WHERE swarm.swarm_id = json_extract(t.payload_json, '$.swarm.swarmId')
+                  AND swarm.status IN ('planning', 'awaiting_approval', 'running')
+                  AND member.kind = 'member'
+                  AND member.row_id = json_extract(t.payload_json, '$.swarm.handle')
+                  AND json_extract(member.payload_json, '$.state') IS NOT 'retired'
+              )
             )
           ORDER BY t.thread_id
         `;

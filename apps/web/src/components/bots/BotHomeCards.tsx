@@ -6,12 +6,20 @@ import { cn } from "~/lib/utils";
 import { useThreadShell } from "~/state/entities";
 import { formatCompactRelativeTime } from "../../timestampFormat";
 import { DotMatrix } from "../DotMatrix";
+import { isUnderWay, needsOwner } from "../swarm/liveSwarm.logic";
+import { FaceStack, PhaseMark, PhaseWord } from "../swarm/LiveSwarmPeople";
+import { useLiveSwarmWords } from "../swarm/useLiveSwarmWords";
 import { BotAvatar } from "./BotAvatar";
 import { settledReplyText } from "./BotConversation.logic";
 import { WorkElapsed } from "./BotLiveTurn";
 import { botToneStyle } from "./BotMessage";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
-import { latestBotWords, type HomeAttention, type HomeWork } from "./BotsHome.logic";
+import {
+  latestBotWords,
+  type HomeAttention,
+  type HomeSwarm,
+  type HomeWork,
+} from "./BotsHome.logic";
 import { compactBotPreviewText } from "./BotStatus.logic";
 
 export function HomeSection({
@@ -43,6 +51,7 @@ function HomeRow({
   mark,
   title,
   aside,
+  team,
   onOpen,
   children,
 }: {
@@ -50,6 +59,8 @@ function HomeRow({
   readonly mark: ReactNode;
   readonly title: ReactNode;
   readonly aside: ReactNode;
+  /** Everyone's faces, when it is not the work of this bot alone. */
+  readonly team?: ReactNode;
   readonly onOpen: () => void;
   /** A second line, for what is worth more than a title. */
   readonly children?: ReactNode;
@@ -72,7 +83,7 @@ function HomeRow({
       <span className="flex h-5 shrink-0 items-center gap-2 text-2xs text-muted-foreground tabular-nums">
         {aside}
         <span className="sr-only">{bot.name}</span>
-        <BotAvatar hue={bot.avatarHue} still className="size-4.5" />
+        {team ?? <BotAvatar hue={bot.avatarHue} still className="size-4.5" />}
       </span>
     </button>
   );
@@ -171,6 +182,51 @@ export function HomeWorkingRow({
     >
       <span key={words} className={cn("truncate motion-safe:animate-label-in", detailClassName)}>
         {words}
+      </span>
+    </HomeRow>
+  );
+}
+
+/** A swarm wherever it stands: asking, at work or over. */
+export function HomeSwarmRow({
+  row: { at, phase, swarm },
+  bot,
+  nowMs,
+  environmentId,
+  onOpen,
+}: {
+  readonly row: HomeSwarm;
+  readonly bot: Bot;
+  readonly nowMs: number;
+  readonly environmentId: EnvironmentId;
+  readonly onOpen: () => void;
+}) {
+  const messages = useMessages();
+  const words = useLiveSwarmWords();
+  const line = words.line(swarm, phase);
+  return (
+    <HomeRow
+      bot={bot}
+      mark={<PhaseMark phase={phase} />}
+      title={swarm.title}
+      aside={
+        isUnderWay(phase) && !needsOwner(phase) ? (
+          <WorkElapsed startedAt={at} environmentId={environmentId} inButton />
+        ) : (
+          formatCompactRelativeTime(at, nowMs, messages)
+        )
+      }
+      team={<FaceStack swarm={swarm} most={4} faceClassName="size-4.5" />}
+      onOpen={onOpen}
+    >
+      <span
+        className={cn(
+          needsOwner(phase) ? "line-clamp-2 wrap-anywhere" : "truncate",
+          detailClassName,
+        )}
+      >
+        <PhaseWord phase={phase} words={words} />
+        {line === null ? null : ` · ${line}`}
       </span>
     </HomeRow>
   );

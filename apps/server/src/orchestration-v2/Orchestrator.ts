@@ -4504,6 +4504,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : { delegatedFrom: command.delegatedFrom }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       ...(command.botId === undefined ? {} : { botId: command.botId }),
+      ...(command.swarm === undefined ? {} : { swarm: command.swarm }),
       lineage: {
         parentThreadId: null,
         relationshipToParent: null,

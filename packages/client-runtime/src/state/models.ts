@@ -206,6 +206,8 @@ export interface EnvironmentThreadShell {
   readonly workflowRun: OrchestrationV2ThreadShell["workflowRun"] | null;
   /** The bot this thread is the working surface of; bot threads leave the code sidebar. */
   readonly botId: OrchestrationV2ThreadShell["botId"] | null;
+  /** The live swarm this thread is a member of, if it is one. */
+  readonly swarm: OrchestrationV2ThreadShell["swarm"] | null;
   readonly activeProviderThreadId: OrchestrationV2ThreadShell["activeProviderThreadId"];
   readonly latestRun: ThreadRunSummary | null;
   readonly runtime: ThreadRuntimeSummary | null;
@@ -373,6 +375,7 @@ export function presentThreadShell(
     handoff: thread.handoff ?? null,
     workflowRun: thread.workflowRun ?? null,
     botId: thread.botId ?? null,
+    swarm: thread.swarm ?? null,
     activeProviderThreadId: thread.activeProviderThreadId,
     latestRun,
     runtime,

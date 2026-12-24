@@ -130,7 +130,8 @@ import { configuredHostedAppUrl } from "../hostedPairing";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
-import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "../state/bots";
+import { botActivity, botRuntimeWaits, botWaitTarget, useBotsEnvironmentId } from "../state/bots";
+import { useBotSwarmSignals } from "../state/liveSwarms";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
@@ -1519,6 +1520,7 @@ function OpenCommandPaletteDialog(props: {
       ? null
       : serverEnvironment.botsLive({ environmentId: botsEnvironmentId, input: {} }),
   );
+  const botSwarms = useBotSwarmSignals(botsEnvironmentId);
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
 
@@ -2081,8 +2083,10 @@ function OpenCommandPaletteDialog(props: {
     }
     for (const bot of paletteBots) {
       const botTasks = paletteBotTasks.filter((task) => task.botId === bot.id);
-      const activity = botActivity(botTasks, waits);
-      const pending = activity.pending;
+      const activity = botActivity(botTasks, waits, bot.id, botSwarms.get(bot.id));
+      const { pending } = activity;
+      const waitTarget = botWaitTarget(activity);
+      const swarmWaits = waitTarget.swarm !== undefined;
       actionItems.push({
         kind: "action",
         value: `action:bot:${bot.id}`,
@@ -2090,16 +2094,22 @@ function OpenCommandPaletteDialog(props: {
           "bot",
           "switch",
           bot.name,
-          ...(pending !== null ? ["approval", "answer", "waiting", "needs you"] : []),
+          ...(pending !== null || swarmWaits
+            ? ["approval", "answer", "waiting", "needs you", "swarm"]
+            : []),
         ],
         title:
           pending !== null && activity.pendingPermission !== true
             ? pending.status === "awaiting_approval"
               ? gt`Approve ${{ bot: bot.name }}'s plan`
               : gt`Answer ${{ bot: bot.name }}`
-            : gt`Switch to ${{ bot: bot.name }}`,
+            : swarmWaits
+              ? gt`Open the swarm of ${{ bot: bot.name }}`
+              : gt`Switch to ${{ bot: bot.name }}`,
         description:
-          pending !== null ? gt`Waiting for your decision` : (botLine(bot, messages) ?? undefined),
+          pending !== null || swarmWaits
+            ? gt`Waiting for your decision`
+            : (botLine(bot, messages) ?? undefined),
         icon: <BotAvatar hue={bot.avatarHue} activity={activity} className="size-5" still />,
         run: async () => {
           await navigate({
@@ -2107,7 +2117,7 @@ function OpenCommandPaletteDialog(props: {
             search: {
               environment: botsEnvironmentId,
               bot: bot.id,
-              ...(pending !== null ? { task: pending.id } : {}),
+              ...waitTarget,
             },
           });
         },

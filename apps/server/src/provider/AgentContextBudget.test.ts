@@ -54,6 +54,8 @@ import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { SecretRequests } from "../secrets/SecretRequests.ts";
 import { FeedbackStore } from "../feedback/FeedbackStore.ts";
+import { LiveSwarmService } from "../swarm/LiveSwarmService.ts";
+import { LiveSwarmStore } from "../swarm/LiveSwarmStore.ts";
 import { AnalyticsService } from "../telemetry/AnalyticsService.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
@@ -116,6 +118,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(ThreadManagementService)({}),
   Layer.mock(ThreadSearch)({}),
   Layer.mock(VcsStatusBroadcaster)({}),
+  Layer.mock(LiveSwarmService)({}),
+  Layer.mock(LiveSwarmStore)({}),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
@@ -149,14 +153,44 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(toolHandlerServices),
 );
 
+/** Offered only to a swarm's agents and to the master bot that leads one. */
+const swarmOnly = new Set<unknown>([
+  McpInvocationContext.onlySwarmMasters,
+  McpInvocationContext.onlySwarmMembers,
+  McpInvocationContext.onlySwarmVoices,
+  McpInvocationContext.onlySwarmLeads,
+]);
+
+const toolListJsonBytes = (
+  tools: McpServer.McpServer["Service"]["tools"],
+  offered: (enabledWhen: unknown) => boolean,
+) =>
+  utf8Bytes(
+    JSON.stringify(
+      tools
+        .filter(({ annotations }) =>
+          offered(Context.getOrUndefined(annotations, McpSchema.EnabledWhen)),
+        )
+        .map(({ tool }) => ({
+          name: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+        })),
+    ),
+  );
+
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
 it.effect(
-  "only stego_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
+  "outside swarms, only stego_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",
   () =>
     Effect.gen(function* () {
       const mcp = yield* McpServer.McpServer;
       const alwaysLoad = mcp.tools
-        .filter(({ tool }) => tool._meta?.["anthropic/alwaysLoad"] !== undefined)
+        .filter(
+          ({ annotations, tool }) =>
+            tool._meta?.["anthropic/alwaysLoad"] !== undefined &&
+            !swarmOnly.has(Context.getOrUndefined(annotations, McpSchema.EnabledWhen)),
+        )
         .map(({ tool }) => [tool.name, tool._meta]);
       expect(alwaysLoad).toEqual([
         ["stego_background_wait", { "anthropic/alwaysLoad": true }],
@@ -175,23 +209,17 @@ it.effect("agent context matches the committed budget", () =>
       claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
       codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
-      mcpToolListJsonBytes: utf8Bytes(
-        JSON.stringify(
-          mcp.tools
-            // No agent in a thread is offered these, so they cost no agent any context.
-            .filter(({ annotations }) => {
-              const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-              return (
-                enabledWhen !== McpInvocationContext.hiddenFromThreads &&
-                enabledWhen !== McpInvocationContext.linkedCallersOnly
-              );
-            })
-            .map(({ tool }) => ({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-            })),
-        ),
+      mcpToolListJsonBytes: toolListJsonBytes(
+        mcp.tools,
+        // No agent in a thread is offered these, so they cost no agent any context.
+        (enabledWhen) =>
+          enabledWhen !== McpInvocationContext.hiddenFromThreads &&
+          enabledWhen !== McpInvocationContext.linkedCallersOnly &&
+          !swarmOnly.has(enabledWhen),
+      ),
+      // What a swarm's agents are offered on top of it.
+      swarmToolListJsonBytes: toolListJsonBytes(mcp.tools, (enabledWhen) =>
+        swarmOnly.has(enabledWhen),
       ),
     };
 

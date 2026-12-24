@@ -502,7 +502,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const directTools = new Set(["orchestrator_capabilities", "delegate_task", "task_status"]);
   const ALIAS_PREFIX = "mcp__stego_code__";
   let deferOptionalTools = supportsExposure;
-  const isDeferred = (name: string) => deferOptionalTools && !directTools.has(name);
+  // T3 lists its bot and swarm tools only in the threads whose instructions build on them.
+  const isDeferred = (name: string) =>
+    deferOptionalTools && !directTools.has(name) && !/^(?:bot|swarm)_/.test(name);
   // An alias follows its public tool: gone when --exclude-tools removed it,
   // off while a direct one is off.
   const followsPublicTool = (

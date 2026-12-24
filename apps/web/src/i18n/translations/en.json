@@ -1319,6 +1319,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked on the bots ", ["count"], " time"],
+        "other": ["Checked on the bots ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check on the bots ", ["count"], " time"],
+        "other": ["Tried to check on the bots ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Handed work to ", ["count"], " bot"],
+        "other": ["Handed work to ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to hand work to ", ["count"], " bot"],
+        "other": ["Tried to hand work to ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Directed the swarm ", ["count"], " time"],
+        "other": ["Directed the swarm ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to direct the swarm ", ["count"], " time"],
+        "other": ["Tried to direct the swarm ", ["count"], " times"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Posted ", ["count"], " time on the swarm's board"],
+        "other": ["Posted ", ["count"], " times on the swarm's board"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to post ", ["count"], " time on the swarm's board"],
+        "other": ["Tried to post ", ["count"], " times on the swarm's board"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -5510,6 +5590,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listed the team's bots",
+        "declined": "Declined to list the team's bots",
+        "failed": "Failed to list the team's bots",
+        "inProgress": "Listing the team's bots",
+        "other": "Listing the team's bots",
+        "stopped": "Stopped listing the team's bots"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Handed work to a bot",
+        "declined": "Declined to hand work to a bot",
+        "failed": "Failed to hand work to a bot",
+        "inProgress": "Handing work to a bot",
+        "other": "Handing work to a bot",
+        "stopped": "Stopped handing work to a bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the bots' work",
+        "declined": "Declined to check the bots' work",
+        "failed": "Failed to check the bots' work",
+        "inProgress": "Checking the bots' work",
+        "other": "Checking the bots' work",
+        "stopped": "Stopped checking the bots' work"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Started a swarm",
+        "declined": "Declined to start a swarm",
+        "failed": "Failed to start a swarm",
+        "inProgress": "Starting a swarm",
+        "other": "Starting a swarm",
+        "stopped": "Stopped starting a swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Posted on the swarm's board",
+        "declined": "Declined to post on the swarm's board",
+        "failed": "Failed to post on the swarm's board",
+        "inProgress": "Posting on the swarm's board",
+        "other": "Posting on the swarm's board",
+        "stopped": "Stopped posting on the swarm's board"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read the swarm's board",
+        "declined": "Declined to read the swarm's board",
+        "failed": "Failed to read the swarm's board",
+        "inProgress": "Reading the swarm's board",
+        "other": "Reading the swarm's board",
+        "stopped": "Stopped reading the swarm's board"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the swarm",
+        "declined": "Declined to check the swarm",
+        "failed": "Failed to check the swarm",
+        "inProgress": "Checking the swarm",
+        "other": "Checking the swarm",
+        "stopped": "Stopped checking the swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated a swarm task",
+        "declined": "Declined to update a swarm task",
+        "failed": "Failed to update a swarm task",
+        "inProgress": "Updating a swarm task",
+        "other": "Updating a swarm task",
+        "stopped": "Stopped updating a swarm task"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planned the swarm",
+        "declined": "Declined to plan the swarm",
+        "failed": "Failed to plan the swarm",
+        "inProgress": "Planning the swarm",
+        "other": "Planning the swarm",
+        "stopped": "Stopped planning the swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Brought in swarm members",
+        "declined": "Declined to bring in swarm members",
+        "failed": "Failed to bring in swarm members",
+        "inProgress": "Bringing in swarm members",
+        "other": "Bringing in swarm members",
+        "stopped": "Stopped bringing in swarm members"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Directed swarm members",
+        "declined": "Declined to direct swarm members",
+        "failed": "Failed to direct swarm members",
+        "inProgress": "Directing swarm members",
+        "other": "Directing swarm members",
+        "stopped": "Stopped directing swarm members"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Finished the swarm",
+        "declined": "Declined to finish the swarm",
+        "failed": "Failed to finish the swarm",
+        "inProgress": "Finishing the swarm",
+        "other": "Finishing the swarm",
+        "stopped": "Stopped finishing the swarm"
+      }
+    ]
+  ],
   "946012c2d263ccd3": "Thinking",
   "e9425ec49c42b470": "Thought",
   "547f96861c267f10": "Read file",
@@ -5773,6 +6021,18 @@
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
+  "97c920e64027b2bd": "List the team's bots",
+  "9ba78d7069de708f": "Hand work to a bot",
+  "c06b8f2357dcddf1": "Check the bots' work",
+  "b77bd7bdd63ad5e9": "Start a swarm",
+  "5549d947fd0d0fac": "Post on the swarm's board",
+  "2ae3aa2e2b0761c0": "Read the swarm's board",
+  "71c9deed73cc26a6": "Check the swarm",
+  "705320468b66cafa": "Update a swarm task",
+  "7d7c39153477f2f8": "Plan the swarm",
+  "7407c2fff7d8c160": "Bring in swarm members",
+  "c10f474ceca59985": "Direct swarm members",
+  "2436781e63077d82": "Finish the swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["License entry ", ["number"], " is not an object."],
   "2b05c9878fcc5d2a": ["License entry ", ["number"], " has an invalid shape."],
@@ -6596,6 +6856,7 @@
   "3888550b6f06a08c": "Create a bot",
   "4679f80d654769ce": ["Approve ", ["bot"], "'s plan"],
   "444782261877d6a7": ["Answer ", ["bot"]],
+  "98fc7927037e47d4": ["Open the swarm of ", ["bot"]],
   "aa01037f8740b2ca": ["Switch to ", ["bot"]],
   "1d63b68dd9298986": "Waiting for your decision",
   "7bb1f03cc97c271a": "Failed to add project",
@@ -9343,6 +9604,7 @@
   "337e3118f89dcf46": ["This is where your conversation with ", ["bot"], " starts."],
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
+  "a53bfce15a9e9bdd": "Stuck",
   "70c4276eea57cad1": "Bot name",
   "fda525de0316235e": "Bot purpose",
   "826abb35af2ab62c": "What this bot is for",
@@ -9379,6 +9641,7 @@
   "e96559314a34fab7": "Archive bot",
   "114ae0c02891110d": "Could not turn on Workflows.",
   "71de470aba0b1d51": "Could not update the model.",
+  "bb579170b055d731": "A swarm on this server takes no files. Remove them to start it.",
   "3491f312f45e1148": "This bot is archived. Unarchive it to hand the swarm work.",
   "4fb37c78c10056b6": "Only a master bot can start a swarm.",
   "df85df6d3445c555": "You do not have permission to start a swarm on this environment.",
@@ -9475,6 +9738,7 @@
   "9f6c523d5c8281ea": "In progress",
   "5fd3e9d8430ef53c": "Queued",
   "d8bc148bb8109ed8": "Recently finished",
+  "b926c785cf553571": "Getting started",
   "19029e851b179e69": "Every 4 hours, 8 AM to 8 PM",
   "a91052be3905e959": "Every 2 hours, 8 AM to 8 PM",
   "c6bebd0c40c284fa": "Twice a day, 8 AM and 1 PM",
@@ -9513,6 +9777,12 @@
   "298ff7a5cf4e2568": "Unavailable",
   "2543655df54b5176": "Active",
   "89c133b9421d4e2d": "Use automatic",
+  "011052c8e584f044": "The swarm is stuck",
+  "fa966e744c7724a0": "The swarm is done",
+  "68b6b72ca5d8db60": "The swarm is partly done",
+  "739debb4259fc9eb": "The swarm could not reach its goal",
+  "7f4a79c46b57db5f": "The swarm failed",
+  "44a96680e3ec8bc2": "Open the swarm",
   "8d7f717587d4fea0": "Open bot",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Stopped",
@@ -9890,6 +10160,9 @@
   "e9fdf9c9b55a4e1c": "Every step",
   "d2d8b8e304eb7e6d": "Map of the jobs",
   "b5f8daed10d5dc1a": "Merge",
+  "d93e13d8c0836abd": "How the team works",
+  "3be656ab37a40638": "Live team",
+  "3fa5067c015feef4": "Plan, then merge",
   "49f060b1db5062f4": "New swarm",
   "5f915ecefca940de": "This run could not be verified as one of this bot's swarms, so it stays closed.",
   "cb6af3b1f18e1069": "Back to runs",
@@ -10132,7 +10405,6 @@
   "dd9047fb930aa026": ["Editing ", ["file"]],
   "7f50922488577ee3": ["Edited ", ["file"]],
   "9f70622b2901e153": [["count"], "×"],
-  "b926c785cf553571": "Getting started",
   "f701619953adb1a8": [
     [
       "count",
@@ -23354,6 +23626,303 @@
     " again from the update button."
   ],
   "9e415f0ae5ad30e1": "Provider update interrupted",
+  "919a0fbab765c8d7": "Show everyone's posts",
+  "6a1c1a1d350d0754": "Show the posts of one member",
+  "fe77313272279594": "Search the board",
+  "fb844aa96181094e": "Which posts to show",
+  "22ae4f2abacbd8d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " new post"],
+        "other": [["count"], " new posts"]
+      }
+    ]
+  ],
+  "419e9f817448e4e7": "New",
+  "532348f670b6de8d": "All",
+  "ddfbeb96c5e43e4e": "For me",
+  "b291e276e28862b5": "Questions",
+  "582b9a2193636860": "Reports",
+  "eb9e947c1056dcbe": "No post fits that",
+  "a185240fea7615fb": "Nothing on the board yet",
+  "4aa08c9cb537077d": "Show the whole board",
+  "99565e9738cceb4d": "What the team writes to each other appears here as it happens.",
+  "ec2635bc2b88b7ba": [["done"], " of ", ["total"], " tasks done"],
+  "27687821d2bd9fce": "Look at the plan",
+  "42b2cc5d17a6efe2": "Answer",
+  "d089438dbe4dfc5e": "Swarm",
+  "d880de9e9d479bbe": [
+    "Nobody is working, and ",
+    ["bot"],
+    " has handed out nothing new. Tell it how to go on."
+  ],
+  "6586839735657514": [
+    "The team wrote a lot and got nothing done, so Stego paused it to save your usage. Tell ",
+    ["bot"],
+    " what to change, or let them go on."
+  ],
+  "deb1137ced5bed5a": [["bot"], " stopped with an error, so nobody leads the team."],
+  "8689281a1314374f": [["bot"], " is out of usage, so nobody leads the team."],
+  "7a12fd769aef714d": ["Goes to ", ["name"], ". Change"],
+  "2cd47f2cbce425a9": "Could not post this",
+  "59845cecb96c578b": ["Write to ", ["bot"], " and the swarm goes on"],
+  "44cffa63f6cd6fac": "Ask for a change, or how it is going",
+  "3827d09d24e1e014": "Tell everyone something",
+  "cd57bf61f8f39db7": ["Write to ", ["name"]],
+  "7ef16f7c0a6f325b": [
+    "The plan is ready: ",
+    ["members"],
+    " members, ",
+    ["tasks"],
+    " tasks. Nobody starts before you say so."
+  ],
+  "9dc9f30fa2abf841": "Write to the swarm",
+  "d3dcca3c14fc13dc": ["Write to ", ["name"], " instead"],
+  "c6992a796ba9d6c7": [["count"], " characters too long"],
+  "0acd6ee8b3fb042c": ["Send to ", ["name"]],
+  "c8122a36dd9f16b4": "Change the model",
+  "0515b7947451aeb0": "Go on",
+  "dde3a6f36853adfa": "Ask for changes",
+  "94d82edb71ae91dd": "Start the team",
+  "70426e0b5af453ea": "Paused. Everyone keeps their place and rests until you let them go on.",
+  "b72e8f72cbb9e9b3": "Start",
+  "409c4b3d341faf5f": "Back to the start",
+  "18bddc198f643e0f": "One step back",
+  "434e56cd74e98446": "Pause",
+  "f4258fbea409692b": "Play from here",
+  "6789341039dd7a3c": "One step on",
+  "c24d9374b9c5a219": "Moment of the swarm",
+  "49c5e715b09877f2": ["Playback speed: ", ["speed"], "×"],
+  "60170ec8d73e9796": "Playback speed",
+  "f07730a2cde2fd73": "Every step takes the same time. Press for the real pace.",
+  "aa6a6acc4f32ba6b": "Runs at the pace it really had. Press to skip the waiting.",
+  "2f7c156771f56e41": "The swarm in motion",
+  "b1e15c05f0340e32": "What the graph shows",
+  "da0bdab17f2259aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " post"],
+        "other": [["count"], " posts"]
+      }
+    ]
+  ],
+  "06b751ea01363c0e": [
+    ["bot"],
+    " is choosing the team. Everyone takes their seat here as they join."
+  ],
+  "509c651e003c5d2e": "Skip pauses",
+  "0ea5b3b065a29771": "Live",
+  "33f82726d696d1e3": "Conversations",
+  "f7ff0b049b33683a": "Timeline",
+  "4bb481e327dcfb62": "Nobody joined this swarm.",
+  "fdcf26a33767bef3": ["More for ", ["name"]],
+  "35205424f6d2111a": ["Sections about ", ["name"]],
+  "f7ed9a11a5e2ffea": "Its part",
+  "803450d52f789b1e": "Steps",
+  "2958ec2a8601222c": "Another model or account lets it go on right away.",
+  "29646df6365a2bc0": "It can try the same turn again, or go on with another model.",
+  "e2fb20ffcf133b45": "Changed files",
+  "158f154e761b3aa9": "Only it changes these",
+  "71dacb8d2a2d33d9": "Worked",
+  "cb75fd4d27ad7fed": "Turns",
+  "776032f67862857a": "Posts",
+  "b4ae29a86f8a6ade": "Tokens",
+  "f362ada78e41f9d1": "Goal",
+  "dffe3deef0899671": "Assignment",
+  "be3a6a63a58c933d": "It hears what to do when the team starts.",
+  "fb976abe5b22bbe6": "Tasks",
+  "29a1948333730e1d": "What it said last",
+  "d1f23691c13b7d2a": "Joined",
+  "05ebb5907371a962": "Write",
+  "2221f6efc2eb888a": "Show its posts",
+  "63cf50c8571c6032": "Take off the team",
+  "8df1615f8c94f61b": "It has not started yet, so there are no steps.",
+  "bf5f07a51001c078": "Search the team",
+  "986f9c17af0e5a15": "Nobody in the team fits that.",
+  "93222251a352b10e": "Active",
+  "f25712137a0213cc": "Standing by",
+  "6ed1271af6edac17": "The team",
+  "62db0cb0f39b9527": "Done",
+  "0eae3c878d301fd1": "Left the team",
+  "c700d4ed05a9fa08": [["name"], " asks you"],
+  "d2153eefca9f01ef": [["done"], " of ", ["total"]],
+  "779490b7e12e6522": [["working"], " of ", ["members"]],
+  "557302853a6fc25b": ["Show all ", ["count"]],
+  "fec4c5bfc6a9bfc6": [["bot"], " is splitting the goal into work for the team"],
+  "a172b8848d4596a8": ["Show all ", ["count"]],
+  "425cb2aea0264c9c": "Answer",
+  "02a22cf4ddd0d2d3": "Tasks done",
+  "20ec438fe022e756": "At work now",
+  "ea901aaf3c5f30fa": "Members",
+  "c5271d958240da84": "Time worked",
+  "1b7c524fccf06537": "Needs you",
+  "2ce469103f56aa48": "Reached",
+  "724429df600ad44a": "Partly reached",
+  "70aff1da532e6acb": "Not reached",
+  "b410d35a79785c8b": "The work",
+  "df3b851980ce132c": "This swarm has no list of tasks.",
+  "60e7dfc996a4aeee": "Latest on the board",
+  "3f80abf2d1baceb9": "Open the board",
+  "439636653b41c560": "Back to the list of swarms",
+  "e9476900a798567a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " member"],
+        "other": [["count"], " members"]
+      }
+    ]
+  ],
+  "ab98a2dad36a9853": "More for this swarm",
+  "4f2ccfd5a342d2de": "Sections of this swarm",
+  "f57d0f68c5104027": "Overview",
+  "f99a8c22081aa3d9": "Board",
+  "d6b877c712fafcbd": "Members",
+  "607a6a89c75d33cc": "Graph",
+  "97652f30426b5fad": "Pause",
+  "0958c4fbca9f7395": "Delete",
+  "ddbcff7232eaf93f": "This swarm was deleted. The files its members changed stay as they are.",
+  "7bdc3489d8d7ec54": ["Post ", ["number"], " by ", ["name"]],
+  "492236b0dfa38f88": ["Not read yet: ", ["names"]],
+  "24bce71f3e758704": "Look into a question from every side",
+  "c6cb9f1fad5034c7": "Look into this question from several sides at once, check each other's findings and write one clear answer with sources: ",
+  "a30d9a7570422663": "Go through a whole project and fix what is wrong",
+  "87e77e308a1a3b89": "Go through this project part by part, list what is wrong, fix it and check each other's fixes: ",
+  "1cb5218ce850be6b": [
+    ["bot"],
+    " picks the members and hands out the work. They talk to each other while they work, and you see and hear all of it."
+  ],
+  "681a5bb5ce6b5d30": "New swarm",
+  "0c0ea597fa141d41": "What should the team get done?",
+  "f782659bd88deec2": "Goal of the swarm",
+  "ed571a80ff3d8290": "The team waits until you have seen the plan and said yes.",
+  "917cbb7f98e6aa6c": "The team starts as soon as the plan is made.",
+  "b1fbbbcb62fc77ee": ["How many work at the same time: ", ["count"]],
+  "7fa382bb36ef486f": [["count"], " at once"],
+  "fa4cd327228b5259": ["Up to ", ["count"], " work at once"],
+  "98a27feedadecda8": "Check the plan first",
+  "c58c9b511b849fde": ["Waits for ", ["names"]],
+  "a6b3d36a72052782": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " more task"],
+        "other": ["Show ", ["count"], " more tasks"]
+      }
+    ]
+  ],
+  "1df447a995dc6fcc": "Everything else",
+  "adfac3e40001bb46": "No tasks yet",
+  "08931d17f16075a2": "Server",
+  "cedd9d558434ae51": "Screens",
+  "40d0af152d20ae5b": "Tests",
+  "8e255a4f060812ef": "Checker",
+  "98d547a51f4ca409": "Build",
+  "4a64e9ac7b858f16": "Check",
+  "f10f39a51e0c1bc5": "Here is the goal, and who takes which part.",
+  "95168a59a6992c42": "The orders are ready at /api/orders.",
+  "09722ac2b5fe3087": "The list is on screen. Please try it.",
+  "a0da3b9fdd2779a9": "An empty cart breaks the refund.",
+  "819367e78de25e5f": "Fixed. Try it again.",
+  "31c16efb6af3bceb": "I checked everything myself. It holds.",
+  "818298cd6c3b256e": "Done. Orders work from the cart to the refund.",
+  "aca3692e453b76b9": "You",
+  "0527a5b752bb2168": "Everyone",
+  "7cd8f2202629a0e4": "Show the whole team",
+  "ad6f87d5a82bbb21": "Who talks to whom",
+  "bd9e574b17bf8760": "Post",
+  "2a9ee91ce7a3fa91": "Could not start the team",
+  "5b1136e657508001": "Could not pause the swarm",
+  "1df58ee1fedf20ee": "Could not let the swarm go on",
+  "41f20bee778ef89e": [
+    "Delete ",
+    ["title"],
+    "? Its board and everything its members wrote are gone for good. Files they changed stay as they are."
+  ],
+  "ab22c6fb996a3dbd": "Delete",
+  "f468b38216dbfaa6": "Could not delete the swarm",
+  "19ba7640a56784b8": "Could not stop this member",
+  "f4e423b9b4b28af1": "Could not let this member try again",
+  "35f7b77c3f412862": [
+    "Take ",
+    ["name"],
+    " off the team? Its work so far stays, and the master hands out what is left."
+  ],
+  "4ab613fec9d4ff76": "Take off the team",
+  "1b62549a2cbc44d3": "Could not take this member off the team",
+  "c2a0b26439356565": "Could not change the model",
+  "0f6eb38c543e8e96": "Partly done",
+  "eaf804a9fdd0f5b3": "Blocked",
+  "46793d0dae8c7043": "Failed",
+  "fbd9480582edc254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " task planned"],
+        "other": [["count"], " tasks planned"]
+      }
+    ]
+  ],
+  "a0e80b922a3530cd": "Reading",
+  "e4f4e24405bf420f": ["Reading ", ["file"]],
+  "e20928c88ed2a091": "Editing",
+  "c81ac18afc6b9b16": ["Running ", ["command"]],
+  "c58a6d9c8734512c": "Searching",
+  "a422f47bf23e423a": ["Searching for ", ["query"]],
+  "2eb842d8910cbc9f": "Using a tool",
+  "a458bca4824260f9": ["Using ", ["tool"]],
+  "230ddca469b179ff": "Next in line",
+  "a06a905f30526edc": "Waits until this computer has room",
+  "7677234125cce67d": "Planned",
+  "7716a4791dc66126": "Starting",
+  "9d19d37442e612b9": "Working",
+  "889156001382b448": "Standing by",
+  "751ee64e5a493f47": "Out of usage",
+  "ed36b7b355ab0d90": ["Out of usage until ", ["time"]],
+  "8bea4f7562df412e": "Failed",
+  "d5714720c0b204e0": ["Tries again at ", ["time"]],
+  "c1a666033a3dda57": "Left the team",
+  "7383e041d31fcdb2": "Done",
+  "8b6c66de8a9af3e2": "To do",
+  "0ed3ce5f980bd40c": "Being done",
+  "380f7b216e822a31": "Held up",
+  "dc9c0058710e663e": "Being checked",
+  "30d74096b684ebda": "Done",
+  "1561e00a53191cb3": "Dropped",
+  "069c6ae5153b1b63": "Goal",
+  "d869051c2d6538eb": "Assignment",
+  "651be6ddc559e739": "Question",
+  "1bfae5db93fdf68e": "Report",
+  "3035d2a7d64d0f8a": "Finished",
+  "eb929a6461f043a1": [["who"], " stopped with an error"],
+  "f0e71187e8b2ed61": [["who"], " is out of usage"],
+  "ce460bc1c4033b96": [["who"], " is out of usage until ", ["time"]],
+  "ba3901a9c2ca5f0f": ["You stopped ", ["who"]],
+  "7bb67914ff93e11c": ["You took ", ["who"], " off the team"],
+  "32621d270d716770": ["You gave ", ["who"], " another model"],
+  "7e8bbb0a54368730": ["You gave ", ["who"], " another model: ", ["model"]],
+  "12eef02e47bd6ee5": [["who"], " are changing the same file: ", ["file"]],
+  "912bd796f9780a04": [["who"], " can go on: ", ["task"]],
+  "08f2cdcfd5d6e95b": "Nobody is working, and nothing new was handed out",
+  "32ca91843ef33468": [
+    "The team wrote ",
+    ["count"],
+    " posts without getting further, so ",
+    ["bot"],
+    " was asked to step in"
+  ],
+  "d2b42b8254633f6d": [
+    "The team wrote ",
+    ["count"],
+    " posts without getting further, so Stego paused it"
+  ],
   "aed147971ae54e39": "Failed to copy",
   "6f1987ad33d55517": [["label"], " saturation and brightness"],
   "7370efcc114209eb": [["label"], " saturation"],
@@ -23591,7 +24160,6 @@
   "8a86175b5560c0b4": "Breakdown",
   "f144193ca84271f5": "Cost",
   "fc41173bcd7495a4": "Share",
-  "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "No activity in this window.",
   "0a492183a4c7bb3d": "Unpriced",
   "7853bd9e23f25bb6": "Total",

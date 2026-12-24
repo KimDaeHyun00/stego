@@ -150,6 +150,21 @@ describe("Antigravity Auto", () => {
     },
   );
 
+  it("asks before a swarm starts, and never when its people talk", () => {
+    const disposition = (title: string) =>
+      antigravityPermissionDisposition(
+        { runtimeMode: "approval-required", cwd: "/workspace" },
+        {
+          sessionId: "session-1",
+          toolCall: { toolCallId: "call-1", title, kind: "execute" },
+          options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+        },
+      );
+    expect(disposition("Run mcp_stego_swarm_start?")).toBe("ask");
+    expect(disposition("Run mcp_stego_swarm_post?")).toBe("allow");
+    expect(disposition("Run mcp_github_swarm_post?")).toBe("ask");
+  });
+
   it.each(["auto", "auto-accept-edits"] as const)(
     "runs only server-qualified T3 MCP calls unasked in %s",
     (runtimeMode) => {
@@ -575,7 +590,7 @@ it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
     return profile;
   });
 
-  it.effect("ignores tools left by an earlier process and gives up after the cap", () =>
+  it.effect("gives up on a server that is off after the cap, and only once", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -604,6 +619,8 @@ it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
       yield* Deferred.await(secondCheck);
       yield* TestClock.adjust("5 seconds");
       yield* Fiber.join(fiber);
+      // The clock stands still, so a second wait would never end.
+      yield* waitForAntigravityProfileMcpServers(profile, spawnedAt + 60_000);
     }),
   );
 });

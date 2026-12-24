@@ -10,8 +10,9 @@ import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { cn } from "~/lib/utils";
 import { countUnreadReplies, useSeenBotReplies } from "~/state/botReplies";
-import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "~/state/bots";
+import { botActivity, botRuntimeWaits, botWaitTarget, useBotsEnvironmentId } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
+import { useBotSwarmSignals } from "~/state/liveSwarms";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { BotAvatar } from "../bots/BotAvatar";
@@ -28,7 +29,7 @@ import { SidebarBotFaces, type SidebarTeammate } from "./SidebarBotFaces";
 export const SIDEBAR_BOTS_EXPANDED_KEY = "t3code:sidebar:bots-expanded";
 const BUSY_ROW_LIMIT = 5;
 
-const statusRank = { approval: 0, answer: 1, idle: 2, working: 3 } as const;
+const statusRank = { approval: 0, answer: 1, stuck: 2, idle: 3, working: 4 } as const;
 
 const countClassName =
   "inline-flex h-4 shrink-0 items-center gap-1 text-xs leading-none tabular-nums transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
@@ -60,13 +61,14 @@ export function SidebarBotsSection() {
     else tasksByBotId.set(task.botId, [task]);
   }
   const waits = botRuntimeWaits(threadShells, environmentId);
+  const swarms = useBotSwarmSignals(environmentId);
   // The master fronts its team, here as in the bot mode.
   const team = bots
     .filter((bot) => bot.archivedAt === null)
     .toSorted((a, b) => (a.role === "master" ? 0 : 1) - (b.role === "master" ? 0 : 1))
     .map((bot) => {
       const own = tasksByBotId.get(bot.id) ?? [];
-      const activity = botActivity(own, waits, bot.id);
+      const activity = botActivity(own, waits, bot.id, swarms.get(bot.id));
       const unread = countUnreadReplies(own, seenReplies, bot.id);
       return { bot, activity, unread, status: classifyBotStatus(activity) };
     });
@@ -87,15 +89,12 @@ export function SidebarBotsSection() {
     return null;
   }
 
-  const openBots = (search: { readonly bot?: BotId; readonly task?: BotTask["id"] }) => {
+  const openBots = (search: { readonly bot?: BotId } & ReturnType<typeof botWaitTarget>) => {
     if (isMobile) setOpenMobile(false);
     void navigate({ to: "/bots", search: { environment: environmentId, ...search } });
   };
   const openTeammate = ({ bot, activity }: SidebarTeammate) =>
-    openBots({
-      bot: bot.id,
-      ...(activity.pending === null ? {} : { task: activity.pending.id }),
-    });
+    openBots({ bot: bot.id, ...botWaitTarget(activity) });
 
   return (
     <>

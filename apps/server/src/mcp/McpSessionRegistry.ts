@@ -1,4 +1,9 @@
-import { ProviderInstanceId, ThreadId } from "@stego-dev/contracts";
+import {
+  type BotId,
+  type LiveSwarmThreadMember,
+  ProviderInstanceId,
+  ThreadId,
+} from "@stego-dev/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -21,7 +26,8 @@ export interface McpCredentialRequest {
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
   readonly subagent?: boolean;
-  readonly botId?: string | undefined;
+  readonly botId?: BotId | undefined;
+  readonly swarm?: LiveSwarmThreadMember | undefined;
 }
 
 export interface McpIssuedCredential {
@@ -136,6 +142,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
           ...(request.botId === undefined ? {} : { botId: request.botId }),
+          ...(request.swarm === undefined ? {} : { swarm: request.swarm }),
         },
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([

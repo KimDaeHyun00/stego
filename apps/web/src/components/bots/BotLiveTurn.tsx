@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
 import { useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
@@ -8,6 +10,7 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "~/session-logic";
 import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "~/state/entities";
+import { serverEnvironment } from "~/state/server";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
 import type { WorkEntryIconName } from "../chat/TimelineToolActivityIcon";
@@ -49,7 +52,7 @@ export function stepMark(icon: WorkEntryIconName): DotMatrixMark {
 }
 
 export type BotLiveTurn = {
-  /** `starting` until the run has done anything the owner could see. */
+  /** `starting` until the words have reached the model: its engine may still have to come up. */
   readonly phase: "starting" | "thinking" | "writing" | "working" | "waiting";
   readonly step: BotLiveStep | null;
   readonly textItemId: string | undefined;
@@ -88,6 +91,9 @@ export function useBotLiveTurn(
   const messages = useMessages();
   const structure = useQuietThreadProjection(threadRef);
   const rows = useTimelineVisibleTurnItems(threadRef);
+  const providers = useAtomValue(
+    serverEnvironment.configValueAtom(threadRef?.environmentId ?? null),
+  )?.providers;
   const planning = task?.status === "planning";
   // Once a plan is approved its words live on the plan card, so the reply starts from the work.
   const runs =
@@ -107,10 +113,25 @@ export function useBotLiveTurn(
       ? { textItemId: lastText.id, rowText: lastText.text }
       : { textItemId: undefined, rowText: "" };
   if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
-  if (last === undefined) return { phase: "starting", step: null, ...reply };
   // A finished message stays "writing" until something follows it or the turn settles, so the end
   // of a reply never flashes a thinking line.
-  if (last.item.type === "assistant_message") return { phase: "writing", step: null, ...reply };
+  if (last?.item.type === "assistant_message") return { phase: "writing", step: null, ...reply };
+  // Stego readies the workspace itself. Once that step is through, the engine still has to come up.
+  const unanswered =
+    last === undefined || (last.item.providerTurnId === null && last.item.status !== "running");
+  const run =
+    unanswered && structure !== null && runs.length > 0
+      ? deriveThreadActivityRun(structure.projection, providers)
+      : null;
+  const startup = run?.providerStartingLabelMsg;
+  if (startup !== undefined)
+    return {
+      phase: "starting",
+      step: { label: messages(startup), mark: "connecting" },
+      ...reply,
+    };
+  if (last === undefined)
+    return { phase: run === null ? "starting" : "thinking", step: null, ...reply };
   const step = liveStep(last, workspaceRoot, messages);
   return { phase: step === null ? "thinking" : "working", step, ...reply };
 }
@@ -168,9 +189,14 @@ export function BotLiveActivity({
           ? gt`Writing a plan`
           : writing
             ? gt({ context: "a bot is writing its reply" })`Writing`
-            : gt`Thinking`));
+            : live.phase === "starting"
+              ? gt({ context: "a bot is about to begin its work" })`Getting started`
+              : gt`Thinking`));
   const mark =
-    live.phase === "waiting" ? "answer" : (live.step?.mark ?? (writing ? "writing" : "thinking"));
+    live.phase === "waiting"
+      ? "answer"
+      : (live.step?.mark ??
+        (writing ? "writing" : live.phase === "starting" ? "connecting" : "thinking"));
   const content = (
     <>
       <DotMatrix mark={mark} />

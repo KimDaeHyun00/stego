@@ -17,6 +17,8 @@ export const Route = createFileRoute("/_chat/bots")({
     create: raw.create === true ? true : undefined,
     recipe: param(raw.recipe),
     settings: raw.settings === true ? true : undefined,
+    swarm: param(raw.swarm),
+    member: param(raw.member),
   }),
   component: BotsPage,
 });

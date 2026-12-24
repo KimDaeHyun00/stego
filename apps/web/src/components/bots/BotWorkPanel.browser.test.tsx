@@ -4,6 +4,7 @@ import {
   BotTaskId,
   EnvironmentId,
   ProjectId,
+  ThreadId,
   type Bot,
   type BotRoutine,
   type BotRoutineSchedule,
@@ -16,6 +17,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
+import * as DateTime from "effect/DateTime";
 import { useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -28,6 +30,8 @@ import { BotWorkPanel } from "./BotWorkPanel";
 const state = vi.hoisted(() => ({
   botsLiveRequest: { query: "botsLive" },
   routines: [] as ReadonlyArray<unknown>,
+  structure: null as unknown,
+  rows: [] as ReadonlyArray<unknown>,
 }));
 
 vi.mock("~/state/server", async (importOriginal) => {
@@ -54,8 +58,8 @@ vi.mock("~/state/query", () => ({
 }));
 
 vi.mock("~/state/entities", () => ({
-  useQuietThreadProjection: () => null,
-  useTimelineVisibleTurnItems: () => [],
+  useQuietThreadProjection: () => state.structure,
+  useTimelineVisibleTurnItems: () => state.rows,
 }));
 
 vi.mock("~/state/queries", () => ({
@@ -271,5 +275,55 @@ describe("BotWorkPanel", () => {
       .element(screen.getByRole("tab", { name: "Work" }))
       .toHaveAttribute("aria-selected", "true");
     await expect.element(screen.getByRole("heading", { name: "Routines" })).toBeVisible();
+  });
+
+  it("says that the engine is starting, not that it thinks, once Stego has readied the workspace", async () => {
+    const at = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
+    const threadId = ThreadId.make("thread-first");
+    const workspace = {
+      id: "item-workspace",
+      runId: "run-first",
+      providerTurnId: null,
+      type: "command_execution",
+      status: "completed",
+      title: "Workspace ready",
+      input: "Preparing workspace",
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+    };
+    state.rows = [{ item: workspace }];
+    state.structure = {
+      projection: {
+        thread: { id: threadId },
+        runs: [
+          {
+            id: "run-first",
+            ordinal: 1,
+            userMessageId: "bot-task-message:task-long",
+            status: "starting",
+            providerInstanceId: "claudeAgent",
+            activeAttemptId: "attempt-first",
+            requestedAt: at,
+            startedAt: null,
+            completedAt: null,
+          },
+        ],
+        messages: [],
+        providerTurns: [],
+        providerSessions: [
+          { providerInstanceId: "claudeAgent", driver: "claudeAgent", status: "starting" },
+        ],
+        turnItems: [workspace],
+      },
+    };
+    await using screen = await mountBotWorkPanel({
+      task: { ...makeTask("Hello"), threadId },
+      onOpenRoutine: noop,
+    });
+
+    await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    await expect.element(screen.getByText("Starting Claude")).toBeVisible();
+    await expect.element(screen.getByText("Thinking")).not.toBeInTheDocument();
   });
 });

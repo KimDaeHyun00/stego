@@ -1349,6 +1349,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Revisó los bots ", ["count"], " vez"],
+        "other": ["Revisó los bots ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó revisar los bots ", ["count"], " vez"],
+        "other": ["Intentó revisar los bots ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Entregó trabajo a ", ["count"], " bot"],
+        "other": ["Entregó trabajo a ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó entregar trabajo a ", ["count"], " bot"],
+        "other": ["Intentó entregar trabajo a ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dirigió el Swarm ", ["count"], " vez"],
+        "other": ["Dirigió el Swarm ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó dirigir el Swarm ", ["count"], " vez"],
+        "other": ["Intentó dirigir el Swarm ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Publicó ", ["count"], " vez en el tablón del Swarm"],
+        "other": ["Publicó ", ["count"], " veces en el tablón del Swarm"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó publicar ", ["count"], " vez en el tablón del Swarm"],
+        "other": ["Intentó publicar ", ["count"], " veces en el tablón del Swarm"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -5605,6 +5685,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listó los bots del equipo",
+        "declined": "Se rechazó listar los bots del equipo",
+        "failed": "No se pudieron listar los bots del equipo",
+        "inProgress": "Listando los bots del equipo",
+        "other": "Listando los bots del equipo",
+        "stopped": "Se dejó de listar los bots del equipo"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Entregó trabajo a un bot",
+        "declined": "Se rechazó entregar trabajo a un bot",
+        "failed": "No se pudo entregar trabajo a un bot",
+        "inProgress": "Entregando trabajo a un bot",
+        "other": "Entregando trabajo a un bot",
+        "stopped": "Se dejó de entregar trabajo a un bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó el trabajo de los bots",
+        "declined": "Se rechazó comprobar el trabajo de los bots",
+        "failed": "No se pudo comprobar el trabajo de los bots",
+        "inProgress": "Comprobando el trabajo de los bots",
+        "other": "Comprobando el trabajo de los bots",
+        "stopped": "Se dejó de comprobar el trabajo de los bots"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Inició un Swarm",
+        "declined": "Se rechazó iniciar un Swarm",
+        "failed": "No se pudo iniciar un Swarm",
+        "inProgress": "Iniciando un Swarm",
+        "other": "Iniciando un Swarm",
+        "stopped": "Se dejó de iniciar un Swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Publicó en el tablón del Swarm",
+        "declined": "Se rechazó publicar en el tablón del Swarm",
+        "failed": "No se pudo publicar en el tablón del Swarm",
+        "inProgress": "Publicando en el tablón del Swarm",
+        "other": "Publicando en el tablón del Swarm",
+        "stopped": "Se dejó de publicar en el tablón del Swarm"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leyó el tablón del Swarm",
+        "declined": "Se rechazó leer el tablón del Swarm",
+        "failed": "No se pudo leer el tablón del Swarm",
+        "inProgress": "Leyendo el tablón del Swarm",
+        "other": "Leyendo el tablón del Swarm",
+        "stopped": "Se dejó de leer el tablón del Swarm"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó el Swarm",
+        "declined": "Se rechazó comprobar el Swarm",
+        "failed": "No se pudo comprobar el Swarm",
+        "inProgress": "Comprobando el Swarm",
+        "other": "Comprobando el Swarm",
+        "stopped": "Se dejó de comprobar el Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualizó una tarea del Swarm",
+        "declined": "Se rechazó actualizar una tarea del Swarm",
+        "failed": "No se pudo actualizar una tarea del Swarm",
+        "inProgress": "Actualizando una tarea del Swarm",
+        "other": "Actualizando una tarea del Swarm",
+        "stopped": "Se dejó de actualizar una tarea del Swarm"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planificó el Swarm",
+        "declined": "Se rechazó planificar el Swarm",
+        "failed": "No se pudo planificar el Swarm",
+        "inProgress": "Planificando el Swarm",
+        "other": "Planificando el Swarm",
+        "stopped": "Se dejó de planificar el Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Incorporó miembros al Swarm",
+        "declined": "Se rechazó incorporar miembros al Swarm",
+        "failed": "No se pudieron incorporar miembros al Swarm",
+        "inProgress": "Incorporando miembros al Swarm",
+        "other": "Incorporando miembros al Swarm",
+        "stopped": "Se dejó de incorporar miembros al Swarm"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Dio indicaciones a miembros del Swarm",
+        "declined": "Se rechazó dar indicaciones a miembros del Swarm",
+        "failed": "No se pudo dar indicaciones a miembros del Swarm",
+        "inProgress": "Dando indicaciones a miembros del Swarm",
+        "other": "Dando indicaciones a miembros del Swarm",
+        "stopped": "Se dejó de dar indicaciones a miembros del Swarm"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Finalizó el Swarm",
+        "declined": "Se rechazó finalizar el Swarm",
+        "failed": "No se pudo finalizar el Swarm",
+        "inProgress": "Finalizando el Swarm",
+        "other": "Finalizando el Swarm",
+        "stopped": "Se dejó de finalizar el Swarm"
+      }
+    ]
+  ],
   "946012c2d263ccd3": "Pensando",
   "e9425ec49c42b470": "Razonamiento",
   "547f96861c267f10": "Archivo leído",
@@ -5868,6 +6116,18 @@
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
   "badd5d18a9ce67c5": "Enviar un mensaje",
+  "97c920e64027b2bd": "Listar los bots del equipo",
+  "9ba78d7069de708f": "Entregar trabajo a un bot",
+  "c06b8f2357dcddf1": "Comprobar el trabajo de los bots",
+  "b77bd7bdd63ad5e9": "Iniciar un Swarm",
+  "5549d947fd0d0fac": "Publicar en el tablón del Swarm",
+  "2ae3aa2e2b0761c0": "Leer el tablón del Swarm",
+  "71c9deed73cc26a6": "Comprobar el Swarm",
+  "705320468b66cafa": "Actualizar una tarea del Swarm",
+  "7d7c39153477f2f8": "Planificar el Swarm",
+  "7407c2fff7d8c160": "Incorporar miembros al Swarm",
+  "c10f474ceca59985": "Dar indicaciones a miembros del Swarm",
+  "2436781e63077d82": "Finalizar el Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["La entrada de licencia ", ["number"], " no es un objeto."],
   "2b05c9878fcc5d2a": ["La entrada de licencia ", ["number"], " tiene una forma no válida."],
@@ -6721,6 +6981,7 @@
   "3888550b6f06a08c": "Crear un bot",
   "4679f80d654769ce": ["Approve ", ["bot"], "'s plan"],
   "444782261877d6a7": ["Answer ", ["bot"]],
+  "98fc7927037e47d4": ["Abrir el Swarm de ", ["bot"]],
   "aa01037f8740b2ca": ["Switch to ", ["bot"]],
   "1d63b68dd9298986": "Waiting for your decision",
   "7bb1f03cc97c271a": "No se pudo añadir el proyecto",
@@ -8046,7 +8307,7 @@
   "8df5e79b235d946a": ["Regenerando… (", ["count"], ")"],
   "d5c00487eb087c4c": ["Regenerar títulos (", ["count"], ")"],
   "b94750dcbef2bb4d": ["Desfijar (", ["count"], ")"],
-  "c28c53f83c0a4379": "Answer needed",
+  "c28c53f83c0a4379": "Necesita respuesta",
   "058666c8064ee0d4": "Solicitud de invitado",
   "81637e5d81ca080e": "Conectando",
   "290697130e4e1406": "Reconectando",
@@ -9491,6 +9752,7 @@
   "337e3118f89dcf46": ["Aquí empieza tu conversación con ", ["bot"], "."],
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
+  "a53bfce15a9e9bdd": "Atascado",
   "70c4276eea57cad1": "Nombre del bot",
   "fda525de0316235e": "Propósito del bot",
   "826abb35af2ab62c": "Para qué sirve este bot",
@@ -9527,6 +9789,7 @@
   "e96559314a34fab7": "Archive bot",
   "114ae0c02891110d": "No se pudieron activar los flujos de trabajo.",
   "71de470aba0b1d51": "No se pudo actualizar el modelo.",
+  "bb579170b055d731": "Un Swarm en este servidor no admite archivos. Quítalos para iniciarlo.",
   "3491f312f45e1148": "Este bot está archivado. Desarchívalo para asignarle trabajo de Swarm.",
   "4fb37c78c10056b6": "Solo un bot maestro puede iniciar un Swarm.",
   "df85df6d3445c555": "No tienes permiso para iniciar un Swarm en este entorno.",
@@ -9623,6 +9886,7 @@
   "9f6c523d5c8281ea": "En curso",
   "5fd3e9d8430ef53c": "En cola",
   "d8bc148bb8109ed8": "Terminado hace poco",
+  "b926c785cf553571": "Empezando",
   "19029e851b179e69": "Cada 4 horas de 8:00 a 20:00",
   "a91052be3905e959": "Cada 2 horas de 8:00 a 20:00",
   "c6bebd0c40c284fa": "Dos veces al día, a las 8:00 y a las 13:00",
@@ -9661,6 +9925,12 @@
   "298ff7a5cf4e2568": "No disponible",
   "2543655df54b5176": "Activos",
   "89c133b9421d4e2d": "Usar automático",
+  "011052c8e584f044": "El Swarm está atascado",
+  "fa966e744c7724a0": "El Swarm ha terminado",
+  "68b6b72ca5d8db60": "El Swarm ha terminado en parte",
+  "739debb4259fc9eb": "El Swarm no pudo alcanzar su objetivo",
+  "7f4a79c46b57db5f": "El Swarm falló",
+  "44a96680e3ec8bc2": "Abrir el Swarm",
   "8d7f717587d4fea0": "Open bot",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Detenido",
@@ -9963,8 +10233,8 @@
       }
     ]
   ],
-  "f1107fe9eba31cbb": "Needs approval",
-  "20f2bf651ad24bbe": "Answer needed",
+  "f1107fe9eba31cbb": "Necesita aprobación",
+  "20f2bf651ad24bbe": "Necesita respuesta",
   "0ba42000e4014da5": "Falló",
   "94ab99b77acfd9d2": [["bot"], " (archived)"],
   "a291366ca535368d": "maestro",
@@ -10042,6 +10312,9 @@
   "e9fdf9c9b55a4e1c": "Todos los pasos",
   "d2d8b8e304eb7e6d": "Mapa de los trabajos",
   "b5f8daed10d5dc1a": "Fusión",
+  "d93e13d8c0836abd": "Cómo trabaja el equipo",
+  "3be656ab37a40638": "Equipo en vivo",
+  "3fa5067c015feef4": "Planificar y fusionar",
   "49f060b1db5062f4": "Nuevo Swarm",
   "5f915ecefca940de": "This run could not be verified as one of this bot's swarms, so it stays closed.",
   "cb6af3b1f18e1069": "Back to runs",
@@ -10284,7 +10557,6 @@
   "dd9047fb930aa026": ["Editando ", ["file"]],
   "7f50922488577ee3": [["file"], " editado"],
   "9f70622b2901e153": [["count"], "×"],
-  "b926c785cf553571": "Empezando",
   "f701619953adb1a8": [
     [
       "count",
@@ -12176,7 +12448,7 @@
     ". Mostrar el progreso."
   ],
   "ff6edf13509031be": "Configurando el worktree…",
-  "427d039a035901ed": "Answer needed",
+  "427d039a035901ed": "Necesita respuesta",
   "eb06160a98c4dd18": [
     "Trabajando durante ",
     {
@@ -23648,6 +23920,303 @@
     " again from the update button."
   ],
   "9e415f0ae5ad30e1": "Actualización del proveedor interrumpida",
+  "919a0fbab765c8d7": "Ver los mensajes de todos",
+  "6a1c1a1d350d0754": "Ver los mensajes de un miembro",
+  "fe77313272279594": "Buscar en el tablón",
+  "fb844aa96181094e": "Qué mensajes mostrar",
+  "22ae4f2abacbd8d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensaje nuevo"],
+        "other": [["count"], " mensajes nuevos"]
+      }
+    ]
+  ],
+  "419e9f817448e4e7": "Nuevos",
+  "532348f670b6de8d": "Todos",
+  "ddfbeb96c5e43e4e": "Para mí",
+  "b291e276e28862b5": "Preguntas",
+  "582b9a2193636860": "Informes",
+  "eb9e947c1056dcbe": "Ningún mensaje coincide",
+  "a185240fea7615fb": "Aún no hay nada en el tablón",
+  "4aa08c9cb537077d": "Ver todo el tablón",
+  "99565e9738cceb4d": "Lo que el equipo se escribe aparece aquí en directo.",
+  "ec2635bc2b88b7ba": [["done"], " de ", ["total"], " tareas hechas"],
+  "27687821d2bd9fce": "Ver el plan",
+  "42b2cc5d17a6efe2": "Responder",
+  "d089438dbe4dfc5e": "Swarm",
+  "d880de9e9d479bbe": [
+    "Nadie está trabajando y ",
+    ["bot"],
+    " no ha repartido nada nuevo. Dile cómo seguir."
+  ],
+  "6586839735657514": [
+    "El equipo escribió mucho sin avanzar, así que Stego lo puso en pausa para ahorrar tu uso. Dile a ",
+    ["bot"],
+    " qué cambiar o deja que sigan."
+  ],
+  "deb1137ced5bed5a": [["bot"], " se detuvo por un error, así que nadie dirige el equipo."],
+  "8689281a1314374f": [["bot"], " se quedó sin uso, así que nadie dirige el equipo."],
+  "7a12fd769aef714d": ["Se envía a ", ["name"], ". Cambiar"],
+  "2cd47f2cbce425a9": "No se pudo publicar",
+  "59845cecb96c578b": ["Escribe a ", ["bot"], " y el Swarm continuará"],
+  "44cffa63f6cd6fac": "Pide un cambio o pregunta cómo va",
+  "3827d09d24e1e014": "Di algo a todos",
+  "cd57bf61f8f39db7": ["Escribe a ", ["name"]],
+  "7ef16f7c0a6f325b": [
+    "El plan está listo. Miembros: ",
+    ["members"],
+    ", tareas: ",
+    ["tasks"],
+    ". Nadie empieza hasta que lo digas."
+  ],
+  "9dc9f30fa2abf841": "Escribir al Swarm",
+  "d3dcca3c14fc13dc": ["Escribir a ", ["name"], " en su lugar"],
+  "c6992a796ba9d6c7": ["Sobran caracteres: ", ["count"]],
+  "0acd6ee8b3fb042c": ["Enviar a ", ["name"]],
+  "c8122a36dd9f16b4": "Cambiar el modelo",
+  "0515b7947451aeb0": "Continuar",
+  "dde3a6f36853adfa": "Pedir cambios",
+  "94d82edb71ae91dd": "Iniciar el equipo",
+  "70426e0b5af453ea": "En pausa. Todos conservan su lugar y descansan hasta que los dejes continuar.",
+  "b72e8f72cbb9e9b3": "Inicio",
+  "409c4b3d341faf5f": "Volver al principio",
+  "18bddc198f643e0f": "Un paso atrás",
+  "434e56cd74e98446": "Pausa",
+  "f4258fbea409692b": "Reproducir desde aquí",
+  "6789341039dd7a3c": "Un paso adelante",
+  "c24d9374b9c5a219": "Momento del Swarm",
+  "49c5e715b09877f2": ["Velocidad de reproducción: ", ["speed"], "×"],
+  "60170ec8d73e9796": "Velocidad de reproducción",
+  "f07730a2cde2fd73": "Todos los pasos duran lo mismo. Pulsa para ver el ritmo real.",
+  "aa6a6acc4f32ba6b": "Va al ritmo que tuvo de verdad. Pulsa para saltar las esperas.",
+  "2f7c156771f56e41": "El Swarm en movimiento",
+  "b1e15c05f0340e32": "Qué muestra el grafo",
+  "da0bdab17f2259aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " mensaje"],
+        "other": [["count"], " mensajes"]
+      }
+    ]
+  ],
+  "06b751ea01363c0e": [
+    ["bot"],
+    " está formando el equipo. Cada uno ocupa aquí su sitio al unirse."
+  ],
+  "509c651e003c5d2e": "Saltar pausas",
+  "0ea5b3b065a29771": "En vivo",
+  "33f82726d696d1e3": "Conversaciones",
+  "f7ff0b049b33683a": "Cronología",
+  "4bb481e327dcfb62": "Nadie se unió a este Swarm.",
+  "fdcf26a33767bef3": ["Más sobre ", ["name"]],
+  "35205424f6d2111a": ["Secciones sobre ", ["name"]],
+  "f7ed9a11a5e2ffea": "Su papel",
+  "803450d52f789b1e": "Pasos",
+  "2958ec2a8601222c": "Con otro modelo u otra cuenta puede seguir enseguida.",
+  "29646df6365a2bc0": "Puede volver a intentar el mismo turno o seguir con otro modelo.",
+  "e2fb20ffcf133b45": "Archivos modificados",
+  "158f154e761b3aa9": "Solo este miembro los cambia",
+  "71dacb8d2a2d33d9": "Tiempo trabajado",
+  "cb75fd4d27ad7fed": "Turnos",
+  "776032f67862857a": "Mensajes",
+  "b4ae29a86f8a6ade": "Tokens",
+  "f362ada78e41f9d1": "Objetivo",
+  "dffe3deef0899671": "Encargo",
+  "be3a6a63a58c933d": "Sabrá qué hacer cuando el equipo arranque.",
+  "fb976abe5b22bbe6": "Tareas",
+  "29a1948333730e1d": "Lo último que dijo",
+  "d1f23691c13b7d2a": "Se unió",
+  "05ebb5907371a962": "Escribir",
+  "2221f6efc2eb888a": "Ver sus mensajes",
+  "63cf50c8571c6032": "Quitar del equipo",
+  "8df1615f8c94f61b": "Aún no ha empezado, así que no hay pasos.",
+  "bf5f07a51001c078": "Buscar en el equipo",
+  "986f9c17af0e5a15": "Nadie del equipo coincide.",
+  "93222251a352b10e": "Activos",
+  "f25712137a0213cc": "En espera",
+  "6ed1271af6edac17": "El equipo",
+  "62db0cb0f39b9527": "Han terminado",
+  "0eae3c878d301fd1": "Fuera del equipo",
+  "c700d4ed05a9fa08": [["name"], " te pregunta"],
+  "d2153eefca9f01ef": [["done"], " de ", ["total"]],
+  "779490b7e12e6522": [["working"], " de ", ["members"]],
+  "557302853a6fc25b": ["Ver los ", ["count"]],
+  "fec4c5bfc6a9bfc6": [["bot"], " está repartiendo el objetivo en trabajo para el equipo"],
+  "a172b8848d4596a8": ["Ver los ", ["count"]],
+  "425cb2aea0264c9c": "Responder",
+  "02a22cf4ddd0d2d3": "Tareas hechas",
+  "20ec438fe022e756": "Trabajando ahora",
+  "ea901aaf3c5f30fa": "Miembros",
+  "c5271d958240da84": "Tiempo de trabajo",
+  "1b7c524fccf06537": "Te necesita",
+  "2ce469103f56aa48": "Alcanzado",
+  "724429df600ad44a": "Alcanzado en parte",
+  "70aff1da532e6acb": "No alcanzado",
+  "b410d35a79785c8b": "El trabajo",
+  "df3b851980ce132c": "Este Swarm no tiene lista de tareas.",
+  "60e7dfc996a4aeee": "Lo último del tablón",
+  "3f80abf2d1baceb9": "Abrir el tablón",
+  "439636653b41c560": "Volver a la lista de Swarms",
+  "e9476900a798567a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " miembro"],
+        "other": [["count"], " miembros"]
+      }
+    ]
+  ],
+  "ab98a2dad36a9853": "Más sobre este Swarm",
+  "4f2ccfd5a342d2de": "Secciones de este Swarm",
+  "f57d0f68c5104027": "Resumen",
+  "f99a8c22081aa3d9": "Tablón",
+  "d6b877c712fafcbd": "Miembros",
+  "607a6a89c75d33cc": "Grafo",
+  "97652f30426b5fad": "Pausar",
+  "0958c4fbca9f7395": "Eliminar",
+  "ddbcff7232eaf93f": "Este Swarm se eliminó. Los archivos que cambiaron sus miembros se quedan como están.",
+  "7bdc3489d8d7ec54": ["Mensaje ", ["number"], " de ", ["name"]],
+  "492236b0dfa38f88": ["Sin leer: ", ["names"]],
+  "24bce71f3e758704": "Analizar una pregunta desde todos los ángulos",
+  "c6cb9f1fad5034c7": "Investigad esta cuestión desde varios ángulos a la vez, comprobad los hallazgos de los demás y escribid una respuesta clara con fuentes: ",
+  "a30d9a7570422663": "Repasar un proyecto entero y arreglar lo que falla",
+  "87e77e308a1a3b89": "Revisad este proyecto parte por parte, anotad lo que falla, arregladlo y comprobad las correcciones de los demás: ",
+  "1cb5218ce850be6b": [
+    ["bot"],
+    " elige a los miembros y reparte el trabajo. Hablan entre sí mientras trabajan, y tú lo ves y lo oyes todo."
+  ],
+  "681a5bb5ce6b5d30": "Nuevo Swarm",
+  "0c0ea597fa141d41": "¿Qué debe conseguir el equipo?",
+  "f782659bd88deec2": "Objetivo del Swarm",
+  "ed571a80ff3d8290": "El equipo espera hasta que veas el plan y lo apruebes.",
+  "917cbb7f98e6aa6c": "El equipo empieza en cuanto esté el plan.",
+  "b1fbbbcb62fc77ee": ["Cuántos trabajan a la vez: ", ["count"]],
+  "7fa382bb36ef486f": [["count"], " a la vez"],
+  "fa4cd327228b5259": ["Hasta ", ["count"], " trabajan a la vez"],
+  "98a27feedadecda8": "Revisar antes el plan",
+  "c58c9b511b849fde": ["Espera a ", ["names"]],
+  "a6b3d36a72052782": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ver ", ["count"], " tarea más"],
+        "other": ["Ver ", ["count"], " tareas más"]
+      }
+    ]
+  ],
+  "1df447a995dc6fcc": "Todo lo demás",
+  "adfac3e40001bb46": "Aún no hay tareas",
+  "08931d17f16075a2": "Servidor",
+  "cedd9d558434ae51": "Pantallas",
+  "40d0af152d20ae5b": "Pruebas",
+  "8e255a4f060812ef": "Revisor",
+  "98d547a51f4ca409": "Construcción",
+  "4a64e9ac7b858f16": "Revisión",
+  "f10f39a51e0c1bc5": "Este es el objetivo y quién se ocupa de cada parte.",
+  "95168a59a6992c42": "Los pedidos ya están en /api/orders.",
+  "09722ac2b5fe3087": "La lista está en pantalla. Pruébala, por favor.",
+  "a0da3b9fdd2779a9": "Un carrito vacío rompe el reembolso.",
+  "819367e78de25e5f": "Arreglado. Pruébalo otra vez.",
+  "31c16efb6af3bceb": "Lo he comprobado todo yo. Aguanta.",
+  "818298cd6c3b256e": "Listo. Los pedidos funcionan desde el carrito hasta el reembolso.",
+  "aca3692e453b76b9": "Tú",
+  "0527a5b752bb2168": "Todos",
+  "7cd8f2202629a0e4": "Mostrar todo el equipo",
+  "ad6f87d5a82bbb21": "Quién habla con quién",
+  "bd9e574b17bf8760": "Mensaje",
+  "2a9ee91ce7a3fa91": "No se pudo iniciar el equipo",
+  "5b1136e657508001": "No se pudo pausar el Swarm",
+  "1df58ee1fedf20ee": "No se pudo reanudar el Swarm",
+  "41f20bee778ef89e": [
+    "¿Eliminar ",
+    ["title"],
+    "? Su tablón y todo lo que escribieron sus miembros se perderán para siempre. Los archivos que cambiaron se quedan como están."
+  ],
+  "ab22c6fb996a3dbd": "Eliminar",
+  "f468b38216dbfaa6": "No se pudo eliminar el Swarm",
+  "19ba7640a56784b8": "No se pudo detener a este miembro",
+  "f4e423b9b4b28af1": "No se pudo hacer que este miembro lo intente de nuevo",
+  "35f7b77c3f412862": [
+    "¿Quitar a ",
+    ["name"],
+    " del equipo? Su trabajo hasta ahora se conserva y el bot maestro reparte lo que queda."
+  ],
+  "4ab613fec9d4ff76": "Quitar del equipo",
+  "1b62549a2cbc44d3": "No se pudo quitar a este miembro del equipo",
+  "c2a0b26439356565": "No se pudo cambiar el modelo",
+  "0f6eb38c543e8e96": "Hecho en parte",
+  "eaf804a9fdd0f5b3": "Bloqueado",
+  "46793d0dae8c7043": "Con error",
+  "fbd9480582edc254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tarea planificada"],
+        "other": [["count"], " tareas planificadas"]
+      }
+    ]
+  ],
+  "a0e80b922a3530cd": "Leyendo",
+  "e4f4e24405bf420f": ["Leyendo ", ["file"]],
+  "e20928c88ed2a091": "Editando",
+  "c81ac18afc6b9b16": ["Ejecutando ", ["command"]],
+  "c58a6d9c8734512c": "Buscando",
+  "a422f47bf23e423a": ["Buscando ", ["query"]],
+  "2eb842d8910cbc9f": "Usando una herramienta",
+  "a458bca4824260f9": ["Usando ", ["tool"]],
+  "230ddca469b179ff": "Siguiente en la cola",
+  "a06a905f30526edc": "Espera a que este ordenador tenga hueco",
+  "7677234125cce67d": "En el plan",
+  "7716a4791dc66126": "Iniciando",
+  "9d19d37442e612b9": "Trabajando",
+  "889156001382b448": "En espera",
+  "751ee64e5a493f47": "Sin uso disponible",
+  "ed36b7b355ab0d90": ["Sin uso disponible hasta ", ["time"]],
+  "8bea4f7562df412e": "Con error",
+  "d5714720c0b204e0": ["Nuevo intento: ", ["time"]],
+  "c1a666033a3dda57": "Fuera del equipo",
+  "7383e041d31fcdb2": "Hecho",
+  "8b6c66de8a9af3e2": "Pendiente",
+  "0ed3ce5f980bd40c": "En curso",
+  "380f7b216e822a31": "Retenida",
+  "dc9c0058710e663e": "En revisión",
+  "30d74096b684ebda": "Hecho",
+  "1561e00a53191cb3": "Descartada",
+  "069c6ae5153b1b63": "Objetivo",
+  "d869051c2d6538eb": "Encargo",
+  "651be6ddc559e739": "Pregunta",
+  "1bfae5db93fdf68e": "Informe",
+  "3035d2a7d64d0f8a": "Cierre",
+  "eb929a6461f043a1": [["who"], " se detuvo por un error"],
+  "f0e71187e8b2ed61": [["who"], " se quedó sin uso"],
+  "ce460bc1c4033b96": [["who"], " se quedó sin uso hasta ", ["time"]],
+  "ba3901a9c2ca5f0f": ["Detuviste a ", ["who"]],
+  "7bb67914ff93e11c": ["Quitaste a ", ["who"], " del equipo"],
+  "32621d270d716770": ["Diste otro modelo a ", ["who"]],
+  "7e8bbb0a54368730": ["Diste otro modelo a ", ["who"], ": ", ["model"]],
+  "12eef02e47bd6ee5": [["who"], " están cambiando el mismo archivo: ", ["file"]],
+  "912bd796f9780a04": ["Vía libre para ", ["who"], ": ", ["task"]],
+  "08f2cdcfd5d6e95b": "Nadie está trabajando y no se ha repartido nada nuevo",
+  "32ca91843ef33468": [
+    "El equipo escribió ",
+    ["count"],
+    " mensajes sin avanzar, así que se pidió a ",
+    ["bot"],
+    " que interviniera"
+  ],
+  "d2b42b8254633f6d": [
+    "El equipo escribió ",
+    ["count"],
+    " mensajes sin avanzar, así que Stego lo puso en pausa"
+  ],
   "aed147971ae54e39": "No se pudo copiar",
   "6f1987ad33d55517": ["Saturación y brillo de ", ["label"]],
   "7370efcc114209eb": ["Saturación de ", ["label"]],
@@ -23891,7 +24460,6 @@
   "8a86175b5560c0b4": "Desglose",
   "f144193ca84271f5": "Coste",
   "fc41173bcd7495a4": "Proporción",
-  "b4ae29a86f8a6ade": "Tokens",
   "49c4cd88ca4d260a": "No hay actividad en esta ventana.",
   "0a492183a4c7bb3d": "Sin precio",
   "7853bd9e23f25bb6": "Total",

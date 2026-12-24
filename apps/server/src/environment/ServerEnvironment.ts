@@ -232,6 +232,7 @@ export const make = Effect.gen(function* () {
       attachmentUploads: true,
       botTaskAttachments: true,
       botTaskReplies: true,
+      liveSwarms: true,
       accessTokenRenewal: true,
       questionAttachments: true,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },

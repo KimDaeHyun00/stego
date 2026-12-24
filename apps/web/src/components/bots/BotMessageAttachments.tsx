@@ -4,6 +4,7 @@ import { FileIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useAssetUrls } from "~/assets/assetUrls";
+import { cn } from "~/lib/utils";
 import type { BotOutgoing } from "~/state/bots";
 import { isImageAttachment } from "~/types";
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
@@ -16,7 +17,14 @@ type MessageFile = {
   readonly url: string | null;
 };
 
-function MessageFiles({ files }: { readonly files: ReadonlyArray<MessageFile> }) {
+function MessageFiles({
+  files,
+  align = "end",
+}: {
+  readonly files: ReadonlyArray<MessageFile>;
+  /** The owner's own messages sit at the end of the line. */
+  readonly align?: "start" | "end";
+}) {
   const gt = useGT();
   const [preview, setPreview] = useState<ExpandedImagePreview | null>(null);
   const images = files.filter((file) => file.image);
@@ -24,7 +32,7 @@ function MessageFiles({ files }: { readonly files: ReadonlyArray<MessageFile> })
   return (
     <>
       {images.length > 0 ? (
-        <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+        <div className={cn("flex max-w-full flex-wrap gap-1.5", align === "end" && "justify-end")}>
           {images.map((file, index) => (
             <button
               key={file.id}
@@ -51,7 +59,7 @@ function MessageFiles({ files }: { readonly files: ReadonlyArray<MessageFile> })
         </div>
       ) : null}
       {documents.length > 0 ? (
-        <div className="flex max-w-full flex-wrap justify-end gap-1.5">
+        <div className={cn("flex max-w-full flex-wrap gap-1.5", align === "end" && "justify-end")}>
           {documents.map((file) => (
             <span
               key={file.id}
@@ -70,12 +78,15 @@ function MessageFiles({ files }: { readonly files: ReadonlyArray<MessageFile> })
   );
 }
 
-function StoredAttachments({
+/** Files the server already has. */
+export function StoredAttachments({
   attachments,
   environmentId,
+  align = "end",
 }: {
   readonly attachments: NonNullable<BotTask["attachments"]>;
   readonly environmentId: EnvironmentId;
+  readonly align?: "start" | "end";
 }) {
   const images = attachments.filter(isImageAttachment);
   const urls = useAssetUrls(
@@ -85,6 +96,7 @@ function StoredAttachments({
   const urlById = new Map(images.map((image, index) => [image.id, urls[index] ?? null] as const));
   return (
     <MessageFiles
+      align={align}
       files={attachments.map((attachment) => ({
         id: attachment.id,
         name: attachment.name,

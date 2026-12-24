@@ -1159,6 +1159,98 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "bots": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Checked on the bots ${{ count }} time`,
+                other: part`Checked on the bots ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to check on the bots ${{ count }} time`,
+                other: part`Tried to check on the bots ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "bot-send": {
+      const count = countEntities(entityIds("botId"));
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Handed work to ${{ count }} bot`,
+                other: part`Handed work to ${{ count }} bots`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to hand work to ${{ count }} bot`,
+                other: part`Tried to hand work to ${{ count }} bots`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "swarm": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Directed the swarm ${{ count }} time`,
+                other: part`Directed the swarm ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to direct the swarm ${{ count }} time`,
+                other: part`Tried to direct the swarm ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "swarm-post": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Posted ${{ count }} time on the swarm's board`,
+                other: part`Posted ${{ count }} times on the swarm's board`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to post ${{ count }} time on the swarm's board`,
+                other: part`Tried to post ${{ count }} times on the swarm's board`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "thread-list": {
       const count = selected.length;
       label = done

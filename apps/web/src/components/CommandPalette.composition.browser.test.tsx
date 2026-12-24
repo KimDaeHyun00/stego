@@ -84,6 +84,7 @@ vi.mock("../hooks/useHandleNewThread", () => ({
 }));
 vi.mock("../hooks/useOpenPanelPullRequestUrl", () => ({ useOpenPanelPullRequestUrl: () => null }));
 vi.mock("../connection/useDesktopLocalBootstraps", () => ({ useDesktopLocalBootstraps: () => [] }));
+vi.mock("../state/liveSwarms", () => ({ useBotSwarmSignals: () => new Map() }));
 vi.mock("../state/use-atom-command", () => ({
   // The add-project destination step starts a clone and follows its project id.
   useAtomCommand: (command: unknown) =>

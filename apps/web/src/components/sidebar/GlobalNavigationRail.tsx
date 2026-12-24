@@ -5,6 +5,7 @@ import { useHiddenNavigationEntries } from "~/hooks/useHiddenNavigationEntries";
 import { cn } from "~/lib/utils";
 import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
+import { useBotSwarmSignals } from "~/state/liveSwarms";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { SlidingHighlight } from "../SlidingHighlight";
@@ -52,6 +53,7 @@ export function GlobalNavigationRail({
       : serverEnvironment.botsLive({ environmentId: botsEnvironmentId, input: {} }),
   );
   const threadShells = useQuietThreadShells();
+  const swarms = useBotSwarmSignals(botsEnvironmentId);
   let botRailStatus: BotRailStatus | null = null;
   if (botsEnvironmentId !== null && botsQuery.data !== null) {
     const tasksByBotId = new Map<BotId, BotTask[]>();
@@ -63,12 +65,14 @@ export function GlobalNavigationRail({
     const waits = botRuntimeWaits(threadShells, botsEnvironmentId);
     for (const bot of botsQuery.data.bots) {
       if (bot.archivedAt !== null) continue;
-      const status = classifyBotStatus(botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id));
+      const status = classifyBotStatus(
+        botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id, swarms.get(bot.id)),
+      );
       if (status === "approval") {
         botRailStatus = "approval";
         break;
       }
-      if (status === "answer") {
+      if (status === "answer" || status === "stuck") {
         botRailStatus = "answer";
       } else if (status === "working" && botRailStatus === null) {
         botRailStatus = "working";

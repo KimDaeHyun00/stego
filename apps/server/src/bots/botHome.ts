@@ -32,3 +32,21 @@ export const ensureBotHomeFiles = Effect.fn("ensureBotHomeFiles")(function* (
   }
   return homeDir;
 });
+
+/** What a bot remembers is background for its turn, not the turn itself. */
+const MEMORY_LIMIT = 8_000;
+
+/** The bot's home with as much of its memory as a turn starts with. */
+export const readBotHome = Effect.fn("readBotHome")(function* (baseDir: string, bot: Bot) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const homeDir = yield* ensureBotHomeFiles(baseDir, bot);
+  const memory = yield* fileSystem.readFileString(path.join(homeDir, botFileName.memory));
+  return {
+    homeDir,
+    memory:
+      memory.length <= MEMORY_LIMIT
+        ? memory
+        : `${memory.slice(0, MEMORY_LIMIT)}\n\n[memory truncated]`,
+  };
+});

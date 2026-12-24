@@ -5551,6 +5551,78 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已查看机器人进展 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试查看机器人进展 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已向 ", ["count"], " 个机器人分派工作"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试向 ", ["count"], " 个机器人分派工作"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已指挥集群 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试指挥集群 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已在集群消息板发帖 ", ["count"], " 次"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["尝试在集群消息板发帖 ", ["count"], " 次"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -9401,6 +9473,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已列出团队的机器人",
+        "declined": "已拒绝列出团队的机器人",
+        "failed": "列出团队的机器人失败",
+        "inProgress": "正在列出团队的机器人",
+        "other": "正在列出团队的机器人",
+        "stopped": "已停止列出团队的机器人"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已向机器人分派工作",
+        "declined": "已拒绝向机器人分派工作",
+        "failed": "向机器人分派工作失败",
+        "inProgress": "正在向机器人分派工作",
+        "other": "正在向机器人分派工作",
+        "stopped": "已停止向机器人分派工作"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已检查机器人的工作",
+        "declined": "已拒绝检查机器人的工作",
+        "failed": "检查机器人的工作失败",
+        "inProgress": "正在检查机器人的工作",
+        "other": "正在检查机器人的工作",
+        "stopped": "已停止检查机器人的工作"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已启动集群",
+        "declined": "已拒绝启动集群",
+        "failed": "启动集群失败",
+        "inProgress": "正在启动集群",
+        "other": "正在启动集群",
+        "stopped": "已停止启动集群"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已在集群消息板发帖",
+        "declined": "已拒绝在集群消息板发帖",
+        "failed": "在集群消息板发帖失败",
+        "inProgress": "正在集群消息板发帖",
+        "other": "正在集群消息板发帖",
+        "stopped": "已停止在集群消息板发帖"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已读取集群消息板",
+        "declined": "已拒绝读取集群消息板",
+        "failed": "读取集群消息板失败",
+        "inProgress": "正在读取集群消息板",
+        "other": "正在读取集群消息板",
+        "stopped": "已停止读取集群消息板"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已查看集群状态",
+        "declined": "已拒绝查看集群状态",
+        "failed": "查看集群状态失败",
+        "inProgress": "正在查看集群状态",
+        "other": "正在查看集群状态",
+        "stopped": "已停止查看集群状态"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已更新集群任务",
+        "declined": "已拒绝更新集群任务",
+        "failed": "更新集群任务失败",
+        "inProgress": "正在更新集群任务",
+        "other": "正在更新集群任务",
+        "stopped": "已停止更新集群任务"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已规划集群",
+        "declined": "已拒绝规划集群",
+        "failed": "规划集群失败",
+        "inProgress": "正在规划集群",
+        "other": "正在规划集群",
+        "stopped": "已停止规划集群"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已召集集群成员",
+        "declined": "已拒绝召集集群成员",
+        "failed": "召集集群成员失败",
+        "inProgress": "正在召集集群成员",
+        "other": "正在召集集群成员",
+        "stopped": "已停止召集集群成员"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已指挥集群成员",
+        "declined": "已拒绝指挥集群成员",
+        "failed": "指挥集群成员失败",
+        "inProgress": "正在指挥集群成员",
+        "other": "正在指挥集群成员",
+        "stopped": "已停止指挥集群成员"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "已结束集群",
+        "declined": "已拒绝结束集群",
+        "failed": "结束集群失败",
+        "inProgress": "正在结束集群",
+        "other": "正在结束集群",
+        "stopped": "已停止结束集群"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "已思考",
   "547f96861c267f10": "已读取文件",
   "7e2c9d593ebbeb07": [["path"], " 及另外 ", ["count"], " 个"],
@@ -9641,6 +9881,18 @@
   "80aef62df7099103": "预览 HTML 页面",
   "adc1435d48c7bf60": "渲染 HTML 页面",
   "badd5d18a9ce67c5": "发送消息",
+  "97c920e64027b2bd": "列出团队的机器人",
+  "9ba78d7069de708f": "向机器人分派工作",
+  "c06b8f2357dcddf1": "检查机器人的工作",
+  "b77bd7bdd63ad5e9": "启动集群",
+  "5549d947fd0d0fac": "在集群消息板发帖",
+  "2ae3aa2e2b0761c0": "读取集群消息板",
+  "71c9deed73cc26a6": "查看集群状态",
+  "705320468b66cafa": "更新集群任务",
+  "7d7c39153477f2f8": "规划集群",
+  "7407c2fff7d8c160": "召集集群成员",
+  "c10f474ceca59985": "指挥集群成员",
+  "2436781e63077d82": "结束集群",
   "0a88f7770070aeed": ["终端 ", ["number"]],
   "c6fd2848c9e031cd": ["许可证条目 ", ["number"], " 不是对象。"],
   "2b05c9878fcc5d2a": ["许可证条目 ", ["number"], " 的结构无效。"],

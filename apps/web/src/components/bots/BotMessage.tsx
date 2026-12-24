@@ -3,10 +3,15 @@ import { useGT, useMessages } from "gt-react";
 import type { LucideIcon } from "lucide-react";
 import { useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
 import type { BotActivity } from "~/state/bots";
-import { formatChatTimestampTooltip, formatShortTimestamp } from "../../timestampFormat";
+import {
+  formatChatTimestampTooltip,
+  formatDayHeading,
+  formatShortTimestamp,
+} from "../../timestampFormat";
 import { Button, InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BotAvatar } from "./BotAvatar";
@@ -32,6 +37,22 @@ export function enableMotionAfterPaint(node: HTMLElement | null) {
 
 export function botToneStyle(hue: number): CSSProperties {
   return { "--bot-hue": botCharacter(hue).hue } as CSSProperties;
+}
+
+/** The day above what was said on it. Solid, because it stays in sight over what scrolls by. */
+export function DayHeading({ at }: { readonly at: string }) {
+  const messages = useMessages();
+  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
+  return (
+    <div className="day-heading pointer-events-none sticky top-2 z-10 flex justify-center">
+      <time
+        dateTime={at}
+        className="rounded-full border border-border/60 bg-card px-2.5 py-0.5 text-2xs font-medium text-muted-foreground shadow-xs"
+      >
+        {formatDayHeading(at, nowMs, messages)}
+      </time>
+    </div>
+  );
 }
 
 export function MessageTime({

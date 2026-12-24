@@ -13,6 +13,7 @@ import { useState } from "react";
 
 import { botActivity, botRuntimeWaits } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
+import { botSwarmSignals, useEnvironmentLiveSwarms } from "~/state/liveSwarms";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import { HomeHorizon } from "../HomeBackdrop";
 import { LoadingNote } from "../LoadingNote";
@@ -22,7 +23,7 @@ import { InlineButton } from "../ui/button";
 import { BotHomeComposer } from "./BotHomeComposer";
 import { BotHomeSuggestions } from "./BotHomeSuggestions";
 import { BotHomeUsage } from "./BotHomeUsage";
-import { BotHomeWork } from "./BotHomeWork";
+import { BotHomeWork, type HomeTarget } from "./BotHomeWork";
 import { botLine } from "./botRecipes";
 import { buildHomeBoard } from "./BotsHome.logic";
 import { readLastBotId, rememberLastBotId } from "./BotsPage";
@@ -75,6 +76,7 @@ export function BotsHome({
   const navigate = useNavigate();
   const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const shells = useQuietThreadShells();
+  const swarms = useEnvironmentLiveSwarms(environmentId);
 
   const team = bots
     .filter((bot) => bot.archivedAt === null)
@@ -82,6 +84,7 @@ export function BotsHome({
   const teamIds = new Set(team.map((bot) => bot.id));
   const botsById = new Map(bots.map((bot) => [bot.id, bot] as const));
   const waits = botRuntimeWaits(shells, environmentId);
+  const swarmSignals = botSwarmSignals(swarms);
   const activityByBotId = new Map(
     team.map(
       (bot) =>
@@ -91,25 +94,19 @@ export function BotsHome({
             tasks.filter((task) => task.botId === bot.id),
             waits,
             bot.id,
+            swarmSignals.get(bot.id),
           ),
         ] as const,
     ),
   );
-  const board = buildHomeBoard({ bots, tasks, shells, environmentId });
+  const board = buildHomeBoard({ bots, tasks, shells, swarms, environmentId });
 
   const [chosenBotId, setChosenBotId] = useState(() => readLastBotId(environmentId));
   const picked = team.find((bot) => bot.id === chosenBotId) ?? team[0] ?? null;
   const pickedLine = picked === null ? null : botLine(picked, resolve);
 
-  const openBot = (botId: BotId, task: BotTask | null) => {
-    void navigate({
-      to: "/bots",
-      search: {
-        environment: environmentId,
-        bot: botId,
-        ...(task === null ? {} : { task: task.id }),
-      },
-    });
+  const openBot = (botId: BotId, target: HomeTarget = {}) => {
+    void navigate({ to: "/bots", search: { environment: environmentId, bot: botId, ...target } });
   };
 
   return (
@@ -163,10 +160,7 @@ export function BotsHome({
                       <span aria-hidden>·</span>
                     </>
                   )}
-                  <InlineButton
-                    className="group/open-chat"
-                    onClick={() => openBot(picked.id, null)}
-                  >
+                  <InlineButton className="group/open-chat" onClick={() => openBot(picked.id)}>
                     <T>Open the chat</T>
                     <ChevronRightIcon
                       aria-hidden
@@ -191,8 +185,9 @@ export function BotsHome({
                 if (picked.role === "master") {
                   rememberBotDetailSurface(environmentId, picked.id, "chat");
                 }
-                openBot(picked.id, null);
+                openBot(picked.id);
               }}
+              onSwarmStarted={(swarm) => openBot(picked.id, { swarm: swarm.id })}
             />
           )}
         </div>

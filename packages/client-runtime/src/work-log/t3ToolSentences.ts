@@ -1991,4 +1991,208 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
         )}`,
     },
   ],
+  [
+    "List\nListing\nListed\nthe team's bots",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Listing the team's bots",
+            completed: "Listed the team's bots",
+            failed: "Failed to list the team's bots",
+            declined: "Declined to list the team's bots",
+            stopped: "Stopped listing the team's bots",
+            other: "Listing the team's bots",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Hand\nHanding\nHanded\nwork to a bot",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Handing work to a bot",
+            completed: "Handed work to a bot",
+            failed: "Failed to hand work to a bot",
+            declined: "Declined to hand work to a bot",
+            stopped: "Stopped handing work to a bot",
+            other: "Handing work to a bot",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Check\nChecking\nChecked\nthe bots' work",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Checking the bots' work",
+            completed: "Checked the bots' work",
+            failed: "Failed to check the bots' work",
+            declined: "Declined to check the bots' work",
+            stopped: "Stopped checking the bots' work",
+            other: "Checking the bots' work",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Start\nStarting\nStarted\na swarm",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Starting a swarm",
+            completed: "Started a swarm",
+            failed: "Failed to start a swarm",
+            declined: "Declined to start a swarm",
+            stopped: "Stopped starting a swarm",
+            other: "Starting a swarm",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Post\nPosting\nPosted\non the swarm's board",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Posting on the swarm's board",
+            completed: "Posted on the swarm's board",
+            failed: "Failed to post on the swarm's board",
+            declined: "Declined to post on the swarm's board",
+            stopped: "Stopped posting on the swarm's board",
+            other: "Posting on the swarm's board",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Read\nReading\nRead\nthe swarm's board",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Reading the swarm's board",
+            completed: "Read the swarm's board",
+            failed: "Failed to read the swarm's board",
+            declined: "Declined to read the swarm's board",
+            stopped: "Stopped reading the swarm's board",
+            other: "Reading the swarm's board",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Check\nChecking\nChecked\nthe swarm",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Checking the swarm",
+            completed: "Checked the swarm",
+            failed: "Failed to check the swarm",
+            declined: "Declined to check the swarm",
+            stopped: "Stopped checking the swarm",
+            other: "Checking the swarm",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Update\nUpdating\nUpdated\na swarm task",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Updating a swarm task",
+            completed: "Updated a swarm task",
+            failed: "Failed to update a swarm task",
+            declined: "Declined to update a swarm task",
+            stopped: "Stopped updating a swarm task",
+            other: "Updating a swarm task",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Plan\nPlanning\nPlanned\nthe swarm",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Planning the swarm",
+            completed: "Planned the swarm",
+            failed: "Failed to plan the swarm",
+            declined: "Declined to plan the swarm",
+            stopped: "Stopped planning the swarm",
+            other: "Planning the swarm",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Bring in\nBringing in\nBrought in\nswarm members",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Bringing in swarm members",
+            completed: "Brought in swarm members",
+            failed: "Failed to bring in swarm members",
+            declined: "Declined to bring in swarm members",
+            stopped: "Stopped bringing in swarm members",
+            other: "Bringing in swarm members",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Direct\nDirecting\nDirected\nswarm members",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Directing swarm members",
+            completed: "Directed swarm members",
+            failed: "Failed to direct swarm members",
+            declined: "Declined to direct swarm members",
+            stopped: "Stopped directing swarm members",
+            other: "Directing swarm members",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Finish\nFinishing\nFinished\nthe swarm",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Finishing the swarm",
+            completed: "Finished the swarm",
+            failed: "Failed to finish the swarm",
+            declined: "Declined to finish the swarm",
+            stopped: "Stopped finishing the swarm",
+            other: "Finishing the swarm",
+          },
+        )}`,
+    },
+  ],
 ]);

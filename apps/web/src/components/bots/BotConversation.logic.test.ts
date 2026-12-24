@@ -49,7 +49,13 @@ function sent(key: string, overrides: Partial<BotOutgoing> = {}): BotOutgoing {
 function keys(...args: Parameters<typeof buildBotConversation>) {
   const { items, waiting } = buildBotConversation(...args);
   return {
-    shown: items.map((item) => (item.type === "exchange" ? item.exchange.key : item.review.id)),
+    shown: items.map((item) =>
+      item.type === "exchange"
+        ? item.exchange.key
+        : item.type === "swarm"
+          ? item.swarm.id
+          : item.review.id,
+    ),
     waiting: waiting.map((exchange) => exchange.key),
   };
 }

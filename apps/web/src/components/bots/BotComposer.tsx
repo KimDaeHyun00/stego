@@ -8,7 +8,6 @@ import type {
   ParsedAutoCompactWindow,
 } from "@stego-dev/contracts";
 import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
-import { clampFileAttachmentUploadBytes } from "@stego-dev/client-runtime/state/attachments";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
 import { useGT, useMessages } from "gt-react";
@@ -34,7 +33,6 @@ import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
-import { releaseDraftAttachment, startAttachmentUpload } from "~/lib/attachmentUploadQueue";
 import { cn } from "~/lib/utils";
 import { basenameOfPath } from "~/pierre-icons";
 import {
@@ -45,9 +43,10 @@ import {
   patchBotDraft,
   useBotComposerDraft,
   useBotComposerKind,
+  type BotDraft,
 } from "~/state/bots";
 import { useComposerPathSearch } from "~/state/queries";
-import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "~/speech/useDictationShortcut";
 import { useEnvironmentSpeechInput } from "~/speech/useEnvironmentSpeechInput";
 import { TextFieldSpeechControls } from "~/speech/useTextFieldSpeech";
@@ -74,11 +73,12 @@ import {
   isHarnessSlashCommand,
   parseSwarmSlashCommand,
 } from "../chat/harnessSlashCommands";
-import { BotAttachmentPreviews, prepareBotAttachments } from "./BotAttachments";
+import { BotAttachmentPreviews } from "./BotAttachments";
 import { BotAvatar } from "./BotAvatar";
 import { BotComposerModes, type BotComposerMode } from "./BotComposerModes";
 import { settledReplyText } from "./BotConversation.logic";
 import { BotModelPicker } from "./BotModelPicker";
+import { useBotAttachments } from "./useBotAttachments";
 import type { BotMessageToSend } from "./useBotDelivery";
 
 /** The bot composer: the thread composer's surface over the per-bot keyed ephemeral draft store. */
@@ -119,7 +119,10 @@ export function BotComposer({
   readonly onSetModel: (value: ModelSelection | null) => Promise<void>;
   /** Takes the message as is; delivery and its failures belong to the conversation. */
   readonly onSend: (message: BotMessageToSend) => void;
-  readonly onStartSwarm?: ((goal: string) => Promise<boolean>) | undefined;
+  /** Resolves to true once the swarm has taken the goal and its files. */
+  readonly onStartSwarm?:
+    | ((goal: string, attachments: BotDraft["attachments"]) => Promise<boolean>)
+    | undefined;
   readonly contextWindow?: ContextWindowSnapshot | null;
   readonly effectiveAutoCompactLimit?: ParsedAutoCompactWindow;
   readonly canCompact?: boolean;
@@ -163,19 +166,17 @@ export function BotComposer({
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
 
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const capabilities = serverConfig?.environment.capabilities;
-  const attachmentsEnabled = capabilities?.botTaskAttachments === true;
-  const maxFileAttachmentBytes = capabilities?.fileAttachments?.maxUploadBytes ?? null;
-  const fileStagingLimit =
-    maxFileAttachmentBytes !== null ? clampFileAttachmentUploadBytes(maxFileAttachmentBytes) : null;
-
   const cursor = draft.cursor;
 
   const [trigger, setTrigger] = useState<ComposerTrigger | null>(null);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const [draggingFiles, setDraggingFiles] = useState(false);
   const locked = disabled || draft.sending || replyStale;
+  const {
+    enabled: attachmentsEnabled,
+    stage: stageFiles,
+    remove: removeAttachment,
+  } = useBotAttachments({ environmentId, draftKey, locked });
 
   const pathTriggerActive = trigger?.kind === "path";
   const workspaceEntries = useComposerPathSearch(
@@ -364,39 +365,6 @@ export function BotComposer({
     }
   });
 
-  const stageFiles = useStableCallback(async (files: File[]) => {
-    if (!attachmentsEnabled || locked || files.length === 0) return;
-    // Captured before the first await: compression is slow, and the attachments belong to the
-    // kind whose draft was open when the files arrived.
-    const key = draftKey;
-    const current = getBotDraft(key);
-    if (current.preparing || current.sending) return;
-    patchBotDraft(key, { preparing: true });
-    await (async () => {
-      const staged = await prepareBotAttachments(
-        files,
-        fileStagingLimit,
-        current.attachments.length,
-      );
-      if (staged.length === 0) return;
-      patchBotDraft(key, { attachments: [...getBotDraft(key).attachments, ...staged] });
-      for (const attachment of staged) startAttachmentUpload({ environmentId, image: attachment });
-    })().finally(() => {
-      patchBotDraft(key, { preparing: false });
-    });
-  });
-
-  const removeAttachment = useStableCallback((attachmentId: string) => {
-    const current = getBotDraft(draftKey);
-    const target = current.attachments.find((attachment) => attachment.id === attachmentId);
-    if (!target) return;
-    releaseDraftAttachment(target);
-    if (target.type === "image") URL.revokeObjectURL(target.previewUrl);
-    patchBotDraft(draftKey, {
-      attachments: current.attachments.filter((attachment) => attachment.id !== attachmentId),
-    });
-  });
-
   const speechInput = useEnvironmentSpeechInput({
     environmentId,
     projectId: bot.projectId,
@@ -473,12 +441,12 @@ export function BotComposer({
           return;
         }
         patchBotDraft(key, { sending: true });
-        const settled = await settlePromise(() => onStartSwarm(goal));
+        const settled = await settlePromise(() => onStartSwarm(goal, snapshot.attachments));
         patchBotDraft(key, { sending: false });
         if (settled._tag !== "Success" || !settled.value) return;
         const current = getBotDraft(key);
         if (current.text.trim() === rawPrompt && current.attachments === snapshot.attachments) {
-          patchBotDraft(key, { text: "", cursor: 0 });
+          patchBotDraft(key, { text: "", cursor: 0, attachments: [] });
           setTrigger(null);
         }
         setSwarmModeBotId(null);

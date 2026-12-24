@@ -356,6 +356,12 @@ export function startThreadNotifications(
         // messenger paradigm. Attention states still notify: the bot coordinator only watches
         // task-level waits and cannot see runtime permission asks or failures inside the run.
         if (kind === "completion" && state.raw.botId !== undefined) return;
+        // A swarm sees to a member that failed or ran out of usage, and says so if it cannot.
+        if (
+          state.raw.swarm !== undefined &&
+          (state.status === "failed" || state.status === "limited")
+        )
+          return;
         present(environmentId, state, kind);
       }),
     };

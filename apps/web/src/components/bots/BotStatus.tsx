@@ -4,11 +4,12 @@ import { cn } from "~/lib/utils";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
 
-type BotStatus = "approval" | "answer" | "working" | "failed";
+type BotStatus = "approval" | "answer" | "stuck" | "working" | "failed";
 
 const marks: Record<BotStatus, DotMatrixMark> = {
   approval: "approve",
   answer: "answer",
+  stuck: "problem",
   working: "working",
   failed: "failed",
 };

@@ -823,6 +823,9 @@ function summaryActionPriority(action: ToolGroupAction | T3McpToolSummaryAction)
     case "attachment-prepare":
     case "attachment-discard":
     case "attachment-send":
+    case "bot-send":
+    case "swarm":
+    case "swarm-post":
       return 0;
     case "other":
     case "update":

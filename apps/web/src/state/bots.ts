@@ -14,8 +14,10 @@ import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 
 import { usePageInView } from "../components/sidebar/mainAppLocation";
+import { needsOwner } from "../components/swarm/liveSwarm.logic";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../composerDraftStore";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "./environments";
+import type { BotSwarmSignal } from "./liveSwarms";
 import { environmentSummaries } from "./presentation";
 
 /**
@@ -131,7 +133,10 @@ export type BotWaitShell = Pick<
   "id" | "environmentId" | "botId" | "latestRun" | "hasPendingApprovals" | "hasPendingUserInput"
 > &
   Partial<
-    Pick<EnvironmentThreadShell, "title" | "createdAt" | "updatedAt" | "archivedAt" | "deletedAt">
+    Pick<
+      EnvironmentThreadShell,
+      "title" | "createdAt" | "updatedAt" | "archivedAt" | "deletedAt" | "swarm"
+    >
   >;
 
 function isActiveRunStatus(status: string | undefined): boolean {
@@ -176,7 +181,8 @@ export function botStandaloneScanShells<T extends BotWaitShell>(
     if (shell.environmentId !== environmentId || !shell.botId) continue;
     if (options?.botId !== undefined && shell.botId !== options.botId) continue;
     if (shell.deletedAt != null || shell.archivedAt != null) continue;
-    if (taskThreadIds.has(shell.id)) continue;
+    // What a swarm's member waits for is told by its swarm.
+    if (shell.swarm != null || taskThreadIds.has(shell.id)) continue;
     const active = isBotShellActive(shell);
     const waiting = shell.hasPendingApprovals || shell.hasPendingUserInput;
     const lookAround = isLookAroundScanTitle(shell.title);
@@ -207,6 +213,7 @@ export function botRuntimeWaits(
     if (
       shell.environmentId !== environmentId ||
       !shell.botId ||
+      shell.swarm != null ||
       shell.deletedAt != null ||
       shell.archivedAt != null ||
       (!shell.hasPendingApprovals && !shell.hasPendingUserInput)
@@ -221,6 +228,8 @@ export function botActivity(
   tasks: readonly BotTask[],
   waits?: ReadonlyMap<BotWaitShell["id"], BotWaitShell>,
   botId?: BotId,
+  /** The swarm this bot leads that is under way or waits for the owner. */
+  swarm?: BotSwarmSignal,
 ) {
   let latest: BotTask | null = null;
   let pending: BotTask | null = pendingBotRequests(tasks)[0] ?? null;
@@ -261,15 +270,27 @@ export function botActivity(
   }
   return {
     latest,
-    working,
-    needsApproval,
+    working: working || swarm !== undefined,
+    needsApproval: needsApproval || swarm?.phase === "approval",
     pending,
     pendingPermission,
     standaloneWait: standaloneWaits[0] ?? null,
     standaloneWaits,
+    swarm: swarm ?? null,
   };
 }
 export type BotActivity = ReturnType<typeof botActivity>;
+
+/** Where a bot's row leads: to what it waits for, or else to its conversation. */
+export function botWaitTarget(activity: Pick<BotActivity, "pending" | "swarm"> | undefined): {
+  readonly task?: string;
+  readonly swarm?: string;
+} {
+  if (activity === undefined) return {};
+  const { pending, swarm } = activity;
+  if (pending !== null) return { task: pending.id };
+  return swarm !== null && needsOwner(swarm.phase) ? { swarm: swarm.swarmId } : {};
+}
 
 /** Fills the creation dialog: "New bot", then "New bot 2" and up past names already taken. */
 export function nextDefaultBotName(existingNames: ReadonlyArray<string>, base: string): string {
@@ -318,6 +339,11 @@ export function botComposerDraftKey(
 /** An answer draft is keyed by the question it answers, so it never overwrites chat or task text. */
 export function botComposerReplyKey(environmentId: string, botId: string, taskId: string): string {
   return JSON.stringify([environmentId, botId, "reply", taskId]);
+}
+
+/** The files that go with the goal of the next swarm; its words are in `SwarmDraft`. */
+export function botSwarmFilesKey(environmentId: string, botId: string): string {
+  return JSON.stringify([environmentId, botId, "swarm"]);
 }
 
 const drafts = new Map<string, BotDraft>();

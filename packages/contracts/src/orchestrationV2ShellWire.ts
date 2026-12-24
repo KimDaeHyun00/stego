@@ -75,6 +75,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   delegatedFrom: "keep",
   workflowRun: "keep",
   botId: "keep",
+  swarm: "keep",
   handoff: "keep",
   latestRunId: "null",
   latestRunRequestedAt: "null",

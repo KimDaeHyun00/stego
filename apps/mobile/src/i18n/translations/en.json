@@ -5911,6 +5911,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Checked on the bots ", ["count"], " time"],
+        "other": ["Checked on the bots ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to check on the bots ", ["count"], " time"],
+        "other": ["Tried to check on the bots ", ["count"], " times"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Handed work to ", ["count"], " bot"],
+        "other": ["Handed work to ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to hand work to ", ["count"], " bot"],
+        "other": ["Tried to hand work to ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Directed the swarm ", ["count"], " time"],
+        "other": ["Directed the swarm ", ["count"], " times"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to direct the swarm ", ["count"], " time"],
+        "other": ["Tried to direct the swarm ", ["count"], " times"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Posted ", ["count"], " time on the swarm's board"],
+        "other": ["Posted ", ["count"], " times on the swarm's board"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to post ", ["count"], " time on the swarm's board"],
+        "other": ["Tried to post ", ["count"], " times on the swarm's board"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -10060,6 +10140,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listed the team's bots",
+        "declined": "Declined to list the team's bots",
+        "failed": "Failed to list the team's bots",
+        "inProgress": "Listing the team's bots",
+        "other": "Listing the team's bots",
+        "stopped": "Stopped listing the team's bots"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Handed work to a bot",
+        "declined": "Declined to hand work to a bot",
+        "failed": "Failed to hand work to a bot",
+        "inProgress": "Handing work to a bot",
+        "other": "Handing work to a bot",
+        "stopped": "Stopped handing work to a bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the bots' work",
+        "declined": "Declined to check the bots' work",
+        "failed": "Failed to check the bots' work",
+        "inProgress": "Checking the bots' work",
+        "other": "Checking the bots' work",
+        "stopped": "Stopped checking the bots' work"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Started a swarm",
+        "declined": "Declined to start a swarm",
+        "failed": "Failed to start a swarm",
+        "inProgress": "Starting a swarm",
+        "other": "Starting a swarm",
+        "stopped": "Stopped starting a swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Posted on the swarm's board",
+        "declined": "Declined to post on the swarm's board",
+        "failed": "Failed to post on the swarm's board",
+        "inProgress": "Posting on the swarm's board",
+        "other": "Posting on the swarm's board",
+        "stopped": "Stopped posting on the swarm's board"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Read the swarm's board",
+        "declined": "Declined to read the swarm's board",
+        "failed": "Failed to read the swarm's board",
+        "inProgress": "Reading the swarm's board",
+        "other": "Reading the swarm's board",
+        "stopped": "Stopped reading the swarm's board"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the swarm",
+        "declined": "Declined to check the swarm",
+        "failed": "Failed to check the swarm",
+        "inProgress": "Checking the swarm",
+        "other": "Checking the swarm",
+        "stopped": "Stopped checking the swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated a swarm task",
+        "declined": "Declined to update a swarm task",
+        "failed": "Failed to update a swarm task",
+        "inProgress": "Updating a swarm task",
+        "other": "Updating a swarm task",
+        "stopped": "Stopped updating a swarm task"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planned the swarm",
+        "declined": "Declined to plan the swarm",
+        "failed": "Failed to plan the swarm",
+        "inProgress": "Planning the swarm",
+        "other": "Planning the swarm",
+        "stopped": "Stopped planning the swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Brought in swarm members",
+        "declined": "Declined to bring in swarm members",
+        "failed": "Failed to bring in swarm members",
+        "inProgress": "Bringing in swarm members",
+        "other": "Bringing in swarm members",
+        "stopped": "Stopped bringing in swarm members"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Directed swarm members",
+        "declined": "Declined to direct swarm members",
+        "failed": "Failed to direct swarm members",
+        "inProgress": "Directing swarm members",
+        "other": "Directing swarm members",
+        "stopped": "Stopped directing swarm members"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Finished the swarm",
+        "declined": "Declined to finish the swarm",
+        "failed": "Failed to finish the swarm",
+        "inProgress": "Finishing the swarm",
+        "other": "Finishing the swarm",
+        "stopped": "Stopped finishing the swarm"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Thought",
   "547f96861c267f10": "Read file",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " more"],
@@ -10304,6 +10552,18 @@
   "80aef62df7099103": "Preview an HTML page",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
+  "97c920e64027b2bd": "List the team's bots",
+  "9ba78d7069de708f": "Hand work to a bot",
+  "c06b8f2357dcddf1": "Check the bots' work",
+  "b77bd7bdd63ad5e9": "Start a swarm",
+  "5549d947fd0d0fac": "Post on the swarm's board",
+  "2ae3aa2e2b0761c0": "Read the swarm's board",
+  "71c9deed73cc26a6": "Check the swarm",
+  "705320468b66cafa": "Update a swarm task",
+  "7d7c39153477f2f8": "Plan the swarm",
+  "7407c2fff7d8c160": "Bring in swarm members",
+  "c10f474ceca59985": "Direct swarm members",
+  "2436781e63077d82": "Finish the swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["License entry ", ["number"], " is not an object."],
   "2b05c9878fcc5d2a": ["License entry ", ["number"], " has an invalid shape."],

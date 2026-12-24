@@ -5956,6 +5956,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kollade läget hos bottarna ", ["count"], " gång"],
+        "other": ["Kollade läget hos bottarna ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte kolla läget hos bottarna ", ["count"], " gång"],
+        "other": ["Försökte kolla läget hos bottarna ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gav arbete till ", ["count"], " bot"],
+        "other": ["Gav arbete till ", ["count"], " bottar"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ge arbete till ", ["count"], " bot"],
+        "other": ["Försökte ge arbete till ", ["count"], " bottar"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Styrde Swarm ", ["count"], " gång"],
+        "other": ["Styrde Swarm ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte styra Swarm ", ["count"], " gång"],
+        "other": ["Försökte styra Swarm ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " gång på Swarm-tavlan"],
+        "other": ["Skrev ", ["count"], " gånger på Swarm-tavlan"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " gång på Swarm-tavlan"],
+        "other": ["Försökte skriva ", ["count"], " gånger på Swarm-tavlan"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -10146,6 +10226,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listade teamets bottar",
+        "declined": "Avböjde att lista teamets bottar",
+        "failed": "Kunde inte lista teamets bottar",
+        "inProgress": "Listar teamets bottar",
+        "other": "Listar teamets bottar",
+        "stopped": "Slutade lista teamets bottar"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Gav arbete till en bot",
+        "declined": "Avböjde att ge arbete till en bot",
+        "failed": "Kunde inte ge arbete till en bot",
+        "inProgress": "Ger arbete till en bot",
+        "other": "Ger arbete till en bot",
+        "stopped": "Slutade ge arbete till en bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade bottarnas arbete",
+        "declined": "Avböjde att kontrollera bottarnas arbete",
+        "failed": "Kunde inte kontrollera bottarnas arbete",
+        "inProgress": "Kontrollerar bottarnas arbete",
+        "other": "Kontrollerar bottarnas arbete",
+        "stopped": "Slutade kontrollera bottarnas arbete"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Startade en swarm",
+        "declined": "Avböjde att starta en swarm",
+        "failed": "Kunde inte starta en swarm",
+        "inProgress": "Startar en swarm",
+        "other": "Startar en swarm",
+        "stopped": "Slutade starta en swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev på Swarm-tavlan",
+        "declined": "Avböjde att skriva på Swarm-tavlan",
+        "failed": "Kunde inte skriva på Swarm-tavlan",
+        "inProgress": "Skriver på Swarm-tavlan",
+        "other": "Skriver på Swarm-tavlan",
+        "stopped": "Slutade skriva på Swarm-tavlan"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Läste Swarm-tavlan",
+        "declined": "Avböjde att läsa Swarm-tavlan",
+        "failed": "Kunde inte läsa Swarm-tavlan",
+        "inProgress": "Läser Swarm-tavlan",
+        "other": "Läser Swarm-tavlan",
+        "stopped": "Slutade läsa Swarm-tavlan"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade Swarm",
+        "declined": "Avböjde att kontrollera Swarm",
+        "failed": "Kunde inte kontrollera Swarm",
+        "inProgress": "Kontrollerar Swarm",
+        "other": "Kontrollerar Swarm",
+        "stopped": "Slutade kontrollera Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade en Swarm-uppgift",
+        "declined": "Avböjde att uppdatera en Swarm-uppgift",
+        "failed": "Kunde inte uppdatera en Swarm-uppgift",
+        "inProgress": "Uppdaterar en Swarm-uppgift",
+        "other": "Uppdaterar en Swarm-uppgift",
+        "stopped": "Slutade uppdatera en Swarm-uppgift"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planerade Swarm",
+        "declined": "Avböjde att planera Swarm",
+        "failed": "Kunde inte planera Swarm",
+        "inProgress": "Planerar Swarm",
+        "other": "Planerar Swarm",
+        "stopped": "Slutade planera Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Tog in Swarm-medlemmar",
+        "declined": "Avböjde att ta in Swarm-medlemmar",
+        "failed": "Kunde inte ta in Swarm-medlemmar",
+        "inProgress": "Tar in Swarm-medlemmar",
+        "other": "Tar in Swarm-medlemmar",
+        "stopped": "Slutade ta in Swarm-medlemmar"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Instruerade Swarm-medlemmar",
+        "declined": "Avböjde att instruera Swarm-medlemmar",
+        "failed": "Kunde inte instruera Swarm-medlemmar",
+        "inProgress": "Instruerar Swarm-medlemmar",
+        "other": "Instruerar Swarm-medlemmar",
+        "stopped": "Slutade instruera Swarm-medlemmar"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Avslutade Swarm",
+        "declined": "Avböjde att avsluta Swarm",
+        "failed": "Kunde inte avsluta Swarm",
+        "inProgress": "Avslutar Swarm",
+        "other": "Avslutar Swarm",
+        "stopped": "Slutade avsluta Swarm"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Tanke",
   "547f96861c267f10": "Läste fil",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " till"],
@@ -10390,6 +10638,18 @@
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
+  "97c920e64027b2bd": "Lista teamets bottar",
+  "9ba78d7069de708f": "Ge arbete till en bot",
+  "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
+  "b77bd7bdd63ad5e9": "Starta en swarm",
+  "5549d947fd0d0fac": "Skriv på Swarm-tavlan",
+  "2ae3aa2e2b0761c0": "Läs Swarm-tavlan",
+  "71c9deed73cc26a6": "Kontrollera Swarm",
+  "705320468b66cafa": "Uppdatera en Swarm-uppgift",
+  "7d7c39153477f2f8": "Planera Swarm",
+  "7407c2fff7d8c160": "Ta in Swarm-medlemmar",
+  "c10f474ceca59985": "Instruera Swarm-medlemmar",
+  "2436781e63077d82": "Avsluta Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Licensposten ", ["number"], " är inget objekt."],
   "2b05c9878fcc5d2a": ["Licensposten ", ["number"], " har en ogiltig form."],

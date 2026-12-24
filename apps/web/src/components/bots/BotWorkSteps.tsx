@@ -19,7 +19,7 @@ import { BotAvatar } from "./BotAvatar";
 import { isLiveTask, taskDurationMs, taskRuns } from "./BotConversation.logic";
 import { useBotFailureText } from "./BotFailure";
 import { BotLiveText } from "./BotLiveText";
-import { stepMark, useBotLiveTurn, WorkElapsed } from "./BotLiveTurn";
+import { stepMark, useBotLiveTurn, WorkElapsed, type BotLiveTurn } from "./BotLiveTurn";
 import { arriveClassName } from "./BotMessage";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
 import { BotWorkEmpty } from "./BotWorkEmpty";
@@ -28,7 +28,7 @@ import { botWorkSteps, type BotWorkStep } from "./BotWorkSteps.logic";
 const SHOWN_AT_FIRST = 80;
 
 /** One stop on the rail. The line under a mark leads to the next one, so the last has none. */
-function RailRow({
+export function RailRow({
   mark,
   time,
   children,
@@ -55,17 +55,17 @@ function RailRow({
   );
 }
 
-function RailMark({ children }: { readonly children: ReactNode }) {
+export function RailMark({ children }: { readonly children: ReactNode }) {
   return <span className="flex size-6 shrink-0 items-center justify-center">{children}</span>;
 }
 
 function StepRow({
   step,
-  bot,
+  hue,
   time,
 }: {
   readonly step: BotWorkStep;
-  readonly bot: Bot;
+  readonly hue: number;
   readonly time: string | null;
 }) {
   const gt = useGT();
@@ -74,7 +74,7 @@ function StepRow({
       <RailRow
         mark={
           <RailMark>
-            <BotAvatar hue={bot.avatarHue} still className="size-5" />
+            <BotAvatar hue={hue} still className="size-5" />
           </RailMark>
         }
         time={time}
@@ -130,12 +130,12 @@ function StepRow({
 /** Where the work stands now: what the bot is doing between two steps, or how it ended. */
 function LastRow({
   task,
-  phase,
+  live: { phase, step },
   waitingOnOwner,
   environmentId,
 }: {
   readonly task: BotTask;
-  readonly phase: ReturnType<typeof useBotLiveTurn>["phase"];
+  readonly live: Pick<BotLiveTurn, "phase" | "step">;
   readonly waitingOnOwner: boolean;
   readonly environmentId: EnvironmentId;
 }) {
@@ -175,7 +175,9 @@ function LastRow({
           ? "queued"
           : task.status === "planning" || phase === "writing"
             ? "writing"
-            : "thinking";
+            : phase === "starting"
+              ? "connecting"
+              : "thinking";
   const label = planReady
     ? gt`Plan ready for approval`
     : task.status === "reviewing"
@@ -189,7 +191,8 @@ function LastRow({
             : task.status === "queued"
               ? gt({ context: "bot task status" })`Queued`
               : phase === "starting"
-                ? gt({ context: "a bot is about to begin its work" })`Getting started`
+                ? (step?.label ??
+                  gt({ context: "a bot is about to begin its work" })`Getting started`)
                 : gt`Thinking`;
   return (
     <RailRow
@@ -221,59 +224,33 @@ function LastRow({
   );
 }
 
-/** Every step of one task as it happens, read from the task's own runs. */
-export function BotWorkSteps({
-  bot,
-  task,
-  environmentId,
+/** Steps, oldest first. `last` says where the work stands while none of them is running. */
+export function WorkStepList({
+  rows,
+  hue,
+  live,
   workspaceRoot,
-  waitingOnOwner,
+  last,
 }: {
-  readonly bot: Bot;
-  readonly task: BotTask;
-  readonly environmentId: EnvironmentId;
+  readonly rows: Parameters<typeof botWorkSteps>[0]["rows"];
+  readonly hue: number;
+  readonly live: boolean;
   readonly workspaceRoot: string | undefined;
-  readonly waitingOnOwner: boolean;
+  readonly last: ReactNode;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [showAll, setShowAll] = useState(false);
-  const live = isLiveTask(task);
-  const threadRef = task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId);
-  const structure = useQuietThreadProjection(threadRef);
-  const rows = useTimelineVisibleTurnItems(threadRef);
-  const { phase } = useBotLiveTurn(live ? task : null, live ? threadRef : null, workspaceRoot);
-
-  if (threadRef === null && !live) {
-    return (
-      <BotWorkEmpty icon={<ListTreeIcon aria-hidden />}>
-        <T>This work ended before it began, so there are no steps.</T>
-      </BotWorkEmpty>
-    );
-  }
-  if (threadRef !== null && structure === null) {
-    return (
-      <BotWorkEmpty icon={<Spinner size="sm" />}>
-        <T>Execution detail has not loaded yet.</T>
-      </BotWorkEmpty>
-    );
-  }
-
-  const runIds = new Set(taskRuns(structure?.projection.runs ?? [], task.id).map((run) => run.id));
-  const own = rows.filter(
-    ({ item }) => item.runId !== null && runIds.has(item.runId) && item.type !== "user_message",
-  );
-  const hidden = showAll ? 0 : Math.max(0, own.length - SHOWN_AT_FIRST);
+  const hidden = showAll ? 0 : Math.max(0, rows.length - SHOWN_AT_FIRST);
   const steps = botWorkSteps({
-    rows: hidden === 0 ? own : own.slice(hidden),
+    rows: hidden === 0 ? rows : rows.slice(hidden),
     live,
     workspaceRoot,
     resolve: messages,
   });
   const stepIsRunning = steps.some((step) => step.kind === "step" && step.state === "running");
   const times = steps.map((step) => formatShortTimestamp(step.at, timestampFormat));
-
   return (
     <div ref={observeVisibleAnimation} className="flex min-w-0 flex-col gap-3 px-4 py-4">
       {hidden === 0 ? null : (
@@ -297,19 +274,69 @@ export function BotWorkSteps({
           <StepRow
             key={step.key}
             step={step}
-            bot={bot}
+            hue={hue}
             time={times[index] === times[index - 1] ? null : (times[index] ?? null)}
           />
         ))}
-        {stepIsRunning ? null : (
-          <LastRow
-            task={task}
-            phase={phase}
-            waitingOnOwner={waitingOnOwner}
-            environmentId={environmentId}
-          />
-        )}
+        {stepIsRunning ? null : last}
       </ol>
     </div>
+  );
+}
+
+/** Every step of one task as it happens, read from the task's own runs. */
+export function BotWorkSteps({
+  bot,
+  task,
+  environmentId,
+  workspaceRoot,
+  waitingOnOwner,
+}: {
+  readonly bot: Bot;
+  readonly task: BotTask;
+  readonly environmentId: EnvironmentId;
+  readonly workspaceRoot: string | undefined;
+  readonly waitingOnOwner: boolean;
+}) {
+  const live = isLiveTask(task);
+  const threadRef = task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId);
+  const structure = useQuietThreadProjection(threadRef);
+  const rows = useTimelineVisibleTurnItems(threadRef);
+  const turn = useBotLiveTurn(live ? task : null, live ? threadRef : null, workspaceRoot);
+
+  if (threadRef === null && !live) {
+    return (
+      <BotWorkEmpty icon={<ListTreeIcon aria-hidden />}>
+        <T>This work ended before it began, so there are no steps.</T>
+      </BotWorkEmpty>
+    );
+  }
+  if (threadRef !== null && structure === null) {
+    return (
+      <BotWorkEmpty icon={<Spinner size="sm" />}>
+        <T>Execution detail has not loaded yet.</T>
+      </BotWorkEmpty>
+    );
+  }
+
+  const runIds = new Set(taskRuns(structure?.projection.runs ?? [], task.id).map((run) => run.id));
+  const own = rows.filter(
+    ({ item }) => item.runId !== null && runIds.has(item.runId) && item.type !== "user_message",
+  );
+  return (
+    <WorkStepList
+      rows={own}
+      hue={bot.avatarHue}
+      live={live}
+      workspaceRoot={workspaceRoot}
+      last={
+        <LastRow
+          task={task}
+          live={turn}
+          waitingOnOwner={waitingOnOwner}
+          environmentId={environmentId}
+        />
+      }
+    />
   );
 }

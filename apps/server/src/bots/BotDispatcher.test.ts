@@ -27,6 +27,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
+import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -124,6 +125,7 @@ function makeTestLayer(input: {
     }),
     CompletionReceipts.layer,
     PlanArtifacts.layer,
+    LiveSwarmStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({
       launch: (launchInput) =>
         Ref.modify(input.launches, (current) => {

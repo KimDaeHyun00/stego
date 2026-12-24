@@ -5994,6 +5994,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Verificou os bots ", ["count"], " vez"],
+        "other": ["Verificou os bots ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou verificar os bots ", ["count"], " vez"],
+        "other": ["Tentou verificar os bots ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Passou trabalho para ", ["count"], " bot"],
+        "other": ["Passou trabalho para ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou passar trabalho para ", ["count"], " bot"],
+        "other": ["Tentou passar trabalho para ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Conduziu o Swarm ", ["count"], " vez"],
+        "other": ["Conduziu o Swarm ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou conduzir o Swarm ", ["count"], " vez"],
+        "other": ["Tentou conduzir o Swarm ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Publicou ", ["count"], " vez no mural do Swarm"],
+        "other": ["Publicou ", ["count"], " vezes no mural do Swarm"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou publicar ", ["count"], " vez no mural do Swarm"],
+        "other": ["Tentou publicar ", ["count"], " vezes no mural do Swarm"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -10214,6 +10294,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listou os bots da equipe",
+        "declined": "Recusou-se a listar os bots da equipe",
+        "failed": "Falha ao listar os bots da equipe",
+        "inProgress": "Listando os bots da equipe",
+        "other": "Listando os bots da equipe",
+        "stopped": "Parou de listar os bots da equipe"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Passou trabalho a um bot",
+        "declined": "Recusou-se a passar trabalho a um bot",
+        "failed": "Falha ao passar trabalho a um bot",
+        "inProgress": "Passando trabalho a um bot",
+        "other": "Passando trabalho a um bot",
+        "stopped": "Parou de passar trabalho a um bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Verificou o trabalho dos bots",
+        "declined": "Recusou-se a verificar o trabalho dos bots",
+        "failed": "Falha ao verificar o trabalho dos bots",
+        "inProgress": "Verificando o trabalho dos bots",
+        "other": "Verificando o trabalho dos bots",
+        "stopped": "Parou de verificar o trabalho dos bots"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Iniciou um Swarm",
+        "declined": "Recusou-se a iniciar um Swarm",
+        "failed": "Falha ao iniciar um Swarm",
+        "inProgress": "Iniciando um Swarm",
+        "other": "Iniciando um Swarm",
+        "stopped": "Parou de iniciar um Swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Publicou no mural do Swarm",
+        "declined": "Recusou-se a publicar no mural do Swarm",
+        "failed": "Falha ao publicar no mural do Swarm",
+        "inProgress": "Publicando no mural do Swarm",
+        "other": "Publicando no mural do Swarm",
+        "stopped": "Parou de publicar no mural do Swarm"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leu o mural do Swarm",
+        "declined": "Recusou-se a ler o mural do Swarm",
+        "failed": "Falha ao ler o mural do Swarm",
+        "inProgress": "Lendo o mural do Swarm",
+        "other": "Lendo o mural do Swarm",
+        "stopped": "Parou de ler o mural do Swarm"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Verificou o Swarm",
+        "declined": "Recusou-se a verificar o Swarm",
+        "failed": "Falha ao verificar o Swarm",
+        "inProgress": "Verificando o Swarm",
+        "other": "Verificando o Swarm",
+        "stopped": "Parou de verificar o Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Atualizou uma tarefa do Swarm",
+        "declined": "Recusou-se a atualizar uma tarefa do Swarm",
+        "failed": "Falha ao atualizar uma tarefa do Swarm",
+        "inProgress": "Atualizando uma tarefa do Swarm",
+        "other": "Atualizando uma tarefa do Swarm",
+        "stopped": "Parou de atualizar uma tarefa do Swarm"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planejou o Swarm",
+        "declined": "Recusou-se a planejar o Swarm",
+        "failed": "Falha ao planejar o Swarm",
+        "inProgress": "Planejando o Swarm",
+        "other": "Planejando o Swarm",
+        "stopped": "Parou de planejar o Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Trouxe integrantes para o Swarm",
+        "declined": "Recusou-se a trazer integrantes para o Swarm",
+        "failed": "Falha ao trazer integrantes para o Swarm",
+        "inProgress": "Trazendo integrantes para o Swarm",
+        "other": "Trazendo integrantes para o Swarm",
+        "stopped": "Parou de trazer integrantes para o Swarm"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Orientou integrantes do Swarm",
+        "declined": "Recusou-se a orientar integrantes do Swarm",
+        "failed": "Falha ao orientar integrantes do Swarm",
+        "inProgress": "Orientando integrantes do Swarm",
+        "other": "Orientando integrantes do Swarm",
+        "stopped": "Parou de orientar integrantes do Swarm"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Concluiu o Swarm",
+        "declined": "Recusou-se a concluir o Swarm",
+        "failed": "Falha ao concluir o Swarm",
+        "inProgress": "Concluindo o Swarm",
+        "other": "Concluindo o Swarm",
+        "stopped": "Parou de concluir o Swarm"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Raciocínio",
   "547f96861c267f10": "Leu o arquivo",
   "7e2c9d593ebbeb07": [["path"], " e mais ", ["count"]],
@@ -10458,6 +10706,18 @@
   "80aef62df7099103": "Pré-visualizar uma página HTML",
   "adc1435d48c7bf60": "Renderizar uma página HTML",
   "badd5d18a9ce67c5": "Enviar uma mensagem",
+  "97c920e64027b2bd": "Listar os bots da equipe",
+  "9ba78d7069de708f": "Passar trabalho a um bot",
+  "c06b8f2357dcddf1": "Verificar o trabalho dos bots",
+  "b77bd7bdd63ad5e9": "Iniciar um Swarm",
+  "5549d947fd0d0fac": "Publicar no mural do Swarm",
+  "2ae3aa2e2b0761c0": "Ler o mural do Swarm",
+  "71c9deed73cc26a6": "Verificar o Swarm",
+  "705320468b66cafa": "Atualizar uma tarefa do Swarm",
+  "7d7c39153477f2f8": "Planejar o Swarm",
+  "7407c2fff7d8c160": "Trazer integrantes para o Swarm",
+  "c10f474ceca59985": "Orientar integrantes do Swarm",
+  "2436781e63077d82": "Concluir o Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["A entrada de licença ", ["number"], " não é um objeto."],
   "2b05c9878fcc5d2a": ["A entrada de licença ", ["number"], " tem um formato inválido."],

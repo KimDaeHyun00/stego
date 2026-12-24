@@ -10,9 +10,10 @@ import {
   HomeFinishedRow,
   HomeQueuedRow,
   HomeSection,
+  HomeSwarmRow,
   HomeWorkingRow,
 } from "./BotHomeCards";
-import type { HomeBoard } from "./BotsHome.logic";
+import type { HomeBoard, HomeSwarm } from "./BotsHome.logic";
 
 /** Rows glide when one joins or leaves, so nothing under a pointer jumps unseen. */
 export function HomeRows<T>({
@@ -36,6 +37,11 @@ export function HomeRows<T>({
   );
 }
 
+/** What a row is about, as the address of its bot names it. Nothing for the bot alone. */
+export type HomeTarget = { readonly task?: string; readonly swarm?: string };
+
+const taskTarget = (task: BotTask | null): HomeTarget => (task === null ? {} : { task: task.id });
+
 /** What the team is holding, most urgent first: decisions, live work, the line, then results. */
 export function BotHomeWork({
   board,
@@ -49,7 +55,7 @@ export function BotHomeWork({
   readonly botsById: ReadonlyMap<BotId, Bot>;
   readonly allTasks: ReadonlyArray<BotTask>;
   readonly environmentId: EnvironmentId;
-  readonly onOpen: (botId: BotId, task: BotTask | null) => void;
+  readonly onOpen: (botId: BotId, target: HomeTarget) => void;
   /** Suggested work, between what is running and what is done. */
   readonly children?: ReactNode;
 }) {
@@ -61,6 +67,15 @@ export function BotHomeWork({
   const working = known(board.working);
   const queued = known(board.queued);
   const finished = known(board.finished);
+  const swarmRow = (row: HomeSwarm) => (
+    <HomeSwarmRow
+      row={row}
+      bot={botsById.get(row.botId)!}
+      nowMs={nowMs}
+      environmentId={environmentId}
+      onOpen={() => onOpen(row.botId, { swarm: row.swarm.id })}
+    />
+  );
   return (
     <>
       {attention.length === 0 ? null : (
@@ -68,14 +83,18 @@ export function BotHomeWork({
           <HomeRows
             rows={attention}
             rowKey={(row) => row.key}
-            renderRow={(row) => (
-              <HomeAttentionRow
-                row={row}
-                bot={botsById.get(row.botId)!}
-                nowMs={nowMs}
-                onOpen={() => onOpen(row.botId, row.task)}
-              />
-            )}
+            renderRow={(row) =>
+              row.kind === "swarm" ? (
+                swarmRow(row)
+              ) : (
+                <HomeAttentionRow
+                  row={row}
+                  bot={botsById.get(row.botId)!}
+                  nowMs={nowMs}
+                  onOpen={() => onOpen(row.botId, taskTarget(row.task))}
+                />
+              )
+            }
           />
         </HomeSection>
       )}
@@ -84,14 +103,18 @@ export function BotHomeWork({
           <HomeRows
             rows={working}
             rowKey={(row) => row.key}
-            renderRow={(row) => (
-              <HomeWorkingRow
-                row={row}
-                bot={botsById.get(row.botId)!}
-                environmentId={environmentId}
-                onOpen={() => onOpen(row.botId, row.task)}
-              />
-            )}
+            renderRow={(row) =>
+              row.kind === "swarm" ? (
+                swarmRow(row)
+              ) : (
+                <HomeWorkingRow
+                  row={row}
+                  bot={botsById.get(row.botId)!}
+                  environmentId={environmentId}
+                  onOpen={() => onOpen(row.botId, taskTarget(row.task))}
+                />
+              )
+            }
           />
         </HomeSection>
       )}
@@ -104,7 +127,7 @@ export function BotHomeWork({
               <HomeQueuedRow
                 bot={botsById.get(task.botId)!}
                 title={taskTitle(task, allTasks)}
-                onOpen={() => onOpen(task.botId, task)}
+                onOpen={() => onOpen(task.botId, taskTarget(task))}
               />
             )}
           />
@@ -115,16 +138,20 @@ export function BotHomeWork({
         <HomeSection title={gt`Recently finished`}>
           <HomeRows
             rows={finished}
-            rowKey={(task) => task.id}
-            renderRow={(task) => (
-              <HomeFinishedRow
-                bot={botsById.get(task.botId)!}
-                task={task}
-                title={taskTitle(task, allTasks)}
-                nowMs={nowMs}
-                onOpen={() => onOpen(task.botId, task)}
-              />
-            )}
+            rowKey={(row) => row.key}
+            renderRow={(row) =>
+              row.kind === "swarm" ? (
+                swarmRow(row)
+              ) : (
+                <HomeFinishedRow
+                  bot={botsById.get(row.botId)!}
+                  task={row.task}
+                  title={taskTitle(row.task, allTasks)}
+                  nowMs={nowMs}
+                  onOpen={() => onOpen(row.botId, taskTarget(row.task))}
+                />
+              )
+            }
           />
         </HomeSection>
       )}

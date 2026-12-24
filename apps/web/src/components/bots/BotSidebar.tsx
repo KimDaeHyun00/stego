@@ -14,8 +14,9 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { countUnreadReplies, useSeenBotReplies } from "~/state/botReplies";
-import { botActivity, botRuntimeWaits, useBotsEnvironmentId } from "~/state/bots";
+import { botActivity, botRuntimeWaits, botWaitTarget, useBotsEnvironmentId } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
+import { useBotSwarmSignals } from "~/state/liveSwarms";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -33,7 +34,7 @@ import { BotAvatar } from "./BotAvatar";
 import { BotRoutineSidebarList, NewRoutineButton } from "./BotRoutineSidebarList";
 import { BotHomeRow, BotSidebarRow } from "./BotSidebarRow";
 import { BotSidebarSearch } from "./BotSidebarSearch";
-import { classifyBotStatus } from "./BotStatus.logic";
+import { classifyBotStatus, waitsForOwner } from "./BotStatus.logic";
 import { BotTaskList } from "./BotTaskList";
 import { CreateBotDialog } from "./CreateBotDialog";
 
@@ -157,9 +158,14 @@ export function BotSidebar({
   }
   const bots = rosterQuery.data?.bots ?? [];
   const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
+  const swarms = useBotSwarmSignals(environmentId);
   const activityByBotId = new Map(
     bots.map(
-      (bot) => [bot.id, botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id)] as const,
+      (bot) =>
+        [
+          bot.id,
+          botActivity(tasksByBotId.get(bot.id) ?? [], waits, bot.id, swarms.get(bot.id)),
+        ] as const,
     ),
   );
 
@@ -168,15 +174,11 @@ export function BotSidebar({
 
   const activeBots = bots.filter((bot) => bot.archivedAt === null);
   const statuses = activeBots.map((bot) => classifyBotStatus(activityByBotId.get(bot.id)));
-  const waitingCount = statuses.filter(
-    (value) => value === "approval" || value === "answer",
-  ).length;
+  const waitingCount = statuses.filter(waitsForOwner).length;
   const workingCount = statuses.filter((value) => value === "working").length;
-  const needingYou = activeBots.filter((bot) => {
-    if (!matchesSearch(bot)) return false;
-    const status = classifyBotStatus(activityByBotId.get(bot.id));
-    return status === "approval" || status === "answer";
-  });
+  const needingYou = activeBots.filter(
+    (bot, index) => matchesSearch(bot) && waitsForOwner(statuses[index] ?? "idle"),
+  );
   const needingYouIds = new Set(needingYou.map((bot) => bot.id));
   // The master fronts its team: the roster reads coordinator first, then every teammate.
   const listedActive = activeBots
@@ -210,14 +212,14 @@ export function BotSidebar({
     });
   };
 
-  const activate = (botId: BotId, taskId?: string) => {
+  const activate = (botId: BotId, target: ReturnType<typeof botWaitTarget> = {}) => {
     if (isMobile) setOpenMobile(false);
     void navigate({
       to: "/bots",
       search: {
         ...(environmentId !== null ? { environment: environmentId } : {}),
         bot: botId,
-        ...(taskId !== undefined ? { task: taskId } : {}),
+        ...target,
       },
     });
   };
@@ -286,7 +288,7 @@ export function BotSidebar({
   };
 
   const renderRow = (bot: Bot, archived: boolean) => {
-    const pendingTask = archived ? null : (activityByBotId.get(bot.id)?.pending ?? null);
+    const target = archived ? {} : botWaitTarget(activityByBotId.get(bot.id));
     return (
       <li key={bot.id} className="list-none">
         <BotSidebarRow
@@ -300,7 +302,7 @@ export function BotSidebar({
           }
           nowMs={nowMs}
           isRouteActive={routeBotId === bot.id}
-          onActivate={(botId) => activate(botId, pendingTask?.id)}
+          onActivate={(botId) => activate(botId, target)}
           onContextMenu={openBotContextMenu}
         />
       </li>

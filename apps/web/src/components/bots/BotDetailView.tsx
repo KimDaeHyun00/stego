@@ -40,6 +40,7 @@ import {
   useBotOutgoing,
 } from "~/state/bots";
 import { useMarkBotRepliesSeen } from "~/state/botReplies";
+import { useBotSwarmSignals, useHasLiveSwarms } from "~/state/liveSwarms";
 import {
   useProjects,
   useQuietThreadProjection,
@@ -56,6 +57,7 @@ import { readWorktreeBaseBranch } from "~/worktreeRepositoryChoiceStore";
 import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import { useKeptPageSearch } from "../KeptPage";
 import { RightPanelSheet } from "../RightPanelSheet";
+import { useSwarmFromChat } from "../swarm/useStartLiveSwarm";
 import { Button, InlineButton } from "../ui/button";
 import {
   Empty,
@@ -299,7 +301,10 @@ export function BotDetailView({
   const [surface, setSurface] = useState<BotSurface>(
     () => readBotDetailSurface(environmentId, bot.id) ?? "chat",
   );
-  const swarmSurface = isMaster && surface === "swarm";
+  // A swarm in the address shows without changing that pick, so Back leads to where it came from.
+  const askedSwarm = search.swarm ?? null;
+  const askedMember = search.member ?? null;
+  const swarmSurface = isMaster && (surface === "swarm" || askedSwarm !== null);
   const enqueueTask = useAtomCommand(serverEnvironment.enqueueBotTask, {
     label: "bot task enqueue",
     reportFailure: false,
@@ -341,6 +346,9 @@ export function BotDetailView({
   const workflowsEnabledForView =
     serverConfig?.settings.workflowsEnabled === true ||
     (serverConfig != null && serverConfig === optimisticWorkflowsEnabledConfig);
+  const liveSwarms = serverConfig?.environment.capabilities.liveSwarms === true;
+  const hasLiveSwarms = useHasLiveSwarms(environmentId, bot.id);
+  const swarmSignal = useBotSwarmSignals(environmentId).get(bot.id);
   const repliesEnabled = serverConfig?.environment.capabilities.botTaskReplies === true;
   const canReply = canOperate && repliesEnabled && bot.archivedAt === null;
   const workspaceProject = useProjects().find(
@@ -397,34 +405,55 @@ export function BotDetailView({
       replace: true,
     });
   };
+  /** The page underneath: the swarm the address names, or else the conversation. */
+  const pageSearch = {
+    environment: environmentId,
+    bot: bot.id,
+    ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
+    ...(askedSwarm !== null ? { swarm: askedSwarm } : {}),
+    ...(askedMember !== null ? { member: askedMember } : {}),
+  };
   const closePanel = () => {
     setSelectedRoutineId(null);
+    void navigate({ to: "/bots", search: pageSearch, replace: true });
+  };
+  const pickSurface = (next: BotSurface) => {
+    setSurface(next);
+    rememberBotDetailSurface(environmentId, bot.id, next);
+    if (askedSwarm !== null) {
+      const { swarm: _swarm, member: _member, ...rest } = pageSearch;
+      void navigate({ to: "/bots", search: rest, replace: true });
+    } else if (next === "swarm" && (openPanel !== null || search.settings === true)) closePanel();
+  };
+  const openSwarm = (swarm: string, member: string | null = null) => {
+    rememberSelectedSwarmRunId(environmentId, bot.id, swarm);
     void navigate({
       to: "/bots",
       search: {
         environment: environmentId,
         bot: bot.id,
-        ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
+        swarm,
+        ...(member === null ? {} : { member }),
       },
-      replace: true,
+      // Going through the swarms of a list or the people of one swarm is one visit to them.
+      replace: swarmSurface && (askedMember !== null || member === null),
     });
   };
-  const pickSurface = (next: BotSurface) => {
-    setSurface(next);
-    rememberBotDetailSurface(environmentId, bot.id, next);
-    if (next === "swarm" && (openPanel !== null || search.settings === true)) closePanel();
+  const askSwarm = (swarm: string | null, member: string | null) => {
+    if (swarm !== null) openSwarm(swarm, member);
+    else if (askedSwarm !== null) pickSurface("swarm");
   };
+  const startLiveSwarm = useSwarmFromChat({
+    bot,
+    environmentId,
+    onStarted: (swarm) => openSwarm(swarm.id),
+  });
   // Settings and the work panel never share the screen: opening one navigates the other away,
   // and closePanel's search drops both params, so it closes whichever surface is open.
   const navigateToSettings = () => {
     void navigate({
       to: "/bots",
-      search: {
-        environment: environmentId,
-        bot: bot.id,
-        ...(selectedTaskId !== null ? { task: selectedTaskId } : {}),
-        settings: true,
-      },
+      search: { ...pageSearch, settings: true },
     });
   };
   const openSettings = () => {
@@ -500,7 +529,12 @@ export function BotDetailView({
   );
   const allShells = useQuietThreadShells();
   const waitShells = runningShell !== null ? [...allShells, runningShell] : allShells;
-  const activity = botActivity(botTasks, botRuntimeWaits(waitShells, environmentId), bot.id);
+  const activity = botActivity(
+    botTasks,
+    botRuntimeWaits(waitShells, environmentId),
+    bot.id,
+    swarmSignal,
+  );
   const waitingScanShells = botStandaloneScanShells(
     allShells,
     tasksQuery.data?.tasks ?? [],
@@ -585,8 +619,19 @@ export function BotDetailView({
     return prior !== undefined && prior.providerInstanceId !== activeRun.providerInstanceId;
   })();
 
-  const startSwarmFromChat = async (goal: string): Promise<boolean> => {
+  /** The same on a server that does not know live swarms yet. */
+  const startSwarmFromChat = async (
+    goal: string,
+    files: ReturnType<typeof getBotDraft>["attachments"],
+  ): Promise<boolean> => {
     const trimmedGoal = goal.trim();
+    if (files.length > 0) {
+      toastManager.add({
+        type: "warning",
+        title: gt`A swarm on this server takes no files. Remove them to start it.`,
+      });
+      return false;
+    }
     if (trimmedGoal.length === 0) {
       toastManager.add({
         type: "warning",
@@ -775,6 +820,10 @@ ${starter}`,
   };
 
   const openFinished = (task: BotTask) => {
+    if (surface === "swarm") {
+      setSurface("chat");
+      rememberBotDetailSurface(environmentId, bot.id, "chat");
+    }
     // The address may name this task already, and then nothing else would move.
     conversationRef.current?.showTask(task.id);
     void navigate({
@@ -995,7 +1044,13 @@ ${starter}`,
           }
           workspaceLabel={workspaceLabel}
           surface={swarmSurface ? "swarm" : "chat"}
-          onPickSurface={isMaster ? pickSurface : null}
+          onPickSurface={
+            !isMaster
+              ? null
+              : (next) => {
+                  if (next !== (swarmSurface ? "swarm" : "chat")) pickSurface(next);
+                }
+          }
           finished={finished}
           allTasks={tasksQuery.data?.tasks ?? []}
           onOpenFinished={openFinished}
@@ -1020,14 +1075,22 @@ ${starter}`,
         {swarmSurface ? (
           serverConfig == null ? (
             <SwarmWorkflowsLoading />
-          ) : workflowsEnabledForView ? (
+          ) : workflowsEnabledForView || liveSwarms ? (
             <BotSwarmPanel
               bot={bot}
               environmentId={environmentId}
               workspaceProject={workspaceProject}
+              workspaceLabel={workspaceLabel}
+              workspaceRoot={workspaceRoot}
+              liveSwarms={liveSwarms}
+              workflows={workflowsEnabledForView}
+              workflowsOff={<SwarmWorkflowsDisabled environmentId={environmentId} />}
               canOperate={canStartMasterSwarm}
               providersLoaded={providersLoaded}
               noModelsConnected={noModelsConnected}
+              asked={askedSwarm}
+              askedMember={askedMember}
+              onAsk={askSwarm}
             />
           ) : (
             <SwarmWorkflowsDisabled environmentId={environmentId} />
@@ -1038,7 +1101,9 @@ ${starter}`,
               <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
                 <Spinner size="sm" />
               </div>
-            ) : conversation.items.length > 0 || conversation.waiting.length > 0 ? (
+            ) : conversation.items.length > 0 ||
+              conversation.waiting.length > 0 ||
+              hasLiveSwarms ? (
               <BotConversation
                 ref={conversationRef}
                 bot={bot}
@@ -1064,6 +1129,7 @@ ${starter}`,
                   workPanelOpenerRef.current = opener;
                   inspectTask(task);
                 }}
+                onOpenSwarm={openSwarm}
                 onRetrySend={delivery.retry}
                 onEditUnsent={(message) => {
                   const question = waitingRequests.find(
@@ -1185,7 +1251,9 @@ ${starter}`,
                     delivery.send(message);
                     conversationRef.current?.scrollToEnd();
                   }}
-                  onStartSwarm={isMaster ? startSwarmFromChat : undefined}
+                  onStartSwarm={
+                    !isMaster ? undefined : liveSwarms ? startLiveSwarm : startSwarmFromChat
+                  }
                   contextWindow={botContextWindow}
                   effectiveAutoCompactLimit={botEffectiveAutoCompact}
                   canCompact={canCompactBotContext}

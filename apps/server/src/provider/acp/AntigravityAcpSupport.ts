@@ -194,48 +194,61 @@ const ANTIGRAVITY_T3_MCP_TITLE = /^Run mcp_stego_(?<tool>[A-Za-z0-9_]+)\??$/;
 // rawInput is the tool's own arguments.
 const ANTIGRAVITY_PROXIED_MCP_TITLE = /^MCP Tool (?<tool>[A-Za-z0-9_]+)\??$/;
 
-const isAntigravityT3McpTool = (
+const antigravityT3McpTool = (
   tool: string,
   toolArgs: Record<string, unknown> | undefined,
-): boolean => {
-  if (T3_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
-  if (tool !== TOOL_CALL) return false;
+): string | undefined => {
+  if (T3_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return tool;
+  if (tool !== TOOL_CALL) return undefined;
   const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
-  return (
-    target.length > 0 &&
-    target !== TOOL_CALL &&
-    target !== TOOL_SEARCH &&
-    T3_MCP_TOOL_NAMES.has(target)
-  );
+  return target !== TOOL_SEARCH && T3_MCP_TOOL_NAMES.has(target) ? target : undefined;
 };
 
-function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
+/** The tool of T3's own server that a request is about. */
+function antigravityT3McpToolOf(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): string | undefined {
   const title = request.toolCall.title?.trim() ?? "";
   const rawInput = unknownRecord(request.toolCall.rawInput);
   const proxiedTool = ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool;
   if (proxiedTool !== undefined) {
-    return (
-      rawInput?.ServerName === "stego" &&
-      rawInput.ToolName === proxiedTool &&
-      isAntigravityT3McpTool(proxiedTool, unknownRecord(rawInput.Arguments))
-    );
+    return rawInput?.ServerName === "stego" && rawInput.ToolName === proxiedTool
+      ? antigravityT3McpTool(proxiedTool, unknownRecord(rawInput.Arguments))
+      : undefined;
   }
-  if (typeof rawInput?.CommandLine === "string") return false;
+  if (typeof rawInput?.CommandLine === "string") return undefined;
   const tool = ANTIGRAVITY_T3_MCP_TITLE.exec(title)?.groups?.tool;
-  return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
+  return tool === undefined ? undefined : antigravityT3McpTool(tool, rawInput);
 }
+
+/**
+ * How the people of a swarm talk and share out its work, many times an hour. They reach no further
+ * than the swarm its owner started, so they are never worth a question.
+ */
+const SWARM_MEMBER_TOOLS: ReadonlySet<string> = new Set([
+  "swarm_post",
+  "swarm_read",
+  "swarm_status",
+  "swarm_task",
+  "swarm_plan",
+  "swarm_add",
+  "swarm_member",
+  "swarm_finish",
+]);
 
 export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ) {
   const disposition = acpPermissionDisposition(policy, request);
+  const tool = antigravityT3McpToolOf(request);
+  if (tool !== undefined && SWARM_MEMBER_TOOLS.has(tool)) return "allow";
   if (disposition === "deny") return "deny";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
   if (
     (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
     (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
-    isAntigravityT3McpRequest(request)
+    tool !== undefined
   ) {
     return "allow";
   }
@@ -590,10 +603,14 @@ const decodeAntigravityMcpConfig = Schema.decodeEffect(
   ),
 );
 
+/** Folders of servers that were waited for in vain, with the start of the agy process they missed. */
+const absentServers = new Map<string, number>();
+
 /**
  * agy loads `config/mcp_config.json` servers after the session starts, so a prompt sent right away
  * misses their tools, and delegated tasks start a new agy process every turn. agy rewrites
- * `antigravity-acp/mcp/<server>/` once a server lists its tools; a broken server costs the cap.
+ * `antigravity-acp/mcp/<server>/` once a server lists its tools. A server that is off costs the cap
+ * once; it is waited for again after any later process loaded it.
  */
 export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravityProfileMcpServers")(
   function* (profileDirectory: string, spawnedAt: number) {
@@ -603,20 +620,33 @@ export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravity
       .readFileString(path.join(profileDirectory, "config", "mcp_config.json"))
       .pipe(Effect.flatMap(decodeAntigravityMcpConfig), Effect.option);
     if (Option.isNone(config)) return;
-    const names = Object.entries(config.value.mcpServers)
-      .filter(([, server]) => server.disabled !== true)
-      .map(([name]) => name);
-    const loaded = (name: string) =>
-      fs.stat(path.join(profileDirectory, "antigravity-acp", "mcp", name)).pipe(
-        Effect.map((info) => Option.exists(info.mtime, (mtime) => mtime.getTime() >= spawnedAt)),
+    const loadedSince = (folder: string, startedAt: number) =>
+      fs.stat(folder).pipe(
+        Effect.map((info) => Option.exists(info.mtime, (mtime) => mtime.getTime() >= startedAt)),
         Effect.orElseSucceed(() => false),
       );
-    yield* Effect.forEach(names, loaded).pipe(
+    let missing = yield* Effect.filter(
+      Object.entries(config.value.mcpServers)
+        .filter(([, server]) => server.disabled !== true)
+        .map(([name]) => path.join(profileDirectory, "antigravity-acp", "mcp", name)),
+      (folder) => {
+        const missedAt = absentServers.get(folder);
+        return missedAt === undefined ? Effect.succeed(true) : loadedSince(folder, missedAt);
+      },
+    );
+    for (const folder of missing) absentServers.delete(folder);
+    yield* Effect.suspend(() =>
+      Effect.filter(missing, (folder) =>
+        Effect.map(loadedSince(folder, spawnedAt), (ready) => !ready),
+      ),
+    ).pipe(
+      Effect.tap((left) => Effect.sync(() => (missing = left))),
       Effect.repeat({
         schedule: Schedule.spaced("100 millis"),
-        while: (ready) => !ready.every(Boolean),
+        while: (left) => left.length > 0,
       }),
       Effect.timeoutOption("5 seconds"),
     );
+    for (const folder of missing) absentServers.set(folder, spawnedAt);
   },
 );

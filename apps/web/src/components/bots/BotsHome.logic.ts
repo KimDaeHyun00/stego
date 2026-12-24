@@ -1,4 +1,4 @@
-import type { Bot, BotId, BotTask, EnvironmentId, ThreadId } from "@stego-dev/contracts";
+import type { Bot, BotId, BotTask, EnvironmentId, LiveSwarm, ThreadId } from "@stego-dev/contracts";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
 
@@ -9,6 +9,12 @@ import {
   pendingBotRequests,
   type BotWaitShell,
 } from "~/state/bots";
+import {
+  isUnderWay,
+  liveSwarmPhase,
+  needsOwner,
+  type LiveSwarmPhase,
+} from "../swarm/liveSwarm.logic";
 import { settledReplyText, taskTitle, wasTakenBack } from "./BotConversation.logic";
 
 type HomeShell = BotWaitShell & Partial<Pick<EnvironmentThreadShell, "source">>;
@@ -35,11 +41,30 @@ export type HomeWork = {
   readonly task: BotTask | null;
 };
 
+export type HomeResult = {
+  readonly key: string;
+  readonly botId: BotId;
+  readonly kind: "result";
+  readonly at: string;
+  readonly task: BotTask;
+};
+
+/** A whole team on one thing. It stands among the work of single bots wherever that would. */
+export type HomeSwarm = {
+  readonly key: string;
+  readonly botId: BotId;
+  readonly kind: "swarm";
+  /** When it asked, started or ended, whichever its place in the board is about. */
+  readonly at: string;
+  readonly phase: LiveSwarmPhase;
+  readonly swarm: LiveSwarm;
+};
+
 export type HomeBoard = {
-  readonly attention: ReadonlyArray<HomeAttention>;
-  readonly working: ReadonlyArray<HomeWork>;
+  readonly attention: ReadonlyArray<HomeAttention | HomeSwarm>;
+  readonly working: ReadonlyArray<HomeWork | HomeSwarm>;
   readonly queued: ReadonlyArray<BotTask>;
-  readonly finished: ReadonlyArray<BotTask>;
+  readonly finished: ReadonlyArray<HomeResult | HomeSwarm>;
 };
 
 const FINISHED_SHOWN = 5;
@@ -66,11 +91,13 @@ export function buildHomeBoard({
   bots,
   tasks,
   shells,
+  swarms,
   environmentId,
 }: {
   readonly bots: ReadonlyArray<Bot>;
   readonly tasks: ReadonlyArray<BotTask>;
   readonly shells: ReadonlyArray<HomeShell>;
+  readonly swarms: ReadonlyArray<LiveSwarm>;
   readonly environmentId: EnvironmentId;
 }): HomeBoard {
   const activeBotIds = new Set(bots.filter((bot) => bot.archivedAt === null).map((bot) => bot.id));
@@ -81,7 +108,7 @@ export function buildHomeBoard({
     if (shell.environmentId === environmentId) shellById.set(shell.id, shell);
   }
 
-  const attention: Array<HomeAttention> = [];
+  const attention: Array<HomeAttention | HomeSwarm> = [];
   const waitingTaskIds = new Set<string>();
   for (const task of pendingBotRequests(own)) {
     const plan = task.status === "awaiting_approval";
@@ -97,7 +124,7 @@ export function buildHomeBoard({
     });
   }
 
-  const working: Array<HomeWork> = [];
+  const working: Array<HomeWork | HomeSwarm> = [];
   for (const task of own) {
     if (task.status !== "active" && task.status !== "planning") continue;
     if (waitingTaskIds.has(task.id)) continue;
@@ -155,21 +182,42 @@ export function buildHomeBoard({
     }
   }
 
+  const finished: Array<HomeResult | HomeSwarm> = own.flatMap((task) =>
+    task.kind === "task" &&
+    (task.status === "done" || task.status === "failed" || task.status === "cancelled") &&
+    !wasTakenBack(task) &&
+    !waitingTaskIds.has(task.id)
+      ? [
+          {
+            key: task.id,
+            botId: task.botId,
+            kind: "result",
+            at: task.completedAt ?? task.createdAt,
+            task,
+          },
+        ]
+      : [],
+  );
+
+  for (const swarm of swarms) {
+    if (!activeBotIds.has(swarm.botId)) continue;
+    const phase = liveSwarmPhase(swarm);
+    const row = { key: swarm.id, botId: swarm.botId, kind: "swarm", phase, swarm } as const;
+    if (needsOwner(phase)) {
+      attention.push({ ...row, at: swarm.question?.createdAt ?? swarm.updatedAt });
+    } else if (isUnderWay(phase)) {
+      working.push({ ...row, at: swarm.createdAt });
+    } else {
+      finished.push({ ...row, at: swarm.endedAt ?? swarm.updatedAt });
+    }
+  }
+
   return {
     attention: newestFirst(attention, (row) => row.at),
-    working: newestFirst(working, (row) => row.startedAt ?? ""),
+    working: newestFirst(working, (row) => (row.kind === "swarm" ? row.at : (row.startedAt ?? ""))),
     queued: own
       .filter((task) => task.status === "queued")
       .toSorted((left, right) => left.ordinal - right.ordinal),
-    finished: newestFirst(
-      own.filter(
-        (task) =>
-          task.kind === "task" &&
-          (task.status === "done" || task.status === "failed" || task.status === "cancelled") &&
-          !wasTakenBack(task) &&
-          !waitingTaskIds.has(task.id),
-      ),
-      (task) => task.completedAt ?? task.createdAt,
-    ).slice(0, FINISHED_SHOWN),
+    finished: newestFirst(finished, (row) => row.at).slice(0, FINISHED_SHOWN),
   };
 }

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@stego-dev/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@stego-dev/client-runtime/state/entities";
 import { threadErrorText, visibilityParentKey } from "@stego-dev/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@stego-dev/contracts";
+import type { LiveSwarmThreadMember, ScopedThreadRef } from "@stego-dev/contracts";
 import * as Option from "effect/Option";
 import { Link, Navigate, useNavigate, useRouterState } from "@tanstack/react-router";
 import { T, useMessages } from "gt-react";
@@ -81,12 +81,18 @@ function BotThreadRedirect({
   environmentId,
   botId,
   threadId,
+  swarm,
 }: {
   readonly environmentId: Parameters<typeof serverEnvironment.botsLive>[0]["environmentId"];
   readonly botId: string;
   readonly threadId: string;
+  /** Set when the thread is a swarm member's: it opens in its swarm, which its master leads. */
+  readonly swarm: LiveSwarmThreadMember | undefined;
 }) {
   const query = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
+  const swarms = useEnvironmentQuery(
+    swarm === undefined ? null : serverEnvironment.liveSwarms({ environmentId, input: {} }),
+  );
   // A cold snapshot decides before the redirect does: without it, every bot thread would
   // flash its bot home before the task list arrives.
   const locationHref = useRouterState({ select: (state) => state.location.href });
@@ -95,6 +101,24 @@ function BotThreadRedirect({
     if (query.data !== null) dropMainAppHref(locationHref);
   }, [query.data, locationHref]);
   if (query.data === null && query.error === null) return null;
+  if (swarm !== undefined) {
+    if (swarms.data === null && swarms.error === null) return null;
+    const led = swarms.data?.find((candidate) => candidate.id === swarm.swarmId);
+    if (led !== undefined) {
+      return (
+        <Navigate
+          to="/bots"
+          search={{
+            environment: environmentId,
+            bot: led.botId,
+            swarm: led.id,
+            member: swarm.handle,
+          }}
+          replace
+        />
+      );
+    }
+  }
   const tasks = query.data?.tasks ?? [];
   const match = tasks
     .filter((task) => task.botId === botId && task.threadId === threadId)
@@ -289,6 +313,7 @@ export function ThreadRouteView({
         environmentId={target.threadRef.environmentId}
         botId={owner}
         threadId={target.threadRef.threadId}
+        swarm={serverThreadShell?.swarm ?? unlistedThread?.swarm}
       />
     );
   } else if (renderState === "unreachable") {

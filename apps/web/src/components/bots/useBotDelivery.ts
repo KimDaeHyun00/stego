@@ -54,7 +54,7 @@ export type BotMessageToSend = Pick<
 >;
 
 /** Null when a file did not make it to the server, so nothing goes out without its attachments. */
-async function uploadedAttachments(
+export async function uploadedAttachments(
   environmentId: EnvironmentId,
   attachments: BotOutgoing["attachments"],
 ): Promise<BotTaskAttachments | null> {

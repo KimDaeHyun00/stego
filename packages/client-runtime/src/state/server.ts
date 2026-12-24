@@ -9,6 +9,7 @@ import {
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
+  type LiveSwarm,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
@@ -69,6 +70,7 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { runCachePersistence } from "./cachePersistence.ts";
+import { applyLiveSwarmFrame, applyLiveSwarmListFrame, type LiveSwarmView } from "./liveSwarms.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
 import { sameData } from "./sameData.ts";
 import { workflowRunRefreshKey } from "../workflows.ts";
@@ -2686,6 +2688,62 @@ export function createServerEnvironmentAtoms<R, E>(
     botsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:bots:live",
       tag: WS_METHODS.botsSubscribe,
+    }),
+    // `scan` emits its seed first; leaving it out keeps a swarm "loading" until its first frame.
+    liveSwarms: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:swarms:live",
+      tag: WS_METHODS.swarmsSubscribe,
+      transform: (frames) =>
+        frames.pipe(
+          Stream.scan((): ReadonlyArray<LiveSwarm> | null => null, applyLiveSwarmListFrame),
+          Stream.filter((swarms) => swarms !== null),
+        ),
+    }),
+    liveSwarm: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:swarms:watch",
+      tag: WS_METHODS.swarmsWatch,
+      // Long enough to look at another page and come back, short enough not to follow a busy
+      // swarm nobody reads.
+      idleTtlMs: 60_000,
+      transform: (frames) =>
+        frames.pipe(
+          Stream.scan((): LiveSwarmView | null => null, applyLiveSwarmFrame),
+          Stream.filter((view) => view !== null),
+        ),
+    }),
+    startLiveSwarm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:swarms:start",
+      tag: WS_METHODS.swarmsStart,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.clientRequestId]),
+      },
+    }),
+    postToLiveSwarm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:swarms:post",
+      tag: WS_METHODS.swarmsPost,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.clientRequestId]),
+      },
+    }),
+    controlLiveSwarm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:swarms:control",
+      tag: WS_METHODS.swarmsControl,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.swarmId, input.action]),
+      },
+    }),
+    controlLiveSwarmMember: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:swarms:control-member",
+      tag: WS_METHODS.swarmsControlMember,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.swarmId, input.handle, input.action]),
+      },
     }),
     botsList: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:bots:list",

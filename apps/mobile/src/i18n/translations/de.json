@@ -434,7 +434,7 @@
   "537ec701af9e7cd6": "Inhalt kopieren",
   "25dc9ca4a6b85807": "Diese Datei kann nicht angezeigt werden",
   "0e209a6a9b297a7d": "Vorschau auf das erste 1 MB dieser Datei beschränkt.",
-  "434e56cd74e98446": "Pause",
+  "434e56cd74e98446": "Pausieren",
   "da538f16f19de0d3": "Wird geladen…",
   "c8f628c10dd40f1c": "Abspielen",
   "8d035762fcba998e": "Tabelle auf die ersten 100 Zeilen und 30 Spalten begrenzt. „Quelltext“ zeigt den Rest.",
@@ -5982,6 +5982,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal nach den Bots gesehen"],
+        "other": [["count"], "-mal nach den Bots gesehen"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, nach den Bots zu sehen"],
+        "other": [["count"], "-mal versucht, nach den Bots zu sehen"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arbeit an ", ["count"], " Bot übergeben"],
+        "other": ["Arbeit an ", ["count"], " Bots übergeben"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, Arbeit an ", ["count"], " Bot zu übergeben"],
+        "other": ["Versucht, Arbeit an ", ["count"], " Bots zu übergeben"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Den Swarm ", ["count"], "-mal gelenkt"],
+        "other": ["Den Swarm ", ["count"], "-mal gelenkt"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, den Swarm zu lenken"],
+        "other": [["count"], "-mal versucht, den Swarm zu lenken"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal auf dem Board des Swarms gepostet"],
+        "other": [["count"], "-mal auf dem Board des Swarms gepostet"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "-mal versucht, auf dem Board des Swarms zu posten"],
+        "other": [["count"], "-mal versucht, auf dem Board des Swarms zu posten"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -10245,6 +10325,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Bots des Teams aufgelistet",
+        "declined": "Auflisten der Team-Bots abgelehnt",
+        "failed": "Bots des Teams konnten nicht aufgelistet werden",
+        "inProgress": "Bots des Teams werden aufgelistet",
+        "other": "Bots des Teams werden aufgelistet",
+        "stopped": "Auflisten der Team-Bots abgebrochen"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Arbeit an einen Bot übergeben",
+        "declined": "Übergeben von Arbeit an einen Bot abgelehnt",
+        "failed": "Arbeit konnte nicht an einen Bot übergeben werden",
+        "inProgress": "Arbeit wird an einen Bot übergeben",
+        "other": "Arbeit wird an einen Bot übergeben",
+        "stopped": "Übergeben von Arbeit an einen Bot abgebrochen"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Arbeit der Bots geprüft",
+        "declined": "Prüfen der Bot-Arbeit abgelehnt",
+        "failed": "Arbeit der Bots konnte nicht geprüft werden",
+        "inProgress": "Arbeit der Bots wird geprüft",
+        "other": "Arbeit der Bots wird geprüft",
+        "stopped": "Prüfen der Bot-Arbeit abgebrochen"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm gestartet",
+        "declined": "Starten eines Swarms abgelehnt",
+        "failed": "Swarm konnte nicht gestartet werden",
+        "inProgress": "Swarm wird gestartet",
+        "other": "Swarm wird gestartet",
+        "stopped": "Starten eines Swarms abgebrochen"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Auf dem Board des Swarms gepostet",
+        "declined": "Posten auf dem Board des Swarms abgelehnt",
+        "failed": "Posten auf dem Board des Swarms fehlgeschlagen",
+        "inProgress": "Beitrag wird auf dem Board des Swarms gepostet",
+        "other": "Beitrag wird auf dem Board des Swarms gepostet",
+        "stopped": "Posten auf dem Board des Swarms abgebrochen"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Board des Swarms gelesen",
+        "declined": "Lesen des Swarm-Boards abgelehnt",
+        "failed": "Board des Swarms konnte nicht gelesen werden",
+        "inProgress": "Board des Swarms wird gelesen",
+        "other": "Board des Swarms wird gelesen",
+        "stopped": "Lesen des Swarm-Boards abgebrochen"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm geprüft",
+        "declined": "Prüfen des Swarms abgelehnt",
+        "failed": "Swarm konnte nicht geprüft werden",
+        "inProgress": "Swarm wird geprüft",
+        "other": "Swarm wird geprüft",
+        "stopped": "Prüfen des Swarms abgebrochen"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm-Aufgabe aktualisiert",
+        "declined": "Aktualisieren einer Swarm-Aufgabe abgelehnt",
+        "failed": "Swarm-Aufgabe konnte nicht aktualisiert werden",
+        "inProgress": "Swarm-Aufgabe wird aktualisiert",
+        "other": "Swarm-Aufgabe wird aktualisiert",
+        "stopped": "Aktualisieren einer Swarm-Aufgabe abgebrochen"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm geplant",
+        "declined": "Planen des Swarms abgelehnt",
+        "failed": "Swarm konnte nicht geplant werden",
+        "inProgress": "Swarm wird geplant",
+        "other": "Swarm wird geplant",
+        "stopped": "Planen des Swarms abgebrochen"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm-Mitglieder dazugeholt",
+        "declined": "Dazuholen von Swarm-Mitgliedern abgelehnt",
+        "failed": "Swarm-Mitglieder konnten nicht dazugeholt werden",
+        "inProgress": "Swarm-Mitglieder werden dazugeholt",
+        "other": "Swarm-Mitglieder werden dazugeholt",
+        "stopped": "Dazuholen von Swarm-Mitgliedern abgebrochen"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm-Mitglieder angewiesen",
+        "declined": "Anweisen von Swarm-Mitgliedern abgelehnt",
+        "failed": "Swarm-Mitglieder konnten nicht angewiesen werden",
+        "inProgress": "Swarm-Mitglieder werden angewiesen",
+        "other": "Swarm-Mitglieder werden angewiesen",
+        "stopped": "Anweisen von Swarm-Mitgliedern abgebrochen"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm abgeschlossen",
+        "declined": "Abschließen des Swarms abgelehnt",
+        "failed": "Swarm konnte nicht abgeschlossen werden",
+        "inProgress": "Swarm wird abgeschlossen",
+        "other": "Swarm wird abgeschlossen",
+        "stopped": "Abschließen des Swarms abgebrochen"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Gedanke",
   "547f96861c267f10": "Datei gelesen",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " weitere"],
@@ -10489,6 +10737,18 @@
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
+  "97c920e64027b2bd": "Bots des Teams auflisten",
+  "9ba78d7069de708f": "Arbeit an einen Bot übergeben",
+  "c06b8f2357dcddf1": "Arbeit der Bots prüfen",
+  "b77bd7bdd63ad5e9": "Swarm starten",
+  "5549d947fd0d0fac": "Auf dem Board des Swarms posten",
+  "2ae3aa2e2b0761c0": "Board des Swarms lesen",
+  "71c9deed73cc26a6": "Swarm prüfen",
+  "705320468b66cafa": "Swarm-Aufgabe aktualisieren",
+  "7d7c39153477f2f8": "Swarm planen",
+  "7407c2fff7d8c160": "Swarm-Mitglieder dazuholen",
+  "c10f474ceca59985": "Swarm-Mitglieder anweisen",
+  "2436781e63077d82": "Swarm abschließen",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Lizenzeintrag ", ["number"], " ist kein Objekt."],
   "2b05c9878fcc5d2a": ["Lizenzeintrag ", ["number"], " hat eine ungültige Struktur."],

@@ -430,7 +430,7 @@
   "537ec701af9e7cd6": "Copier le contenu",
   "25dc9ca4a6b85807": "Impossible d’afficher ce fichier",
   "0e209a6a9b297a7d": "Aperçu limité au premier 1 MB de ce fichier.",
-  "434e56cd74e98446": "Pause",
+  "434e56cd74e98446": "Mettre en pause",
   "da538f16f19de0d3": "Chargement…",
   "c8f628c10dd40f1c": "Lire",
   "8d035762fcba998e": "Tableau limité aux 100 premières lignes et 30 premières colonnes. La vue Source affiche le reste.",
@@ -6027,6 +6027,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Bots consultés ", ["count"], " fois"],
+        "other": ["Bots consultés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de consultation des bots ", ["count"], " fois"],
+        "other": ["Tentative de consultation des bots ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Travail confié à ", ["count"], " bot"],
+        "other": ["Travail confié à ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de confier du travail à ", ["count"], " bot"],
+        "other": ["Tentative de confier du travail à ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Swarm dirigé ", ["count"], " fois"],
+        "other": ["Swarm dirigé ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de diriger le Swarm ", ["count"], " fois"],
+        "other": ["Tentative de diriger le Swarm ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " publication sur le tableau du Swarm"],
+        "other": [["count"], " publications sur le tableau du Swarm"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tentative de publication sur le tableau du Swarm"],
+        "other": [["count"], " tentatives de publication sur le tableau du Swarm"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -10265,6 +10345,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Bots de l’équipe listés",
+        "declined": "Refus de lister les bots de l’équipe",
+        "failed": "Impossible de lister les bots de l’équipe",
+        "inProgress": "Liste des bots de l’équipe",
+        "other": "Liste des bots de l’équipe",
+        "stopped": "Arrêt de la liste des bots de l’équipe"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Travail confié à un bot",
+        "declined": "Refus de confier du travail à un bot",
+        "failed": "Impossible de confier du travail à un bot",
+        "inProgress": "Attribution de travail à un bot",
+        "other": "Attribution de travail à un bot",
+        "stopped": "Arrêt de l’attribution de travail à un bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Travail des bots vérifié",
+        "declined": "Refus de vérifier le travail des bots",
+        "failed": "Impossible de vérifier le travail des bots",
+        "inProgress": "Vérification du travail des bots",
+        "other": "Vérification du travail des bots",
+        "stopped": "Arrêt de la vérification du travail des bots"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm démarré",
+        "declined": "Refus de démarrer un Swarm",
+        "failed": "Impossible de démarrer un Swarm",
+        "inProgress": "Démarrage d’un Swarm",
+        "other": "Démarrage d’un Swarm",
+        "stopped": "Arrêt du démarrage d’un Swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Message publié sur le tableau du Swarm",
+        "declined": "Refus de publier sur le tableau du Swarm",
+        "failed": "Impossible de publier sur le tableau du Swarm",
+        "inProgress": "Publication sur le tableau du Swarm",
+        "other": "Publication sur le tableau du Swarm",
+        "stopped": "Arrêt de la publication sur le tableau du Swarm"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Tableau du Swarm lu",
+        "declined": "Refus de lire le tableau du Swarm",
+        "failed": "Impossible de lire le tableau du Swarm",
+        "inProgress": "Lecture du tableau du Swarm",
+        "other": "Lecture du tableau du Swarm",
+        "stopped": "Arrêt de la lecture du tableau du Swarm"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm vérifié",
+        "declined": "Refus de vérifier le Swarm",
+        "failed": "Impossible de vérifier le Swarm",
+        "inProgress": "Vérification du Swarm",
+        "other": "Vérification du Swarm",
+        "stopped": "Arrêt de la vérification du Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Tâche du Swarm mise à jour",
+        "declined": "Refus de mettre à jour une tâche du Swarm",
+        "failed": "Impossible de mettre à jour une tâche du Swarm",
+        "inProgress": "Mise à jour d’une tâche du Swarm",
+        "other": "Mise à jour d’une tâche du Swarm",
+        "stopped": "Arrêt de la mise à jour d’une tâche du Swarm"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm planifié",
+        "declined": "Refus de planifier le Swarm",
+        "failed": "Impossible de planifier le Swarm",
+        "inProgress": "Planification du Swarm",
+        "other": "Planification du Swarm",
+        "stopped": "Arrêt de la planification du Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Membres ajoutés au Swarm",
+        "declined": "Refus d’ajouter des membres au Swarm",
+        "failed": "Impossible d’ajouter des membres au Swarm",
+        "inProgress": "Ajout de membres au Swarm",
+        "other": "Ajout de membres au Swarm",
+        "stopped": "Arrêt de l’ajout de membres au Swarm"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Consignes données aux membres du Swarm",
+        "declined": "Refus de donner des consignes aux membres du Swarm",
+        "failed": "Impossible de donner des consignes aux membres du Swarm",
+        "inProgress": "Envoi de consignes aux membres du Swarm",
+        "other": "Envoi de consignes aux membres du Swarm",
+        "stopped": "Arrêt de l’envoi de consignes aux membres du Swarm"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Swarm terminé",
+        "declined": "Refus de terminer le Swarm",
+        "failed": "Impossible de terminer le Swarm",
+        "inProgress": "Clôture du Swarm",
+        "other": "Clôture du Swarm",
+        "stopped": "Arrêt de la clôture du Swarm"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Réflexion",
   "547f96861c267f10": "Fichier lu",
   "7e2c9d593ebbeb07": [["path"], " et ", ["count"], " de plus"],
@@ -10509,6 +10757,18 @@
   "80aef62df7099103": "Prévisualiser une page HTML",
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
+  "97c920e64027b2bd": "Lister les bots de l’équipe",
+  "9ba78d7069de708f": "Confier du travail à un bot",
+  "c06b8f2357dcddf1": "Vérifier le travail des bots",
+  "b77bd7bdd63ad5e9": "Démarrer un Swarm",
+  "5549d947fd0d0fac": "Publier sur le tableau du Swarm",
+  "2ae3aa2e2b0761c0": "Lire le tableau du Swarm",
+  "71c9deed73cc26a6": "Vérifier le Swarm",
+  "705320468b66cafa": "Mettre à jour une tâche du Swarm",
+  "7d7c39153477f2f8": "Planifier le Swarm",
+  "7407c2fff7d8c160": "Ajouter des membres au Swarm",
+  "c10f474ceca59985": "Donner des consignes aux membres du Swarm",
+  "2436781e63077d82": "Terminer le Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["L’entrée de licence ", ["number"], " n’est pas un objet."],
   "2b05c9878fcc5d2a": ["L’entrée de licence ", ["number"], " a une forme non valide."],

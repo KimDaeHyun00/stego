@@ -33,6 +33,9 @@ export interface BotsSearch {
   /** What the creation dialog opens with: a recommended bot or a team of them. */
   readonly recipe?: string | undefined;
   readonly settings?: boolean | undefined;
+  /** A live swarm the bot leads, and whom in it to open. */
+  readonly swarm?: string | undefined;
+  readonly member?: string | undefined;
 }
 
 const lastBotKey = (environmentId: string) => `t3code:bots:last-bot:${environmentId}`;
@@ -82,6 +85,8 @@ export function BotsPage() {
         ...(search.bot !== undefined ? { bot: search.bot } : {}),
         ...(search.task !== undefined ? { task: search.task } : {}),
         ...(search.panel !== undefined ? { panel: search.panel } : {}),
+        ...(search.swarm !== undefined ? { swarm: search.swarm } : {}),
+        ...(search.member !== undefined ? { member: search.member } : {}),
         ...(open ? { create: true, recipe } : {}),
       },
       replace: true,
@@ -123,6 +128,8 @@ export function BotsPage() {
       ...(next.bot !== undefined ? { bot: next.bot } : {}),
       ...(search.task !== undefined ? { task: search.task } : {}),
       ...(search.panel !== undefined ? { panel: search.panel } : {}),
+      ...(search.swarm !== undefined ? { swarm: search.swarm } : {}),
+      ...(search.member !== undefined ? { member: search.member } : {}),
       ...(search.create === true ? { create: true, recipe: search.recipe } : {}),
       ...(search.settings === true ? { settings: true } : {}),
     };

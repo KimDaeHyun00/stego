@@ -1,0 +1,186 @@
+/* The team chart is drawn by React Flow, whose own styles are in the `xyflow` layer (index.css). */
+[data-slot="swarm-stage"] {
+  --xy-background-color: transparent;
+  --xy-attribution-background-color: transparent;
+  --xy-background-pattern-dots-color-default: color-mix(
+    in oklab,
+    var(--foreground) 14%,
+    transparent
+  );
+}
+
+/* The grid is brightest around the team and gone before the edges of the pane. */
+[data-slot="swarm-stage"] .react-flow__background {
+  mask-image: radial-gradient(75% 80% at 50% 42%, #000 35%, transparent);
+}
+
+/* Whatever is moved out of the pane fades at its edges, and so does the light. */
+[data-slot="swarm-stage"] .react-flow__renderer {
+  mask-image: linear-gradient(transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
+}
+
+[data-slot="swarm-light"] {
+  background: radial-gradient(
+    closest-side,
+    light-dark(
+      oklch(from var(--horizon-light) 0.8 calc(c * 0.6) h / 42%),
+      oklch(from var(--horizon-light) 0.5 c h / 34%)
+    ),
+    light-dark(
+        oklch(from var(--horizon-light) 0.86 calc(c * 0.4) h / 20%),
+        oklch(from var(--horizon-light) 0.42 calc(c * 0.8) h / 16%)
+      )
+      46%,
+    transparent
+  );
+}
+
+[data-slot="swarm-stage"] [data-slot="swarm-card"] {
+  border: 1px solid var(--glass-line);
+  background-color: light-dark(
+    var(--card),
+    color-mix(in oklab, var(--card) 92%, var(--foreground))
+  );
+  background-image: linear-gradient(to bottom, var(--glass-shine), transparent);
+  background-origin: border-box;
+  --tw-inset-shadow: inset 0 1px 0 var(--glass-lit);
+  --tw-shadow: 0 1px 2px rgb(23 44 76 / 7%), 0 6px 16px -8px rgb(23 44 76 / 16%);
+  box-shadow:
+    var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow),
+    var(--tw-ring-shadow), var(--tw-shadow);
+}
+
+/* Opaque, so that lines on one track do not add up to a darker one. */
+[data-slot="swarm-stage"] [data-slot="swarm-line"] {
+  --swarm-ink: 36%;
+  stroke: color-mix(in oklab, var(--foreground) var(--swarm-ink), var(--background));
+}
+
+[data-slot="swarm-stage"] [data-slot="swarm-line"][data-chart] {
+  --swarm-ink: 20%;
+}
+
+[data-slot="swarm-stage"] [data-slot="swarm-line"][data-light="faint"] {
+  --swarm-ink: 10%;
+}
+
+[data-slot="swarm-stage"] [data-slot="swarm-line"][data-light="lit"] {
+  stroke: var(--bot-accent, var(--foreground));
+}
+
+/* Where a line ends at a card. */
+[data-slot="swarm-stage"] .react-flow__handle {
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid color-mix(in oklab, var(--background) 62%, var(--foreground));
+  border-radius: 50%;
+  background: var(--card);
+  opacity: 0;
+  transition: opacity 300ms;
+}
+
+[data-slot="swarm-stage"] .react-flow__handle[data-used] {
+  opacity: 1;
+}
+
+[data-slot="swarm-stage"] .react-flow__edge {
+  cursor: pointer;
+}
+
+[data-slot="swarm-words"] {
+  position: absolute;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* What is said runs along its line once and is gone. In px, because plain numbers only jump. */
+@keyframes swarm-word-runs {
+  from {
+    stroke-dashoffset: 26px;
+  }
+  to {
+    stroke-dashoffset: calc(-1px * var(--swarm-way));
+  }
+}
+
+@keyframes swarm-beat {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes swarm-joins {
+  from {
+    opacity: 0;
+    scale: 0.86;
+  }
+}
+
+@keyframes swarm-line-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes swarm-caption-leaves {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+[data-slot="swarm-word"] {
+  fill: none;
+  stroke: var(--bot-accent);
+  stroke-width: 3.5px;
+  stroke-linecap: round;
+  stroke-dasharray: 26px calc(1px * var(--swarm-way) + 52px);
+  stroke-dashoffset: 52px;
+}
+
+/* The card of whoever says something, or hears it. */
+[data-slot="swarm-beat"] {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1.5px var(--bot-accent),
+    0 0 0 4px color-mix(in oklab, var(--bot-accent) 22%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="swarm-stage"] [data-slot="swarm-card"] {
+    animation: swarm-joins 420ms var(--ease-spring) backwards;
+    animation-delay: calc(min(var(--swarm-order, 0), 14) * 40ms);
+  }
+
+  [data-slot="swarm-stage"] [data-slot="swarm-line"] {
+    animation: swarm-line-in 400ms 180ms ease-out backwards;
+  }
+
+  [data-slot="swarm-word"] {
+    animation: swarm-word-runs 800ms cubic-bezier(0.4, 0, 0.3, 1) both;
+  }
+
+  [data-slot="swarm-beat"] {
+    animation: swarm-beat 1400ms ease-out;
+  }
+
+  /* Everyone glides to their new place when the team grows, and the picture with them. */
+  [data-slot="swarm-stage"][data-motion="on"] .react-flow__node,
+  [data-slot="swarm-stage"][data-motion="on"][data-fits] .react-flow__viewport {
+    transition: transform 500ms var(--ease-drawer);
+  }
+}
+
+/* While the swarm runs, the newest words stay for as long as they take to read. */
+[data-slot="swarm-caption"][data-leaves] {
+  animation: swarm-caption-leaves 500ms ease-out 8s forwards;
+}
+
+[data-slot="swarm-caption"]:hover {
+  animation-play-state: paused;
+}

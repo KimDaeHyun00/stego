@@ -23,7 +23,7 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
-import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
+import { readBotHome } from "./botHome.ts";
 import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
@@ -58,10 +58,11 @@ import {
 } from "./botPreamble.ts";
 import { BotGuardrailService, makeBotGuardrailService } from "./BotGuardrailService.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
+import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
+import { masterSwarmNote } from "../swarm/liveSwarmWords.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 
 const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
-const MEMORY_PREAMBLE_LIMIT = 8_000;
 // A reviewer and its writer disagree at most this many times before the task closes as it is:
 // beyond that the loop burns tokens on taste, and the owner reads the open question instead.
 const MAX_REVIEW_ROUNDS = 2;
@@ -162,6 +163,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
   const botTaskInputs = yield* BotTaskInputs.BotTaskInputStore;
+  const swarms = yield* LiveSwarmStore.LiveSwarmStore;
   const changeEvents = yield* BotChangeEvents.BotChangeEvents;
   const planArtifacts = yield* PlanArtifacts.PlanArtifacts;
   const projects = yield* ProjectService.ProjectService;
@@ -546,24 +548,12 @@ const make = Effect.gen(function* () {
     yield* changeEvents.notify;
   });
 
-  const prepareHome = Effect.fn("BotDispatcher.prepareHome")(function* (bot: Bot) {
-    const mapHomeError = (cause: unknown) =>
-      botError("Could not prepare bot home.", { botId: bot.id, cause });
-    const homeDir = yield* ensureBotHomeFiles(serverConfig.baseDir, bot).pipe(
+  const prepareHome = (bot: Bot) =>
+    readBotHome(serverConfig.baseDir, bot).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
-      Effect.mapError(mapHomeError),
+      Effect.mapError((cause) => botError("Could not prepare bot home.", { botId: bot.id, cause })),
     );
-    const memoryPath = path.join(homeDir, botFileName.memory);
-    const memory = yield* fileSystem.readFileString(memoryPath).pipe(Effect.mapError(mapHomeError));
-    return {
-      homeDir,
-      memory:
-        memory.length <= MEMORY_PREAMBLE_LIMIT
-          ? memory
-          : `${memory.slice(0, MEMORY_PREAMBLE_LIMIT)}\n\n[memory truncated]`,
-    };
-  });
 
   const latestBotThreadId = Effect.fn("BotDispatcher.latestBotThreadId")(function* (
     botId: BotId,
@@ -791,6 +781,15 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.orElseSucceed(() => []))
         : [];
+    const swarmNote =
+      bot.role === "master" && task.kind !== "review"
+        ? masterSwarmNote(
+            (yield* swarms.list.pipe(Effect.orElseSucceed(() => []))).filter(
+              (swarm) => swarm.botId === bot.id,
+            ),
+            DateTime.toEpochMillis(yield* DateTime.now),
+          )
+        : undefined;
     const renderedInput = renderBotPreamble({
       bot,
       task: inputTask,
@@ -801,6 +800,7 @@ const make = Effect.gen(function* () {
       approvedPlan: mode === "execute" ? task.plan : null,
       teammates,
       provenance,
+      ...(swarmNote === undefined ? {} : { swarmNote }),
       ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
       ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
     });

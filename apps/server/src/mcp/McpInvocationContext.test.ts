@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
+  BotId,
   EnvironmentId,
+  LiveSwarmId,
   McpCapabilityUnavailableError,
   PreviewAutomationUnavailableError,
   ProviderInstanceId,
@@ -83,7 +85,12 @@ it.effect("offers the bot tools to a bot's own thread and to nobody else", () =>
   };
 
   return Effect.gen(function* () {
-    expect(yield* shownTo({ ...thread, botId: "bot-1" })).toBe(true);
+    const bot = { ...thread, botId: BotId.make("bot-1") };
+    expect(yield* shownTo(bot)).toBe(true);
+    // A swarm's agents talk on its board: an answer to a delegation would have nowhere to go.
+    expect(
+      yield* shownTo({ ...bot, swarm: { swarmId: LiveSwarmId.make("swarm-1"), handle: "lead" } }),
+    ).toBe(false);
     expect(yield* shownTo(thread)).toBe(false);
     expect(yield* shownTo(undefined)).toBe(false);
   });

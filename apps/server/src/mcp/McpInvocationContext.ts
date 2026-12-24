@@ -1,7 +1,10 @@
 import {
   type AgentFeedbackMode,
   type AuthMcpClientAccess,
+  type BotId,
   type EnvironmentId,
+  LIVE_SWARM_LEAD,
+  type LiveSwarmThreadMember,
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
   PreviewAutomationUnavailableError,
@@ -36,7 +39,9 @@ export interface McpThreadCaller {
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
   /** The bot this thread belongs to; bot-only tools key off it. */
-  readonly botId?: string | undefined;
+  readonly botId?: BotId | undefined;
+  /** The swarm member this thread is; its tools speak and act under that name. */
+  readonly swarm?: LiveSwarmThreadMember | undefined;
 }
 
 export interface McpClientCaller {
@@ -178,6 +183,8 @@ export interface McpInvocationScope {
   readonly origin?: string | undefined;
   /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
   readonly forge?: boolean;
+  /** Whether the calling thread's bot is its project's master; `/mcp` reads it per request. */
+  readonly masterBot?: boolean;
   /** Set from `stego-tool-exposure` when an ACP client defers optional T3 MCP tools. */
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
@@ -217,15 +224,34 @@ export const hiddenFromSubagents = (): boolean => {
   return scope?.thread?.subagent !== true;
 };
 
+const callingScope = (): McpInvocationScope | undefined => {
+  const fiber = Fiber.getCurrent();
+  return fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+};
+
 /**
  * `McpSchema.EnabledWhen` for the bot-to-bot tools: only a thread a bot owns may delegate
- * to teammates or read its roster. Discovery only; the handler checks again.
+ * to teammates or read its roster. Discovery only; the handler checks again. A swarm's agents
+ * talk on its board instead, because their bot's queue has no task the answer could belong to.
  */
 export const hiddenFromNonBotThreads = (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread?.botId !== undefined;
+  const thread = callingScope()?.thread;
+  return thread?.botId !== undefined && thread.swarm === undefined;
 };
+
+/** `McpSchema.EnabledWhen` for tools of a master bot outside its swarms. The handler checks again. */
+export const onlySwarmMasters = (): boolean =>
+  hiddenFromNonBotThreads() && callingScope()?.masterBot === true;
+
+/** `McpSchema.EnabledWhen` for tools of everyone in a swarm. */
+export const onlySwarmMembers = (): boolean => callingScope()?.thread?.swarm !== undefined;
+
+/** `McpSchema.EnabledWhen` for tools that also a master uses, to follow its swarms from its chat. */
+export const onlySwarmVoices = (): boolean => onlySwarmMembers() || onlySwarmMasters();
+
+/** `McpSchema.EnabledWhen` for tools only the lead of a swarm uses. The handler checks again. */
+export const onlySwarmLeads = (): boolean =>
+  callingScope()?.thread?.swarm?.handle === LIVE_SWARM_LEAD;
 
 /**
  * `McpSchema.EnabledWhen` for tools that act as the calling thread: a client

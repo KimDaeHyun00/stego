@@ -40,6 +40,7 @@ import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
+  LIVE_SWARM_OWNER,
   AcpRegistryOperationError,
   CommandId,
   authScopeResponse,
@@ -166,6 +167,8 @@ import * as BotService from "./bots/BotService.ts";
 import * as MasterSwarmService from "./bots/MasterSwarmService.ts";
 import * as BotRoutineService from "./bots/BotRoutineService.ts";
 import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
+import * as LiveSwarmService from "./swarm/LiveSwarmService.ts";
+import * as LiveSwarmStore from "./swarm/LiveSwarmStore.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -2050,6 +2053,8 @@ export const layerWsRpc = (
       const bots = yield* BotService.BotService;
       const botRoutines = yield* BotRoutineService.BotRoutineService;
       const botLookAround = yield* BotLookAroundService.BotLookAroundService;
+      const swarms = yield* LiveSwarmService.LiveSwarmService;
+      const swarmStore = yield* LiveSwarmStore.LiveSwarmStore;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -3267,6 +3272,28 @@ export const layerWsRpc = (
         [WS_METHODS.botsLookAroundRunNow]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
             Effect.andThen(botLookAround.runNow(input)),
+          ),
+        [WS_METHODS.swarmsSubscribe]: (_input) => swarmStore.watchList,
+        [WS_METHODS.swarmsWatch]: (input) => swarmStore.watch(input.swarmId),
+        [WS_METHODS.swarmsStart]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(
+            Effect.andThen(swarms.start(input)),
+            Effect.map((swarm) => ({ swarm })),
+          ),
+        [WS_METHODS.swarmsPost]: ({ body, clientRequestId, swarmId, to }) =>
+          Effect.annotateCurrentSpan({ "swarm.id": swarmId }).pipe(
+            Effect.andThen(
+              swarms.post({ swarmId, from: LIVE_SWARM_OWNER, to, body, key: clientRequestId }),
+            ),
+            Effect.map(({ seq }) => ({ seq })),
+          ),
+        [WS_METHODS.swarmsControl]: (input) =>
+          Effect.annotateCurrentSpan({ "swarm.id": input.swarmId }).pipe(
+            Effect.andThen(swarms.control(input)),
+          ),
+        [WS_METHODS.swarmsControlMember]: (input) =>
+          Effect.annotateCurrentSpan({ "swarm.id": input.swarmId }).pipe(
+            Effect.andThen(swarms.controlMember(input, "owner")),
           ),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),

@@ -1,5 +1,5 @@
 /* Clerk injects its component styles into the clerk layer (clerkAppearance.cssLayerName). */
-@layer theme, base, clerk, components, utilities;
+@layer theme, base, clerk, xyflow, components, utilities;
 @import "tailwindcss";
 
 /* Hangul only, so Latin text keeps Inter and nobody else downloads it. Pretendard is drawn to sit

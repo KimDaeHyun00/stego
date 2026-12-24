@@ -1,5 +1,5 @@
 import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
-import { part, plural, useGT, useMessages } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   useEffect,
   useImperativeHandle,
@@ -10,15 +10,20 @@ import {
   type Ref,
 } from "react";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { countRepliesSince, newestReplyAt } from "~/state/botReplies";
 import { pendingBotRequests, type BotActivity } from "~/state/bots";
-import { formatDayHeading } from "../../timestampFormat";
+import { useBotLiveSwarms } from "~/state/liveSwarms";
 import { ScrollToEndButton } from "../chat/TimelineOverlays";
-import { groupByDay, wasTakenBack, type BotConversationModel } from "./BotConversation.logic";
-import { enableMotionAfterPaint } from "./BotMessage";
+import { LiveSwarmCard } from "../swarm/LiveSwarmCard";
+import {
+  groupByDay,
+  wasTakenBack,
+  withSwarms,
+  type BotConversationModel,
+} from "./BotConversation.logic";
+import { DayHeading, enableMotionAfterPaint } from "./BotMessage";
 import { BotOwnerMessage, type BotMessageHandlers } from "./BotOwnerMessage";
 import { BotReview, BotTurn, type BotTurnHandlers } from "./BotTurn";
 
@@ -50,21 +55,6 @@ export type BotConversationHandle = {
   /** Brings a row that is already on the page into view and marks it. */
   readonly showTask: (taskId: string) => void;
 };
-
-function DayHeading({ at }: { readonly at: string }) {
-  const messages = useMessages();
-  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  return (
-    <div className="day-heading pointer-events-none sticky top-2 z-10 flex justify-center">
-      <time
-        dateTime={at}
-        className="surface-glass rounded-full border border-border/60 px-2.5 py-0.5 text-2xs font-medium text-muted-foreground shadow-xs"
-      >
-        {formatDayHeading(at, nowMs, messages)}
-      </time>
-    </div>
-  );
-}
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -113,6 +103,16 @@ function firstVisibleRow(node: HTMLElement): { taskId: string; offset: number } 
   return null;
 }
 
+/** What was said, with each of the bot's live swarms where it began. */
+function useItemsWithSwarms(
+  conversation: BotConversationModel,
+  environmentId: EnvironmentId,
+  botId: string,
+) {
+  const swarms = useBotLiveSwarms(environmentId, botId);
+  return withSwarms(conversation.items, swarms.toReversed());
+}
+
 export function BotConversation({
   bot,
   conversation,
@@ -131,6 +131,7 @@ export function BotConversation({
   onStop,
   stoppingTaskId = null,
   onViewWork,
+  onOpenSwarm,
   renderPlan,
   ...messageHandlers
 }: {
@@ -146,6 +147,7 @@ export function BotConversation({
   readonly selectedTaskId?: string | null;
   readonly canReply?: boolean;
   readonly stoppingTaskId?: string | null;
+  readonly onOpenSwarm?: ((swarmId: string, member?: string) => void) | undefined;
   readonly ref?: Ref<BotConversationHandle>;
   /** Shown above the first message, once the whole history is on screen. */
   readonly children?: ReactNode;
@@ -165,7 +167,7 @@ export function BotConversation({
   const centeredTaskRef = useRef(remembered?.centeredTaskId ?? null);
   const browsingTimerRef = useRef<number | undefined>(undefined);
 
-  const { items } = conversation;
+  const items = useItemsWithSwarms(conversation, environmentId, bot.id);
   const selectedIndex =
     selectedTaskId === null
       ? -1
@@ -326,6 +328,17 @@ export function BotConversation({
             <section key={day.key} className="flex min-w-0 flex-col gap-9">
               <DayHeading at={day.at} />
               {day.items.map((item) => {
+                if (item.type === "swarm") {
+                  return (
+                    <LiveSwarmCard
+                      key={item.swarm.id}
+                      bot={bot}
+                      swarm={item.swarm}
+                      environmentId={environmentId}
+                      onOpen={(swarmId, member) => onOpenSwarm?.(swarmId, member)}
+                    />
+                  );
+                }
                 if (item.type === "orphan-review") {
                   return (
                     <BotReview

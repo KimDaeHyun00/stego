@@ -6339,6 +6339,102 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Sprawdzono boty ", ["count"], " razy"],
+        "many": ["Sprawdzono boty ", ["count"], " razy"],
+        "one": ["Sprawdzono boty ", ["count"], " raz"],
+        "other": ["Sprawdzono boty ", ["count"], " raza"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano sprawdzić boty ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić boty ", ["count"], " razy"],
+        "one": ["Próbowano sprawdzić boty ", ["count"], " raz"],
+        "other": ["Próbowano sprawdzić boty ", ["count"], " raza"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Przekazano pracę ", ["count"], " botom"],
+        "many": ["Przekazano pracę ", ["count"], " botom"],
+        "one": ["Przekazano pracę ", ["count"], " botowi"],
+        "other": ["Przekazano pracę ", ["count"], " bota"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano przekazać pracę ", ["count"], " botom"],
+        "many": ["Próbowano przekazać pracę ", ["count"], " botom"],
+        "one": ["Próbowano przekazać pracę ", ["count"], " botowi"],
+        "other": ["Próbowano przekazać pracę ", ["count"], " bota"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Pokierowano Swarm ", ["count"], " razy"],
+        "many": ["Pokierowano Swarm ", ["count"], " razy"],
+        "one": ["Pokierowano Swarm ", ["count"], " raz"],
+        "other": ["Pokierowano Swarm ", ["count"], " raza"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano pokierować Swarm ", ["count"], " razy"],
+        "many": ["Próbowano pokierować Swarm ", ["count"], " razy"],
+        "one": ["Próbowano pokierować Swarm ", ["count"], " raz"],
+        "other": ["Próbowano pokierować Swarm ", ["count"], " raza"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Dodano ", ["count"], " wpisy na tablicy Swarm"],
+        "many": ["Dodano ", ["count"], " wpisów na tablicy Swarm"],
+        "one": ["Dodano ", ["count"], " wpis na tablicy Swarm"],
+        "other": ["Dodano ", ["count"], " wpisu na tablicy Swarm"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano dodać ", ["count"], " wpisy na tablicy Swarm"],
+        "many": ["Próbowano dodać ", ["count"], " wpisów na tablicy Swarm"],
+        "one": ["Próbowano dodać ", ["count"], " wpis na tablicy Swarm"],
+        "other": ["Próbowano dodać ", ["count"], " wpisu na tablicy Swarm"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -11011,6 +11107,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wyświetlono listę botów w zespole",
+        "declined": "Odrzucono wyświetlanie listy botów w zespole",
+        "failed": "Nie udało się wyświetlić listy botów w zespole",
+        "inProgress": "Wyświetlanie listy botów w zespole",
+        "other": "Wyświetlanie listy botów w zespole",
+        "stopped": "Zatrzymano wyświetlanie listy botów w zespole"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Przekazano pracę botowi",
+        "declined": "Odrzucono przekazanie pracy botowi",
+        "failed": "Nie udało się przekazać pracy botowi",
+        "inProgress": "Przekazywanie pracy botowi",
+        "other": "Przekazywanie pracy botowi",
+        "stopped": "Zatrzymano przekazywanie pracy botowi"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono pracę botów",
+        "declined": "Odrzucono sprawdzanie pracy botów",
+        "failed": "Nie udało się sprawdzić pracy botów",
+        "inProgress": "Sprawdzanie pracy botów",
+        "other": "Sprawdzanie pracy botów",
+        "stopped": "Zatrzymano sprawdzanie pracy botów"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uruchomiono Swarm",
+        "declined": "Odrzucono uruchomienie Swarm",
+        "failed": "Nie udało się uruchomić Swarm",
+        "inProgress": "Uruchamianie Swarm",
+        "other": "Uruchamianie Swarm",
+        "stopped": "Zatrzymano uruchamianie Swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Dodano wpis na tablicy Swarm",
+        "declined": "Odrzucono dodanie wpisu na tablicy Swarm",
+        "failed": "Nie udało się dodać wpisu na tablicy Swarm",
+        "inProgress": "Dodawanie wpisu na tablicy Swarm",
+        "other": "Dodawanie wpisu na tablicy Swarm",
+        "stopped": "Zatrzymano dodawanie wpisu na tablicy Swarm"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Przeczytano tablicę Swarm",
+        "declined": "Odrzucono czytanie tablicy Swarm",
+        "failed": "Nie udało się przeczytać tablicy Swarm",
+        "inProgress": "Czytanie tablicy Swarm",
+        "other": "Czytanie tablicy Swarm",
+        "stopped": "Zatrzymano czytanie tablicy Swarm"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono Swarm",
+        "declined": "Odrzucono sprawdzanie Swarm",
+        "failed": "Nie udało się sprawdzić Swarm",
+        "inProgress": "Sprawdzanie Swarm",
+        "other": "Sprawdzanie Swarm",
+        "stopped": "Zatrzymano sprawdzanie Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaktualizowano zadanie Swarm",
+        "declined": "Odrzucono aktualizowanie zadania Swarm",
+        "failed": "Nie udało się zaktualizować zadania Swarm",
+        "inProgress": "Aktualizowanie zadania Swarm",
+        "other": "Aktualizowanie zadania Swarm",
+        "stopped": "Zatrzymano aktualizowanie zadania Swarm"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaplanowano Swarm",
+        "declined": "Odrzucono planowanie Swarm",
+        "failed": "Nie udało się zaplanować Swarm",
+        "inProgress": "Planowanie Swarm",
+        "other": "Planowanie Swarm",
+        "stopped": "Zatrzymano planowanie Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Dołączono członków do Swarm",
+        "declined": "Odrzucono dołączanie członków do Swarm",
+        "failed": "Nie udało się dołączyć członków do Swarm",
+        "inProgress": "Dołączanie członków do Swarm",
+        "other": "Dołączanie członków do Swarm",
+        "stopped": "Zatrzymano dołączanie członków do Swarm"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pokierowano członkami Swarm",
+        "declined": "Odrzucono kierowanie członkami Swarm",
+        "failed": "Nie udało się pokierować członkami Swarm",
+        "inProgress": "Kierowanie członkami Swarm",
+        "other": "Kierowanie członkami Swarm",
+        "stopped": "Zatrzymano kierowanie członkami Swarm"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zakończono Swarm",
+        "declined": "Odrzucono kończenie Swarm",
+        "failed": "Nie udało się zakończyć Swarm",
+        "inProgress": "Kończenie Swarm",
+        "other": "Kończenie Swarm",
+        "stopped": "Zatrzymano kończenie Swarm"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Myśl",
   "547f96861c267f10": "Przeczytano plik",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " więcej"],
@@ -11255,6 +11519,18 @@
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
+  "97c920e64027b2bd": "Wyświetl listę botów w zespole",
+  "9ba78d7069de708f": "Przekaż pracę botowi",
+  "c06b8f2357dcddf1": "Sprawdź pracę botów",
+  "b77bd7bdd63ad5e9": "Uruchom Swarm",
+  "5549d947fd0d0fac": "Dodaj wpis na tablicy Swarm",
+  "2ae3aa2e2b0761c0": "Przeczytaj tablicę Swarm",
+  "71c9deed73cc26a6": "Sprawdź Swarm",
+  "705320468b66cafa": "Zaktualizuj zadanie Swarm",
+  "7d7c39153477f2f8": "Zaplanuj Swarm",
+  "7407c2fff7d8c160": "Dołącz członków do Swarm",
+  "c10f474ceca59985": "Pokieruj członkami Swarm",
+  "2436781e63077d82": "Zakończ Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Wpis licencji ", ["number"], " nie jest obiektem."],
   "2b05c9878fcc5d2a": ["Wpis licencji ", ["number"], " ma nieprawidłowy kształt."],

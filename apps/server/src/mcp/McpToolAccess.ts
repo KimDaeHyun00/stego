@@ -448,8 +448,12 @@ const linksUnavailable = new OrchestratorMcpFailure({
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
-  // Bot threads are a narrower calling thread, so the bot-only gate satisfies the same invariant.
+  // A bot's or a swarm's thread is a narrower calling thread, so these gates keep the same rule.
   McpInvocationContext.hiddenFromNonBotThreads,
+  McpInvocationContext.onlySwarmMasters,
+  McpInvocationContext.onlySwarmMembers,
+  McpInvocationContext.onlySwarmVoices,
+  McpInvocationContext.onlySwarmLeads,
 ]);
 
 /**

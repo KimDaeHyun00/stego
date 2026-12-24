@@ -189,6 +189,8 @@ import * as ScheduledTasks from "../src/scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "../src/bots/BotService.ts";
 import * as BotRoutineService from "../src/bots/BotRoutineService.ts";
 import * as BotLookAroundService from "../src/bots/BotLookAroundService.ts";
+import * as LiveSwarmService from "../src/swarm/LiveSwarmService.ts";
+import * as LiveSwarmStore from "../src/swarm/LiveSwarmStore.ts";
 import * as SecretCheck from "../src/secrets/SecretCheck.ts";
 import * as SecretRequests from "../src/secrets/SecretRequests.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
@@ -1384,6 +1386,8 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(BotService.BotService)({}),
         Layer.mock(BotRoutineService.BotRoutineService)({}),
         Layer.mock(BotLookAroundService.BotLookAroundService)({}),
+        Layer.mock(LiveSwarmService.LiveSwarmService)({}),
+        Layer.mock(LiveSwarmStore.LiveSwarmStore)({}),
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),

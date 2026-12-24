@@ -1,10 +1,17 @@
-import { AuthOrchestrationOperateScope, type Bot, type EnvironmentId } from "@stego-dev/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type Bot,
+  type EnvironmentId,
+  type LiveSwarm,
+} from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect } from "react";
 
 import { useProjects } from "~/state/entities";
+import { useCanLeadLiveSwarms } from "~/state/liveSwarms";
 import { useEnvironmentScopeDenied } from "~/state/session";
+import { useSwarmFromChat } from "../swarm/useStartLiveSwarm";
 import { InlineButton } from "../ui/button";
 import { BotComposer } from "./BotComposer";
 import { botHomeEditorRef } from "./botHomeEditor";
@@ -17,14 +24,18 @@ export function BotHomeComposer({
   environmentId,
   latestOrdinal,
   onSent,
+  onSwarmStarted,
 }: {
   readonly bot: Bot;
   readonly environmentId: EnvironmentId;
   readonly latestOrdinal: number;
   readonly onSent: () => void;
+  readonly onSwarmStarted: (swarm: LiveSwarm) => void;
 }) {
   const navigate = useNavigate();
   const delivery = useBotDelivery({ environmentId, botId: bot.id, latestOrdinal });
+  const canLeadSwarms = useCanLeadLiveSwarms(environmentId);
+  const startSwarm = useSwarmFromChat({ bot, environmentId, onStarted: onSwarmStarted });
   const readOnly = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const providers = useBotProviders(environmentId, bot.projectId);
   const project = useProjects().find(
@@ -53,6 +64,7 @@ export function BotHomeComposer({
           delivery.send(message);
           onSent();
         }}
+        onStartSwarm={canLeadSwarms && bot.role === "master" ? startSwarm : undefined}
         runningTask={null}
         onStop={() => {}}
         editorRef={botHomeEditorRef}

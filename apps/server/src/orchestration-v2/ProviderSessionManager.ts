@@ -72,6 +72,7 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -98,6 +99,8 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
 const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+// A post can wake a swarm's member any minute, and a new engine is most of what its answer takes.
+const LIVE_SWARM_IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const DEFAULT_MAX_IDLE_PIN_MS = 4 * 60 * 60 * 1000;
 const RELEASE_SCOPE_CLOSE_TIMEOUT_MS = 30 * 1000;
 /** Past adapters' own 10 s stop fallbacks, so they settle first when the provider answers at all. */
@@ -577,6 +580,11 @@ export const layerWithOptions = (
           : portDiscovery.value
               .hasAgentServerForThreads(threadIds)
               .pipe(Effect.catchCause(() => Effect.succeed(false)));
+      const liveSwarms = yield* Effect.serviceOption(LiveSwarmStore.LiveSwarmStore);
+      const liveSwarmMayNeed = (threadIds: ReadonlySet<ThreadId>) =>
+        Option.isNone(liveSwarms)
+          ? Effect.succeed(false)
+          : liveSwarms.value.mayNeed(threadIds).pipe(Effect.orElseSucceed(() => false));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
       // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
@@ -823,8 +831,13 @@ export const layerWithOptions = (
                   Effect.map((thread) => ({
                     subagent: thread.lineage.relationshipToParent === "subagent",
                     botId: thread.botId,
+                    swarm: thread.swarm,
                   })),
-                  Effect.orElseSucceed(() => ({ subagent: false, botId: undefined })),
+                  Effect.orElseSucceed(() => ({
+                    subagent: false,
+                    botId: undefined,
+                    swarm: undefined,
+                  })),
                 );
                 const subagent = callerThread.subagent;
                 const existing = yield* mcpSessions.read(threadId);
@@ -853,7 +866,8 @@ export const layerWithOptions = (
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                     // A credential issued while the lineage read failed is replaced once it works.
                     (resolved.thread.subagent === true) === subagent &&
-                    resolved.thread.botId === callerThread.botId
+                    resolved.thread.botId === callerThread.botId &&
+                    resolved.thread.swarm?.handle === callerThread.swarm?.handle
                   ) {
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit. Routing reads the
@@ -900,6 +914,7 @@ export const layerWithOptions = (
                   capabilities,
                   subagent,
                   botId: callerThread.botId,
+                  swarm: callerThread.swarm,
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
@@ -1962,6 +1977,14 @@ export const layerWithOptions = (
             entry.idleGeneration !== input.generation
           ) {
             return;
+          }
+          const idleForMs = (yield* Clock.currentTimeMillis) - entry.lastActivityAtMs;
+          if (
+            idleForMs < LIVE_SWARM_IDLE_TIMEOUT_MS &&
+            (yield* liveSwarmMayNeed(entry.attachedThreadIds))
+          ) {
+            yield* Effect.sleep(Duration.millis(idleTimeoutFor(entry.runtime)));
+            return yield* releaseIfStillIdle(input);
           }
           // Capture runtime identity before yielding; replacements can reuse the session id.
           const probedRuntime = entry.runtime;

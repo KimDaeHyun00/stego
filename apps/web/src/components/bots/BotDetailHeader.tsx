@@ -50,7 +50,9 @@ import { BotAvatar } from "./BotAvatar";
 import { BotCharacterPicker } from "./BotCharacterPicker";
 import { BotHistoryList } from "./BotHistoryList";
 import { BotStatusMark } from "./BotStatus";
+import { classifyBotStatus } from "./BotStatus.logic";
 import { Segmented } from "../Segmented";
+import { PhaseMark } from "../swarm/LiveSwarmPeople";
 import { botCharacter } from "./botCharacters";
 import { botLine } from "./botRecipes";
 
@@ -69,7 +71,7 @@ export function reportBotActionFailure(
   });
 }
 
-type StatusTone = "working" | "approval" | "answer" | "quiet";
+type StatusTone = "working" | "approval" | "answer" | "stuck" | "quiet";
 
 function useBotStatus({
   bot,
@@ -82,20 +84,29 @@ function useBotStatus({
   if (bot.archivedAt !== null) {
     return { label: gt({ context: "sidebar section, archived bots" })`Archived`, tone: "quiet" };
   }
-  if (activity.pendingPermission || activity.needsApproval) {
-    return { label: gt`Needs approval`, tone: "approval" };
+  const status = classifyBotStatus(activity);
+  switch (status) {
+    case "approval":
+      return { label: gt`Needs approval`, tone: status };
+    case "answer":
+      return { label: gt`Answer needed`, tone: status };
+    case "stuck":
+      return {
+        label: gt({ context: "state of a swarm that cannot go on alone" })`Stuck`,
+        tone: status,
+      };
+    case "working":
+      return { label: gt`Working`, tone: status };
+    case "idle":
+      return null;
   }
-  if (activity.pending !== null || activity.standaloneWait !== null) {
-    return { label: gt`Answer needed`, tone: "answer" };
-  }
-  if (activity.working) return { label: gt`Working`, tone: "working" };
-  return null;
 }
 
 const statusToneClassName: Record<StatusTone, string> = {
   working: "text-secondary-label",
   approval: "text-warning-foreground",
   answer: "text-info-foreground",
+  stuck: "text-warning-foreground",
   quiet: "text-muted-foreground",
 };
 
@@ -458,9 +469,12 @@ export function BotDetailHeader({
               value: "swarm",
               icon: WaypointsIcon,
               label: (
-                <span className="@max-[42rem]/bot-header:sr-only">
-                  <T>Swarm</T>
-                </span>
+                <>
+                  <span className="@max-[42rem]/bot-header:sr-only">
+                    <T>Swarm</T>
+                  </span>
+                  {activity.swarm === null ? null : <PhaseMark phase={activity.swarm.phase} />}
+                </>
               ),
             },
           ]}

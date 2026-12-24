@@ -330,7 +330,11 @@ export function startAppServices(): AppRouter {
   startLegacyThreadMigrationToast();
   startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
-  startBotNotifications(appAtomRegistry, router);
+  // It tells at once what waited while the app was closed. Before the app is on screen that is English.
+  const stopWaiting = onCurrentMessagesChange(() => {
+    stopWaiting();
+    startBotNotifications(appAtomRegistry, router);
+  });
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();
 

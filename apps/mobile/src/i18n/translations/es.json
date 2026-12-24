@@ -6004,6 +6004,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Revisó los bots ", ["count"], " vez"],
+        "other": ["Revisó los bots ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó revisar los bots ", ["count"], " vez"],
+        "other": ["Intentó revisar los bots ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Entregó trabajo a ", ["count"], " bot"],
+        "other": ["Entregó trabajo a ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó entregar trabajo a ", ["count"], " bot"],
+        "other": ["Intentó entregar trabajo a ", ["count"], " bots"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dirigió el Swarm ", ["count"], " vez"],
+        "other": ["Dirigió el Swarm ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó dirigir el Swarm ", ["count"], " vez"],
+        "other": ["Intentó dirigir el Swarm ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Publicó ", ["count"], " vez en el tablón del Swarm"],
+        "other": ["Publicó ", ["count"], " veces en el tablón del Swarm"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó publicar ", ["count"], " vez en el tablón del Swarm"],
+        "other": ["Intentó publicar ", ["count"], " veces en el tablón del Swarm"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -10218,6 +10298,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listó los bots del equipo",
+        "declined": "Se rechazó listar los bots del equipo",
+        "failed": "No se pudieron listar los bots del equipo",
+        "inProgress": "Listando los bots del equipo",
+        "other": "Listando los bots del equipo",
+        "stopped": "Se dejó de listar los bots del equipo"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Entregó trabajo a un bot",
+        "declined": "Se rechazó entregar trabajo a un bot",
+        "failed": "No se pudo entregar trabajo a un bot",
+        "inProgress": "Entregando trabajo a un bot",
+        "other": "Entregando trabajo a un bot",
+        "stopped": "Se dejó de entregar trabajo a un bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó el trabajo de los bots",
+        "declined": "Se rechazó comprobar el trabajo de los bots",
+        "failed": "No se pudo comprobar el trabajo de los bots",
+        "inProgress": "Comprobando el trabajo de los bots",
+        "other": "Comprobando el trabajo de los bots",
+        "stopped": "Se dejó de comprobar el trabajo de los bots"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Inició un Swarm",
+        "declined": "Se rechazó iniciar un Swarm",
+        "failed": "No se pudo iniciar un Swarm",
+        "inProgress": "Iniciando un Swarm",
+        "other": "Iniciando un Swarm",
+        "stopped": "Se dejó de iniciar un Swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Publicó en el tablón del Swarm",
+        "declined": "Se rechazó publicar en el tablón del Swarm",
+        "failed": "No se pudo publicar en el tablón del Swarm",
+        "inProgress": "Publicando en el tablón del Swarm",
+        "other": "Publicando en el tablón del Swarm",
+        "stopped": "Se dejó de publicar en el tablón del Swarm"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Leyó el tablón del Swarm",
+        "declined": "Se rechazó leer el tablón del Swarm",
+        "failed": "No se pudo leer el tablón del Swarm",
+        "inProgress": "Leyendo el tablón del Swarm",
+        "other": "Leyendo el tablón del Swarm",
+        "stopped": "Se dejó de leer el tablón del Swarm"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó el Swarm",
+        "declined": "Se rechazó comprobar el Swarm",
+        "failed": "No se pudo comprobar el Swarm",
+        "inProgress": "Comprobando el Swarm",
+        "other": "Comprobando el Swarm",
+        "stopped": "Se dejó de comprobar el Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualizó una tarea del Swarm",
+        "declined": "Se rechazó actualizar una tarea del Swarm",
+        "failed": "No se pudo actualizar una tarea del Swarm",
+        "inProgress": "Actualizando una tarea del Swarm",
+        "other": "Actualizando una tarea del Swarm",
+        "stopped": "Se dejó de actualizar una tarea del Swarm"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planificó el Swarm",
+        "declined": "Se rechazó planificar el Swarm",
+        "failed": "No se pudo planificar el Swarm",
+        "inProgress": "Planificando el Swarm",
+        "other": "Planificando el Swarm",
+        "stopped": "Se dejó de planificar el Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Incorporó miembros al Swarm",
+        "declined": "Se rechazó incorporar miembros al Swarm",
+        "failed": "No se pudieron incorporar miembros al Swarm",
+        "inProgress": "Incorporando miembros al Swarm",
+        "other": "Incorporando miembros al Swarm",
+        "stopped": "Se dejó de incorporar miembros al Swarm"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Dio indicaciones a miembros del Swarm",
+        "declined": "Se rechazó dar indicaciones a miembros del Swarm",
+        "failed": "No se pudo dar indicaciones a miembros del Swarm",
+        "inProgress": "Dando indicaciones a miembros del Swarm",
+        "other": "Dando indicaciones a miembros del Swarm",
+        "stopped": "Se dejó de dar indicaciones a miembros del Swarm"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Finalizó el Swarm",
+        "declined": "Se rechazó finalizar el Swarm",
+        "failed": "No se pudo finalizar el Swarm",
+        "inProgress": "Finalizando el Swarm",
+        "other": "Finalizando el Swarm",
+        "stopped": "Se dejó de finalizar el Swarm"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Razonamiento",
   "547f96861c267f10": "Archivo leído",
   "7e2c9d593ebbeb07": [["path"], " y ", ["count"], " más"],
@@ -10462,6 +10710,18 @@
   "80aef62df7099103": "Previsualizar una página HTML",
   "adc1435d48c7bf60": "Renderizar una página HTML",
   "badd5d18a9ce67c5": "Enviar un mensaje",
+  "97c920e64027b2bd": "Listar los bots del equipo",
+  "9ba78d7069de708f": "Entregar trabajo a un bot",
+  "c06b8f2357dcddf1": "Comprobar el trabajo de los bots",
+  "b77bd7bdd63ad5e9": "Iniciar un Swarm",
+  "5549d947fd0d0fac": "Publicar en el tablón del Swarm",
+  "2ae3aa2e2b0761c0": "Leer el tablón del Swarm",
+  "71c9deed73cc26a6": "Comprobar el Swarm",
+  "705320468b66cafa": "Actualizar una tarea del Swarm",
+  "7d7c39153477f2f8": "Planificar el Swarm",
+  "7407c2fff7d8c160": "Incorporar miembros al Swarm",
+  "c10f474ceca59985": "Dar indicaciones a miembros del Swarm",
+  "2436781e63077d82": "Finalizar el Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["La entrada de licencia ", ["number"], " no es un objeto."],
   "2b05c9878fcc5d2a": ["La entrada de licencia ", ["number"], " tiene una forma no válida."],

@@ -1344,6 +1344,86 @@
       }
     ]
   ],
+  "42601e97446e48f9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kollade läget hos bottarna ", ["count"], " gång"],
+        "other": ["Kollade läget hos bottarna ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "8189a1ede0ca4ef0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte kolla läget hos bottarna ", ["count"], " gång"],
+        "other": ["Försökte kolla läget hos bottarna ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "d5d74e08196aaab1": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gav arbete till ", ["count"], " bot"],
+        "other": ["Gav arbete till ", ["count"], " bottar"]
+      }
+    ]
+  ],
+  "2817bccdc1be09e2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ge arbete till ", ["count"], " bot"],
+        "other": ["Försökte ge arbete till ", ["count"], " bottar"]
+      }
+    ]
+  ],
+  "e0cb838355331a39": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Styrde Swarm ", ["count"], " gång"],
+        "other": ["Styrde Swarm ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "8c25512846be19d2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte styra Swarm ", ["count"], " gång"],
+        "other": ["Försökte styra Swarm ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "399ae515dcce14b2": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " gång på Swarm-tavlan"],
+        "other": ["Skrev ", ["count"], " gånger på Swarm-tavlan"]
+      }
+    ]
+  ],
+  "a8f0cc4f43ea6241": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " gång på Swarm-tavlan"],
+        "other": ["Försökte skriva ", ["count"], " gånger på Swarm-tavlan"]
+      }
+    ]
+  ],
   "8c1d2bab52241228": [
     [
       "count",
@@ -5576,6 +5656,174 @@
       }
     ]
   ],
+  "4954c1ed108eec77": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listade teamets bottar",
+        "declined": "Avböjde att lista teamets bottar",
+        "failed": "Kunde inte lista teamets bottar",
+        "inProgress": "Listar teamets bottar",
+        "other": "Listar teamets bottar",
+        "stopped": "Slutade lista teamets bottar"
+      }
+    ]
+  ],
+  "e4e0767a8ffcb572": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Gav arbete till en bot",
+        "declined": "Avböjde att ge arbete till en bot",
+        "failed": "Kunde inte ge arbete till en bot",
+        "inProgress": "Ger arbete till en bot",
+        "other": "Ger arbete till en bot",
+        "stopped": "Slutade ge arbete till en bot"
+      }
+    ]
+  ],
+  "f8670ba1ddd8d1f6": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade bottarnas arbete",
+        "declined": "Avböjde att kontrollera bottarnas arbete",
+        "failed": "Kunde inte kontrollera bottarnas arbete",
+        "inProgress": "Kontrollerar bottarnas arbete",
+        "other": "Kontrollerar bottarnas arbete",
+        "stopped": "Slutade kontrollera bottarnas arbete"
+      }
+    ]
+  ],
+  "3de539dd38906fd1": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Startade en swarm",
+        "declined": "Avböjde att starta en swarm",
+        "failed": "Kunde inte starta en swarm",
+        "inProgress": "Startar en swarm",
+        "other": "Startar en swarm",
+        "stopped": "Slutade starta en swarm"
+      }
+    ]
+  ],
+  "88eeeba0e8f11c76": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev på Swarm-tavlan",
+        "declined": "Avböjde att skriva på Swarm-tavlan",
+        "failed": "Kunde inte skriva på Swarm-tavlan",
+        "inProgress": "Skriver på Swarm-tavlan",
+        "other": "Skriver på Swarm-tavlan",
+        "stopped": "Slutade skriva på Swarm-tavlan"
+      }
+    ]
+  ],
+  "aa149558b4642406": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Läste Swarm-tavlan",
+        "declined": "Avböjde att läsa Swarm-tavlan",
+        "failed": "Kunde inte läsa Swarm-tavlan",
+        "inProgress": "Läser Swarm-tavlan",
+        "other": "Läser Swarm-tavlan",
+        "stopped": "Slutade läsa Swarm-tavlan"
+      }
+    ]
+  ],
+  "bc09f3ceb5f3487b": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade Swarm",
+        "declined": "Avböjde att kontrollera Swarm",
+        "failed": "Kunde inte kontrollera Swarm",
+        "inProgress": "Kontrollerar Swarm",
+        "other": "Kontrollerar Swarm",
+        "stopped": "Slutade kontrollera Swarm"
+      }
+    ]
+  ],
+  "741ffa4699fb0f09": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade en Swarm-uppgift",
+        "declined": "Avböjde att uppdatera en Swarm-uppgift",
+        "failed": "Kunde inte uppdatera en Swarm-uppgift",
+        "inProgress": "Uppdaterar en Swarm-uppgift",
+        "other": "Uppdaterar en Swarm-uppgift",
+        "stopped": "Slutade uppdatera en Swarm-uppgift"
+      }
+    ]
+  ],
+  "ee6fe8ef9a94bd1e": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Planerade Swarm",
+        "declined": "Avböjde att planera Swarm",
+        "failed": "Kunde inte planera Swarm",
+        "inProgress": "Planerar Swarm",
+        "other": "Planerar Swarm",
+        "stopped": "Slutade planera Swarm"
+      }
+    ]
+  ],
+  "70f961b5d3d5eae4": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Tog in Swarm-medlemmar",
+        "declined": "Avböjde att ta in Swarm-medlemmar",
+        "failed": "Kunde inte ta in Swarm-medlemmar",
+        "inProgress": "Tar in Swarm-medlemmar",
+        "other": "Tar in Swarm-medlemmar",
+        "stopped": "Slutade ta in Swarm-medlemmar"
+      }
+    ]
+  ],
+  "6f98f00803d9a326": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Instruerade Swarm-medlemmar",
+        "declined": "Avböjde att instruera Swarm-medlemmar",
+        "failed": "Kunde inte instruera Swarm-medlemmar",
+        "inProgress": "Instruerar Swarm-medlemmar",
+        "other": "Instruerar Swarm-medlemmar",
+        "stopped": "Slutade instruera Swarm-medlemmar"
+      }
+    ]
+  ],
+  "d8da61e7a5ec81d0": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Avslutade Swarm",
+        "declined": "Avböjde att avsluta Swarm",
+        "failed": "Kunde inte avsluta Swarm",
+        "inProgress": "Avslutar Swarm",
+        "other": "Avslutar Swarm",
+        "stopped": "Slutade avsluta Swarm"
+      }
+    ]
+  ],
   "946012c2d263ccd3": "Tänker",
   "e9425ec49c42b470": "Tanke",
   "547f96861c267f10": "Läste fil",
@@ -5839,6 +6087,18 @@
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
+  "97c920e64027b2bd": "Lista teamets bottar",
+  "9ba78d7069de708f": "Ge arbete till en bot",
+  "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
+  "b77bd7bdd63ad5e9": "Starta en swarm",
+  "5549d947fd0d0fac": "Skriv på Swarm-tavlan",
+  "2ae3aa2e2b0761c0": "Läs Swarm-tavlan",
+  "71c9deed73cc26a6": "Kontrollera Swarm",
+  "705320468b66cafa": "Uppdatera en Swarm-uppgift",
+  "7d7c39153477f2f8": "Planera Swarm",
+  "7407c2fff7d8c160": "Ta in Swarm-medlemmar",
+  "c10f474ceca59985": "Instruera Swarm-medlemmar",
+  "2436781e63077d82": "Avsluta Swarm",
   "0a88f7770070aeed": ["Terminal ", ["number"]],
   "c6fd2848c9e031cd": ["Licensposten ", ["number"], " är inget objekt."],
   "2b05c9878fcc5d2a": ["Licensposten ", ["number"], " har en ogiltig form."],
@@ -6665,6 +6925,7 @@
   "3888550b6f06a08c": "Skapa en bot",
   "4679f80d654769ce": ["Approve ", ["bot"], "'s plan"],
   "444782261877d6a7": ["Answer ", ["bot"]],
+  "98fc7927037e47d4": ["Öppna Swarm för ", ["bot"]],
   "aa01037f8740b2ca": ["Switch to ", ["bot"]],
   "1d63b68dd9298986": "Waiting for your decision",
   "7bb1f03cc97c271a": "Det gick inte att lägga till projektet",
@@ -7992,7 +8253,7 @@
   "8df5e79b235d946a": ["Genererar om… (", ["count"], ")"],
   "d5c00487eb087c4c": ["Generera om titlar (", ["count"], ")"],
   "b94750dcbef2bb4d": ["Lossa (", ["count"], ")"],
-  "c28c53f83c0a4379": "Answer needed",
+  "c28c53f83c0a4379": "Behöver svar",
   "058666c8064ee0d4": "Gästbegäran",
   "81637e5d81ca080e": "Ansluter",
   "290697130e4e1406": "Återansluter",
@@ -9439,6 +9700,7 @@
   "337e3118f89dcf46": ["Här börjar din konversation med ", ["bot"], "."],
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
+  "a53bfce15a9e9bdd": "Kört fast",
   "70c4276eea57cad1": "Botnamn",
   "fda525de0316235e": "Botens syfte",
   "826abb35af2ab62c": "Vad den här boten är till för",
@@ -9475,6 +9737,7 @@
   "e96559314a34fab7": "Archive bot",
   "114ae0c02891110d": "Kunde inte aktivera arbetsflöden.",
   "71de470aba0b1d51": "Det gick inte att uppdatera modellen.",
+  "bb579170b055d731": "Swarm på den här servern tar inte emot filer. Ta bort dem för att starta.",
   "3491f312f45e1148": "Den här boten är arkiverad. Avarkivera den för att ge den swarm-arbete.",
   "4fb37c78c10056b6": "Endast en huvudbot kan starta en swarm.",
   "df85df6d3445c555": "Du saknar behörighet att starta en swarm i den här miljön.",
@@ -9571,6 +9834,7 @@
   "9f6c523d5c8281ea": "Pågående",
   "5fd3e9d8430ef53c": "I kö",
   "d8bc148bb8109ed8": "Nyligen avslutat",
+  "b926c785cf553571": "Kommer igång",
   "19029e851b179e69": "Var fjärde timme kl. 8–20",
   "a91052be3905e959": "Varannan timme kl. 8–20",
   "c6bebd0c40c284fa": "Två gånger om dagen, kl. 8 och 13",
@@ -9609,6 +9873,12 @@
   "298ff7a5cf4e2568": "Inte tillgänglig",
   "2543655df54b5176": "Aktiva",
   "89c133b9421d4e2d": "Använd automatiskt läge",
+  "011052c8e584f044": "Swarm har kört fast",
+  "fa966e744c7724a0": "Swarm är klar",
+  "68b6b72ca5d8db60": "Swarm är delvis klar",
+  "739debb4259fc9eb": "Swarm kunde inte nå sitt mål",
+  "7f4a79c46b57db5f": "Swarm misslyckades",
+  "44a96680e3ec8bc2": "Öppna Swarm",
   "8d7f717587d4fea0": "Open bot",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Stoppad",
@@ -9908,8 +10178,8 @@
       }
     ]
   ],
-  "f1107fe9eba31cbb": "Needs approval",
-  "20f2bf651ad24bbe": "Answer needed",
+  "f1107fe9eba31cbb": "Behöver godkännande",
+  "20f2bf651ad24bbe": "Behöver svar",
   "0ba42000e4014da5": "Misslyckades",
   "94ab99b77acfd9d2": [["bot"], " (archived)"],
   "a291366ca535368d": "mästare",
@@ -9987,6 +10257,9 @@
   "e9fdf9c9b55a4e1c": "Alla steg",
   "d2d8b8e304eb7e6d": "Karta över jobben",
   "b5f8daed10d5dc1a": "Sammanslagning",
+  "d93e13d8c0836abd": "Så arbetar teamet",
+  "3be656ab37a40638": "Live-team",
+  "3fa5067c015feef4": "Planera, sedan merga",
   "49f060b1db5062f4": "Ny Swarm",
   "5f915ecefca940de": "This run could not be verified as one of this bot's swarms, so it stays closed.",
   "cb6af3b1f18e1069": "Back to runs",
@@ -10229,7 +10502,6 @@
   "dd9047fb930aa026": ["Redigerar ", ["file"]],
   "7f50922488577ee3": ["Redigerade ", ["file"]],
   "9f70622b2901e153": [["count"], "×"],
-  "b926c785cf553571": "Kommer igång",
   "f701619953adb1a8": [
     [
       "count",
@@ -12126,7 +12398,7 @@
     ". Visa förloppet."
   ],
   "ff6edf13509031be": "Konfigurerar worktree…",
-  "427d039a035901ed": "Answer needed",
+  "427d039a035901ed": "Behöver svar",
   "eb06160a98c4dd18": [
     "Har arbetat i ",
     {
@@ -23515,6 +23787,300 @@
     " again from the update button."
   ],
   "9e415f0ae5ad30e1": "Leverantörsuppdateringen avbröts",
+  "919a0fbab765c8d7": "Visa allas inlägg",
+  "6a1c1a1d350d0754": "Visa en medlems inlägg",
+  "fe77313272279594": "Sök på tavlan",
+  "fb844aa96181094e": "Vilka inlägg som ska visas",
+  "22ae4f2abacbd8d5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " nytt inlägg"],
+        "other": [["count"], " nya inlägg"]
+      }
+    ]
+  ],
+  "419e9f817448e4e7": "Nytt",
+  "532348f670b6de8d": "Alla",
+  "ddfbeb96c5e43e4e": "Till mig",
+  "b291e276e28862b5": "Frågor",
+  "582b9a2193636860": "Rapporter",
+  "eb9e947c1056dcbe": "Inga inlägg matchar",
+  "a185240fea7615fb": "Inget på tavlan än",
+  "4aa08c9cb537077d": "Visa hela tavlan",
+  "99565e9738cceb4d": "Det teamet skriver till varandra visas här medan det händer.",
+  "ec2635bc2b88b7ba": [["done"], " av ", ["total"], " uppgifter klara"],
+  "27687821d2bd9fce": "Visa planen",
+  "42b2cc5d17a6efe2": "Svara",
+  "d089438dbe4dfc5e": "Swarm",
+  "d880de9e9d479bbe": [
+    "Ingen arbetar och ",
+    ["bot"],
+    " har inte delat ut något nytt. Säg hur arbetet ska fortsätta."
+  ],
+  "6586839735657514": [
+    "Teamet skrev mycket utan att få något gjort, så Stego pausade det för att spara på din användning. Säg till ",
+    ["bot"],
+    " vad som ska ändras, eller låt dem fortsätta."
+  ],
+  "deb1137ced5bed5a": [["bot"], " stoppades av ett fel, så ingen leder teamet."],
+  "8689281a1314374f": [["bot"], " har slut på användning, så ingen leder teamet."],
+  "7a12fd769aef714d": ["Går till ", ["name"], ". Ändra"],
+  "2cd47f2cbce425a9": "Kunde inte publicera inlägget",
+  "59845cecb96c578b": ["Skriv till ", ["bot"], " så fortsätter Swarm"],
+  "44cffa63f6cd6fac": "Be om en ändring eller fråga hur det går",
+  "3827d09d24e1e014": "Säg något till alla",
+  "cd57bf61f8f39db7": ["Skriv till ", ["name"]],
+  "7ef16f7c0a6f325b": [
+    "Planen är klar: ",
+    ["members"],
+    " medlemmar, ",
+    ["tasks"],
+    " uppgifter. Ingen börjar förrän du säger till."
+  ],
+  "9dc9f30fa2abf841": "Skriv till Swarm",
+  "d3dcca3c14fc13dc": ["Skriv till ", ["name"], " i stället"],
+  "c6992a796ba9d6c7": [["count"], " tecken för långt"],
+  "0acd6ee8b3fb042c": ["Skicka till ", ["name"]],
+  "c8122a36dd9f16b4": "Byt modell",
+  "0515b7947451aeb0": "Fortsätt",
+  "dde3a6f36853adfa": "Begär ändringar",
+  "94d82edb71ae91dd": "Starta teamet",
+  "70426e0b5af453ea": "Pausad. Alla behåller sin plats och vilar tills du låter dem fortsätta.",
+  "b72e8f72cbb9e9b3": "Start",
+  "409c4b3d341faf5f": "Till början",
+  "18bddc198f643e0f": "Ett steg bakåt",
+  "434e56cd74e98446": "Pausa",
+  "f4258fbea409692b": "Spela härifrån",
+  "6789341039dd7a3c": "Ett steg framåt",
+  "c24d9374b9c5a219": "Tidpunkt i Swarm",
+  "49c5e715b09877f2": ["Uppspelningshastighet: ", ["speed"], "×"],
+  "60170ec8d73e9796": "Uppspelningshastighet",
+  "f07730a2cde2fd73": "Varje steg tar lika lång tid. Tryck för verklig takt.",
+  "aa6a6acc4f32ba6b": "Spelas i den verkliga takten. Tryck för att hoppa över väntan.",
+  "2f7c156771f56e41": "Swarm i rörelse",
+  "b1e15c05f0340e32": "Vad grafen visar",
+  "da0bdab17f2259aa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " inlägg"],
+        "other": [["count"], " inlägg"]
+      }
+    ]
+  ],
+  "06b751ea01363c0e": [["bot"], " väljer teamet. Alla tar plats här allteftersom de går med."],
+  "509c651e003c5d2e": "Hoppa över pauser",
+  "0ea5b3b065a29771": "Live",
+  "33f82726d696d1e3": "Samtal",
+  "f7ff0b049b33683a": "Tidslinje",
+  "4bb481e327dcfb62": "Ingen gick med i den här Swarm-körningen.",
+  "fdcf26a33767bef3": ["Mer för ", ["name"]],
+  "35205424f6d2111a": ["Avsnitt om ", ["name"]],
+  "f7ed9a11a5e2ffea": "Roll",
+  "803450d52f789b1e": "Steg",
+  "2958ec2a8601222c": "Med en annan modell eller ett annat konto kan arbetet fortsätta direkt.",
+  "29646df6365a2bc0": "Samma omgång kan göras om, eller så fortsätter arbetet med en annan modell.",
+  "e2fb20ffcf133b45": "Ändrade filer",
+  "158f154e761b3aa9": "Ändras bara av den här medlemmen",
+  "71dacb8d2a2d33d9": "Arbetstid",
+  "cb75fd4d27ad7fed": "Omgångar",
+  "776032f67862857a": "Inlägg",
+  "b4ae29a86f8a6ade": "Token",
+  "f362ada78e41f9d1": "Mål",
+  "dffe3deef0899671": "Tilldelning",
+  "be3a6a63a58c933d": "Uppgiften delas ut när teamet startar.",
+  "fb976abe5b22bbe6": "Uppgifter",
+  "29a1948333730e1d": "Senaste meddelandet",
+  "d1f23691c13b7d2a": "Gick med",
+  "05ebb5907371a962": "Skriv",
+  "2221f6efc2eb888a": "Visa inläggen",
+  "63cf50c8571c6032": "Ta bort ur teamet",
+  "8df1615f8c94f61b": "Arbetet har inte börjat än, så det finns inga steg.",
+  "bf5f07a51001c078": "Sök i teamet",
+  "986f9c17af0e5a15": "Ingen i teamet matchar.",
+  "93222251a352b10e": "Aktiva",
+  "f25712137a0213cc": "I beredskap",
+  "6ed1271af6edac17": "Teamet",
+  "62db0cb0f39b9527": "Klara",
+  "0eae3c878d301fd1": "Har lämnat teamet",
+  "c700d4ed05a9fa08": [["name"], " frågar dig"],
+  "d2153eefca9f01ef": [["done"], " av ", ["total"]],
+  "779490b7e12e6522": [["working"], " av ", ["members"]],
+  "557302853a6fc25b": ["Visa alla ", ["count"]],
+  "fec4c5bfc6a9bfc6": [["bot"], " delar upp målet i arbete för teamet"],
+  "a172b8848d4596a8": ["Visa alla ", ["count"]],
+  "425cb2aea0264c9c": "Svara",
+  "02a22cf4ddd0d2d3": "Klara uppgifter",
+  "20ec438fe022e756": "Arbetar just nu",
+  "ea901aaf3c5f30fa": "Medlemmar",
+  "c5271d958240da84": "Arbetad tid",
+  "1b7c524fccf06537": "Väntar på dig",
+  "2ce469103f56aa48": "Uppnått",
+  "724429df600ad44a": "Delvis uppnått",
+  "70aff1da532e6acb": "Inte uppnått",
+  "b410d35a79785c8b": "Arbetet",
+  "df3b851980ce132c": "Den här Swarm-körningen har ingen uppgiftslista.",
+  "60e7dfc996a4aeee": "Senaste på tavlan",
+  "3f80abf2d1baceb9": "Öppna tavlan",
+  "439636653b41c560": "Tillbaka till listan över Swarm-körningar",
+  "e9476900a798567a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " medlem"],
+        "other": [["count"], " medlemmar"]
+      }
+    ]
+  ],
+  "ab98a2dad36a9853": "Mer för den här Swarm-körningen",
+  "4f2ccfd5a342d2de": "Avsnitt i den här Swarm-körningen",
+  "f57d0f68c5104027": "Översikt",
+  "f99a8c22081aa3d9": "Tavla",
+  "d6b877c712fafcbd": "Medlemmar",
+  "607a6a89c75d33cc": "Graf",
+  "97652f30426b5fad": "Pausa",
+  "0958c4fbca9f7395": "Ta bort",
+  "ddbcff7232eaf93f": "Den här Swarm-körningen har tagits bort. Filerna som medlemmarna ändrade lämnas som de är.",
+  "7bdc3489d8d7ec54": ["Inlägg ", ["number"], " av ", ["name"]],
+  "492236b0dfa38f88": ["Har inte läst än: ", ["names"]],
+  "24bce71f3e758704": "Undersök en fråga från alla håll",
+  "c6cb9f1fad5034c7": "Undersök den här frågan från flera håll samtidigt, granska varandras resultat och skriv ett tydligt svar med källor: ",
+  "a30d9a7570422663": "Gå igenom ett helt projekt och rätta det som är fel",
+  "87e77e308a1a3b89": "Gå igenom det här projektet del för del, lista det som är fel, rätta det och granska varandras rättningar: ",
+  "1cb5218ce850be6b": [
+    ["bot"],
+    " väljer medlemmarna och delar ut arbetet. De pratar med varandra medan de arbetar, och du ser och hör allt."
+  ],
+  "681a5bb5ce6b5d30": "Ny Swarm",
+  "0c0ea597fa141d41": "Vad ska teamet få gjort?",
+  "f782659bd88deec2": "Målet för Swarm",
+  "ed571a80ff3d8290": "Teamet väntar tills du har sett planen och sagt ja.",
+  "917cbb7f98e6aa6c": "Teamet börjar så snart planen är klar.",
+  "b1fbbbcb62fc77ee": ["Antal som arbetar samtidigt: ", ["count"]],
+  "7fa382bb36ef486f": [["count"], " samtidigt"],
+  "fa4cd327228b5259": ["Högst ", ["count"], " arbetar samtidigt"],
+  "98a27feedadecda8": "Kontrollera planen först",
+  "c58c9b511b849fde": ["Väntar på ", ["names"]],
+  "a6b3d36a72052782": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Visa ", ["count"], " uppgift till"],
+        "other": ["Visa ", ["count"], " uppgifter till"]
+      }
+    ]
+  ],
+  "1df447a995dc6fcc": "Allt övrigt",
+  "adfac3e40001bb46": "Inga uppgifter än",
+  "08931d17f16075a2": "Server",
+  "cedd9d558434ae51": "Skärmar",
+  "40d0af152d20ae5b": "Tester",
+  "8e255a4f060812ef": "Granskare",
+  "98d547a51f4ca409": "Bygge",
+  "4a64e9ac7b858f16": "Kontroll",
+  "f10f39a51e0c1bc5": "Här är målet och vem som tar vilken del.",
+  "95168a59a6992c42": "Beställningarna finns nu på /api/orders.",
+  "09722ac2b5fe3087": "Listan visas på skärmen. Prova den gärna.",
+  "a0da3b9fdd2779a9": "En tom varukorg gör att återbetalningen går sönder.",
+  "819367e78de25e5f": "Fixat. Prova igen.",
+  "31c16efb6af3bceb": "Jag har kontrollerat allt själv. Det håller.",
+  "818298cd6c3b256e": "Klart. Beställningar fungerar från varukorg till återbetalning.",
+  "aca3692e453b76b9": "Du",
+  "0527a5b752bb2168": "Alla",
+  "7cd8f2202629a0e4": "Visa hela teamet",
+  "ad6f87d5a82bbb21": "Vem som pratar med vem",
+  "bd9e574b17bf8760": "Inlägg",
+  "2a9ee91ce7a3fa91": "Kunde inte starta teamet",
+  "5b1136e657508001": "Kunde inte pausa Swarm",
+  "1df58ee1fedf20ee": "Kunde inte låta Swarm fortsätta",
+  "41f20bee778ef89e": [
+    "Ta bort ",
+    ["title"],
+    "? Tavlan och allt medlemmarna har skrivit försvinner för gott. Filer som de har ändrat lämnas som de är."
+  ],
+  "ab22c6fb996a3dbd": "Ta bort",
+  "f468b38216dbfaa6": "Kunde inte ta bort Swarm-körningen",
+  "19ba7640a56784b8": "Kunde inte stoppa den här medlemmen",
+  "f4e423b9b4b28af1": "Kunde inte låta den här medlemmen försöka igen",
+  "35f7b77c3f412862": [
+    "Ta bort ",
+    ["name"],
+    " ur teamet? Det arbete som gjorts hittills finns kvar, och huvudboten delar ut det som återstår."
+  ],
+  "4ab613fec9d4ff76": "Ta bort ur teamet",
+  "1b62549a2cbc44d3": "Kunde inte ta bort medlemmen ur teamet",
+  "c2a0b26439356565": "Kunde inte byta modell",
+  "0f6eb38c543e8e96": "Delvis klar",
+  "eaf804a9fdd0f5b3": "Blockerad",
+  "46793d0dae8c7043": "Misslyckades",
+  "fbd9480582edc254": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uppgift planerad"],
+        "other": [["count"], " uppgifter planerade"]
+      }
+    ]
+  ],
+  "a0e80b922a3530cd": "Läser",
+  "e4f4e24405bf420f": ["Läser ", ["file"]],
+  "e20928c88ed2a091": "Redigerar",
+  "c81ac18afc6b9b16": ["Kör ", ["command"]],
+  "c58a6d9c8734512c": "Söker",
+  "a422f47bf23e423a": ["Söker efter ", ["query"]],
+  "2eb842d8910cbc9f": "Använder ett verktyg",
+  "a458bca4824260f9": ["Använder ", ["tool"]],
+  "230ddca469b179ff": "Näst på tur",
+  "a06a905f30526edc": "Väntar tills den här datorn har utrymme",
+  "7677234125cce67d": "Planerad",
+  "7716a4791dc66126": "Startar",
+  "9d19d37442e612b9": "Arbetar",
+  "889156001382b448": "I beredskap",
+  "751ee64e5a493f47": "Slut på användning",
+  "ed36b7b355ab0d90": ["Slut på användning till ", ["time"]],
+  "8bea4f7562df412e": "Misslyckades",
+  "d5714720c0b204e0": ["Försöker igen ", ["time"]],
+  "c1a666033a3dda57": "Har lämnat teamet",
+  "7383e041d31fcdb2": "Klar",
+  "8b6c66de8a9af3e2": "Att göra",
+  "0ed3ce5f980bd40c": "Pågår",
+  "380f7b216e822a31": "Fördröjd",
+  "dc9c0058710e663e": "Kontrolleras",
+  "30d74096b684ebda": "Klar",
+  "1561e00a53191cb3": "Struken",
+  "069c6ae5153b1b63": "Mål",
+  "d869051c2d6538eb": "Tilldelning",
+  "651be6ddc559e739": "Fråga",
+  "1bfae5db93fdf68e": "Rapport",
+  "3035d2a7d64d0f8a": "Avslutat",
+  "eb929a6461f043a1": [["who"], " stoppades av ett fel"],
+  "f0e71187e8b2ed61": [["who"], " har slut på användning"],
+  "ce460bc1c4033b96": [["who"], " har slut på användning till ", ["time"]],
+  "ba3901a9c2ca5f0f": ["Du stoppade ", ["who"]],
+  "7bb67914ff93e11c": ["Du tog bort ", ["who"], " ur teamet"],
+  "32621d270d716770": ["Du gav ", ["who"], " en annan modell"],
+  "7e8bbb0a54368730": ["Du gav ", ["who"], " en annan modell: ", ["model"]],
+  "12eef02e47bd6ee5": [["who"], " ändrar samma fil: ", ["file"]],
+  "912bd796f9780a04": [["who"], " kan fortsätta: ", ["task"]],
+  "08f2cdcfd5d6e95b": "Ingen arbetar och inget nytt har delats ut",
+  "32ca91843ef33468": [
+    "Teamet skrev ",
+    ["count"],
+    " inlägg utan att komma vidare, så ",
+    ["bot"],
+    " ombads ingripa"
+  ],
+  "d2b42b8254633f6d": [
+    "Teamet skrev ",
+    ["count"],
+    " inlägg utan att komma vidare, så Stego pausade det"
+  ],
   "aed147971ae54e39": "Kunde inte kopiera",
   "6f1987ad33d55517": ["Mättnad och ljusstyrka för ", ["label"]],
   "7370efcc114209eb": ["Mättnad för ", ["label"]],
@@ -23727,7 +24293,6 @@
   "8a86175b5560c0b4": "Fördelning",
   "f144193ca84271f5": "Kostnad",
   "fc41173bcd7495a4": "Andel",
-  "b4ae29a86f8a6ade": "Token",
   "49c4cd88ca4d260a": "Ingen aktivitet i det här fönstret.",
   "0a492183a4c7bb3d": "Utan pris",
   "7853bd9e23f25bb6": "Totalt",

@@ -57,7 +57,7 @@ export function BotAvatar({
   large = false,
 }: {
   readonly hue: number;
-  readonly className?: string;
+  readonly className?: string | undefined;
   readonly activity?: BotActivity | undefined;
   /** Set where no live activity decides it: a swarm worker, or a bot put away. */
   readonly face?: BotFace | undefined;
@@ -97,7 +97,9 @@ export function BotAvatar({
           alt=""
           draggable={false}
           src={flattened ? character.thumb : character.src}
-          className="pointer-events-none block size-full"
+          className="pointer-events-none size-full"
+          // Markdown puts every picture on the line of text, which a class cannot undo.
+          style={{ display: "block" }}
         />
         {flattened ? null : (
           <>

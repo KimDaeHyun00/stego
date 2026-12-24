@@ -402,6 +402,14 @@ function mountPanel({
         canOperate={block.canOperate ?? true}
         providersLoaded={block.providersLoaded ?? true}
         noModelsConnected={block.noModelsConnected ?? false}
+        workspaceLabel="테스트 프로젝트"
+        workspaceRoot={undefined}
+        liveSwarms={false}
+        workflows
+        workflowsOff={null}
+        asked={null}
+        askedMember={null}
+        onAsk={() => undefined}
       />
     </div>
   ));

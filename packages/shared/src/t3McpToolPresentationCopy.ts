@@ -123,6 +123,18 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Preview an HTML page", msg("Preview an HTML page")],
   ["Render an HTML page", msg("Render an HTML page")],
   ["Send a message", msg("Send a message")],
+  ["List the team's bots", msg("List the team's bots")],
+  ["Hand work to a bot", msg("Hand work to a bot")],
+  ["Check the bots' work", msg("Check the bots' work")],
+  ["Start a swarm", msg("Start a swarm")],
+  ["Post on the swarm's board", msg("Post on the swarm's board")],
+  ["Read the swarm's board", msg("Read the swarm's board")],
+  ["Check the swarm", msg("Check the swarm")],
+  ["Update a swarm task", msg("Update a swarm task")],
+  ["Plan the swarm", msg("Plan the swarm")],
+  ["Bring in swarm members", msg("Bring in swarm members")],
+  ["Direct swarm members", msg("Direct swarm members")],
+  ["Finish the swarm", msg("Finish the swarm")],
 ]);
 
 /** @public */

@@ -6,13 +6,23 @@
  * `--horizon-y` is where the edge peaks. Everything below it stays the page's own color, so text there
  * reads as it does anywhere else.
  */
-:is([data-slot="horizon"], [data-slot="stego-figure"], [data-slot="loading-screen"]) {
+:is(
+  [data-slot="horizon"],
+  [data-slot="stego-figure"],
+  [data-slot="loading-screen"],
+  [data-slot="swarm-light"]
+) {
   --horizon-light: #346bf1;
 }
 
 /* A theme with colors of its own has a sun of its own. */
 html[data-theme-id]:not([data-theme-id=""], [data-theme-id="light"], [data-theme-id="dark"])
-  :is([data-slot="horizon"], [data-slot="stego-figure"], [data-slot="loading-screen"]) {
+  :is(
+    [data-slot="horizon"],
+    [data-slot="stego-figure"],
+    [data-slot="loading-screen"],
+    [data-slot="swarm-light"]
+  ) {
   --horizon-light: var(--app-theme-accent, var(--boot-accent, #346bf1));
 }
 

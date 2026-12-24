@@ -5,11 +5,26 @@ import * as Effect from "effect/Effect";
 export const TOOL_SEARCH = "tool_search";
 export const TOOL_CALL = "tool_call";
 
-/** What a deferring client lists before it searches. Pi's extension declares the same three. */
+/**
+ * What a deferring client lists before it searches. Pi's extension declares the same three. The
+ * bot and swarm tools are listed only in the threads whose instructions build on them.
+ */
 const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "orchestrator_capabilities",
   "delegate_task",
   "task_status",
+  "bot_list",
+  "bot_send",
+  "bot_tasks",
+  "swarm_start",
+  "swarm_post",
+  "swarm_read",
+  "swarm_status",
+  "swarm_task",
+  "swarm_plan",
+  "swarm_add",
+  "swarm_member",
+  "swarm_finish",
   TOOL_SEARCH,
 ]);
 

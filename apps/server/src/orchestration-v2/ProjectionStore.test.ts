@@ -8714,12 +8714,26 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         Effect.map(store.getLimitRecoveryCandidates(options), (rows) =>
           rows.some((row) => row.id === threadId),
         );
-      // Pool failover needs neither setting, but only acts before the reset and never for a bot.
+      // Pool failover needs neither setting, but only acts before the reset and never for a bot's task.
       assert.isTrue(yield* isListed(recoveryOptions));
       assert.isFalse(yield* isListed({ ...recoveryOptions, now: reset }));
       yield* sql`UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.botId', 'bot') WHERE thread_id = ${threadId}`;
       assert.isFalse(yield* isListed(recoveryOptions));
+      // A swarm waits for its member, but only while the swarm goes on with this member in it.
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.swarm', json('{"swarmId":"swarm-1","handle":"api"}'))
+        WHERE thread_id = ${threadId}`;
+      yield* sql`INSERT INTO live_swarms (swarm_id, bot_id, status, payload_json, created_at)
+        VALUES ('swarm-1', 'bot', 'running', '{}', ${DateTime.formatIso(now)})`;
+      yield* sql`INSERT INTO live_swarm_rows (swarm_id, kind, row_id, payload_json)
+        VALUES ('swarm-1', 'member', 'api', '{"state":"paused"}')`;
+      assert.isTrue(yield* isListed(recoveryOptions));
+      yield* sql`UPDATE live_swarms SET status = 'stopped'`;
+      assert.isFalse(yield* isListed({ ...recoveryOptions, autoResume: true }));
+      yield* sql`UPDATE live_swarms SET status = 'running'`;
+      yield* sql`UPDATE live_swarm_rows SET payload_json = '{"state":"retired"}'`;
+      assert.isFalse(yield* isListed({ ...recoveryOptions, autoResume: true }));
       yield* sql`UPDATE orchestration_v2_projection_threads
         SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       const recovery = {

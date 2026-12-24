@@ -528,6 +528,19 @@ import {
   BotTaskRejectInput,
   BotUpdateInput,
 } from "./bot.ts";
+import {
+  LiveSwarmControlInput,
+  LiveSwarmError,
+  LiveSwarmFrame,
+  LiveSwarmListInput,
+  LiveSwarmListFrame,
+  LiveSwarmMemberControlInput,
+  LiveSwarmPostInput,
+  LiveSwarmPostResult,
+  LiveSwarmResult,
+  LiveSwarmStartInput,
+  LiveSwarmWatchInput,
+} from "./liveSwarm.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
@@ -768,6 +781,13 @@ export const WS_METHODS = {
   botsSuggestionsStart: "bots.suggestions.start",
   botsSuggestionsDismiss: "bots.suggestions.dismiss",
   botsLookAroundRunNow: "bots.lookAround.runNow",
+
+  swarmsSubscribe: "swarms.subscribe",
+  swarmsWatch: "swarms.watch",
+  swarmsStart: "swarms.start",
+  swarmsPost: "swarms.post",
+  swarmsControl: "swarms.control",
+  swarmsControlMember: "swarms.controlMember",
 
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
   cloudInstallRelayClient: "cloud.installRelayClient",
@@ -2759,6 +2779,44 @@ const WsScheduledTasksGetWebhookDeliveryRpc = Rpc.make(
   },
 );
 
+const WsSwarmsSubscribeRpc = Rpc.make(WS_METHODS.swarmsSubscribe, {
+  payload: LiveSwarmListInput,
+  success: LiveSwarmListFrame,
+  error: Schema.Union([LiveSwarmError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsSwarmsWatchRpc = Rpc.make(WS_METHODS.swarmsWatch, {
+  payload: LiveSwarmWatchInput,
+  success: LiveSwarmFrame,
+  error: Schema.Union([LiveSwarmError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsSwarmsStartRpc = Rpc.make(WS_METHODS.swarmsStart, {
+  payload: LiveSwarmStartInput,
+  success: LiveSwarmResult,
+  error: Schema.Union([LiveSwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsSwarmsPostRpc = Rpc.make(WS_METHODS.swarmsPost, {
+  payload: LiveSwarmPostInput,
+  success: LiveSwarmPostResult,
+  error: Schema.Union([LiveSwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsSwarmsControlRpc = Rpc.make(WS_METHODS.swarmsControl, {
+  payload: LiveSwarmControlInput,
+  success: Schema.Void,
+  error: Schema.Union([LiveSwarmError, EnvironmentAuthorizationError]),
+});
+
+const WsSwarmsControlMemberRpc = Rpc.make(WS_METHODS.swarmsControlMember, {
+  payload: LiveSwarmMemberControlInput,
+  success: Schema.Void,
+  error: Schema.Union([LiveSwarmError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
   payload: BotListInput,
   success: BotSubscriptionSnapshot,
@@ -3030,6 +3088,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsSuggestionsStartRpc,
   WsBotsSuggestionsDismissRpc,
   WsBotsLookAroundRunNowRpc,
+  WsSwarmsSubscribeRpc,
+  WsSwarmsWatchRpc,
+  WsSwarmsStartRpc,
+  WsSwarmsPostRpc,
+  WsSwarmsControlRpc,
+  WsSwarmsControlMemberRpc,
   WsServerReportClientActivityRpc,
   WsCloudGetRelayClientStatusRpc,
   WsCloudInstallRelayClientRpc,

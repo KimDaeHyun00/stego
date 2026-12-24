@@ -185,10 +185,13 @@ export function formatShortTimestamp(
   isoDate: string,
   timestampFormat: TimestampFormat,
   locale?: string,
+  includeSeconds = false,
 ): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
-  return getTimestampFormatter(timestampFormat, false, "UTC", locale).format(wallClockAsUtc(date));
+  return getTimestampFormatter(timestampFormat, includeSeconds, "UTC", locale).format(
+    wallClockAsUtc(date),
+  );
 }
 
 const dateTimeFormatterCache = new Map<TimestampFormat, Intl.DateTimeFormat>();

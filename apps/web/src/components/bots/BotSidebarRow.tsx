@@ -5,12 +5,13 @@ import { HomeIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import type { BotActivity } from "~/state/bots";
 import { formatCompactRelativeTime } from "../../timestampFormat";
+import { needsOwner } from "../swarm/liveSwarm.logic";
 import { BotAvatar } from "./BotAvatar";
 import { taskTitle } from "./BotConversation.logic";
 import { botToneStyle } from "./BotMessage";
 import { botLine } from "./botRecipes";
 import { BotMasterTag, BotStatusMark } from "./BotStatus";
-import { classifyBotStatus, compactBotPreviewText } from "./BotStatus.logic";
+import { classifyBotStatus, compactBotPreviewText, waitsForOwner } from "./BotStatus.logic";
 
 const rowClassName =
   "relative flex w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-lg px-(--sidebar-row-content-inset) py-2 text-left outline-hidden transition-colors duration-150 not-data-active:hover:bg-sidebar-row-hover/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none";
@@ -97,7 +98,7 @@ export function BotSidebarRow({
   const gt = useGT();
   const messages = useMessages();
   const status = archived || !statusKnown ? "idle" : classifyBotStatus(activity);
-  const attention = status === "approval" || status === "answer";
+  const attention = waitsForOwner(status);
   const working = status === "working";
   const latest = activity?.latest ?? null;
   const failed = status === "idle" && latest?.status === "failed";
@@ -112,7 +113,13 @@ export function BotSidebarRow({
     );
   };
   const subject = attention ? (activity?.pending ?? null) : working ? runningTask() : latest;
-  const subjectText = subject === null ? null : compactBotPreviewText(taskTitle(subject, allTasks));
+  const swarm = activity?.swarm ?? null;
+  const subjectText =
+    subject !== null
+      ? compactBotPreviewText(taskTitle(subject, allTasks))
+      : swarm !== null && (working || (attention && needsOwner(swarm.phase)))
+        ? swarm.title
+        : null;
   const fromOwner =
     subject !== null &&
     subject.kind !== "review" &&
@@ -123,11 +130,13 @@ export function BotSidebarRow({
       ? gt({ context: "bot sidebar row status" })`Needs approval`
       : status === "answer"
         ? gt({ context: "bot sidebar row status" })`Answer needed`
-        : working
-          ? gt({ context: "bot sidebar row status" })`Working`
-          : failed
-            ? gt({ context: "bot sidebar row status" })`Failed`
-            : null;
+        : status === "stuck"
+          ? gt({ context: "state of a swarm that cannot go on alone" })`Stuck`
+          : working
+            ? gt({ context: "bot sidebar row status" })`Working`
+            : failed
+              ? gt({ context: "bot sidebar row status" })`Failed`
+              : null;
   const at = latest?.completedAt ?? latest?.startedAt ?? latest?.createdAt ?? null;
   const label = [
     archived ? gt`${{ bot: bot.name }} (archived)` : bot.name,
@@ -207,7 +216,7 @@ export function BotSidebarRow({
               <>
                 <span
                   className={
-                    status === "approval"
+                    status === "approval" || status === "stuck"
                       ? "text-warning-foreground"
                       : failed
                         ? "text-error-foreground"

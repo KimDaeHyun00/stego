@@ -1,4 +1,4 @@
-import type { Bot, BotTask, OrchestrationV2Run } from "@stego-dev/contracts";
+import type { Bot, BotTask, LiveSwarm, OrchestrationV2Run } from "@stego-dev/contracts";
 import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
 
 import type { BotOutgoing } from "~/state/bots";
@@ -15,7 +15,8 @@ export type BotExchange = {
 
 type BotConversationItem =
   | { readonly type: "exchange"; readonly at: string; readonly exchange: BotExchange }
-  | { readonly type: "orphan-review"; readonly at: string; readonly review: BotTask };
+  | { readonly type: "orphan-review"; readonly at: string; readonly review: BotTask }
+  | { readonly type: "swarm"; readonly at: string; readonly swarm: LiveSwarm };
 
 export type BotConversationDay = {
   readonly key: string;
@@ -137,6 +138,25 @@ export function buildBotConversation(
     else items.splice(index, 0, item);
   }
   return { items, waiting, starting };
+}
+
+/**
+ * The same conversation with each swarm where it began. A swarm changes many times a minute, so it
+ * joins here and not while the exchanges are built: those stay the same objects.
+ */
+export function withSwarms(
+  items: ReadonlyArray<BotConversationItem>,
+  swarms: ReadonlyArray<LiveSwarm>,
+): ReadonlyArray<BotConversationItem> {
+  if (swarms.length === 0) return items;
+  const merged = [...items];
+  for (const swarm of swarms) {
+    const index = merged.findIndex((item) => item.at > swarm.createdAt);
+    const item = { type: "swarm" as const, at: swarm.createdAt, swarm };
+    if (index === -1) merged.push(item);
+    else merged.splice(index, 0, item);
+  }
+  return merged;
 }
 
 export function groupByDay(

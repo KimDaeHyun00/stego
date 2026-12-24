@@ -92,7 +92,11 @@ export type T3McpToolSummaryAction =
   | "device"
   | "html-preview"
   | "html-render"
-  | "send-to-user";
+  | "send-to-user"
+  | "bots"
+  | "bot-send"
+  | "swarm"
+  | "swarm-post";
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -491,6 +495,18 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
+  bot_list: tool(["List", "Listing", "Listed", "the team's bots"], "bots"),
+  bot_send: tool(["Hand", "Handing", "Handed", "work to a bot"], "bot-send"),
+  bot_tasks: tool(["Check", "Checking", "Checked", "the bots' work"], "bots"),
+  swarm_start: tool(["Start", "Starting", "Started", "a swarm"], "swarm"),
+  swarm_post: tool(["Post", "Posting", "Posted", "on the swarm's board"], "swarm-post"),
+  swarm_read: tool(["Read", "Reading", "Read", "the swarm's board"], "swarm"),
+  swarm_status: tool(["Check", "Checking", "Checked", "the swarm"], "swarm"),
+  swarm_task: tool(["Update", "Updating", "Updated", "a swarm task"], "swarm"),
+  swarm_plan: tool(["Plan", "Planning", "Planned", "the swarm"], "swarm"),
+  swarm_add: tool(["Bring in", "Bringing in", "Brought in", "swarm members"], "swarm"),
+  swarm_member: tool(["Direct", "Directing", "Directed", "swarm members"], "swarm"),
+  swarm_finish: tool(["Finish", "Finishing", "Finished", "the swarm"], "swarm"),
 };
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));

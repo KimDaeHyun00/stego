@@ -19,9 +19,15 @@
     padding-inline-start: 0.75rem;
   }
 
-  [data-inline-prompt] .text-placeholder {
+  [data-inline-prompt] .text-placeholder,
+  [data-inline-prompt] textarea::placeholder {
     overflow: hidden;
     white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  /* A placeholder takes its ellipsis from the field around it. */
+  [data-inline-prompt] textarea:placeholder-shown {
     text-overflow: ellipsis;
   }
 
