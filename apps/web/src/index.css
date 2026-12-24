@@ -970,6 +970,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     var(--app-scrollbar-width) 100%;
 }
 
+/* The same at the other end: words fade out before they reach the composer below them. */
+@utility composer-scroll-fade {
+  mask-image:
+    linear-gradient(to top, transparent 0%, rgb(0 0 0 / 30%) 24%, rgb(0 0 0 / 82%) 62%, black 100%),
+    linear-gradient(black, black), linear-gradient(black, black);
+  mask-position: bottom, top, right;
+  mask-repeat: no-repeat;
+  mask-size:
+    100% calc(2rem + 1px),
+    100% calc(100% - 2rem),
+    var(--app-scrollbar-width) 100%;
+}
+
 /* Virtualizers own their native scroll element, so they cannot use ScrollArea's
    viewport fade. Keep the scrollbar lane opaque while sharing the same fade
    contract across those lists. */

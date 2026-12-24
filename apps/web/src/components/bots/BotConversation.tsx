@@ -285,7 +285,7 @@ export function BotConversation({
           scrollRef.current = node;
           return node === null ? undefined : enableMotionAfterPaint(node);
         }}
-        className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 sm:px-5 [overflow-anchor:none]"
+        className="composer-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 sm:px-5 [overflow-anchor:none]"
         onWheel={(event) => {
           if (event.deltaY < 0) smoothUntilRef.current = 0;
         }}
@@ -318,11 +318,12 @@ export function BotConversation({
       >
         <div
           ref={contentRef}
-          className="@container/conversation mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-6 pt-4 pb-6"
+          // A reply's actions hang below it, into the gap and into the room above the composer.
+          className="@container/conversation mx-auto flex w-full max-w-(--chat-content-max-width) flex-col gap-9 pt-4 pb-14"
         >
           {firstShown === 0 ? children : null}
           {groupByDay(visibleItems).map((day) => (
-            <section key={day.key} className="flex min-w-0 flex-col gap-6">
+            <section key={day.key} className="flex min-w-0 flex-col gap-9">
               <DayHeading at={day.at} />
               {day.items.map((item) => {
                 if (item.type === "orphan-review") {
