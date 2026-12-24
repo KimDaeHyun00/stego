@@ -157,7 +157,13 @@ export function ThreadHandoffRow(props: {
       endpoints={endpoints}
       iconColor={color}
       surfaceColor={props.surfaceColor}
-      label={gt`Context handoff`}
+      label={
+        item.leftUsedPercent === undefined
+          ? gt`Context handoff`
+          : item.leftUsedPercent >= 100
+            ? gt`Usage limit reached`
+            : gt`Usage at ${{ percent: item.leftUsedPercent }}%`
+      }
       failed={item.status === "failed"}
     />
   );

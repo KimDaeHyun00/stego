@@ -2210,6 +2210,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     toProviderInstanceId: ProviderInstanceId,
     fromModelSelections: Schema.optional(Schema.Array(ModelSelection)),
     toModel: Schema.optional(Schema.String),
+    /** How full the account was that a pool or a failover left; 100 when its provider refused it. */
+    leftUsedPercent: Schema.optional(NonNegativeInt),
     strategy: Schema.Literals([
       "delta_since_target_last_seen",
       "fork_delta_summary",
@@ -3265,6 +3267,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     toProviderInstanceId: ProviderInstanceId,
     fromModelSelections: Schema.optional(Schema.Array(ModelSelection)),
     toModel: Schema.optional(Schema.String),
+    /** How full the account was that a pool or a failover left; 100 when its provider refused it. */
+    leftUsedPercent: Schema.optional(NonNegativeInt),
     strategy: Schema.Literals([
       "delta_since_target_last_seen",
       "fork_delta_summary",

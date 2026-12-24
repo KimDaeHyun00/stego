@@ -378,6 +378,7 @@ impl PoolEngine {
         // Sticky affinity: keep the thread on its account while eligible —
         // rotating every request would destroy provider-side prompt caches.
         let mut reason = SelectionReason::Policy;
+        let mut left_used_fraction = None;
         let chosen: Account = if pool.sticky_thread {
             let affinity_hit = self.affinity.get(thread_id).cloned();
             if let Some(entry) = &affinity_hit {
@@ -386,6 +387,17 @@ impl PoolEngine {
                     acc.clone()
                 } else {
                     reason = SelectionReason::AffinityReassigned;
+                    // An account switched off or taken out of the pool was not left for its usage.
+                    left_used_fraction = members
+                        .iter()
+                        .find(|a| a.id == entry.account_id && a.enabled)
+                        .map(|a| {
+                            if self.cooldowns.contains_key(&a.id) {
+                                1.0
+                            } else {
+                                self.effective_fraction_for_model(&a.id, model)
+                            }
+                        });
                     self.pick_by_policy(&pool, &eligible, pool_id, model, now_ms)
                 }
             } else {
@@ -415,6 +427,7 @@ impl PoolEngine {
             thread_id: thread_id.to_string(),
             account_id: chosen.id,
             reason,
+            left_used_fraction,
         })
     }
 
@@ -634,7 +647,8 @@ mod tests {
     fn affinity_reassigned_when_account_exhausted() {
         let mut e = engine_with(SelectionPolicy::LeastUsed);
         let first = e.select("p1", "t1", 1_000).unwrap();
-        e.report_usage(usage(&first.account_id.clone(), 1.0, None));
+        assert_eq!(first.left_used_fraction, None);
+        e.report_usage(usage(&first.account_id.clone(), 0.96, None));
         for id in ["a", "b", "c"] {
             if id != first.account_id {
                 e.report_usage(usage(id, 0.2, None));
@@ -643,6 +657,11 @@ mod tests {
         let second = e.select("p1", "t1", 2_000).unwrap();
         assert_ne!(second.account_id, first.account_id);
         assert_eq!(second.reason, SelectionReason::AffinityReassigned);
+        assert_eq!(second.left_used_fraction, Some(0.96));
+
+        e.report_rate_limited(&second.account_id, CooldownKind::Quota, Some(90_000), 3_000);
+        let third = e.select("p1", "t1", 4_000).unwrap();
+        assert_eq!(third.left_used_fraction, Some(1.0));
     }
 
     #[test]

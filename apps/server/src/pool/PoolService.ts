@@ -306,6 +306,14 @@ export class PoolService extends Context.Service<
     /** Release an active in-flight turn lease once the turn finishes or aborts. */
     readonly releaseTurn?: (input: { readonly threadId: string }) => Effect.Effect<void>;
 
+    /**
+     * How full, in percent, the account was that this thread was last moved off; 100 when its
+     * provider refused it. Told once, to whoever writes the move into the thread.
+     */
+    readonly takeLeftUsedPercent?: (input: {
+      readonly threadId: string;
+    }) => Effect.Effect<number | undefined>;
+
     /** Quota wall hit on an instance: cool it down in every pool that holds it. */
     readonly reportUsageLimit: (input: {
       readonly instanceId: ProviderInstanceId;
@@ -407,6 +415,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
   const dirtyRef = yield* Ref.make(false);
   const configuredRef = yield* Ref.make(false);
   const poolMembersRef = yield* Ref.make<ReadonlySet<string>>(new Set());
+  const leftUsedPercentRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
   const saveRequests = yield* Queue.unbounded<void>();
 
   const requestSave = Ref.set(dirtyRef, true).pipe(
@@ -695,11 +704,24 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
       new Set(deriveDaemonConfig(settings).accounts.map((account) => account.id)),
     );
     yield* requestSave;
+    const { leftUsedFraction } = selection;
+    if (leftUsedFraction !== undefined) {
+      yield* Ref.update(leftUsedPercentRef, (left) =>
+        new Map(left).set(input.threadId, Math.min(100, Math.round(leftUsedFraction * 100))),
+      );
+    }
     return {
       instanceId: ProviderInstanceId.make(selection.accountId),
       reason: selection.reason,
     };
   });
+
+  const takeLeftUsedPercent = (input: { readonly threadId: string }) =>
+    Ref.modify(leftUsedPercentRef, (left) => {
+      const rest = new Map(left);
+      rest.delete(input.threadId);
+      return [left.get(input.threadId), rest] as const;
+    });
 
   const acquireTurn = Effect.fn("pool.PoolService.acquireTurn")(function* (input: {
     readonly instanceId: ProviderInstanceId;
@@ -809,6 +831,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
   const releaseAffinity = Effect.fn("pool.PoolService.releaseAffinity")(function* (input: {
     readonly threadId: string;
   }) {
+    yield* takeLeftUsedPercent(input);
     yield* client.releaseAffinity(input.threadId).pipe(
       Effect.andThen(requestSave),
       Effect.catch((error) =>
@@ -821,6 +844,7 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     resolveInstance,
     acquireTurn,
     releaseTurn,
+    takeLeftUsedPercent,
     reportUsageLimit,
     reportRpmLimit,
     reportSuccess,

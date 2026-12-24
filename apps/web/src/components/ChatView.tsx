@@ -126,7 +126,7 @@ import {
   threadSupportsProviderHandoff,
 } from "@stego-dev/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@stego-dev/client-runtime/handoff";
-import { HandoffRow } from "./chat/V2LifecycleRow";
+import { PendingHandoffRow } from "./chat/V2LifecycleRow";
 import {
   codexFeedbackMessage,
   deriveWorkspaceMutationId,
@@ -3633,11 +3633,15 @@ export default function ChatView(props: ChatViewProps) {
       <>
         {pendingHandoff === null ? null : (
           <div className="chat-content-lane">
-            <HandoffRow
+            <PendingHandoffRow
               environmentId={environmentId}
-              endpoints={pendingHandoff}
+              to={pendingHandoff.to}
               providers={providerStatuses}
-              pending
+              onChange={() => composerRef.current?.openModelPicker()}
+              onCancel={() => {
+                const [{ instanceId, model, poolId }] = pendingHandoff.from;
+                onProviderModelSelectStable(instanceId, model, { poolId });
+              }}
             />
           </div>
         )}

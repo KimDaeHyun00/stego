@@ -335,6 +335,29 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)(
       );
     });
 
+    it.live("tells once how full the account was that a thread was moved off", () => {
+      const session = { id: "five_hour", kind: "session", label: "5h", usedPercent: 10 } as const;
+      let windows: ReadonlyArray<ServerProviderUsageWindow> = [session];
+      const getProviders = Effect.sync(() => [
+        {
+          instanceId: instanceDefault,
+          driver: claude,
+          usageLimits: { checkedAt: "2026-12-17T00:00:00.000Z", windows },
+        } as ServerProvider,
+      ]);
+      const turn = { poolId, threadId: "thread-moving" };
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const pools = yield* PoolService.PoolService;
+          assert.equal((yield* pools.resolveInstance(turn)).instanceId, instanceDefault);
+          windows = [{ ...session, usedPercent: 97 }];
+          assert.equal((yield* pools.resolveInstance(turn)).instanceId, instanceWork);
+          assert.equal(yield* pools.takeLeftUsedPercent!(turn), 97);
+          assert.isUndefined(yield* pools.takeLeftUsedPercent!(turn));
+        }).pipe(Effect.provide(layerPoolService(baseSettings, getProviders))),
+      );
+    });
+
     it.live("fails with ProviderPoolError for an unknown pool", () =>
       Effect.scoped(
         Effect.gen(function* () {

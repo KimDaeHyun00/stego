@@ -195,7 +195,13 @@ export function ThreadHandoffRow(props: {
     <ThreadHandoffDivider
       environmentId={props.environmentId}
       endpoints={endpoints}
-      label={m(msg("Context handoff"))}
+      label={m(
+        item.leftUsedPercent === undefined
+          ? msg("Context handoff")
+          : item.leftUsedPercent >= 100
+            ? msg("Usage limit reached")
+            : msg`Usage at ${{ percent: item.leftUsedPercent }}%`,
+      )}
       failed={item.status === "failed"}
     />
   );

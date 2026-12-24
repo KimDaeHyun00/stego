@@ -1,5 +1,6 @@
 import {
   ProviderInstanceId,
+  ProviderPoolId,
   RunId,
   type OrchestrationV2ThreadProjection,
   type ServerProvider,
@@ -48,6 +49,19 @@ describe("pending context handoff", () => {
     ).toBe("second");
     expect(resolvePendingHandoff(projection, { instanceId: from, model: "source" }, [])).toBeNull();
     expect(resolvePendingHandoff(projection, { instanceId: from, model: "other" }, [])).toBeNull();
+  });
+
+  it("stays away while a pool picks among its own accounts", () => {
+    const poolId = ProviderPoolId.make("team");
+    const pooled = {
+      ...projection,
+      runs: projection.runs.map((run) => ({
+        ...run,
+        modelSelection: { ...run.modelSelection, poolId },
+      })),
+    };
+    expect(resolvePendingHandoff(pooled, { instanceId: to, model: "a", poolId }, [])).toBeNull();
+    expect(resolvePendingHandoff(pooled, { instanceId: to, model: "a" }, [])).not.toBeNull();
   });
 });
 

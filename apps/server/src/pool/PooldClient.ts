@@ -121,6 +121,7 @@ export const Selection = Schema.Struct({
   threadId: Schema.String,
   accountId: Schema.String,
   reason: SelectionReason,
+  leftUsedFraction: Schema.optional(Schema.Number),
 });
 export type Selection = typeof Selection.Type;
 

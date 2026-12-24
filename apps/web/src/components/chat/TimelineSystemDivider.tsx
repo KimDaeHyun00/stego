@@ -1,11 +1,11 @@
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 export function TimelineSystemDivider(props: {
-  readonly label: string;
+  readonly label: ReactNode;
   readonly detail?: ReactNode | null;
   readonly tone?: "neutral" | "danger";
   readonly icon?: LucideIcon;
@@ -13,6 +13,7 @@ export function TimelineSystemDivider(props: {
   readonly wrapDetail?: boolean;
   readonly actionLabel?: string;
   readonly onAction?: () => void;
+  readonly onContextMenu?: MouseEventHandler<HTMLElement>;
 }) {
   const Icon = props.icon;
   const content = (
@@ -44,6 +45,7 @@ export function TimelineSystemDivider(props: {
 
   return (
     <div
+      onContextMenu={props.onContextMenu}
       className={cn(
         "flex min-w-0 items-center gap-2 py-2 text-2xs text-muted-foreground",
         props.tone === "danger" && "text-destructive",

@@ -1,5 +1,6 @@
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { runStopReasonLabel } from "@stego-dev/client-runtime/contract-labels";
+import { openContextMenu } from "~/contextMenuActions";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@stego-dev/client-runtime/state/subagentRuntime";
@@ -113,6 +114,7 @@ export function V2LifecycleRow(props: {
       <EnvironmentHandoffRow
         environmentId={props.environmentId}
         endpoints={resolveHandoffEndpoints(item, props.runs)}
+        leftUsedPercent={item.leftUsedPercent}
         failed={item.status === "failed"}
       />
     );
@@ -613,6 +615,7 @@ function EnvironmentHandoffRow({
 }: {
   readonly environmentId: EnvironmentId;
   readonly endpoints: HandoffEndpoints;
+  readonly leftUsedPercent: number | undefined;
   readonly failed: boolean;
 }) {
   const providers =
@@ -650,21 +653,78 @@ export function ModelSwitchRow(props: {
   );
 }
 
-export function HandoffRow(props: {
+function useHandoffEntries(
+  environmentId: EnvironmentId,
+  providers: ReadonlyArray<ServerProvider>,
+): ReadonlyArray<ProviderInstanceEntry> {
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const derived = deriveProviderInstanceEntries(providers);
+  return settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
+}
+
+/** Another AI is picked, and the next message moves the thread to it. Words and way back: Orca (MIT). */
+export function PendingHandoffRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly to: ModelSelection;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly onChange: () => void;
+  readonly onCancel: () => void;
+}) {
+  const gt = useGT();
+  const entries = useHandoffEntries(props.environmentId, props.providers);
+  return (
+    <TimelineSystemDivider
+      label={
+        <span className="inline-flex items-center gap-1.5">
+          <T>
+            Switches to{" "}
+            <Var>
+              <HandoffEndpoint
+                entries={entries}
+                instanceId={props.to.instanceId}
+                model={props.to.model}
+              />
+            </Var>{" "}
+            for your next message
+          </T>
+        </span>
+      }
+      icon={ArrowRightLeftIcon}
+      detail={
+        <InlineButton onClick={props.onCancel}>
+          <T>Cancel</T>
+        </InlineButton>
+      }
+      onContextMenu={(event) =>
+        openContextMenu(event, [
+          { label: gt`Change the model`, run: props.onChange },
+          { label: gt`Cancel`, run: props.onCancel },
+        ])
+      }
+    />
+  );
+}
+
+function HandoffRow(props: {
   readonly environmentId: EnvironmentId;
   readonly endpoints: HandoffEndpoints;
   readonly providers: ReadonlyArray<ServerProvider>;
-  readonly pending?: boolean;
-  readonly failed?: boolean;
+  readonly leftUsedPercent: number | undefined;
+  readonly failed: boolean;
 }) {
   const gt = useGT();
+  const { leftUsedPercent } = props;
   const { from: fromEndpoints, to } = props.endpoints;
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
-  const derived = deriveProviderInstanceEntries(props.providers);
-  const entries = settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
+  const entries = useHandoffEntries(props.environmentId, props.providers);
   return (
     <TimelineSystemDivider
-      label={props.pending ? gt`Context handoff pending` : gt`Context handoff`}
+      label={
+        leftUsedPercent === undefined
+          ? gt`Context handoff`
+          : leftUsedPercent >= 100
+            ? gt`Usage limit reached`
+            : gt`Usage at ${{ percent: leftUsedPercent }}%`
+      }
       icon={ArrowRightLeftIcon}
       showDetailSeparator={false}
       tone={props.failed ? "danger" : "neutral"}

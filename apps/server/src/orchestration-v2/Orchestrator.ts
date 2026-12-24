@@ -1807,6 +1807,25 @@ const releasePoolTurn = (threadId: string) =>
     ),
   );
 
+/** How full the account was that a pool moved this thread off, if these runs were on that pool. */
+const takePoolLeftUsedPercent = Effect.fn("orchestrationV2.takePoolLeftUsedPercent")(
+  function* (input: {
+    readonly threadId: string;
+    readonly fromRuns: ReadonlyArray<Pick<OrchestrationV2Run, "modelSelection">>;
+    readonly to: ModelSelection;
+  }) {
+    const { poolId } = input.to;
+    if (poolId === undefined) return;
+    const poolService = yield* Effect.serviceOption(PoolService.PoolService);
+    if (Option.isNone(poolService)) return;
+    // Taken even when no row tells it, or it would wait for a later move with another reason.
+    const percent = yield* (
+      poolService.value.takeLeftUsedPercent?.({ threadId: input.threadId }) ?? Effect.void
+    );
+    return input.fromRuns.at(-1)?.modelSelection.poolId === poolId ? percent : undefined;
+  },
+);
+
 const resolvePoolModelSelection = Effect.fn("orchestrationV2.resolvePoolModelSelection")(
   function* (input: { readonly modelSelection: ModelSelection; readonly threadId: string }) {
     const poolId = input.modelSelection.poolId;
@@ -3489,6 +3508,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
         ...(activeHandoff === null ? modelSwitchSince(projection, queuedRun.modelSelection) : {}),
       };
+      const leftUsedPercent = yield* takePoolLeftUsedPercent({
+        threadId,
+        fromRuns: coveredRuns,
+        to: queuedRun.modelSelection,
+      });
       const handoffTurnItem: OrchestrationV2TurnItem | null =
         activeHandoff === null
           ? null
@@ -3527,6 +3551,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ).values(),
               ),
               toModel: queuedRun.modelSelection.model,
+              ...(leftUsedPercent === undefined ? {} : { leftUsedPercent }),
               strategy: activeHandoff.strategy,
               summary: activeHandoff.summaryText,
             };
@@ -7783,6 +7808,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const coveredRuns = input.projection.runs.filter(
         (run) => run.ordinal >= covered.from && run.ordinal <= covered.to,
       );
+      const leftUsedPercent = yield* takePoolLeftUsedPercent({
+        threadId: input.command.threadId,
+        fromRuns: coveredRuns,
+        to: input.modelSelection,
+      });
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: input.command.threadId,
@@ -7825,6 +7855,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ).values(),
           ),
           toModel: input.modelSelection.model,
+          ...(leftUsedPercent === undefined ? {} : { leftUsedPercent }),
           strategy: restartHandoff.strategy,
           summary: restartHandoff.summaryText,
         },
@@ -10470,6 +10501,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ]),
       ).values(),
     );
+    const poolLeftUsedPercent = yield* takePoolLeftUsedPercent({
+      threadId: command.threadId,
+      fromRuns: providerSwitchCoveredRuns,
+      to: modelSelection,
+    });
+    // The row of a fork or a merge has its own reason, so a failover keeps its notice beside it.
+    const rowTellsSwitch = activeHandoff !== null && activeHandoff === providerSwitchHandoff;
+    const leftUsedPercent = !rowTellsSwitch
+      ? undefined
+      : poolFailoverNotice === undefined
+        ? poolLeftUsedPercent
+        : 100;
     const handoffTurnItem: OrchestrationV2TurnItem | null =
       activeHandoff === null
         ? null
@@ -10508,6 +10551,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             toProviderInstanceId: modelSelection.instanceId,
             fromModelSelections: handoffFromModelSelections,
             toModel: modelSelection.model,
+            ...(leftUsedPercent === undefined ? {} : { leftUsedPercent }),
             strategy: activeHandoff.strategy,
             summary: activeHandoff.summaryText,
           };
@@ -10774,7 +10818,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* notificationTasks(command.threadId, message, projection.subagents),
       ),
     });
-    if (poolFailoverNotice !== undefined) {
+    // The switch's row tells the same; without one the new account resumed the provider's own thread.
+    if (poolFailoverNotice !== undefined && !rowTellsSwitch) {
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,

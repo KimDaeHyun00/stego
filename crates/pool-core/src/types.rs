@@ -139,6 +139,9 @@ pub struct Selection {
     pub thread_id: ThreadId,
     pub account_id: AccountId,
     pub reason: SelectionReason,
+    /// On `AffinityReassigned`: how full the account the thread left was, 1.0 while it cools down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_used_fraction: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
