@@ -1,3 +1,5 @@
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -18,6 +20,47 @@ export const MIN_TRIM_INTERVAL_MS = 5_000;
 export const MAX_BUSY_TRIM_INTERVAL_MS = 120_000;
 
 const DEFAULT_MONITOR_POLL_INTERVAL_MS = 5_000;
+const DEFAULT_IDLE_MONITOR_POLL_INTERVAL_MS = 30_000;
+const IDLE_BACKOFF_CALM_POLLS = 3;
+const CALM_FREE_MEMORY_BYTES = 2 * 1024 ** 3;
+const CALM_FREE_MEMORY_RATIO = 0.1;
+const LAUNCHER_STRIP_EXPOSE_GC_ENV = "STEGO_LAUNCHER_STRIP_EXPOSE_GC";
+
+/**
+ * Strips the `--expose-gc` token injected by `serviceLauncher.ts` for single-executable
+ * servers once V8 has already enabled `globalThis.gc`, so child agents, MCP servers, and
+ * terminals never inherit it via `NODE_OPTIONS`.
+ */
+function stripLauncherInjectedExposeGcNodeOption(env: NodeJS.ProcessEnv = process.env): void {
+  if (env[LAUNCHER_STRIP_EXPOSE_GC_ENV] !== "1") return;
+  delete env[LAUNCHER_STRIP_EXPOSE_GC_ENV];
+  const current = env.NODE_OPTIONS;
+  if (current === undefined) return;
+  const tokens = current.trim().split(/\s+/u).filter(Boolean);
+  const index = tokens.indexOf("--expose-gc");
+  if (index === -1) return;
+  tokens.splice(index, 1);
+  if (tokens.length === 0) {
+    delete env.NODE_OPTIONS;
+  } else {
+    env.NODE_OPTIONS = tokens.join(" ");
+  }
+}
+
+stripLauncherInjectedExposeGcNodeOption();
+
+function isCalmForIdleBackoff(pressure: HostPressureDetails): boolean {
+  if (pressure.hold || pressure.memoryHold || pressure.cpuHold) {
+    return false;
+  }
+  if (pressure.totalBytes <= 0) {
+    return true;
+  }
+  return (
+    pressure.freeBytes >= CALM_FREE_MEMORY_BYTES && pressure.freeRatio >= CALM_FREE_MEMORY_RATIO
+  );
+}
+
 const DEFAULT_PERIODIC_IDLE_INTERVAL_MS = 5 * 60_000;
 
 export function computeNextTrimCooldownMs(lastPauseMs: number): number {
@@ -63,6 +106,13 @@ export interface TrimReport {
 export interface MemoryPressureTrimmerShape {
   readonly trimOnce: (request: TrimRequest) => Effect.Effect<TrimReport>;
   readonly getLastReport: Effect.Effect<TrimReport | null>;
+  readonly registerBeforeTrimHook: (
+    name: string,
+    hook: (input: {
+      readonly reason: TrimReason;
+      readonly aggressive: boolean;
+    }) => Effect.Effect<void>,
+  ) => Effect.Effect<() => void>;
 }
 
 export class MemoryPressureTrimmer extends Context.Service<
@@ -72,6 +122,8 @@ export class MemoryPressureTrimmer extends Context.Service<
 
 export interface MemoryPressureTrimmerOptions {
   readonly pollIntervalMs?: number;
+  /** Backoff poll interval used once consecutive calm polls confirm the host is idle and unpressured. */
+  readonly idlePollIntervalMs?: number;
   readonly periodicIdleIntervalMs?: number;
   readonly startMonitor?: boolean;
   readonly readPressureDetails?: () => HostPressureDetails;
@@ -104,6 +156,7 @@ export const layerWithOptions = (
   Layer.effect(
     MemoryPressureTrimmer,
     Effect.gen(function* () {
+      stripLauncherInjectedExposeGcNodeOption(yield* HostProcess.Environment);
       const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const readPressure = options.readPressureDetails ?? readHostPressureDetails;
       const notifyRecheck = options.notifyRecheck ?? notifyHostPressureRecheck;
@@ -111,6 +164,15 @@ export const layerWithOptions = (
       const pollIntervalMs = Math.max(
         1,
         Math.floor(options.pollIntervalMs ?? DEFAULT_MONITOR_POLL_INTERVAL_MS),
+      );
+      const idlePollIntervalMs = Math.max(
+        pollIntervalMs,
+        Math.floor(
+          options.idlePollIntervalMs ??
+            (options.pollIntervalMs === undefined
+              ? DEFAULT_IDLE_MONITOR_POLL_INTERVAL_MS
+              : pollIntervalMs),
+        ),
       );
       const periodicIdleIntervalMs = Math.max(
         1,
@@ -123,6 +185,29 @@ export const layerWithOptions = (
         lastCooldownMs: 0,
         lastReport: null,
       });
+      const registeredHooks = new Map<
+        number,
+        {
+          readonly name: string;
+          readonly run: (input: {
+            readonly reason: TrimReason;
+            readonly aggressive: boolean;
+          }) => Effect.Effect<void>;
+        }
+      >();
+      let nextHookId = 1;
+
+      const registerBeforeTrimHook: MemoryPressureTrimmerShape["registerBeforeTrimHook"] = (
+        name,
+        hook,
+      ) =>
+        Effect.sync(() => {
+          const id = nextHookId++;
+          registeredHooks.set(id, { name, run: hook });
+          return () => {
+            registeredHooks.delete(id);
+          };
+        });
 
       const resolveGc = (): (() => void) | undefined => {
         if (options.gc === null) return undefined;
@@ -200,13 +285,31 @@ export const layerWithOptions = (
           const before = readPressure();
 
           // Always drop references to settled sessions/caches before running GC so the collector can reclaim them.
+          const hookInput = { reason: request.reason, aggressive } as const;
           if (options.onBeforeTrim !== undefined) {
-            yield* options.onBeforeTrim({ reason: request.reason, aggressive }).pipe(
-              Effect.catchCause((cause) =>
-                Effect.logWarning("orchestration-v2.memory-pressure-trimmer.before-hook-failed", {
-                  reason: request.reason,
-                  cause,
-                }),
+            const onBeforeTrim = options.onBeforeTrim;
+            yield* Effect.suspend(() => onBeforeTrim(hookInput)).pipe(
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                (cause) =>
+                  Effect.logWarning("orchestration-v2.memory-pressure-trimmer.before-hook-failed", {
+                    reason: request.reason,
+                    cause,
+                  }),
+              ),
+            );
+          }
+          const hooksSnapshot = Array.from(registeredHooks.values());
+          for (const entry of hooksSnapshot) {
+            yield* Effect.suspend(() => entry.run(hookInput)).pipe(
+              Effect.catchCauseIf(
+                (cause) => !Cause.hasInterruptsOnly(cause),
+                (cause) =>
+                  Effect.logWarning("orchestration-v2.memory-pressure-trimmer.before-hook-failed", {
+                    hook: entry.name,
+                    reason: request.reason,
+                    cause,
+                  }),
               ),
             );
           }
@@ -220,11 +323,16 @@ export const layerWithOptions = (
                     ...(request.minIdleMs === undefined ? {} : { minIdleMs: request.minIdleMs }),
                   })
                   .pipe(
-                    Effect.catchCause((cause) =>
-                      Effect.logWarning("orchestration-v2.memory-pressure-trimmer.release-failed", {
-                        reason: request.reason,
-                        cause,
-                      }).pipe(Effect.as(EMPTY_RELEASE_RESULT)),
+                    Effect.catchCauseIf(
+                      (cause) => !Cause.hasInterruptsOnly(cause),
+                      (cause) =>
+                        Effect.logWarning(
+                          "orchestration-v2.memory-pressure-trimmer.release-failed",
+                          {
+                            reason: request.reason,
+                            cause,
+                          },
+                        ).pipe(Effect.as(EMPTY_RELEASE_RESULT)),
                     ),
                   );
 
@@ -300,21 +408,45 @@ export const layerWithOptions = (
       if (options.startMonitor !== false) {
         yield* forkParked(
           Effect.gen(function* () {
-            let prevHold = false;
+            let prevMemoryHold = false;
             let lastPeriodicAtMs = yield* Clock.currentTimeMillis;
+            let consecutiveCalmPolls = 0;
+            let nextSleepMs = pollIntervalMs;
             while (true) {
-              yield* Effect.sleep(Duration.millis(pollIntervalMs));
-              const nextHold = readPressure().hold;
+              yield* Effect.sleep(Duration.millis(nextSleepMs));
+              const pressure = readPressure();
+              const nextMemoryHold = pressure.memoryHold;
               const nowMs = yield* Clock.currentTimeMillis;
-              if (!prevHold && nextHold) {
+              if (!prevMemoryHold && nextMemoryHold) {
                 yield* trimOnce({ reason: "memory_pressure", aggressive: true });
-              } else if (!nextHold && nowMs - lastPeriodicAtMs >= periodicIdleIntervalMs) {
+              } else if (
+                !pressure.hold &&
+                !nextMemoryHold &&
+                nowMs - lastPeriodicAtMs >= periodicIdleIntervalMs
+              ) {
                 const report = yield* trimOnce({ reason: "periodic_idle", aggressive: false });
                 if (report.executed) {
                   lastPeriodicAtMs = nowMs;
                 }
               }
-              prevHold = nextHold;
+              prevMemoryHold = nextMemoryHold;
+
+              if (idlePollIntervalMs > pollIntervalMs && isCalmForIdleBackoff(pressure)) {
+                consecutiveCalmPolls += 1;
+              } else {
+                consecutiveCalmPolls = 0;
+              }
+
+              if (consecutiveCalmPolls >= IDLE_BACKOFF_CALM_POLLS) {
+                const elapsedSincePeriodicMs = Math.max(0, nowMs - lastPeriodicAtMs);
+                const remainingUntilPeriodicMs = Math.max(
+                  pollIntervalMs,
+                  periodicIdleIntervalMs - elapsedSincePeriodicMs,
+                );
+                nextSleepMs = Math.min(idlePollIntervalMs, remainingUntilPeriodicMs);
+              } else {
+                nextSleepMs = pollIntervalMs;
+              }
             }
           }),
         );
@@ -323,6 +455,7 @@ export const layerWithOptions = (
       return MemoryPressureTrimmer.of({
         trimOnce,
         getLastReport: Ref.get(state).pipe(Effect.map((current) => current.lastReport)),
+        registerBeforeTrimHook,
       });
     }),
   );

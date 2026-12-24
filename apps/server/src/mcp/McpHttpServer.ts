@@ -329,8 +329,25 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   { status: 403, headers: { "cache-control": "no-store" } },
 );
 
-// Unanswered by then, the request goes on with forge tools listed, as when the lookup fails.
-const FORGE_LOOKUP_WAIT = Duration.seconds(1);
+// Unanswered by then, tools/list goes on with forge tools listed, as when the lookup fails.
+const FORGE_TOOLS_LIST_WAIT = Duration.millis(250);
+const FORGE_CACHE_TTL_MS = 60_000;
+const FORGE_CACHE_CAPACITY = 1_000;
+
+const isToolsListRequest = Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+) {
+  const headerMethod = request.headers["mcp-method"];
+  if (headerMethod !== undefined) return headerMethod === "tools/list";
+  if (request.method !== "POST") return false;
+  const message = yield* Effect.orElseSucceed(request.json, () => undefined);
+  if (Array.isArray(message)) {
+    return message.some(
+      (entry) => Predicate.isReadonlyObject(entry) && entry.method === "tools/list",
+    );
+  }
+  return Predicate.isReadonlyObject(message) && message.method === "tools/list";
+});
 
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -386,12 +403,26 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
   };
   const lookupScope = yield* Effect.scope;
+  const resolvedForgeByThread = new Map<
+    ThreadId,
+    { readonly value: boolean | undefined; readonly expiresAt: number }
+  >();
+  const readCachedForge = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const entry = resolvedForgeByThread.get(threadId);
+    if (entry === undefined) return Option.none<boolean | undefined>();
+    const now = yield* Clock.currentTimeMillis;
+    if (now >= entry.expiresAt) {
+      resolvedForgeByThread.delete(threadId);
+      return Option.none<boolean | undefined>();
+    }
+    return Option.some(entry.value);
+  });
   // Every request reads it, and a remote added mid-thread shows the tools within a minute.
   const forgeOfThread = yield* Cache.make({
-    capacity: 1_000,
-    timeToLive: Duration.minutes(1),
+    capacity: FORGE_CACHE_CAPACITY,
+    timeToLive: Duration.millis(FORGE_CACHE_TTL_MS),
     lookup: (threadId: ThreadId): Effect.Effect<boolean | undefined> =>
-      Option.isNone(pullRequests) || Option.isNone(projections)
+      (Option.isNone(pullRequests) || Option.isNone(projections)
         ? Effect.undefined
         : projections.value.getThreadShell(threadId).pipe(
             Effect.flatMap((thread) =>
@@ -400,7 +431,40 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
                 : pullRequests.value.servesProject(thread.projectId),
             ),
             Effect.orElseSucceed(() => undefined),
+          )
+      ).pipe(
+        Effect.tap((value) =>
+          Clock.currentTimeMillis.pipe(
+            Effect.map((now) => {
+              if (resolvedForgeByThread.has(threadId)) {
+                resolvedForgeByThread.delete(threadId);
+              } else if (resolvedForgeByThread.size >= FORGE_CACHE_CAPACITY) {
+                const oldest = resolvedForgeByThread.keys().next().value;
+                if (oldest !== undefined) resolvedForgeByThread.delete(oldest);
+              }
+              resolvedForgeByThread.set(threadId, {
+                value,
+                expiresAt: now + FORGE_CACHE_TTL_MS,
+              });
+            }),
           ),
+        ),
+      ),
+  });
+  const resolveForgeForRequest = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    request: HttpServerRequest.HttpServerRequest,
+  ) {
+    const cached = yield* readCachedForge(threadId);
+    if (Option.isSome(cached)) return cached.value;
+    // A hung forge CLI must not hold the request past the client's connect timeout, and an
+    // abandoned wait must not interrupt the lookup, or every retry starts it over.
+    const warming = yield* Cache.get(forgeOfThread, threadId).pipe(Effect.forkIn(lookupScope));
+    if (!(yield* isToolsListRequest(request))) return undefined;
+    return yield* Fiber.join(warming).pipe(
+      Effect.timeoutOption(FORGE_TOOLS_LIST_WAIT),
+      Effect.map(Option.getOrUndefined),
+    );
   });
   const authenticateRequest = Effect.fn("McpHttpServer.authenticateRequest")(function* (
     request: HttpServerRequest.HttpServerRequest,
@@ -438,17 +502,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const { linkedEnvironments, agentFeedback, workflows } = yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
-    // A hung forge CLI must not hold the request past the client's connect timeout, and an
-    // abandoned wait must not interrupt the lookup, or every retry starts it over.
     const forge =
       limited.thread === undefined
         ? undefined
-        : yield* Cache.get(forgeOfThread, limited.thread.threadId).pipe(
-            Effect.forkIn(lookupScope),
-            Effect.flatMap(Fiber.join),
-            Effect.timeoutOption(FORGE_LOOKUP_WAIT),
-            Effect.map(Option.getOrUndefined),
-          );
+        : yield* resolveForgeForRequest(limited.thread.threadId, request);
     const botRole =
       limited.thread?.botId === undefined ? undefined : yield* roleOfBot(limited.thread.botId);
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);

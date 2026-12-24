@@ -616,8 +616,9 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
 
     return {
       executablePath: process.execPath,
-      // Packaged builds have a separate cache; --require prevents cache settings leaking to provider subprocesses.
+      // Pass Node flags via CLI args rather than NODE_OPTIONS so provider/terminal subprocesses never inherit them.
       args: [
+        "--expose-gc",
         ...(environment.isPackaged ? ["--require", environment.compileCachePath] : []),
         environment.backendEntryPath,
         "--bootstrap-fd",
@@ -806,7 +807,7 @@ const resolveWslStartConfig = Effect.fn("desktop.backendConfiguration.resolveWsl
   const command =
     runtime.kind === "executable"
       ? [runtime.entryPath]
-      : [runtime.nodePath, runtime.linuxEntryPath];
+      : [runtime.nodePath, "--expose-gc", runtime.linuxEntryPath];
 
   return {
     ...baseConfig,

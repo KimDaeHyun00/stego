@@ -24,7 +24,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -35,6 +35,7 @@ import {
   applyOrchestrationV2ProjectionEvent,
   applyOrchestrationV2ThreadTextDelta,
 } from "../../../../packages/client-runtime/src/state/orchestrationV2Projection.ts";
+import { makeProviderTextDeltaCoalescer } from "./Adapters/ProviderTextDeltaCoalescer.ts";
 import {
   buildBoundedThreadStreamSnapshot,
   decideThreadResume,
@@ -1137,6 +1138,138 @@ describe("withLiveTextDeltas", () => {
           ["snapshot", "synchronized"],
           ["text-delta", "synchronized"],
         ]);
+      }),
+  );
+
+  it.effect(
+    "skips O(N) startsWith scans when ProviderTextDeltaCoalescer append hints match and shares pair matches across subscribers",
+    () =>
+      Effect.gen(function* () {
+        const emittedTexts: Array<string> = [];
+        const coalescer = yield* makeProviderTextDeltaCoalescer({
+          flushIntervalMs: 50,
+          emit: (update) =>
+            Effect.sync(() => {
+              emittedTexts.push(update.text);
+            }),
+        });
+
+        for (let index = 0; index < 8; index += 1) {
+          yield* coalescer.ingestIncrement({
+            turnId: "turn-hint",
+            itemId: "item-hint",
+            delta: `Chunk ${index}: ${"x".repeat(200)}\n`,
+          });
+        }
+
+        const batches: Array<ReadonlyArray<OrchestrationV2ThreadStreamItem>> = emittedTexts.map(
+          (text, index) => {
+            const at = atMs(index * 50);
+            return [
+              eventItem(index * 2 + 1, {
+                type: "message.updated",
+                occurredAt: at,
+                payload: messagePayload(text, { streaming: true, updatedAt: at }),
+              }),
+              eventItem(index * 2 + 2, {
+                type: "turn-item.updated",
+                occurredAt: at,
+                payload: replyItemPayload(text, { streaming: true, updatedAt: at }),
+              }),
+            ];
+          },
+        );
+
+        const startsWithSpy = vi.spyOn(String.prototype, "startsWith");
+        try {
+          const firstSub = yield* Stream.runCollect(
+            chunkedStream(batches).pipe(withLiveTextDeltas),
+          );
+          expect(startsWithSpy).not.toHaveBeenCalled();
+          expect(firstSub.filter((item) => item.kind === "text-delta")).toHaveLength(
+            emittedTexts.length - 1,
+          );
+
+          // Complete stream to clear active provenance hints, then verify a second subscriber
+          // hitting the exact same shared PubSub payloads still avoids startsWith via WeakMap cache.
+          yield* coalescer.complete({ turnId: "turn-hint", itemId: "item-hint" });
+          const secondSub = yield* Stream.runCollect(
+            chunkedStream(batches).pipe(withLiveTextDeltas),
+          );
+          expect(startsWithSpy).not.toHaveBeenCalled();
+          expect(secondSub).toEqual(firstSub);
+        } finally {
+          startsWithSpy.mockRestore();
+        }
+      }),
+  );
+
+  it.effect(
+    "never false-positives on mid-string edits or metadata changes without Schema.toEquivalence",
+    () =>
+      Effect.gen(function* () {
+        const initial = emptyProjection();
+        const t1 = atMs(50);
+        const t2 = atMs(100);
+        const t3 = atMs(150);
+        // Same first, middle, and boundary characters as previous text, but index 2 was mutated.
+        const before = "abcdefghij";
+        const mutated = "abXdefghij+tail";
+        const batches: Array<ReadonlyArray<OrchestrationV2ThreadStreamItem>> = [
+          [
+            eventItem(1, {
+              type: "message.updated",
+              occurredAt: NOW,
+              payload: messagePayload(before),
+            }),
+            eventItem(2, {
+              type: "plan.updated",
+              occurredAt: NOW,
+              payload: planPayload("plan-start"),
+            }),
+          ],
+          // Mid-string mutation with matching boundaries must fall back to full event.
+          [
+            eventItem(3, {
+              type: "message.updated",
+              occurredAt: t1,
+              payload: messagePayload(mutated, { updatedAt: t1 }),
+            }),
+          ],
+          // Metadata change on message (`workflowScript` added) must fall back to full event.
+          [
+            eventItem(4, {
+              type: "message.updated",
+              occurredAt: t2,
+              payload: {
+                ...messagePayload(`${mutated} more`, { updatedAt: t2 }),
+                workflowScript: true,
+              },
+            }),
+          ],
+          // Plan metadata change (`detailInTurnItem` added) must fall back to full event.
+          [
+            eventItem(5, {
+              type: "plan.updated",
+              occurredAt: t3,
+              payload: { ...planPayload("plan-start more"), detailInTurnItem: true },
+            }),
+          ],
+        ];
+
+        const [legacyItems, deltaItems] = yield* Effect.all([
+          Stream.runCollect(chunkedStream(batches)),
+          Stream.runCollect(chunkedStream(batches).pipe(withLiveTextDeltas)),
+        ]);
+
+        expect(deltaItems.map((item) => item.kind)).toEqual([
+          "event",
+          "event",
+          "event",
+          "event",
+          "event",
+        ]);
+        expect(applyWireStream(initial, deltaItems)).toEqual(applyWireStream(initial, legacyItems));
       }),
   );
 });

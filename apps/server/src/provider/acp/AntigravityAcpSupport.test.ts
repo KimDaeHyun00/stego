@@ -1,3 +1,4 @@
+import * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { ANTIGRAVITY_DEFAULT_MODEL, type ChatAttachment } from "@stego-dev/contracts";
@@ -622,5 +623,168 @@ it.layer(NodeServices.layer)("waitForAntigravityProfileMcpServers", (it) => {
       // The clock stands still, so a second wait would never end.
       yield* waitForAntigravityProfileMcpServers(profile, spawnedAt + 60_000);
     }),
+  );
+
+  const allocateClosedLoopbackPort = () =>
+    Effect.promise(
+      () =>
+        new Promise<number>((resolve, reject) => {
+          const server = NodeNet.createServer();
+          server.once("error", reject);
+          server.listen(0, "127.0.0.1", () => {
+            const address = server.address();
+            if (address === null || typeof address === "string") {
+              server.close(() => reject(new Error("Expected an IPv4 address.")));
+              return;
+            }
+            const { port } = address;
+            server.close((error) => (error ? reject(error) : resolve(port)));
+          });
+        }),
+    );
+
+  const listenLoopbackPort = (port: number) =>
+    Effect.acquireRelease(
+      Effect.promise(
+        () =>
+          new Promise<NodeNet.Server>((resolve, reject) => {
+            const server = NodeNet.createServer();
+            server.once("error", reject);
+            server.listen(port, "127.0.0.1", () => resolve(server));
+          }),
+      ),
+      (server) =>
+        Effect.promise(
+          () =>
+            new Promise<void>((resolve) => {
+              server.close(() => resolve());
+            }),
+        ),
+    );
+
+  it.effect(
+    "fails fast in parallel on closed loopback HTTP MCP servers instead of waiting 5 seconds",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const [port1, port2, port3] = yield* Effect.all([
+          allocateClosedLoopbackPort(),
+          allocateClosedLoopbackPort(),
+          allocateClosedLoopbackPort(),
+        ]);
+        const profile = yield* fs.makeTempDirectoryScoped();
+        yield* fs.makeDirectory(path.join(profile, "config"), { recursive: true });
+        for (const name of ["localUrl", "localServerUrl", "localHttpUrl"]) {
+          const mcpDir = path.join(profile, "antigravity-acp", "mcp", name);
+          yield* fs.makeDirectory(mcpDir, { recursive: true });
+          yield* fs.utimes(mcpDir, (spawnedAt - 1_000) / 1000, (spawnedAt - 1_000) / 1000);
+        }
+        yield* fs.writeFileString(
+          path.join(profile, "config", "mcp_config.json"),
+          JSON.stringify({
+            mcpServers: {
+              localUrl: { url: `http://127.0.0.1:${port1}/mcp` },
+              localServerUrl: { serverUrl: `http://localhost:${port2}/mcp` },
+              localHttpUrl: { httpUrl: `http://[::1]:${port3}/mcp` },
+            },
+          }),
+        );
+
+        // Completes without advancing TestClock, proving the 5s polling loop was bypassed.
+        yield* waitForAntigravityProfileMcpServers(profile, spawnedAt);
+      }),
+  );
+
+  it.effect(
+    "caches failed loopback HTTP probes for 60s and invalidates when mcp_config.json mtime changes",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const port = yield* allocateClosedLoopbackPort();
+        const profile = yield* fs.makeTempDirectoryScoped();
+        const configPath = path.join(profile, "config", "mcp_config.json");
+        const mcpDir = path.join(profile, "antigravity-acp", "mcp", "local-http");
+        yield* fs.makeDirectory(path.dirname(configPath), { recursive: true });
+        yield* fs.makeDirectory(mcpDir, { recursive: true });
+        yield* fs.utimes(mcpDir, (spawnedAt - 1_000) / 1000, (spawnedAt - 1_000) / 1000);
+        const configJson = JSON.stringify({
+          mcpServers: {
+            "local-http": { serverUrl: `http://127.0.0.1:${port}/mcp` },
+          },
+        });
+        yield* fs.writeFileString(configPath, configJson);
+        yield* fs.utimes(configPath, 1_700_000_000, 1_700_000_000);
+
+        // 1. Closed port fails probe and opens the 60s circuit-breaker.
+        yield* waitForAntigravityProfileMcpServers(profile, spawnedAt);
+
+        // 2. Start listening on the same port without changing mcp_config.json mtime.
+        // The open circuit-breaker skips waiting so this finishes immediately without advancing TestClock.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* listenLoopbackPort(port);
+            yield* waitForAntigravityProfileMcpServers(profile, spawnedAt);
+
+            // 3. Touch mcp_config.json mtime -> invalidates circuit-breaker, probes open port, waits for folder.
+            yield* fs.utimes(configPath, 1_700_000_123, 1_700_000_123);
+            const firstPoll = yield* Deferred.make<void>();
+            const waiter = yield* Effect.forkChild(
+              waitForAntigravityProfileMcpServers(profile, spawnedAt).pipe(
+                Effect.provideService(FileSystem.FileSystem, {
+                  ...fs,
+                  stat: (target) =>
+                    fs
+                      .stat(target)
+                      .pipe(
+                        Effect.tap(() =>
+                          target === mcpDir ? Deferred.succeed(firstPoll, undefined) : Effect.void,
+                        ),
+                      ),
+                }),
+              ),
+            );
+            yield* Deferred.await(firstPoll);
+            yield* fs.utimes(mcpDir, (spawnedAt + 500) / 1000, (spawnedAt + 500) / 1000);
+            yield* TestClock.adjust("100 millis");
+            yield* Fiber.join(waiter);
+          }),
+        );
+
+        // 4. Port is closed again; new mtime records a fresh failure, then 61s TTL expiry re-enables probing.
+        yield* fs.utimes(mcpDir, (spawnedAt - 1_000) / 1000, (spawnedAt - 1_000) / 1000);
+        yield* fs.utimes(configPath, 1_700_000_200, 1_700_000_200);
+        yield* waitForAntigravityProfileMcpServers(profile, spawnedAt);
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            yield* listenLoopbackPort(port);
+            yield* TestClock.adjust("61 seconds");
+            const expiredPoll = yield* Deferred.make<void>();
+            const waiter = yield* Effect.forkChild(
+              waitForAntigravityProfileMcpServers(profile, spawnedAt).pipe(
+                Effect.provideService(FileSystem.FileSystem, {
+                  ...fs,
+                  stat: (target) =>
+                    fs
+                      .stat(target)
+                      .pipe(
+                        Effect.tap(() =>
+                          target === mcpDir
+                            ? Deferred.succeed(expiredPoll, undefined)
+                            : Effect.void,
+                        ),
+                      ),
+                }),
+              ),
+            );
+            yield* Deferred.await(expiredPoll);
+            yield* fs.utimes(mcpDir, (spawnedAt + 1_000) / 1000, (spawnedAt + 1_000) / 1000);
+            yield* TestClock.adjust("100 millis");
+            yield* Fiber.join(waiter);
+          }),
+        );
+      }),
   );
 });

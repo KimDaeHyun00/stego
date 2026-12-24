@@ -91,6 +91,7 @@ import * as DocumentText from "./provider/DocumentText.ts";
 import * as AcpRegistrySupport from "@stego-dev/provider-acp-registry/server/AcpRegistrySupport";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
+import * as MemoryPressureTrimmer from "./orchestration-v2/MemoryPressureTrimmer.ts";
 import * as CheckpointStore from "./checkpointing/CheckpointStore.ts";
 import * as SourceControlBuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -989,6 +990,20 @@ const layerMakeRoutes = Layer.mergeAll(
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
+  ),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const serverBrowser = yield* ServerBrowser.ServerBrowser;
+      const trimmerOption = yield* Effect.serviceOption(
+        MemoryPressureTrimmer.MemoryPressureTrimmer,
+      );
+      if (Option.isNone(trimmerOption) || serverBrowser.trimIdle === undefined) return;
+      const trimIdle = serverBrowser.trimIdle;
+      const unregister = yield* trimmerOption.value.registerBeforeTrimHook("server-browser", () =>
+        trimIdle(),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unregister));
+    }),
   ),
 ).pipe(
   Layer.provide(

@@ -184,7 +184,7 @@ describe("readHostPressure", () => {
 });
 
 describe("readHostPressureDetails", () => {
-  it("reports memory, process heap/rss, and cpu busy metrics alongside the hold decision", async () => {
+  it("reports memory, process heap/rss, and cpu busy metrics alongside separate hold flags", async () => {
     host.totalmem = 8 * GiB;
     host.freemem = 200 * MiB;
     host.cpuSnapshots = [cpuSnapshot(1_000, 0), cpuSnapshot(1_000, 100)];
@@ -192,6 +192,8 @@ describe("readHostPressureDetails", () => {
 
     const warmup = readHostPressureDetails();
     expect(warmup.hold).toBe(true);
+    expect(warmup.memoryHold).toBe(true);
+    expect(warmup.cpuHold).toBe(false);
     expect(warmup.freeBytes).toBe(200 * MiB);
     expect(warmup.totalBytes).toBe(8 * GiB);
     expect(warmup.freeRatio).toBeCloseTo((200 * MiB) / (8 * GiB), 6);
@@ -202,9 +204,71 @@ describe("readHostPressureDetails", () => {
     advance(100);
     const saturated = readHostPressureDetails();
     expect(saturated.hold).toBe(true);
+    expect(saturated.memoryHold).toBe(true);
+    expect(saturated.cpuHold).toBe(true);
     expect(saturated.cpuBusyRatio).toBe(1);
     expect(saturated.reason).toContain("free RAM");
     expect(saturated.reason).toContain("CPU was 100.0% busy");
+  });
+
+  it("keeps memoryHold false when only CPU is saturated", async () => {
+    host.totalmem = 32 * GiB;
+    host.freemem = 16 * GiB;
+    host.cpuSnapshots = [cpuSnapshot(1_000, 0), cpuSnapshot(1_000, 100)];
+    const { readHostPressureDetails } = await importHostPressure();
+
+    const warmup = readHostPressureDetails({
+      readProcessMemory: () => ({ heapUsed: 128 * MiB, rss: 256 * MiB }),
+    });
+    expect(warmup.hold).toBe(false);
+    expect(warmup.memoryHold).toBe(false);
+    expect(warmup.cpuHold).toBe(false);
+
+    advance(100);
+    const cpuOnly = readHostPressureDetails({
+      readProcessMemory: () => ({ heapUsed: 128 * MiB, rss: 256 * MiB }),
+    });
+    expect(cpuOnly.hold).toBe(true);
+    expect(cpuOnly.cpuHold).toBe(true);
+    expect(cpuOnly.memoryHold).toBe(false);
+    expect(cpuOnly.reason).toContain("CPU was 100.0% busy");
+    expect(cpuOnly.reason).not.toContain("free RAM");
+  });
+
+  it("sets memoryHold when process heap or RSS exceeds soft trim limits even with ample host RAM", async () => {
+    host.totalmem = 64 * GiB;
+    host.freemem = 32 * GiB;
+    const { readHostPressureDetails } = await importHostPressure();
+
+    const highHeap = readHostPressureDetails({
+      maxHeapUsedBytes: 512 * MiB,
+      maxRssBytes: 2 * GiB,
+      readProcessMemory: () => ({ heapUsed: 600 * MiB, rss: 900 * MiB }),
+    });
+    expect(highHeap.hold).toBe(true);
+    expect(highHeap.memoryHold).toBe(true);
+    expect(highHeap.cpuHold).toBe(false);
+    expect(highHeap.reason).toContain("process heap");
+
+    const highRss = readHostPressureDetails({
+      maxHeapUsedBytes: 2 * GiB,
+      maxRssBytes: 1 * GiB,
+      readProcessMemory: () => ({ heapUsed: 300 * MiB, rss: 1200 * MiB }),
+    });
+    expect(highRss.hold).toBe(true);
+    expect(highRss.memoryHold).toBe(true);
+    expect(highRss.cpuHold).toBe(false);
+    expect(highRss.reason).toContain("process RSS");
+
+    const disabledLimits = readHostPressureDetails({
+      maxHeapUsedBytes: null,
+      maxRssBytes: null,
+      readProcessMemory: () => ({ heapUsed: 4 * GiB, rss: 8 * GiB }),
+    });
+    expect(disabledLimits.hold).toBe(false);
+    expect(disabledLimits.memoryHold).toBe(false);
+    expect(disabledLimits.cpuHold).toBe(false);
+    expect(disabledLimits.reason).toBeNull();
   });
 });
 

@@ -1763,6 +1763,9 @@ export const CODEX_THREAD_CONFIG = {
   "features.concurrent_reasoning_summaries": true,
 } as const;
 
+// When a managed MCP session has no external stdio MCP servers, avoid waiting 10 s on optional MCP startup.
+const CODEX_FAST_MCP_OPTIONAL_STARTUP_GRACE_MS = 1_500;
+
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 const CODEX_T3_MCP_SERVER = "stego";
@@ -1814,11 +1817,17 @@ function codexThreadRuntimeParams(input: {
           http_headers: { Authorization: mcpSession.authorizationHeader },
         };
   const tools = mcpSession?.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
+  const hasExternalStdioMcp =
+    (input.stdioMcpServers?.length ?? 0) > 0 ||
+    tools.servers.some((server) => server.transport.type === "stdio");
   return {
     ...(input.runtimePolicy?.cwd == null ? {} : { cwd: input.runtimePolicy.cwd }),
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...(mcpSession !== undefined && !hasExternalStdioMcp
+        ? { mcp_optional_startup_grace_ms: CODEX_FAST_MCP_OPTIONAL_STARTUP_GRACE_MS }
+        : {}),
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),

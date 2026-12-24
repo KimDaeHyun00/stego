@@ -133,7 +133,8 @@ const QUIET_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 30;
 // Bounds how late a steady command's silent exit or new child is seen.
 const STEADY_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 5;
 const DEFAULT_PROCESS_KILL_GRACE_MS = 1_000;
-const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 128;
+const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 32;
+const DEFAULT_COLD_HISTORY_EVICTION_DELAY_MS = 30_000;
 const MAX_PENDING_TERMINAL_METADATA_CHANGES = 256;
 const DEFAULT_OPEN_COLS = 120;
 const DEFAULT_OPEN_ROWS = 30;
@@ -283,6 +284,9 @@ export class TerminalManager extends Context.Service<
     readonly subscribeMetadata: (
       listener: (event: TerminalMetadataStreamEvent) => Effect.Effect<void>,
     ) => Effect.Effect<() => void>;
+
+    /** Releases in-memory history and delta buffers for persisted inactive sessions with no viewers. */
+    readonly trimInactiveHistory?: () => Effect.Effect<void>;
   }
 >()("stego/terminal/Manager/TerminalManager") {}
 
@@ -345,6 +349,7 @@ interface TerminalSessionState {
   status: TerminalSessionStatus;
   pid: number | null;
   history: BoundedTerminalHistory;
+  historyEvicted: boolean;
   sessionGeneration: string;
   outputDeltas: Array<TerminalOutputDeltaEntry | undefined>;
   outputDeltaHead: number;
@@ -1325,6 +1330,18 @@ export class BoundedTerminalHistory {
     }
   }
 
+  isEmpty(): boolean {
+    return this.byteLength === 0;
+  }
+
+  isPersistedAt(cursor: TerminalHistoryPersistenceCursor | undefined): boolean {
+    return (
+      cursor !== undefined &&
+      cursor.generation === this.generation &&
+      cursor.offset === this.appendedLength
+    );
+  }
+
   clear(): void {
     this.generation += 1;
     this.appendedLength = 0;
@@ -1965,6 +1982,7 @@ interface TerminalManagerOptions {
   subprocessPollIntervalMs?: number;
   processKillGraceMs?: number;
   maxRetainedInactiveSessions?: number;
+  coldHistoryEvictionDelayMs?: number;
   registerTerminalProcesses?: (input: {
     readonly threadId: string;
     readonly terminalId: string;
@@ -2268,6 +2286,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const processKillGraceMs = options.processKillGraceMs ?? DEFAULT_PROCESS_KILL_GRACE_MS;
   const maxRetainedInactiveSessions =
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
+  const coldHistoryEvictionDelayMs =
+    options.coldHistoryEvictionDelayMs ?? DEFAULT_COLD_HISTORY_EVICTION_DELAY_MS;
   const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
   const unregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
 
@@ -2511,9 +2531,20 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ): Effect.Effect<A, E, R> => threadLocks.withLock(threadId, effect);
 
   const terminalViewers = new Map<string, Map<string, TerminalViewer>>();
+  const coldEvictionFibers = new Map<string, Fiber.Fiber<void, never>>();
   let anonymousViewerCount = 0;
 
+  const hasViewers = (sessionKey: string) => (terminalViewers.get(sessionKey)?.size ?? 0) > 0;
+
+  const cancelColdEviction = (sessionKey: string) => {
+    const fiber = coldEvictionFibers.get(sessionKey);
+    if (!fiber) return;
+    coldEvictionFibers.delete(sessionKey);
+    fiber.interruptUnsafe();
+  };
+
   const retainViewer = (sessionKey: string, viewerId: string, grid: TerminalGrid | null) => {
+    cancelColdEviction(sessionKey);
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
       viewers = new Map();
@@ -3069,6 +3100,122 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const canEvictSession = (session: TerminalSessionState) =>
     (session.status === "exited" || session.status === "error") && !reservedSessions.has(session);
 
+  const canColdEvictHistory = (session: TerminalSessionState) =>
+    canEvictSession(session) &&
+    !session.historyEvicted &&
+    !hasViewers(toSessionKey(session.threadId, session.terminalId));
+
+  const evictColdSessionHistory = Effect.fn("terminal.evictColdSessionHistory")(function* (
+    threadId: string,
+    terminalId: string,
+    expectedSession?: TerminalSessionState,
+  ) {
+    const sessionKey = toSessionKey(threadId, terminalId);
+    yield* withThreadLock(
+      threadId,
+      Effect.gen(function* () {
+        const current = yield* getSession(threadId, terminalId);
+        if (Option.isNone(current)) return;
+        const session = current.value;
+        if (expectedSession !== undefined && session !== expectedSession) return;
+        if (!canColdEvictHistory(session)) return;
+
+        if (
+          !session.history.isEmpty() &&
+          !session.history.isPersistedAt(persistedHistory.get(session.history)) &&
+          !closedHistories.has(session.history)
+        ) {
+          yield* persistHistory(threadId, terminalId, session.history);
+        } else {
+          yield* persistWorker.flushKey(sessionKey);
+        }
+        yield* persistWorker.drainKey(sessionKey);
+
+        yield* modifyManagerState((state) => {
+          const live = state.sessions.get(sessionKey);
+          if (live !== session || !canColdEvictHistory(session)) {
+            return [undefined, state] as const;
+          }
+          const persistedOnDisk =
+            session.history.isEmpty() ||
+            session.history.isPersistedAt(persistedHistory.get(session.history));
+          if (!persistedOnDisk) {
+            return [undefined, state] as const;
+          }
+          cancelColdEviction(sessionKey);
+          persistedHistory.delete(session.history);
+          session.history.clear();
+          session.outputDeltas = [];
+          session.outputDeltaHead = 0;
+          session.outputDeltaBytes = 0;
+          session.outputDeltaBaseSequence = session.eventSequence;
+          session.outputDeltaEvictedThroughSequence = session.eventSequence;
+          session.outputDeltaBasePending = false;
+          session.outputDeltaTrailingHighSurrogate = false;
+          session.historyEvicted = true;
+          return [undefined, state] as const;
+        });
+      }),
+    );
+  });
+
+  const scheduleColdEviction = Effect.fnUntraced(function* (session: TerminalSessionState) {
+    if (!canColdEvictHistory(session)) return;
+    const sessionKey = toSessionKey(session.threadId, session.terminalId);
+    cancelColdEviction(sessionKey);
+    let registeredFiber: Fiber.Fiber<void, never> | undefined;
+    const fiber = yield* Effect.gen(function* () {
+      yield* persistWorker.drainKey(sessionKey);
+      yield* Effect.sleep(Duration.millis(coldHistoryEvictionDelayMs));
+      // Detach before running eviction so evictColdSessionHistory never interrupts its own fiber.
+      if (registeredFiber !== undefined && coldEvictionFibers.get(sessionKey) === registeredFiber) {
+        coldEvictionFibers.delete(sessionKey);
+      }
+      yield* evictColdSessionHistory(session.threadId, session.terminalId, session);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (
+            registeredFiber !== undefined &&
+            coldEvictionFibers.get(sessionKey) === registeredFiber
+          ) {
+            coldEvictionFibers.delete(sessionKey);
+          }
+        }),
+      ),
+      Effect.ignoreCause({ log: true }),
+      Effect.forkIn(workerScope),
+    );
+    registeredFiber = fiber;
+    if (fiber.pollUnsafe() === undefined) {
+      coldEvictionFibers.set(sessionKey, fiber);
+    }
+  });
+
+  const scheduleColdEvictionIfEligible = Effect.fnUntraced(function* (
+    threadId: string,
+    terminalId: string,
+  ) {
+    const session = yield* getSession(threadId, terminalId);
+    if (Option.isSome(session) && canColdEvictHistory(session.value)) {
+      yield* scheduleColdEviction(session.value);
+    }
+  });
+
+  const restoreEvictedHistory = Effect.fn("terminal.restoreEvictedHistory")(function* (
+    session: TerminalSessionState,
+  ) {
+    if (!session.historyEvicted) return;
+    yield* flushPersist(session.threadId, session.terminalId);
+    const restored = yield* readHistory(session.threadId, session.terminalId);
+    session.history = restored;
+    session.historyEvicted = false;
+    persistedHistory.set(restored, restored.persistenceUpdate(undefined).cursor);
+    if (canColdEvictHistory(session)) {
+      yield* scheduleColdEviction(session);
+    }
+  });
+
   const evictInactiveSessionsIfNeeded = Effect.fn("terminal.evictInactiveSessionsIfNeeded")(
     function* () {
       yield* modifyManagerState((state) => {
@@ -3089,6 +3236,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         const toEvict = inactiveSessions.length - maxRetainedInactiveSessions;
         for (const { threadId, terminalId } of inactiveSessions.slice(0, toEvict)) {
           const key = toSessionKey(threadId, terminalId);
+          cancelColdEviction(key);
           sessions.delete(key);
           closedSessionKeys.add(key);
           enqueueMetadataChange({ type: "removed", threadId, terminalId });
@@ -3221,6 +3369,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         exitSignal: action.exitSignal,
       });
       yield* evictInactiveSessionsIfNeeded();
+      yield* scheduleColdEvictionIfEligible(action.threadId, action.terminalId);
       return;
     }
   });
@@ -3253,6 +3402,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     });
     yield* startKillEscalation(process, session.threadId, session.terminalId);
     yield* evictInactiveSessionsIfNeeded();
+    yield* scheduleColdEvictionIfEligible(session.threadId, session.terminalId);
   });
 
   const trySpawn = Effect.fn("terminal.trySpawn")(function* (
@@ -3380,7 +3530,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const startingAt = yield* nowIso;
     yield* modifyManagerState((state) => {
+      cancelColdEviction(toSessionKey(session.threadId, session.terminalId));
       session.status = "starting";
+      session.historyEvicted = false;
       session.startupError = null;
       session.shell = null;
       session.cwd = input.cwd;
@@ -3538,6 +3690,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       });
 
       yield* evictInactiveSessionsIfNeeded();
+      yield* scheduleColdEvictionIfEligible(session.threadId, session.terminalId);
 
       yield* publishEvent({
         type: "error",
@@ -3561,13 +3714,17 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     deleteHistoryOnClose: boolean,
   ) {
     const key = toSessionKey(threadId, terminalId);
+    cancelColdEviction(key);
     const session = yield* getSession(threadId, terminalId);
     const closedEventSequence = Option.isSome(session) ? session.value.eventSequence + 1 : 0;
 
     if (Option.isSome(session)) {
       yield* stopProcess(session.value);
+      cancelColdEviction(key);
       yield* unregisterTerminal({ threadId, terminalId });
-      yield* persistHistory(threadId, terminalId, session.value.history);
+      if (!session.value.historyEvicted) {
+        yield* persistHistory(threadId, terminalId, session.value.history);
+      }
     }
 
     yield* flushPersist(threadId, terminalId);
@@ -3842,21 +3999,28 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.gen(function* () {
           if (!session) return;
           reservedSessions.delete(session);
-          if (canEvictSession(session)) yield* evictInactiveSessionsIfNeeded();
+          if (canEvictSession(session)) {
+            yield* evictInactiveSessionsIfNeeded();
+            yield* scheduleColdEvictionIfEligible(session.threadId, session.terminalId);
+          }
         }),
     );
     if (!existing) {
       yield* flushPersist(input.threadId, terminalId);
       const inherited = yield* readHistory(input.threadId, terminalId);
+      const inheritedValue = inherited.value();
       const history = new BoundedTerminalHistory(
         historyLineLimit,
         neutralizeInheritedHistory(
-          inherited.value(),
+          inheritedValue,
           historyLineLimit,
           Math.min(historyByteLimit, DEFAULT_MAX_TERMINAL_BUFFER_BYTES),
         ),
         historyByteLimit,
       );
+      if (inheritedValue.length > 0 && inheritedValue === history.value()) {
+        persistedHistory.set(history, history.persistenceUpdate(undefined).cursor);
+      }
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
       const session: TerminalSessionState = {
@@ -3867,6 +4031,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         status: "starting",
         pid: null,
         history,
+        historyEvicted: false,
         sessionGeneration: nextSessionGeneration(),
         outputDeltas: [],
         outputDeltaHead: 0,
@@ -3941,12 +4106,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.worktreePath !== nextWorktreePath;
 
     if (launchContextChanged) {
+      cancelColdEviction(sessionKey);
       yield* stopProcess(liveSession);
+      cancelColdEviction(sessionKey);
       liveSession.cwd = input.cwd;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.history.clear();
+      liveSession.historyEvicted = false;
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
       liveSession.pendingProcessEventIndex = 0;
@@ -3954,10 +4122,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       resetSessionGeneration(liveSession);
       yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
     } else if (liveSession.status === "exited" || liveSession.status === "error") {
+      cancelColdEviction(sessionKey);
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.history.clear();
+      liveSession.historyEvicted = false;
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
       liveSession.pendingProcessEventIndex = 0;
@@ -4073,6 +4243,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     if (!input.resume && input.stopOnSettle !== undefined) {
       session.stopOnSettle = input.stopOnSettle;
     }
+    yield* restoreEvictedHistory(session);
     return snapshotForAttach(session, input);
   });
 
@@ -4212,7 +4383,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       if (!retained) return;
       retained = false;
       if (releaseViewer(sessionKey, viewer)) {
-        runFork(withThreadLock(input.threadId, applySharedGrid(input.threadId, input.terminalId)));
+        runFork(
+          withThreadLock(
+            input.threadId,
+            applySharedGrid(input.threadId, input.terminalId).pipe(
+              Effect.andThen(
+                !hasViewers(sessionKey)
+                  ? scheduleColdEvictionIfEligible(input.threadId, input.terminalId)
+                  : Effect.void,
+              ),
+            ),
+          ),
+        );
       }
     };
   };
@@ -4262,6 +4444,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     streamSession(
       input,
       requireSession(input.threadId, input.terminalId).pipe(
+        Effect.tap(restoreEvictedHistory),
         Effect.map((session) => snapshotForAttach(session, input)),
       ),
       listener,
@@ -4276,10 +4459,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     streamSession(
       input,
       getSession(input.threadId, input.terminalId).pipe(
-        Effect.map((session) =>
+        Effect.flatMap((session) =>
           Option.isSome(session)
-            ? snapshot(session.value, input.supportsSnapshotSequenceState)
-            : null,
+            ? restoreEvictedHistory(session.value).pipe(
+                Effect.map(() => snapshot(session.value, input.supportsSnapshotSequenceState)),
+              )
+            : Effect.succeed(null),
         ),
       ),
       listener,
@@ -4673,7 +4858,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             "",
           );
         }
+        cancelColdEviction(toSessionKey(input.threadId, terminalId));
         session.history.clear();
+        session.historyEvicted = false;
         session.pendingProcessEvents = queuedExit ? [queuedExit] : [];
         session.pendingProcessEventIndex = 0;
         const eventStamp = advanceEventSequence(session);
@@ -4814,6 +5001,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return Option.isSome(yield* Effect.findFirst(running, isActive));
   });
 
+  const trimInactiveHistory = Effect.fn("terminal.trimInactiveHistory")(function* () {
+    const state = yield* readManagerState;
+    const candidates = [...state.sessions.values()].filter(canColdEvictHistory);
+    yield* Effect.forEach(
+      candidates,
+      (session) => evictColdSessionHistory(session.threadId, session.terminalId, session),
+      { discard: true },
+    );
+  });
+
   return TerminalManager.of({
     open,
     getShell,
@@ -4832,6 +5029,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     subscribe,
     listMetadata,
     subscribeMetadata,
+    trimInactiveHistory,
   });
 });
 

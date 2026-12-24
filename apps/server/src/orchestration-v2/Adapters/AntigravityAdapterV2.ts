@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -172,7 +173,35 @@ export function makeAntigravityAcpAdapterFlavor(
       const scope = yield* Scope.fork(yield* Effect.scope);
       const spawnedAt = yield* Clock.currentTimeMillis;
       let profileMcpChecked = profileDirectory === undefined;
+      let profileMcpPrecheck: Fiber.Fiber<void, never> | undefined;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
+      const startProfileMcpPrecheck = (): Effect.Effect<Fiber.Fiber<void, never> | undefined> =>
+        Effect.suspend(() => {
+          if (profileMcpChecked || profileDirectory === undefined) {
+            return Effect.undefined;
+          }
+          if (profileMcpPrecheck !== undefined) {
+            return Effect.succeed(profileMcpPrecheck);
+          }
+          return waitForAntigravityProfileMcpServers(profileDirectory, spawnedAt).pipe(
+            Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+            Effect.provideService(Path.Path, options.path),
+            Effect.tap(() =>
+              Effect.sync(() => {
+                profileMcpChecked = true;
+                profileMcpPrecheck = undefined;
+              }),
+            ),
+            Effect.forkIn(scope),
+            Effect.tap((fiber) =>
+              Effect.sync(() => {
+                if (!profileMcpChecked) {
+                  profileMcpPrecheck = fiber;
+                }
+              }),
+            ),
+          );
+        });
       const runtime = yield* options
         .withProcess(
           Scope.close(scope, Exit.void),
@@ -217,24 +246,24 @@ export function makeAntigravityAcpAdapterFlavor(
           promptOptions?: Parameters<typeof runtime.prompt>[1],
         ) {
           if (!profileMcpChecked && profileDirectory !== undefined) {
-            const stopped = yield* Deferred.make<void>();
-            stopProfileMcpWait = stopped;
-            const ready = yield* waitForAntigravityProfileMcpServers(
-              profileDirectory,
-              spawnedAt,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, options.fileSystem),
-              Effect.provideService(Path.Path, options.path),
-              Effect.as(true),
-              Effect.raceFirst(Deferred.await(stopped).pipe(Effect.as(false))),
-              Effect.ensuring(Effect.sync(() => (stopProfileMcpWait = undefined))),
-            );
-            if (!ready) {
-              // Stop came before the prompt reached agy, so its cancel had nothing to target.
-              if (promptOptions?.dispatched) {
-                yield* Deferred.succeed(promptOptions.dispatched, undefined);
+            const precheck = yield* startProfileMcpPrecheck();
+            if (precheck !== undefined) {
+              const stopped = yield* Deferred.make<void>();
+              stopProfileMcpWait = stopped;
+              const ready = yield* Fiber.join(precheck).pipe(
+                Effect.as(true),
+                Effect.raceFirst(Deferred.await(stopped).pipe(Effect.as(false))),
+                Effect.ensuring(Effect.sync(() => (stopProfileMcpWait = undefined))),
+              );
+              if (!ready) {
+                profileMcpPrecheck = undefined;
+                yield* Fiber.interrupt(precheck);
+                // Stop came before the prompt reached agy, so its cancel had nothing to target.
+                if (promptOptions?.dispatched) {
+                  yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                }
+                return { stopReason: "cancelled" as const };
               }
-              return { stopReason: "cancelled" as const };
             }
             profileMcpChecked = true;
           }
@@ -255,6 +284,7 @@ export function makeAntigravityAcpAdapterFlavor(
         },
         start: () =>
           runtime.start().pipe(
+            Effect.tap(() => startProfileMcpPrecheck()),
             Effect.tap(
               (started) =>
                 options.onSessionStarted?.(started, input.cwd, {

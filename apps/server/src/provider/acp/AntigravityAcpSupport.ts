@@ -1,3 +1,4 @@
+import * as NodeNet from "node:net";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type AntigravityAuthMethod,
@@ -6,6 +7,7 @@ import {
   type ProviderSendTurnInput,
   type RuntimeMode,
 } from "@stego-dev/contracts";
+import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -597,44 +599,184 @@ const decodeAntigravityMcpConfig = Schema.decodeEffect(
     Schema.Struct({
       mcpServers: Schema.Record(
         Schema.String,
-        Schema.Struct({ disabled: Schema.optional(Schema.Boolean) }),
+        Schema.Struct({
+          disabled: Schema.optional(Schema.Boolean),
+          url: Schema.optional(Schema.NullOr(Schema.String)),
+          serverUrl: Schema.optional(Schema.NullOr(Schema.String)),
+          httpUrl: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
       ),
     }),
   ),
 );
 
+const LOOPBACK_TCP_PROBE_TIMEOUT_MS = 150;
+const LOOPBACK_PROBE_CIRCUIT_TTL_MS = 60_000;
+
+interface LoopbackHttpTarget {
+  readonly host: string;
+  readonly port: number;
+  readonly key: string;
+}
+
+interface LoopbackCircuitBreakerEntry {
+  readonly failedAt: number;
+  readonly configMtimeMs: number | undefined;
+  readonly targetKey: string;
+}
+
+function parseLoopbackHttpTarget(server: {
+  readonly url?: string | null | undefined;
+  readonly serverUrl?: string | null | undefined;
+  readonly httpUrl?: string | null | undefined;
+}): LoopbackHttpTarget | undefined {
+  const rawUrl = (server.url ?? server.serverUrl ?? server.httpUrl)?.trim();
+  if (!rawUrl) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") return undefined;
+  const port = parsed.port ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80;
+  if (!Number.isInteger(port) || port <= 0 || port > 65_535) return undefined;
+  return { host, port, key: `${host}:${port}` };
+}
+
+const probeLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<boolean> =>
+  Effect.callback<boolean>((resume) => {
+    let settled = false;
+    const socket = NodeNet.createConnection({
+      host: target.host,
+      port: target.port,
+      autoSelectFamily: true,
+      autoSelectFamilyAttemptTimeout: 50,
+    });
+    const finish = (reachable: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.setTimeout(0);
+      socket.removeAllListeners();
+      socket.destroy();
+      resume(Effect.succeed(reachable));
+    };
+    socket.setTimeout(LOOPBACK_TCP_PROBE_TIMEOUT_MS, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+    return Effect.sync(() => {
+      if (settled) return;
+      settled = true;
+      socket.setTimeout(0);
+      socket.removeAllListeners();
+      socket.destroy();
+    });
+  });
+
 /** Folders of servers that were waited for in vain, with the start of the agy process they missed. */
 const absentServers = new Map<string, number>();
 
+/** Loopback HTTP servers that recently failed a TCP probe, keyed by profile MCP folder. */
+const loopbackCircuitBreaker = new Map<string, LoopbackCircuitBreakerEntry>();
+
+function isLoopbackCircuitOpen(
+  entry: LoopbackCircuitBreakerEntry | undefined,
+  now: number,
+  configMtimeMs: number | undefined,
+  targetKey: string,
+): boolean {
+  return (
+    entry !== undefined &&
+    entry.targetKey === targetKey &&
+    entry.configMtimeMs === configMtimeMs &&
+    now >= entry.failedAt &&
+    now - entry.failedAt < LOOPBACK_PROBE_CIRCUIT_TTL_MS
+  );
+}
+
 /**
- * agy loads `config/mcp_config.json` servers after the session starts, so a prompt sent right away
- * misses their tools, and delegated tasks start a new agy process every turn. agy rewrites
- * `antigravity-acp/mcp/<server>/` once a server lists its tools. A server that is off costs the cap
- * once; it is waited for again after any later process loaded it.
+ * Wait for `agy` to finish listing tools from `config/mcp_config.json` before the first prompt.
+ * Loopback HTTP servers are TCP-probed upfront with a 60s circuit-breaker (invalidated on config
+ * mtime change) so offline local daemons skip the 5s polling cap.
  */
 export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravityProfileMcpServers")(
   function* (profileDirectory: string, spawnedAt: number) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    const configPath = path.join(profileDirectory, "config", "mcp_config.json");
     const config = yield* fs
-      .readFileString(path.join(profileDirectory, "config", "mcp_config.json"))
+      .readFileString(configPath)
       .pipe(Effect.flatMap(decodeAntigravityMcpConfig), Effect.option);
     if (Option.isNone(config)) return;
+    const enabledServers = Object.entries(config.value.mcpServers)
+      .filter(([, server]) => server.disabled !== true)
+      .map(([name, server]) => ({
+        folder: path.join(profileDirectory, "antigravity-acp", "mcp", name),
+        loopbackTarget: parseLoopbackHttpTarget(server),
+      }));
+    const hasLoopbackServers = enabledServers.some((entry) => entry.loopbackTarget !== undefined);
+    let candidateFolders: ReadonlyArray<string>;
+    if (hasLoopbackServers) {
+      const now = yield* Clock.currentTimeMillis;
+      const configMtimeMs = yield* fs.stat(configPath).pipe(
+        Effect.map((info) =>
+          Option.getOrUndefined(Option.map(info.mtime, (mtime) => mtime.getTime())),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+      const checked = yield* Effect.forEach(
+        enabledServers,
+        (entry) => {
+          const target = entry.loopbackTarget;
+          if (target === undefined) {
+            loopbackCircuitBreaker.delete(entry.folder);
+            return Effect.succeed(entry.folder);
+          }
+          if (
+            isLoopbackCircuitOpen(
+              loopbackCircuitBreaker.get(entry.folder),
+              now,
+              configMtimeMs,
+              target.key,
+            )
+          ) {
+            return Effect.undefined;
+          }
+          return probeLoopbackTcpPort(target).pipe(
+            Effect.map((reachable) => {
+              if (reachable) {
+                loopbackCircuitBreaker.delete(entry.folder);
+                return entry.folder;
+              }
+              loopbackCircuitBreaker.set(entry.folder, {
+                failedAt: now,
+                configMtimeMs,
+                targetKey: target.key,
+              });
+              return undefined;
+            }),
+          );
+        },
+        { concurrency: "unbounded" },
+      );
+      candidateFolders = checked.filter((folder): folder is string => folder !== undefined);
+    } else {
+      for (const entry of enabledServers) loopbackCircuitBreaker.delete(entry.folder);
+      candidateFolders = enabledServers.map((entry) => entry.folder);
+    }
     const loadedSince = (folder: string, startedAt: number) =>
       fs.stat(folder).pipe(
         Effect.map((info) => Option.exists(info.mtime, (mtime) => mtime.getTime() >= startedAt)),
         Effect.orElseSucceed(() => false),
       );
-    let missing = yield* Effect.filter(
-      Object.entries(config.value.mcpServers)
-        .filter(([, server]) => server.disabled !== true)
-        .map(([name]) => path.join(profileDirectory, "antigravity-acp", "mcp", name)),
-      (folder) => {
-        const missedAt = absentServers.get(folder);
-        return missedAt === undefined ? Effect.succeed(true) : loadedSince(folder, missedAt);
-      },
-    );
+    let missing = yield* Effect.filter(candidateFolders, (folder) => {
+      const missedAt = absentServers.get(folder);
+      return missedAt === undefined ? Effect.succeed(true) : loadedSince(folder, missedAt);
+    });
     for (const folder of missing) absentServers.delete(folder);
+    if (missing.length === 0) return;
     yield* Effect.suspend(() =>
       Effect.filter(missing, (folder) =>
         Effect.map(loadedSince(folder, spawnedAt), (ready) => !ready),

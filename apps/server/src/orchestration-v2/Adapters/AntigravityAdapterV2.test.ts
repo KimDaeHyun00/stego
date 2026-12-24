@@ -377,6 +377,79 @@ describe("AntigravityAdapterV2 profile MCP wait", () => {
       assert.deepEqual(calls, ["cancel"]);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
+
+  it.effect("overlaps profile MCP precheck between start and the first prompt", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profileDirectory = yield* fileSystem.makeTempDirectoryScoped();
+      const mcpDir = path.join(profileDirectory, "antigravity-acp", "mcp", "precheck");
+      yield* fileSystem.makeDirectory(path.join(profileDirectory, "config"), { recursive: true });
+      yield* fileSystem.makeDirectory(mcpDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(profileDirectory, "config", "mcp_config.json"),
+        '{"mcpServers":{"precheck":{"command":"x"}}}',
+      );
+      const firstStatSeen = yield* Deferred.make<void>();
+      let ready = false;
+      const trackedFs: FileSystem.FileSystem = {
+        ...fileSystem,
+        stat: (target) =>
+          fileSystem.stat(target).pipe(
+            Effect.map((info) =>
+              target === mcpDir
+                ? {
+                    ...info,
+                    mtime: Option.some(
+                      DateTime.toDateUtc(DateTime.makeUnsafe(ready ? 10_000 : -10_000)),
+                    ),
+                  }
+                : info,
+            ),
+            Effect.tap(() =>
+              target === mcpDir ? Deferred.succeed(firstStatSeen, undefined) : Effect.void,
+            ),
+          ),
+      };
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      const calls: Array<string> = [];
+      const inner = {
+        start: () =>
+          Effect.sync(() => calls.push("start")).pipe(
+            Effect.as({ sessionId: "session-precheck", initializeResult: {} }),
+          ),
+        prompt: () =>
+          Effect.sync(() => calls.push("prompt")).pipe(Effect.as({ stopReason: "end_turn" })),
+        cancel: Effect.sync(() => void calls.push("cancel")),
+      } as unknown as RuntimeService;
+      const flavor = makeAntigravityAcpAdapterFlavor({
+        instanceId: ProviderInstanceId.make("antigravity-mcp-precheck-test"),
+        random: undefined as never,
+        fileSystem: trackedFs,
+        path,
+        host: undefined as never,
+        selfInvocation: undefined as never,
+        makeRuntime: () => Effect.succeed(inner),
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+        profileDirectory,
+      });
+      const runtime = yield* flavor.makeRuntime({
+        cwd: profileDirectory,
+        mcpServers: [],
+      } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
+
+      yield* runtime.start();
+      // Precheck already started in the background during start, before prompt is ever called.
+      yield* Deferred.await(firstStatSeen);
+      ready = true;
+      yield* TestClock.adjust("100 millis");
+
+      // First prompt completes immediately without any further clock advance.
+      assert.deepEqual(yield* runtime.prompt({ prompt: [] }), { stopReason: "end_turn" });
+      assert.deepEqual(calls, ["start", "prompt"]);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
 });
 
 describe("AntigravityAdapterV2 session open", () => {

@@ -2,7 +2,12 @@ import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -79,6 +84,7 @@ import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotLookAroundService from "../bots/BotLookAroundService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 
@@ -179,9 +185,62 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   ),
 );
 
-const layerMemoryPressureTrimmerProvided = MemoryPressureTrimmer.layer.pipe(
-  Layer.provide(layerProviderSessionManagerProvided),
-);
+interface MemoryPressureBeforeTrimEntry {
+  readonly name: string;
+  readonly run: NonNullable<MemoryPressureTrimmer.MemoryPressureTrimmerOptions["onBeforeTrim"]>;
+}
+
+const composeMemoryPressureBeforeTrimHooks = (
+  hooks: ReadonlyArray<MemoryPressureBeforeTrimEntry>,
+): NonNullable<MemoryPressureTrimmer.MemoryPressureTrimmerOptions["onBeforeTrim"]> =>
+  Effect.fn("RuntimeLayer.memoryPressureBeforeTrim")(function* (input) {
+    for (const hook of hooks) {
+      yield* Effect.suspend(() => hook.run(input)).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("orchestration-v2.memory-pressure-trimmer.before-hook-failed", {
+              hook: hook.name,
+              reason: input.reason,
+              cause,
+            }),
+        ),
+      );
+    }
+  });
+
+// Central memory-pressure trim hub: drains SQLite caches and inactive terminal histories before GC.
+// Subsystems built above the runtime layer (e.g. ServerBrowser) attach via `registerBeforeTrimHook`.
+const layerMemoryPressureTrimmerProvided = Layer.unwrap(
+  Effect.gen(function* () {
+    const hooks: Array<MemoryPressureBeforeTrimEntry> = [];
+    const sqlOption = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isSome(sqlOption)) {
+      const sql = sqlOption.value;
+      hooks.push({
+        name: "sqlite",
+        run: ({ aggressive }) =>
+          NodeSqliteClient.shrinkMemory({ aggressive }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+      });
+    }
+    const terminalManagerOption = yield* Effect.serviceOption(TerminalManager.TerminalManager);
+    if (
+      Option.isSome(terminalManagerOption) &&
+      terminalManagerOption.value.trimInactiveHistory !== undefined
+    ) {
+      const trimInactiveHistory = terminalManagerOption.value.trimInactiveHistory;
+      hooks.push({
+        name: "terminal-manager",
+        run: () => trimInactiveHistory(),
+      });
+    }
+    return MemoryPressureTrimmer.layerWithOptions({
+      onBeforeTrim: composeMemoryPressureBeforeTrimHooks(hooks),
+    });
+  }),
+).pipe(Layer.provide(layerProviderSessionManagerProvided));
 
 const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStore.layer, layerProviderSessionManagerProvided)),

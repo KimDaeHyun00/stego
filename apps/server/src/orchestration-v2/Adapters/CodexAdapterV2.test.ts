@@ -26,6 +26,7 @@ import {
   ProviderSetupError,
   ProviderThreadId,
   ProviderTurnId,
+  type ResolvedMcpServer,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -2876,6 +2877,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                       params: {
                         config: {
                           ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                          mcp_optional_startup_grace_ms: 1_500,
                           skills: { config: [{ name: "grill-me", enabled: false }] },
                         },
                       },
@@ -2906,6 +2908,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       });
       assert.isUndefined(config.mcp_servers);
       assert.deepEqual(config.skills, { config: [{ name: "grill-me", enabled: false }] });
+      assert.equal(config.mcp_optional_startup_grace_ms, 1_500);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -2917,6 +2920,100 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "keeps 10s mcp_optional_startup_grace_ms when the user configures a stdio MCP server and lowers it when none exist",
+    () =>
+      Effect.gen(function* () {
+        for (const scenarioCase of [
+          {
+            scenario: "mcp-grace-no-stdio",
+            servers: [] as ReadonlyArray<ResolvedMcpServer>,
+            expectedGraceMs: 1_500,
+          },
+          {
+            scenario: "mcp-grace-user-stdio",
+            servers: [
+              {
+                name: "local-cli",
+                transport: {
+                  type: "stdio" as const,
+                  command: "npx",
+                  args: ["-y", "example-mcp"],
+                  env: [],
+                },
+              },
+            ],
+            expectedGraceMs: 10_000,
+          },
+        ]) {
+          yield* (yield* McpProviderSessions.McpProviderSessions).set({
+            environmentId: EnvironmentId.make(`env-${scenarioCase.scenario}`),
+            threadId: ThreadId.make(`thread-${scenarioCase.scenario}`),
+            providerSessionId: `provider-session-${scenarioCase.scenario}`,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer secret-codex-token",
+            browserToolsAvailable: true,
+            tools: {
+              servers: scenarioCase.servers,
+              disabledSkills: [],
+              fingerprint: scenarioCase.scenario,
+            },
+          });
+          const requests: Array<{ readonly config: Record<string, unknown> }> = [];
+          yield* makeCodexReplayHarness(
+            makeCodexReplayTranscript({
+              scenario: scenarioCase.scenario,
+              entries: codexReplayPreamble({
+                nativeThreadId: `native-${scenarioCase.scenario}`,
+                nativeTurnId: "unused",
+                prompt: "unused",
+              })
+                .slice(0, 5)
+                .map((entry) =>
+                  entry.type === "expect_outbound" && entry.label === "thread/start"
+                    ? {
+                        ...entry,
+                        frame: {
+                          id: 2,
+                          method: "thread/start",
+                          params: {
+                            config: {
+                              ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                              mcp_optional_startup_grace_ms: scenarioCase.expectedGraceMs,
+                            },
+                          },
+                        },
+                      }
+                    : entry,
+                ),
+            }),
+            () => Effect.void,
+            (method, params) =>
+              Effect.sync(() => {
+                if (method === "thread/start") {
+                  requests.push(params as { readonly config: Record<string, unknown> });
+                }
+              }),
+          );
+          assert.equal(
+            requests[0]?.config.mcp_optional_startup_grace_ms,
+            scenarioCase.expectedGraceMs,
+          );
+        }
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
   );
 
   it.effect("waits for native start before interrupting an acknowledged queued turn", () =>
