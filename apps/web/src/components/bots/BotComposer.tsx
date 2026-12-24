@@ -6,11 +6,12 @@ import type {
   EnvironmentId,
   ModelSelection,
   ParsedAutoCompactWindow,
+  RuntimeMode,
 } from "@stego-dev/contracts";
 import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
-import { useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { PaperclipIcon, XIcon } from "lucide-react";
 import {
   useRef,
@@ -45,8 +46,10 @@ import {
   useBotComposerKind,
   type BotDraft,
 } from "~/state/bots";
+import { useManagedPolicy } from "~/state/managedPolicy";
 import { useComposerPathSearch } from "~/state/queries";
-import { primaryServerKeybindingsAtom } from "~/state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
+import { useAtomCommand } from "~/state/use-atom-command";
 import { useDictationShortcut } from "~/speech/useDictationShortcut";
 import { useEnvironmentSpeechInput } from "~/speech/useEnvironmentSpeechInput";
 import { TextFieldSpeechControls } from "~/speech/useTextFieldSpeech";
@@ -57,13 +60,14 @@ import {
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
+import { ComposerAddMenu } from "../chat/ComposerAddMenu";
 import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
   type ComposerCommandItem,
 } from "../chat/ComposerCommandMenu";
 import { DeferredComposerCommandMenuLayer } from "../chat/ComposerCommandMenuLayer";
-import { ComposerAttachButton, ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
+import { ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
 import { ComposerContextRing } from "../chat/ComposerContextRing";
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
@@ -73,10 +77,13 @@ import {
   isHarnessSlashCommand,
   parseSwarmSlashCommand,
 } from "../chat/harnessSlashCommands";
+import { resolveRuntimeModeOptions, runtimeModeOptions } from "../chat/runtimeModeConfig";
+import { useLocalFolders } from "../chat/useLocalFolders";
 import { BotAttachmentPreviews } from "./BotAttachments";
 import { BotAvatar } from "./BotAvatar";
 import { BotComposerModes, type BotComposerMode } from "./BotComposerModes";
 import { settledReplyText } from "./BotConversation.logic";
+import { reportBotActionFailure } from "./BotDetailHeader";
 import { BotModelPicker } from "./BotModelPicker";
 import { useBotAttachments } from "./useBotAttachments";
 import type { BotMessageToSend } from "./useBotDelivery";
@@ -177,6 +184,16 @@ export function BotComposer({
     stage: stageFiles,
     remove: removeAttachment,
   } = useBotAttachments({ environmentId, draftKey, locked });
+  const localFolders = useLocalFolders(environmentId);
+  const managedPolicy = useManagedPolicy(environmentId);
+  const canUpdateBot =
+    useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId)) &&
+    bot.archivedAt === null;
+  const updateBot = useAtomCommand(serverEnvironment.updateBot, {
+    label: "bot permission mode",
+    reportFailure: false,
+  });
+  const [savingRuntimeMode, setSavingRuntimeMode] = useState(false);
 
   const pathTriggerActive = trigger?.kind === "path";
   const workspaceEntries = useComposerPathSearch(
@@ -300,6 +317,46 @@ export function BotComposer({
     setHighlightedItemId(null);
   };
 
+  /** Adds to the end of a draft as typing would, so a "/" also opens the command list. */
+  const typeAtEnd = useStableCallback((key: string, typed: string) => {
+    const { text } = getBotDraft(key);
+    const nextText = `${text}${text === "" || /\s$/.test(text) ? "" : " "}${typed}`;
+    patchBotDraft(key, {
+      text: nextText,
+      cursor: collapseExpandedComposerCursor(nextText, nextText.length),
+    });
+    // A picked folder can arrive after the user has moved on to another draft.
+    if (key !== draftKey) return;
+    setTrigger(detectComposerTrigger(nextText, nextText.length));
+    requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+  });
+
+  const addFolder = async () => {
+    const key = draftKey;
+    const picked = await localFolders.pick(cwd);
+    if (picked === null) return;
+    const path = await localFolders.resolveBackendPath(picked.path, picked.target);
+    if (path === null) {
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn't get the path of "${{ name: picked.path }}"`,
+        description: gt`Type the folder path with @ instead.`,
+      });
+      return;
+    }
+    typeAtEnd(key, `${serializeComposerFileLink(path)} `);
+  };
+
+  const setRuntimeMode = async (runtimeMode: RuntimeMode) => {
+    // A task runs in the mode the server holds when it starts, so sending waits for the save.
+    setSavingRuntimeMode(true);
+    const result = await updateBot({
+      environmentId,
+      input: { id: bot.id, runtimeMode },
+    }).finally(() => setSavingRuntimeMode(false));
+    reportBotActionFailure(result, gt`Could not change the permission mode.`);
+  };
+
   const switchMode = (next: BotComposerMode) => {
     if (next === "swarm") {
       if (!canStartSwarm || replyTo !== null) return;
@@ -402,7 +459,15 @@ export function BotComposer({
     const key = draftKey;
     const snapshot = getBotDraft(key);
     const rawPrompt = (textOverride ?? snapshot.text).trim();
-    if (rawPrompt.length === 0 || locked || snapshot.sending || snapshot.preparing) return;
+    if (
+      rawPrompt.length === 0 ||
+      locked ||
+      savingRuntimeMode ||
+      snapshot.sending ||
+      snapshot.preparing
+    ) {
+      return;
+    }
     if (replyTo === null && /^\/compact$/i.test(rawPrompt)) {
       if (onCompact !== undefined && canCompact && !compacting) {
         patchBotDraft(key, { text: "", cursor: 0 });
@@ -711,15 +776,36 @@ export function BotComposer({
                 />
               </ComposerSurface.Body>
               <ComposerSurface.Footer className="gap-1 px-2 @max-[16rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3">
-                {attachmentsEnabled ? (
-                  <div data-composer-attach="">
-                    <ComposerAttachButton
-                      onOpenPicker={() => {
-                        if (!locked) fileInputRef.current?.click();
-                      }}
-                    />
-                  </div>
-                ) : null}
+                <div data-composer-attach="">
+                  <ComposerAddMenu
+                    environmentId={environmentId}
+                    disabled={locked}
+                    onAttachFiles={
+                      attachmentsEnabled ? () => fileInputRef.current?.click() : undefined
+                    }
+                    onAddFolder={localFolders.canPick ? () => void addFolder() : undefined}
+                    onSlashCommands={replyTo === null ? () => typeAtEnd(draftKey, "/") : undefined}
+                    permissions={
+                      canUpdateBot
+                        ? {
+                            mode: bot.runtimeMode,
+                            options: resolveRuntimeModeOptions(
+                              runtimeModeOptions,
+                              managedPolicy,
+                              messages,
+                            ),
+                            onChange: (mode) => void setRuntimeMode(mode),
+                            note: (
+                              <T>
+                                Applies to unattended work. Conversations always ask before acting.
+                              </T>
+                            ),
+                          }
+                        : undefined
+                    }
+                    focusEditor={() => editorRef.current?.focusAtEnd()}
+                  />
+                </div>
                 {replyTo === null ? (
                   <BotComposerModes
                     mode={composerMode}
@@ -754,7 +840,9 @@ export function BotComposer({
                 ) : null}
                 <ComposerPrimaryActions
                   compact
-                  canOperateThread={!locked && (hasSendableContent || !stopPending)}
+                  canOperateThread={
+                    !locked && !savingRuntimeMode && (hasSendableContent || !stopPending)
+                  }
                   pendingAction={null}
                   isRunning={running}
                   canInterrupt={running}

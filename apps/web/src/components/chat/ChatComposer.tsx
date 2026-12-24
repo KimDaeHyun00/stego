@@ -13,7 +13,6 @@ import {
   resolveRuntimeModeOptions,
   runtimeModeDenial,
 } from "./runtimeModeConfig";
-import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -55,14 +54,12 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  PRIMARY_LOCAL_ENVIRONMENT_ID,
   resolveEffectiveAutoCompactWindow,
 } from "@stego-dev/contracts";
 import type { ContextWindowSnapshot } from "@stego-dev/client-runtime/state/context-window";
 import type { EnvironmentConnectionPresentation } from "@stego-dev/client-runtime/connection";
 import { ComposerContextRing } from "./ComposerContextRing";
 import { settlePromise, squashAtomCommandFailure } from "@stego-dev/client-runtime/state/runtime";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { formatComposerModelMention } from "@stego-dev/client-runtime/composer-model-mentions";
 import { isPasteAsTextShortcut } from "@stego-dev/client-runtime/text-paste";
@@ -71,9 +68,9 @@ import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
 import {
   canFallbackLocalFileToPath,
   type FolderDropTarget,
-  folderDropTarget,
   resolveLocalFilePath,
 } from "./folderDrop";
+import { useLocalFolders } from "./useLocalFolders";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@stego-dev/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
@@ -236,8 +233,8 @@ import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
+import { ComposerAddMenu } from "./ComposerAddMenu";
 import {
-  ComposerAttachButton,
   ComposerAttachInput,
   ComposerAttachmentFileList,
   ComposerAttachmentMediaRow,
@@ -307,12 +304,7 @@ import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
-import { readHostEnvironmentId } from "../../state/primaryEnvironment";
-import {
-  readEnvironmentScope,
-  readPreparedConnection,
-  usePreparedConnection,
-} from "../../state/session";
+import { readEnvironmentScope } from "../../state/session";
 import type { ReviewCommentContext } from "../../reviewCommentContext";
 import { useComposerRestingTransition } from "./useComposerRestingTransition";
 import {
@@ -3210,34 +3202,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
 
-  const resolveFolderTarget = () =>
-    folderDropTarget({
-      localEnvironmentDisabled: isLocalEnvironmentDisabled(),
-      environmentId,
-      primaryEnvironmentId,
-      hostEnvironmentId: readHostEnvironmentId(),
-      connection: readPreparedConnection(environmentId),
-      isDesktopRenderer: window.desktopBridge !== undefined,
-      primaryRunsInWsl:
-        window.desktopBridge
-          ?.getLocalEnvironmentBootstraps()
-          .some(
-            (bootstrap) =>
-              bootstrap.id === PRIMARY_LOCAL_ENVIRONMENT_ID &&
-              typeof bootstrap.runningDistro === "string",
-          ) === true,
-    });
-
-  const resolveBackendPath = async (
-    path: string,
-    target: FolderDropTarget,
-  ): Promise<string | null> => {
-    if (typeof target === "string") return path;
-    const converted = await window.desktopBridge
-      ?.toLocalBackendPath(target.wslBackendId, path)
-      .catch(() => null);
-    return typeof converted === "string" && converted.length > 0 ? converted : null;
-  };
+  const {
+    canPick: canPickLocalFolder,
+    pick: pickLocalFolder,
+    resolveTarget: resolveFolderTarget,
+    resolveBackendPath,
+  } = useLocalFolders(environmentId);
 
   const canUseLocalFileFallback = (target: FolderDropTarget = resolveFolderTarget()) =>
     canFallbackLocalFileToPath({
@@ -3480,36 +3450,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
-  // A synchronous IPC read on desktop; the setting only changes with a restart, so read it once.
-  const [localEnvironmentDisabledAtMount] = useState(isLocalEnvironmentDisabled);
-  const preparedConnection = usePreparedConnection(environmentId);
-  const pickFolder = window.desktopBridge?.pickFolder;
-  // The picker returns a path on this computer, so it is offered under the same rule as dropped
-  // folders. It refuses to open while the local environment is off, even for a loopback server.
-  const canPickLocalFolder =
-    pickFolder !== undefined &&
-    !localEnvironmentDisabledAtMount &&
-    folderDropTarget({
-      localEnvironmentDisabled: localEnvironmentDisabledAtMount,
-      environmentId,
-      primaryEnvironmentId,
-      connection: Option.getOrNull(preparedConnection),
-      isDesktopRenderer: true,
-      // Only "remote" or not matters here; WSL conversion is decided when a folder is picked.
-      primaryRunsInWsl: false,
-    }) !== "remote";
   const pickComposerFolder = async () => {
-    const target = resolveFolderTarget();
-    if (!pickFolder || target === "remote") return;
     const draftKey = attachmentTargetKeyRef.current;
-    // gitCwd is a path on the backend; it only names a folder here when no WSL conversion applies.
-    const initialPath = target === "local" ? gitCwd : null;
-    const path = await pickFolder(initialPath ? { initialPath } : undefined).catch(() => {
-      toastManager.add({ type: "error", title: gt`Couldn't open the folder picker` });
-      return null;
-    });
-    if (path === null) return;
-    addFolderPaths([{ name: path, path }], target, draftKey);
+    const picked = await pickLocalFolder(gitCwd);
+    if (picked === null) return;
+    addFolderPaths([{ name: picked.path, path: picked.path }], picked.target, draftKey);
   };
   const pickComposerFolderStable = useStableCallback(pickComposerFolder);
 
@@ -4206,12 +4151,31 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;
-  const composerAttachButton = showComposerAttachAction ? (
-    <ComposerAttachButton
-      onOpenPicker={() => composerAttachInputRef.current?.click()}
-      onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
-    />
-  ) : null;
+  // A question that takes no files leaves nothing to add: its answer is all there is to give.
+  const composerAddMenu =
+    activePendingProgress && !showComposerAttachAction ? null : (
+      <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
+        <ComposerAddMenu
+          environmentId={environmentId}
+          onAttachFiles={
+            showComposerAttachAction ? () => composerAttachInputRef.current?.click() : undefined
+          }
+          onAddFolder={
+            showComposerAttachAction && canPickLocalFolder ? pickComposerFolderStable : undefined
+          }
+          onSlashCommands={
+            activePendingProgress
+              ? undefined
+              : () => insertComposerTextAtEndStable("/", { ensureLeadingBoundary: true })
+          }
+          permissions={{
+            mode: compatibleRuntimeMode,
+            options: compatibleRuntimeModeOptions,
+            onChange: handleRuntimeModeChange,
+          }}
+        />
+      </RuntimeModeLimitsTargetContext>
+    );
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -4654,9 +4618,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
+                {composerAddMenu && !dictationTakesFooter ? (
                   <div data-composer-attach="" className="me-2">
-                    {composerAttachButton}
+                    {composerAddMenu}
                   </div>
                 ) : null}
                 <div

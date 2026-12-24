@@ -2,7 +2,7 @@
 
 When an agent asks a question that accepts a custom answer, you can attach files or paste images alongside (or instead of) a typed response.
 
-- **Web and desktop**: Click **Attach files** or paste an image into the answer field.
+- **Web and desktop**: Choose **+**, then **Add files or photos**, or paste an image into the answer field.
 - **Mobile**: Tap the attachment button to choose photos or files.
 
 ## Behavior and limits

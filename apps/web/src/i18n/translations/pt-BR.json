@@ -9736,6 +9736,9 @@
   "d2891210f9ae5a26": "Iniciar uma nova thread com contexto limpo",
   "65afe79e5affe1ad": "Mudar para uma tarefa rastreada",
   "160b4222f2391012": "Mudar para uma mensagem simples",
+  "c2ed9fa66ed5d5c6": ["Não foi possível obter o caminho de \"", ["name"], "\""],
+  "b5971dabf86941ef": "Digite o caminho da pasta com @.",
+  "f9a9565061ff2921": "Não foi possível alterar o modo de permissões.",
   "13ffc09fd453627e": "A compactação de contexto não está disponível agora.",
   "0acbd4afc2f71bc2": "Não é possível iniciar uma nova thread agora.",
   "373f7e16cdf83b37": "Adicione um objetivo após /swarm para iniciar um Swarm.",
@@ -9757,6 +9760,7 @@
   "b789a08ccae338fb": "Iniciar Swarm",
   "b258021eb876508a": "Enviar tarefa",
   "6ed1f6ebea9e3f63": "Enviar mensagem",
+  "43343ad3ede1bfe6": "Aplica-se ao trabalho autônomo. Conversas sempre pedem confirmação antes de agir",
   "813975e0b63c0588": "Chat",
   "63f21e3bcce51d7a": "Converse à vontade. O bot só responde.",
   "32817ec4ad6ff9a4": "Task",
@@ -10200,7 +10204,6 @@
   "bf8229dfc48c2a7b": "Could not update the review model.",
   "315e00ff14aee8dd": "Não foi possível alterar a aprovação de planos.",
   "37abc11e8a943dbe": "Não foi possível alterar o portão de revisão.",
-  "f9a9565061ff2921": "Não foi possível alterar o modo de permissões.",
   "fc8659bfc6fbe8f0": "Não foi possível alterar a função do bot.",
   "66120b7774301f6e": "Ativado",
   "fe491be1fb0ba7ce": "Voltar às rotinas",
@@ -10213,7 +10216,6 @@
   "5f1cfabe7209598b": "Roteamento de workers",
   "a302cde292addfd9": "Quais modelos fazem os trabalhos que ele distribui",
   "48ac957ea04170bc": "Regras",
-  "43343ad3ede1bfe6": "Aplica-se ao trabalho autônomo. Conversas sempre pedem confirmação antes de agir",
   "7cc368fea8764710": "Mostra um plano antes de alterar arquivos",
   "c2d72b067bba555d": "Revisar trabalho concluído",
   "8bb4a17b14ccf01f": "Um novo revisor confere cada tarefa antes",
@@ -10749,11 +10751,8 @@
   "1d6c2422201ab3f4": "Envie novamente quando o chip carregar.",
   "62a79f2a27bb1017": ["Respondendo a ", ["titles"]],
   "4735b9b3b4d00deb": "Respondendo a",
-  "c2ed9fa66ed5d5c6": ["Não foi possível obter o caminho de \"", ["name"], "\""],
-  "b5971dabf86941ef": "Digite o caminho da pasta com @.",
   "bbe74fb72b580e54": "Não foi possível adicionar a pasta",
   "3d8f1885a3a44cc6": "Só é possível referenciar pastas em um servidor rodando neste computador",
-  "06b27eebdd3f33be": "Não foi possível abrir o seletor de pastas",
   "e09777ac514010b6": "Carregando o contexto da thread…",
   "479375e8d537cea3": [
     [
@@ -10895,6 +10894,26 @@
   "c1bd3baa29cca071": "Mais controles do editor de mensagens",
   "0114626b2f60c7b9": ["Compacta automaticamente em cerca de ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "O contexto é compactado automaticamente quando necessário.",
+  "8952c7b5414527c2": "Adicionar à mensagem",
+  "6d57d44e56da252c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " requer atenção"],
+        "other": [["count"], " requerem atenção"]
+      }
+    ]
+  ],
+  "b2df1f5aabfaddb7": "Adicionar à mensagem",
+  "9e2780deac9a0b6f": "Adicionar arquivos ou fotos",
+  "6d08f0285e2bbf34": "Adicionar pasta",
+  "fde4ada7dd5919d8": "Comandos de barra",
+  "ebf33274ee2bbd52": "Plugins",
+  "3215737f803d7a3d": "Verificando seus plugins…",
+  "b35dd3f2b4b656ad": "Não foi possível verificar seus plugins",
+  "c96bdb5ebcb75c88": "Gerenciar plugins",
+  "dcc3c08e6b8598df": "Explorar plugins",
   "599230b637e5b1a8": "Aguardando o servidor para poder enviar anexos de arquivo",
   "68c7c2b2ff49a6a3": "Este servidor não aceita anexos de arquivo no momento. Remova os arquivos para enviar.",
   "3276283a85b605cb": "Imagem anexada",
@@ -10915,12 +10934,8 @@
     ]
   ],
   "a13e3bbafd7c8946": "Anexar arquivos",
-  "0ebf9046d78c81e0": "Anexar arquivos ou uma pasta",
   "3e04fb123bbf31b4": "Não foi possível salvar o anexo do rascunho localmente, e ele pode se perder ao navegar.",
   "81709882b9996586": "Anexar arquivos",
-  "4b560e8031503fc3": "Anexar arquivos ou uma pasta",
-  "5f1018e6ac1d0b37": "Arquivos…",
-  "5170ee5a3814cc69": "Pasta…",
   "7f8baa751c911108": "Detalhes do aviso",
   "40a8b4e2270637a2": ["Mostrar título completo: ", ["title"]],
   "2deeb2e7526036bb": "Mostrar detalhes do título",
@@ -12779,6 +12794,7 @@
       }
     ]
   ],
+  "06b27eebdd3f33be": "Não foi possível abrir o seletor de pastas",
   "ef55c7c0c9d77ed5": [
     [
       "count",
@@ -18968,6 +18984,7 @@
   "29da4b42e31e8c18": "Tema: selecionar",
   "3c179a2c2a4a2564": "Aparência: alternar ciclicamente",
   "5e3be85aabbe71d4": "Editor de temas: alternar",
+  "5e5813e01e386400": "Editor: adicionar arquivos ou fotos",
   "54875d6deb404711": "Editor: guardar",
   "b0b7de4348cbbed4": "Editor: host",
   "2b3e2ac45686413a": "Editor: alternar host",
@@ -19525,7 +19542,6 @@
   "4e75e24839ff0af8": ["Remover ", ["name"], " do projeto"],
   "a2aa9ead8070e476": "Falha ao remover a pasta",
   "ef0e6fc93fbefb08": ["Adicionar ", ["name"], " ao projeto"],
-  "6d08f0285e2bbf34": "Adicionar pasta",
   "b7820a37d8ff1918": "Os repositórios dentro desta pasta fazem parte do projeto assim que estão lá. Adicione uma pasta para trazer um de outro lugar.",
   "daafb41c2b3c066f": "No arquivo de workspace",
   "2c5c798252f91fdc": "Adicionar",

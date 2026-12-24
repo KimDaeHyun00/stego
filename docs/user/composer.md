@@ -16,6 +16,16 @@ The composer renders Markdown live as you type and reveals raw markers when your
 - In lists/quotes, `Shift+Enter` continues (or exits on an empty line), and `Tab` / `Shift+Tab` indents or outdents.
 - In code blocks, `Enter` keeps indentation, `Tab` / `Shift+Tab` indents selected lines, and closing ` ``` ` + Enter (or two blank lines) exits the block.
 
+## The + menu
+
+On web and desktop, choose **+** at the left of the message box, in a thread or with a bot:
+
+- **Add files or photos** (`mod+u` while you type): see [Attach files](#attach-files).
+- **Add folder** (desktop app): adds the path of a folder on this computer.
+- **Slash commands**: types `/` at the end of your message and opens the command list.
+- **Plugins**: the tools connected to this machine and which of them need attention. Opens the marketplace.
+- **Permission mode**: see [Permission modes](./permission-modes.md). For a bot it applies to tasks; in a chat a bot always asks before acting.
+
 ## Attach files
 
 Attach up to **100 files** per message:
@@ -29,7 +39,7 @@ Files upload to the environment's machine as soon as you attach them, and all up
 - **Mobile**: Pick files, share into Stego via the system share sheet, or drag images in Android split screen.
 
 In the desktop app, when the thread's environment runs on this computer, drag a
-folder onto the composer or choose **Folder…** from the attach button to add its
+folder onto the composer or choose **Add folder** from the **+** menu to add its
 path. Nothing is uploaded, so there is no size limit; the agent reads the folder
 in place.
 

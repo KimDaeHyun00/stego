@@ -35,6 +35,21 @@
       "noticeFile": "apps/web/src/components/files/office/LICENSE.opencode"
     },
     {
+      "name": "Threadlines composer add menu",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/Threadlines/threadlines",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2026 T3 Tools Inc.",
+            "Copyright (c) 2026 Wilfredo Leon and Threadlines contributors."
+          ]
+        }
+      ]
+    },
+    {
       "name": "Pretendard",
       "bundles": ["desktop", "web"],
       "license": "OFL-1.1",

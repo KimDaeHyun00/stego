@@ -9704,6 +9704,9 @@
   "d2891210f9ae5a26": "Iniciar un hilo nuevo con un contexto limpio",
   "65afe79e5affe1ad": "Cambiar a una tarea con seguimiento",
   "160b4222f2391012": "Cambiar a un mensaje simple",
+  "c2ed9fa66ed5d5c6": ["No se pudo obtener la ruta de \"", ["name"], "\""],
+  "b5971dabf86941ef": "Escribe la ruta de la carpeta con @ en su lugar.",
+  "f9a9565061ff2921": "No se pudo cambiar el modo de permisos.",
   "13ffc09fd453627e": "La compactación de contexto no está disponible ahora.",
   "0acbd4afc2f71bc2": "No se puede iniciar un hilo nuevo ahora.",
   "373f7e16cdf83b37": "Añade un objetivo después de /swarm para iniciar un enjambre.",
@@ -9725,6 +9728,7 @@
   "b789a08ccae338fb": "Iniciar Swarm",
   "b258021eb876508a": "Enviar tarea",
   "6ed1f6ebea9e3f63": "Enviar mensaje",
+  "43343ad3ede1bfe6": "Se aplica al trabajo sin supervisión. Las conversaciones siempre piden confirmación antes de actuar",
   "813975e0b63c0588": "Chat",
   "63f21e3bcce51d7a": "Conversa con calma. El bot solo responde.",
   "32817ec4ad6ff9a4": "Task",
@@ -10167,7 +10171,6 @@
   "bf8229dfc48c2a7b": "Could not update the review model.",
   "315e00ff14aee8dd": "No se pudo cambiar la aprobación de planes.",
   "37abc11e8a943dbe": "No se pudo cambiar la puerta de revisión.",
-  "f9a9565061ff2921": "No se pudo cambiar el modo de permisos.",
   "fc8659bfc6fbe8f0": "No se pudo cambiar el rol del bot.",
   "66120b7774301f6e": "Activado",
   "fe491be1fb0ba7ce": "Volver a rutinas",
@@ -10180,7 +10183,6 @@
   "5f1cfabe7209598b": "Enrutamiento de trabajadores",
   "a302cde292addfd9": "Qué modelos hacen los trabajos que reparte",
   "48ac957ea04170bc": "Reglas",
-  "43343ad3ede1bfe6": "Se aplica al trabajo sin supervisión. Las conversaciones siempre piden confirmación antes de actuar",
   "7cc368fea8764710": "Te muestra un plan antes de cambiar archivos",
   "c2d72b067bba555d": "Revisar el trabajo terminado",
   "8bb4a17b14ccf01f": "Un revisor nuevo comprueba antes cada tarea",
@@ -10720,11 +10722,8 @@
   "1d6c2422201ab3f4": "Vuelve a enviar cuando se resuelva su chip.",
   "62a79f2a27bb1017": ["Respondiendo a ", ["titles"]],
   "4735b9b3b4d00deb": "Respondiendo a",
-  "c2ed9fa66ed5d5c6": ["No se pudo obtener la ruta de \"", ["name"], "\""],
-  "b5971dabf86941ef": "Escribe la ruta de la carpeta con @ en su lugar.",
   "bbe74fb72b580e54": "No se puede añadir la carpeta",
   "3d8f1885a3a44cc6": "Solo se puede hacer referencia a carpetas en un servidor que se ejecuta en este equipo",
-  "06b27eebdd3f33be": "No se pudo abrir el selector de carpetas",
   "e09777ac514010b6": "Cargando el contexto del hilo…",
   "479375e8d537cea3": [
     [
@@ -10866,6 +10865,26 @@
   "c1bd3baa29cca071": "Más controles del cuadro de mensaje",
   "0114626b2f60c7b9": ["Se compacta automáticamente hacia los ", ["tokens"], " tokens."],
   "6aa6204471bcf63b": "El contexto se compacta automáticamente cuando hace falta.",
+  "8952c7b5414527c2": "Añadir al mensaje",
+  "6d57d44e56da252c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " requiere atención"],
+        "other": [["count"], " requieren atención"]
+      }
+    ]
+  ],
+  "b2df1f5aabfaddb7": "Añadir al mensaje",
+  "9e2780deac9a0b6f": "Añadir archivos o fotos",
+  "6d08f0285e2bbf34": "Añadir carpeta",
+  "fde4ada7dd5919d8": "Comandos de barra",
+  "ebf33274ee2bbd52": "Plugins",
+  "3215737f803d7a3d": "Comprobando tus plugins…",
+  "b35dd3f2b4b656ad": "No se pudieron comprobar tus plugins",
+  "c96bdb5ebcb75c88": "Gestionar plugins",
+  "dcc3c08e6b8598df": "Explorar plugins",
   "599230b637e5b1a8": "Esperando al servidor para poder enviar los archivos adjuntos",
   "68c7c2b2ff49a6a3": "Este servidor no acepta archivos adjuntos ahora mismo. Quita los archivos para enviar.",
   "3276283a85b605cb": "Imagen adjunta",
@@ -10886,12 +10905,8 @@
     ]
   ],
   "a13e3bbafd7c8946": "Adjuntar archivos",
-  "0ebf9046d78c81e0": "Adjuntar archivos o una carpeta",
   "3e04fb123bbf31b4": "No se pudo guardar localmente el adjunto del borrador y puede perderse al navegar.",
   "81709882b9996586": "Adjuntar archivos",
-  "4b560e8031503fc3": "Adjuntar archivos o una carpeta",
-  "5f1018e6ac1d0b37": "Archivos…",
-  "5170ee5a3814cc69": "Carpeta…",
   "7f8baa751c911108": "Detalles del aviso",
   "40a8b4e2270637a2": ["Mostrar el título completo: ", ["title"]],
   "2deeb2e7526036bb": "Mostrar detalles del título",
@@ -12742,6 +12757,7 @@
       }
     ]
   ],
+  "06b27eebdd3f33be": "No se pudo abrir el selector de carpetas",
   "ef55c7c0c9d77ed5": [
     [
       "count",
@@ -18938,6 +18954,7 @@
   "29da4b42e31e8c18": "Tema: seleccionar",
   "3c179a2c2a4a2564": "Apariencia: alternar",
   "5e3be85aabbe71d4": "Editor de temas: alternar",
+  "5e5813e01e386400": "Cuadro de mensaje: añadir archivos o fotos",
   "54875d6deb404711": "Cuadro de mensaje: stash",
   "b0b7de4348cbbed4": "Cuadro de mensaje: host",
   "2b3e2ac45686413a": "Cuadro de mensaje: cambiar de host",
@@ -19502,7 +19519,6 @@
   "4e75e24839ff0af8": ["Quitar ", ["name"], " del proyecto"],
   "a2aa9ead8070e476": "No se pudo quitar la carpeta",
   "ef0e6fc93fbefb08": ["Añadir ", ["name"], " al proyecto"],
-  "6d08f0285e2bbf34": "Añadir carpeta",
   "b7820a37d8ff1918": "Los repositorios dentro de esta carpeta forman parte del proyecto en cuanto están ahí. Añade una carpeta para incorporar uno de otro lugar.",
   "daafb41c2b3c066f": "En el archivo del espacio de trabajo",
   "2c5c798252f91fdc": "Añadir",

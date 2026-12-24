@@ -90,6 +90,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "theme.select",
   "appearance.cycle",
   "themeEditor.toggle",
+  "composer.attach",
   "composer.stash",
   "composer.sendAlternate",
   "composer.sendBackground",

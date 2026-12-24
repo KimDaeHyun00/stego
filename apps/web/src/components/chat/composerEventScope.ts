@@ -10,7 +10,8 @@ export const composerFloatingLayerProps = {
   "data-chat-composer-floating-layer": "true",
 } as const;
 
-export function useComposerMenuProps() {
+/** `focusEditor` stands in for the thread's composer handle where there is no thread. */
+export function useComposerMenuProps(focusEditor?: () => void) {
   const composerRef = useComposerHandleContext();
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
 
@@ -18,13 +19,14 @@ export function useComposerMenuProps() {
     ...composerFloatingLayerProps,
     // Focusing the editor on a touch device opens the on-screen keyboard, so the menu keeps its own focus return.
     finalFocus:
-      composerRef && !isCoarsePointer
+      (focusEditor || composerRef) && !isCoarsePointer
         ? () => {
             const activeElement = document.activeElement;
             if (activeElement !== document.body && !isInsideComposerFloatingLayer(activeElement)) {
               return false;
             }
-            composerRef.current?.focusAtEnd();
+            if (focusEditor) focusEditor();
+            else composerRef?.current?.focusAtEnd();
             return false;
           }
         : undefined,
