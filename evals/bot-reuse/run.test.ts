@@ -87,6 +87,6 @@ describe("renderEvalPreamble", () => {
     const preamble = renderEvalPreamble("Anything.");
     expect(preamble).toContain("least new code");
     expect(preamble).toContain("The repo already has it");
-    expect(preamble).toContain("MEMORY.md");
+    expect(preamble).toContain("where its shared helpers live");
   });
 });
