@@ -43,6 +43,7 @@ export function BotHomeSuggestions({
       (suggestion) =>
         suggestion.status === "pending" &&
         suggestion.hire === undefined &&
+        suggestion.learn === undefined &&
         activeBotIds.has(suggestion.botId) &&
         botsById.has(suggestion.botId),
     )

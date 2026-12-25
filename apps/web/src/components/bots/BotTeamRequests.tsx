@@ -13,6 +13,7 @@ import { BotAvatar } from "./BotAvatar";
 import { BotHireCard } from "./BotHireCard";
 import { HomeAttentionRow, HomeSection, HomeSwarmRow } from "./BotHomeCards";
 import type { HomeTarget } from "./BotHomeWork";
+import { BotLearnCard } from "./BotLearnCard";
 import { BotRequestCards } from "./BotRequestCards";
 import { buildHomeBoard } from "./BotsHome.logic";
 import { useBotMenu } from "./useBotMenu";
@@ -48,7 +49,8 @@ export function BotTeamRequests({
   const openBotMenu = useBotMenu(environmentId);
   const { openMenu: openTaskMenu } = useBotTaskMenu(environmentId);
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  // Its own plans and questions stand in the conversation already. The one that waits longest is first.
+  // Its own plans and questions stand in the conversation already. The one that waits longest is
+  // first, and what no work waits for is last.
   const rows = buildHomeBoard({
     bots,
     tasks,
@@ -57,8 +59,11 @@ export function BotTeamRequests({
     swarms,
     environmentId,
   })
-    .attention.filter((row) => row.kind === "hire" || row.botId !== chief.id)
-    .toReversed();
+    .attention.filter(
+      (row) => row.kind === "hire" || row.kind === "learn" || row.botId !== chief.id,
+    )
+    .toReversed()
+    .toSorted((left, right) => Number(left.kind === "learn") - Number(right.kind === "learn"));
   if (rows.length === 0) return null;
 
   const open = (botId: BotId, target: HomeTarget = {}) =>
@@ -75,6 +80,18 @@ export function BotTeamRequests({
               return (
                 <li key={row.key} className="list-none">
                   <BotHireCard
+                    environmentId={environmentId}
+                    request={row.request}
+                    bot={bot}
+                    canDecide={canDecide}
+                  />
+                </li>
+              );
+            }
+            if (row.kind === "learn") {
+              return (
+                <li key={row.key} className="list-none">
+                  <BotLearnCard
                     environmentId={environmentId}
                     request={row.request}
                     bot={bot}

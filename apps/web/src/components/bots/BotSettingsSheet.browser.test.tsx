@@ -10,6 +10,7 @@ import {
   ProviderInstanceId,
   ProviderPoolId,
   type Bot,
+  type BotSkill,
   type BotSwarmRoute,
   type ServerProvider,
   type ServerSettings,
@@ -115,7 +116,12 @@ const settingsFixture: ServerSettings = {
   } as ServerSettings["providerPools"],
 };
 
+const skillText = "---\nname: weekly-report\ndescription: The week on a page\n---\n\nRead the log.";
+
 const state = vi.hoisted(() => ({
+  learning: false,
+  skills: [] as ReadonlyArray<BotSkill>,
+  writeCalls: [] as Array<unknown>,
   updateCalls: [] as Array<unknown>,
   updateFail: null as string | null,
   canUpdate: true,
@@ -130,7 +136,7 @@ const writeFilesPermissionAtom = Atom.readable(() => state.canWriteFiles);
 const settingsAtom = Atom.make<ServerSettings | null>(settingsFixture);
 const providersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>(providersFixture);
 const configAtom = Atom.readable(() => ({
-  environment: { capabilities: { botPlaces: state.botPlaces } },
+  environment: { capabilities: { botPlaces: state.botPlaces, botLearning: state.learning } },
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
@@ -166,7 +172,7 @@ vi.mock(import("../../state/server"), async (original) => {
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
-    data: { bots: state.roster, tasks: [], routines: [], suggestions: [] },
+    data: { bots: state.roster, tasks: [], routines: [], suggestions: [], skills: state.skills },
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -184,7 +190,12 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
     (arg: { readonly input: unknown }) => {
       const kind = command.__mockKind;
       if (kind === "readBotFile") {
-        return Promise.resolve(AsyncResult.success({ content: "" }));
+        const { file } = arg.input as { readonly file: string };
+        return Promise.resolve(AsyncResult.success({ content: file === "skill" ? skillText : "" }));
+      }
+      if (kind === "writeBotFile") {
+        state.writeCalls.push(arg.input);
+        return Promise.resolve(AsyncResult.success({ conflict: false }));
       }
       if (kind === "botUsage") {
         const zero = {
@@ -228,6 +239,11 @@ vi.mock("../RightPanelSheet", () => ({
     ) : null,
 }));
 
+vi.mock(import("../../confirmDialog"), async (original) => ({
+  ...(await original()),
+  requestConfirmDialog: () => Promise.resolve(true),
+}));
+
 vi.mock("../ChatMarkdown", () => ({
   default: ({ text }: { readonly text: string }) => <div>{text}</div>,
 }));
@@ -263,6 +279,9 @@ function makeBot(overrides: Partial<Bot> = {}): Bot {
 }
 
 function reset() {
+  state.learning = false;
+  state.skills = [];
+  state.writeCalls = [];
   state.updateCalls = [];
   state.updateFail = null;
   state.canUpdate = true;
@@ -384,6 +403,59 @@ describe("BotSettingsSheet project", () => {
     await using screen = await mountSheet(makeBot({ role: "chief" }));
     await expect.element(screen.getByText("All projects")).toBeVisible();
     expect(screen.getByRole("button", { name: /^Project/ }).query()).toBeNull();
+  });
+});
+
+describe("BotSettingsSheet knowledge", () => {
+  it("writes a changed skill under its name and deletes one only by its button", async () => {
+    reset();
+    state.learning = true;
+    state.skills = [
+      {
+        botId,
+        name: "weekly-report",
+        description: "The week on a page",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ];
+    await using screen = await mountSheet(makeBot());
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /^Skills/ }));
+    await user.click(screen.getByRole("button", { name: /^weekly-report/ }));
+    await expect.element(screen.getByText("Read the log.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const editor = screen.getByRole("textbox", { name: "Edit weekly-report" });
+    await user.clear(editor);
+    await user.click(screen.getByRole("button", { name: "Read" }));
+    expect(state.writeCalls).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.fill(editor, `${skillText} Write.`);
+    await user.click(screen.getByRole("button", { name: "Back to skills" }));
+    await user.click(screen.getByRole("button", { name: "Delete the skill weekly-report" }));
+
+    await expect
+      .poll(() => state.writeCalls)
+      .toEqual([
+        {
+          id: botId,
+          file: "skill",
+          skill: "weekly-report",
+          content: `${skillText} Write.`,
+          baseContent: skillText,
+        },
+        { id: botId, file: "skill", skill: "weekly-report", content: "" },
+      ]);
+  });
+
+  it("offers no skills on a server that keeps none", async () => {
+    reset();
+    await using screen = await mountSheet(makeBot());
+
+    await expect.element(screen.getByRole("button", { name: /^Memory/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Skills/ }).query()).toBeNull();
+    expect(screen.getByRole("button", { name: /^What it learned/ }).query()).toBeNull();
   });
 });
 

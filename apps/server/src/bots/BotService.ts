@@ -48,17 +48,19 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
-import { botFileName, botHomeDir, ensureBotHomeFiles } from "./botHome.ts";
+import { botHomeDir, skillOfFile } from "./botHome.ts";
+import * as BotKnowledge from "./BotKnowledge.ts";
+import { skillDescription } from "./botLearning.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
 import { summarizeBotUsageBoard, type BoardTaskRow, type BoardTurnRow } from "./botUsageBoard.ts";
 import { attributeTurnsToTasks, type TaskUsageTurnRow } from "./botTaskUsage.ts";
@@ -134,7 +136,8 @@ export class BotService extends Context.Service<
     /**
      * The owner's word on a suggestion. Starting one queues its ask; starting a request for a new
      * bot makes that bot. The bot that asked for one gets the owner's `message` as its next turn
-     * either way, because the work it was for has to go on.
+     * either way, because the work it was for has to go on. Starting a change to what a bot keeps
+     * saves it, dismissing it later takes it back, and neither queues a turn.
      */
     readonly decideSuggestion: (
       decision: "started" | "dismissed",
@@ -146,6 +149,7 @@ export class BotService extends Context.Service<
       readonly hire: BotHire;
       readonly reason: string;
     }) => Effect.Effect<void, BotError>;
+    readonly learn: BotKnowledge.BotKnowledge["Service"]["propose"];
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
     ) => Effect.Effect<
@@ -177,28 +181,16 @@ export class BotService extends Context.Service<
       input: BotTaskRejectInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
     /**
-     * The owner-facing documents in the bot's home. Reading seeds the home first so a bot that
+     * What the bot keeps, as the owner approved it. Reading seeds the home first so a bot that
      * has never run still shows its starter SOUL.md instead of an error.
      */
-    readonly readFile: (
-      input: BotFileReadInput,
-    ) => Effect.Effect<
-      BotFileReadResult,
-      BotError,
-      FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
-    >;
+    readonly readFile: (input: BotFileReadInput) => Effect.Effect<BotFileReadResult, BotError>;
     /**
-     * Writes one document with optimistic concurrency: when `baseContent` is present and no
-     * longer matches the disk the write is refused (`conflict: true`) rather than silently
-     * dropping whichever side saved first. Omitting it forces the write.
+     * Writes one file with optimistic concurrency: when `baseContent` is present and no longer
+     * is the approved text the write is refused (`conflict: true`) rather than silently dropping
+     * whichever side saved first. Omitting it forces the write.
      */
-    readonly writeFile: (
-      input: BotFileWriteInput,
-    ) => Effect.Effect<
-      BotFileWriteResult,
-      BotError,
-      FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
-    >;
+    readonly writeFile: (input: BotFileWriteInput) => Effect.Effect<BotFileWriteResult, BotError>;
   }
 >()("stego/bots/BotService") {}
 
@@ -338,6 +330,7 @@ const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const dispatcher = yield* BotDispatcher.BotDispatcher;
   const changeEvents = yield* BotChangeEvents.BotChangeEvents;
+  const knowledge = yield* BotKnowledge.BotKnowledge;
 
   const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
   /** Wall-clock slots resolve in the server's zone, matching routines and scheduled tasks. */
@@ -858,7 +851,7 @@ const make = Effect.gen(function* () {
           const leaves = moves || role === "chief" || bot.archivedAt !== null;
           if (existing.role !== "master" || !leaves) return undefined;
           return (yield* handSeatOver(existing.projectId, now))[0];
-        }),
+        }).pipe(Effect.tap(() => knowledge.reseed(existing, bot))),
       )
       .pipe(
         Effect.mapError((cause) =>
@@ -1131,7 +1124,17 @@ const make = Effect.gen(function* () {
 
   const decideSuggestion: BotService["Service"]["decideSuggestion"] = Effect.fn(
     "BotService.decideSuggestion",
-  )(function* (decision, { id, message }) {
+  )(function* (decision, { id, message, text }) {
+    const [learned] = yield* sql<{ readonly bot_id: string }>`
+      SELECT bot_id FROM bot_suggestions WHERE suggestion_id = ${id} AND learn_json IS NOT NULL
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load bot suggestion.", { cause })),
+    );
+    if (learned !== undefined) {
+      const bot = yield* loadBot(BotId.make(learned.bot_id));
+      return yield* knowledge.decide(bot, id, decision, text);
+    }
     const now = yield* isoNow;
     const taskId = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
     const botId = yield* sql
@@ -1834,6 +1837,51 @@ const make = Effect.gen(function* () {
     return yield* Effect.forEach(rows, decodeBotSuggestionRow, { concurrency: 1 });
   });
 
+  // Apart from the suggestions: a client that knows no such change would list it as open work.
+  const listLearnedRows = Effect.fn("BotService.listLearnedRows")(function* () {
+    const rows = yield* sql<BotSuggestionRow>`
+      SELECT ${sql.literal(BOT_SUGGESTION_COLUMNS)}
+      FROM bot_suggestions
+      WHERE status = 'started' AND learn_json IS NOT NULL
+      ORDER BY decided_at DESC, rowid DESC
+      LIMIT 50
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not list what bots learned.", { cause })),
+    );
+    return yield* Effect.forEach(rows, decodeBotSuggestionRow, { concurrency: 1 });
+  });
+
+  const listSkills = Effect.fn("BotService.listSkills")(function* () {
+    const rows = yield* sql<{
+      readonly bot_id: string;
+      readonly path: string;
+      readonly content: string;
+      readonly updated_at: string;
+    }>`
+      SELECT bot_id, path, content, updated_at
+      FROM bot_files
+      WHERE path LIKE 'skills/%'
+      ORDER BY bot_id ASC, path ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not list bot skills.", { cause })),
+    );
+    return rows.flatMap((row) => {
+      const name = skillOfFile(row.path);
+      return name === undefined
+        ? []
+        : [
+            {
+              botId: BotId.make(row.bot_id),
+              name,
+              description: skillDescription(row.content),
+              updatedAt: row.updated_at,
+            },
+          ];
+    });
+  });
+
   const subscribe: BotService["Service"]["subscribe"] = () =>
     Stream.unwrap(
       Effect.gen(function* () {
@@ -1845,13 +1893,10 @@ const make = Effect.gen(function* () {
             tasks: listTasks({}),
             routines: listRoutineRows(),
             suggestions: listSuggestionRows(),
+            learned: listLearnedRows(),
+            skills: listSkills(),
           }),
-          ({ bots, tasks, routines, suggestions }) => ({
-            bots: bots.bots,
-            tasks: tasks.tasks,
-            routines,
-            suggestions,
-          }),
+          ({ bots, tasks, ...rest }) => ({ bots: bots.bots, tasks: tasks.tasks, ...rest }),
         );
         return Stream.concat(
           Stream.fromEffect(snapshot),
@@ -1862,44 +1907,13 @@ const make = Effect.gen(function* () {
 
   const readFile: BotService["Service"]["readFile"] = Effect.fn("BotService.readFile")(
     function* (input) {
-      const bot = yield* loadBot(input.id);
-      if (input.file === "skill") return yield* botError("Bot file not found.", { botId: bot.id });
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const mapError = (cause: unknown) =>
-        botError("Could not read bot file.", { botId: bot.id, cause });
-      const homeDir = yield* ensureBotHomeFiles(serverConfig.baseDir, bot).pipe(
-        Effect.mapError(mapError),
-      );
-      const content = yield* fileSystem
-        .readFileString(path.join(homeDir, botFileName[input.file]))
-        .pipe(Effect.mapError(mapError));
-      return { content } satisfies BotFileReadResult;
+      return { content: yield* knowledge.read(yield* loadBot(input.id), input) };
     },
   );
 
   const writeFile: BotService["Service"]["writeFile"] = Effect.fn("BotService.writeFile")(
     function* (input) {
-      const bot = yield* loadBot(input.id);
-      if (input.file === "skill") return yield* botError("Bot file not found.", { botId: bot.id });
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const mapError = (cause: unknown) =>
-        botError("Could not write bot file.", { botId: bot.id, cause });
-      const homeDir = yield* ensureBotHomeFiles(serverConfig.baseDir, bot).pipe(
-        Effect.mapError(mapError),
-      );
-      const filePath = path.join(homeDir, botFileName[input.file]);
-      if (input.baseContent !== undefined) {
-        const current = yield* fileSystem.readFileString(filePath).pipe(Effect.mapError(mapError));
-        if (current !== input.baseContent) {
-          return { conflict: true } satisfies BotFileWriteResult;
-        }
-      }
-      yield* fileSystem.writeFileString(filePath, input.content).pipe(Effect.mapError(mapError));
-      return { conflict: false } satisfies BotFileWriteResult;
+      return yield* knowledge.save(yield* loadBot(input.id), input);
     },
   );
 
@@ -2107,6 +2121,7 @@ const make = Effect.gen(function* () {
     enqueueTask,
     decideSuggestion,
     requestHire,
+    learn: knowledge.propose,
     delegateTask,
     cancelTask,
     approveTask,

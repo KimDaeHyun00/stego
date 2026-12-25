@@ -138,6 +138,7 @@ const make = Effect.gen(function* () {
       FROM bot_suggestions
       WHERE bot_id = ${botId}
         AND hire_json IS NULL
+        AND learn_json IS NULL
       ORDER BY created_at ASC
     `.pipe(
       NodeSqliteClient.readOnly,

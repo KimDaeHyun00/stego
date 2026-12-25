@@ -16,8 +16,10 @@ import {
   isAssigned,
   isBotShellActive,
   openHireRequests,
+  openLearnRequests,
   pendingBotRequests,
   type BotHireRequest,
+  type BotLearnRequest,
   type BotWaitShell,
 } from "~/state/bots";
 import {
@@ -51,6 +53,15 @@ export type HomeHire = {
   readonly request: BotHireRequest;
 };
 
+/** A bot that wants to keep something for later. It works on meanwhile. */
+export type HomeLearn = {
+  readonly key: string;
+  readonly botId: BotId;
+  readonly kind: "learn";
+  readonly at: string;
+  readonly request: BotLearnRequest;
+};
+
 export type HomeWork = {
   readonly key: string;
   readonly botId: BotId;
@@ -81,7 +92,7 @@ export type HomeSwarm = {
 };
 
 export type HomeBoard = {
-  readonly attention: ReadonlyArray<HomeAttention | HomeHire | HomeSwarm>;
+  readonly attention: ReadonlyArray<HomeAttention | HomeHire | HomeLearn | HomeSwarm>;
   readonly working: ReadonlyArray<HomeWork | HomeSwarm>;
   readonly queued: ReadonlyArray<BotTask>;
   readonly finished: ReadonlyArray<HomeResult | HomeSwarm>;
@@ -251,8 +262,17 @@ export function buildHomeBoard({
     }
   }
 
+  const learns = openLearnRequests(suggestions).flatMap((request): ReadonlyArray<HomeLearn> =>
+    activeBotIds.has(request.botId)
+      ? [{ key: request.id, botId: request.botId, kind: "learn", at: request.createdAt, request }]
+      : [],
+  );
+
   return {
-    attention: newestFirst(attention, (row) => row.at),
+    attention: [
+      ...newestFirst(attention, (row) => row.at),
+      ...newestFirst(learns, (row) => row.at),
+    ],
     working: newestFirst(working, (row) => (row.kind === "swarm" ? row.at : (row.startedAt ?? ""))),
     queued: own
       .filter((task) => task.status === "queued")

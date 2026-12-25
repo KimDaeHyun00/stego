@@ -24,7 +24,6 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
-import { readBotHome } from "./botHome.ts";
 import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
 import { botReaches } from "./botReach.ts";
@@ -35,10 +34,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FiberSet from "effect/FiberSet";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -47,7 +44,6 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { isNativeBotCommand, opensWithCommand } from "@stego-dev/shared/stegoCommands";
-import * as ServerConfig from "../config.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -63,6 +59,7 @@ import {
   type BotTaskProvenance,
 } from "./botPreamble.ts";
 import { BotGuardrailService, makeBotGuardrailService } from "./BotGuardrailService.ts";
+import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { masterSwarmNote } from "../swarm/liveSwarmWords.ts";
@@ -178,9 +175,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const serverConfig = yield* ServerConfig.ServerConfig;
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
+  const knowledge = yield* BotKnowledge.BotKnowledge;
   const platform = yield* HostProcess.Platform;
   const providedGuardrails = yield* Effect.serviceOption(BotGuardrailService);
   const guardrails = Option.getOrElse(providedGuardrails, () => makeBotGuardrailService(sql));
@@ -561,12 +556,35 @@ const make = Effect.gen(function* () {
     yield* changeEvents.notify;
   });
 
-  const prepareHome = (bot: Bot) =>
-    readBotHome(serverConfig.baseDir, bot).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.mapError((cause) => botError("Could not prepare bot home.", { botId: bot.id, cause })),
+  /** Whether a turn looks back: every tenth since the bot last kept something or asked to. */
+  const looksBack = Effect.fnUntraced(function* (task: BotTask) {
+    if (task.reportForTaskId !== undefined) return false;
+    const asked = sql`
+      FROM bot_suggestions
+      WHERE bot_id = ${task.botId}
+        AND learn_json IS NOT NULL
+        AND json_extract(learn_json, '$.outside') IS NULL
+    `;
+    const [count] = yield* sql<{ readonly turns: number; readonly open: number }>`
+      SELECT
+        (
+          SELECT COUNT(*)
+          FROM bot_tasks
+          WHERE bot_id = ${task.botId}
+            AND kind <> 'review'
+            AND report_for_task_id IS NULL
+            AND ordinal <= ${task.ordinal}
+            AND created_at > COALESCE((SELECT MAX(created_at) ${asked}), '')
+        ) AS turns,
+        (SELECT COUNT(*) ${asked} AND status = 'pending') AS open
+    `.pipe(NodeSqliteClient.readOnly);
+    return (
+      count !== undefined &&
+      count.turns > 0 &&
+      count.turns % 10 === 0 &&
+      count.open < BotKnowledge.MAX_OPEN_PROPOSALS
     );
+  });
 
   // A bot keeps talk out of its working session. The chief only talks: what a report made it ask
   // or tell the owner is what the owner's next message is about, so both share one thread.
@@ -621,7 +639,7 @@ const make = Effect.gen(function* () {
       (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
     const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
-    const home = yield* prepareHome(bot);
+    const { declined, ...home } = yield* knowledge.open(bot);
     // The selection frozen at enqueue decides which account this task runs on, even when the
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
     const selectionBot =
@@ -847,6 +865,14 @@ const make = Effect.gen(function* () {
             DateTime.toEpochMillis(yield* DateTime.now),
           )
         : undefined;
+    const learning =
+      task.kind === "review"
+        ? undefined
+        : {
+            declined,
+            // A reminder, not a gate: a failed count leaves it out.
+            lookBack: yield* looksBack(task).pipe(Effect.orElseSucceed(() => false)),
+          };
     const renderedInput = renderBotPreamble({
       ...home,
       bot,
@@ -858,6 +884,7 @@ const make = Effect.gen(function* () {
       provenance,
       ...(answersTo === undefined ? {} : { answersTo }),
       ...(swarmNote === undefined ? {} : { swarmNote }),
+      ...(learning === undefined ? {} : { learning }),
       ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
       ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
     });
@@ -1255,6 +1282,17 @@ const make = Effect.gen(function* () {
         next.delete(task.id);
         return next;
       });
+      // What the turn wrote into the bot's own files waits for the owner from now on. An archived
+      // bot may be on its way out, and its home with it.
+      yield* loadBot(bot.id).pipe(
+        Effect.flatMap((ended) =>
+          ended.archivedAt === null ? knowledge.reconcile(ended) : Effect.void,
+        ),
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) => logWatcherProblem(cause, task),
+        ),
+      );
       yield* wake(bot.id).pipe(
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterruptsOnly(cause),

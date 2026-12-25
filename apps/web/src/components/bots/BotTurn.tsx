@@ -34,6 +34,8 @@ export type BotTurnHandlers = {
   readonly onStop?: ((task: BotTask) => void) | undefined;
   readonly onViewWork?: ((task: BotTask, opener: HTMLButtonElement) => void) | undefined;
   readonly renderPlan?: ((task: BotTask) => ReactNode) | undefined;
+  /** What the bot keeps from this turn, or null. */
+  readonly renderLearned?: ((task: BotTask) => ReactNode) | undefined;
 };
 
 function QuietLine({ children }: { readonly children: ReactNode }) {
@@ -117,6 +119,7 @@ export function BotTurn({
   onStop,
   onViewWork,
   renderPlan,
+  renderLearned,
 }: {
   readonly bot: Bot;
   readonly exchange: BotExchange;
@@ -147,6 +150,8 @@ export function BotTurn({
   const planned =
     task.status === "awaiting_approval" || (task.plan !== null && task.status !== "planning");
   const settledSilently = !live && text === "";
+  const copies = !isWork && task.status === "done" && text !== "";
+  const learned = renderLearned?.(task) ?? null;
   // The composer has a Stop of its own, but gives the place to Send as soon as there are words.
   const stop =
     !live || onStop === undefined || (task.status !== "queued" && task.threadId === null) ? null : (
@@ -213,14 +218,14 @@ export function BotTurn({
             </div>
           )}
           {receipt}
-          {isWork || task.status !== "done" || text === "" ? null : (
+          {copies ? (
             <MessageActions
               pinned={activity !== undefined}
               className="absolute -start-1.5 top-full pt-0.5"
             >
               <MessageCopyButton text={text} size="icon-xs" variant="ghost" />
             </MessageActions>
-          )}
+          ) : null}
         </div>
       ) : null}
       {live && text !== "" ? (
@@ -319,6 +324,10 @@ export function BotTurn({
       {settledSilently && task.status === "done" && !isWork ? (
         <QuietLine>{gt`Finished without anything to add.`}</QuietLine>
       ) : null}
+      {learned === null ? null : (
+        // Beside the copy button, which hangs below the reply.
+        <div className={cn("max-w-full min-w-0", copies && "-mt-1 ps-6")}>{learned}</div>
+      )}
       <TurnReviews
         exchange={exchange}
         botName={bot.name}

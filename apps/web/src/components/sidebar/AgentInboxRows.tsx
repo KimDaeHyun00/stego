@@ -8,8 +8,10 @@ import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useListMotion } from "~/hooks/useListMotion";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { cn } from "~/lib/utils";
+import type { MessageResolver } from "~/i18n/messages";
 import { formatCompactRelativeTime } from "../../timestampFormat";
 import { BotAvatar } from "../bots/BotAvatar";
+import { learnHeading } from "../bots/botKnowledge.logic";
 import { botToneStyle } from "../bots/BotMessage";
 import { compactBotPreviewText } from "../bots/BotStatus.logic";
 import { useBotTaskMenu } from "../bots/useBotTaskMenu";
@@ -92,8 +94,11 @@ export function inboxStateLabel(gt: GT, state: AgentInboxRowState): string {
   }
 }
 
-export function inboxTitle(gt: GT, entry: AgentInboxEntry): string {
+export function inboxTitle(gt: GT, entry: AgentInboxEntry, messages: MessageResolver): string {
   if (entry.kind === "bot-task" && entry.hires) return gt`Wants to add ${{ bot: entry.title }}`;
+  if (entry.kind === "bot-task" && entry.learn) {
+    return learnHeading(entry.title, entry.learn, messages);
+  }
   return entry.title || gt`Untitled thread`;
 }
 
@@ -171,7 +176,7 @@ function AgentInboxRow({
 }: RowProps & { readonly onContextMenu: MouseEventHandler }) {
   const gt = useGT();
   const messages = useMessages();
-  const title = inboxTitle(gt, entry);
+  const title = inboxTitle(gt, entry, messages);
   const status = inboxStateLabel(gt, entry.state);
   const tone = inboxTone(entry.state);
   const details = [entry.context, entry.providerName, entry.environmentLabel].filter(

@@ -22,6 +22,8 @@ import {
   ORCHESTRATOR_MCP_BOT_SEND_NEXT,
   type OrchestratorMcpBotCreateInput,
   type OrchestratorMcpBotCreateResult,
+  type OrchestratorMcpBotLearnInput,
+  type OrchestratorMcpBotLearnResult,
   type OrchestratorMcpBotListResult,
   type OrchestratorMcpBotSendInput,
   type OrchestratorMcpBotSendResult,
@@ -184,6 +186,13 @@ const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
 /** Hand-offs between bots one owner request may chain, so they cannot trade it forever. */
 const MAX_BOT_HANDOFFS = 8;
+const BOT_LEARN_NEXT: Record<OrchestratorMcpBotLearnResult["status"], string> = {
+  saved: "Saved, and the owner sees it. Do not repeat it. Now write your reply.",
+  waiting_for_owner:
+    "The owner has a card for it. Do not ask about it or repeat it. Now go on with your reply.",
+  exists: "You know this already. Go on.",
+  declined_before: "The owner said no to this. Do not propose it again.",
+};
 const DEFAULT_THREAD_LIST_LIMIT = 10;
 const DEFAULT_THREAD_READ_LIMIT = 10;
 const DEFAULT_THREAD_RUN_LIMIT = 10;
@@ -250,6 +259,10 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpBotCreateInput,
   ) => Effect.Effect<OrchestratorMcpBotCreateResult, OrchestratorMcpFailure>;
+  readonly botLearn: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpBotLearnInput,
+  ) => Effect.Effect<OrchestratorMcpBotLearnResult, OrchestratorMcpFailure>;
   readonly createThreads: (
     scope: McpInvocationScope,
     input: OrchestratorMcpCreateThreadsInput,
@@ -2966,6 +2979,21 @@ const make = Effect.gen(function* () {
         role: null,
         next: 'The owner has your request, and the answer reaches you as a queued message, so do not ask again or end with "needs_input" for it. Go on with what does not need this bot, then end your turn.',
       } satisfies OrchestratorMcpBotCreateResult;
+    }),
+
+    botLearn: Effect.fn("OrchestratorMcpService.botLearn")(function* (scope, input) {
+      const { callerBot } = yield* requireBotCaller(scope);
+      const task = yield* callingBotTask(scope, callerBot.id);
+      if (task === undefined || task.kind === "review") {
+        return yield* failure(
+          "invalid_request",
+          "Nothing can be kept from here. Only your chats and tasks take this call.",
+        );
+      }
+      const status = yield* bots
+        .learn({ bot: callerBot, task, change: input })
+        .pipe(Effect.mapError(botFailure));
+      return { status, next: BOT_LEARN_NEXT[status] };
     }),
 
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {

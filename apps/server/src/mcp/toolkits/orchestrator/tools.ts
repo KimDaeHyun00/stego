@@ -1,6 +1,8 @@
 import {
   OrchestratorMcpBotCreateInput,
   OrchestratorMcpBotCreateResult,
+  OrchestratorMcpBotLearnInput,
+  OrchestratorMcpBotLearnResult,
   OrchestratorMcpBotListInput,
   OrchestratorMcpBotListResult,
   OrchestratorMcpBotSendInput,
@@ -196,6 +198,20 @@ const BotCreateTool = Tool.make("bot_create", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyLeadBots);
+
+const BotLearnTool = Tool.make("bot_learn", {
+  description:
+    "Keep something for your later turns: a fact (memory), how you behave (soul), or a way of working (skill). The owner gets a card with your change and decides; what the owner told you to remember is saved at once. One change per call, one proposal per turn. Give `find` to correct or remove text instead of adding.",
+  parameters: OrchestratorMcpBotLearnInput,
+  success: OrchestratorMcpBotLearnResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Suggest something to keep")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
 const WorkflowStopTool = Tool.make("stego_workflow_stop", {
   description:
@@ -456,6 +472,7 @@ export const OrchestratorToolkit = Toolkit.make(
   BotSendTool,
   BotTasksTool,
   BotCreateTool,
+  BotLearnTool,
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,

@@ -95,6 +95,7 @@ export type T3McpToolSummaryAction =
   | "send-to-user"
   | "bots"
   | "bot-send"
+  | "bot-learn"
   | "swarm"
   | "swarm-post";
 
@@ -499,6 +500,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   bot_send: tool(["Hand", "Handing", "Handed", "work to a bot"], "bot-send"),
   bot_tasks: tool(["Check", "Checking", "Checked", "the bots' work"], "bots"),
   bot_create: tool(["Add", "Adding", "Added", "a bot"], "bots"),
+  bot_learn: tool(["Suggest", "Suggesting", "Suggested", "something to keep"], "bot-learn"),
   swarm_start: tool(["Start", "Starting", "Started", "a swarm"], "swarm"),
   swarm_post: tool(["Post", "Posting", "Posted", "on the swarm's board"], "swarm-post"),
   swarm_read: tool(["Read", "Reading", "Read", "the swarm's board"], "swarm"),

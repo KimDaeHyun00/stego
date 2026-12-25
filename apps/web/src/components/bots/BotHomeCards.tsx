@@ -12,6 +12,7 @@ import { FaceStack, PhaseMark, PhaseWord } from "../swarm/LiveSwarmPeople";
 import { useLiveSwarmWords } from "../swarm/useLiveSwarmWords";
 import { BotAvatar } from "./BotAvatar";
 import { settledReplyText } from "./BotConversation.logic";
+import { learnHeading } from "./botKnowledge.logic";
 import { WorkElapsed } from "./BotLiveTurn";
 import { botToneStyle } from "./BotMessage";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
@@ -19,6 +20,7 @@ import {
   latestBotWords,
   type HomeAttention,
   type HomeHire,
+  type HomeLearn,
   type HomeSwarm,
   type HomeWork,
 } from "./BotsHome.logic";
@@ -145,15 +147,18 @@ export function HomeAttentionRow({
   );
 }
 
-/** A bot that wants one more on the team, and why. It is answered in the chat of the one that asks. */
-export function HomeHireRow({
-  row: { at, request },
+/**
+ * A bot that wants one more on the team, or to keep something. It is answered in the chat of the one
+ * that asks.
+ */
+export function HomeRequestRow({
+  row,
   bot,
   nowMs,
   onOpen,
   onContextMenu,
 }: {
-  readonly row: HomeHire;
+  readonly row: HomeHire | HomeLearn;
   readonly bot: Bot;
   readonly nowMs: number;
   readonly onOpen: () => void;
@@ -161,18 +166,28 @@ export function HomeHireRow({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const about =
+    row.kind === "hire"
+      ? row.request.why
+      : row.request.learn.outside === true
+        ? null
+        : row.request.title;
   return (
     <HomeRow
       bot={bot}
       mark={<DotMatrix mark="approve" />}
-      title={gt`Wants to add ${{ bot: request.hire.name }}`}
-      aside={formatCompactRelativeTime(at, nowMs, messages)}
+      title={
+        row.kind === "hire"
+          ? gt`Wants to add ${{ bot: row.request.hire.name }}`
+          : learnHeading(bot.name, row.request.learn, messages)
+      }
+      aside={formatCompactRelativeTime(row.at, nowMs, messages)}
       onOpen={onOpen}
       onContextMenu={onContextMenu}
     >
       <span className={cn("line-clamp-2 wrap-anywhere", detailClassName)}>
         <span className="text-warning-foreground">{gt`Approval needed`}</span>
-        {` · ${request.why}`}
+        {about === null ? null : ` · ${about}`}
       </span>
     </HomeRow>
   );

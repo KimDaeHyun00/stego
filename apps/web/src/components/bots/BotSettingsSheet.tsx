@@ -4,6 +4,7 @@ import {
   squashAtomCommandFailure,
 } from "@stego-dev/client-runtime/state/runtime";
 import {
+  BOT_MEMORY_LIMIT,
   DEFAULT_BOT_PURPOSE,
   type Bot,
   type BotRoutineId,
@@ -23,8 +24,10 @@ import {
   CrownIcon,
   FileTextIcon,
   GaugeIcon,
+  HistoryIcon,
   ListChecksIcon,
   NotebookPenIcon,
+  PuzzleIcon,
   ScanSearchIcon,
   Trash2Icon,
   WaypointsIcon,
@@ -44,7 +47,15 @@ import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
-import { BOT_FILE_NAME, type BotDocument, BotFilePage, useBotFiles } from "./BotFilePage";
+import { BotFilePage, useBotFiles } from "./BotFilePage";
+import {
+  BOT_FILE_NAME,
+  isSkillKey,
+  skillKey,
+  skillName,
+  type BotFileKey,
+} from "./botKnowledge.logic";
+import { BotLearnedPage, BotSkillsPage } from "./BotKnowledgePages";
 import { BotLookAroundPage, useEveryLabels } from "./BotLookAroundPage";
 import { botToneStyle } from "./BotMessage";
 import { BotModelPicker } from "./BotModelPicker";
@@ -68,7 +79,9 @@ import { useBotRuntimeMode } from "./useBotRuntimeMode";
 
 type SheetPage =
   | "root"
-  | BotDocument
+  | BotFileKey
+  | "skills"
+  | "learned"
   | "routes"
   | "routines"
   | "routine-editor"
@@ -115,6 +128,7 @@ export function BotSettingsSheet({
   bot,
   initialRoutineId,
   initialRoutineIdea,
+  initialFile,
   open,
   onClose,
   animationDurationMs,
@@ -124,6 +138,8 @@ export function BotSettingsSheet({
   /** Opens on this routine's editor. Null opens a new one, filled from `initialRoutineIdea`. */
   readonly initialRoutineId?: BotRoutineId | null | undefined;
   readonly initialRoutineIdea?: BotRoutineIdea | undefined;
+  /** Opens on what the bot keeps in this file. */
+  readonly initialFile?: BotFileKey | undefined;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly animationDurationMs: number;
@@ -144,10 +160,23 @@ export function BotSettingsSheet({
   const canWriteFiles = useAtomValue(serverEnvironment.writeBotFile.permissionAtom(environmentId));
   const editable = canUpdateBot && !archived;
   const permissionMode = useBotRuntimeMode(environmentId, bot);
-  const documents = useBotFiles(environmentId, bot.id);
+  const learns =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+      .botLearning === true;
+  // A line in the chat still leads to a skill that was deleted since.
+  const keeps = (file: string) =>
+    !isSkillKey(file) ||
+    routinesQuery.data?.skills?.some(
+      ({ botId, name }) => botId === bot.id && name === skillName(file),
+    ) === true;
+  const documents = useBotFiles(
+    environmentId,
+    bot.id,
+    initialFile !== undefined && keeps(initialFile) ? initialFile : undefined,
+  );
   const { usage, tasks: taskUsage } = useBotUsage(environmentId, bot);
   const [page, setPage] = useState<SheetPage>(
-    initialRoutineId === undefined ? "root" : "routine-editor",
+    initialFile ?? (initialRoutineId === undefined ? "root" : "routine-editor"),
   );
   // The first page is simply there; after that a page comes from the side it was opened from.
   const [direction, setDirection] = useState<"forward" | "back">();
@@ -241,10 +270,19 @@ export function BotSettingsSheet({
   const editingRoutine = botRoutines.find((routine) => routine.id === editingRoutineId) ?? null;
   const routinesLoading = routinesQuery.data === null && routinesQuery.isPending;
   const routineMissing = editingRoutineId !== null && editingRoutine === null;
-  // A routine removed elsewhere drops the editor back to the list rather than editing a ghost.
-  const shownPage =
-    page === "routine-editor" && routineMissing && !routinesLoading ? "routines" : page;
-  const filePage = shownPage === "soul" || shownPage === "memory" ? shownPage : null;
+  const skills = (routinesQuery.data?.skills ?? []).filter((skill) => skill.botId === bot.id);
+  const learned = (routinesQuery.data?.learned ?? []).filter((entry) => entry.botId === bot.id);
+  // A routine or a skill removed elsewhere drops its editor back to the list rather than editing a
+  // ghost.
+  const shownPage = routinesLoading
+    ? page
+    : page === "routine-editor" && routineMissing
+      ? "routines"
+      : keeps(page)
+        ? page
+        : "skills";
+  const filePage =
+    shownPage === "soul" || shownPage === "memory" || isSkillKey(shownPage) ? shownPage : null;
   const routes = bot.swarmRoutes ?? [];
   const totalTokens = usage === null ? 0 : usage.allTime.inputTokens + usage.allTime.outputTokens;
 
@@ -254,10 +292,12 @@ export function BotSettingsSheet({
     goTo("routine-editor");
   };
 
-  const pageTitle: Record<SheetPage, string> = {
+  const pageTitle: Record<Exclude<SheetPage, `skill:${string}`>, string> = {
     root: gt`Bot settings`,
     soul: gt`Instructions`,
     memory: gt`Memory`,
+    skills: gt`Skills`,
+    learned: gt`What it learned`,
     routes: gt`Worker routing`,
     routines: gt`Routines`,
     "routine-editor": editingRoutine?.name ?? (routinesLoading ? gt`Routines` : gt`New routine`),
@@ -269,6 +309,7 @@ export function BotSettingsSheet({
     filePage !== null ? (
       <BotFilePage
         file={filePage}
+        asks={learns}
         readOnly={!canWriteFiles}
         state={documents.files[filePage] ?? null}
         onModeChange={(editing) => documents.patch(filePage, (entry) => ({ ...entry, editing }))}
@@ -276,6 +317,24 @@ export function BotSettingsSheet({
         onSave={() => void documents.save(filePage)}
         onReload={() => void documents.reload(filePage)}
         onOverwrite={() => void documents.overwrite(filePage)}
+      />
+    ) : shownPage === "skills" ? (
+      <BotSkillsPage
+        botName={bot.name}
+        skills={skills}
+        editable={canWriteFiles}
+        onOpen={(name) => {
+          void documents.load(skillKey(name));
+          goTo(skillKey(name));
+        }}
+        onDelete={documents.deleteSkill}
+      />
+    ) : shownPage === "learned" ? (
+      <BotLearnedPage
+        environmentId={environmentId}
+        botName={bot.name}
+        learned={learned}
+        onUndone={(file) => void documents.load(file)}
       />
     ) : shownPage === "usage" ? (
       <BotUsagePage usage={usage} tasks={taskUsage} botName={bot.name} />
@@ -478,9 +537,30 @@ export function BotSettingsSheet({
             <BotSettingsLinkRow
               icon={<NotebookPenIcon />}
               label={<T>Memory</T>}
-              hint={BOT_FILE_NAME.memory}
+              hint={
+                learns && documents.files.memory !== undefined
+                  ? gt`${{ count: documents.files.memory.disk.trim().length }} of ${{ limit: BOT_MEMORY_LIMIT }} characters`
+                  : BOT_FILE_NAME.memory
+              }
               onClick={() => goTo("memory")}
             />
+            {learns ? (
+              <>
+                <BotSettingsLinkRow
+                  icon={<PuzzleIcon />}
+                  label={<T>Skills</T>}
+                  hint={<T>Ways of working you approved</T>}
+                  value={skills.length === 0 ? undefined : skills.length}
+                  onClick={() => goTo("skills")}
+                />
+                <BotSettingsLinkRow
+                  icon={<HistoryIcon />}
+                  label={<T>What it learned</T>}
+                  hint={<T>The latest changes you saved, with a way back</T>}
+                  onClick={() => goTo("learned")}
+                />
+              </>
+            ) : null}
           </BotSettingsSection>
 
           <BotSettingsSection>
@@ -537,9 +617,21 @@ export function BotSettingsSheet({
               variant="ghost"
               size="icon-sm"
               aria-label={
-                shownPage === "routine-editor" ? gt`Back to routines` : gt`Back to bot settings`
+                shownPage === "routine-editor"
+                  ? gt`Back to routines`
+                  : isSkillKey(shownPage)
+                    ? gt`Back to skills`
+                    : gt`Back to bot settings`
               }
-              onClick={() => goBack(shownPage === "routine-editor" ? "routines" : "root")}
+              onClick={() =>
+                goBack(
+                  shownPage === "routine-editor"
+                    ? "routines"
+                    : isSkillKey(shownPage)
+                      ? "skills"
+                      : "root",
+                )
+              }
             >
               <ChevronLeftIcon />
             </Button>
@@ -548,7 +640,7 @@ export function BotSettingsSheet({
             key={shownPage}
             className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-foreground motion-safe:animate-label-in"
           >
-            {pageTitle[shownPage]}
+            {isSkillKey(shownPage) ? skillName(shownPage) : pageTitle[shownPage]}
           </h2>
           <Button variant="ghost" size="icon-sm" aria-label={gt`Close`} onClick={requestClose}>
             <XIcon />

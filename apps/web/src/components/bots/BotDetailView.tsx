@@ -45,6 +45,7 @@ import {
   groupBotTasks,
   openBotRequests,
   openHireRequests,
+  openLearnRequests,
   patchBotDraft,
   setBotKind,
   useBotOutgoing,
@@ -96,6 +97,8 @@ import { BotDetailHeader, reportBotActionFailure, type BotSurface } from "./BotD
 import { BotEmptyConversation } from "./BotEmptyConversation";
 import { BotFilesContext } from "./BotFiles";
 import { BotHireCard } from "./BotHireCard";
+import type { BotFileKey } from "./botKnowledge.logic";
+import { BotLearnCard, BotLearnedLine } from "./BotLearnCard";
 import { BotLookAroundScanCard } from "./BotLookAroundScanCard";
 import { BotModelPicker } from "./BotModelPicker";
 import { BotPlanCard } from "./BotPlanCard";
@@ -304,6 +307,7 @@ export function BotDetailView({
     void navigate({ to: "/bots", search: { ...search, action: undefined }, replace: true });
   }, [navigate, search]);
   const [selectedRoutineId, setSelectedRoutineId] = useState<BotRoutineId | null>(null);
+  const [selectedFile, setSelectedFile] = useState<BotFileKey | null>(null);
   const headerWorkButtonRef = useRef<HTMLButtonElement | null>(null);
   const workPanelOpenerRef = useRef<HTMLButtonElement | null>(null);
   const restoreWorkPanelFocusRef = useRef(false);
@@ -448,6 +452,7 @@ export function BotDetailView({
   };
   const closePanel = () => {
     setSelectedRoutineId(null);
+    setSelectedFile(null);
     void navigate({ to: "/bots", search: pageSearch, replace: true });
   };
   const pickSurface = (next: BotSurface) => {
@@ -492,10 +497,17 @@ export function BotDetailView({
   };
   const openSettings = () => {
     setSelectedRoutineId(null);
+    setSelectedFile(null);
     navigateToSettings();
   };
   const openRoutineSettings = (id: BotRoutineId) => {
     setSelectedRoutineId(id);
+    setSelectedFile(null);
+    navigateToSettings();
+  };
+  const openFileSettings = (file: BotFileKey) => {
+    setSelectedRoutineId(null);
+    setSelectedFile(file);
     navigateToSettings();
   };
   const parentKey = botComposerParentKey(environmentId, bot.id);
@@ -1052,6 +1064,24 @@ ${starter}`,
     />
   );
   const suggestions = tasksQuery.data?.suggestions ?? [];
+  const learnRequests = openLearnRequests(suggestions).filter(({ botId }) => botId === bot.id);
+  const learnRequest = learnRequests[0];
+  const learned = tasksQuery.data?.learned ?? [];
+  const renderLearned = (task: BotTask) => {
+    const lines = learned.flatMap((entry) =>
+      entry.learn?.forTaskId === task.id
+        ? [
+            <BotLearnedLine
+              key={entry.id}
+              environmentId={environmentId}
+              entry={entry}
+              onOpen={openFileSettings}
+            />,
+          ]
+        : [],
+    );
+    return lines.length === 0 ? null : lines;
+  };
   const recipe = recipeOfBot(bot, messages);
   const inlinePanelOpen = workKey !== null && isInlinePanel;
 
@@ -1209,6 +1239,7 @@ ${starter}`,
                 }}
                 onDiscardUnsent={delivery.discard}
                 renderPlan={renderPlan}
+                renderLearned={renderLearned}
               >
                 <BotConversationIntro bot={bot} />
               </BotConversation>
@@ -1306,6 +1337,17 @@ ${starter}`,
                     ) : null,
                   )
                 )}
+                {/* One at a time, so that they never push the conversation away. */}
+                {archived || bot.role === "chief" || learnRequest === undefined ? null : (
+                  <BotLearnCard
+                    key={learnRequest.id}
+                    environmentId={environmentId}
+                    request={learnRequest}
+                    bot={bot}
+                    canDecide={canOperate}
+                    count={learnRequests.length}
+                  />
+                )}
                 {canWrite ? (
                   <BotRoutineOffer
                     environmentId={environmentId}
@@ -1402,6 +1444,7 @@ ${starter}`,
           environmentId={environmentId}
           bot={bot}
           initialRoutineId={selectedRoutineId ?? undefined}
+          initialFile={selectedFile ?? undefined}
           open
           onClose={closePanel}
           animationDurationMs={workPanelAnimationMs}

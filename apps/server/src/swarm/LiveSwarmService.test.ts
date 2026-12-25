@@ -17,7 +17,6 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -25,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
 
+import * as BotKnowledge from "../bots/BotKnowledge.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as ServerConfig from "../config.ts";
@@ -205,12 +205,11 @@ const makeEngine = Effect.gen(function* () {
       baseDir: "/stego",
       attachmentsDir: "/stego/attachments",
     } as never),
-    FileSystem.layerNoop({
-      makeDirectory: () => Effect.void,
-      exists: () => Effect.succeed(true),
-      readFileString: () => Effect.succeed("# MEMORY.md"),
+    Layer.mock(BotKnowledge.BotKnowledge)({
+      open: () =>
+        Effect.succeed({ homeDir: "/stego/home", soul: "", memory: "", skills: [], declined: [] }),
     }),
-    Path.layer,
+    FileSystem.layerNoop({}),
     NodePlatformCrypto.layer,
   );
   return {

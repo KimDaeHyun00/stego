@@ -1,6 +1,7 @@
 import {
   BotError,
   BotId,
+  BotSuggestionId,
   BotTaskId,
   EnvironmentId,
   ProjectId,
@@ -8,6 +9,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type Bot,
+  type BotSuggestion,
   type BotTask,
   type ServerProvider,
 } from "@stego-dev/contracts";
@@ -54,7 +56,9 @@ const state = vi.hoisted(() => ({
   startMasterSwarm: vi.fn(),
   updateBot: vi.fn(),
   deleteBot: vi.fn(),
+  startSuggestion: vi.fn(),
   tasks: [] as BotTask[],
+  suggestions: [] as BotSuggestion[],
   project: null as unknown,
   swarmCanOperate: null as boolean | null,
   onStartSwarm: undefined as
@@ -94,6 +98,7 @@ vi.mock("~/state/server", async (importOriginal) => {
       updateBot: command("update"),
       deleteBot: command("delete"),
       startMasterSwarm: command("start"),
+      startBotSuggestion: command("startSuggestion"),
       updateSettings: command("updateSettings"),
       configValueAtom: () => ({ atomKey: "config" }),
       providersValueAtom: () => ({ atomKey: "providers" }),
@@ -105,7 +110,10 @@ vi.mock("~/state/server", async (importOriginal) => {
 
 vi.mock("~/state/query", () => ({
   useEnvironmentQuery: (request: unknown) => ({
-    data: request === state.botsLiveRequest ? { tasks: state.tasks, bots: [], routines: [] } : null,
+    data:
+      request === state.botsLiveRequest
+        ? { tasks: state.tasks, bots: [], routines: [], suggestions: state.suggestions }
+        : null,
     dataUpdatedAt: 0,
     error: null,
     failure: null,
@@ -142,11 +150,13 @@ vi.mock("~/state/use-atom-command", () => ({
       ? (payload: unknown) => state.updateSettings(payload)
       : cmd?.atomKey === "start"
         ? (payload: unknown) => state.startMasterSwarm(payload)
-        : cmd?.atomKey === "update"
-          ? (payload: unknown) => state.updateBot(payload)
-          : cmd?.atomKey === "delete"
-            ? (payload: unknown) => state.deleteBot(payload)
-            : () => Promise.resolve({ _tag: "Success", value: undefined }),
+        : cmd?.atomKey === "startSuggestion"
+          ? (payload: unknown) => state.startSuggestion(payload)
+          : cmd?.atomKey === "update"
+            ? (payload: unknown) => state.updateBot(payload)
+            : cmd?.atomKey === "delete"
+              ? (payload: unknown) => state.deleteBot(payload)
+              : () => Promise.resolve({ _tag: "Success", value: undefined }),
 }));
 
 vi.mock("~/state/session", async (importOriginal) => ({
@@ -295,7 +305,9 @@ function reset() {
     .mockResolvedValue({ _tag: "Success", value: { runId: "run-swarm-1" } });
   state.updateBot.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   state.deleteBot.mockReset();
+  state.startSuggestion.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   state.tasks = [];
+  state.suggestions = [];
   state.project = {
     id: projectId,
     environmentId,
@@ -789,5 +801,47 @@ describe("BotDetailView swarm availability", () => {
         }),
       );
     }
+  });
+
+  it("saves the steps of a proposed skill as the owner rewrote them, without its header", async () => {
+    reset();
+    const id = BotSuggestionId.make("suggestion-skill");
+    state.suggestions = [
+      {
+        id,
+        botId,
+        title: "Weekly report",
+        why: "It came up twice.",
+        ask: "Weekly report",
+        link: null,
+        learn: {
+          file: "skill",
+          skill: "weekly-report",
+          before: null,
+          after:
+            "---\nname: weekly-report\ndescription: The week on a page\n---\n\nRead the log.\n",
+          forTaskId: taskId,
+        },
+        status: "pending",
+        createdAt: "2026-01-02T00:00:00.000Z",
+        decidedAt: null,
+      },
+    ];
+    await using screen = await mountDetail();
+
+    const card = screen.getByRole("region", {
+      name: "마스터 wants to learn a skill: weekly-report",
+    });
+    await expect.element(card.getByText("The week on a page")).toBeVisible();
+    await userEvent.click(card.getByRole("button", { name: "Edit" }));
+    const editor = card.getByRole("textbox", { name: "Text to save" });
+    await expect.element(editor).toHaveValue("Read the log.");
+    await userEvent.fill(editor, "Read the log.\nWrite one page.\n");
+    await userEvent.click(card.getByRole("button", { name: "Save", exact: true }));
+
+    expect(state.startSuggestion).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { id, text: "Read the log.\nWrite one page." },
+    });
   });
 });

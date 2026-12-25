@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { T, plural, part as gtPart, useGT } from "gt-react";
+import { T, plural, part as gtPart, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
@@ -45,7 +45,11 @@ function useOpenAgentInboxEntry() {
       // The conversation, because that is where the bot's question or plan can be answered.
       void navigate({
         to: "/bots",
-        search: { environment: entry.environmentId, bot: entry.botId, task: entry.taskId },
+        search: {
+          environment: entry.environmentId,
+          bot: entry.botId,
+          ...(entry.taskId === null ? {} : { task: entry.taskId }),
+        },
       });
     }
   };
@@ -107,6 +111,7 @@ export function AgentInboxDecisionCue({
   readonly className?: string;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const openEntry = useOpenAgentInboxEntry();
   const shortViewport = useMediaQuery("(max-height: 34rem)");
   const entry = groups.needsYou[0];
@@ -121,7 +126,7 @@ export function AgentInboxDecisionCue({
     },
   )}`;
   const tone = inboxTone(entry.state);
-  const title = inboxTitle(gt, entry);
+  const title = inboxTitle(gt, entry, messages);
   const action = inboxStateLabel(gt, entry.state);
   const context = [entry.context, entry.environmentLabel]
     .filter((value): value is string => value !== null && value.length > 0)

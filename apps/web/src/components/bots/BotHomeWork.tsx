@@ -8,8 +8,8 @@ import { taskTitle } from "./BotConversation.logic";
 import {
   HomeAttentionRow,
   HomeFinishedRow,
-  HomeHireRow,
   HomeQueuedRow,
+  HomeRequestRow,
   HomeSection,
   HomeSwarmRow,
   HomeWorkingRow,
@@ -94,15 +94,19 @@ export function BotHomeWork({
             renderRow={(row) =>
               row.kind === "swarm" ? (
                 swarmRow(row)
-              ) : row.kind === "hire" ? (
-                <HomeHireRow
+              ) : row.kind === "hire" || row.kind === "learn" ? (
+                <HomeRequestRow
                   row={row}
                   bot={botsById.get(row.botId)!}
                   nowMs={nowMs}
                   onOpen={() => onOpen(row.botId, {})}
                   onContextMenu={menuOf(
                     row.botId,
-                    allTasks.find((task) => task.id === row.request.hire.forTaskId),
+                    allTasks.find(
+                      (task) =>
+                        task.id ===
+                        (row.kind === "hire" ? row.request.hire : row.request.learn).forTaskId,
+                    ),
                   )}
                 />
               ) : (

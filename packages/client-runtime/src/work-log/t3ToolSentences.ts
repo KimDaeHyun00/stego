@@ -2043,6 +2043,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Suggest\nSuggesting\nSuggested\nsomething to keep",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Suggesting something to keep",
+            completed: "Suggested something to keep",
+            failed: "Failed to suggest something to keep",
+            declined: "Declined to suggest something to keep",
+            stopped: "Stopped suggesting something to keep",
+            other: "Suggesting something to keep",
+          },
+        )}`,
+    },
+  ],
+  [
     "Start\nStarting\nStarted\na swarm",
     {
       detail: ({ status }: { status: string }) =>

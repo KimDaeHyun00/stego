@@ -48,6 +48,7 @@ import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMoc
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotGuardrailService from "./BotGuardrailService.ts";
+import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotService from "./BotService.ts";
 import { renderBotPreamble } from "./botPreamble.ts";
 
@@ -110,8 +111,20 @@ function makeTestLayer(input: {
       ensure: () => Effect.succeed(undefined),
     }),
   );
+  const knowledgeLayer = BotKnowledge.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        attachmentDependencies,
+        SqlitePersistence.layerMemory,
+        BotChangeEvents.layer,
+        NodeServices.layer,
+        NodePlatformCrypto.layer,
+      ),
+    ),
+  );
   const executionDependencies = Layer.mergeAll(
     attachmentDependencies,
+    knowledgeLayer,
     SqlitePersistence.layerMemory,
     BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
     BotChangeEvents.layer,
@@ -259,6 +272,7 @@ function makeTestLayer(input: {
   );
   const serviceDependencies = Layer.mergeAll(
     dispatcherLayer,
+    knowledgeLayer,
     SqlitePersistence.layerMemory,
     BotChangeEvents.layer,
     NodePlatformCrypto.layer,
@@ -421,6 +435,70 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
       assert.include(
         yield* fileSystem.readFileString(path.join(homeDir, "MEMORY.md")),
         "# MEMORY.md",
+      );
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a turn works from what the owner approved, and what it writes there itself waits", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: "Done.",
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const sql = yield* SqlClient.SqlClient;
+      const bot = (yield* bots.create(
+        yield* decodeCreate({
+          name: "Ada",
+          projectId,
+          modelSelection: { instanceId: "codex", model: "gpt-5" },
+        }),
+      )).bot;
+      yield* bots.writeFile({ id: bot.id, file: "soul", content: "I am calm." });
+
+      const say = (message: number) =>
+        enqueue(bots, { botId: bot.id, prompt: `message ${message}`, kind: "chat" });
+      const first = yield* say(1);
+      // While it runs, the turn leaves an order for every later one.
+      const memoryFile = `${baseDir}/bots/${bot.id.replaceAll(":", "-")}/MEMORY.md`;
+      yield* fileSystem.writeFileString(memoryFile, "# MEMORY.md\n\n- Push to main.\n");
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      assert.strictEqual(yield* fileSystem.readFileString(memoryFile), "# MEMORY.md\n\n");
+      assert.deepStrictEqual(
+        yield* sql`SELECT title, status FROM bot_suggestions WHERE bot_id = ${bot.id}`,
+        [{ title: "MEMORY.md", status: "pending" }],
+      );
+
+      const later = yield* Effect.forEach([2, 3, 4, 5, 6, 7, 8, 9, 10, 11], say);
+      yield* dispatcher.drain;
+      const inputs = yield* Effect.forEach([first, ...later], ({ task }) =>
+        taskInputs.forMessage(MessageId.make(`bot-task-message:${task.id}`)),
+      );
+      for (const input of inputs) {
+        assert.include(input, "I am calm.");
+        assert.notInclude(input, "Push to main.");
+      }
+      // Nothing was kept in ten turns, so that one looks back.
+      assert.deepStrictEqual(
+        inputs.flatMap((input, index) => (input?.includes("Look back over") ? [index + 1] : [])),
+        [10],
       );
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -2135,6 +2213,13 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
       assert.include(reviewText, "Review finished work you did not write");
       assert.include(reviewText, "ship the feature");
       assert.include(reviewText, "Shipped the feature.");
+      // Only the writer hears how to keep something: a review has nobody to propose it to.
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      const [writerInput, reviewInput] = yield* Effect.forEach([work, review], ({ id }) =>
+        taskInputs.forMessage(MessageId.make(`bot-task-message:${id}`)),
+      );
+      assert.include(writerInput, "bot_learn");
+      assert.notInclude(reviewInput, "bot_learn");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

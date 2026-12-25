@@ -56,14 +56,13 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
-import { readBotHome } from "../bots/botHome.ts";
+import * as BotKnowledge from "../bots/BotKnowledge.ts";
 import { resolveBotModelSelection } from "../bots/botModelSelection.ts";
 import { botProse } from "../bots/botProse.ts";
 import * as BotService from "../bots/BotService.ts";
@@ -489,6 +488,7 @@ interface LiveTrace {
 const make = Effect.gen(function* () {
   const store = yield* LiveSwarmStore.LiveSwarmStore;
   const bots = yield* BotService.BotService;
+  const knowledge = yield* BotKnowledge.BotKnowledge;
   const launcher = yield* ThreadLaunchService.ThreadLaunchService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const inputs = yield* BotTaskInputs.BotTaskInputStore;
@@ -496,7 +496,6 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const digest = yield* Digest.Digest;
   const random = yield* SecureRandom.SecureRandom;
@@ -597,9 +596,7 @@ const make = Effect.gen(function* () {
   );
 
   const homeOf = (bot: Bot) =>
-    readBotHome(config.baseDir, bot).pipe(
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
+    knowledge.open(bot).pipe(
       Effect.map((home) => ({ bot, ...home })),
       Effect.mapError((cause) => fail(`Could not open the home of ${bot.name}.`, undefined, cause)),
     );

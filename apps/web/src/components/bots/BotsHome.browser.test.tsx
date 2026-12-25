@@ -1,4 +1,12 @@
-import { BotId, EnvironmentId, ProjectId, type Bot } from "@stego-dev/contracts";
+import {
+  BotId,
+  BotSuggestionId,
+  BotTaskId,
+  EnvironmentId,
+  ProjectId,
+  type Bot,
+  type BotSuggestion,
+} from "@stego-dev/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -58,7 +66,26 @@ function makeBot(name: string): Bot {
   };
 }
 
-function renderHome(names: ReadonlyArray<string>) {
+function makeSuggestion(
+  name: string,
+  createdAt: string,
+  overrides: Partial<BotSuggestion>,
+): BotSuggestion {
+  return {
+    id: BotSuggestionId.make(`suggestion-${createdAt}`),
+    botId: BotId.make(`bot-${name.toLowerCase()}`),
+    title: "Answers stay short",
+    why: "It came up today.",
+    ask: "Look into it.",
+    link: null,
+    status: "pending",
+    createdAt,
+    decidedAt: null,
+    ...overrides,
+  };
+}
+
+function renderHome(names: ReadonlyArray<string>, suggestions: ReadonlyArray<BotSuggestion> = []) {
   localStorage.clear();
   return render(
     <SidebarProvider>
@@ -67,7 +94,7 @@ function renderHome(names: ReadonlyArray<string>) {
           environmentId={environmentId}
           bots={names.map(makeBot)}
           tasks={[]}
-          suggestions={[]}
+          suggestions={suggestions}
         />
       </div>
     </SidebarProvider>,
@@ -118,5 +145,32 @@ describe("BotsHome", () => {
       .element(screen.getByRole("heading", { level: 1, name: "What should Beta work on?" }))
       .toBeVisible();
     await expect.element(screen.getByTestId("composer-stub")).toHaveTextContent("Beta");
+  });
+
+  it("lists what a bot wants to keep below what blocks work, and not as a next step", async () => {
+    await page.viewport(800, 700);
+    const forTaskId = BotTaskId.make("task-test");
+    await using screen = await renderHome(
+      ["Alpha", "Beta"],
+      [
+        makeSuggestion("Alpha", "2026-01-01T09:00:00.000Z", {
+          hire: {
+            name: "Tester",
+            purpose: "Tests the app",
+            projectId: ProjectId.make("project-test"),
+            modelSelection: null,
+            forTaskId,
+          },
+        }),
+        makeSuggestion("Beta", "2026-01-01T10:00:00.000Z", {
+          learn: { file: "memory", before: null, after: "Answers stay short", forTaskId },
+        }),
+      ],
+    );
+
+    const rows = screen.getByRole("listitem");
+    await expect.element(rows.nth(0)).toMatchTextContent("Wants to add Tester");
+    await expect.element(rows.nth(1)).toMatchTextContent("Beta wants to remember this");
+    expect(rows.elements()).toHaveLength(2);
   });
 });

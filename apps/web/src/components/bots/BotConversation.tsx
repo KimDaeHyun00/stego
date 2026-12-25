@@ -132,6 +132,7 @@ export function BotConversation({
   onViewWork,
   onOpenSwarm,
   renderPlan,
+  renderLearned,
   ...messageHandlers
 }: {
   readonly bot: Bot;
@@ -387,6 +388,7 @@ export function BotConversation({
                         stopping={stoppingTaskId === task.id}
                         onViewWork={onViewWork}
                         renderPlan={renderPlan}
+                        renderLearned={renderLearned}
                       />
                     )}
                   </div>

@@ -4866,4 +4866,90 @@ describe("OrchestratorMcpService bots", () => {
       }).pipe(Effect.provide(narrowing.layerBots));
     }),
   );
+
+  it.effect("takes what a bot asks to keep only from a chat or task of its own", () =>
+    Effect.gen(function* () {
+      const ada = {
+        id: BotId.make("bot:ada"),
+        name: "Ada",
+        projectId: ProjectId.make("project:bots"),
+        archivedAt: null,
+      } as Bot;
+      const asked: Array<string> = [];
+      const learn = (kind: BotTask["kind"], thread: string) =>
+        Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          return yield* mcp.botLearn(
+            {
+              environmentId: EnvironmentId.make("environment:bots"),
+              requestNamespace: "bots",
+              thread: {
+                threadId: ThreadId.make(thread),
+                providerSessionId: "bots",
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                botId: ada.id,
+              },
+              client: undefined,
+              capabilities: new Set(["orchestration"]),
+              issuedAt: 1,
+            },
+            { target: "memory", text: "- Likes tea.", title: "Tea", why: "They said so." },
+          );
+        }).pipe(
+          Effect.match({
+            onFailure: ({ code }) => code,
+            onSuccess: ({ status, next }) => `${status}: ${next}`,
+          }),
+          Effect.provide(
+            OrchestratorMcpService.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  NodeCrypto.layer,
+                  ServerSettings.layerTest(),
+                  Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+                  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+                  Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+                  Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+                  Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+                  Layer.mock(ProjectService.ProjectService)({}),
+                  Layer.mock(SecretRequests.SecretRequests)({}),
+                  Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+                  Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+                  Layer.mock(BotService.BotService)({
+                    list: () => Effect.succeed({ bots: [ada] }),
+                    listTasks: () =>
+                      Effect.succeed({
+                        tasks: [
+                          {
+                            id: BotTaskId.make("task:1"),
+                            botId: ada.id,
+                            threadId: ThreadId.make("thread:ada"),
+                            ordinal: 1,
+                            status: "active",
+                            kind,
+                          } as BotTask,
+                        ],
+                      }),
+                    learn: ({ bot, task, change }) =>
+                      Effect.sync(() => {
+                        asked.push(`${bot.name} in ${task.id}: ${change.text}`);
+                        return "declined_before" as const;
+                      }),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        );
+
+      assert.strictEqual(
+        yield* learn("chat", "thread:ada"),
+        "declined_before: The owner said no to this. Do not propose it again.",
+      );
+      // Both read what strangers wrote, and nobody is talking with the bot there.
+      assert.strictEqual(yield* learn("chat", "thread:scan"), "invalid_request");
+      assert.strictEqual(yield* learn("review", "thread:ada"), "invalid_request");
+      assert.deepEqual(asked, ["Ada in task:1: - Likes tea."]);
+    }),
+  );
 });

@@ -50,7 +50,9 @@ import {
   BOT_SUGGESTION_ASK_MAX_LENGTH,
   BOT_SUGGESTION_TITLE_MAX_LENGTH,
   BOT_SUGGESTION_WHY_MAX_LENGTH,
+  BotFileKind,
   BotId,
+  BotSkillName,
   BotTaskId,
   BotTaskStatus,
 } from "./bot.ts";
@@ -1226,6 +1228,55 @@ export const OrchestratorMcpBotCreateResult = Schema.Struct({
   next: Schema.String,
 });
 export type OrchestratorMcpBotCreateResult = typeof OrchestratorMcpBotCreateResult.Type;
+
+export const OrchestratorMcpBotLearnInput = Schema.Struct({
+  target: BotFileKind.annotate({
+    description:
+      "memory: a fact that helps in every turn. soul: how you behave and speak. skill: how a kind of work is done here.",
+  }),
+  skill: Schema.optional(
+    BotSkillName.annotate({
+      description:
+        "With target skill: its name, lower case with hyphens, named after the kind of work.",
+    }),
+  ),
+  description: Schema.optional(
+    Schema.String.check(Schema.isMaxLength(160)).annotate({
+      description: 'For a new skill, or to change it: "Use when <situation>. <What it gives>."',
+    }),
+  ),
+  find: Schema.optional(
+    Schema.String.annotate({
+      description: "Exact text to replace, found once in the current file. Leave out to add.",
+    }),
+  ),
+  text: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "The new text. Leave out with `find` to remove that text; for a skill, without the header.",
+    }),
+  ),
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)).annotate({
+    description: "What you want to keep, in the owner's language.",
+  }),
+  why: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_WHY_MAX_LENGTH)).annotate({
+    description:
+      "What in this conversation or work shows it, in the owner's language. The owner decides by this line.",
+  }),
+  ownerAsked: Schema.optional(
+    Schema.String.annotate({
+      description:
+        "Only when the owner told you to remember this: their words, copied exactly from the message you answer.",
+    }),
+  ),
+});
+export type OrchestratorMcpBotLearnInput = typeof OrchestratorMcpBotLearnInput.Type;
+
+export const OrchestratorMcpBotLearnResult = Schema.Struct({
+  status: Schema.Literals(["saved", "waiting_for_owner", "exists", "declined_before"]),
+  next: Schema.String,
+});
+export type OrchestratorMcpBotLearnResult = typeof OrchestratorMcpBotLearnResult.Type;
 
 /** One task this bot delegated, as `bot_tasks` returns it. */
 export const OrchestratorMcpBotTaskSummary = Schema.Struct({

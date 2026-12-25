@@ -14,6 +14,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotService from "./BotService.ts";
 import * as BotRoutineService from "./BotRoutineService.ts";
 
@@ -34,6 +35,7 @@ const dependencies = Layer.mergeAll(
     namedProjectsRoot: "/projects",
     ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
   }),
+  Layer.mock(BotKnowledge.BotKnowledge)({ reseed: () => Effect.void }),
   Layer.mock(BotDispatcher.BotDispatcher)({
     wake: () => Effect.void,
   }),

@@ -7,6 +7,7 @@ import type {
 import {
   BOT_LOOK_AROUND_DEFAULT,
   BotId,
+  BotSuggestionId,
   BotTaskId,
   EnvironmentId,
   ProjectId,
@@ -15,6 +16,7 @@ import {
   RunId,
   ThreadId,
   type Bot,
+  type BotSuggestion,
   type BotTask,
 } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -128,6 +130,7 @@ function build(input: {
   readonly threads?: ReadonlyArray<Thread>;
   readonly bots?: ReadonlyArray<Bot>;
   readonly tasks?: ReadonlyArray<BotTask>;
+  readonly suggestions?: ReadonlyArray<BotSuggestion>;
   readonly delegatedUnderParent?: ReadonlySet<string>;
 }) {
   return buildAgentInboxGroups({
@@ -138,6 +141,7 @@ function build(input: {
         environmentId,
         bots: input.bots ?? [],
         tasks: input.tasks ?? [],
+        suggestions: input.suggestions ?? [],
       },
     ],
     providers: new Map([
@@ -165,7 +169,7 @@ const botTaskStates = (entries: ReadonlyArray<AgentInboxEntry>) =>
   );
 
 describe("buildAgentInboxGroups", () => {
-  it("groups approval and answer rows before active and queued code threads", () => {
+  it("groups approval and answer rows, then what a bot wants to keep, before active and queued code threads", () => {
     const approval = thread("thread-approval", {
       hasPendingApprovals: true,
       latestRun: run("approval", "waiting", "2026-01-01T10:00:00.000Z"),
@@ -186,11 +190,29 @@ describe("buildAgentInboxGroups", () => {
       runtime: runtime("idle", "2026-01-01T12:00:00.000Z"),
     });
 
-    const groups = build({ threads: [idle, queued, active, answer, approval] });
+    const learn: BotSuggestion = {
+      id: BotSuggestionId.make("suggestion-learn"),
+      botId: BotId.make("bot-main"),
+      title: "Answers stay short",
+      why: "The owner said so.",
+      ask: "Answers stay short",
+      link: null,
+      learn: { file: "memory", before: null, after: "Answers stay short", forTaskId: null },
+      status: "pending",
+      createdAt: "2026-01-01T12:00:00.000Z",
+      decidedAt: null,
+    };
+
+    const groups = build({
+      threads: [idle, queued, active, answer, approval],
+      bots: [bot()],
+      suggestions: [learn],
+    });
 
     expect(groups.needsYou.map((entry) => [entry.state, entry.title])).toEqual([
       ["approval", "thread-approval"],
       ["answer", "thread-answer"],
+      ["approval", "Build bot"],
     ]);
     expect(groups.active.map((entry) => [entry.state, entry.title])).toEqual([
       ["working", "thread-active"],
@@ -200,8 +222,8 @@ describe("buildAgentInboxGroups", () => {
       context: "Main project",
       providerName: "Codex main",
     });
-    expect(groups.attentionCount).toBe(2);
-    expect(groups.totalCount).toBe(4);
+    expect(groups.attentionCount).toBe(3);
+    expect(groups.totalCount).toBe(5);
   });
 
   it("treats a settled actionable plan as approval work", () => {

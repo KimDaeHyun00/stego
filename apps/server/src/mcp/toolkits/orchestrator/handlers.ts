@@ -70,6 +70,13 @@ const handlers = {
       return yield* service.botCreate(scope, input);
     }),
   ),
+  bot_learn: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botLearn(scope, input);
+    }),
+  ),
   stego_workflow_stop: McpToolAccess.writesThreads(
     (input) => [input.threadId],
     (input) =>

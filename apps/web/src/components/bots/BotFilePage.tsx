@@ -2,7 +2,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@stego-dev/client-runtime/state/runtime";
-import type { BotFileKind, BotId, EnvironmentId } from "@stego-dev/contracts";
+import type { BotId, EnvironmentId } from "@stego-dev/contracts";
+import { maskMarkdownFrontmatter } from "@stego-dev/shared/markdownFrontmatter";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -11,16 +12,21 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
+import { reportBotActionFailure } from "./BotDetailHeader";
+import {
+  BOT_FILE_NAME,
+  isSkillKey,
+  skillKey,
+  skillName,
+  type BotFileKey,
+} from "./botKnowledge.logic";
 import { MarkdownPage } from "./MarkdownPage";
 
-/** The two documents every bot has; it can have many skills. */
-export type BotDocument = Exclude<BotFileKind, "skill">;
-
-export const BOT_FILE_NAME: Record<BotDocument, string> = {
-  soul: "SOUL.md",
-  memory: "MEMORY.md",
-};
-const BOT_FILES = ["soul", "memory"] as const;
+const fileName = (file: BotFileKey) => (isSkillKey(file) ? skillName(file) : BOT_FILE_NAME[file]);
+const fileInput = (file: BotFileKey) =>
+  isSkillKey(file) ? { file: "skill" as const, skill: skillName(file) } : { file };
+/** Writing an empty skill deletes it, and that is asked about first. */
+const isEmptied = (file: BotFileKey, text: string) => isSkillKey(file) && text.trim() === "";
 
 export interface BotFileState {
   /** The bytes on disk when the editor last read or successfully wrote them. */
@@ -37,8 +43,11 @@ function freshFile(content: string): BotFileState {
   return { disk: content, draft: content, editing: false, saving: false, conflict: false };
 }
 
-/** The bot's two documents, read once and written back without losing what the bot wrote. */
-export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
+/**
+ * What a bot keeps, written back without losing a change made meanwhile. Its two documents are read
+ * at once, a skill when it is opened.
+ */
+export function useBotFiles(environmentId: EnvironmentId, botId: BotId, opened?: BotFileKey) {
   const gt = useGT();
   const readBotFile = useAtomCommand(serverEnvironment.readBotFile, {
     label: "bot file read",
@@ -48,46 +57,50 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
     label: "bot file write",
     reportFailure: false,
   });
-  const [files, setFiles] = useState<Partial<Record<BotDocument, BotFileState>>>({});
+  const [files, setFiles] = useState<Partial<Record<BotFileKey, BotFileState>>>({});
 
-  const patch = (file: BotDocument, change: (current: BotFileState) => BotFileState) => {
+  const patch = (file: BotFileKey, change: (current: BotFileState) => BotFileState) => {
     setFiles((current) => {
       const entry = current[file];
       return entry === undefined ? current : { ...current, [file]: change(entry) };
     });
   };
 
-  const load = useEffectEvent(() => {
-    let cancelled = false;
-    for (const file of BOT_FILES) {
-      void readBotFile({ environmentId, input: { id: botId, file } }).then((result) => {
-        if (cancelled) return;
-        if (result._tag !== "Success") {
-          if (!isAtomCommandInterrupted(result)) {
-            toastManager.add({ type: "error", title: gt`Could not read the bot's files` });
-          }
-          return;
+  /** Reads a file anew. What the owner typed and has not saved stays. */
+  const load = (file: BotFileKey) =>
+    readBotFile({ environmentId, input: { id: botId, ...fileInput(file) } }).then((result) => {
+      if (result._tag !== "Success") {
+        if (!isAtomCommandInterrupted(result)) {
+          toastManager.add({ type: "error", title: gt`Could not read the bot's files` });
         }
-        setFiles((current) => ({ ...current, [file]: freshFile(result.value.content) }));
+        return;
+      }
+      const { content } = result.value;
+      setFiles((current) => {
+        const entry = current[file];
+        return entry !== undefined && entry.draft !== entry.disk
+          ? current
+          : { ...current, [file]: { ...freshFile(content), editing: entry?.editing ?? false } };
       });
-    }
-    return () => {
-      cancelled = true;
-    };
-  });
+    });
 
+  const loadFirst = useEffectEvent(() => {
+    void load("soul");
+    void load("memory");
+    if (opened !== undefined && isSkillKey(opened)) void load(opened);
+  });
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- reads the bot's documents once per session; no live channel exists for file content, so the read is a fetch, not a subscription
-  useEffect(() => load(), []);
+  useEffect(() => loadFirst(), []);
 
   const write = async (
-    file: BotDocument,
+    file: BotFileKey,
     content: string,
     baseContent: string,
   ): Promise<boolean> => {
     patch(file, (entry) => ({ ...entry, saving: true }));
     const result = await writeBotFile({
       environmentId,
-      input: { id: botId, file, content, baseContent },
+      input: { id: botId, ...fileInput(file), content, baseContent },
     });
     if (result._tag !== "Success") {
       patch(file, (entry) => ({ ...entry, saving: false }));
@@ -95,7 +108,7 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
         const error = squashAtomCommandFailure(result);
         toastManager.add({
           type: "error",
-          title: gt`Could not save ${BOT_FILE_NAME[file]}`,
+          title: gt`Could not save ${fileName(file)}`,
           description: error instanceof Error ? error.message : gt`An error occurred.`,
         });
       }
@@ -114,16 +127,16 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
   // read the owner's own words as someone else's change.
   const sending = useRef<
     Partial<
-      Record<BotDocument, { readonly content: string; readonly landed: Promise<boolean> } | null>
+      Record<BotFileKey, { readonly content: string; readonly landed: Promise<boolean> } | null>
     >
   >({});
 
   /** Saves with optimistic concurrency. True means nothing blocks closing the sheet: the text
    * landed, there was nothing to write, or the owner is leaving a conflicted draft they can see.
    * False keeps the sheet open with the conflict or error visible. */
-  const save = async (file: BotDocument): Promise<boolean> => {
+  const save = async (file: BotFileKey): Promise<boolean> => {
     const current = files[file];
-    if (current === undefined || current.conflict) return true;
+    if (current === undefined || current.conflict || isEmptied(file, current.draft)) return true;
     const { draft, disk } = current;
     const before = sending.current[file] ?? null;
     if (draft === (before?.content ?? disk)) return before?.landed ?? true;
@@ -140,27 +153,43 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
 
   return {
     files,
+    load,
     patch,
     save,
-    saveAll: () => Promise.all(BOT_FILES.map((file) => save(file))),
-    reload: async (file: BotDocument) => {
-      const result = await readBotFile({ environmentId, input: { id: botId, file } });
+    saveAll: () => Promise.all((Object.keys(files) as BotFileKey[]).map((file) => save(file))),
+    deleteSkill: async (name: string) => {
+      const result = await writeBotFile({
+        environmentId,
+        input: { id: botId, file: "skill", skill: name, content: "" },
+      });
+      if (result._tag !== "Success") {
+        reportBotActionFailure(result, gt`Could not delete the skill.`);
+        return;
+      }
+      // Without its draft, closing the sheet cannot write it back.
+      setFiles((current) => ({ ...current, [skillKey(name)]: undefined }));
+    },
+    reload: async (file: BotFileKey) => {
+      const result = await readBotFile({
+        environmentId,
+        input: { id: botId, ...fileInput(file) },
+      });
       if (result._tag !== "Success") return;
       const { content } = result.value;
       patch(file, (entry) => ({ ...freshFile(content), editing: entry.editing }));
     },
-    overwrite: async (file: BotDocument) => {
+    overwrite: async (file: BotFileKey) => {
       const current = files[file];
-      if (current === undefined) return;
+      if (current === undefined || isEmptied(file, current.draft)) return;
       const content = current.draft;
       patch(file, (entry) => ({ ...entry, saving: true }));
       const result = await writeBotFile({
         environmentId,
-        input: { id: botId, file, content },
+        input: { id: botId, ...fileInput(file), content },
       });
       if (result._tag !== "Success") {
         patch(file, (entry) => ({ ...entry, saving: false }));
-        toastManager.add({ type: "error", title: gt`Could not save ${BOT_FILE_NAME[file]}` });
+        toastManager.add({ type: "error", title: gt`Could not save ${fileName(file)}` });
         return;
       }
       patch(file, (entry) => ({ ...entry, saving: false, conflict: false, disk: content }));
@@ -168,10 +197,11 @@ export function useBotFiles(environmentId: EnvironmentId, botId: BotId) {
   };
 }
 
-/** One document the bot reads before every turn, shown as a page and edited in place. */
+/** One text the bot goes by, shown as a page and edited in place. */
 export function BotFilePage({
   file,
   state,
+  asks,
   readOnly,
   onModeChange,
   onDraftChange,
@@ -179,8 +209,10 @@ export function BotFilePage({
   onReload,
   onOverwrite,
 }: {
-  readonly file: BotDocument;
+  readonly file: BotFileKey;
   readonly state: BotFileState | null;
+  /** The bot asks before it changes a file; on an older server it just does. */
+  readonly asks: boolean;
   readonly readOnly: boolean;
   readonly onModeChange: (editing: boolean) => void;
   readonly onDraftChange: (draft: string) => void;
@@ -189,7 +221,7 @@ export function BotFilePage({
   readonly onOverwrite: () => void;
 }) {
   const gt = useGT();
-  const name = BOT_FILE_NAME[file];
+  const name = fileName(file);
   if (state === null) {
     return (
       <div
@@ -215,7 +247,8 @@ export function BotFilePage({
       <MarkdownPage
         id={`bot-file-${file}`}
         name={name}
-        text={state.disk}
+        // The header of a skill is for the machine; the list shows what it says.
+        text={isSkillKey(file) ? maskMarkdownFrontmatter(state.disk) : state.disk}
         draft={state.draft}
         editing={state.editing}
         readOnly={readOnly}
@@ -226,11 +259,7 @@ export function BotFilePage({
               role="alert"
               className="mx-4 mt-2 flex shrink-0 flex-col gap-2.5 rounded-xl border border-warning/45 bg-card px-3 py-2.5 text-xs leading-5 transition-[opacity,translate] duration-350 ease-drawer starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-none"
             >
-              <p className="text-foreground">
-                {file === "memory"
-                  ? gt`The bot updated this file while you were editing.`
-                  : gt`This file changed while you were editing.`}
-              </p>
+              <p className="text-foreground">{gt`This file changed while you were editing.`}</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="xs" variant="outline" onClick={onReload}>
                   <T>Reload file</T>
@@ -247,10 +276,23 @@ export function BotFilePage({
         onLeave={onSave}
       />
       <p className="shrink-0 border-t border-border/60 px-4 py-3 text-xs leading-5 text-pretty text-muted-foreground">
-        <T>
-          The bot reads this before every turn and can edit it too. If it changed while you were
-          writing, you choose which version stays.
-        </T>
+        {isSkillKey(file) ? (
+          <T>The bot reads this when the work fits.</T>
+        ) : !asks ? (
+          <T>
+            The bot reads this before every turn and can edit it too. If it changed while you were
+            writing, you choose which version stays.
+          </T>
+        ) : file === "soul" ? (
+          <T>
+            The bot reads this before every turn and talks the way it says here. It suggests changes
+            in the chat, and you decide.
+          </T>
+        ) : (
+          <T>
+            The bot reads this before every turn. It suggests changes in the chat, and you decide.
+          </T>
+        )}
       </p>
     </div>
   );

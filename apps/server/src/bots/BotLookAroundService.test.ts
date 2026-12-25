@@ -19,6 +19,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotService from "./BotService.ts";
 import * as BotLookAroundService from "./BotLookAroundService.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -53,6 +54,7 @@ const makeServices = (input?: {
       namedProjectsRoot: "/projects",
       ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
     }),
+    Layer.mock(BotKnowledge.BotKnowledge)({ reseed: () => Effect.void }),
     Layer.mock(BotDispatcher.BotDispatcher)({
       wake: () => Effect.void,
     }),
@@ -550,13 +552,22 @@ it.effect("scan creates suggestions, supports start and dismiss, and dedupes rep
 
       assert.strictEqual((yield* sql`SELECT task_id FROM bot_tasks`).length, 1);
 
+      // What the bot keeps is none of the scan's suggestions, whatever it is called.
+      yield* sql`
+        INSERT INTO bot_suggestions
+          (suggestion_id, bot_id, title, why, ask, learn_json, status, created_at)
+        VALUES
+          ('bot-suggestion:kept', ${bot.id}, 'Add smoke test', '', '',
+           '{"file":"memory","before":null,"after":"- Tests first.","forTaskId":null}', 'started', '')
+      `;
+
       assert.isTrue((yield* service.runNow({ botId: bot.id })).started);
       yield* Queue.take(changes);
 
       const allRows = yield* sql<{
         readonly title: string;
         readonly status: string;
-      }>`SELECT title, status FROM bot_suggestions ORDER BY title ASC`;
+      }>`SELECT title, status FROM bot_suggestions WHERE learn_json IS NULL ORDER BY title ASC`;
       assert.deepStrictEqual(
         allRows.map((row) => [row.title, row.status]),
         [

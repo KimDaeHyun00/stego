@@ -1205,6 +1205,12 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "bot-learn": {
+      label = done
+        ? resolve(msg`Suggested something to keep`)
+        : resolve(msg`Tried to suggest something to keep`);
+      break;
+    }
     case "swarm": {
       const count = selected.length;
       label = done

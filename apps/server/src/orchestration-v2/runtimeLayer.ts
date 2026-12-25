@@ -68,6 +68,7 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotDispatcher from "../bots/BotDispatcher.ts";
+import * as BotKnowledge from "../bots/BotKnowledge.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as LiveSwarmService from "../swarm/LiveSwarmService.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
@@ -370,9 +371,11 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
     ),
   ),
 );
+const layerBotKnowledgeProvided = BotKnowledge.layer.pipe(Layer.provide(BotChangeEvents.layer));
 const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerBotKnowledgeProvided,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       CompletionReceipts.layer,
@@ -388,6 +391,7 @@ const layerBotServiceProvided = BotService.layer.pipe(
     Layer.mergeAll(
       layerManagedProjectFoldersProvided,
       layerBotDispatcherProvided,
+      layerBotKnowledgeProvided,
       BotChangeEvents.layer,
     ),
   ),
@@ -409,6 +413,7 @@ const layerLiveSwarmProvided = LiveSwarmService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerBotServiceProvided,
+      layerBotKnowledgeProvided,
       BotTaskInputs.layer,
       LiveSwarmStore.layer,
       layerThreadLaunchProvided,

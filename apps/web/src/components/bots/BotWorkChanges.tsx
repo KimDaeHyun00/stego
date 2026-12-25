@@ -100,7 +100,7 @@ export function ChangeCounts({
 
 const PATCH_LINES_AT_FIRST = 400;
 
-function patchLineClassName(line: string): string {
+export function patchLineClassName(line: string): string {
   if (line.startsWith("@@")) return "bg-foreground/4 text-muted-foreground";
   if (line.startsWith("+")) return "bg-diff-addition/12 text-foreground";
   if (line.startsWith("-")) return "bg-diff-deletion/12 text-foreground";

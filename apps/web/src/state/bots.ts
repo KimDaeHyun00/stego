@@ -2,6 +2,7 @@ import type {
   Bot,
   BotHire,
   BotId,
+  BotLearn,
   BotSuggestion,
   BotTask,
   BotTaskId,
@@ -179,6 +180,18 @@ export function openHireRequests(
   return suggestions.filter(
     (suggestion): suggestion is BotHireRequest =>
       suggestion.status === "pending" && suggestion.hire !== undefined,
+  );
+}
+
+/** A bot asking its owner to keep something. No work waits for the answer. */
+export type BotLearnRequest = BotSuggestion & { readonly learn: BotLearn };
+
+export function openLearnRequests(
+  suggestions: ReadonlyArray<BotSuggestion> = [],
+): ReadonlyArray<BotLearnRequest> {
+  return suggestions.filter(
+    (suggestion): suggestion is BotLearnRequest =>
+      suggestion.status === "pending" && suggestion.learn !== undefined,
   );
 }
 

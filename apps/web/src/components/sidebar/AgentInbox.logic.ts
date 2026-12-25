@@ -7,6 +7,7 @@ import { isShownUnderParent } from "@stego-dev/client-runtime/state/threads";
 import {
   type Bot,
   type BotId,
+  type BotLearn,
   type BotSuggestion,
   type BotTask,
   type BotTaskId,
@@ -16,7 +17,12 @@ import {
 
 import type { ProviderInstanceEntry } from "~/providerInstances";
 import { isLatestRunSettled } from "~/session-logic";
-import { botRuntimeWaits, openHireRequests, pendingBotRequests } from "~/state/bots";
+import {
+  botRuntimeWaits,
+  openHireRequests,
+  openLearnRequests,
+  pendingBotRequests,
+} from "~/state/bots";
 import { settledReplyText, taskTitle } from "../bots/BotConversation.logic";
 import { latestBotWords } from "../bots/BotsHome.logic";
 
@@ -67,13 +73,16 @@ export type AgentInboxEntry = AgentInboxEntryBase &
     | {
         readonly kind: "bot-task";
         readonly botId: BotId;
-        readonly taskId: BotTaskId;
+        /** Null for what comes from none of its turns. */
+        readonly taskId: BotTaskId | null;
         readonly task?: BotTask | undefined;
         readonly avatarHue: number;
         /** What the bot wants to know or have approved, in its own words. */
         readonly ask: string | null;
         /** It asks for one more bot, and the title is that bot's name. */
         readonly hires?: true;
+        /** It asks to keep this, and the title is its own name. */
+        readonly learn?: BotLearn;
       }
   );
 
@@ -151,6 +160,9 @@ function attentionRank(state: AgentInboxRowState): number {
   if (state === "answer") return 1;
   return 2;
 }
+
+/** After everything that somebody waits for. */
+const LEARN_RANK = 3;
 
 function isAttentionState(state: AgentInboxRowState): boolean {
   return state === "approval" || state === "answer" || state === "request";
@@ -326,6 +338,32 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
           activityAt: createdAt,
         },
         rank: attentionRank("approval"),
+        time: timeMs(createdAt),
+      });
+    }
+    for (const { botId, createdAt, id, learn, title } of openLearnRequests(snapshot.suggestions)) {
+      const bot = activeBots.find((candidate) => candidate.id === botId);
+      if (bot === undefined) continue;
+      needsRows.push({
+        entry: {
+          id: `bot-learn:${scopedIdKey(snapshot.environmentId, id)}`,
+          kind: "bot-task",
+          environmentId: snapshot.environmentId,
+          botId,
+          taskId: learn.forTaskId,
+          task: snapshot.tasks.find((task) => task.id === learn.forTaskId),
+          avatarHue: bot.avatarHue,
+          ask: learn.outside === true ? null : title,
+          learn,
+          title: bot.name,
+          context: bot.name,
+          providerName: null,
+          environmentLabel: input.environmentLabels.get(snapshot.environmentId) ?? null,
+          group: "needsYou",
+          state: "approval",
+          activityAt: createdAt,
+        },
+        rank: LEARN_RANK,
         time: timeMs(createdAt),
       });
     }
