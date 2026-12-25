@@ -3838,7 +3838,13 @@
   "cfa7bb72203c70a8": "Dodaj załącznik",
   "a1aa5adb2216d8b8": ["Zatwierdzenie od ", ["title"]],
   "fe3bfcfb45f5b2b3": "Wybierz, jak wysłać tę wiadomość",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": [
+    "Polecenie ",
+    ["old"],
+    " nazywa się teraz ",
+    ["next"],
+    ". Wyślij ponownie, aby je uruchomić."
+  ],
   "58340a699c9ec941": "Czat boczny",
   "84f4cf2931251360": "Wyślij feedback, aby odrzucić to żądanie",
   "071b8c1c6ac06f60": "Wyślij wiadomość, aby odrzucić i przekierować agenta",
@@ -3855,9 +3861,9 @@
   "24b2406e0c651daa": "scalony",
   "4dd0ee6dfdf759be": "Przełącz model",
   "7622fc5f36567f48": "Zadaj pytanie poboczne w nowym czacie bocznym",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "To samo co /stgside",
   "1569c234ac53787a": "Rozpocznij nową sesję",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "Pokaż limity użycia tego dostawcy",
   "3625049ca3119da9": "Umiejętności",
   "f7ac5250636f5042": "Wzmianki",
   "1dababaacd5f2de7": "Pull requesty są niedostępne dla tego projektu.",
@@ -6390,8 +6396,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "Zaproponowano coś do zapamiętania",
+  "9e6c2bacd699433c": "Próbowano zaproponować coś do zapamiętania",
   "e0cb838355331a39": [
     [
       "count",
@@ -11159,12 +11165,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "Zaproponowano coś do zapamiętania",
+        "declined": "Odrzucono proponowanie czegoś do zapamiętania",
+        "failed": "Nie udało się zaproponować niczego do zapamiętania",
+        "inProgress": "Proponowanie czegoś do zapamiętania",
+        "other": "Proponowanie czegoś do zapamiętania",
+        "stopped": "Zatrzymano proponowanie czegoś do zapamiętania"
       }
     ]
   ],
@@ -11173,12 +11179,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "Zaproponowano nowe boty",
+        "declined": "Odrzucono proponowanie nowych botów",
+        "failed": "Nie udało się zaproponować nowych botów",
+        "inProgress": "Proponowanie nowych botów",
+        "other": "Proponowanie nowych botów",
+        "stopped": "Zatrzymano proponowanie nowych botów"
       }
     ]
   ],
@@ -11554,8 +11560,8 @@
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",
   "9ba78d7069de708f": "Przekaż pracę botowi",
   "c06b8f2357dcddf1": "Sprawdź pracę botów",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "Zaproponuj nowe boty",
+  "56717b15424a50e8": "Zaproponuj coś do zapamiętania",
   "b77bd7bdd63ad5e9": "Uruchom Swarm",
   "5549d947fd0d0fac": "Dodaj wpis na tablicy Swarm",
   "2ae3aa2e2b0761c0": "Przeczytaj tablicę Swarm",

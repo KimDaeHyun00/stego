@@ -3456,7 +3456,7 @@
   "cfa7bb72203c70a8": "添加附件",
   "a1aa5adb2216d8b8": ["来自 ", ["title"], " 的批准"],
   "fe3bfcfb45f5b2b3": "选择此消息的发送方式",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": ["“", ["old"], "”已改名为“", ["next"], "”。再次发送即可运行。"],
   "58340a699c9ec941": "侧聊",
   "84f4cf2931251360": "发送反馈以拒绝这个请求",
   "071b8c1c6ac06f60": "发送消息以拒绝，并给智能体新的指示",
@@ -3473,9 +3473,9 @@
   "24b2406e0c651daa": "已合并",
   "4dd0ee6dfdf759be": "切换模型",
   "7622fc5f36567f48": "在新的侧聊中问一个旁支问题",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "与 /stgside 相同",
   "1569c234ac53787a": "以全新上下文重新开始",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "显示此提供方的用量限制",
   "3625049ca3119da9": "技能",
   "f7ac5250636f5042": "提及",
   "1dababaacd5f2de7": "此项目无法使用 pull request。",
@@ -5590,8 +5590,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "已提出记忆建议",
+  "9e6c2bacd699433c": "尝试提出记忆建议",
   "e0cb838355331a39": [
     [
       "count",
@@ -9525,12 +9525,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "已提出记忆建议",
+        "declined": "已拒绝提出记忆建议",
+        "failed": "提出记忆建议失败",
+        "inProgress": "正在提出记忆建议",
+        "other": "正在提出记忆建议",
+        "stopped": "已停止提出记忆建议"
       }
     ]
   ],
@@ -9539,12 +9539,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "已提议添加新机器人",
+        "declined": "已拒绝提议添加新机器人",
+        "failed": "提议添加新机器人失败",
+        "inProgress": "正在提议添加新机器人",
+        "other": "正在提议添加新机器人",
+        "stopped": "已停止提议添加新机器人"
       }
     ]
   ],
@@ -9916,8 +9916,8 @@
   "97c920e64027b2bd": "列出团队的机器人",
   "9ba78d7069de708f": "向机器人分派工作",
   "c06b8f2357dcddf1": "检查机器人的工作",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "提议添加新机器人",
+  "56717b15424a50e8": "提出记忆建议",
   "b77bd7bdd63ad5e9": "启动集群",
   "5549d947fd0d0fac": "在集群消息板发帖",
   "2ae3aa2e2b0761c0": "读取集群消息板",

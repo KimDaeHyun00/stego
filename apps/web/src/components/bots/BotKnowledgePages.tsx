@@ -110,7 +110,11 @@ export function BotLearnedPage({
         if (learn === undefined) return [];
         const file = learnedFile(learn);
         const day = formatDayHeading(decidedAt ?? createdAt, nowMs, messages);
-        const kept = learn.skill ?? (learn.file === "soul" ? gt`Instructions` : gt`Memory`);
+        const kept =
+          learn.skill ??
+          (learn.file === "soul"
+            ? gt`Instructions`
+            : gt({ context: "what a bot remembers" })`Memory`);
         return [
           <div key={id} role="listitem" className="flex min-w-0 items-center gap-2 px-3 py-2">
             <span className="flex min-w-0 flex-1 flex-col">

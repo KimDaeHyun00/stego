@@ -295,7 +295,7 @@ export function BotSettingsSheet({
   const pageTitle: Record<Exclude<SheetPage, `skill:${string}`>, string> = {
     root: gt`Bot settings`,
     soul: gt`Instructions`,
-    memory: gt`Memory`,
+    memory: gt({ context: "what a bot remembers" })`Memory`,
     skills: gt`Skills`,
     learned: gt`What it learned`,
     routes: gt`Worker routing`,
@@ -536,7 +536,7 @@ export function BotSettingsSheet({
             />
             <BotSettingsLinkRow
               icon={<NotebookPenIcon />}
-              label={<T>Memory</T>}
+              label={<T context="what a bot remembers">Memory</T>}
               hint={
                 learns && documents.files.memory !== undefined
                   ? gt`${{ count: documents.files.memory.disk.trim().length }} of ${{ limit: BOT_MEMORY_LIMIT }} characters`

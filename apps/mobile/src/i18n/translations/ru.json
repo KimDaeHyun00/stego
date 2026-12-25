@@ -3802,7 +3802,13 @@
   "cfa7bb72203c70a8": "Добавить вложение",
   "a1aa5adb2216d8b8": ["Одобрение от ", ["title"]],
   "fe3bfcfb45f5b2b3": "Выберите, как отправить это сообщение",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": [
+    "Команда ",
+    ["old"],
+    " теперь называется ",
+    ["next"],
+    ". Отправьте ещё раз, чтобы выполнить её."
+  ],
   "58340a699c9ec941": "Боковой чат",
   "84f4cf2931251360": "Отправьте отзыв, чтобы отклонить этот запрос",
   "071b8c1c6ac06f60": "Отправьте сообщение, чтобы отклонить запрос и перенаправить агента",
@@ -3819,9 +3825,9 @@
   "24b2406e0c651daa": "слит",
   "4dd0ee6dfdf759be": "Сменить модель",
   "7622fc5f36567f48": "Задать побочный вопрос в новом боковом чате",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "То же, что /stgside",
   "1569c234ac53787a": "Начать новый сеанс",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "Показать лимиты использования этого провайдера",
   "3625049ca3119da9": "Навыки",
   "f7ac5250636f5042": "Упоминания",
   "1dababaacd5f2de7": "Пул-реквесты недоступны для этого проекта.",
@@ -6363,8 +6369,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "Предложено, что запомнить",
+  "9e6c2bacd699433c": "Попытка предложить, что запомнить",
   "e0cb838355331a39": [
     [
       "count",
@@ -11141,12 +11147,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "Предложено, что запомнить",
+        "declined": "Отклонено: предложение, что запомнить",
+        "failed": "Не удалось предложить, что запомнить",
+        "inProgress": "Предложение, что запомнить",
+        "other": "Предложение, что запомнить",
+        "stopped": "Остановлено: предложение, что запомнить"
       }
     ]
   ],
@@ -11155,12 +11161,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "Новые боты предложены",
+        "declined": "Отклонено: предложение новых ботов",
+        "failed": "Не удалось предложить новых ботов",
+        "inProgress": "Предложение новых ботов",
+        "other": "Предложение новых ботов",
+        "stopped": "Остановлено: предложение новых ботов"
       }
     ]
   ],
@@ -11536,8 +11542,8 @@
   "97c920e64027b2bd": "Получить список ботов команды",
   "9ba78d7069de708f": "Передать работу боту",
   "c06b8f2357dcddf1": "Проверить работу ботов",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "Предложить новых ботов",
+  "56717b15424a50e8": "Предложить, что запомнить",
   "b77bd7bdd63ad5e9": "Запустить Swarm",
   "5549d947fd0d0fac": "Опубликовать на доске Swarm",
   "2ae3aa2e2b0761c0": "Прочитать доску Swarm",

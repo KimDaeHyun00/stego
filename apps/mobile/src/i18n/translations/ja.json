@@ -3541,7 +3541,13 @@
   "cfa7bb72203c70a8": "添付ファイルを追加",
   "a1aa5adb2216d8b8": [["title"], " からの承認"],
   "fe3bfcfb45f5b2b3": "このメッセージの送信方法を選択",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": [
+    "「",
+    ["old"],
+    "」は「",
+    ["next"],
+    "」に変わりました。実行するにはもう一度送信してください。"
+  ],
   "58340a699c9ec941": "サイドチャット",
   "84f4cf2931251360": "このリクエストを拒否するにはフィードバックを送信してください",
   "071b8c1c6ac06f60": "メッセージを送信して拒否し、エージェントに別の指示を出します",
@@ -3558,9 +3564,9 @@
   "24b2406e0c651daa": "マージ済み",
   "4dd0ee6dfdf759be": "モデルを切り替え",
   "7622fc5f36567f48": "新しいサイドチャットで別の質問をする",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "/stgside と同じ",
   "1569c234ac53787a": "新しいセッションを開始",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "このプロバイダーの使用量の上限を表示",
   "3625049ca3119da9": "スキル",
   "f7ac5250636f5042": "メンション",
   "1dababaacd5f2de7": "このプロジェクトではプルリクエストを利用できません。",
@@ -5778,8 +5784,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "覚えておく内容を提案しました",
+  "9e6c2bacd699433c": "覚えておく内容を提案しようとしました",
   "e0cb838355331a39": [
     [
       "count",
@@ -9861,12 +9867,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "覚えておく内容を提案しました",
+        "declined": "覚えておく内容の提案は拒否されました",
+        "failed": "覚えておく内容を提案できませんでした",
+        "inProgress": "覚えておく内容を提案しています",
+        "other": "覚えておく内容を提案しています",
+        "stopped": "覚えておく内容の提案を中止しました"
       }
     ]
   ],
@@ -9875,12 +9881,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "新しいボットを提案しました",
+        "declined": "新しいボットの提案は拒否されました",
+        "failed": "新しいボットを提案できませんでした",
+        "inProgress": "新しいボットを提案しています",
+        "other": "新しいボットを提案しています",
+        "stopped": "新しいボットの提案を中止しました"
       }
     ]
   ],
@@ -10256,8 +10262,8 @@
   "97c920e64027b2bd": "チームのボットを一覧表示",
   "9ba78d7069de708f": "ボットに仕事を任せる",
   "c06b8f2357dcddf1": "ボットの作業を確認",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "新しいボットを提案",
+  "56717b15424a50e8": "覚えておく内容を提案",
   "b77bd7bdd63ad5e9": "スウォームを開始",
   "5549d947fd0d0fac": "スウォームの掲示板に投稿",
   "2ae3aa2e2b0761c0": "スウォームの掲示板を読む",

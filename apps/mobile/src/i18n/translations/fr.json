@@ -3716,7 +3716,12 @@
   "cfa7bb72203c70a8": "Ajouter une pièce jointe",
   "a1aa5adb2216d8b8": ["Approbation de ", ["title"]],
   "fe3bfcfb45f5b2b3": "Choisissez comment envoyer ce message",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": [
+    ["old"],
+    " s’appelle maintenant ",
+    ["next"],
+    ". Envoyez à nouveau pour l’exécuter."
+  ],
   "58340a699c9ec941": "Discussion annexe",
   "84f4cf2931251360": "Envoyez un commentaire pour refuser cette demande",
   "071b8c1c6ac06f60": "Envoyez un message pour refuser et réorienter l’agent",
@@ -3733,9 +3738,9 @@
   "24b2406e0c651daa": "fusionnée",
   "4dd0ee6dfdf759be": "Changer de modèle",
   "7622fc5f36567f48": "Poser une question annexe dans une nouvelle discussion annexe",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "Identique à /stgside",
   "1569c234ac53787a": "Démarrer une nouvelle session",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "Afficher les limites d’utilisation de ce fournisseur",
   "3625049ca3119da9": "Skills",
   "f7ac5250636f5042": "Mentions",
   "1dababaacd5f2de7": "Les pull requests ne sont pas disponibles pour ce projet.",
@@ -6070,8 +6075,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "Élément à retenir suggéré",
+  "9e6c2bacd699433c": "Tentative de suggestion d’un élément à retenir",
   "e0cb838355331a39": [
     [
       "count",
@@ -10397,12 +10402,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "Élément à retenir suggéré",
+        "declined": "Refus de suggérer un élément à retenir",
+        "failed": "Impossible de suggérer un élément à retenir",
+        "inProgress": "Suggestion d’un élément à retenir",
+        "other": "Suggestion d’un élément à retenir",
+        "stopped": "Arrêt de la suggestion d’un élément à retenir"
       }
     ]
   ],
@@ -10411,12 +10416,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "Nouveaux bots proposés",
+        "declined": "Refus de proposer de nouveaux bots",
+        "failed": "Impossible de proposer de nouveaux bots",
+        "inProgress": "Proposition de nouveaux bots",
+        "other": "Proposition de nouveaux bots",
+        "stopped": "Arrêt de la proposition de nouveaux bots"
       }
     ]
   ],
@@ -10792,8 +10797,8 @@
   "97c920e64027b2bd": "Lister les bots de l’équipe",
   "9ba78d7069de708f": "Confier du travail à un bot",
   "c06b8f2357dcddf1": "Vérifier le travail des bots",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "Proposer de nouveaux bots",
+  "56717b15424a50e8": "Suggérer un élément à retenir",
   "b77bd7bdd63ad5e9": "Démarrer un Swarm",
   "5549d947fd0d0fac": "Publier sur le tableau du Swarm",
   "2ae3aa2e2b0761c0": "Lire le tableau du Swarm",

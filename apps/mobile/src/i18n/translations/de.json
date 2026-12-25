@@ -3673,7 +3673,12 @@
   "cfa7bb72203c70a8": "Anhang hinzufügen",
   "a1aa5adb2216d8b8": ["Genehmigung von ", ["title"]],
   "fe3bfcfb45f5b2b3": "Wähle, wie diese Nachricht gesendet wird",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": [
+    ["old"],
+    " heißt jetzt ",
+    ["next"],
+    ". Sende erneut, um den Befehl auszuführen."
+  ],
   "58340a699c9ec941": "Nebenchat",
   "84f4cf2931251360": "Sende Feedback, um diese Anfrage abzulehnen",
   "071b8c1c6ac06f60": "Sende eine Nachricht, um abzulehnen und den Agenten umzulenken",
@@ -3690,9 +3695,9 @@
   "24b2406e0c651daa": "gemergt",
   "4dd0ee6dfdf759be": "Modell wechseln",
   "7622fc5f36567f48": "Eine Nebenfrage in einem neuen Nebenchat stellen",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "Wie /stgside",
   "1569c234ac53787a": "Neue Sitzung starten",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "Nutzungslimits dieses Anbieters anzeigen",
   "3625049ca3119da9": "Skills",
   "f7ac5250636f5042": "Erwähnungen",
   "1dababaacd5f2de7": "Pull Requests sind für dieses Projekt nicht verfügbar.",
@@ -6025,8 +6030,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "Etwas zum Merken vorgeschlagen",
+  "9e6c2bacd699433c": "Versucht, etwas zum Merken vorzuschlagen",
   "e0cb838355331a39": [
     [
       "count",
@@ -10377,12 +10382,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "Etwas zum Merken vorgeschlagen",
+        "declined": "Vorschlag zum Merken abgelehnt",
+        "failed": "Es konnte nichts zum Merken vorgeschlagen werden",
+        "inProgress": "Etwas zum Merken wird vorgeschlagen",
+        "other": "Etwas zum Merken wird vorgeschlagen",
+        "stopped": "Vorschlag zum Merken abgebrochen"
       }
     ]
   ],
@@ -10391,12 +10396,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "Neue Bots vorgeschlagen",
+        "declined": "Vorschlagen neuer Bots abgelehnt",
+        "failed": "Neue Bots konnten nicht vorgeschlagen werden",
+        "inProgress": "Neue Bots werden vorgeschlagen",
+        "other": "Neue Bots werden vorgeschlagen",
+        "stopped": "Vorschlagen neuer Bots abgebrochen"
       }
     ]
   ],
@@ -10772,8 +10777,8 @@
   "97c920e64027b2bd": "Bots des Teams auflisten",
   "9ba78d7069de708f": "Arbeit an einen Bot übergeben",
   "c06b8f2357dcddf1": "Arbeit der Bots prüfen",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "Neue Bots vorschlagen",
+  "56717b15424a50e8": "Etwas zum Merken vorschlagen",
   "b77bd7bdd63ad5e9": "Swarm starten",
   "5549d947fd0d0fac": "Auf dem Board des Swarms posten",
   "2ae3aa2e2b0761c0": "Board des Swarms lesen",

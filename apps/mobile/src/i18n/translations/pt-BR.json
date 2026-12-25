@@ -3693,7 +3693,7 @@
   "cfa7bb72203c70a8": "Adicionar anexo",
   "a1aa5adb2216d8b8": ["Aprovação de ", ["title"]],
   "fe3bfcfb45f5b2b3": "Escolha como enviar esta mensagem",
-  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
+  "adf638cfe01a5fd5": [["old"], " agora é ", ["next"], ". Envie novamente para executar."],
   "58340a699c9ec941": "Chat paralelo",
   "84f4cf2931251360": "Envie um feedback para recusar esta solicitação",
   "071b8c1c6ac06f60": "Envie uma mensagem para recusar e redirecionar o agente",
@@ -3710,9 +3710,9 @@
   "24b2406e0c651daa": "mesclado",
   "4dd0ee6dfdf759be": "Trocar modelo",
   "7622fc5f36567f48": "Fazer uma pergunta paralela em um novo chat paralelo",
-  "c6beaf1f8427358d": "Same as /stgside",
+  "c6beaf1f8427358d": "Igual a /stgside",
   "1569c234ac53787a": "Iniciar uma sessão nova",
-  "eb35637aad586508": "Show this provider's usage limits",
+  "eb35637aad586508": "Mostrar os limites de uso deste provedor",
   "3625049ca3119da9": "Skills",
   "f7ac5250636f5042": "Menções",
   "1dababaacd5f2de7": "Os pull requests não estão disponíveis para este projeto.",
@@ -6037,8 +6037,8 @@
       }
     ]
   ],
-  "99cadc030df0ce1d": "Suggested something to keep",
-  "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "99cadc030df0ce1d": "Sugeriu algo para guardar",
+  "9e6c2bacd699433c": "Tentou sugerir algo para guardar",
   "e0cb838355331a39": [
     [
       "count",
@@ -10346,12 +10346,12 @@
       "status",
       "select",
       {
-        "completed": "Suggested something to keep",
-        "declined": "Declined to suggest something to keep",
-        "failed": "Failed to suggest something to keep",
-        "inProgress": "Suggesting something to keep",
-        "other": "Suggesting something to keep",
-        "stopped": "Stopped suggesting something to keep"
+        "completed": "Sugeriu algo para guardar",
+        "declined": "Recusou-se a sugerir algo para guardar",
+        "failed": "Falha ao sugerir algo para guardar",
+        "inProgress": "Sugerindo algo para guardar",
+        "other": "Sugerindo algo para guardar",
+        "stopped": "Parou de sugerir algo para guardar"
       }
     ]
   ],
@@ -10360,12 +10360,12 @@
       "status",
       "select",
       {
-        "completed": "Proposed new bots",
-        "declined": "Declined to propose new bots",
-        "failed": "Failed to propose new bots",
-        "inProgress": "Proposing new bots",
-        "other": "Proposing new bots",
-        "stopped": "Stopped proposing new bots"
+        "completed": "Propôs novos bots",
+        "declined": "Recusou-se a propor novos bots",
+        "failed": "Falha ao propor novos bots",
+        "inProgress": "Propondo novos bots",
+        "other": "Propondo novos bots",
+        "stopped": "Parou de propor novos bots"
       }
     ]
   ],
@@ -10741,8 +10741,8 @@
   "97c920e64027b2bd": "Listar os bots da equipe",
   "9ba78d7069de708f": "Passar trabalho a um bot",
   "c06b8f2357dcddf1": "Verificar o trabalho dos bots",
-  "501efd52e1ee6a93": "Propose new bots",
-  "56717b15424a50e8": "Suggest something to keep",
+  "501efd52e1ee6a93": "Propor novos bots",
+  "56717b15424a50e8": "Sugerir algo para guardar",
   "b77bd7bdd63ad5e9": "Iniciar um Swarm",
   "5549d947fd0d0fac": "Publicar no mural do Swarm",
   "2ae3aa2e2b0761c0": "Ler o mural do Swarm",
