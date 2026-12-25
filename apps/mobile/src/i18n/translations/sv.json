@@ -3662,6 +3662,7 @@
   "cfa7bb72203c70a8": "Lägg till bilaga",
   "a1aa5adb2216d8b8": ["Godkännande från ", ["title"]],
   "fe3bfcfb45f5b2b3": "Välj hur meddelandet ska skickas",
+  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
   "58340a699c9ec941": "Sidochatt",
   "84f4cf2931251360": "Skicka feedback för att avböja den här begäran",
   "071b8c1c6ac06f60": "Skicka ett meddelande för att avböja och styra om agenten",
@@ -3678,9 +3679,9 @@
   "24b2406e0c651daa": "mergad",
   "4dd0ee6dfdf759be": "Byt modell",
   "7622fc5f36567f48": "Ställ en sidofråga i en ny sidochatt",
-  "fc03ea4f0b8998b7": "Samma som /side",
+  "c6beaf1f8427358d": "Same as /stgside",
   "1569c234ac53787a": "Starta en ny session",
-  "a1959ad320a84f28": "Kommandon",
+  "eb35637aad586508": "Show this provider's usage limits",
   "3625049ca3119da9": "Färdigheter",
   "f7ac5250636f5042": "Omnämnanden",
   "1dababaacd5f2de7": "Pull requests är inte tillgängliga för det här projektet.",
@@ -5998,6 +5999,8 @@
       }
     ]
   ],
+  "99cadc030df0ce1d": "Suggested something to keep",
+  "9e6c2bacd699433c": "Tried to suggest something to keep",
   "e0cb838355331a39": [
     [
       "count",
@@ -10270,6 +10273,34 @@
       }
     ]
   ],
+  "89f7c6d44575ab3f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Suggested something to keep",
+        "declined": "Declined to suggest something to keep",
+        "failed": "Failed to suggest something to keep",
+        "inProgress": "Suggesting something to keep",
+        "other": "Suggesting something to keep",
+        "stopped": "Stopped suggesting something to keep"
+      }
+    ]
+  ],
+  "b6e1500072bdc2bd": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Proposed new bots",
+        "declined": "Declined to propose new bots",
+        "failed": "Failed to propose new bots",
+        "inProgress": "Proposing new bots",
+        "other": "Proposing new bots",
+        "stopped": "Stopped proposing new bots"
+      }
+    ]
+  ],
   "3de539dd38906fd1": [
     [
       "status",
@@ -10642,6 +10673,8 @@
   "97c920e64027b2bd": "Lista teamets bottar",
   "9ba78d7069de708f": "Ge arbete till en bot",
   "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
+  "501efd52e1ee6a93": "Propose new bots",
+  "56717b15424a50e8": "Suggest something to keep",
   "b77bd7bdd63ad5e9": "Starta en swarm",
   "5549d947fd0d0fac": "Skriv på Swarm-tavlan",
   "2ae3aa2e2b0761c0": "Läs Swarm-tavlan",

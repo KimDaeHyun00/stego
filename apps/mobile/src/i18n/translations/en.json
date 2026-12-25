@@ -3645,6 +3645,7 @@
   "cfa7bb72203c70a8": "Add attachment",
   "a1aa5adb2216d8b8": ["Approval from ", ["title"]],
   "fe3bfcfb45f5b2b3": "Choose how to send this message",
+  "adf638cfe01a5fd5": [["old"], " is now ", ["next"], ". Send again to run it."],
   "58340a699c9ec941": "Side chat",
   "84f4cf2931251360": "Send feedback to decline this request",
   "071b8c1c6ac06f60": "Send a message to decline and redirect the agent",
@@ -3661,9 +3662,9 @@
   "24b2406e0c651daa": "merged",
   "4dd0ee6dfdf759be": "Switch model",
   "7622fc5f36567f48": "Ask a side question in a new side chat",
-  "fc03ea4f0b8998b7": "Same as /side",
+  "c6beaf1f8427358d": "Same as /stgside",
   "1569c234ac53787a": "Start a fresh session",
-  "a1959ad320a84f28": "Commands",
+  "eb35637aad586508": "Show this provider's usage limits",
   "3625049ca3119da9": "Skills",
   "f7ac5250636f5042": "Mentions",
   "1dababaacd5f2de7": "Pull requests are unavailable for this project.",
@@ -5953,6 +5954,8 @@
       }
     ]
   ],
+  "99cadc030df0ce1d": "Suggested something to keep",
+  "9e6c2bacd699433c": "Tried to suggest something to keep",
   "e0cb838355331a39": [
     [
       "count",
@@ -10184,6 +10187,34 @@
       }
     ]
   ],
+  "89f7c6d44575ab3f": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Suggested something to keep",
+        "declined": "Declined to suggest something to keep",
+        "failed": "Failed to suggest something to keep",
+        "inProgress": "Suggesting something to keep",
+        "other": "Suggesting something to keep",
+        "stopped": "Stopped suggesting something to keep"
+      }
+    ]
+  ],
+  "b6e1500072bdc2bd": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Proposed new bots",
+        "declined": "Declined to propose new bots",
+        "failed": "Failed to propose new bots",
+        "inProgress": "Proposing new bots",
+        "other": "Proposing new bots",
+        "stopped": "Stopped proposing new bots"
+      }
+    ]
+  ],
   "3de539dd38906fd1": [
     [
       "status",
@@ -10556,6 +10587,8 @@
   "97c920e64027b2bd": "List the team's bots",
   "9ba78d7069de708f": "Hand work to a bot",
   "c06b8f2357dcddf1": "Check the bots' work",
+  "501efd52e1ee6a93": "Propose new bots",
+  "56717b15424a50e8": "Suggest something to keep",
   "b77bd7bdd63ad5e9": "Start a swarm",
   "5549d947fd0d0fac": "Post on the swarm's board",
   "2ae3aa2e2b0761c0": "Read the swarm's board",
