@@ -1,5 +1,16 @@
-import type { Bot, BotTask, LiveSwarm, OrchestrationV2Run } from "@stego-dev/contracts";
+import { collectComposerModelMentions } from "@stego-dev/client-runtime/composer-model-mentions";
+import { selectLatestSubagentsByChildThread } from "@stego-dev/client-runtime/state/thread-relationships";
+import type {
+  Bot,
+  BotTask,
+  LiveSwarm,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadProjection,
+} from "@stego-dev/contracts";
 import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
+import { formatModelSlugName } from "@stego-dev/shared/model";
 
 import type { BotOutgoing } from "~/state/bots";
 import { collapseHarnessPrompt } from "../chat/harnessSlashCommands";
@@ -211,6 +222,14 @@ export function exchangeMessageText(exchange: BotExchange): string {
   return collapseHarnessPrompt(splitLegacyReviewFeedback(exchange.task.prompt).prompt);
 }
 
+/** A model picked with `@` stands in the text by its id. Where no chip is drawn, it reads by name. */
+export function withModelNames(text: string): string {
+  return collectComposerModelMentions(text).reduce(
+    (named, { source, model }) => named.replace(source, formatModelSlugName(model)),
+    text,
+  );
+}
+
 /**
  * What a row is about, in the owner's words. Reviews and reports carry instructions the server
  * wrote for the model, so they are named after the work they are about.
@@ -221,7 +240,7 @@ export function taskTitle(task: BotTask, allTasks: ReadonlyArray<BotTask>): stri
   const subject = find(task.kind === "review" ? task.reviewForTaskId : task.reportForTaskId);
   // The turn that ended the work may be long after the one it was assigned in.
   const { prompt } = find(subject?.continuesTaskId) ?? subject ?? task;
-  return collapseHarnessPrompt(splitLegacyReviewFeedback(prompt).prompt);
+  return withModelNames(collapseHarnessPrompt(splitLegacyReviewFeedback(prompt).prompt));
 }
 
 /** The teammate's work a row came from: what it was assigned from, or what it reports on. */
@@ -278,32 +297,67 @@ type TaskRun = Pick<
   | "manualContinuationOfRunId"
 >;
 
+type RunMessage = Pick<OrchestrationV2ConversationMessage, "id" | "delegatedCompletion">;
+
 /** The message a run answers, seen through the runs that only pick an earlier one up again. */
-function askedBy(run: TaskRun, runs: ReadonlyArray<TaskRun>): string {
+function askedBy(
+  run: TaskRun,
+  runs: ReadonlyArray<TaskRun>,
+  messages: ReadonlyArray<RunMessage>,
+): string {
   const continued =
     run.restartContinuationOfRunId ??
     run.usageLimitContinuationOfRunId ??
-    run.manualContinuationOfRunId;
+    run.manualContinuationOfRunId ??
+    messages.find(({ id }) => id === run.userMessageId)?.delegatedCompletion?.parentRunId;
   const source = continued === undefined ? undefined : runs.find(({ id }) => id === continued);
-  return source === undefined ? run.userMessageId : askedBy(source, runs);
+  return source === undefined ? run.userMessageId : askedBy(source, runs, messages);
 }
 
 /**
  * One bot thread hosts many tasks. A run belongs to the task its message names, and so do the
- * runs that carry on from it after a server restart, a usage limit or by hand.
+ * runs that carry on from it after a server restart, a usage limit, by hand or when a helper is
+ * done.
  */
 export function taskRuns<Run extends TaskRun>(
   runs: ReadonlyArray<Run>,
   taskId: string,
+  messages: ReadonlyArray<RunMessage>,
 ): ReadonlyArray<Run> {
   const message = `bot-task-message:${taskId}`;
+  // Few of a long thread's messages come from a helper, and every run looks for its own.
+  const fromHelpers = messages.filter((sent) => sent.delegatedCompletion !== undefined);
   return runs.filter((run) => {
-    const asked = askedBy(run, runs);
+    const asked = askedBy(run, runs, fromHelpers);
     return asked === message || asked.startsWith(`${message}:`);
   });
 }
 
 /** Whether a run wrote a task's plan, as opposed to the ones that carry it out. */
-export function isPlanningRun(run: TaskRun, runs: ReadonlyArray<TaskRun>): boolean {
-  return askedBy(run, runs).endsWith(":plan");
+export function isPlanningRun(
+  run: TaskRun,
+  runs: ReadonlyArray<TaskRun>,
+  messages: ReadonlyArray<RunMessage>,
+): boolean {
+  return askedBy(run, runs, messages).endsWith(":plan");
+}
+
+/** Who a task's runs handed parts of the work to, each as its newest record says it stands. */
+export function taskHelpers(
+  {
+    runs,
+    messages,
+    subagents,
+  }: Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "subagents">,
+  taskId: string,
+): ReadonlyArray<OrchestrationV2Subagent> {
+  const delegated = subagents.filter((agent) => agent.origin === "app_owned");
+  if (delegated.length === 0) return delegated;
+  const runIds = new Set<string | null>(taskRuns(runs, taskId, messages).map((run) => run.id));
+  const own = delegated.filter((agent) => runIds.has(agent.runId));
+  return [
+    ...selectLatestSubagentsByChildThread(own).values(),
+    // One on a linked machine has no thread here to go by.
+    ...own.filter((agent) => agent.childThreadId === null),
+  ];
 }

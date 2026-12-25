@@ -287,6 +287,53 @@ describe("botStandaloneScanShells", () => {
     );
     expect(activeOnly.map((entry) => entry.id)).toEqual([waiting.id, active.id]);
   });
+
+  it("leaves out a helper, whose bot is the one that needs the owner", () => {
+    const envId = EnvironmentId.make("env-1");
+    const threadId = ThreadId.make("thread:bot");
+    const working = task({ ordinal: 1, status: "active", threadId });
+    const shells = [
+      shell({
+        id: threadId,
+        // The bot's own run is over until its helper wakes it.
+        latestRun: { status: "completed" } as BotWaitShell["latestRun"],
+        pendingSubagentRequest: "approval",
+      }),
+      shell({
+        id: ThreadId.make("thread:helper"),
+        hasPendingApprovals: true,
+        lineage: {
+          parentThreadId: threadId,
+          relationshipToParent: "subagent",
+          rootThreadId: threadId,
+        },
+      }),
+    ];
+    expect(botStandaloneScanShells(shells, [working], envId)).toEqual([]);
+    const activity = botActivity([working], botRuntimeWaits(shells, envId));
+    expect(activity.pending?.id).toBe(working.id);
+    expect(activity.pendingPermission).toBe(true);
+    expect(activity.standaloneWaits).toEqual([]);
+  });
+
+  it("still tells what a helper needs once the task that called it is over", () => {
+    const envId = EnvironmentId.make("env-1");
+    const threadId = ThreadId.make("thread:bot");
+    const waits = botRuntimeWaits(
+      [
+        shell({
+          id: threadId,
+          latestRun: { status: "completed" } as BotWaitShell["latestRun"],
+          pendingSubagentRequest: "approval",
+        }),
+      ],
+      envId,
+    );
+    const activity = botActivity([task({ ordinal: 1, status: "done", threadId })], waits);
+    expect(activity.needsApproval).toBe(true);
+    expect(activity.pending).toBeNull();
+    expect(activity.standaloneWait?.id).toBe(threadId);
+  });
 });
 
 describe("draft keys", () => {

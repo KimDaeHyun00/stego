@@ -1031,6 +1031,10 @@ const make = Effect.gen(function* () {
           threadId,
           runId,
           timeoutMs: WATCH_SLICE_MS,
+          // The turn that starts helpers only announces them; the answer follows their results.
+          // shortcut: a helper that resumes hours later wakes the bot outside any task, give that
+          // turn a task of its own if owners miss its answer.
+          untilDelegatedWorkSettled: true,
         })
         .pipe(
           Effect.mapError((cause) =>
@@ -1047,7 +1051,12 @@ const make = Effect.gen(function* () {
           taskId: task.id,
         });
       }
-      if (ThreadManagementService.isTerminalRunStatus(waited.run.status)) return waited.run;
+      if (!waited.timedOut) {
+        // If this turn never began or was taken back, the thread's newest answer is an older one.
+        return waited.resultRun !== undefined && waited.resultRun.ordinal > waited.run.ordinal
+          ? waited.resultRun
+          : waited.run;
+      }
     }
   });
 
@@ -1083,7 +1092,25 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     run: OrchestrationV2Run,
   ) {
-    if (run.status !== "completed") {
+    // Stop while only the helpers still work leaves the turn completed. Its mark is on the
+    // thread's newest turn, which can be a wake that never began.
+    const { turnItems: stops } = yield* threadManagement
+      .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["run_interrupt_request"] })
+      .pipe(
+        Effect.mapError((cause) =>
+          botError("Could not read whether the bot turn was stopped.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+    const stopped = stops.some(
+      (item) =>
+        item.startedAt !== null &&
+        DateTime.isGreaterThan(item.startedAt, run.startedAt ?? run.requestedAt),
+    );
+    if (run.status !== "completed" || stopped) {
       // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work: the
       // task reads cancelled unless the turn itself failed.
       const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";

@@ -26,6 +26,12 @@ provider's own team feature: its members would be invisible to the board.
 Member threads belong to the swarm. They stay out of the thread lists, and a link to one opens the
 member on the swarm's page.
 
+The lead names a member's model with `target`, which the resolver of `delegate_task` checks
+(`resolveModelTarget`), or with `model`, which takes one from the owner's list. All of them are
+resolved before anybody is added, so one that is refused adds nobody. Without either, a teammate bot
+runs on its own model and a new agent on the lead's. A member that comes back keeps the model it had
+unless the lead names another, because the owner may have changed it on the page.
+
 ## Posts and turns
 
 - Posts are numbered, and `seenSeq` says up to which one a member has read. `sendingSeq` is written

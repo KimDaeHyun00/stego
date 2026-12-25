@@ -234,6 +234,7 @@ import {
   delegatedTaskReportRuns,
   monitorUpdateRunIds,
   subagentThreadTitle,
+  withUsageLimitNote,
 } from "@stego-dev/provider-core/server/subagentProjection";
 import {
   forkableSourceRunStatusError,
@@ -17034,7 +17035,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
 
       const now = yield* DateTime.now;
-      const result = subagentResultForRun(childProjection, { ...childRun, status: outcome });
+      const endedRun = { ...childRun, status: outcome };
+      const result = subagentResultForRun(childProjection, endedRun);
+      const resultText = withUsageLimitNote(
+        result.text,
+        latestRootProviderFailure(endedRun, childResult.turnItems),
+      );
       const { parentRun, ...parentProjection } = yield* readDelegatedCompletionPlanRecords(
         parentThreadId,
         task,
@@ -17047,7 +17053,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...task,
         providerThreadId: childRun.providerThreadId,
         status: terminalStatus,
-        result: result.text,
+        result: resultText,
         completedAt: now,
         updatedAt: now,
         // The cancelling parent gets no wake, and the task records the run it settled from.
@@ -17140,7 +17146,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 payload: {
                   ...parentTurnItem,
                   status: terminalStatus,
-                  result: result.text,
+                  result: resultText,
                   completedAt: now,
                   updatedAt: now,
                 },

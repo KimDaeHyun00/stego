@@ -202,11 +202,18 @@ export type BotWaitShell = Pick<
   Partial<
     Pick<
       EnvironmentThreadShell,
-      "title" | "createdAt" | "updatedAt" | "archivedAt" | "deletedAt" | "swarm"
+      | "title"
+      | "createdAt"
+      | "updatedAt"
+      | "archivedAt"
+      | "deletedAt"
+      | "swarm"
+      | "lineage"
+      | "pendingSubagentRequest"
     >
   >;
 
-function isActiveRunStatus(status: string | undefined): boolean {
+export function isActiveRunStatus(status: string | undefined): boolean {
   return (
     status === "running" || status === "waiting" || status === "preparing" || status === "starting"
   );
@@ -218,6 +225,10 @@ export function isBotShellActive(shell: Pick<BotWaitShell, "latestRun">): boolea
 
 function isLookAroundScanTitle(title: string | undefined): boolean {
   return title !== undefined && title.trimEnd().endsWith(": looking around");
+}
+
+function isHelperShell(shell: BotWaitShell): boolean {
+  return shell.lineage?.relationshipToParent === "subagent";
 }
 
 function isStandaloneWaitShell(shell: BotWaitShell): boolean {
@@ -248,8 +259,8 @@ export function botStandaloneScanShells<T extends BotWaitShell>(
     if (shell.environmentId !== environmentId || !shell.botId) continue;
     if (options?.botId !== undefined && shell.botId !== options.botId) continue;
     if (shell.deletedAt != null || shell.archivedAt != null) continue;
-    // What a swarm's member waits for is told by its swarm.
-    if (shell.swarm != null || taskThreadIds.has(shell.id)) continue;
+    // What a swarm's member waits for is told by its swarm, and a helper's wait by its bot.
+    if (shell.swarm != null || isHelperShell(shell) || taskThreadIds.has(shell.id)) continue;
     const active = isBotShellActive(shell);
     const waiting = shell.hasPendingApprovals || shell.hasPendingUserInput;
     const lookAround = isLookAroundScanTitle(shell.title);
@@ -270,7 +281,8 @@ export function botStandaloneScanShells<T extends BotWaitShell>(
 }
 
 /** Live waits never land in the task table: a bot thread blocked on a permission or question
- * reads them off the lightweight shell its run already publishes. */
+ * reads them off the lightweight shell its run already publishes. That shell also names what the
+ * bot's helpers need from the owner, whether or not the bot's own run goes on. */
 export function botRuntimeWaits(
   shells: readonly BotWaitShell[],
   environmentId: EnvironmentId | null,
@@ -281,12 +293,19 @@ export function botRuntimeWaits(
       shell.environmentId !== environmentId ||
       !shell.botId ||
       shell.swarm != null ||
+      isHelperShell(shell) ||
       shell.deletedAt != null ||
-      shell.archivedAt != null ||
-      (!shell.hasPendingApprovals && !shell.hasPendingUserInput)
+      shell.archivedAt != null
     )
       continue;
-    if (isActiveRunStatus(shell.latestRun?.status)) waits.set(shell.id, shell);
+    const active = isBotShellActive(shell);
+    const hasPendingApprovals =
+      (active && shell.hasPendingApprovals) || shell.pendingSubagentRequest === "approval";
+    const hasPendingUserInput =
+      (active && shell.hasPendingUserInput) || shell.pendingSubagentRequest === "user_input";
+    if (hasPendingApprovals || hasPendingUserInput) {
+      waits.set(shell.id, { ...shell, hasPendingApprovals, hasPendingUserInput });
+    }
   }
   return waits;
 }
@@ -308,7 +327,6 @@ export function botActivity(
   for (const task of tasks) {
     if (latest === null || task.ordinal > latest.ordinal) latest = task;
     if (task.status === "awaiting_approval") needsApproval = true;
-    if (task.threadId !== null) matchedThreadIds.add(task.threadId);
     // A message in line counts too: the bot takes the next one the moment it is free, and it must
     // not look idle for the instant between two turns.
     if (task.status !== "active" && task.status !== "planning" && task.status !== "queued") {
@@ -317,6 +335,7 @@ export function botActivity(
     working = true;
     const wait = task.threadId === null ? undefined : waits?.get(task.threadId);
     if (!wait || wait.botId !== task.botId) continue;
+    matchedThreadIds.add(wait.id);
     if (wait.hasPendingApprovals) needsApproval = true;
     if (pending === null || task.ordinal < pending.ordinal) {
       pending = task;

@@ -315,6 +315,7 @@ describe("BotWorkPanel", () => {
           { providerInstanceId: "claudeAgent", driver: "claudeAgent", status: "starting" },
         ],
         turnItems: [workspace],
+        subagents: [],
       },
     };
     await using screen = await mountBotWorkPanel({

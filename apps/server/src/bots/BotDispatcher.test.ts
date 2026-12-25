@@ -20,6 +20,7 @@ import {
   type BotTaskEnqueueInput,
   type ServerProvider,
 } from "@stego-dev/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -57,6 +58,7 @@ const threadId = ThreadId.make("thread:bot");
 const firstRunId = RunId.make("run:first");
 const continuedRunId = RunId.make("run:continued");
 const executionRunId = RunId.make("run:execution");
+const turnStartedAt = DateTime.makeUnsafe("2026-12-25T09:00:00.000Z");
 const projectDefaultModelSelection = { instanceId: "codex", model: "gpt-5-codex" } as never;
 
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
@@ -73,7 +75,7 @@ function makeTestLayer(input: {
   readonly finishRuns: Deferred.Deferred<void>;
   readonly launches: Ref.Ref<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>;
   readonly sends: Ref.Ref<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>;
-  readonly terminalStatus: "completed" | "failed";
+  readonly terminalStatus: "completed" | "failed" | "cancelled";
   readonly failureForRun?: (runId: RunId) =>
     | {
         readonly class: "provider_error";
@@ -84,6 +86,10 @@ function makeTestLayer(input: {
     | undefined;
   readonly replyText?: string;
   readonly replyTextForRun?: (runId: RunId) => string | undefined;
+  /** The thread's newest finished turn, once its helpers are done. The bot's own has ordinal 2. */
+  readonly newestRun?: { readonly id: RunId; readonly ordinal: number };
+  /** When the owner pressed Stop in the thread. The bot's own turn began at `turnStartedAt`. */
+  readonly stoppedAt?: DateTime.Utc;
   readonly dispatcherLayer?: typeof BotDispatcher.layer;
   readonly sendStarted?: Deferred.Deferred<void>;
   readonly modeSets?: Ref.Ref<
@@ -95,6 +101,7 @@ function makeTestLayer(input: {
   readonly providers?: ReadonlyArray<ServerProvider>;
 }) {
   const shellMode = { current: "full-access" };
+  let waits = 0;
   const shell = {
     projectId,
     deletedAt: null,
@@ -215,6 +222,10 @@ function makeTestLayer(input: {
           } as never),
         ),
       getThreadRecords: (_threadId, _fields, filter) => {
+        if (filter?.turnItemTypes?.includes("run_interrupt_request")) {
+          const turnItems = input.stoppedAt === undefined ? [] : [{ startedAt: input.stoppedAt }];
+          return Effect.succeed({ messages: [], turnItems, providerTurns: [] } as never);
+        }
         const runId = filter?.turnItemRunId as RunId | undefined;
         const replyText =
           runId === undefined
@@ -253,14 +264,28 @@ function makeTestLayer(input: {
           providerTurns: [],
         } as never);
       },
-      waitForThread: (waitInput) =>
-        Deferred.await(input.finishRuns).pipe(
+      waitForThread: (waitInput) => {
+        waits += 1;
+        const waited = {
+          threadId: waitInput.threadId,
+          run: {
+            id: waitInput.runId,
+            ordinal: 2,
+            status: input.terminalStatus,
+            startedAt: turnStartedAt,
+          },
+          timedOut: false,
+        };
+        const newest = waitInput.untilDelegatedWorkSettled ? input.newestRun : undefined;
+        if (newest !== undefined && waits === 1)
+          return Effect.succeed({ ...waited, timedOut: true } as never);
+        return Deferred.await(input.finishRuns).pipe(
           Effect.as({
-            threadId: waitInput.threadId,
-            run: { id: waitInput.runId, status: input.terminalStatus },
-            timedOut: false,
+            ...waited,
+            ...(newest === undefined ? {} : { resultRun: { ...newest, status: "completed" } }),
           } as never),
-        ),
+        );
+      },
     }),
   );
   const dispatcherLayer = (input.dispatcherLayer ?? BotDispatcher.layer).pipe(
@@ -1119,6 +1144,105 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       assert.include(chatInput, "Never emit a completion receipt");
       assert.notInclude(chatInput, "```receipt json");
     }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a bot's answer is what it made of its helpers' results, never an older turn", () =>
+  Effect.gen(function* () {
+    const newest = RunId.make("run:newest");
+    const finishedChat = Effect.fnUntraced(function* (
+      terminalStatus: "completed" | "cancelled",
+      ordinal: number,
+    ) {
+      const finishRuns = yield* Deferred.make<void>();
+      const layer = makeTestLayer({
+        baseDir: yield* makeTempBaseDir(),
+        finishRuns,
+        launches: yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]),
+        sends: yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+          [],
+        ),
+        terminalStatus,
+        newestRun: { id: newest, ordinal },
+        replyTextForRun: (runId) => (runId === newest ? "Both parts are done." : "Two started."),
+      });
+      return yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const { bot } = yield* bots.create(
+          yield* decodeCreate({
+            name: "Ada",
+            purpose: "Lead the project",
+            projectId,
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+          }),
+        );
+        yield* enqueue(bots, {
+          botId: bot.id,
+          prompt: "The typos to Antigravity, the tests to Claude",
+          kind: "chat",
+        });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+        const [task] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        return [task?.status, task?.replyExcerpt];
+      }).pipe(Effect.provide(layer));
+    });
+
+    assert.deepEqual(yield* finishedChat("completed", 3), ["done", "Both parts are done."]);
+    assert.deepEqual(yield* finishedChat("cancelled", 1), ["cancelled", "Two started."]);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a stop while only the helpers still work cancels the task instead of reviewing it", () =>
+  Effect.gen(function* () {
+    const finishedTasks = Effect.fnUntraced(function* (
+      kind: "task" | "chat",
+      stoppedAt: DateTime.Utc,
+    ) {
+      const finishRuns = yield* Deferred.make<void>();
+      const layer = makeTestLayer({
+        baseDir: yield* makeTempBaseDir(),
+        finishRuns,
+        launches: yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]),
+        sends: yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+          [],
+        ),
+        terminalStatus: "completed",
+        replyText: "Two started.",
+        stoppedAt,
+      });
+      return yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const { bot } = yield* bots.create(
+          yield* decodeCreate({
+            name: "Ada",
+            projectId,
+            reviewGate: true,
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+          }),
+        );
+        yield* enqueue(bots, {
+          botId: bot.id,
+          prompt: "The typos to Antigravity, the tests to Claude",
+          kind,
+        });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+        const { tasks } = yield* bots.listTasks({ botId: bot.id });
+        return tasks.map((task) => [task.kind, task.status, task.replyExcerpt]);
+      }).pipe(Effect.provide(layer));
+    });
+
+    const afterTheTurn = DateTime.add(turnStartedAt, { minutes: 5 });
+    assert.deepEqual(yield* finishedTasks("task", afterTheTurn), [
+      ["task", "cancelled", "Two started."],
+    ]);
+    const duringAnEarlierTask = DateTime.subtract(turnStartedAt, { minutes: 5 });
+    assert.deepEqual(yield* finishedTasks("chat", duringAnEarlierTask), [
+      ["chat", "done", "Two started."],
+    ]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
+import { isOrchestrationV2WorkActive } from "@stego-dev/contracts";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -9,6 +10,7 @@ import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "~/session-logic";
+import { isActiveRunStatus } from "~/state/bots";
 import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { DotMatrix } from "../DotMatrix";
@@ -16,7 +18,7 @@ import type { DotMatrixMark } from "../dotMatrix.logic";
 import type { WorkEntryIconName } from "../chat/TimelineToolActivityIcon";
 import { workEntryIconName } from "../chat/TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "../chat/TimelineWorkGroupRows.logic";
-import { isPlanningRun, taskRuns } from "./BotConversation.logic";
+import { isPlanningRun, taskHelpers, taskRuns } from "./BotConversation.logic";
 import { BotLiveText } from "./BotLiveText";
 import { botDoingLabel } from "./BotWorkSteps.logic";
 
@@ -52,7 +54,10 @@ export function stepMark(icon: WorkEntryIconName): DotMatrixMark {
 }
 
 export type BotLiveTurn = {
-  /** `starting` until the words have reached the model: its engine may still have to come up. */
+  /**
+   * `starting` until the words have reached the model: its engine may still have to come up.
+   * `waiting` is for the owner, unless a step says for whom.
+   */
   readonly phase: "starting" | "thinking" | "writing" | "working" | "waiting";
   readonly step: BotLiveStep | null;
   readonly textItemId: string | undefined;
@@ -60,8 +65,12 @@ export type BotLiveTurn = {
   readonly rowText: string;
 };
 
-/** Records about the run itself, such as one the server cut off by restarting. */
-const BOOKKEEPING: ReadonlySet<TurnRow["item"]["type"]> = new Set(["system_notice", "checkpoint"]);
+/** Records about the run itself, such as what woke the bot for it or that a restart cut it off. */
+const BOOKKEEPING: ReadonlySet<TurnRow["item"]["type"]> = new Set([
+  "system_notice",
+  "checkpoint",
+  "notification",
+]);
 
 function liveStep(row: TurnRow, resolve: MessageResolver): BotLiveStep | null {
   if (BOOKKEEPING.has(row.item.type)) return null;
@@ -91,6 +100,7 @@ export function useBotLiveTurn(
   task: BotTask | null,
   threadRef: ScopedThreadRef | null,
 ): BotLiveTurn {
+  const gt = useGT();
   const messages = useMessages();
   const structure = useQuietThreadProjection(threadRef);
   const rows = useTimelineVisibleTurnItems(threadRef);
@@ -102,8 +112,10 @@ export function useBotLiveTurn(
   const runs =
     task === null || structure === null
       ? []
-      : taskRuns(structure.projection.runs, task.id).filter(
-          (run) => planning || !isPlanningRun(run, structure.projection.runs),
+      : taskRuns(structure.projection.runs, task.id, structure.projection.messages).filter(
+          (run) =>
+            planning ||
+            !isPlanningRun(run, structure.projection.runs, structure.projection.messages),
         );
   const runIds = new Set(runs.map((run) => run.id));
   const own = rows.filter(
@@ -116,6 +128,22 @@ export function useBotLiveTurn(
       ? { textItemId: lastText.id, rowText: lastText.text }
       : { textItemId: undefined, rowText: "" };
   if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
+  const helping =
+    task === null || structure === null || isActiveRunStatus(runs.at(-1)?.status)
+      ? 0
+      : taskHelpers(structure.projection, task.id).filter((helper) =>
+          isOrchestrationV2WorkActive(helper.status),
+        ).length;
+  if (helping > 0) {
+    const label = gt`${plural(
+      { count: helping },
+      {
+        one: part`Waiting for ${{ count: helping }} helper`,
+        other: part`Waiting for ${{ count: helping }} helpers`,
+      },
+    )}`;
+    return { phase: "waiting", step: { label, mark: "team" }, ...reply };
+  }
   // A finished message stays "writing" until something follows it or the turn settles, so the end
   // of a reply never flashes a thinking line.
   if (last?.item.type === "assistant_message") return { phase: "writing", step: null, ...reply };
@@ -187,7 +215,7 @@ export function BotLiveActivity({
   // Which engine is coming up is told in the work itself.
   const step = live.phase === "starting" ? null : live.step;
   const label =
-    live.phase === "waiting"
+    live.phase === "waiting" && live.step === null
       ? gt`Needs you`
       : (step?.label ??
         (planning
@@ -198,7 +226,7 @@ export function BotLiveActivity({
               ? gt({ context: "what a bot is doing right now" })`Getting started`
               : gt({ context: "what a bot is doing right now" })`Thinking`));
   const mark =
-    live.phase === "waiting"
+    live.phase === "waiting" && live.step === null
       ? "answer"
       : (step?.mark ??
         (writing ? "writing" : live.phase === "starting" ? "connecting" : "thinking"));

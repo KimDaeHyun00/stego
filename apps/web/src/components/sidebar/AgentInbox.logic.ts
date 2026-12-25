@@ -370,7 +370,16 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
     const ownTasks = snapshot.tasks.filter((task) => activeBotIds.has(task.botId));
     if (ownTasks.length === 0) continue;
     const pendingTaskIds = new Set(pendingBotRequests(ownTasks).map((task) => task.id));
-    const waits = botRuntimeWaits(input.threads, snapshot.environmentId);
+    // The turns of a chat share its thread, so its wait stands on the running one, or else the last.
+    const waitByTask = new Map(
+      [...botRuntimeWaits(input.threads, snapshot.environmentId).values()].map((wait) => {
+        const turns = ownTasks.filter(
+          (task) => task.threadId === wait.id && task.botId === wait.botId,
+        );
+        const running = turns.find(({ status }) => status === "active" || status === "planning");
+        return [running ?? turns.at(-1), wait];
+      }),
+    );
 
     for (const task of ownTasks) {
       const backingThread =
@@ -379,9 +388,7 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
           : threadsByKey.get(
               threadKey({ environmentId: snapshot.environmentId, threadId: task.threadId }),
             );
-      const shellWait = task.threadId === null ? undefined : waits.get(task.threadId);
-      const wait = shellWait?.botId === task.botId ? shellWait : undefined;
-      const attentionState = taskAttentionState(task, pendingTaskIds, wait);
+      const attentionState = taskAttentionState(task, pendingTaskIds, waitByTask.get(task));
       const state = attentionState ?? taskActiveState(task);
       if (state === null) continue;
       const bot = activeBots.find((candidate) => candidate.id === task.botId);
@@ -405,7 +412,7 @@ export function buildAgentInboxGroups(input: AgentInboxBuildInput): AgentInboxGr
               ? task.plan
               : pendingTaskIds.has(task.id)
                 ? settledReplyText(task)
-                : latestBotWords(backingThread, task.startedAt)) || null,
+                : latestBotWords(backingThread, activityAt)) || null,
         title: compactWhitespace(taskTitle(task, snapshot.tasks)),
         context: bot.name,
         providerName:

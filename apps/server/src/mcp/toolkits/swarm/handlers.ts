@@ -7,6 +7,7 @@ import {
   type LiveSwarmPost,
   type LiveSwarmTask,
   OrchestratorMcpFailure,
+  type OrchestratorMcpTarget,
 } from "@stego-dev/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -17,6 +18,7 @@ import * as LiveSwarmStore from "../../../swarm/LiveSwarmStore.ts";
 import type { SwarmState } from "../../../swarm/LiveSwarmStore.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import { SwarmToolkit } from "./tools.ts";
 
 const NEWEST_POSTS = 15;
@@ -55,6 +57,26 @@ const leadSeat = Effect.gen(function* () {
   if (thread?.swarm?.handle !== LIVE_SWARM_LEAD)
     return yield* refuse("Only the swarm's lead can do this. Write to it with swarm_post.");
   return thread.swarm.swarmId;
+});
+
+/** The model a call names for a member, or undefined when it names none. */
+const namedModel = Effect.fn("SwarmToolkit.namedModel")(function* (
+  swarmId: LiveSwarmId,
+  named: {
+    readonly target?: OrchestratorMcpTarget | undefined;
+    readonly model?: string | undefined;
+  },
+) {
+  const { model, target } = named;
+  if (target !== undefined) {
+    if (model !== undefined) return yield* refuse("Name `target` or `model`, not both.");
+    const orchestrator = yield* OrchestratorMcpService.OrchestratorMcpService;
+    const caller = yield* McpInvocationContext.McpInvocationContext;
+    return yield* orchestrator.resolveModelTarget(caller, target);
+  }
+  if (model === undefined) return undefined;
+  const swarms = yield* LiveSwarmService.LiveSwarmService;
+  return yield* swarms.modelFor(swarmId, model).pipe(Effect.mapError(refused));
 });
 
 const taskLine = (state: SwarmState, task: LiveSwarmTask) => ({
@@ -185,6 +207,7 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
           .map((member) => ({
             name: member.handle,
             role: excerpt(member.role, LAST_WORDS_LENGTH),
+            model: member.modelSelection.model,
             state: member.state,
             ...(member.paths.length === 0 ? {} : { owns: member.paths }),
             ...(member.activity === null ? {} : { doing: member.activity }),
@@ -233,8 +256,15 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
       const store = yield* LiveSwarmStore.LiveSwarmStore;
       const swarms = yield* LiveSwarmService.LiveSwarmService;
       const swarmId = yield* leadSeat;
+      // Every model is checked first, so one that is refused adds nobody.
+      const members = yield* Effect.forEach(input.members, ({ model, target, ...member }) =>
+        Effect.map(namedModel(swarmId, { model, target }), (modelSelection) => ({
+          ...member,
+          modelSelection,
+        })),
+      );
       const { added, warnings } = yield* swarms
-        .addMembers(swarmId, input.members)
+        .addMembers(swarmId, members)
         .pipe(Effect.mapError(refused));
       const { swarm } = yield* store.get(swarmId).pipe(Effect.mapError(refused));
       return {
@@ -264,12 +294,10 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
             .filter((member) => member.state !== "retired" && member.handle !== LIVE_SWARM_LEAD)
             .map((member) => member.handle)
         : to.filter((name) => name !== LIVE_SWARM_OWNER);
-      if (input.action === "model" && input.model === undefined)
-        return yield* refuse("Name the model.");
       const modelSelection =
-        input.action !== "model" || input.model === undefined
-          ? undefined
-          : yield* swarms.modelFor(swarmId, input.model).pipe(Effect.mapError(refused));
+        input.action === "model" ? yield* namedModel(swarmId, input) : undefined;
+      if (input.action === "model" && modelSelection === undefined)
+        return yield* refuse("Name the model.");
       for (const handle of handles) {
         yield* swarms
           .controlMember(

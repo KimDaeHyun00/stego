@@ -12,6 +12,8 @@ It works with any provider a bot can use and with several of them in one team. I
 
 The captain names the swarm, splits the goal into groups and tasks, picks the members, and gives each of them a brief. A member is a new agent on a model the captain chose, or one of your other bots with its own memory. You do not have to set any of that up.
 
+To choose who does what yourself, say so in the goal, for example "Antigravity writes the tests, Claude with Opus reviews them". Any provider you are signed in to works, and so does an account pool. When one you named is not available, the captain tells you and asks instead of using another.
+
 You can close the page or go on talking with the captain: the swarm works in conversations of its own and tells you when it needs you and when it is done.
 
 ## Watch it

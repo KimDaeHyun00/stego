@@ -21,6 +21,7 @@ import {
   exchangeMessageText,
   taskSource,
   wasTakenBack,
+  withModelNames,
   type BotExchange,
 } from "./BotConversation.logic";
 import {
@@ -173,7 +174,9 @@ function BotReportCard({
                   })`reported back · ${{ outcome: outcome.label }}`}
           </span>
         </span>
-        <span className="truncate text-xs leading-5 text-muted-foreground">{about}</span>
+        <span className="truncate text-xs leading-5 text-muted-foreground">
+          {withModelNames(about)}
+        </span>
       </span>
       <ChevronRightIcon
         aria-hidden

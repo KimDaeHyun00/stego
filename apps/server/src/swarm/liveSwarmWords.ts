@@ -7,6 +7,7 @@ import {
   type LiveSwarmPost,
   type LiveSwarmTask,
 } from "@stego-dev/contracts";
+import { T3_NAMED_TARGET_RULES } from "@stego-dev/provider-core/server/orchestrationInstructions";
 
 import type { BotHome } from "../bots/botHome.ts";
 import { botIdentity, CODING_RULES, markdownFence, shellRules } from "../bots/botPreamble.ts";
@@ -30,7 +31,7 @@ export interface SwarmBotHome extends BotHome {
   readonly bot: Bot;
 }
 
-/** A model or a teammate the lead may give a member. */
+/** A model of the owner's list or a teammate the lead may give a member. */
 export interface SwarmChoice {
   readonly kind: "model" | "bot";
   readonly id: string;
@@ -72,8 +73,7 @@ ${input.files.map((file) => `- ${code(file)}`).join("\n")}`;
       ? ""
       : `
 
-## Who can do the work
-A member runs on your model unless you name another one in ${code("swarm_add")}: ${code("model")} for one of these models, ${code("bot")} to bring in a teammate with its own memory. Use the strongest for hard parts and a fast one for routine parts.
+The owner also set these up: ${code("model")} takes one of the models instead of ${code("target")}, and ${code("bot")} brings in a teammate with its own memory.
 ${input.choices.map((choice) => `- ${choice.kind} ${code(choice.id)}: ${choice.about}`).join("\n")}`;
   const conversation =
     input.conversation === null
@@ -100,7 +100,11 @@ The owner wants the goal below reached by a team of agents that work at the same
 - The owner reads the board and can write to anyone. Write to ${code(LIVE_SWARM_OWNER)} when a decision is really theirs, as a ${code("question")} with your recommendation, and go on with everything that does not depend on it.
 - What ends your turn stays in this conversation, except that the owner gets it when they wrote to you and you posted no answer.
 - Posts are short: a few sentences or a list. Name files instead of pasting them. No thanks, no confirmations.
-- Write everything on the board in the language of the owner's goal.${approval}${choices}${conversation}
+- Write everything on the board in the language of the owner's goal.${approval}
+
+## Who can do the work
+A member runs on your model unless you name another one in ${code("swarm_add")}: ${code("target")} as in ${code("delegate_task")}, with ids from ${code("orchestrator_capabilities")}. Here every piece goes to a member, never to ${code("delegate_task")}. Use the strongest for hard parts and a fast one for routine parts.
+${T3_NAMED_TARGET_RULES}${choices}${conversation}
 
 ## The goal
 Post #1 on the board, exactly as the owner wrote it:

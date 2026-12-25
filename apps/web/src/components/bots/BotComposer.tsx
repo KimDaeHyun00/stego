@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { formatComposerModelMention } from "@stego-dev/client-runtime/composer-model-mentions";
 import type { ContextWindowSnapshot } from "@stego-dev/client-runtime/state/context-window";
 import type {
   Bot,
@@ -26,6 +27,7 @@ import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { PaperclipIcon, XIcon } from "lucide-react";
 import {
+  use,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
@@ -68,6 +70,7 @@ import {
   ComposerPromptEditorTiptap,
   type ComposerPromptEditorHandle,
 } from "../ComposerPromptEditorTiptap";
+import { ComposerContextActionsContext } from "../composerContextActions";
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
@@ -80,6 +83,7 @@ import {
 import { DeferredComposerCommandMenuLayer } from "../chat/ComposerCommandMenuLayer";
 import { ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
 import { ComposerContextRing } from "../chat/ComposerContextRing";
+import { matchComposerModelItems } from "../chat/composerModelMentions";
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import { searchSlashCommandItems } from "../chat/composerSlashCommandSearch";
@@ -97,6 +101,7 @@ import { BotComposerModes, type BotComposerMode } from "./BotComposerModes";
 import { settledReplyText } from "./BotConversation.logic";
 import { reportBotActionFailure } from "./BotDetailHeader";
 import { BotModelPicker } from "./BotModelPicker";
+import { useBotModelOptions } from "./botModelOptions";
 import { useBotAttachments } from "./useBotAttachments";
 import type { BotMessageToSend } from "./useBotDelivery";
 import { useBotProviders } from "./useBotProviders";
@@ -238,20 +243,34 @@ export function BotComposer({
     },
     messages,
   );
+  const { instanceEntries, modelOptionsByInstance } = useBotModelOptions(
+    environmentId,
+    bot.projectId,
+    bot.modelSelection,
+  );
+  const contextActions = use(ComposerContextActionsContext);
 
   const menuItems: ComposerCommandItem[] = (() => {
     if (!trigger) return [];
     if (trigger.kind === "path") {
-      if (cwd === null) return [];
-      return workspaceEntries.entries.map((entry) => ({
-        id: `path:${entry.kind}:${entry.path}`,
-        type: "path" as const,
-        path: entry.path,
-        pathKind: entry.kind,
-        searchTarget: workspaceEntries.searchedTarget,
-        label: basenameOfPath(entry.path).normalize("NFC"),
-        description: entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))).normalize("NFC"),
-      }));
+      return [
+        ...matchComposerModelItems({
+          instanceEntries,
+          modelOptionsByInstance,
+          query: trigger.query,
+        }),
+        ...workspaceEntries.entries.map((entry) => ({
+          id: `path:${entry.kind}:${entry.path}`,
+          type: "path" as const,
+          path: entry.path,
+          pathKind: entry.kind,
+          searchTarget: workspaceEntries.searchedTarget,
+          label: basenameOfPath(entry.path).normalize("NFC"),
+          description: entry.path
+            .slice(0, Math.max(0, entry.path.lastIndexOf("/")))
+            .normalize("NFC"),
+        })),
+      ];
     }
     if (trigger.kind === "slash-command") {
       const opensMessage = replyTo === null && trigger.rangeStart === 0;
@@ -420,6 +439,18 @@ export function BotComposer({
       latestText,
       snapshot?.expandedCursor ?? expandCollapsedComposerCursor(latestText, latestText.length),
     );
+    if (item.type === "model") {
+      if (latestTrigger?.kind !== "path") return;
+      const replacement = `${formatComposerModelMention(item.instanceId, item.model)} `;
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        latestText,
+        latestTrigger.rangeEnd,
+        replacement,
+      );
+      applyReplacement(latestTrigger.rangeStart, replacementRangeEnd, replacement);
+      requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+      return;
+    }
     if (item.type === "path") {
       // Revalidate against the live editor text: a stale menu pick must not land in the wrong place.
       if (!isPathSuggestionCurrent(item.searchTarget, latestTrigger, environmentId, cwd)) return;
@@ -848,27 +879,32 @@ export function BotComposer({
                   removeAttachment={removeAttachment}
                 />
 
-                <ComposerPromptEditorTiptap
-                  draftKey={draftKey}
-                  editorRef={editorRef}
-                  value={draft.text}
-                  cursor={cursor}
-                  richTextEnabled={settings.composerRichTextEnabled}
-                  contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
-                  skills={[]}
-                  disabled={locked || speech.freezesEditor}
-                  placeholder={placeholder}
-                  ariaLabel={placeholder}
-                  suggestionListId={menuOpen ? listId : undefined}
-                  activeSuggestionId={
-                    menuOpen && activeItem
-                      ? composerSuggestionOptionId(listId, activeItem.id)
-                      : undefined
-                  }
-                  onChange={onChange}
-                  onPaste={onPaste}
-                  onCommandKeyDown={onCommandKeyDown}
-                />
+                {/* The editor draws a picked model as a chip only where it knows the models. */}
+                <ComposerContextActionsContext
+                  value={{ ...contextActions, environmentId, cwd: cwd ?? undefined }}
+                >
+                  <ComposerPromptEditorTiptap
+                    draftKey={draftKey}
+                    editorRef={editorRef}
+                    value={draft.text}
+                    cursor={cursor}
+                    richTextEnabled={settings.composerRichTextEnabled}
+                    contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
+                    skills={[]}
+                    disabled={locked || speech.freezesEditor}
+                    placeholder={placeholder}
+                    ariaLabel={placeholder}
+                    suggestionListId={menuOpen ? listId : undefined}
+                    activeSuggestionId={
+                      menuOpen && activeItem
+                        ? composerSuggestionOptionId(listId, activeItem.id)
+                        : undefined
+                    }
+                    onChange={onChange}
+                    onPaste={onPaste}
+                    onCommandKeyDown={onCommandKeyDown}
+                  />
+                </ComposerContextActionsContext>
               </ComposerSurface.Body>
               <ComposerSurface.Footer className="gap-1 px-2 @max-[16rem]:flex-wrap max-sm:[&_button[type=submit]]:min-h-11 max-sm:[&_button[type=submit]]:min-w-11 pointer-coarse:[&_button[type=submit]]:min-h-11 pointer-coarse:[&_button[type=submit]]:min-w-11 sm:px-3">
                 <div data-composer-attach="">

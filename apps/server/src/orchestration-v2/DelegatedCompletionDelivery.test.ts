@@ -3173,6 +3173,13 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           ],
         });
         yield* orchestrator.recoverDelegatedTasks;
+        const limited = (yield* orchestrator.getThreadProjection(parentThreadId)).subagents.find(
+          (task) => task.childThreadId === child.childThreadId,
+        );
+        assert.include(
+          limited?.result ?? "",
+          `Plan limit reached.\n\nStopped by a usage limit, which resets at ${DateTime.formatIso(DateTime.add(now, { minutes: 1 }))}. Work done so far is kept.`,
+        );
         const childShell = Effect.map(orchestrator.getShellSnapshot(), (snapshot) =>
           snapshot.threads.find((thread) => thread.id === child.childThreadId),
         );

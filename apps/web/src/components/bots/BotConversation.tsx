@@ -162,6 +162,7 @@ export function BotConversation({
   // Opens at the newest message unless the reader had scrolled away from it.
   const pinnedRef = useRef(remembered === null || remembered.anchor === null);
   const smoothUntilRef = useRef(0);
+  const topRef = useRef(0);
   const keepFromEndRef = useRef<number | null>(null);
   const centeredTaskRef = useRef(remembered?.centeredTaskId ?? null);
   const browsingTimerRef = useRef<number | undefined>(undefined);
@@ -287,14 +288,13 @@ export function BotConversation({
           return node === null ? undefined : enableMotionAfterPaint(node);
         }}
         className="composer-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 sm:px-5 [overflow-anchor:none]"
-        onWheel={(event) => {
-          if (event.deltaY < 0) smoothUntilRef.current = 0;
-        }}
         onScroll={(event) => {
           const node = event.currentTarget;
           const pinned = isAtEnd(node);
-          // On its way to the end after a send, the view is briefly far from it.
-          if (!pinned && pinnedRef.current && performance.now() < smoothUntilRef.current) return;
+          const movedUp = node.scrollTop < topRef.current;
+          topRef.current = node.scrollTop;
+          // Following the end, the view is briefly short of it. Only the reader moves it up.
+          if (!pinned && pinnedRef.current && !movedUp) return;
           if (!pinned) {
             node.dataset.browsing = "";
             window.clearTimeout(browsingTimerRef.current);

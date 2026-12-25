@@ -46,6 +46,7 @@ import {
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderPoolId } from "./providerPool.ts";
 import {
   BOT_SUGGESTION_ASK_MAX_LENGTH,
   BOT_SUGGESTION_TITLE_MAX_LENGTH,
@@ -118,6 +119,12 @@ export const OrchestratorMcpTarget = Schema.Struct({
   driverKind: Schema.optional(
     ProviderDriverKind.annotate({
       description: "Prefer `providerInstanceId`.",
+    }),
+  ),
+  poolId: Schema.optional(
+    ProviderPoolId.annotate({
+      description:
+        "Pool id from `orchestrator_capabilities`: Stego picks the account and moves on at a limit.",
     }),
   ),
   model: Schema.optional(TrimmedNonEmptyString),
@@ -832,6 +839,20 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  /**
+   * Absent without a usable pool, and from linked environments on older versions. Ahead of the
+   * providers, because some agents cut off the end of a long result.
+   */
+  pools: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        poolId: ProviderPoolId,
+        displayName: Schema.NullOr(Schema.String),
+        driverKind: ProviderDriverKind,
+        memberInstanceIds: Schema.Array(ProviderInstanceId),
+      }),
+    ),
+  ),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,

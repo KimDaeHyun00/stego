@@ -73,7 +73,7 @@ export function useThreadLoadFailure(
 }
 
 /**
- * A bot-owned thread never opens as a raw conversation: the queue would be bypassed. The redirect
+ * A bot's own thread never opens as a raw conversation: the queue would be bypassed. The redirect
  * lands on the bot's home instead, pointed at the newest task running in exactly this thread so
  * deep links keep their context — or at the bot alone when the thread answers no task.
  */
@@ -203,6 +203,7 @@ export function ThreadRouteView({
   useOpenThreadFamily(serverThreadRef, bootstrapComplete && unlistedThreadRef !== null);
   const hiddenKeys = useAtomValue(environmentThreadShells.hiddenThreadKeysAtom);
   const unlistedThread = Option.getOrNull(Option.map(unlistedThreadDetail.data, (p) => p.thread));
+  const routeThread = serverThreadShell ?? unlistedThread;
   const unlistedParentKey =
     unlistedThreadRef === null || unlistedThread === null
       ? null
@@ -306,14 +307,17 @@ export function ThreadRouteView({
     } else {
       redirect = <Navigate to="/" replace />;
     }
-  } else if ((serverThreadShell?.botId ?? unlistedThread?.botId) != null) {
-    const owner = (serverThreadShell?.botId ?? unlistedThread?.botId) as string;
+  } else if (
+    routeThread?.botId != null &&
+    // A bot's helper has no queue: it opens like any subagent, on a page that takes no messages.
+    (routeThread.swarm != null || routeThread.lineage.relationshipToParent !== "subagent")
+  ) {
     redirect = (
       <BotThreadRedirect
         environmentId={target.threadRef.environmentId}
-        botId={owner}
+        botId={routeThread.botId}
         threadId={target.threadRef.threadId}
-        swarm={serverThreadShell?.swarm ?? unlistedThread?.swarm}
+        swarm={routeThread.swarm ?? undefined}
       />
     );
   } else if (renderState === "unreachable") {

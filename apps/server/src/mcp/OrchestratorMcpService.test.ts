@@ -1301,6 +1301,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         modelSelection,
         runtimeMode: "full-access",
         interactionMode: "default",
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: parentThreadId },
       },
       runs: [
         {
@@ -2454,6 +2455,190 @@ describe("OrchestratorMcpService provider resolution", () => {
         ),
         Effect.scoped,
       ),
+  );
+
+  it.effect("runs a target on the pool it names, or on the first pool of the provider", () =>
+    Effect.gen(function* () {
+      const claude = ProviderDriverKind.make("claudeAgent");
+      const signedOut = ProviderInstanceId.make("claude-signed-out");
+      const small = ProviderInstanceId.make("claude-small");
+      const large = ProviderInstanceId.make("claude-large");
+      const pool = (driver: string, enabled: boolean, ...members: Array<ProviderInstanceId>) => ({
+        driver: ProviderDriverKind.make(driver),
+        enabled,
+        memberInstanceIds: members,
+      });
+      const [own, off, spent, neon] = ["own", "off", "spent", "neon"].map((id) =>
+        ProviderPoolId.make(id),
+      ) as [ProviderPoolId, ProviderPoolId, ProviderPoolId, ProviderPoolId];
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadRecords: () => Effect.succeed(parentProjection([])),
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+        }),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4",
+          }),
+          {
+            ...providerSnapshot({ instanceId: signedOut, driver: claude, model: "opus" }),
+            auth: { status: "unauthenticated" },
+          },
+          providerSnapshot({ instanceId: small, driver: claude, model: "sonnet" }),
+          providerSnapshot({ instanceId: large, driver: claude, model: "opus" }),
+        ]),
+        adapterRegistryLayer([codexInstanceId, signedOut, small, large]),
+        Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        ServerSettings.layerTest({
+          providerInstances: {
+            [signedOut]: { driver: claude },
+            [small]: { driver: claude },
+            [large]: { driver: claude },
+          },
+          providerPools: {
+            [own]: pool("codex", true, codexInstanceId),
+            [off]: pool("claudeAgent", false, large),
+            [spent]: pool("claudeAgent", true, signedOut),
+            [neon]: pool("claudeAgent", true, signedOut, small, large),
+          },
+        }),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const resolve = (target: OrchestratorMcpTarget) =>
+          service.resolveModelTarget(scope, target);
+        const onNeon = { instanceId: large, model: "opus", poolId: neon };
+        assert.deepEqual(yield* resolve({ poolId: neon, model: "opus" }), onNeon);
+        assert.deepEqual(yield* resolve({ driverKind: claude, model: "opus" }), onNeon);
+        // An account named by itself keeps its work, and so does the caller's own provider.
+        assert.deepEqual(yield* resolve({ providerInstanceId: large }), {
+          instanceId: large,
+          model: "opus",
+        });
+        assert.deepEqual(yield* resolve({ driverKind: ProviderDriverKind.make("codex") }), {
+          instanceId: codexInstanceId,
+          model: "gpt-5.4",
+        });
+
+        const refusal = (target: OrchestratorMcpTarget) => resolve(target).pipe(Effect.flip);
+        for (const contradiction of [
+          { poolId: neon, providerInstanceId: codexInstanceId },
+          { poolId: neon, driverKind: ProviderDriverKind.make("codex") },
+        ])
+          assert.equal((yield* refusal(contradiction)).code, "invalid_request");
+        const turnedOff = yield* refusal({ poolId: off });
+        assert.equal(turnedOff.code, "provider_unavailable");
+        assert.include(turnedOff.message, "neon");
+        assert.equal((yield* refusal({ poolId: spent })).code, "provider_unavailable");
+        assert.equal((yield* refusal({ poolId: neon, model: "haiku" })).code, "model_unavailable");
+
+        const { pools } = yield* service.capabilities(scope, {});
+        assert.deepEqual(
+          pools?.map(({ poolId }) => poolId),
+          [own, neon],
+        );
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect("refuses a delegate that is too deep or one too many, but never a replay", () =>
+    Effect.gen(function* () {
+      const levelId = (level: number) => ThreadId.make(`thread:mcp-level:${level}`);
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        origin: "app_owned",
+        childThreadId,
+        driver: "codex",
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+        result: null,
+      };
+      const delegate = Effect.fnUntraced(function* (caller: {
+        readonly level: number;
+        readonly running: number;
+        readonly replay?: true;
+      }) {
+        let delegated = false;
+        const base = () =>
+          parentProjection([
+            ...Array.from({ length: caller.running }, (_, index) => ({
+              ...task,
+              id: NodeId.make(`node:mcp-running:${index}`),
+            })),
+            // What the provider runs by itself does not count.
+            { ...task, id: NodeId.make("node:mcp-native"), origin: "provider_native" },
+            ...(delegated ? [task] : []),
+          ]);
+        const layerDependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(caller.replay === true),
+            assertProviderInstanceEnabled: () => Effect.void,
+            getThreadRecords: (threadId) => {
+              if (threadId === childThreadId) return Effect.succeed(childProjection);
+              const projection = base();
+              const level =
+                threadId === parentThreadId ? caller.level : Number(threadId.split(":").at(-1));
+              return Effect.succeed({
+                ...projection,
+                thread: {
+                  ...projection.thread,
+                  lineage: {
+                    ...projection.thread.lineage,
+                    ...(level === 0
+                      ? {}
+                      : { parentThreadId: levelId(level - 1), relationshipToParent: "subagent" }),
+                  },
+                },
+              } as OrchestrationV2ThreadProjection);
+            },
+            dispatch: () =>
+              Effect.sync(() => {
+                delegated = true;
+                return {
+                  sequence: 1,
+                  storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                } as never;
+              }),
+          }),
+          providerRegistryLayer([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ]),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.layerTest(),
+        );
+        return yield* Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
+          service.delegateTask(scope, { task: "Summarize the diff." }),
+        ).pipe(
+          Effect.match({ onFailure: ({ message }) => message, onSuccess: ({ status }) => status }),
+          Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))),
+        );
+      });
+
+      assert.equal(yield* delegate({ level: 2, running: 7 }), "running");
+      assert.include(yield* delegate({ level: 3, running: 0 }), "already 3 levels deep");
+      assert.include(yield* delegate({ level: 0, running: 8 }), "8 delegates are running");
+      assert.equal(yield* delegate({ level: 3, running: 8, replay: true }), "running");
+    }),
   );
 
   it.effect("driver-only delegation skips an instance the project turned off", () =>

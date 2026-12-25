@@ -1,6 +1,12 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@stego-dev/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, RunId, ThreadId, WS_METHODS } from "@stego-dev/contracts";
+import {
+  BotId,
+  ORCHESTRATION_V2_WS_METHODS,
+  RunId,
+  ThreadId,
+  WS_METHODS,
+} from "@stego-dev/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@stego-dev/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -936,4 +942,33 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+});
+
+it("a bot's helper opens as its own conversation, which takes no messages", async () => {
+  // The server refuses a message to any thread of a bot, and a helper carries the bot too.
+  const helper = {
+    ...threadWithHistory("thread-bot-helper", 1),
+    botId: BotId.make("bot:web"),
+    subagentOf: ThreadId.make("thread-bot"),
+  };
+  using _environment = installFakeEnvironment([helper]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${helper.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  await expect.element(page.getByText("Answer 0 for thread-bot-helper.")).toBeVisible();
+  await expect.element(page.getByText("Runs on its own")).toBeVisible();
+  await expect
+    .element(page.getByRole("textbox", { name: `Message ${helper.title}`, exact: true }))
+    .not.toBeInTheDocument();
 });

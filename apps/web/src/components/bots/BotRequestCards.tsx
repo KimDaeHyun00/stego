@@ -67,7 +67,7 @@ export function BotRequestCards({
 }: {
   readonly threadRef: ScopedThreadRef;
   readonly botName: string;
-  /** Null takes every request in the thread, for a thread that is not a queue of tasks. */
+  /** Null takes every request in the thread. */
   readonly taskId: BotTask["id"] | null;
   /** False inside a card that already draws the frame. */
   readonly framed?: boolean;
@@ -84,7 +84,7 @@ export function BotRequestCards({
   // task it was raised in. Nodes answer directly, paged turn items are the fallback.
   const projection = structure?.projection;
   const runIds = new Set(
-    (taskId === null ? [] : taskRuns(projection?.runs ?? [], taskId))
+    (taskId === null ? [] : taskRuns(projection?.runs ?? [], taskId, projection?.messages ?? []))
       .filter(
         (run) =>
           run.status === "starting" ||

@@ -9,7 +9,7 @@ import { DotMatrix } from "../DotMatrix";
 import { Button, InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
-import { exchangeMessageText, type BotExchange } from "./BotConversation.logic";
+import { exchangeMessageText, withModelNames, type BotExchange } from "./BotConversation.logic";
 import { BotMessageAttachments } from "./BotMessageAttachments";
 
 const VISIBLE_ROWS = 3;
@@ -29,7 +29,7 @@ function QueuedMessage({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const { task, outgoing } = exchange;
-  const text = exchangeMessageText(exchange);
+  const text = withModelNames(exchangeMessageText(exchange));
   const attachmentCount = outgoing?.attachments.length ?? task?.attachments?.length ?? 0;
   const kind = task?.kind ?? outgoing?.kind ?? "chat";
   return (

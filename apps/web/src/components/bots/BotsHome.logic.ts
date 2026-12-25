@@ -14,7 +14,6 @@ import {
   botRuntimeWaits,
   botStandaloneScanShells,
   isAssigned,
-  isBotShellActive,
   openHireRequests,
   openLearnRequests,
   pendingBotRequests,
@@ -38,7 +37,10 @@ export type HomeAttention = {
   readonly kind: "plan" | "question" | "permission" | "input";
   /** The bot's own words, when it left any. */
   readonly question: string | null;
-  /** What it was asked to do, or null for a scan nobody asked for by name. */
+  /**
+   * What it was asked to do, the bot's name when that is over, or null for a scan nobody asked for
+   * by name.
+   */
   readonly title: string | null;
   readonly at: string;
   readonly task: BotTask | null;
@@ -172,12 +174,14 @@ export function buildHomeBoard({
   }
 
   const working: Array<HomeWork | HomeSwarm> = [];
+  const taskWaits = new Set<BotWaitShell>();
   for (const task of own) {
     if (task.status !== "active" && task.status !== "planning") continue;
     if (waitingTaskIds.has(task.id)) continue;
     const shell = task.threadId === null ? undefined : shellById.get(task.threadId);
     const wait = task.threadId === null ? undefined : waits.get(task.threadId);
     if (wait !== undefined && wait.botId === task.botId) {
+      taskWaits.add(wait);
       attention.push({
         key: task.id,
         botId: task.botId,
@@ -201,32 +205,36 @@ export function buildHomeBoard({
     });
   }
 
+  // A scan has no task, and a helper can go on after the task that called it is over.
+  for (const wait of waits.values()) {
+    const bot = bots.find(({ archivedAt, id }) => archivedAt === null && id === wait.botId);
+    if (bot === undefined || taskWaits.has(wait)) continue;
+    const lastTask = tasks.findLast((task) => task.threadId === wait.id);
+    attention.push({
+      key: wait.id,
+      botId: bot.id,
+      kind: wait.hasPendingApprovals ? "permission" : "input",
+      question: latestBotWords(shellById.get(wait.id), lastTask?.completedAt ?? null),
+      title: lastTask === undefined ? null : bot.name,
+      at: wait.updatedAt ?? wait.createdAt ?? "",
+      task: null,
+    });
+  }
+
   for (const shell of botStandaloneScanShells(shells, tasks, environmentId, {
     includeInactive: false,
   })) {
     const botId = shell.botId;
-    if (botId == null || !activeBotIds.has(botId)) continue;
-    if (shell.hasPendingApprovals || shell.hasPendingUserInput) {
-      attention.push({
-        key: shell.id,
-        botId,
-        kind: shell.hasPendingApprovals ? "permission" : "input",
-        question: latestBotWords(shell, null),
-        title: null,
-        at: shell.updatedAt ?? shell.createdAt ?? "",
-        task: null,
-      });
-    } else if (isBotShellActive(shell)) {
-      working.push({
-        key: shell.id,
-        botId,
-        kind: "looking-around",
-        title: null,
-        threadId: shell.id,
-        startedAt: null,
-        task: null,
-      });
-    }
+    if (botId == null || !activeBotIds.has(botId) || waits.has(shell.id)) continue;
+    working.push({
+      key: shell.id,
+      botId,
+      kind: "looking-around",
+      title: null,
+      threadId: shell.id,
+      startedAt: null,
+      task: null,
+    });
   }
 
   // What one bot did for another is in that bot's answer, and an answered question in what followed.

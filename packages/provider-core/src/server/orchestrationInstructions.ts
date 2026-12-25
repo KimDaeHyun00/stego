@@ -1,6 +1,10 @@
 import type { ProviderInteractionMode } from "@stego-dev/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+// The rules for a split follow the lead guides of Orca and Hermes (both MIT), in our words.
+export const T3_NAMED_TARGET_RULES = `- "X to Antigravity, Y to Claude on Opus" is an order: each piece goes to exactly the provider, model and effort named, as its \`target\`, also when that is your own provider. Find the ids once with \`orchestrator_capabilities\`; \`model:<instance>/<model>\` in a message names one exactly. A provider named without an account: its pool if there is one. A model name that fits several: the newest on a healthy account, and say which.
+- Missing, signed out or refused: say so and ask. Start the other pieces meanwhile. Never replace it.`;
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
   `## Stego orchestration
@@ -28,6 +32,16 @@ Ordinary coding tasks need no Stego tools.
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+  `## When the user splits work over several providers or models
+
+These rules apply when one message names who does two or more pieces. One more child, such as a second reviewer on your own provider, follows the subagent rule above.
+
+${T3_NAMED_TARGET_RULES}
+- Use \`delegate_task\` for every piece here, never your native subagent tool. A piece without a name is your choice; say which.
+- First write one short list: piece, who does it, model. Then start all independent pieces in that same turn and end it. Start a piece that needs another's result once you have read that result. Do not ask whether to begin.
+- A brief stands alone: goal, where to look, what it may change and must leave alone, how to check, when it is done, the user's language. Pieces that write the same files run one after the other, or get \`isolation:"worktree"\` and you bring their changes together.
+- "Failed" means it could not finish. Do not redo or re-test finished work unless its evidence has a gap or contradicts another. After three failures of one piece, stop and tell the user.
+- At the end give one merged answer: per piece who did it, result, how it was checked, what is open.`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `

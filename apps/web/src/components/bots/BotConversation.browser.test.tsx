@@ -17,7 +17,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -81,8 +81,13 @@ vi.mock("~/state/threads", () => ({
 vi.mock("~/state/entities", () => ({
   useQuietThreadProjection: (threadRef: ScopedThreadRef | null) =>
     threadRef === null ? null : (state.projections.get(threadRef.threadId) ?? null),
+  useQuietThreadShell: () => null,
   useTimelineVisibleTurnItems: () => [],
   useAssistantMessageText: () => null,
+}));
+
+vi.mock("~/state/linkedThreadView", () => ({
+  useLinkedThreadOpener: () => null,
 }));
 
 vi.mock("~/hooks/useSettings", async () => {
@@ -90,6 +95,7 @@ vi.mock("~/hooks/useSettings", async () => {
   return {
     useClientSettings: <T,>(selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => T) =>
       selector ? selector(DEFAULT_CLIENT_SETTINGS) : DEFAULT_CLIENT_SETTINGS,
+    useEnvironmentSettings: () => null,
   };
 });
 
@@ -103,6 +109,10 @@ vi.mock("../chat/ComposerPendingApprovalActions", () => ({
       Approve
     </button>
   ),
+}));
+
+vi.mock("../chat/ChildThreadApprovals", () => ({
+  ChildThreadApprovals: () => null,
 }));
 
 vi.mock("../chat/ComposerPendingUserInputPanel", () => ({
@@ -229,6 +239,8 @@ function makeApprovalProjection(input: {
           responseCapability: { type: "live" },
         },
       ],
+      messages: [],
+      subagents: [],
     },
   };
 }
@@ -492,5 +504,121 @@ describe("BotConversation review rendering", () => {
     expect(bubble?.textContent).toBe("Reply with ROUTINE041_OK only.");
     expect(screen.container.textContent).toContain("Review round 1");
     expect(screen.container.textContent).toContain("No command evidence found.");
+  });
+});
+
+describe("BotConversation helpers", () => {
+  it("names who worked on what under each turn, and what a turn without a run waits for", async () => {
+    state.projections.clear();
+    const settled = makeTask({
+      id: BotTaskId.make("task-settled"),
+      kind: "chat",
+      replyExcerpt: "Both parts are done.",
+      threadId: workThreadId,
+    });
+    const waiting = makeTask({
+      id: BotTaskId.make("task-waiting"),
+      ordinal: 2,
+      kind: "chat",
+      status: "active",
+      threadId: workThreadId,
+      completedAt: null,
+    });
+    const helper = (id: string, runId: string, title: string, model: string, status: string) => ({
+      id,
+      runId,
+      title,
+      status,
+      prompt: title,
+      origin: "app_owned",
+      childThreadId: `thread-${id}`,
+      modelSelection: { instanceId: "claudeAgent", model },
+      result: status === "failed" ? "The usage limit is reached.\n\nWork is kept." : null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+    });
+    state.projections.set(workThreadId, {
+      projection: {
+        thread: { id: workThreadId },
+        runs: [settled, waiting].map((task) => ({
+          id: `run-${task.id}`,
+          userMessageId: `bot-task-message:${task.id}`,
+          status: "completed",
+        })),
+        messages: [],
+        nodes: [],
+        turnItems: [],
+        runtimeRequests: [],
+        subagents: [
+          helper("typos", "run-task-settled", "Find typos", "claude-opus-4-6", "failed"),
+          helper("tests", "run-task-waiting", "List the tests", "gpt-5.4", "running"),
+          helper("links", "run-task-waiting", "Check the links", "gemini-3-pro", "running"),
+        ],
+      },
+    });
+
+    await using screen = await mountConversation([settled, waiting]);
+
+    const turn = (task: BotTask) =>
+      screen.container.querySelector<HTMLElement>(`[data-bot-task-id="${task.id}"]`);
+    expect(turn(settled)?.textContent).toContain("Find typos");
+    expect(turn(settled)?.textContent).toContain("Claude Opus 4.6");
+    expect(turn(settled)?.textContent).toContain("The usage limit is reached.");
+    expect(turn(settled)?.textContent).not.toContain("Work is kept.");
+    expect(turn(waiting)?.textContent).toContain("Waiting for 2 helpers");
+    expect(turn(waiting)?.textContent).toContain("GPT-5.4");
+    expect(turn(waiting)?.textContent).toContain("Gemini 3 Pro");
+    expect(turn(waiting)?.textContent).not.toContain("Find typos");
+    expect(screen.container.textContent).not.toContain("Needs you");
+  });
+
+  it("lets the owner answer what a run asks that a helper of an earlier turn woke", async () => {
+    state.projections.clear();
+    const running = makeTask({
+      id: BotTaskId.make("task-running"),
+      status: "active",
+      threadId: workThreadId,
+      completedAt: null,
+    });
+    state.projections.set(
+      workThreadId,
+      makeApprovalProjection({
+        threadId: workThreadId,
+        taskId: "task-earlier",
+        runId: "run-woken",
+        requestId: "req-woken",
+        toolType: "command_execution",
+        detail: "git push",
+      }),
+    );
+
+    await using screen = await mountConversation([running]);
+
+    await expect.element(screen.getByTestId("approval-action-req-woken")).toBeVisible();
+  });
+});
+
+describe("BotConversation scrolling", () => {
+  it("follows what arrives until its reader scrolls up", async () => {
+    state.projections.clear();
+    await using screen = await mountConversation(
+      Array.from({ length: 12 }, (_, index) =>
+        makeTask({ id: BotTaskId.make(`task-${index}`), ordinal: index + 1 }),
+      ),
+    );
+    const list = screen.container.querySelector<HTMLElement>(".overflow-y-auto")!;
+    const hiddenBelow = () => list.scrollHeight - list.clientHeight - list.scrollTop;
+    await expect.poll(hiddenBelow).toBeLessThan(1);
+
+    // The browser reports a jump to the end a frame later, when more may have arrived.
+    const arrival = document.createElement("div");
+    arrival.style.height = "600px";
+    list.firstElementChild!.append(arrival);
+    list.dispatchEvent(new Event("scroll"));
+    await expect.poll(hiddenBelow).toBeLessThan(1);
+
+    await userEvent.wheel(list, { delta: { y: -300 } });
+    await expect.element(page.getByRole("button", { name: "Scroll to end" })).toBeVisible();
   });
 });

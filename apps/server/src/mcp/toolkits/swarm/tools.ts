@@ -9,21 +9,25 @@ import {
   LiveSwarmTaskState,
   NonNegativeInt,
   OrchestratorMcpFailure,
+  OrchestratorMcpTarget,
   TrimmedNonEmptyString,
 } from "@stego-dev/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import { DocumentText } from "../../../provider/DocumentText.ts";
 import * as LiveSwarmService from "../../../swarm/LiveSwarmService.ts";
 import * as LiveSwarmStore from "../../../swarm/LiveSwarmStore.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
+import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
+  OrchestratorMcpService.OrchestratorMcpService,
   LiveSwarmService.LiveSwarmService,
   LiveSwarmStore.LiveSwarmStore,
   SecureRandom.SecureRandom,
@@ -40,6 +44,20 @@ const SwarmId = Schema.optional(
     description: "Only in your chat with the owner: which swarm. Default: your newest.",
   }),
 );
+
+// Everyone in a swarm works in its folder, so no other project or computer can be named.
+const MemberTarget = OrchestratorMcpTarget.mapFields(Struct.omit(["environmentId", "projectId"]));
+/** The model of a member: a `target` as in `delegate_task`, or one of the owner's list. */
+const memberModel = {
+  // Some providers send the whole target object as JSON text.
+  target: Schema.optional(
+    Schema.Union([MemberTarget, Schema.fromJsonString(MemberTarget)]).annotate({
+      description:
+        "Any provider and model, as in `delegate_task`. Default: yours. `model` is only for one your instructions list by name.",
+    }),
+  ),
+  model: Schema.optional(TrimmedNonEmptyString),
+};
 
 const PlannedTask = Schema.Struct({
   id: Schema.optional(
@@ -187,6 +205,7 @@ const SwarmStatusTool = Tool.make("swarm_status", {
       Schema.Struct({
         name: Schema.String,
         role: Schema.String,
+        model: Schema.String,
         state: LiveSwarmMemberState,
         owns: Schema.optional(Schema.Array(Schema.String)),
         doing: Schema.optional(LiveSwarmActivity),
@@ -275,7 +294,7 @@ const SwarmAddTool = Tool.make("swarm_add", {
               "Files and folders only it changes, from the workspace's root. None: it only reads.",
           }),
         ),
-        model: Schema.optional(TrimmedNonEmptyString),
+        ...memberModel,
         bot: Schema.optional(
           TrimmedNonEmptyString.annotate({ description: "A teammate bot to bring in, by name." }),
         ),
@@ -308,7 +327,7 @@ const SwarmMemberTool = Tool.make("swarm_member", {
       description: "Members or work groups, or `all`.",
     }),
     action: Schema.Literals(["stop", "interrupt", "model"]),
-    model: Schema.optional(TrimmedNonEmptyString),
+    ...memberModel,
   }),
   success: Schema.Struct({ done: Schema.Array(Schema.String) }),
   failure: OrchestratorMcpFailure,

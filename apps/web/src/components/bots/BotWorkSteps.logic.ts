@@ -95,7 +95,8 @@ export type BotWorkStep =
 
 /**
  * What the bot did, one line each, oldest first. Its private reasoning is left out: it is not an
- * update for the owner, and the live row at the end already says that it is thinking.
+ * update for the owner, and the live row at the end already says that it is thinking. So is the
+ * news that a helper is done: the helpers have a list of their own.
  */
 export function botWorkSteps({
   rows,
@@ -124,6 +125,8 @@ export function botWorkSteps({
       continue;
     }
     if (entry.kind !== "work" || entry.entry.itemType === "reasoning") continue;
+    const item = entry.entry.structuredPayload;
+    if (item?.type === "notification" && item.source.kind === "delegated_task") continue;
     if (!workEntryIsVisibleInGroup(entry.entry, true)) continue;
     const running = live && entry.entry.toolLifecycleStatus === "inProgress";
     const step = {

@@ -6015,9 +6015,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
-        // A bot's task already ended as failed with its run, but a swarm waits for its member.
+        // A bot's task already ended as failed with its run, but a swarm waits for its member, and
+        // the thread that delegated is woken again.
         const outlivesFailure = sql.literal(
-          "(json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.swarm') IS NOT NULL)",
+          "(json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.swarm') IS NOT NULL OR json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent')",
         );
         const rows = yield* sql<{
           readonly payload_json: string;

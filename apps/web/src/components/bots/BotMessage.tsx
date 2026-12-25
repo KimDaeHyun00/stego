@@ -17,6 +17,7 @@ import { Button, InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BotAvatar } from "./BotAvatar";
 import { botCharacter } from "./botCharacters";
+import { withModelNames } from "./BotConversation.logic";
 
 /**
  * Arrivals move only once the list around them has been painted: its scroller takes
@@ -192,7 +193,7 @@ export function FoldingText({ text }: { readonly text: string }) {
           long && !expanded && "line-clamp-10",
         )}
       >
-        {text}
+        {withModelNames(text)}
       </span>
       {long ? (
         <span className="mt-1 block text-xs">

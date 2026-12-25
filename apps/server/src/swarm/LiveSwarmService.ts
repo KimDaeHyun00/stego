@@ -145,7 +145,8 @@ export interface SwarmMemberRequest {
   readonly brief: string;
   readonly group?: string | undefined;
   readonly paths?: ReadonlyArray<string> | undefined;
-  readonly model?: string | undefined;
+  /** Set only when the lead named a model. */
+  readonly modelSelection?: ModelSelection | undefined;
   readonly bot?: string | undefined;
   readonly tasks?: ReadonlyArray<string> | undefined;
 }
@@ -1538,6 +1539,23 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const setThreadModel = (
+    swarmId: LiveSwarmId,
+    threadId: ThreadId,
+    modelSelection: ModelSelection,
+  ) =>
+    random.uuidV4().pipe(
+      Effect.flatMap((id) =>
+        threads.dispatch({
+          type: "thread.model-selection.set",
+          commandId: CommandId.make(`swarm-model:${id}`),
+          threadId,
+          modelSelection,
+        }),
+      ),
+      Effect.mapError((cause) => fail("Could not change the model.", swarmId, cause)),
+    );
+
   const controlMember: LiveSwarmService["Service"]["controlMember"] = Effect.fn(
     "LiveSwarmService.controlMember",
   )(function* ({ action, handle, modelSelection, swarmId }, by) {
@@ -1581,19 +1599,8 @@ const make = Effect.gen(function* () {
     );
     const { threadId } = member;
     if (threadId !== null) {
-      if (action === "model" && modelSelection !== undefined) {
-        const id = yield* random
-          .uuidV4()
-          .pipe(Effect.mapError((cause) => fail("Could not change the model.", swarmId, cause)));
-        yield* threads
-          .dispatch({
-            type: "thread.model-selection.set",
-            commandId: CommandId.make(`swarm-model:${id}`),
-            threadId,
-            modelSelection,
-          })
-          .pipe(Effect.mapError((cause) => fail("Could not change the model.", swarmId, cause)));
-      }
+      if (action === "model" && modelSelection !== undefined)
+        yield* setThreadModel(swarmId, threadId, modelSelection);
       if ((action === "interrupt" || action === "retire") && isActive(member)) {
         if (action === "interrupt" && by === "lead") stoppedByLead.add(threadId);
         yield* halt(projectId, [threadId]);
@@ -1640,31 +1647,21 @@ const make = Effect.gen(function* () {
     return mate;
   });
 
-  const routeFor = Effect.fnUntraced(function* (
-    swarm: StoredSwarm,
-    team: ReadonlyArray<Bot>,
-    model: string,
-  ) {
-    const routes = team.find((bot) => bot.id === swarm.botId)?.swarmRoutes ?? [];
-    const wanted = model.trim().toLowerCase();
-    const route = routes.find(
-      (candidate) =>
-        candidate.id.toLowerCase() === wanted || candidate.label.toLowerCase() === wanted,
-    );
-    if (route === undefined)
-      return yield* fail(
-        routes.length === 0
-          ? "No other models are set up. Leave out model; members run on yours."
-          : `There is no model ${model}. There are: ${routes.map((candidate) => candidate.id).join(", ")}.`,
-        swarm.id,
-      );
-    return route.modelSelection;
-  });
-
   const modelFor: LiveSwarmService["Service"]["modelFor"] = Effect.fn("LiveSwarmService.modelFor")(
     function* (swarmId, model) {
       const { swarm } = yield* store.get(swarmId);
-      return yield* routeFor(swarm, yield* roster, model);
+      const routes = (yield* roster).find((bot) => bot.id === swarm.botId)?.swarmRoutes ?? [];
+      const wanted = model.trim().toLowerCase();
+      const route = routes.find(
+        (candidate) =>
+          candidate.id.toLowerCase() === wanted || candidate.label.toLowerCase() === wanted,
+      );
+      if (route === undefined)
+        return yield* fail(
+          `The owner set up no model called ${model}. There are: ${routes.map((candidate) => candidate.id).join(", ") || "none"}. Name any other in target, as in delegate_task.`,
+          swarmId,
+        );
+      return route.modelSelection;
     },
   );
 
@@ -1672,7 +1669,7 @@ const make = Effect.gen(function* () {
     "LiveSwarmService.addMembers",
   )(function* (swarmId, requests) {
     const team = yield* roster;
-    const result = yield* store.update(
+    const { added, moved, warnings } = yield* store.update(
       swarmId,
       Effect.fnUntraced(function* (draft) {
         yield* requireLive(draft);
@@ -1680,6 +1677,7 @@ const make = Effect.gen(function* () {
         if (lead === undefined) return yield* fail("This swarm has no lead.", swarmId);
         const planned = draft.swarm.approvePlan;
         const added: Array<string> = [];
+        const moved: Array<{ threadId: ThreadId; modelSelection: ModelSelection }> = [];
         const warnings: Array<string> = [];
         for (const request of requests) {
           const base = toHandle(request.name);
@@ -1690,13 +1688,12 @@ const make = Effect.gen(function* () {
               ? undefined
               : yield* teammateFor(draft.swarm, team, request.bot);
           const modelSelection =
-            request.model !== undefined
-              ? yield* routeFor(draft.swarm, team, request.model)
-              : mate !== undefined
-                ? yield* resolveBotModelSelection(mate, projects, settings).pipe(
-                    Effect.mapError((cause) => fail(cause.message, swarmId, cause)),
-                  )
-                : lead.modelSelection;
+            request.modelSelection ??
+            (mate !== undefined
+              ? yield* resolveBotModelSelection(mate, projects, settings).pipe(
+                  Effect.mapError((cause) => fail(cause.message, swarmId, cause)),
+                )
+              : lead.modelSelection);
           const count = mate === undefined ? (request.count ?? 1) : 1;
           const handles =
             count === 1
@@ -1759,7 +1756,11 @@ const make = Effect.gen(function* () {
                 seenSeq: brief.seq - 1,
                 answeredSeq: brief.seq - 1,
                 reportedSeq: brief.seq - 1,
+                // One that comes back keeps its model unless the lead named another.
+                ...(request.modelSelection === undefined ? {} : { modelSelection }),
               });
+              if (request.modelSelection !== undefined && returning.threadId !== null)
+                moved.push({ threadId: returning.threadId, modelSelection });
               added.push(returning.handle);
               continue;
             }
@@ -1799,11 +1800,13 @@ const make = Effect.gen(function* () {
             swarmId,
           );
         draft.setSwarm({ ended: null, ...(planned ? {} : { status: "running" as const }) });
-        return { added, warnings };
+        return { added, moved, warnings };
       }),
     );
+    for (const { modelSelection, threadId } of moved)
+      yield* setThreadModel(swarmId, threadId, modelSelection);
     yield* stir(swarmId);
-    return result;
+    return { added, warnings };
   });
 
   const setTask: LiveSwarmService["Service"]["setTask"] = Effect.fn("LiveSwarmService.setTask")(

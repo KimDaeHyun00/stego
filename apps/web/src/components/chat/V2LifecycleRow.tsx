@@ -4,6 +4,7 @@ import { openContextMenu } from "~/contextMenuActions";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@stego-dev/client-runtime/state/subagentRuntime";
+import { formatModelSlugName } from "@stego-dev/shared/model";
 import { use, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@stego-dev/client-runtime/side-thread";
@@ -459,6 +460,8 @@ function SubagentTimelineLink(props: {
   const rawDetail = settled ? result || progress : progress || result;
   const detail = subagentCardDetail(rawDetail);
   const failed = status === "failed";
+  const model = agent?.modelSelection && formatModelSlugName(agent.modelSelection.model);
+  const description = model ? `${statusLabel} · ${model}` : statusLabel;
   const timing = {
     status: liveStatus,
     startedAt: isoOrNull(agent?.startedAt ?? props.startedAt),
@@ -478,6 +481,11 @@ function SubagentTimelineLink(props: {
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {props.title}
           </span>
+          {model ? (
+            <span className="min-w-0 shrink-[999] truncate text-xs text-secondary-label">
+              {model}
+            </span>
+          ) : null}
           {remote !== undefined ? (
             <span className="shrink-0 text-xs text-muted-foreground">
               {gt`on ${{ environment: remote.label }}`}
@@ -525,7 +533,7 @@ function SubagentTimelineLink(props: {
         delay={200}
         render={
           open === null ? (
-            <div data-v2-item-type="subagent" aria-description={statusLabel} className={className}>
+            <div data-v2-item-type="subagent" aria-description={description} className={className}>
               {content}
             </div>
           ) : (
@@ -533,7 +541,7 @@ function SubagentTimelineLink(props: {
               type="button"
               data-v2-item-type="subagent"
               aria-label={gt`Open ${{ title: props.title }}`}
-              aria-description={statusLabel}
+              aria-description={description}
               {...trigger(open, { panel })}
               className={cn(
                 className,

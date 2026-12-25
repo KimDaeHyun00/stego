@@ -1000,6 +1000,8 @@ export default function ChatView(props: ChatViewProps) {
   const sideThreadKind = serverThread === null ? null : sideThreadKindOf(serverThread.source);
   const isProviderSubagent =
     sideThreadKind !== null && sideThreadComposer(sideThreadKind) === "read-only";
+  // A bot's threads take messages through its queue alone, so its helpers' pages offer none.
+  const isBotThread = serverThread?.botId != null;
   const supportsProviderSwitchingViaHandoff = threadSupportsProviderHandoff(serverProjection);
   const activeLatestRun = isServerThread ? serverLatestRun : (activeThread?.latestRun ?? null);
   const activeActivityRun = isServerThread ? serverActivityRun : (activeThread?.latestRun ?? null);
@@ -1596,6 +1598,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProviderStatus;
   const supportsConversationRollback =
     canOperateThread &&
+    !isBotThread &&
     conversationProviderStatus !== null &&
     conversationProviderStatus.supportsConversationRollback !== false;
   const phase = derivePhase(activeRuntime);
@@ -2052,8 +2055,19 @@ export default function ChatView(props: ChatViewProps) {
     (activeProject?.trackedFolders?.length ?? 0) > 0 ||
     turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
-  const showProviderSubagentBar = isProviderSubagent;
+  // A bot's helper takes only the answer to its own question; approvals stand in the timeline.
+  const showProviderSubagentBar =
+    isProviderSubagent || (isBotThread && activePendingUserInput === null);
   const composerMounted = !showProviderSubagentBar;
+  // The bar reads a missing status as "Starting".
+  const subagentStatus =
+    providerSubagentStatus ??
+    (activeActivityRun === null ||
+    activeActivityRun.status === "queued" ||
+    activeActivityRun.status === "preparing" ||
+    activeActivityRun.status === "starting"
+      ? null
+      : { ...activeActivityRun, status: activeActivityRun.status });
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -3459,10 +3473,7 @@ export default function ChatView(props: ChatViewProps) {
     openExpandedImagePreview(routeThreadKey, preview);
   });
   const canAttachPreviewFile =
-    canOperateThread &&
-    supportsAttachmentUploads &&
-    !isProviderSubagent &&
-    activeThreadRef !== null;
+    canOperateThread && supportsAttachmentUploads && composerMounted && activeThreadRef !== null;
   const onAttachPreviewFile = useStableCallback(async (readFile: () => Promise<File>) => {
     const draftKey = composerRef.current?.getAttachmentTargetKey();
     if (!canAttachPreviewFile || draftKey === undefined) return;
@@ -3964,8 +3975,12 @@ export default function ChatView(props: ChatViewProps) {
                   detailLoading={threadDetailLoading}
                   citationRequest={citationRequest}
                   citationHistory={citationHistory}
-                  onCiteAssistantText={citeAssistantTextStable}
-                  onReplyToResponse={replyToResponseStable}
+                  {...(composerMounted
+                    ? {
+                        onCiteAssistantText: citeAssistantTextStable,
+                        onReplyToResponse: replyToResponseStable,
+                      }
+                    : {})}
                   {...(activeProject && !runsOutsideHostCheckout
                     ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
                     : {})}
@@ -4025,10 +4040,10 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   routeThreadKey={displayedTimelineKey}
                   displayThreadKey={displayedTimelineKey}
-                  announceTurnStatus={!isProviderSubagent}
+                  announceTurnStatus={composerMounted}
                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
-                  // A fork would promote the side chat.
-                  {...(embedded ? {} : { onForkFromRun: onForkFromRunStable })}
+                  // A fork would promote the side chat, and one of a bot's helper opens at the bot.
+                  {...(embedded || isBotThread ? {} : { onForkFromRun: onForkFromRunStable })}
                   onOpenThread={onOpenRelatedThreadStable}
                   parentThreadLink={parentThreadLink}
                   workflowOpening={workflowOpening}
@@ -4144,9 +4159,10 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 modelLabel={providerSubagentModelLabel}
                                 effortLabel={providerSubagentEffortLabel}
-                                status={providerSubagentStatus}
+                                status={subagentStatus}
                                 onOpenParent={parentThreadLink?.open ?? null}
                                 actions={
+                                  isProviderSubagent &&
                                   selectedProviderEntry?.driverKind === "antigravity" ? (
                                     <NativeChildWorkDialog
                                       environmentId={environmentId}

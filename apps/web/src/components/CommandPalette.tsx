@@ -2093,7 +2093,11 @@ function OpenCommandPaletteDialog(props: {
       const { pending } = activity;
       const waitTarget = botWaitTarget(activity);
       const swarmWaits = waitTarget.swarm !== undefined;
-      const waiting = pending !== null || swarmWaits || activity.hire !== null;
+      const waiting =
+        pending !== null ||
+        swarmWaits ||
+        activity.hire !== null ||
+        activity.standaloneWait !== null;
       actionItems.push({
         kind: "action",
         value: `action:bot:${bot.id}`,

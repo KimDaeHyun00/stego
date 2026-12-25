@@ -4,6 +4,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { cn } from "~/lib/utils";
 import { formatElapsedSeconds } from "../chat/AgentElapsed";
 import { SettingsGroup } from "../settings/SettingsGroup";
+import { withModelNames } from "./BotConversation.logic";
 
 /** Money this small reads badly in fixed notation: under a cent needs more digits to mean anything. */
 function formatCostUsd(cost: number): string {
@@ -92,7 +93,9 @@ function TaskUsageRow({ task }: { readonly task: BotTaskUsage }) {
   const running = task.completedAt === null;
   return (
     <div className="flex min-w-0 items-baseline gap-3 px-3 py-2.5">
-      <span className="min-w-0 flex-1 truncate text-sm text-foreground">{task.prompt}</span>
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+        {withModelNames(task.prompt)}
+      </span>
       <span
         className={cn(
           "shrink-0 text-sm font-medium tabular-nums",

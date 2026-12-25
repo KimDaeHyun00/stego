@@ -8,6 +8,7 @@ import type {
   OrchestrationV2ConversationMessage,
   OrchestrationV2CreationSource,
   OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRef,
   OrchestrationV2Run,
   OrchestrationV2ThreadProjection,
@@ -194,6 +195,16 @@ export function withExecutedModelNote(
 /** The result as its author wrote it: the note is for the agent that delegated, not for a person. */
 export function withoutExecutedModelNote(result: string): string {
   return result.replace(/^Requested model .+; the provider reported running .+\.\n\n/u, "");
+}
+
+/** A delegated result that tells the agent waiting for it what a usage limit means for the task. */
+export function withUsageLimitNote(
+  result: string,
+  failure: Pick<OrchestrationV2ProviderFailure, "class" | "resetAt"> | null,
+): string {
+  if (failure?.class !== "usage_limit") return result;
+  const reset = failure.resetAt == null ? "" : `, which resets at ${failure.resetAt}`;
+  return `${result}\n\nStopped by a usage limit${reset}. Work done so far is kept. Stego may continue this task by itself; before you give the piece to someone else, \`task_cancel\` it. Move it to another provider only if the user agreed.`;
 }
 
 /** Run signal of the notice that carries a provider's stop reason on a completed run. */

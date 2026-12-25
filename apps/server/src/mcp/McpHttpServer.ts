@@ -1594,7 +1594,9 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
-const layerSwarmToolkit = toolkitRegistration(SwarmToolkit, SwarmHandlers.layer);
+const layerSwarmToolkit = toolkitRegistration(SwarmToolkit, SwarmHandlers.layer).pipe(
+  Layer.provide(OrchestratorMcpService.layer),
+);
 
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,

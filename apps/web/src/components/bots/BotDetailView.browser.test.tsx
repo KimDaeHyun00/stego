@@ -11,6 +11,7 @@ import {
   type Bot,
   type BotSuggestion,
   type BotTask,
+  type ScopedThreadRef,
   type ServerProvider,
 } from "@stego-dev/contracts";
 import {
@@ -31,7 +32,7 @@ import "~/index.css";
 
 import { act, render, type Screen } from "../../../test/render";
 import { botPanelRef, selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
-import { botComposerDraftKey, getBotDraft, patchBotDraft } from "~/state/bots";
+import { botComposerDraftKey, getBotDraft, patchBotDraft, type BotWaitShell } from "~/state/bots";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { toastManager } from "../ui/toast";
 import { BotDetailView } from "./BotDetailView";
@@ -59,6 +60,7 @@ const state = vi.hoisted(() => ({
   startSuggestion: vi.fn(),
   tasks: [] as BotTask[],
   suggestions: [] as BotSuggestion[],
+  shells: [] as BotWaitShell[],
   project: null as unknown,
   swarmCanOperate: null as boolean | null,
   onStartSwarm: undefined as
@@ -126,7 +128,7 @@ vi.mock("~/state/query", () => ({
 vi.mock("~/state/entities", () => ({
   useProjects: () => (state.project === null ? [] : [state.project]),
   useQuietThreadProjection: () => null,
-  useQuietThreadShells: () => [],
+  useQuietThreadShells: () => state.shells,
   useThreadShell: () => null,
 }));
 
@@ -184,6 +186,11 @@ vi.mock("~/state/environments", () => ({
 
 vi.mock("./BotConversation", () => ({
   BotConversation: () => <div data-testid="conversation-stub" />,
+}));
+vi.mock("../chat/ChildThreadApprovals", () => ({
+  ChildThreadApprovals: ({ threadRef }: { readonly threadRef: ScopedThreadRef }) => (
+    <div data-testid="helper-approvals-stub">{threadRef.threadId}</div>
+  ),
 }));
 vi.mock("./BotRoutineSummary", () => ({ BotRoutineSummary: () => null }));
 vi.mock("./BotSettingsSheet", () => ({
@@ -308,6 +315,7 @@ function reset() {
   state.startSuggestion.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   state.tasks = [];
   state.suggestions = [];
+  state.shells = [];
   state.project = {
     id: projectId,
     environmentId,
@@ -489,6 +497,34 @@ describe("BotDetailView actions of a menu", () => {
         description: "보조 is now the captain of 테스트 프로젝트.",
       }),
     );
+  });
+});
+
+describe("BotDetailView requests after a turn", () => {
+  it("shows what a helper asks for above the composer once no turn of its chat runs", async () => {
+    reset();
+    const threadId = ThreadId.make("thread-chat");
+    const turn: BotTask = { ...makeWorkTask(), kind: "chat", threadId };
+    state.shells = [
+      {
+        id: threadId,
+        environmentId,
+        botId,
+        latestRun: { status: "completed" } as BotWaitShell["latestRun"],
+        hasPendingApprovals: false,
+        hasPendingUserInput: false,
+        pendingSubagentRequest: "approval",
+      },
+    ];
+    {
+      state.tasks = [turn];
+      await using screen = await mountDetail();
+      await expect.element(screen.getByTestId("composer-stub")).toBeInTheDocument();
+      expect(screen.getByTestId("helper-approvals-stub").query()).toBeNull();
+    }
+    state.tasks = [{ ...turn, status: "done" }];
+    await using screen = await mountDetail();
+    await expect.element(screen.getByTestId("helper-approvals-stub")).toHaveTextContent(threadId);
   });
 });
 

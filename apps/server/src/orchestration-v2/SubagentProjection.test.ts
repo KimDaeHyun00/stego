@@ -20,6 +20,7 @@ import {
   delegatedTaskProgress,
   subagentResultForRun,
   makeSubagentConversationArtifacts,
+  withUsageLimitNote,
 } from "@stego-dev/provider-core/server/subagentProjection";
 import { botProse } from "../bots/botProse.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -354,6 +355,16 @@ it("exposes the provider failure rather than a progress message from the failed 
   assert.equal(result.text, failure.message);
   assert.equal(result.turnItemId, artifacts.turnItem.id);
   assert.isNull(result.messageId);
+});
+
+it("says what a usage limit means for a task only when one ended it", () => {
+  assert.equal(withUsageLimitNote("Done.", null), "Done.");
+  assert.equal(withUsageLimitNote("It broke.", { class: "provider_error" }), "It broke.");
+  // Without a known reset, none is promised.
+  assert.include(
+    withUsageLimitNote("Out of credits.", { class: "usage_limit", resetAt: null }),
+    "Out of credits.\n\nStopped by a usage limit. Work done so far is kept.",
+  );
 });
 
 it("orders a task's assistant messages by turn item, not by timestamps", () => {

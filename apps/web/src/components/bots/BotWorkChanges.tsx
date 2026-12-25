@@ -47,7 +47,11 @@ export function useBotFileChanges(task: BotTask, environmentId: EnvironmentId): 
     task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId),
   );
   if (structure === null) return { loaded: false, files: [], additions: 0, deletions: 0 };
-  const runIds = new Set(taskRuns(structure.projection.runs, task.id).map((run) => run.id));
+  const runIds = new Set(
+    taskRuns(structure.projection.runs, task.id, structure.projection.messages).map(
+      (run) => run.id,
+    ),
+  );
   const byFile = new Map<string, BotFileChange>();
   let additions = 0;
   let deletions = 0;

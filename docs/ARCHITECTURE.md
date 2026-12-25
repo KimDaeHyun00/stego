@@ -28,7 +28,7 @@ Pool cooldowns and affinity are volatile inside the daemon. The server debounce-
 ## Account pool request path
 
 1. Settings define provider instances and same-driver pools. Pool configuration is pure intent: member instance ids, strategy, enabled state, automatic failover, sticky-thread behavior, and an optional exhaustion threshold.
-2. A user picks a pool in the model picker. The pool id is routing intent, not an executable provider account.
+2. A user picks a pool in the model picker, or an agent names one as the `poolId` of a delegate's or swarm member's target. The pool id is routing intent, not an executable provider account.
 3. At dispatch time, the orchestrator asks the pool service to resolve the pool for that app thread.
 4. The Rust engine applies sticky thread affinity first. A thread stays on its existing account while that account remains eligible, preserving prompt-cache locality.
 5. If the affinity account is unavailable, the configured policy selects another eligible member. Selection accounts for usage windows, exhaustion threshold, quota/rate-limit/error cooldowns, account enabled state, and priority ordering. Usage only ranks members: one past the threshold still serves when no other member has room, so a pool is exhausted only when every member is cooling down or disabled.

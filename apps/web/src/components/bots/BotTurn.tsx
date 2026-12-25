@@ -8,6 +8,7 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import type { BotActivity } from "~/state/bots";
 import { useAssistantMessageText } from "~/state/entities";
+import { ChildThreadApprovals } from "../chat/ChildThreadApprovals";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
@@ -20,6 +21,7 @@ import {
 } from "./BotConversation.logic";
 import { BotFailureText, useBotFailureText, VerifyAccountButton } from "./BotFailure";
 import { BotMarkdown } from "./BotFiles";
+import { BotHelpers } from "./BotHelpers";
 import { BotLiveText } from "./BotLiveText";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
 import { BotTurnFrame, MessageAction, MessageActions, arriveClassName } from "./BotMessage";
@@ -245,12 +247,30 @@ export function BotTurn({
           {stop}
         </div>
       ) : null}
+      {learned === null ? null : (
+        // Beside the copy button, which hangs below the reply.
+        <div className={cn("max-w-full min-w-0", copies && "-mt-1 ps-6")}>{learned}</div>
+      )}
+      {task.threadId === null ? null : (
+        <BotHelpers
+          threadRef={scopeThreadRef(environmentId, task.threadId)}
+          taskId={task.id}
+          // The copy button hangs below the reply.
+          className={copies && learned === null ? "mt-6" : undefined}
+        />
+      )}
+      {threadRef === null ? null : (
+        <div className="w-full max-w-2xl min-w-0 empty:hidden">
+          <ChildThreadApprovals threadRef={threadRef} />
+        </div>
+      )}
       {live && task.threadId !== null ? (
         <BotRequestCards
           key={task.threadId}
           threadRef={scopeThreadRef(environmentId, task.threadId)}
           botName={bot.name}
-          taskId={task.id}
+          // A run that a helper woke asks here too, and it may belong to an earlier turn or to none.
+          taskId={null}
         />
       ) : null}
       {task.status === "reviewing" && exchange.reviews.length === 0 ? (
@@ -324,10 +344,6 @@ export function BotTurn({
       {settledSilently && task.status === "done" && !isWork ? (
         <QuietLine>{gt`Finished without anything to add.`}</QuietLine>
       ) : null}
-      {learned === null ? null : (
-        // Beside the copy button, which hangs below the reply.
-        <div className={cn("max-w-full min-w-0", copies && "-mt-1 ps-6")}>{learned}</div>
-      )}
       <TurnReviews
         exchange={exchange}
         botName={bot.name}

@@ -1,8 +1,20 @@
-import { BotId, BotTaskId, type BotTask } from "@stego-dev/contracts";
+import {
+  BotId,
+  BotTaskId,
+  type BotTask,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+} from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { BotOutgoing } from "~/state/bots";
-import { buildBotConversation } from "./BotConversation.logic";
+import {
+  buildBotConversation,
+  taskHelpers,
+  taskRuns,
+  withModelNames,
+} from "./BotConversation.logic";
 
 const at = "2026-12-23T09:00:00.000Z";
 
@@ -92,5 +104,67 @@ describe("buildBotConversation", () => {
     });
     expect(buildBotConversation([running, next], []).starting).toBeNull();
     expect(buildBotConversation([row("earlier", 1), next], []).starting?.id).toBe(next.id);
+  });
+});
+
+describe("work shared with helpers", () => {
+  const run = (id: string, userMessageId: string) => ({ id, userMessageId }) as OrchestrationV2Run;
+  const wake = (id: string, parentRunId: string) =>
+    ({ id, delegatedCompletion: { parentRunId } }) as OrchestrationV2ConversationMessage;
+  const helper = (id: string, overrides: Partial<Record<keyof OrchestrationV2Subagent, unknown>>) =>
+    ({
+      id,
+      runId: "run-asked",
+      origin: "app_owned",
+      status: "completed",
+      childThreadId: `thread-${id}`,
+      ...overrides,
+    }) as OrchestrationV2Subagent;
+
+  const runs = [
+    run("run-asked", "bot-task-message:task-1"),
+    run("run-woken", "wake-1"),
+    run("run-woken-again", "wake-2"),
+    run("run-other", "bot-task-message:task-2"),
+    run("run-other-woken", "wake-3"),
+  ];
+  const messages = [
+    wake("wake-1", "run-asked"),
+    wake("wake-2", "run-woken"),
+    wake("wake-3", "run-other"),
+  ];
+
+  it("counts every run a finished helper wakes to the task that asked for the help", () => {
+    const idsOf = (taskId: string) => taskRuns(runs, taskId, messages).map(({ id }) => id);
+    expect(idsOf("task-1")).toEqual(["run-asked", "run-woken", "run-woken-again"]);
+    expect(idsOf("task-2")).toEqual(["run-other", "run-other-woken"]);
+  });
+
+  it("lists each of the task's helpers once, as it stands now", () => {
+    const subagents = [
+      helper("typos", {}),
+      helper("provider's own", { origin: "provider_native" }),
+      helper("another task's", { runId: "run-other" }),
+      helper("on a linked machine", { childThreadId: null }),
+      helper("typos, asked again", {
+        runId: "run-woken",
+        status: "running",
+        childThreadId: "thread-typos",
+      }),
+    ];
+    expect(taskHelpers({ runs, messages, subagents }, "task-1").map(({ id }) => id)).toEqual([
+      "typos, asked again",
+      "on a linked machine",
+    ]);
+  });
+});
+
+describe("withModelNames", () => {
+  it("names every picked model, also one whose id begins like another's", () => {
+    expect(
+      withModelNames(
+        "model:claudeAgent/claude-opus-4 writes, model:claudeAgent/claude-opus-4-6 checks.",
+      ),
+    ).toBe("Claude Opus 4 writes, Claude Opus 4.6 checks.");
   });
 });

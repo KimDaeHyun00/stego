@@ -168,11 +168,11 @@ function LastRow({
     );
   }
   const planReady = task.status === "awaiting_approval";
-  const waiting = phase === "waiting" || planReady;
+  const waiting = (phase === "waiting" && step === null) || planReady;
   const mark: DotMatrixMark = planReady
     ? "approve"
     : phase === "waiting"
-      ? "answer"
+      ? (step?.mark ?? "answer")
       : task.status === "reviewing"
         ? "scanning"
         : task.status === "queued"
@@ -187,7 +187,7 @@ function LastRow({
     : task.status === "reviewing"
       ? gt`Being checked by a fresh reviewer.`
       : phase === "waiting"
-        ? gt`Needs you`
+        ? (step?.label ?? gt`Needs you`)
         : task.status === "planning"
           ? gt`Writing a plan`
           : phase === "writing"
@@ -323,7 +323,11 @@ export function BotWorkSteps({
     );
   }
 
-  const runIds = new Set(taskRuns(structure?.projection.runs ?? [], task.id).map((run) => run.id));
+  const runIds = new Set(
+    taskRuns(structure?.projection.runs ?? [], task.id, structure?.projection.messages ?? []).map(
+      (run) => run.id,
+    ),
+  );
   const own = rows.filter(
     ({ item }) => item.runId !== null && runIds.has(item.runId) && item.type !== "user_message",
   );

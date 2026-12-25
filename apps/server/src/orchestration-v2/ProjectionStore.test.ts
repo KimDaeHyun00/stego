@@ -8873,7 +8873,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect(
-    "lists usage-limit candidates without resetAt only for non-bot pooled or chained threads",
+    "lists usage-limit candidates without resetAt only for pooled or chained threads, and of a bot only its helpers",
     () =>
       Effect.gen(function* () {
         const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -8882,7 +8882,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const seedNoResetFailure = Effect.fnUntraced(function* (
           suffix: string,
           selection: ModelSelection,
-          botId?: string,
+          bot?: { readonly id: string; readonly helps?: ThreadId },
         ) {
           const threadId = yield* addRolledBackRecoveryCandidate(suffix);
           const projection = yield* store.getThreadProjection(threadId);
@@ -8898,9 +8898,18 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               updatedAt: now,
             },
           });
-          if (botId !== undefined) {
+          if (bot !== undefined) {
             yield* sql`UPDATE orchestration_v2_projection_threads
-              SET payload_json = json_set(payload_json, '$.botId', ${botId})
+              SET payload_json = json_set(payload_json, '$.botId', ${bot.id})
+              WHERE thread_id = ${threadId}`;
+          }
+          if (bot?.helps !== undefined) {
+            yield* sql`UPDATE orchestration_v2_projection_threads
+              SET payload_json = json_set(
+                payload_json,
+                '$.lineage.relationshipToParent', 'subagent',
+                '$.lineage.parentThreadId', ${bot.helps}
+              )
               WHERE thread_id = ${threadId}`;
           }
           yield* store.apply({
@@ -8963,7 +8972,15 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             ...modelSelection,
             poolId: ProviderPoolId.make("codex-pool"),
           },
-          "bot:worker",
+          { id: "bot:worker" },
+        );
+        const botHelperThreadId = yield* seedNoResetFailure(
+          "no-reset-bot-helper",
+          {
+            ...modelSelection,
+            poolId: ProviderPoolId.make("codex-pool"),
+          },
+          { id: "bot:worker", helps: botPooledThreadId },
         );
 
         for (const autoResume of [false, true]) {
@@ -8978,6 +8995,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           assert.isDefined(candidates.find((row) => row.id === chainedThreadId));
           assert.isUndefined(candidates.find((row) => row.id === singleAccountThreadId));
           assert.isUndefined(candidates.find((row) => row.id === botPooledThreadId));
+          assert.isDefined(candidates.find((row) => row.id === botHelperThreadId));
         }
       }),
   );

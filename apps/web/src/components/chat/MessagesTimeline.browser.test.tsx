@@ -501,6 +501,10 @@ describe("MessagesTimeline work rows", () => {
         prompt: "Simplify delivery",
         title: "Simplify delivery",
         model: null,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-opus-4-6",
+        },
         status,
         result,
         startedAt: now,
@@ -540,6 +544,7 @@ describe("MessagesTimeline work rows", () => {
       if (source === "delegated") {
         expect(screen.text()).toContain("Final implementation report");
         expect(screen.text()).toContain("Follow-up explanation");
+        expect(screen.text()).toContain("Claude Opus 4.6");
         expect(screen.text()).not.toContain("Old interrupted progress");
         await click(screen.buttons("Open Simplify delivery")[0]!);
         // A subagent's card says how it was clicked, so it opens beside the thread or in its place.

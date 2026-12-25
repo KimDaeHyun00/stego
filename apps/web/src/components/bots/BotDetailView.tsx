@@ -19,7 +19,7 @@ import { workspaceRelativeFilePath } from "@stego-dev/shared/path";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { SettingsIcon, WaypointsIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
 import { PREVIEW_PANEL_MIN_WIDTH } from "~/hooks/usePreviewPanelInlineSize";
@@ -82,6 +82,7 @@ import {
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { BotComposer } from "./BotComposer";
+import { ChildThreadApprovals } from "../chat/ChildThreadApprovals";
 import { hasAvailableCompactionProvider } from "../chat/compaction.logic";
 import { BotCodeHostNotice } from "./BotCodeHostNotice";
 import { BotComposerNotice } from "./BotComposerNotice";
@@ -105,6 +106,7 @@ import { BotPlanCard } from "./BotPlanCard";
 import { BotPoolNotice } from "./BotPoolNotice";
 import { BotQueueDock } from "./BotQueueDock";
 import { recipeOfBot } from "./botRecipes";
+import { BotRequestCards } from "./BotRequestCards";
 import { BotRightPanel } from "./BotRightPanel";
 import { BotRoutineOffer } from "./BotRoutineOffer";
 import { BotRoutineSummary } from "./BotRoutineSummary";
@@ -665,7 +667,11 @@ export function BotDetailView({
   // reset wait says nothing.
   const runningSwitchedAccount = (() => {
     if (runningProjection === null || runningTask === null) return false;
-    const runs = taskRuns(runningProjection.projection.runs, runningTask.id);
+    const runs = taskRuns(
+      runningProjection.projection.runs,
+      runningTask.id,
+      runningProjection.projection.messages,
+    );
     const activeRun =
       runs.find((run) => run.status === "running" || run.status === "queued") ?? runs.at(-1);
     if (activeRun?.usageLimitContinuationOfRunId == null) return false;
@@ -1315,6 +1321,18 @@ ${starter}`,
                     shell={shell}
                   />
                 ))}
+                {/* No running turn shows these: a helper can go on after its turn is over. */}
+                {activity.standaloneWaits.map(({ id }) => {
+                  const threadRef = scopeThreadRef(environmentId, id);
+                  return (
+                    <Fragment key={id}>
+                      {waitingScanShells.some((shell) => shell.id === id) ? null : (
+                        <BotRequestCards threadRef={threadRef} botName={bot.name} taskId={null} />
+                      )}
+                      <ChildThreadApprovals threadRef={threadRef} />
+                    </Fragment>
+                  );
+                })}
                 {archived ? null : bot.role === "chief" ? (
                   <BotTeamRequests
                     environmentId={environmentId}

@@ -306,6 +306,25 @@ describe("buildAgentInboxGroups", () => {
     expect(groups.active).toEqual([]);
   });
 
+  it("asks once for a helper's permission, however many turns its chat has", () => {
+    const threadId = ThreadId.make("bot-chat-thread");
+    const chat = thread("bot-chat-thread", {
+      botId: BotId.make("bot-main"),
+      latestRun: run("chat", "completed", "2026-01-01T12:00:00.000Z"),
+      pendingSubagentRequest: "approval",
+    });
+    const waitingIn = (...statuses: ReadonlyArray<BotTask["status"]>) => {
+      const tasks = statuses.map((status, index) =>
+        task(`task-${index}`, { ordinal: index, kind: "chat", status, threadId }),
+      );
+      return botTaskStates(build({ threads: [chat], bots: [bot()], tasks }).needsYou);
+    };
+
+    expect(waitingIn("done", "active", "done")).toEqual([["approval", "task-1"]]);
+    // A helper can go on after its bot has answered.
+    expect(waitingIn("done", "done", "done")).toEqual([["approval", "task-2"]]);
+  });
+
   it("uses the shared bot answer tracking instead of counting answered questions", () => {
     const question = task("task-question", {
       ordinal: 1,

@@ -4,7 +4,9 @@ import {
   type Bot,
   BotId,
   type LiveSwarmStartInput,
+  type ModelSelection,
   ProjectId,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   type LiveSwarmThreadMember,
@@ -72,7 +74,12 @@ const makeEngine = Effect.gen(function* () {
   const events = yield* PubSub.unbounded<OrchestrationV2DomainEvent>();
   const threads = new Map<
     ThreadId,
-    { readonly swarm: LiveSwarmThreadMember; readonly runs: Array<FakeRun>; items: Array<unknown> }
+    {
+      readonly swarm: LiveSwarmThreadMember;
+      readonly runs: Array<FakeRun>;
+      items: Array<unknown>;
+      modelSelection: ModelSelection;
+    }
   >();
   const launches: Array<ThreadLaunchService.ThreadLaunchInput> = [];
   const sends: Array<ThreadManagementService.ThreadManagementSendInput> = [];
@@ -130,7 +137,12 @@ const makeEngine = Effect.gen(function* () {
           launches.push(input);
           const swarm = input.swarm as LiveSwarmThreadMember;
           const threadId = ThreadId.make(`thread:${swarm.handle}:${launches.length}`);
-          threads.set(threadId, { swarm, runs: [], items: [] });
+          threads.set(threadId, {
+            swarm,
+            runs: [],
+            items: [],
+            modelSelection: input.modelSelection,
+          });
           const launched = { threadId, resumed: false };
           seen.set(input.commandId, launched);
           yield* publish(threadId, "thread.created", { swarm });
@@ -141,18 +153,19 @@ const makeEngine = Effect.gen(function* () {
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       streamDomainEvents: Stream.fromPubSub(events),
       getThreadShell: (threadId) =>
-        Effect.succeed(
-          threads.has(threadId)
-            ? ({
+        Effect.sync(() => {
+          const thread = threads.get(threadId);
+          return thread === undefined
+            ? null
+            : ({
                 projectId,
                 deletedAt: null,
                 archivedAt: null,
-                modelSelection: master.modelSelection,
+                modelSelection: thread.modelSelection,
                 pendingRuntimeRequest: null,
                 pendingBackgroundTasks: [],
-              } as never)
-            : null,
-        ),
+              } as never);
+        }),
       getThreadRecords: (threadId, _fields, filter) => {
         const thread = threads.get(threadId);
         return Effect.succeed({
@@ -191,6 +204,10 @@ const makeEngine = Effect.gen(function* () {
       dispatch: (command) =>
         Effect.sync(() => {
           if (command.type === "thread.delete") threads.delete(command.threadId);
+          if (command.type === "thread.model-selection.set")
+            Object.assign(threads.get(command.threadId) ?? {}, {
+              modelSelection: command.modelSelection,
+            });
           return {} as never;
         }),
     }),
@@ -459,6 +476,44 @@ it.effect("lets no more members work at once than the owner allowed", () =>
     yield* engine.says("api", "Built.");
     assert.equal(engine.launches.at(-1)?.swarm?.handle, "page");
     assert.equal((yield* look).member("page")?.heldBy, null);
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("starts a member on the model the lead named, and changes it only when named again", () =>
+  Effect.gen(function* () {
+    const { engine, id, look, swarms } = yield* withSwarm();
+    const add = (instanceId?: string) =>
+      swarms
+        .addMembers(id, [
+          {
+            name: "api",
+            role: "Builds the API",
+            brief: "Build it",
+            ...(instanceId === undefined
+              ? {}
+              : {
+                  modelSelection: {
+                    instanceId: ProviderInstanceId.make(instanceId),
+                    model: "named",
+                  },
+                }),
+          },
+        ])
+        .pipe(Effect.andThen(TestClock.adjust("1 second")));
+    const leave = swarms.controlMember({ swarmId: id, handle: "api", action: "retire" }, "lead");
+    const runsOn = Effect.map(look, (swarm) => swarm.member("api")?.modelSelection.instanceId);
+
+    yield* add("claude-work");
+    assert.equal(engine.launches.at(-1)?.modelSelection.instanceId, "claude-work");
+    yield* leave;
+    yield* add();
+    assert.equal(yield* runsOn, "claude-work");
+    yield* engine.says("api", "Built.");
+    yield* leave;
+    yield* add("antigravity");
+    assert.equal(yield* runsOn, "antigravity");
+    // It came back to its own conversation, so the model had to change there.
+    assert.equal(engine.launches.length, 2);
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 

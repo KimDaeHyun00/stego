@@ -12,10 +12,10 @@ import { InlineButton } from "../ui/button";
 import { BotAvatar } from "./BotAvatar";
 import { BotHireCard } from "./BotHireCard";
 import { HomeAttentionRow, HomeSection, HomeSwarmRow } from "./BotHomeCards";
-import type { HomeTarget } from "./BotHomeWork";
+import { HomeRows, type HomeTarget } from "./BotHomeWork";
 import { BotLearnCard } from "./BotLearnCard";
 import { BotRequestCards } from "./BotRequestCards";
-import { buildHomeBoard } from "./BotsHome.logic";
+import { buildHomeBoard, type HomeSwarm } from "./BotsHome.logic";
 import { useBotMenu } from "./useBotMenu";
 import { useBotProjectName } from "./useBotProjectName";
 import { useBotTaskMenu } from "./useBotTaskMenu";
@@ -23,6 +23,7 @@ import { useBotTaskMenu } from "./useBotTaskMenu";
 /**
  * What the other bots wait for, in the master's chat: its owner talks to nobody else, so nothing
  * may be stuck out of sight. Whatever can be settled is settled here, the rest leads to its bot.
+ * Below it, the swarms its captains have at work.
  */
 export function BotTeamRequests({
   environmentId,
@@ -49,28 +50,40 @@ export function BotTeamRequests({
   const openBotMenu = useBotMenu(environmentId);
   const { openMenu: openTaskMenu } = useBotTaskMenu(environmentId);
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  // Its own plans and questions stand in the conversation already. The one that waits longest is
-  // first, and what no work waits for is last.
-  const rows = buildHomeBoard({
+  const board = buildHomeBoard({
     bots,
     tasks,
     suggestions,
     shells,
     swarms,
     environmentId,
-  })
-    .attention.filter(
-      (row) => row.kind === "hire" || row.kind === "learn" || row.botId !== chief.id,
-    )
+  });
+  // Its own plans and questions stand in the conversation already. The one that waits longest is
+  // first, and what no work waits for is last.
+  const rows = board.attention
+    .filter((row) => row.kind === "hire" || row.kind === "learn" || row.botId !== chief.id)
     .toReversed()
     .toSorted((left, right) => Number(left.kind === "learn") - Number(right.kind === "learn"));
-  if (rows.length === 0) return null;
+  const atWork = board.working.filter((row) => row.kind === "swarm");
+  if (rows.length === 0 && atWork.length === 0) return null;
 
   const open = (botId: BotId, target: HomeTarget = {}) =>
     void navigate({ to: "/bots", search: { environment: environmentId, bot: botId, ...target } });
+  const swarmRow = (row: HomeSwarm) => {
+    const bot = bots.find((candidate) => candidate.id === row.botId);
+    return bot === undefined ? null : (
+      <HomeSwarmRow
+        row={row}
+        bot={bot}
+        nowMs={nowMs}
+        environmentId={environmentId}
+        onOpen={() => open(bot.id, { swarm: row.swarm.id })}
+      />
+    );
+  };
 
-  return (
-    <div className="max-h-[min(28rem,45dvh)] min-h-0 overflow-y-auto overscroll-contain">
+  const needsYou =
+    rows.length === 0 ? null : (
       <HomeSection title={gt`Needs you`} count={rows.length}>
         <ul className="flex min-w-0 flex-col gap-2">
           {rows.map((row) => {
@@ -104,13 +117,7 @@ export function BotTeamRequests({
             if (row.kind === "swarm") {
               return (
                 <li key={row.key} className="list-none">
-                  <HomeSwarmRow
-                    row={row}
-                    bot={bot}
-                    nowMs={nowMs}
-                    environmentId={environmentId}
-                    onOpen={() => open(bot.id, { swarm: row.swarm.id })}
-                  />
+                  {swarmRow(row)}
                 </li>
               );
             }
@@ -165,6 +172,15 @@ export function BotTeamRequests({
           })}
         </ul>
       </HomeSection>
+    );
+  return (
+    <div className="flex max-h-[min(28rem,45dvh)] min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain">
+      {needsYou}
+      {atWork.length === 0 ? null : (
+        <HomeSection title={gt`Swarms at work`} count={atWork.length}>
+          <HomeRows rows={atWork} rowKey={(row) => row.key} renderRow={swarmRow} />
+        </HomeSection>
+      )}
     </div>
   );
 }
