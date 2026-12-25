@@ -1,6 +1,7 @@
 import {
   CommandId,
   MessageId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
@@ -33,6 +34,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
 
   const wakeParent = Effect.fnUntraced(function* (
+    parent: Pick<OrchestrationV2AppThread, "botId">,
     task: OrchestrationV2Subagent,
     request: OrchestrationV2RuntimeRequest,
   ) {
@@ -43,12 +45,17 @@ const make = Effect.gen(function* () {
       request.responseCapability.type === "message"
         ? `Delegated task ${task.id} asked a question and is still working.`
         : `Delegated task ${task.id} is blocked on a question and cannot continue until it is answered.`;
+    // A bot's chat shows no words of this turn, and what its owner writes waits for the task to end.
+    const askUser =
+      parent.botId === undefined
+        ? "otherwise ask the user, then answer it."
+        : "otherwise ask your owner with your question tool, which shows them a card, then answer it. Do not end this turn with a question in plain text: your owner does not see it while the helper waits. Without a question tool, choose the safest answer yourself and say so in your final message.";
     yield* engine.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`server:delegated-task-question:${key}`),
       threadId: task.threadId,
       messageId: MessageId.make(`message:delegated-task-question:${key}`),
-      text: `${situation} Read it with stego_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.`,
+      text: `${situation} Read it with stego_pending_request action read, threadId ${task.childThreadId}, and requestId ${request.id}. Answer it with action respond when the answer follows from the task or the user's instructions; ${askUser} If it is no longer pending, it was answered or dismissed.`,
       notification: {
         source: { kind: "delegated_task", taskIds: [task.id], childThreadId: task.childThreadId },
         outcome: "updated",
@@ -121,7 +128,7 @@ const make = Effect.gen(function* () {
             ) {
               continue;
             }
-            yield* wakeParent(task, request).pipe(
+            yield* wakeParent(parent.thread, task, request).pipe(
               Effect.catchCause((cause) =>
                 Effect.logWarning("catching up a delegated task question failed", {
                   taskId: task.id,
@@ -215,7 +222,7 @@ const make = Effect.gen(function* () {
       ) {
         return;
       }
-      yield* wakeParent(task, request);
+      yield* wakeParent(parent.thread, task, request);
     },
     (effect, event) =>
       effect.pipe(

@@ -27,6 +27,8 @@ You can close the page or go on talking with the captain: the swarm works in con
 
 Click a member anywhere to open it beside the swarm: its brief, its tasks, the files only it changes, and under **Steps** everything it did.
 
+The master's chat lists the running swarms of all captains under **Swarms at work**. Select one to open it.
+
 ## Steer it
 
 - **Write** at the bottom of any tab. Your words go to the captain unless you pick somebody else with `@`. They reach whoever works right away, and wake whoever stands by.

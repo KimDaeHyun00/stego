@@ -89,16 +89,23 @@ export function BotReview({
   readonly botName: string;
   readonly environmentId: EnvironmentId;
 } & Pick<BotTurnHandlers, "renderPlan">) {
+  const threadRef =
+    (review.status === "active" || review.status === "planning") && review.threadId !== null
+      ? scopeThreadRef(environmentId, review.threadId)
+      : null;
   return (
     <BotReviewCard review={review}>
-      {(review.status === "active" || review.status === "planning") && review.threadId !== null ? (
-        <BotRequestCards
-          key={review.threadId}
-          threadRef={scopeThreadRef(environmentId, review.threadId)}
-          botName={botName}
-          taskId={review.id}
-        />
-      ) : null}
+      {threadRef === null ? null : (
+        <>
+          <ChildThreadApprovals threadRef={threadRef} />
+          <BotRequestCards
+            key={threadRef.threadId}
+            threadRef={threadRef}
+            botName={botName}
+            taskId={review.id}
+          />
+        </>
+      )}
       {review.status === "awaiting_approval" ? (renderPlan?.(review) ?? null) : null}
     </BotReviewCard>
   );

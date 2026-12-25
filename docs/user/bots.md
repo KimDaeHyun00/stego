@@ -22,11 +22,11 @@ You can still write to a captain or a bot yourself, and the master writes to a b
 
 Name the provider or the model for each part in one message, for example: "Antigravity, look for typos in the README. Claude, tidy up the test list with Opus." The bot gives each part to a helper on exactly that provider and model. Parts that do not depend on each other run at the same time, and you get one answer when all of them are done. The master passes your words on to the captain of the project, who starts the work.
 
-The helpers stand in a list under the bot's message, each with its model, how it stands, and how long it has worked. Select one to read its conversation; **Open parent** leads back to the bot. What you want to add goes to the bot, not to the helper. When a helper needs your permission, the question stands in the chat of its bot.
+The helpers stand in a list under the bot's message, each with its model, how it stands, and how long it has worked. Select one to read its conversation; **Open parent** leads back to the bot. What you want to add goes to the bot, not to the helper. When a helper needs your permission, the question stands in the chat of its bot, right above the message box if the bot has already answered.
 
 Until all of them are done the bot counts as busy, so your next message waits in line. **Stop** stops the helpers too, and the work then ends as stopped, not as done. When a provider you named is missing or signed out, the bot tells you and asks. It does not use another one instead.
 
-To name a model exactly, type `@` and the first letters of its name. This works in every bot's chat and on the bots' start page.
+To name a model exactly, type `@` and the first letters of its name. This works in every bot's chat, in the master's chat, and on the bots' start page.
 
 ## Settle what only you can
 

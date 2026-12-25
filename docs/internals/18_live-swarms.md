@@ -62,6 +62,9 @@ reset. Others hear of it only when neither helped.
   only names takes `peopleKey` instead of the members, whose work changes several times a second.
 - `shownSwarm` turns the members who were there at an end into `finished`. To the server they are
   `retired`, like anyone who left along the way.
+- The master's chat lists running swarms from the same board as the bots home (`buildHomeBoard`,
+  `working`). It has no start button and no board of its own, because a swarm works in the folder of
+  one project.
 - The replay reads `moments`, one row for each change of state. A new state that should show in it has
   to be written as a moment.
 - [`SwarmStage`](../../apps/web/src/components/swarm/SwarmStage.tsx) also draws the start page's demo.

@@ -236,6 +236,16 @@ The chat says what a person would say, and the work itself keeps every detail.
 - What a helper needs from the owner shows on its bot, never on the helper's own thread:
   `botRuntimeWaits` reads `pendingSubagentRequest` of the bot's thread, which already includes the
   helpers of helpers. Any other question of a helper goes to the bot that started it.
+- All turns of a chat share one thread, so a wait belongs to the turn that runs there. That turn shows
+  every request of the thread, because a run that a helper wakes may belong to an earlier turn or to
+  none.
+- A wait without a running turn is one of `botActivity`'s `standaloneWaits`. It happens when a helper
+  resumes after a usage limit, or when an older server ends the task with its first run. `BotDetailView`
+  shows its cards above the composer, `buildHomeBoard` lists it under the bot's name, and the agent inbox
+  puts it on the last turn of that thread. One wait is always one row.
+- The words of a run that a helper's question woke show nowhere in the chat, and what the owner writes
+  waits for the task to end. `DelegatedTaskQuestionReactor` therefore tells a bot to ask with its
+  question tool, whose card does show.
 - The live phase `waiting` without a step means that the owner is needed. With a step it means that the
   bot waits for its helpers.
 - A helper's thread carries the `botId` of its bot, but `ThreadRouteView` opens it on its own page and
