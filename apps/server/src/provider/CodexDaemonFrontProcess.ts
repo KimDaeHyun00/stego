@@ -22,6 +22,7 @@ import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as PooldClient from "../pool/PooldClient.ts";
 import * as Metrics from "../observability/Metrics.ts";
+import { probeProvcoreProcessPlane } from "./provcoreCapabilities.ts";
 
 const OUTPUT_CREDIT_INITIAL_BYTES = 2 * 1024 * 1024;
 const TEXT_STREAMS = new Set(["agent", "plan", "reasoningSummary", "reasoningContent"]);
@@ -749,18 +750,10 @@ export const layer = Layer.effect(
     });
 
     const processPlaneAvailable = yield* Effect.cached(
-      poold.capabilities.pipe(
-        Effect.map(
-          (capabilities) =>
-            capabilities.includes("prov-process") &&
-            capabilities.includes("prov-process-stats") &&
-            capabilities.includes("prov-process-codex"),
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning("Provcore codex daemon-front process plane unavailable", {
-            cause: error,
-          }).pipe(Effect.as(false)),
-        ),
+      probeProvcoreProcessPlane(
+        poold.capabilities,
+        "codex-app-server",
+        "Provcore codex daemon-front process plane unavailable",
       ),
     );
 

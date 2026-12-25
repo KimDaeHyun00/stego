@@ -35,6 +35,7 @@ import * as McpGatewayHttp from "./McpGatewayHttp.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import { agentTools } from "./resolveAgentTools.ts";
+import * as SharedStdioMcpPool from "./SharedStdioMcpPool.ts";
 
 // Live clock throughout: the sign-in's expiry and the handler's refresh check must agree.
 
@@ -1027,4 +1028,84 @@ it.live("asks for a sign-in when a routed grant is lost, and recovers without a 
     assert.strictEqual(recovered.status, 200);
     assert.isFalse(yield* gateway.signInRequired(threadA, "logs"));
   }).pipe(Effect.scoped),
+);
+
+it.live(
+  "routes only eligible opt-in/allowlist stdio servers when SharedStdioMcpPool is present",
+  () =>
+    Effect.gen(function* () {
+      const invalidated: Array<string> = [];
+      const poolLayer = Layer.succeed(
+        SharedStdioMcpPool.SharedStdioMcpPool,
+        SharedStdioMcpPool.SharedStdioMcpPool.of({
+          sendJsonRpc: () => Effect.succeed({ kind: "accepted" }),
+          trimIdle: Effect.void,
+          invalidateServer: (name) => Effect.sync(() => void invalidated.push(name)),
+          activeProcessCount: Effect.succeed(0),
+        }),
+      );
+      const services = yield* Layer.build(shared.pipe(Layer.provideMerge(poolLayer)));
+      const gateway = Context.get(services, McpGateway.McpGateway);
+
+      const optIn: ResolvedMcpServer = {
+        name: "shared-tool",
+        transport: { type: "stdio", command: "node", args: ["tool.mjs"], env: [], shared: true },
+      };
+      const optOutAllowlist: ResolvedMcpServer = {
+        name: "context7-off",
+        transport: {
+          type: "stdio",
+          command: "npx",
+          args: ["-y", "@upstash/context7-mcp"],
+          env: [],
+          shared: false,
+        },
+      };
+      const threadBound: ResolvedMcpServer = {
+        name: "bound",
+        transport: {
+          type: "stdio",
+          command: "node",
+          args: ["tool.mjs"],
+          env: [{ name: "STEGO_THREAD_ID", value: "thread-a", sensitive: false }],
+          shared: true,
+        },
+      };
+
+      const request = {
+        enabled: false,
+        providerInstanceId: claude,
+        threadId: threadA,
+        credentialId: "credential-a",
+        endpoint: "http://127.0.0.1:3773/mcp",
+        authorizationHeader: "Bearer session-a",
+        tools: agentTools([optIn, optOutAllowlist, threadBound], []),
+      };
+      const isolated = yield* gateway.route(request);
+      assert.strictEqual(isolated.servers[0]?.transport.type, "stdio");
+      const routed = yield* gateway.route({ ...request, cwd: "/repo/a" });
+
+      assert.strictEqual(
+        routed.servers.find((server) => server.name === "shared-tool")?.transport.type,
+        "http",
+      );
+      assert.strictEqual(
+        routed.servers.find((server) => server.name === "context7-off")?.transport.type,
+        "stdio",
+      );
+      assert.strictEqual(
+        routed.servers.find((server) => server.name === "bound")?.transport.type,
+        "stdio",
+      );
+
+      const route = yield* gateway.upstream(scopeOf(threadA, "credential-a"), "shared-tool");
+      assert.isDefined(route);
+      assert.strictEqual(route?.kind, "shared-stdio");
+      if (route?.kind === "shared-stdio") {
+        assert.strictEqual(route.upstream.cwd, "/repo/a");
+      }
+
+      yield* gateway.serverChanged("shared-tool");
+      assert.deepStrictEqual(invalidated, ["shared-tool"]);
+    }).pipe(Effect.scoped),
 );

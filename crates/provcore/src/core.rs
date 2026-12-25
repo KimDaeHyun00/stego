@@ -114,6 +114,58 @@ impl Batch {
     }
 }
 
+/// Ordered byte-stream accumulator shared by wire-reducing provider sessions.
+/// Packs output segments into capped `WireBytes` batches without dropping bytes.
+#[derive(Default)]
+pub(crate) struct WireOut {
+    segments: Vec<Vec<u8>>,
+}
+
+impl WireOut {
+    pub(crate) fn push_line(&mut self, line: &[u8]) {
+        let mut bytes = Vec::with_capacity(line.len() + 1);
+        bytes.extend_from_slice(line);
+        bytes.push(b'\n');
+        self.segments.push(bytes);
+    }
+
+    pub(crate) fn push_raw(&mut self, raw: &[u8]) {
+        if !raw.is_empty() {
+            self.segments.push(raw.to_vec());
+        }
+    }
+
+    pub(crate) fn finish(self, batch_byte_cap: usize, batch_event_cap: usize) -> Vec<Batch> {
+        let byte_cap = batch_byte_cap.max(1);
+        let event_cap = batch_event_cap.max(1);
+        let mut batches = Vec::new();
+        let mut events = Vec::new();
+        let mut batch_bytes = 0usize;
+        for segment in self.segments {
+            let mut offset = 0usize;
+            while offset < segment.len() {
+                if events.len() >= event_cap || batch_bytes >= byte_cap {
+                    batches.push(Batch {
+                        events: std::mem::take(&mut events),
+                    });
+                    batch_bytes = 0;
+                }
+                let remaining = byte_cap - batch_bytes;
+                let take = remaining.min(segment.len() - offset).max(1);
+                events.push(ProvEvent::WireBytes {
+                    bytes: segment[offset..offset + take].to_vec(),
+                });
+                batch_bytes += take;
+                offset += take;
+            }
+        }
+        if !events.is_empty() {
+            batches.push(Batch { events });
+        }
+        batches
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Framing state machine (protocol.ts:454-530 replicated in byte space)
 // ---------------------------------------------------------------------------

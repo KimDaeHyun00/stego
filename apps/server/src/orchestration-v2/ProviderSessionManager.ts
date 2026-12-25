@@ -908,6 +908,7 @@ export const layerWithOptions = (
             readonly authorizationHeader: string;
           },
           tools: McpProviderSessionTools,
+          cwd: string | undefined,
         ) {
           if (Option.isNone(mcpGateway)) {
             const withheld = tools.servers.filter(
@@ -920,6 +921,7 @@ export const layerWithOptions = (
           }
           return yield* mcpGateway.value.route({
             enabled: yield* mcpGatewayEnabled,
+            cwd,
             providerInstanceId,
             threadId,
             credentialId: credential.providerSessionId,
@@ -941,6 +943,7 @@ export const layerWithOptions = (
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
+        runtimeCwd?: string | null,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
           ? mcpSessions
@@ -980,6 +983,23 @@ export const layerWithOptions = (
                     swarm: undefined,
                   })),
                 );
+                // Reattaching an existing session has no turn policy. Resolve its workspace
+                // only for shared tools, never default to the server process directory.
+                let cwd = runtimeCwd ?? undefined;
+                if (
+                  runtimeCwd === undefined &&
+                  tools.servers.some(
+                    ({ transport }) => transport.type === "stdio" && transport.shared === true,
+                  )
+                ) {
+                  cwd = yield* Effect.gen(function* () {
+                    const thread = yield* projectionStore.getThread(threadId);
+                    if (thread.worktreePath != null) return thread.worktreePath;
+                    if (Option.isNone(projectService)) return undefined;
+                    const project = yield* projectService.value.getById(thread.projectId);
+                    return Option.getOrUndefined(project)?.workspaceRoot;
+                  }).pipe(Effect.orElseSucceed(() => undefined));
+                }
                 const subagent = callerThread.subagent;
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
@@ -1023,6 +1043,7 @@ export const layerWithOptions = (
                           providerInstanceId,
                           existing,
                           tools,
+                          cwd,
                         ),
                       });
                     }).pipe(
@@ -1065,6 +1086,7 @@ export const layerWithOptions = (
                     providerInstanceId,
                     credential.config,
                     tools,
+                    cwd,
                   ),
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
@@ -4003,6 +4025,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                cwd,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;

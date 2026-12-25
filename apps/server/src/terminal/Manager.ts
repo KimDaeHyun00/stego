@@ -135,6 +135,7 @@ const STEADY_SUBPROCESS_SNAPSHOT_EVERY_TICKS = 5;
 const DEFAULT_PROCESS_KILL_GRACE_MS = 1_000;
 const DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS = 32;
 const DEFAULT_COLD_HISTORY_EVICTION_DELAY_MS = 30_000;
+export const DEFAULT_IDLE_PTY_REAP_MS = 30 * 60_000;
 const MAX_PENDING_TERMINAL_METADATA_CHANGES = 256;
 const DEFAULT_OPEN_COLS = 120;
 const DEFAULT_OPEN_ROWS = 30;
@@ -287,6 +288,9 @@ export class TerminalManager extends Context.Service<
 
     /** Releases in-memory history and delta buffers for persisted inactive sessions with no viewers. */
     readonly trimInactiveHistory?: () => Effect.Effect<void>;
+
+    /** Reaps idle running PTYs with no viewers and no active subprocesses while preserving disk history. */
+    readonly reapIdlePtys?: (options?: { readonly minIdleMs?: number }) => Effect.Effect<number>;
   }
 >()("stego/terminal/Manager/TerminalManager") {}
 
@@ -380,6 +384,9 @@ interface TerminalSessionState {
   runtimeUnsetEnv: ReadonlyArray<string>;
   stopOnSettle: boolean;
   startupError: string | null;
+  lastActivityAtMs: number;
+  idleReaped: boolean;
+  idleReapRespawning: boolean;
 }
 
 interface TerminalGrid {
@@ -1983,6 +1990,7 @@ interface TerminalManagerOptions {
   processKillGraceMs?: number;
   maxRetainedInactiveSessions?: number;
   coldHistoryEvictionDelayMs?: number;
+  idlePtyReapMs?: number;
   registerTerminalProcesses?: (input: {
     readonly threadId: string;
     readonly terminalId: string;
@@ -2288,6 +2296,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     options.maxRetainedInactiveSessions ?? DEFAULT_MAX_RETAINED_INACTIVE_SESSIONS;
   const coldHistoryEvictionDelayMs =
     options.coldHistoryEvictionDelayMs ?? DEFAULT_COLD_HISTORY_EVICTION_DELAY_MS;
+  const idlePtyReapMs = options.idlePtyReapMs ?? DEFAULT_IDLE_PTY_REAP_MS;
   const registerTerminalProcesses = options.registerTerminalProcesses ?? (() => Effect.void);
   const unregisterTerminal = options.unregisterTerminal ?? (() => Effect.void);
 
@@ -2532,6 +2541,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const terminalViewers = new Map<string, Map<string, TerminalViewer>>();
   const coldEvictionFibers = new Map<string, Fiber.Fiber<void, never>>();
+  const idleReapFibers = new Map<string, Fiber.Fiber<void, never>>();
   let anonymousViewerCount = 0;
 
   const hasViewers = (sessionKey: string) => (terminalViewers.get(sessionKey)?.size ?? 0) > 0;
@@ -2543,8 +2553,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     fiber.interruptUnsafe();
   };
 
+  const cancelIdleReap = (sessionKey: string) => {
+    const fiber = idleReapFibers.get(sessionKey);
+    if (!fiber) return;
+    idleReapFibers.delete(sessionKey);
+    fiber.interruptUnsafe();
+  };
+
   const retainViewer = (sessionKey: string, viewerId: string, grid: TerminalGrid | null) => {
     cancelColdEviction(sessionKey);
+    cancelIdleReap(sessionKey);
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
       viewers = new Map();
@@ -2623,6 +2641,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     yield* resizePtyProcess(session, process, cols, rows);
     session.cols = cols;
     session.rows = rows;
+    session.lastActivityAtMs = clock.currentTimeMillisUnsafe();
     session.updatedAt = yield* nowIso;
     const eventStamp = advanceEventSequence(session);
     yield* publishEvent({
@@ -3105,6 +3124,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     !session.historyEvicted &&
     !hasViewers(toSessionKey(session.threadId, session.terminalId));
 
+  const canReapIdlePty = (session: TerminalSessionState, nowMs: number, minIdleMs: number) =>
+    session.status === "running" &&
+    session.process !== null &&
+    Number.isInteger(session.pid) &&
+    !reservedSessions.has(session) &&
+    !session.hasRunningSubprocess &&
+    !hasViewers(toSessionKey(session.threadId, session.terminalId)) &&
+    nowMs - session.lastActivityAtMs >= minIdleMs;
+
   const evictColdSessionHistory = Effect.fn("terminal.evictColdSessionHistory")(function* (
     threadId: string,
     terminalId: string,
@@ -3202,6 +3230,203 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
   });
 
+  const reapIdleSession = Effect.fn("terminal.reapIdleSession")(function* (
+    threadId: string,
+    terminalId: string,
+    expectedSession: TerminalSessionState,
+    minIdleMs: number,
+  ): Effect.fn.Return<boolean> {
+    const sessionKey = toSessionKey(threadId, terminalId);
+    return yield* withThreadLock(
+      threadId,
+      Effect.gen(function* () {
+        const current = yield* getSession(threadId, terminalId);
+        if (Option.isNone(current)) return false;
+        const session = current.value;
+        if (session !== expectedSession) return false;
+        const nowMs = clock.currentTimeMillisUnsafe();
+        if (!canReapIdlePty(session, nowMs, minIdleMs)) return false;
+        const pid = session.pid;
+        const process = session.process;
+        if (pid === null || process === null) return false;
+
+        const markBeforeInspect = terminalActivityMark(session);
+        const { inspector } = yield* acquireSubprocessInspector(
+          platform === "win32" ? CLOSE_IDLE_QUERY_TIMEOUT.win32 : CLOSE_IDLE_QUERY_TIMEOUT.posix,
+        );
+        if (Result.isFailure(inspector)) return false;
+        const inspectResult = yield* inspector.success(pid, session.shell).pipe(Effect.option);
+        if (Option.isNone(inspectResult)) return false;
+        if (inspectResult.value.hasRunningSubprocess) {
+          session.hasRunningSubprocess = true;
+          session.childCommandLabel = inspectResult.value.childCommand;
+          session.lastActivityAtMs = clock.currentTimeMillisUnsafe();
+          return false;
+        }
+
+        const nowAfterInspect = clock.currentTimeMillisUnsafe();
+        if (
+          session.process !== process ||
+          session.pid !== pid ||
+          terminalActivityMark(session) !== markBeforeInspect ||
+          !canReapIdlePty(session, nowAfterInspect, minIdleMs)
+        ) {
+          return false;
+        }
+
+        cancelIdleReap(sessionKey);
+        // Always persist history to disk before reaping (deleteHistory: false).
+        if (
+          !session.historyEvicted &&
+          !session.history.isEmpty() &&
+          !session.history.isPersistedAt(persistedHistory.get(session.history)) &&
+          !closedHistories.has(session.history)
+        ) {
+          yield* persistHistory(threadId, terminalId, session.history);
+        } else {
+          yield* flushPersist(threadId, terminalId);
+        }
+
+        const reapedSequence = yield* modifyManagerState((state) => {
+          const live = state.sessions.get(sessionKey);
+          if (
+            live !== session ||
+            session.process !== process ||
+            session.pid !== pid ||
+            session.status !== "running" ||
+            hasViewers(sessionKey) ||
+            session.hasRunningSubprocess
+          ) {
+            return [Option.none<number>(), state] as const;
+          }
+          cleanupProcessHandles(session);
+          session.process = null;
+          releasePaste(process);
+          session.pid = null;
+          session.hasRunningSubprocess = false;
+          session.childCommandLabel = null;
+          session.status = "exited";
+          session.idleReaped = true;
+          session.idleReapRespawning = false;
+          session.exitCode = null;
+          session.exitSignal = null;
+          session.pendingHistoryControlSequence = "";
+          session.pendingProcessEvents = [];
+          session.pendingProcessEventIndex = 0;
+          session.processEventDrainRunning = false;
+          const eventStamp = advanceEventSequence(session);
+          return [Option.some(eventStamp.sequence), state] as const;
+        });
+
+        if (Option.isNone(reapedSequence)) return false;
+
+        yield* clearKillFiber(process);
+        yield* unregisterTerminal({ threadId, terminalId });
+        yield* startKillEscalation(process, threadId, terminalId);
+        yield* publishEvent({
+          type: "exited",
+          threadId,
+          terminalId,
+          sequence: reapedSequence.value,
+          exitCode: null,
+          exitSignal: null,
+        });
+        yield* evictInactiveSessionsIfNeeded();
+        yield* scheduleColdEvictionIfEligible(threadId, terminalId);
+        return true;
+      }),
+    );
+  });
+
+  const scheduleIdleReap: (
+    session: TerminalSessionState,
+    minDelayMs?: number,
+  ) => Effect.Effect<void> = Effect.fnUntraced(function* (
+    session: TerminalSessionState,
+    minDelayMs = 0,
+  ) {
+    if (!(idlePtyReapMs > 0 && Number.isFinite(idlePtyReapMs))) return;
+    const sessionKey = toSessionKey(session.threadId, session.terminalId);
+    if (
+      session.status !== "running" ||
+      session.process === null ||
+      session.hasRunningSubprocess ||
+      hasViewers(sessionKey)
+    ) {
+      return;
+    }
+    cancelIdleReap(sessionKey);
+    const nowMs = clock.currentTimeMillisUnsafe();
+    const remainingMs = Math.max(minDelayMs, session.lastActivityAtMs + idlePtyReapMs - nowMs);
+    let registeredFiber: Fiber.Fiber<void, never> | undefined;
+    const fiber = yield* Effect.gen(function* () {
+      if (remainingMs > 0) {
+        yield* Effect.sleep(Duration.millis(remainingMs));
+      }
+      if (registeredFiber !== undefined && idleReapFibers.get(sessionKey) === registeredFiber) {
+        idleReapFibers.delete(sessionKey);
+      }
+      if (
+        session.status !== "running" ||
+        session.process === null ||
+        session.hasRunningSubprocess ||
+        hasViewers(sessionKey)
+      ) {
+        return;
+      }
+      const wakeNowMs = clock.currentTimeMillisUnsafe();
+      if (wakeNowMs - session.lastActivityAtMs < idlePtyReapMs) {
+        yield* scheduleIdleReap(session);
+        return;
+      }
+      const reaped = yield* reapIdleSession(
+        session.threadId,
+        session.terminalId,
+        session,
+        idlePtyReapMs,
+      );
+      if (
+        !reaped &&
+        session.status === "running" &&
+        session.process !== null &&
+        !session.hasRunningSubprocess &&
+        !hasViewers(sessionKey)
+      ) {
+        yield* scheduleIdleReap(session, idlePtyReapMs);
+      }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (registeredFiber !== undefined && idleReapFibers.get(sessionKey) === registeredFiber) {
+            idleReapFibers.delete(sessionKey);
+          }
+        }),
+      ),
+      Effect.ignoreCause({ log: true }),
+      Effect.forkIn(workerScope),
+    );
+    registeredFiber = fiber;
+    if (fiber.pollUnsafe() === undefined) {
+      idleReapFibers.set(sessionKey, fiber);
+    }
+  });
+
+  const scheduleIdleReapIfEligible = Effect.fnUntraced(function* (
+    threadId: string,
+    terminalId: string,
+  ) {
+    const session = yield* getSession(threadId, terminalId);
+    if (
+      Option.isSome(session) &&
+      session.value.status === "running" &&
+      session.value.process !== null &&
+      !session.value.hasRunningSubprocess &&
+      !hasViewers(toSessionKey(threadId, terminalId))
+    ) {
+      yield* scheduleIdleReap(session.value);
+    }
+  });
+
   const restoreEvictedHistory = Effect.fn("terminal.restoreEvictedHistory")(function* (
     session: TerminalSessionState,
   ) {
@@ -3279,6 +3504,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
 
         if (nextEvent.type === "output") {
+          session.lastActivityAtMs = clock.currentTimeMillisUnsafe();
           const sanitized = sanitizeTerminalHistoryChunk(
             session.pendingHistoryControlSequence,
             nextEvent.data,
@@ -3306,6 +3532,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         }
 
         const process = session.process;
+        cancelIdleReap(toSessionKey(session.threadId, session.terminalId));
         cleanupProcessHandles(session);
         session.process = null;
         releasePaste(process);
@@ -3313,6 +3540,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         session.hasRunningSubprocess = false;
         session.childCommandLabel = null;
         session.status = "exited";
+        session.idleReaped = false;
+        session.idleReapRespawning = false;
         session.pendingHistoryControlSequence = "";
         session.pendingProcessEvents = [];
         session.pendingProcessEventIndex = 0;
@@ -3380,6 +3609,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const updatedAt = yield* nowIso;
     yield* modifyManagerState((state) => {
+      cancelIdleReap(toSessionKey(session.threadId, session.terminalId));
       cleanupProcessHandles(session);
       session.process = null;
       releasePaste(process);
@@ -3387,6 +3617,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       session.hasRunningSubprocess = false;
       session.childCommandLabel = null;
       session.status = "exited";
+      session.idleReaped = false;
+      session.idleReapRespawning = false;
       session.pendingHistoryControlSequence = "";
       session.pendingProcessEvents = [];
       session.pendingProcessEventIndex = 0;
@@ -3530,8 +3762,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     const startingAt = yield* nowIso;
     yield* modifyManagerState((state) => {
-      cancelColdEviction(toSessionKey(session.threadId, session.terminalId));
+      const sessionKey = toSessionKey(session.threadId, session.terminalId);
+      cancelColdEviction(sessionKey);
+      cancelIdleReap(sessionKey);
       session.status = "starting";
+      session.idleReaped = false;
+      session.idleReapRespawning = false;
+      session.lastActivityAtMs = clock.currentTimeMillisUnsafe();
       session.historyEvicted = false;
       session.startupError = null;
       session.shell = null;
@@ -3624,6 +3861,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               session.shell = spawnResult.shell;
               session.pid = processPid;
               session.status = "running";
+              session.idleReaped = false;
+              session.idleReapRespawning = false;
+              session.lastActivityAtMs = clock.currentTimeMillisUnsafe();
               // onExit may replay an exit immediately; accept it before subscribing.
               session.unsubscribeData = spawnResult.process.onData((data) => {
                 if (!enqueueProcessEvent(session, processPid, { type: "output", data })) {
@@ -3653,6 +3893,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             eventsActivated = true;
             sessionStarted.openUnsafe();
             if (session.processEventDrainRunning) runFork(drainProcessEvents(session, processPid));
+            yield* scheduleIdleReap(session);
           }),
         ),
       ),
@@ -3715,6 +3956,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) {
     const key = toSessionKey(threadId, terminalId);
     cancelColdEviction(key);
+    cancelIdleReap(key);
     const session = yield* getSession(threadId, terminalId);
     const closedEventSequence = Option.isSome(session) ? session.value.eventSequence + 1 : 0;
 
@@ -3871,6 +4113,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
         liveSession.value.hasRunningSubprocess = next.hasRunningSubprocess;
         liveSession.value.childCommandLabel = nextChildLabel;
+        liveSession.value.lastActivityAtMs = clock.currentTimeMillisUnsafe();
         const eventStamp = advanceEventSequence(liveSession.value);
         // Only this poll's own event may advance the mark without waking it.
         mark += 1;
@@ -3890,6 +4133,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
       if (Option.isSome(event)) {
         yield* publishEvent(event.value);
+        if (next.hasRunningSubprocess) {
+          cancelIdleReap(toSessionKey(session.threadId, session.terminalId));
+        } else {
+          yield* scheduleIdleReapIfEligible(session.threadId, session.terminalId);
+        }
       }
 
       const processKey = next.hasRunningSubprocess
@@ -3949,6 +4197,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
+      for (const fiber of idleReapFibers.values()) fiber.interruptUnsafe();
+      idleReapFibers.clear();
       const [sessions, pendingKills] = yield* modifyManagerState(
         (state) =>
           [
@@ -4061,6 +4311,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
+        lastActivityAtMs: clock.currentTimeMillisUnsafe(),
+        idleReaped: false,
+        idleReapRespawning: false,
       };
 
       const createdSession = session;
@@ -4126,14 +4379,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.worktreePath = nextWorktreePath;
-      liveSession.history.clear();
-      liveSession.historyEvicted = false;
-      liveSession.pendingHistoryControlSequence = "";
-      liveSession.pendingProcessEvents = [];
-      liveSession.pendingProcessEventIndex = 0;
-      liveSession.processEventDrainRunning = false;
-      resetSessionGeneration(liveSession);
-      yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
+      if (liveSession.idleReaped) {
+        // Reopening an idle-reaped session preserves its on-disk history for transparent recovery.
+        yield* restoreEvictedHistory(liveSession);
+        liveSession.idleReaped = false;
+        liveSession.idleReapRespawning = false;
+      } else {
+        liveSession.history.clear();
+        liveSession.historyEvicted = false;
+        liveSession.pendingHistoryControlSequence = "";
+        liveSession.pendingProcessEvents = [];
+        liveSession.pendingProcessEventIndex = 0;
+        liveSession.processEventDrainRunning = false;
+        resetSessionGeneration(liveSession);
+        yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
+      }
     }
 
     if (!liveSession.process) {
@@ -4190,6 +4450,53 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return session.shell;
   });
 
+  const respawnIdleReapedSession = Effect.fn("terminal.respawnIdleReapedSession")(function* (
+    session: TerminalSessionState,
+    targetCols: number,
+    targetRows: number,
+  ) {
+    yield* withThreadLock(
+      session.threadId,
+      Effect.gen(function* () {
+        const current = yield* getSession(session.threadId, session.terminalId);
+        if (
+          Option.isNone(current) ||
+          current.value !== session ||
+          session.process !== null ||
+          session.status !== "exited" ||
+          !session.idleReaped
+        ) {
+          return;
+        }
+        yield* assertValidCwd(session.cwd);
+        yield* restoreEvictedHistory(session);
+        const shared = sharedViewerGrid(toSessionKey(session.threadId, session.terminalId));
+        const cols = shared?.cols ?? targetCols;
+        const rows = shared?.rows ?? targetRows;
+        yield* withWorkspaceLease(
+          path.resolve(session.worktreePath ?? session.cwd),
+          startSession(
+            session,
+            {
+              cwd: session.cwd,
+              worktreePath: session.worktreePath,
+              cols,
+              rows,
+            },
+            "started",
+          ),
+        );
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            session.idleReapRespawning = false;
+          }),
+        ),
+        Effect.ignoreCause({ log: true }),
+      ),
+    );
+  });
+
   const openOrAttachForStream = Effect.fnUntraced(function* (requestedInput: TerminalAttachInput) {
     const terminalId = requestedInput.terminalId;
     const input = withSharedGrid(toSessionKey(requestedInput.threadId, terminalId), requestedInput);
@@ -4219,6 +4526,21 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const session = existing.value;
     const targetCols = input.cols ?? session.cols;
     const targetRows = input.rows ?? session.rows;
+
+    // Idle-reaped sessions immediately show preserved disk history, then transparently respawn
+    // the shell asynchronously so returning to an idle terminal feels seamless.
+    if (session.idleReaped && session.status === "exited" && !session.process) {
+      if (!input.resume && input.stopOnSettle !== undefined) {
+        session.stopOnSettle = input.stopOnSettle;
+      }
+      yield* restoreEvictedHistory(session);
+      const initial = snapshotForAttach(session, input);
+      if (!session.idleReapRespawning) {
+        session.idleReapRespawning = true;
+        runFork(respawnIdleReapedSession(session, targetCols, targetRows));
+      }
+      return initial;
+    }
 
     if (!input.resume && !session.process && input.cwd && input.restartIfNotRunning === true) {
       const resolvedInput = yield* resolveLaunchInputEnvironment({
@@ -4389,7 +4711,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             applySharedGrid(input.threadId, input.terminalId).pipe(
               Effect.andThen(
                 !hasViewers(sessionKey)
-                  ? scheduleColdEvictionIfEligible(input.threadId, input.terminalId)
+                  ? scheduleColdEvictionIfEligible(input.threadId, input.terminalId).pipe(
+                      Effect.andThen(scheduleIdleReapIfEligible(input.threadId, input.terminalId)),
+                    )
                   : Effect.void,
               ),
             ),
@@ -4630,6 +4954,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       Effect.try({
         try: () => {
           session.inputCount += 1;
+          session.lastActivityAtMs = clock.currentTimeMillisUnsafe();
           process.write(PtyAdapter.ptyInput(data, binary));
         },
         catch: writeError,
@@ -5011,6 +5336,29 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
 
+  const reapIdlePtys: NonNullable<TerminalManager["Service"]["reapIdlePtys"]> = Effect.fn(
+    "terminal.reapIdlePtys",
+  )(function* (reapOptions) {
+    const minIdleMs = Math.max(0, reapOptions?.minIdleMs ?? idlePtyReapMs);
+    const nowMs = clock.currentTimeMillisUnsafe();
+    const state = yield* readManagerState;
+    const candidates = [...state.sessions.values()].filter((session) =>
+      canReapIdlePty(session, nowMs, minIdleMs),
+    );
+    if (candidates.length === 0) return 0;
+    let reaped = 0;
+    for (const candidate of candidates) {
+      const didReap = yield* reapIdleSession(
+        candidate.threadId,
+        candidate.terminalId,
+        candidate,
+        minIdleMs,
+      );
+      if (didReap) reaped += 1;
+    }
+    return reaped;
+  });
+
   return TerminalManager.of({
     open,
     getShell,
@@ -5030,6 +5378,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     listMetadata,
     subscribeMetadata,
     trimInactiveHistory,
+    reapIdlePtys,
   });
 });
 

@@ -3341,4 +3341,214 @@ it.layer(
       expect(metadata).toHaveLength(32);
     }),
   );
+
+  it.effect(
+    "auto-reaps an idle PTY after 30 minutes with disk history preserved and transparently restores on revisit",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { join } = yield* Path.Path;
+        const persistedWrites = yield* Queue.unbounded<string>();
+        const ptyAdapter = new FakePtyAdapter();
+        const { manager, logsDir } = yield* createManager(50, {
+          ptyAdapter,
+          processKillGraceMs: 0,
+          subprocessInspector: () =>
+            Effect.succeed({ hasRunningSubprocess: false, childCommand: null, processIds: [] }),
+        }).pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            writeFileString: (file, data, options) =>
+              fs
+                .writeFileString(file, data, options)
+                .pipe(Effect.tap(() => Queue.offer(persistedWrites, data))),
+          }),
+        );
+
+        const outputSeen = yield* Deferred.make<void>();
+        const exitedSeen = yield* Deferred.make<void>();
+        const stopEvents = yield* manager.subscribe((event) => {
+          if (event.type === "output" && event.terminalId === DEFAULT_TERMINAL_ID) {
+            return Deferred.succeed(outputSeen, undefined).pipe(Effect.asVoid);
+          }
+          if (event.type === "exited" && event.terminalId === DEFAULT_TERMINAL_ID) {
+            return Deferred.succeed(exitedSeen, undefined).pipe(Effect.asVoid);
+          }
+          return Effect.void;
+        });
+        yield* Effect.addFinalizer(() => Effect.sync(stopEvents));
+
+        const input = openInput();
+        yield* manager.open(input);
+        const firstProcess = ptyAdapter.processes[0]!;
+        firstProcess.emitData("preserved-idle-history\r\n");
+        yield* Deferred.await(outputSeen);
+        yield* TestClock.adjust("250 millis");
+        yield* Queue.take(persistedWrites);
+
+        // Just before 30 minutes the idle PTY must remain alive.
+        yield* TestClock.adjust("29 minutes");
+        yield* TestClock.adjust("59 seconds");
+        expect(firstProcess.killed).toBe(false);
+
+        // At 30 minutes the idle PTY is reaped automatically while preserving disk history.
+        yield* TestClock.adjust("1 second");
+        yield* Deferred.await(exitedSeen);
+        expect(firstProcess.killed).toBe(true);
+        const historyFile = join(logsDir, `terminal_${Base64Url.encode("thread-1")}.log`);
+        expect(yield* fs.readFileString(historyFile)).toBe("preserved-idle-history\r\n");
+
+        // Let cold history eviction clear in-memory buffers too (30s after exit).
+        yield* TestClock.adjust("30 seconds");
+
+        // Revisiting via attachStream(resume: true) immediately shows preserved disk history
+        // and asynchronously respawns a fresh shell with history intact.
+        const attachEvents = yield* Ref.make<ReadonlyArray<TerminalAttachStreamEvent>>([]);
+        const respawnedRunning = yield* Deferred.make<TerminalAttachStreamEvent>();
+        const stopAttach = yield* manager.attachStream(
+          { ...input, resume: true },
+          (event) =>
+            Ref.update(attachEvents, (events) => [...events, event]).pipe(
+              Effect.andThen(
+                event.type === "snapshot" && event.snapshot.status === "running"
+                  ? Deferred.succeed(respawnedRunning, event).pipe(Effect.asVoid)
+                  : Effect.void,
+              ),
+            ),
+          undefined,
+          "viewer-return",
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(stopAttach));
+
+        const initialEvents = yield* Ref.get(attachEvents);
+        expect(initialEvents[0]).toMatchObject({
+          type: "snapshot",
+          snapshot: {
+            status: "exited",
+            history: "preserved-idle-history\r\n",
+          },
+        });
+
+        const restored = yield* Deferred.await(respawnedRunning);
+        expect(restored).toMatchObject({
+          type: "snapshot",
+          snapshot: {
+            status: "running",
+            history: "preserved-idle-history\r\n",
+          },
+        });
+        expect(ptyAdapter.spawnInputs).toHaveLength(2);
+        ptyAdapter.processes[1]?.emitExit({ exitCode: 0, signal: 0 });
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("never reaps running PTYs that have attached viewers or active subprocesses", () =>
+    Effect.gen(function* () {
+      let activeSubprocess = true;
+      const ptyAdapter = new FakePtyAdapter();
+      const { manager } = yield* createManager(50, {
+        ptyAdapter,
+        processKillGraceMs: 0,
+        subprocessInspector: (pid) =>
+          Effect.succeed({
+            hasRunningSubprocess: pid === ptyAdapter.processes[1]?.pid && activeSubprocess,
+            childCommand:
+              pid === ptyAdapter.processes[1]?.pid && activeSubprocess ? "vitest" : null,
+            processIds: pid === ptyAdapter.processes[1]?.pid && activeSubprocess ? [999] : [],
+          }),
+      });
+
+      yield* manager.open(openInput({ terminalId: "term-viewed" }));
+      yield* manager.open(openInput({ terminalId: "term-busy" }));
+
+      const stopViewer = yield* manager.attachStream(
+        { threadId: "thread-1", terminalId: "term-viewed", resume: true },
+        () => Effect.void,
+        undefined,
+        "viewer-1",
+      );
+
+      // Advance well past 30 minutes: both viewed and subprocess-busy terminals stay running.
+      yield* TestClock.adjust("45 minutes");
+      expect(ptyAdapter.processes[0]!.killed).toBe(false);
+      expect(ptyAdapter.processes[1]!.killed).toBe(false);
+      expect(yield* manager.reapIdlePtys!({ minIdleMs: 5 * 60_000 })).toBe(0);
+
+      // Once the viewer detaches, term-viewed becomes eligible and reaps after idle threshold.
+      stopViewer();
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      expect(ptyAdapter.processes[0]!.killed).toBe(true);
+      expect(ptyAdapter.processes[1]!.killed).toBe(false);
+
+      // Once the subprocess ends and 30 minutes pass, term-busy is also eligible.
+      activeSubprocess = false;
+      yield* TestClock.adjust("35 minutes");
+      expect(ptyAdapter.processes[1]!.killed).toBe(true);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "reapIdlePtys(minIdleMs) reaps only eligible idle running PTYs and open() preserves their disk history",
+    () =>
+      Effect.gen(function* () {
+        const ptyAdapter = new FakePtyAdapter();
+        const { manager } = yield* createManager(50, {
+          ptyAdapter,
+          processKillGraceMs: 0,
+          subprocessInspector: (pid) =>
+            Effect.succeed({
+              hasRunningSubprocess: pid === ptyAdapter.processes[2]?.pid,
+              childCommand: pid === ptyAdapter.processes[2]?.pid ? "cargo" : null,
+              processIds: pid === ptyAdapter.processes[2]?.pid ? [888] : [],
+            }),
+        });
+
+        const oldOutput = yield* Deferred.make<void>();
+        const stopSub = yield* manager.subscribe((event) =>
+          event.type === "output" && event.terminalId === "term-old"
+            ? Deferred.succeed(oldOutput, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(stopSub));
+
+        // 0: idle old (will be 6 min idle)
+        yield* manager.open(openInput({ terminalId: "term-old" }));
+        ptyAdapter.processes[0]!.emitData("old-session-log\r\n");
+        yield* Deferred.await(oldOutput);
+        // 1: viewed (will be 6 min idle, has viewer)
+        yield* manager.open(openInput({ terminalId: "term-viewed" }));
+        const stopViewer = yield* manager.attachStream(
+          { threadId: "thread-1", terminalId: "term-viewed", resume: true },
+          () => Effect.void,
+          undefined,
+          "viewer-stay",
+        );
+        yield* Effect.addFinalizer(() => Effect.sync(stopViewer));
+        // 2: busy subprocess (will be 6 min idle, has running subprocess)
+        yield* manager.open(openInput({ terminalId: "term-busy" }));
+        // 3: fresh (will be 2 min idle)
+        yield* TestClock.adjust("4 minutes");
+        yield* manager.open(openInput({ terminalId: "term-fresh" }));
+        yield* TestClock.adjust("2 minutes");
+
+        // Aggressive memory-pressure reap with 5-minute threshold reaps only term-old.
+        const reaped = yield* manager.reapIdlePtys!({ minIdleMs: 5 * 60_000 });
+        expect(reaped).toBe(1);
+        yield* Effect.yieldNow;
+        expect(ptyAdapter.processes[0]!.killed).toBe(true);
+        expect(ptyAdapter.processes[1]!.killed).toBe(false);
+        expect(ptyAdapter.processes[2]!.killed).toBe(false);
+        expect(ptyAdapter.processes[3]!.killed).toBe(false);
+
+        // Reopening an idle-reaped session via open() preserves its history and spawns cleanly.
+        const reopened = yield* manager.open(openInput({ terminalId: "term-old" }));
+        expect(reopened.status).toBe("running");
+        expect(reopened.history).toBe("old-session-log\r\n");
+
+        for (const process of ptyAdapter.processes) {
+          if (!process.killed) process.emitExit({ exitCode: 0, signal: 0 });
+        }
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
 });

@@ -214,12 +214,15 @@ const makeSweep = Effect.gen(function* () {
         resetAtMs: providerResetAtMs,
       });
     }
+    const alreadyFailed = (id: ProviderInstanceId) =>
+      thread.previousFailoverInstances?.includes(id) === true;
     const resolvePool = (targetPoolId: ProviderPoolId) =>
       poolService.value.resolveInstance({ poolId: targetPoolId, threadId: thread.id }).pipe(
-        Effect.map((selection) => ({
-          type: "resolved" as const,
-          instanceId: selection.instanceId,
-        })),
+        Effect.map((selection): PoolFailoverResolution =>
+          alreadyFailed(selection.instanceId)
+            ? { type: "exhausted", nextAvailableAtMs: null }
+            : { type: "resolved", instanceId: selection.instanceId },
+        ),
         Effect.catchTags({
           PoolExhausted: (error: PooldClient.PoolExhausted) =>
             Effect.succeed({
@@ -310,7 +313,11 @@ const makeSweep = Effect.gen(function* () {
               poolId: hop.poolId,
             };
       }
-      if (hop.instanceId === undefined || hop.instanceId === currentInstanceId) {
+      if (
+        hop.instanceId === undefined ||
+        hop.instanceId === currentInstanceId ||
+        alreadyFailed(hop.instanceId)
+      ) {
         return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
       }
       const adapters = yield* Effect.serviceOption(

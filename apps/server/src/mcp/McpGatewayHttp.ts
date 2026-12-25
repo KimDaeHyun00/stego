@@ -2,7 +2,15 @@
 // Only the bytes pass through, never Stego's schemas, so foreign payloads and SSE reach the agent
 // as the upstream sent them. The session's T3 bearer stops here; the upstream's own token is
 // added here and goes nowhere else.
-import { mcpServerVariableRecord, type ThreadId } from "@stego-dev/contracts";
+import {
+  type BotId,
+  mcpServerVariableRecord,
+  type ProjectId,
+  type ServerSettings as ServerSettingsContract,
+  type ThreadId,
+  type ThreadToolOverrides,
+} from "@stego-dev/contracts";
+import { isMcpServerBotRestricted } from "@stego-dev/shared/mcpBotAccess";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -24,8 +32,11 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
+import { REFERENCE } from "./mcpEnvironmentReferences.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 import * as McpSignInNotices from "./McpSignInNotices.ts";
+import { resolveAgentTools } from "./resolveAgentTools.ts";
+import * as SharedStdioMcpPool from "./SharedStdioMcpPool.ts";
 
 /** JSON-RPC requests are small; a body past this is not one an MCP client sends. */
 const MAX_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -87,6 +98,70 @@ const isHandshake = (body: Uint8Array) => {
   return Option.isSome(message) && ["initialize", "server/discover"].includes(message.value.method);
 };
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const fillsTemplate = (template: string, value: string) => {
+  if (!template.includes("${")) return template === value;
+  const names: Array<string> = [];
+  let pattern = "^";
+  let last = 0;
+  for (const match of template.matchAll(REFERENCE)) {
+    pattern += escapeRegExp(template.slice(last, match.index));
+    const seen = names.indexOf(match[1]!);
+    if (seen === -1) names.push(match[1]!);
+    pattern += seen === -1 ? "([\\s\\S]*?)" : `\\${seen + 1}`;
+    last = match.index + match[0].length;
+  }
+  return new RegExp(`${pattern}${escapeRegExp(template.slice(last))}$`).test(value);
+};
+
+const expandsTo = (configured: unknown, routed: unknown): boolean => {
+  if (typeof configured === "string") {
+    return typeof routed === "string" && fillsTemplate(configured, routed);
+  }
+  if (Array.isArray(configured)) {
+    return (
+      Array.isArray(routed) &&
+      configured.length === routed.length &&
+      configured.every((entry, index) => expandsTo(entry, routed[index]))
+    );
+  }
+  if (configured !== null && typeof configured === "object") {
+    if (routed === null || typeof routed !== "object" || Array.isArray(routed)) return false;
+    const left = configured as Record<string, unknown>;
+    const right = routed as Record<string, unknown>;
+    const keys = Object.keys(left).filter((key) => left[key] !== undefined);
+    return (
+      keys.length === Object.keys(right).filter((key) => right[key] !== undefined).length &&
+      keys.every((key) => expandsTo(left[key], right[key]))
+    );
+  }
+  return configured === routed;
+};
+
+const sharedStdioStillAllows = (
+  currentSettings: ServerSettingsContract,
+  thread: {
+    readonly projectId: ProjectId | null;
+    readonly toolOverrides?: ThreadToolOverrides | undefined;
+    readonly botId?: BotId | undefined;
+  } | null,
+  upstream: McpGateway.McpGatewaySharedStdioUpstream,
+): boolean => {
+  if (thread === null) return false;
+  const server = resolveAgentTools(
+    currentSettings,
+    thread.projectId,
+    thread.toolOverrides,
+    thread.botId,
+  ).servers.find((candidate) => candidate.name === upstream.name);
+  if (server?.transport.type !== "stdio") return false;
+  const restricted = isMcpServerBotRestricted(server.allowedBots);
+  if (restricted !== (upstream.botRestricted === true)) return false;
+  if (!SharedStdioMcpPool.isEligibleForSharedStdioPool(server)) return false;
+  return expandsTo(server.transport, upstream.transport);
+};
+
 const makeHandler = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
@@ -94,18 +169,19 @@ const makeHandler = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const client = yield* HttpClient.HttpClient;
+  const sharedStdioPool = yield* Effect.serviceOption(SharedStdioMcpPool.SharedStdioMcpPool);
 
   /**
    * Whether current settings still give the thread this server at the routed address. Routes are
    * recorded when a session is prepared; settings or the thread's switches may have changed since.
    */
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
-    function* (threadId: ThreadId, upstream: McpGateway.McpGatewayUpstream) {
-      return gatewayStillAllows(
-        yield* settings.getSettings,
-        yield* projections.getThreadShell(threadId),
-        upstream,
-      );
+    function* (threadId: ThreadId, route: McpGateway.McpGatewayRoute) {
+      const currentSettings = yield* settings.getSettings;
+      const thread = yield* projections.getThreadShell(threadId);
+      return route.kind === "shared-stdio"
+        ? sharedStdioStillAllows(currentSettings, thread, route.upstream)
+        : gatewayStillAllows(currentSettings, thread, route.upstream);
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
@@ -146,8 +222,7 @@ const makeHandler = Effect.gen(function* () {
       );
     }
     const route = yield* gateway.upstream(scope, name);
-    const allowed =
-      route !== undefined && (yield* stillAllowed(scope.thread.threadId, route.upstream));
+    const allowed = route !== undefined && (yield* stillAllowed(scope.thread.threadId, route));
     if (route === undefined || !allowed) {
       yield* Effect.logWarning("mcp-gateway.refused", {
         threadId: scope.thread.threadId,
@@ -156,6 +231,66 @@ const makeHandler = Effect.gen(function* () {
       });
       return HttpServerResponse.empty({ status: 404 });
     }
+
+    const revokedResponse = HttpServerResponse.empty({ status: 404 });
+    /** Runs `work` unless the route ends first; undefined when it did. */
+    const whileRouted = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+      Effect.raceFirst(
+        work.pipe(Effect.map((value) => ({ value }))),
+        route.ended.pipe(Effect.as(undefined)),
+      );
+    /**
+     * Authorization as of now, checked right before anything goes upstream: the credential still
+     * resolves to this session, the route is still current, and settings still allow it.
+     */
+    const authorized = Effect.gen(function* () {
+      const current = yield* registry.resolve(bearer);
+      return (
+        current?.thread.providerSessionId === scope.thread.providerSessionId &&
+        current.thread.threadId === scope.thread.threadId &&
+        (yield* route.active) &&
+        (yield* stillAllowed(scope.thread.threadId, route))
+      );
+    });
+
+    if (route.kind === "shared-stdio") {
+      if (method === "GET") {
+        return HttpServerResponse.empty({ status: 405, headers: { allow: "POST, DELETE" } });
+      }
+      if (method === "DELETE") {
+        return HttpServerResponse.empty({ status: 204, headers: { "cache-control": "no-store" } });
+      }
+      const declared = Number(request.headers["content-length"] ?? "0");
+      if (declared > MAX_REQUEST_BYTES) return HttpServerResponse.empty({ status: 413 });
+      const read = yield* readBounded(request).pipe(
+        Effect.asSome,
+        Effect.catchTags({ RequestTooLarge: () => Effect.succeedNone }),
+      );
+      if (Option.isNone(read)) return HttpServerResponse.empty({ status: 413 });
+      if (Option.isNone(sharedStdioPool)) {
+        return refuse(502, "mcp_upstream_unreachable", "The MCP server couldn't be reached.");
+      }
+      if (!(yield* authorized)) return revokedResponse;
+      const relayed = yield* whileRouted(
+        sharedStdioPool.value.sendJsonRpc({
+          cwd: route.upstream.cwd,
+          serverName: route.upstream.name,
+          transport: route.upstream.transport,
+          body: read.value,
+        }),
+      );
+      if (relayed === undefined) return revokedResponse;
+      const result = relayed.value;
+      if (result.kind === "accepted") {
+        return HttpServerResponse.empty({ status: 202, headers: { "cache-control": "no-store" } });
+      }
+      return HttpServerResponse.text(result.body, {
+        status: result.kind === "parse_error" ? 400 : 200,
+        contentType: "application/json",
+        headers: { "cache-control": "no-store" },
+      });
+    }
+
     const { upstream } = route;
 
     // An upstream session belongs to the credential it was created for; an unknown one is
@@ -225,26 +360,6 @@ const makeHandler = Effect.gen(function* () {
         refuse(401, "mcp_sign_in_required", `Sign in to ${name} in Stego, then try again.`),
       ),
     );
-    /**
-     * Authorization as of now, checked right before anything goes upstream: the credential still
-     * resolves to this session, the route is still current, and settings still allow it.
-     */
-    const authorized = Effect.gen(function* () {
-      const current = yield* registry.resolve(bearer);
-      return (
-        current?.thread.providerSessionId === scope.thread.providerSessionId &&
-        current.thread.threadId === scope.thread.threadId &&
-        (yield* route.active) &&
-        (yield* stillAllowed(scope.thread.threadId, upstream))
-      );
-    });
-    const revokedResponse = HttpServerResponse.empty({ status: 404 });
-    /** Runs `work` unless the route ends first; undefined when it did. */
-    const whileRouted = <A, E, R>(work: Effect.Effect<A, E, R>) =>
-      Effect.raceFirst(
-        work.pipe(Effect.map((value) => ({ value }))),
-        route.ended.pipe(Effect.as(undefined)),
-      );
 
     const token = yield* whileRouted(oauth.accessToken(upstream));
     if (token === undefined) return revokedResponse;

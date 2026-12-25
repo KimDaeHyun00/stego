@@ -2473,58 +2473,9 @@ fn run_prov_actor(prov_rx: crossbeam_channel::Receiver<Command>, write_tx: Write
                 let now = now_ms(epoch);
                 match command {
                     Command::ProvOpen { id, session_id, provider, mode, config } => {
-                        let core = match provider.as_str() {
-                            "codex-app-server" => {
-                                if let Some(mode) = mode.as_deref()
-                                    && mode != "semantic"
-                                {
-                                    Err(format!(
-                                        "unsupported codex-app-server ingestion mode: {mode}"
-                                    ))
-                                } else {
-                                    let mut core_config = provcore::ProvcoreConfig::default();
-                                    if let Some(ms) = config.flush_interval_ms {
-                                        core_config.flush_interval_ms = ms;
-                                    }
-                                    if let Some(max) = config.max_message_bytes {
-                                        core_config.max_message_bytes = max;
-                                    }
-                                    if let Some(cap) = config.batch_byte_cap {
-                                        core_config.batch_byte_cap = cap;
-                                    }
-                                    if let Some(cap) = config.batch_event_cap {
-                                        core_config.batch_event_cap = cap;
-                                    }
-                                    Ok(provcore::ProviderMode::codex(core_config))
-                                }
-                            }
-                            "claude-stream-json" => {
-                                if let Some(mode) = mode.as_deref()
-                                    && mode != "reducer"
-                                {
-                                    Err(format!(
-                                        "unsupported claude-stream-json ingestion mode: {mode}"
-                                    ))
-                                } else {
-                                    let mut reducer_config =
-                                        provcore::ClaudeReducerConfig::default();
-                                    if let Some(ms) = config.flush_interval_ms {
-                                        reducer_config.flush_interval_ms = ms;
-                                    }
-                                    if let Some(cap) = config.batch_byte_cap {
-                                        reducer_config.batch_byte_cap = cap;
-                                    }
-                                    if let Some(cap) = config.batch_event_cap {
-                                        reducer_config.batch_event_cap = cap;
-                                    }
-                                    // maxMessageBytes is deliberately not applied: the Claude SDK
-                                    // has no 128MiB line cap, and malformed/oversized lines skip or
-                                    // pass through rather than terminating the protocol.
-                                    Ok(provcore::ProviderMode::claude(reducer_config))
-                                }
-                            }
-                            _ => Err(format!("unsupported provider ingestion kind: {provider}")),
-                        };
+                        let core = crate::prov_process::build_reducer(
+                            &config, Some(&provider), mode.as_deref(),
+                        );
                         let response = match core {
                             Err(message) => Response::Error { id, message },
                             Ok(_) if sessions.contains_key(&session_id) => Response::Error {
@@ -2964,6 +2915,9 @@ where
                                 "prov-process",
                                 "prov-process-stats",
                                 "prov-process-codex",
+                                "provcore_acp",
+                                "provcore_cursor",
+                                "provcore_opencode",
                             ],
                         };
                         if let Some(line) = serialize_response(&response)
@@ -3034,6 +2988,21 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn new_stream_reducers_accept_reducer_mode_only() {
+        let config = ProvConfigWire::default();
+        for provider in ["acp-jsonrpc", "cursor-stream-json", "opencode-stream"] {
+            for mode in [None, Some("reducer"), Some("semantic")] {
+                let result = crate::prov_process::build_reducer(&config, Some(provider), mode);
+                assert_eq!(
+                    result.is_ok(),
+                    mode != Some("semantic"),
+                    "{provider}: {mode:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn existing_ok_response_shape_is_unchanged() {
@@ -3157,6 +3126,9 @@ mod tests {
                 "prov-process",
                 "prov-process-stats",
                 "prov-process-codex",
+                "provcore_acp",
+                "provcore_cursor",
+                "provcore_opencode",
             ],
         })
         .expect("response serializes");
@@ -3166,7 +3138,7 @@ mod tests {
                 "type":"hello",
                 "id":7,
                 "protocolVersion":1,
-                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process","prov-process-stats","prov-process-codex"]
+                "capabilities":["pool","scan","scan-cache","usage","usage-incremental","usage-summary","provcore","prov-process","prov-process-stats","prov-process-codex","provcore_acp","provcore_cursor","provcore_opencode"]
             })
         );
     }

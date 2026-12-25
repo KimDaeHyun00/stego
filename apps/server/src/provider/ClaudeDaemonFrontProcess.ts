@@ -21,6 +21,7 @@ import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as Metrics from "../observability/Metrics.ts";
 import * as PooldClient from "../pool/PooldClient.ts";
+import { supportsProvcoreProcessPlane } from "./provcoreCapabilities.ts";
 
 const STDOUT_HIGH_WATERMARK_BYTES = 64 * 1024;
 const REDUCER_BATCH_BYTE_CAP = 256 * 1024;
@@ -774,9 +775,8 @@ export const layer = Layer.effect(
         // `prov-process-stats` is part of the rollout gate: an older daemon can
         // run the process plane but cannot supply the byte/credit evidence this
         // rollout is meant to measure, so it falls back instead of flying blind.
-        Effect.map(
-          (capabilities) =>
-            capabilities.includes("prov-process") && capabilities.includes("prov-process-stats"),
+        Effect.map((capabilities) =>
+          supportsProvcoreProcessPlane(capabilities, "claude-stream-json"),
         ),
         Effect.catch((error) =>
           Effect.logWarning("Provcore Claude daemon-front process plane unavailable", {

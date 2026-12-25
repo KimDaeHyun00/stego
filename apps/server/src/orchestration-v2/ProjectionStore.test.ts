@@ -8662,6 +8662,42 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${queuedRunId}`;
       yield* assertSummary("Plan limit reached.", "usage_limit");
       yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${cancelledRunId}`;
+      const switched = {
+        ...original,
+        id: RunId.make("run:limit-shell:switched"),
+        ordinal: original.ordinal + 1,
+        providerInstanceId: ProviderInstanceId.make("sibling"),
+        userMessageId: MessageId.make("limit-pool-resume:fixture"),
+        usageLimitContinuationOfRunId: original.id,
+        status: "failed" as const,
+        completedAt: DateTime.add(now, { seconds: 1 }),
+      };
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:switched"),
+        type: "run.created",
+        threadId,
+        runId: switched.id,
+        driver,
+        providerInstanceId: switched.providerInstanceId,
+        occurredAt: now,
+        payload: switched,
+      });
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:switched-error"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...limitItem, id: TurnItemId.make("switched:error"), runId: switched.id },
+      });
+      const afterSwitch = yield* store.getLimitRecoveryCandidates({
+        now,
+        autoResume: true,
+        snooze: false,
+      });
+      assert.deepEqual(afterSwitch.find((row) => row.id === threadId)?.previousFailoverInstances, [
+        providerInstanceId,
+      ]);
+      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${switched.id}`;
       const [originalRow] = yield* sql<{
         payload_json: string;
       }>`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;

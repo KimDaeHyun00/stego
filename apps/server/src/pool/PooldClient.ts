@@ -460,12 +460,19 @@ export interface UsageSubscribeResult {
   readonly subscriptionId: number;
 }
 
+export type ProvcoreProvider =
+  | "codex-app-server"
+  | "claude-stream-json"
+  | "acp-jsonrpc"
+  | "cursor-stream-json"
+  | "opencode-stream";
+
 export interface ProvSpawnInput {
   readonly sessionId: string;
   /** argv[0] is the executable; the daemon applies Node-spawn-like argv, cwd, and env replacement semantics. */
   readonly argv: ReadonlyArray<string>;
-  /** Provider protocol reducer. Absent is the legacy Claude reducer; codex callers must send it explicitly. */
-  readonly provider?: "codex-app-server" | "claude-stream-json";
+  /** Provider protocol reducer. Absent is the legacy Claude reducer; explicit callers name the reducer. */
+  readonly provider?: ProvcoreProvider;
   readonly mode?: "reducer" | "semantic";
   /** Node shell:true parity. In shell mode argv is exactly one already-composed command line. */
   readonly shell?: boolean;
@@ -1002,7 +1009,7 @@ export interface PooldCommandSurface {
   >;
   readonly provOpen: (input: {
     readonly sessionId: string;
-    readonly provider: "codex-app-server" | "claude-stream-json";
+    readonly provider: ProvcoreProvider;
     readonly mode?: "semantic" | "reducer";
     readonly config?: {
       readonly flushIntervalMs?: number;

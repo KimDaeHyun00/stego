@@ -50,6 +50,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as SharedStdioMcpPool from "../mcp/SharedStdioMcpPool.ts";
 import * as MemoryPressureTrimmer from "./MemoryPressureTrimmer.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
@@ -239,7 +240,19 @@ const layerMemoryPressureTrimmerProvided = Layer.unwrap(
         run: () => projectMemory.trimCache,
       });
     }
+    const pool = yield* Effect.serviceOption(SharedStdioMcpPool.SharedStdioMcpPool);
+    if (Option.isSome(pool)) {
+      hooks.push({ name: "shared-stdio-mcp", run: () => pool.value.trimIdle });
+    }
     const terminalManagerOption = yield* Effect.serviceOption(TerminalManager.TerminalManager);
+    const reapIdle = Option.getOrUndefined(terminalManagerOption)?.reapIdlePtys;
+    if (reapIdle !== undefined) {
+      hooks.push({
+        name: "idle-terminals",
+        run: ({ aggressive }) =>
+          aggressive ? reapIdle({ minIdleMs: 5 * 60_000 }).pipe(Effect.asVoid) : Effect.void,
+      });
+    }
     if (
       Option.isSome(terminalManagerOption) &&
       terminalManagerOption.value.trimInactiveHistory !== undefined
