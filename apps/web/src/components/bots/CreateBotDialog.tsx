@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   botComposerDraftKey,
   botComposerParentKey,
@@ -18,6 +19,7 @@ import {
 } from "~/state/bots";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -233,6 +235,17 @@ export function CreateBotDialog({
       });
       if (scheduled._tag !== "Success") unscheduled.push(saved.name);
     }
+    const first = done.values().next().value;
+    if (first !== undefined) {
+      // The reply can arrive before the list, and the bot's page would find nothing.
+      await waitForAtomValue({
+        registry: appAtomRegistry,
+        atom: serverEnvironment.botsLive({ environmentId, input: {} }),
+        predicate: (live) =>
+          live._tag === "Success" && live.value.bots.some((bot) => bot.id === first.id),
+        timeoutMs: 5_000,
+      });
+    }
     setCreating(false);
     if (unscheduled.length > 0) {
       toastManager.add({
@@ -241,7 +254,6 @@ export function CreateBotDialog({
         description: gt`Set a routine in the settings of ${{ bots: unscheduled.join(", ") }}.`,
       });
     }
-    const first = done.values().next().value;
     if (first !== undefined) onCreated(first);
   };
 
