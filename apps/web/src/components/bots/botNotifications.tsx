@@ -75,7 +75,7 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
   // Swarms seen at work in here. The end of any other one is old news.
   const seenAtWork = new Set<string>();
 
-  /** The owner looks at it already: at the task, or at the bot whose page tells of its swarm. */
+  /** The owner looks at it already: at the task, the bot's chat, or the page that tells of its swarm. */
   const viewing = (environmentId: EnvironmentId, { bot, chiefId, target }: Announcement) => {
     const location = router.state.location;
     if (location.pathname !== "/bots") return false;
@@ -89,7 +89,7 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
     if (search.bot === chiefId) return true;
     if (search.bot !== bot.id) return false;
     return "task" in target
-      ? search.task === target.task
+      ? search.swarm === undefined && (search.task ?? target.task) === target.task
       : search.swarm === undefined || search.swarm === target.swarm;
   };
 
