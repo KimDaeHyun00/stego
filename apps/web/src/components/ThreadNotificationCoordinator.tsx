@@ -122,17 +122,35 @@ export function startThreadNotifications(
       openToasts.delete(key);
     }
   };
-  const activeThread = () =>
-    (router.state.matches.at(-1)?.params ?? {}) as {
+  const botOf = (environmentId: EnvironmentId, threadId: ThreadId) =>
+    watched.get(environmentId)?.previous.get(threadId)?.raw.botId;
+  /** On screen already: the thread itself, or the chat of the bot it belongs to. */
+  const isOpened = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    const botId = botOf(environmentId, threadId);
+    const { pathname, search } = router.state.location;
+    if (botId !== undefined && pathname === "/bots") {
+      const page = search as { readonly environment?: string; readonly bot?: string };
+      return page.environment === environmentId && page.bot === botId;
+    }
+    const active = (router.state.matches.at(-1)?.params ?? {}) as {
       environmentId?: EnvironmentId;
       threadId?: ThreadId;
     };
-  const closeOpenedThreadToasts = () => {
-    const { environmentId, threadId } = activeThread();
-    if (environmentId === undefined || threadId === undefined) return;
-    const opened = threadKey({ environmentId, threadId });
-    closeToasts((key) => key === opened);
+    return active.environmentId === environmentId && active.threadId === threadId;
   };
+  const openThread = (environmentId: EnvironmentId, threadId: ThreadId) => {
+    const botId = botOf(environmentId, threadId);
+    void router.navigate(
+      botId === undefined
+        ? { to: "/$environmentId/$threadId", params: { environmentId, threadId } }
+        : { to: "/bots", search: { environment: environmentId, bot: botId } },
+    );
+  };
+  const closeOpenedThreadToasts = () =>
+    closeToasts((key) => {
+      const { environmentId, threadId } = parseThreadKey(key);
+      return isOpened(environmentId, threadId);
+    });
   // A notification shown before the tag filter turned on must not stay on screen. While hiding,
   // one whose thread left the live list (archived) cannot be judged, so it closes too.
   const closeHiddenPending = () => {
@@ -169,7 +187,6 @@ export function startThreadNotifications(
     )
       return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
-    const active = activeThread();
     const title =
       kind === "completion"
         ? m(msg("Thread completed"))
@@ -191,7 +208,7 @@ export function startThreadNotifications(
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      !isOpened(environmentId, thread.id)
     ) {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
@@ -215,13 +232,10 @@ export function startThreadNotifications(
             ),
         },
         actionProps: {
-          children: m(msg("Open thread")),
+          children: state.raw.botId === undefined ? m(msg("Open thread")) : m(msg("Open bot")),
           onClick: () => {
             toastManager.close(toastId);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
-            });
+            openThread(environmentId, thread.id);
           },
         },
       });
@@ -252,10 +266,7 @@ export function startThreadNotifications(
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
-        });
+        openThread(environmentId, thread.id);
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.

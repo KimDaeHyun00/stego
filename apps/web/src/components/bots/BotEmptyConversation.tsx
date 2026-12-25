@@ -8,7 +8,7 @@ import { botComposerDraftKey, getBotDraft, type BotActivity } from "~/state/bots
 import { BotAvatar } from "./BotAvatar";
 import { BotDemoTurn, type DemoTurn } from "./BotDemoTurn";
 import { botToneStyle } from "./BotMessage";
-import { botLine, recipeAskKind, recipeOfBot } from "./botRecipes";
+import { botLine, CHIEF_RECIPE, recipeAskKind, recipeOfBot } from "./botRecipes";
 import { BotStarterRows, type BotStarter } from "./BotStarterRows";
 
 /** A first line, and the steps a bot would take for it. */
@@ -123,7 +123,8 @@ export function BotEmptyConversation({
   const gt = useGT();
   const messages = useMessages();
   const archived = bot.archivedAt !== null;
-  const recipe = recipeOfBot(bot, messages);
+  // A master proposes the team first, also one whose instructions were rewritten.
+  const recipe = recipeOfBot(bot, messages) ?? (bot.role === "chief" ? CHIEF_RECIPE : undefined);
   const line = botLine(bot, messages);
   // A new bot's first task already stands in the composer. The rows are for something else then.
   const [askWaits] = useState(

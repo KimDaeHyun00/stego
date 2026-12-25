@@ -229,7 +229,8 @@ export function BotTurn({
           {receipt}
           {copies ? (
             <MessageActions
-              pinned={activity !== undefined}
+              // Beside what was learned, a button that comes and goes would leave a hole in the row.
+              pinned={activity !== undefined || learned !== null}
               className="absolute -start-1.5 top-full pt-0.5"
             >
               <MessageCopyButton text={text} size="icon-xs" variant="ghost" />

@@ -7,6 +7,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
+import { cn } from "~/lib/utils";
 import {
   botComposerDraftKey,
   botComposerParentKey,
@@ -258,7 +259,12 @@ export function CreateBotDialog({
             }
           : {})}
       >
-        <div className="flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto sm:flex-row">
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col max-sm:overflow-y-auto",
+            template === undefined && "sm:flex-row",
+          )}
+        >
           <div
             className={
               template === undefined

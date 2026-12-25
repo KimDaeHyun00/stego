@@ -217,8 +217,9 @@ function setup() {
   );
   const routeListeners = new Set<() => void>();
   const route = { params: {} as Record<string, string> };
+  const location = { pathname: "/", search: {} as Record<string, string> };
   const router = {
-    state: { matches: [route] },
+    state: { matches: [route], location },
     navigate: state.navigate,
     subscribe: (_event: string, listener: () => void) => {
       routeListeners.add(listener);
@@ -232,6 +233,10 @@ function setup() {
     setEnvironmentIds: (ids: ReadonlyArray<string>) => testRegistry.set(environmentIdsAtom, ids),
     openThread: (environmentId: string, threadId: string) => {
       route.params = { environmentId, threadId };
+      for (const listener of routeListeners) listener();
+    },
+    openBot: (environment: string, bot: string) => {
+      Object.assign(location, { pathname: "/bots", search: { environment, bot } });
       for (const listener of routeListeners) listener();
     },
     changeSettings: () => {
@@ -435,4 +440,41 @@ it("gives each Windows notification for a thread its own tag and closes the prev
     to: "/$environmentId/$threadId",
     params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
   });
+});
+
+it("leads to the chat of a bot that asks, and is quiet about it while that chat is open", async () => {
+  await using app = setup();
+  focused = true;
+  state.inApp = true;
+  state.toast.mockReturnValue("toast");
+  const asks = (requestId: string) => ({
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({
+            ...thread,
+            hasPendingApprovals: requestId !== "",
+            pendingRequestId: requestId,
+          }),
+          botId: "bot",
+        },
+      ],
+    }),
+  });
+  state.shells.set("one", asks(""));
+  app.start();
+  state.shells.set("one", asks("request-1"));
+  expect(state.toast).toHaveBeenCalledOnce();
+  state.toast.mock.calls[0]![0].actionProps.onClick();
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/bots",
+    search: { environment: "one", bot: "bot" },
+  });
+
+  state.closeToast.mockClear();
+  app.openBot("one", "bot");
+  expect(state.closeToast).toHaveBeenCalledWith("toast");
+  state.shells.set("one", asks("request-2"));
+  expect(state.toast).toHaveBeenCalledOnce();
 });
