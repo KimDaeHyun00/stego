@@ -279,6 +279,18 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Start installing browser secret helper build libraries
+        run: |
+          sudo sed -i 's|http://|https://|g' /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
+          # Overlap the install with JS setup. The test step still requires both.
+          (
+            set +e
+            sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config build-essential libwebkit2gtk-4.1-dev
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
@@ -287,12 +299,12 @@ jobs:
       - name: Ensure Electron runtime is installed
         run: vp run --filter @stego-dev/desktop ensure:electron
 
-      - uses: ./.github/actions/setup-apt-mirrors
-
-      - name: Install browser secret helper build libraries
+      - name: Finish installing browser secret helper build libraries
         run: |
-          sudo sed -i 's|http://|https://|g' /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
-          sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config build-essential libwebkit2gtk-4.1-dev
+          for _ in $(seq 600); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 600s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
 
       - name: Test
         run: vp run --parallel --concurrency-limit 4 --filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web' test
