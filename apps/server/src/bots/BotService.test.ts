@@ -26,6 +26,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -1081,6 +1082,7 @@ it.effect("a delegated task carries its lineage, pins the target model, and repl
 
 const makeArchivist = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const service = yield* BotService.BotService;
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const { bot } = yield* service.create(
@@ -1096,7 +1098,7 @@ const makeArchivist = Effect.gen(function* () {
     /** What a bot or another program does behind the owner's back. */
     write: (file: string, text: string) =>
       fs
-        .makeDirectory(`${home}/${file}/..`, { recursive: true })
+        .makeDirectory(path.dirname(`${home}/${file}`), { recursive: true })
         .pipe(Effect.andThen(fs.writeFileString(`${home}/${file}`, text))),
     /** A turn that answers this message, with what the bot asks to keep in it. */
     learn: (
