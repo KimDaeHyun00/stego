@@ -32,7 +32,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BotService from "./BotService.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+import * as BotKnowledge from "./BotKnowledge.ts";
 import { resolveBotModelSelection } from "./botModelSelection.ts";
+import { botIdentity } from "./botPreamble.ts";
 import {
   BOT_SUGGESTION_COLUMNS,
   decodeBotSuggestionRow,
@@ -78,6 +80,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const bots = yield* BotService.BotService;
+  const knowledge = yield* BotKnowledge.BotKnowledge;
   const changeEvents = yield* BotChangeEvents.BotChangeEvents;
   const scheduler = yield* Scheduler.Scheduler;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
@@ -159,7 +162,7 @@ const make = Effect.gen(function* () {
     const history = yield* suggestionHistory(bot.id);
     const modelSelection = yield* resolveBotModelSelection(bot, projects, settingsService);
     const prompt = [
-      `You are ${bot.name}. ${bot.purpose}`,
+      botIdentity({ bot, ...(yield* knowledge.open(bot)) }),
       "",
       buildLookAroundPrompt({
         focus: bot.lookAround.focus,

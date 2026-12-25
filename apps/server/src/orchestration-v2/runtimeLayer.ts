@@ -403,6 +403,7 @@ const layerBotLookAroundProvided = BotLookAroundService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerBotServiceProvided,
+      layerBotKnowledgeProvided,
       BotChangeEvents.layer,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,

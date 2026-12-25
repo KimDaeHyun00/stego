@@ -126,8 +126,10 @@ vi.mock("~/state/query", () => ({
 }));
 
 vi.mock("~/state/entities", () => ({
+  useProject: () => state.project,
   useProjects: () => (state.project === null ? [] : [state.project]),
   useQuietThreadProjection: () => null,
+  useQuietThreadShell: () => null,
   useQuietThreadShells: () => state.shells,
   useThreadShell: () => null,
 }));

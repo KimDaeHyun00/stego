@@ -7,6 +7,7 @@ import {
   BOT_MEMORY_LIMIT,
   BOT_SKILL_LIMIT,
   BOT_SOUL_LIMIT,
+  BOT_SUGGESTION_TITLE_MAX_LENGTH,
   BotError,
   type BotFileKind,
   type BotFileReadInput,
@@ -57,7 +58,7 @@ import {
   splitSkill,
   textForTurn,
 } from "./botLearning.ts";
-import { suggestionTitleKey } from "./botLookAround.ts";
+import { SUGGESTION_GONE, suggestionTitleKey } from "./botLookAround.ts";
 import {
   BOT_SUGGESTION_COLUMNS,
   BotLearnJson,
@@ -177,6 +178,15 @@ const given = (value: string | undefined) => {
   return text === "" ? undefined : text;
 };
 const plainWords = (text: string) => text.normalize("NFKC").replace(/\s+/g, " ").trim();
+/** The words of one note, without its list mark. */
+const noteWords = (line: string) => plainWords(line).replace(/^[-*+] /, "");
+/** A note that nobody was asked about goes by its own words, and not by what the bot calls it. */
+const noteTitle = (text: string) => {
+  const words = text.split("\n").map(noteWords).filter(Boolean).join(" ");
+  return words.length <= BOT_SUGGESTION_TITLE_MAX_LENGTH
+    ? words
+    : `${words.slice(0, BOT_SUGGESTION_TITLE_MAX_LENGTH - 1).trimEnd()}…`;
+};
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -243,6 +253,8 @@ const make = Effect.gen(function* () {
       ),
     );
   const pending = (bot: Bot) => changes(sql`bot_id = ${bot.id} AND status = 'pending'`);
+  const newSuggestionId = Effect.map(random.uuidV4(), (id) => `bot-suggestion:${id}`);
+
   const ask = Effect.fnUntraced(function* (
     bot: Bot,
     title: string,
@@ -253,7 +265,7 @@ const make = Effect.gen(function* () {
     const now = yield* isoNow;
     yield* sql`
       INSERT INTO bot_suggestions ${sql.insert({
-        suggestion_id: `bot-suggestion:${yield* random.uuidV4()}`,
+        suggestion_id: yield* newSuggestionId,
         bot_id: bot.id,
         title,
         why,
@@ -324,6 +336,7 @@ const make = Effect.gen(function* () {
     file: string,
     approved: string,
     disk: string,
+    earlier: boolean,
   ) {
     const skill = skillOfFile(file);
     const kind =
@@ -334,6 +347,7 @@ const make = Effect.gen(function* () {
       ...changeOf(kind, approved, disk),
       forTaskId: null,
       outside: true,
+      ...(earlier ? { earlier } : {}),
     };
     const waiting = (yield* pending(bot)).find(
       ({ learn }) => learn.outside === true && botFilePath(learn) === file,
@@ -350,12 +364,16 @@ const make = Effect.gen(function* () {
       ...change,
       ...(scanLearned(change.after ?? "") === undefined ? {} : { suspicious: true }),
     };
-    yield* waiting === undefined
-      ? ask(bot, file, "Changed outside Stego.", learn, "pending")
-      : sql`
-          UPDATE bot_suggestions SET learn_json = ${encodeLearnJson(learn)}
-          WHERE suggestion_id = ${waiting.id}
-        `;
+    if (waiting === undefined) {
+      return yield* ask(bot, file, "Changed outside Stego.", learn, "pending");
+    }
+    if (waiting.learn.before === learn.before && waiting.learn.after === learn.after) return;
+    // With a new id, so that a yes to what a screen still shows does not count for what came since.
+    yield* sql`
+      UPDATE bot_suggestions
+      SET suggestion_id = ${yield* newSuggestionId}, learn_json = ${encodeLearnJson(learn)}
+      WHERE suggestion_id = ${waiting.id}
+    `;
   });
 
   const reconcile = Effect.fn("BotKnowledge.reconcile")(
@@ -377,7 +395,8 @@ const make = Effect.gen(function* () {
             if (approved === undefined && first !== undefined) yield* approve(bot, file, first);
             const text = approved ?? first ?? "";
             if (disk !== undefined && !sameText(text, disk)) {
-              yield* askAboutFile(bot, file, text, disk);
+              const earlier = approved === undefined && file === botFileName.soul;
+              yield* askAboutFile(bot, file, text, disk, earlier);
             }
           }
           return changed;
@@ -434,15 +453,26 @@ const make = Effect.gen(function* () {
     (effect, bot) => effect.pipe(framed("Could not prepare bot home.", bot)),
   );
 
-  /** Whether the owner wrote these words in the message this turn answers. */
-  const saidByOwner = Effect.fnUntraced(function* (task: BotTask, quote: string | undefined) {
-    const words = plainWords(quote ?? "");
+  /**
+   * Whether the owner wrote all of this in the message this turn answers. A bot that a page has fooled
+   * says it was asked, so the note itself has to be the owner's, and not only a quote beside it.
+   */
+  const saidByOwner = Effect.fnUntraced(function* (task: BotTask, text: string) {
+    const message = plainWords(task.prompt).toLowerCase();
+    const notes = text
+      .split("\n")
+      .map((line) =>
+        noteWords(line)
+          .toLowerCase()
+          .replace(/[.。]$/, ""),
+      )
+      .filter(Boolean);
     if (
-      words.length < 2 ||
       task.delegatedByTaskId !== undefined ||
       task.reportForTaskId !== undefined ||
       task.kind === "review" ||
-      !plainWords(task.prompt).includes(words)
+      notes.length === 0 ||
+      notes.some((note) => note.length < 2 || !message.includes(note))
     ) {
       return false;
     }
@@ -559,9 +589,11 @@ const make = Effect.gen(function* () {
           if (
             target === "memory" &&
             find === undefined &&
-            (yield* saidByOwner(task, change.ownerAsked))
+            text !== undefined &&
+            change.ownerAsked === true &&
+            (yield* saidByOwner(task, text))
           ) {
-            yield* ask(bot, title, why, learn, "started");
+            yield* ask(bot, noteTitle(text), why, learn, "started");
             yield* keep(bot, file, next);
             return "saved";
           }
@@ -625,7 +657,6 @@ const make = Effect.gen(function* () {
       } else if (bot.archivedAt !== null) {
         return yield* refusal(bot, "This bot is archived.");
       }
-      const [shown] = yield* changes(sql`suggestion_id = ${id}`);
       // What changed in the file meanwhile is kept even when this decision fails.
       yield* reconcile(bot);
       yield* sql.withTransaction(
@@ -634,15 +665,9 @@ const make = Effect.gen(function* () {
           const [row] = yield* changes(sql`suggestion_id = ${id} AND status = ${from}`);
           if (row === undefined) {
             if (decision === "dismissed") return;
-            return yield* refusal(bot, "Only a pending suggestion can be started.");
+            return yield* refusal(bot, SUGGESTION_GONE);
           }
           const { learn } = row;
-          if (learn.after !== shown?.learn.after || learn.before !== shown.learn.before) {
-            return yield* refusal(
-              bot,
-              "There is more in this now. Read it again before you save it.",
-            );
-          }
           const file = botFilePath(learn);
           const current = (yield* approvedTexts(bot)).get(file) ?? "";
           const change =

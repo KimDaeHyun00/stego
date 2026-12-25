@@ -2,6 +2,7 @@ import { T, useGT } from "gt-react";
 import { EyeIcon, PencilIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { WholeText } from "../chat/ApprovalText";
 import ChatMarkdown from "../ChatMarkdown";
 import { Segmented } from "../Segmented";
 
@@ -14,6 +15,7 @@ export function MarkdownPage({
   maxLength,
   editing,
   readOnly,
+  asWritten = false,
   status = null,
   notice = null,
   onModeChange,
@@ -29,6 +31,8 @@ export function MarkdownPage({
   readonly maxLength?: number;
   readonly editing: boolean;
   readonly readOnly: boolean;
+  /** Shows every character instead of drawn Markdown, which leaves comments out. For an approval. */
+  readonly asWritten?: boolean;
   readonly status?: string | null;
   /** Stands between the switch and the text. */
   readonly notice?: ReactNode;
@@ -79,6 +83,10 @@ export function MarkdownPage({
           {text.trim() === "" ? (
             <p className="py-8 text-center text-xs text-muted-foreground">
               <T>This file is empty.</T>
+            </p>
+          ) : asWritten ? (
+            <p className="text-xs leading-5 whitespace-pre-wrap wrap-anywhere">
+              <WholeText text={text} />
             </p>
           ) : (
             <ChatMarkdown

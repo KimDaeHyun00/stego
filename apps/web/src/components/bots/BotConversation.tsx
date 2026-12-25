@@ -25,6 +25,7 @@ import {
 } from "./BotConversation.logic";
 import { DayHeading, enableMotionAfterPaint } from "./BotMessage";
 import { BotOwnerMessage, type BotMessageHandlers } from "./BotOwnerMessage";
+import { BotTaskFiles } from "./BotFiles";
 import { BotReview, BotTurn, type BotTurnHandlers } from "./BotTurn";
 
 const PINNED_THRESHOLD_PX = 80;
@@ -367,29 +368,31 @@ export function BotConversation({
                       {...messageHandlers}
                     />
                     {task === null || wasTakenBack(task) ? null : (
-                      <BotTurn
-                        bot={bot}
-                        exchange={exchange}
-                        task={task}
-                        environmentId={environmentId}
-                        activity={newestTurn ? activity : undefined}
-                        waitingOnOwner={waitingOnOwner.has(task.id)}
-                        onReply={canReply ? onReply : undefined}
-                        // What a teammate asked for is not the owner's to repeat as their own words.
-                        onRetry={
-                          newestTurn &&
-                          (task.attachments?.length ?? 0) === 0 &&
-                          task.delegatedByTaskId === undefined &&
-                          task.reportForTaskId === undefined
-                            ? onRetry
-                            : undefined
-                        }
-                        onStop={onStop}
-                        stopping={stoppingTaskId === task.id}
-                        onViewWork={onViewWork}
-                        renderPlan={renderPlan}
-                        renderLearned={renderLearned}
-                      />
+                      <BotTaskFiles environmentId={environmentId} threadId={task.threadId}>
+                        <BotTurn
+                          bot={bot}
+                          exchange={exchange}
+                          task={task}
+                          environmentId={environmentId}
+                          activity={newestTurn ? activity : undefined}
+                          waitingOnOwner={waitingOnOwner.has(task.id)}
+                          onReply={canReply ? onReply : undefined}
+                          // What a teammate asked for is not the owner's to repeat as their own words.
+                          onRetry={
+                            newestTurn &&
+                            (task.attachments?.length ?? 0) === 0 &&
+                            task.delegatedByTaskId === undefined &&
+                            task.reportForTaskId === undefined
+                              ? onRetry
+                              : undefined
+                          }
+                          onStop={onStop}
+                          stopping={stoppingTaskId === task.id}
+                          onViewWork={onViewWork}
+                          renderPlan={renderPlan}
+                          renderLearned={renderLearned}
+                        />
+                      </BotTaskFiles>
                     )}
                   </div>
                 );

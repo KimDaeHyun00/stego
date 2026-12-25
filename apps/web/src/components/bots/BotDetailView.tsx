@@ -96,7 +96,7 @@ import {
 import { BotConversationIntro } from "./BotConversationIntro";
 import { BotDetailHeader, reportBotActionFailure, type BotSurface } from "./BotDetailHeader";
 import { BotEmptyConversation } from "./BotEmptyConversation";
-import { BotFilesContext } from "./BotFiles";
+import { BotFilesContext, BotTaskFiles } from "./BotFiles";
 import { BotHireCard } from "./BotHireCard";
 import type { BotFileKey } from "./botKnowledge.logic";
 import { BotLearnCard, BotLearnedLine } from "./BotLearnCard";
@@ -1094,20 +1094,22 @@ ${starter}`,
 
   const workPanel =
     shownPanel === null || shownTask === null || detailLayoutWidth === null ? null : (
-      <BotWorkPanel
-        bot={bot}
-        task={shownTask}
-        allTasks={tasksQuery.data?.tasks}
-        environmentId={environmentId}
-        workspaceRoot={workspaceRoot}
-        waitingOnOwner={waitingRequests.some((task) => task.id === shownTask.id)}
-        inline={isInlinePanel}
-        panel={shownPanel}
-        onPanelChange={changePanel}
-        onClose={closePanelWithFocusRestore}
-        onFeedback={onFeedback}
-        onOpenRoutine={openRoutineSettings}
-      />
+      <BotTaskFiles environmentId={environmentId} threadId={shownTask.threadId}>
+        <BotWorkPanel
+          bot={bot}
+          task={shownTask}
+          allTasks={tasksQuery.data?.tasks}
+          environmentId={environmentId}
+          workspaceRoot={workspaceRoot}
+          waitingOnOwner={waitingRequests.some((task) => task.id === shownTask.id)}
+          inline={isInlinePanel}
+          panel={shownPanel}
+          onPanelChange={changePanel}
+          onClose={closePanelWithFocusRestore}
+          onFeedback={onFeedback}
+          onOpenRoutine={openRoutineSettings}
+        />
+      </BotTaskFiles>
     );
 
   const page = (

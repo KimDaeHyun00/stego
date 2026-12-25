@@ -1334,9 +1334,9 @@ export const OrchestratorMcpBotLearnInput = Schema.Struct({
       "What in this conversation or work shows it, in the owner's language. The owner decides by this line.",
   }),
   ownerAsked: Schema.optional(
-    Schema.String.annotate({
+    Schema.Boolean.annotate({
       description:
-        "Only when the owner told you to remember this: their words, copied exactly from the message you answer.",
+        "True only when the owner told you to remember this in the message you answer, and `text` is their words, copied exactly.",
     }),
   ),
 });

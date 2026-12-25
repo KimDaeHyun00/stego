@@ -54,7 +54,17 @@ const makeServices = (input?: {
       namedProjectsRoot: "/projects",
       ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
     }),
-    Layer.mock(BotKnowledge.BotKnowledge)({ reseed: () => Effect.void }),
+    Layer.mock(BotKnowledge.BotKnowledge)({
+      reseed: () => Effect.void,
+      open: () =>
+        Effect.succeed({
+          homeDir: "/home",
+          soul: "",
+          memory: "- Wants no dependency upgrades.",
+          skills: [],
+          declined: [],
+        }),
+    }),
     Layer.mock(BotDispatcher.BotDispatcher)({
       wake: () => Effect.void,
     }),
@@ -228,6 +238,11 @@ it.effect("the scheduler fires a due scan once while a manual trigger competes",
       yield* Queue.take(changes);
       assert.isFalse((yield* service.runNow({ botId: bot.id })).started);
       assert.strictEqual((yield* Ref.get(launches)).length, 1);
+      // What the owner has approved steers a scan as it steers every other turn.
+      assert.include(
+        (yield* Ref.get(launches))[0]?.initialMessage?.text,
+        "Wants no dependency upgrades.",
+      );
       const rows = yield* sql<{
         readonly look_around_next_run_at: string | null;
         readonly look_around_last_run_at: string | null;

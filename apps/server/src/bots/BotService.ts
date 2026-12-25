@@ -64,7 +64,7 @@ import * as Exit from "effect/Exit";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { botFileName, botHomeDir, skillOfFile } from "./botHome.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
-import { skillDescription } from "./botLearning.ts";
+import { scanLearned, skillDescription } from "./botLearning.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
 import { summarizeBotUsageBoard, type BoardTaskRow, type BoardTurnRow } from "./botUsageBoard.ts";
 import { attributeTurnsToTasks, type TaskUsageTurnRow } from "./botTaskUsage.ts";
@@ -81,6 +81,7 @@ import {
   encodeLookAroundSettingsJson,
   lookAroundSettingsFromJson,
   nextLookAroundRunAt,
+  SUGGESTION_GONE,
 } from "./botLookAround.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../config.ts";
@@ -1176,7 +1177,7 @@ const make = Effect.gen(function* () {
         `;
           if (row === undefined) {
             if (decision === "dismissed") return undefined;
-            return yield* botError("Only a pending suggestion can be started.");
+            return yield* botError(SUGGESTION_GONE);
           }
           const { ask, botId, hire } = yield* decodeBotSuggestionRow(row);
           if (decision === "dismissed" && hire === undefined) return undefined;
@@ -1272,6 +1273,14 @@ const make = Effect.gen(function* () {
 
   const requestHire: BotService["Service"]["requestHire"] = Effect.fn("BotService.requestHire")(
     function* ({ botId, members, why, forTask }) {
+      for (const { name, purpose, reason, soul } of members) {
+        const threat = scanLearned([name, purpose, reason, soul].join("\n"));
+        if (threat === undefined) continue;
+        return yield* botError(
+          `${name}: this looks like ${threat === "secret" ? "a secret" : "an instruction hidden in text"}. Not proposed.`,
+          { botId },
+        );
+      }
       const id = BotSuggestionId.make(
         `bot-suggestion:${yield* newUuid("Could not generate request id.")}`,
       );

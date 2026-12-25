@@ -426,6 +426,8 @@ export const BotLearn = Schema.Struct({
   forTaskId: Schema.NullOr(BotTaskId),
   /** Found in the file, not proposed: the bot does not use it before the owner has approved. */
   outside: Schema.optionalKey(Schema.Boolean),
+  /** An outside change that stood in the file before Stego first asked about such changes. */
+  earlier: Schema.optionalKey(Schema.Boolean),
   /** An outside change that looks like a hidden instruction or a secret. */
   suspicious: Schema.optionalKey(Schema.Boolean),
 });

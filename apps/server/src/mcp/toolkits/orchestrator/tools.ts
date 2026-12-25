@@ -203,7 +203,7 @@ const BotCreateTool = Tool.make("bot_create", {
 
 const BotLearnTool = Tool.make("bot_learn", {
   description:
-    "Keep something for your later turns: a fact (memory), how you behave (soul), or a way of working (skill). The owner gets a card with your change and decides; what the owner told you to remember is saved at once. One change per call, one proposal per turn. Give `find` to correct or remove text instead of adding.",
+    "Keep something for your later turns: a fact (memory), how you behave (soul), or a way of working (skill). The owner gets a card with your change and decides; what the owner told you to remember is saved at once, in the owner's words. One change per call, one proposal per turn. Give `find` to correct or remove text instead of adding.",
   parameters: OrchestratorMcpBotLearnInput,
   success: OrchestratorMcpBotLearnResult,
   failure: OrchestratorMcpFailure,

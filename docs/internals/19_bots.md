@@ -146,9 +146,10 @@ them only through `bot_learn`.
 - When a home has no rows yet, the MEMORY.md on disk counts as approved, because bots have always worked
   with it. A SOUL.md that says more than the bot's name and purpose becomes a question, because no model
   had read it before.
-- `bot_learn` makes a card, whatever the agent says. The one exception is a memory note whose
-  `ownerAsked` stands in the message its owner wrote for this turn: it is saved at once. Assignments,
-  reports and work started from a suggestion are not the owner's words.
+- `bot_learn` makes a card, whatever the agent says. The one exception is a memory note with `ownerAsked`
+  whose every line stands in the message its owner wrote for this turn: it is saved at once and goes by
+  its own words. A quote beside the note would prove nothing, because a page can fool a bot into giving
+  one. Assignments, reports and work started from a suggestion are not the owner's words.
 - Neither saving a change nor taking it back queues a turn: the next preamble carries the new text. The
   row keeps the text that went and the text that came, so undo makes the same change backwards and
   refuses when the file has moved on.

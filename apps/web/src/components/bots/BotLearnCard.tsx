@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { approvalTextParts } from "@stego-dev/client-runtime/state/thread-requests";
 import {
   BOT_SKILL_LIMIT,
   type Bot,
@@ -14,7 +13,7 @@ import { cn } from "~/lib/utils";
 import type { BotLearnRequest } from "~/state/bots";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { ApprovalTextParts } from "../chat/ApprovalText";
+import { WholeText } from "../chat/ApprovalText";
 import { DotMatrix } from "../DotMatrix";
 import { Button, InlineButton } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
@@ -30,13 +29,6 @@ import {
 } from "./botKnowledge.logic";
 import { arriveClassName } from "./BotMessage";
 import { patchLineClassName } from "./BotWorkChanges";
-
-const NO_LIMIT = { length: Infinity, namedRuns: Infinity, tailLength: 0, tailNamedRuns: 0 };
-
-/** All of a text, however long it is, with the characters that cannot be seen spelled out. */
-function WholeText({ text }: { readonly text: string }) {
-  return <ApprovalTextParts parts={approvalTextParts(text, NO_LIMIT).parts} />;
-}
 
 /**
  * A bot asks its owner to keep something for good. The text is shown whole and as it is, not as
@@ -70,7 +62,7 @@ export function BotLearnCard({
   const [deciding, setDeciding] = useState<"keep" | "refuse" | null>(null);
   const [edited, setEdited] = useState<string | null>(null);
   const { id, learn, why } = request;
-  const { after, before, outside, skill, suspicious } = learn;
+  const { after, before, earlier, outside, skill, suspicious } = learn;
   // Only the steps of a new skill are the owner's to edit: its name and description stay.
   const newSkill =
     before === null && after !== null && skill !== undefined ? splitSkill(after, skill) : null;
@@ -116,7 +108,9 @@ export function BotLearnCard({
       </h3>
       {outside === true ? (
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          {gt`A bot or another program changed this file. ${{ bot: bot.name }} does not use the change until you save it.`}
+          {earlier === true
+            ? gt`You or ${{ bot: bot.name }} wrote it in an earlier version. ${{ bot: bot.name }} uses it once you save it.`
+            : gt`A bot or another program changed this file. ${{ bot: bot.name }} does not use the change until you save it.`}
         </p>
       ) : (
         <dl className="mt-2 flex gap-3 text-xs leading-5">

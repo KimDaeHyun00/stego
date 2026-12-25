@@ -144,6 +144,7 @@ export function BotHireMemberDialog({
                   maxLength={BOT_SOUL_LIMIT}
                   editing={editing}
                   readOnly={readOnly}
+                  asWritten
                   onModeChange={setEditing}
                   onDraftChange={(draft) => onChange({ soul: draft })}
                 />

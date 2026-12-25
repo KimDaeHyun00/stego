@@ -27,14 +27,18 @@ export const learnedFile = ({ file, skill = "" }: BotLearn): BotFileKey =>
 /** Who wants to keep what, in one line. */
 export function learnHeading(
   bot: string,
-  { after, before, file, outside, skill = "" }: BotLearn,
+  { after, before, earlier, file, outside, skill = "" }: BotLearn,
   resolve: MessageResolver,
 ): string {
   if (outside === true) {
+    if (file === "skill") {
+      return resolve(msg`The skill ${{ name: skill }} was changed outside Stego`);
+    }
+    const name = BOT_FILE_NAME[file];
     return resolve(
-      file === "skill"
-        ? msg`The skill ${{ name: skill }} was changed outside Stego`
-        : msg`${{ file: BOT_FILE_NAME[file] }} was changed outside Stego`,
+      earlier === true
+        ? msg`${{ file: name }} has text from before the update`
+        : msg`${{ file: name }} was changed outside Stego`,
     );
   }
   if (file === "soul") return resolve(msg`${{ bot }} wants to change how it works`);

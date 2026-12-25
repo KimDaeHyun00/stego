@@ -79,6 +79,7 @@ vi.mock("~/state/threads", () => ({
 }));
 
 vi.mock("~/state/entities", () => ({
+  useProject: () => null,
   useQuietThreadProjection: (threadRef: ScopedThreadRef | null) =>
     threadRef === null ? null : (state.projections.get(threadRef.threadId) ?? null),
   useQuietThreadShell: () => null,

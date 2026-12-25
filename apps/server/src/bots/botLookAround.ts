@@ -68,6 +68,9 @@ export interface ScanSuggestion {
   readonly link: string | null;
 }
 
+/** What the owner hears who answers a suggestion that is answered or replaced by now. */
+export const SUGGESTION_GONE = "This has been answered or has changed. Look at it again.";
+
 /** Titles match ignoring case and spacing, so a reworded-by-whitespace repeat is the same one. */
 export function suggestionTitleKey(title: string): string {
   return title.toLowerCase().replace(/\s+/g, " ").trim();

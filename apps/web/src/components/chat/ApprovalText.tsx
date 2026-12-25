@@ -107,7 +107,14 @@ function ApprovalTextBox({
   );
 }
 
-export function ApprovalTextParts({ parts }: { parts: ReadonlyArray<ApprovalTextPart> }) {
+const NO_LIMIT = { length: Infinity, namedRuns: Infinity, tailLength: 0, tailNamedRuns: 0 };
+
+/** All of a text, however long it is, with the characters that cannot be seen spelled out. */
+export function WholeText({ text }: { readonly text: string }) {
+  return <ApprovalTextParts parts={approvalTextParts(text, NO_LIMIT).parts} />;
+}
+
+function ApprovalTextParts({ parts }: { parts: ReadonlyArray<ApprovalTextPart> }) {
   return parts.map((part, index) =>
     part.named ? (
       // oxlint-disable-next-line react/no-array-index-key -- parts never reorder and two may read alike
