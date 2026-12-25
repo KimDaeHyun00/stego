@@ -484,7 +484,7 @@ describe("BotDetailView actions of a menu", () => {
     );
     await expect.poll(() => addressOf(screen).bot).toBe(botId);
     expect(toast).toHaveBeenLastCalledWith(
-      expect.objectContaining({ type: "error", description: "Stop its swarm first." }),
+      expect.objectContaining({ type: "error", description: "Stop its work first." }),
     );
 
     state.deleteBot.mockResolvedValueOnce(

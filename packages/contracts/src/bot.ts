@@ -547,6 +547,8 @@ export const BotCreateInput = Schema.Struct({
   avatarHue: Schema.optional(BotAvatarHue),
   /** Absent makes it the captain of a project without one, and a teammate otherwise. */
   role: Schema.optional(BotRole),
+  /** Gives it the character, memory and skills of this bot, and its gates and mode where they are missing here. */
+  copyOf: Schema.optional(BotId),
 });
 export type BotCreateInput = typeof BotCreateInput.Type;
 

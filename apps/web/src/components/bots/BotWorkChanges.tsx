@@ -17,7 +17,7 @@ import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { Spinner } from "../ui/spinner";
-import { taskRuns } from "./BotConversation.logic";
+import { taskHelpers, taskRuns } from "./BotConversation.logic";
 import { arriveClassName } from "./BotMessage";
 import { BotWorkEmpty } from "./BotWorkEmpty";
 
@@ -36,6 +36,8 @@ export type BotFileChanges = {
   readonly files: ReadonlyArray<BotFileChange>;
   readonly additions: number;
   readonly deletions: number;
+  /** Helpers did part of the work, in threads of their own. */
+  readonly helped: boolean;
 };
 
 /**
@@ -46,7 +48,9 @@ export function useBotFileChanges(task: BotTask, environmentId: EnvironmentId): 
   const structure = useQuietThreadProjection(
     task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId),
   );
-  if (structure === null) return { loaded: false, files: [], additions: 0, deletions: 0 };
+  if (structure === null) {
+    return { loaded: false, files: [], additions: 0, deletions: 0, helped: false };
+  }
   const runIds = new Set(
     taskRuns(structure.projection.runs, task.id, structure.projection.messages).map(
       (run) => run.id,
@@ -67,7 +71,13 @@ export function useBotFileChanges(task: BotTask, environmentId: EnvironmentId): 
       item: existing?.item ?? item,
     });
   }
-  return { loaded: true, files: [...byFile.values()], additions, deletions };
+  return {
+    loaded: true,
+    files: [...byFile.values()],
+    additions,
+    deletions,
+    helped: taskHelpers(structure.projection, task.id).length > 0,
+  };
 }
 
 export function useChangedFilesLabel(count: number): string {
@@ -308,7 +318,11 @@ export function BotWorkChanges({
   if (changes.files.length === 0) {
     return (
       <BotWorkEmpty icon={<FileDiffIcon aria-hidden />}>
-        <T>No file changes recorded for this work.</T>
+        {changes.helped ? (
+          <T>The bot changed no files itself. What its helpers changed is on their own pages.</T>
+        ) : (
+          <T>No file changes recorded for this work.</T>
+        )}
       </BotWorkEmpty>
     );
   }

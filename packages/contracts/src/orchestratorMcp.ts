@@ -1305,10 +1305,10 @@ export const OrchestratorMcpBotLearnInput = Schema.Struct({
       "memory: a fact that helps in every turn. soul: how you behave and speak. skill: how a kind of work is done here.",
   }),
   skill: Schema.optional(
-    BotSkillName.annotate({
-      description:
-        "With target skill: its name, lower case with hyphens, named after the kind of work.",
-    }),
+    describedText(
+      64,
+      "With target skill: its name, lower case with hyphens, named after the kind of work.",
+    ).pipe(Schema.decodeTo(BotSkillName)),
   ),
   description: Schema.optional(
     Schema.String.check(Schema.isMaxLength(160)).annotate({
@@ -1326,13 +1326,14 @@ export const OrchestratorMcpBotLearnInput = Schema.Struct({
         "The new text. Leave out with `find` to remove that text; for a skill, without the header.",
     }),
   ),
-  title: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)).annotate({
-    description: "What you want to keep, in the owner's language.",
-  }),
-  why: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_WHY_MAX_LENGTH)).annotate({
-    description:
-      "What in this conversation or work shows it, in the owner's language. The owner decides by this line.",
-  }),
+  title: describedText(
+    BOT_SUGGESTION_TITLE_MAX_LENGTH,
+    "What you want to keep, in the owner's language.",
+  ),
+  why: describedText(
+    BOT_SUGGESTION_WHY_MAX_LENGTH,
+    "What in this conversation or work shows it, in the owner's language. The owner decides by this line.",
+  ),
   ownerAsked: Schema.optional(
     Schema.Boolean.annotate({
       description:

@@ -674,13 +674,41 @@ it.effect("startup recovery resumes persisted work and restores a finished task'
             completed_at: now,
           })}
         `;
+        // What this one says first is who does what; its answer was the receipt alone.
+        yield* sql`
+          INSERT INTO bot_tasks ${sql.insert({
+            task_id: "bot-task:helped",
+            bot_id: botId,
+            ordinal: 3,
+            prompt: "split it up",
+            status: "done",
+            outcome: "verified",
+            thread_id: threadId,
+            created_at: now,
+            completed_at: now,
+          })}
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+            subagent_id: "helper:one",
+            thread_id: threadId,
+            run_id: "run:helped",
+            parent_node_id: "node:root",
+            provider: "codex",
+            origin: "app_owned",
+            status: "completed",
+            updated_at: now,
+            payload_json: "{}",
+          })}
+        `;
         const runs = [
-          { suffix: ":plan", texts: ["1. Rename it"] },
-          { suffix: ":execute", texts: ["The first round was sent back."] },
-          { suffix: ":execute:r1", texts: ["Looking at the callers.", "Renamed it.", " "] },
+          { task: "answered:plan", texts: ["1. Rename it"] },
+          { task: "answered:execute", texts: ["The first round was sent back."] },
+          { task: "answered:execute:r1", texts: ["Looking at the callers.", "Renamed it.", " "] },
+          { task: "helped", texts: ["The texts go to Codex."] },
         ];
-        for (const [index, { suffix, texts }] of runs.entries()) {
-          const runId = `run:answered${suffix}`;
+        for (const [index, { task, texts }] of runs.entries()) {
+          const runId = `run:${task}`;
           yield* sql`
             INSERT INTO orchestration_v2_projection_runs ${sql.insert({
               run_id: runId,
@@ -694,7 +722,7 @@ it.effect("startup recovery resumes persisted work and restores a finished task'
           `;
           yield* sql`
             INSERT INTO orchestration_v2_projection_messages ${sql.insert({
-              message_id: `bot-task-message:bot-task:answered${suffix}`,
+              message_id: `bot-task-message:bot-task:${task}`,
               thread_id: threadId,
               run_id: runId,
               role: "user",
@@ -751,6 +779,7 @@ it.effect("startup recovery resumes persisted work and restores a finished task'
         tasks.find((task) => task.id === "bot-task:answered")?.replyExcerpt,
         "Renamed it.",
       );
+      assert.isNull(tasks.find((task) => task.id === "bot-task:helped")?.replyExcerpt);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -244,6 +244,7 @@ ${ownerRequest}${guardrailSection}
 ## Plan artifact
 Your final message is the plan artifact that the owner will review. Execution is a separate later turn that starts only after owner approval.
 - Inspect the workspace read-only as needed. Do not edit, create, delete, format, install, commit, or otherwise change workspace state.
+- Start no helpers and hand no work on in this turn, also where the request names who does what. The plan says who will do which part.
 - Write only the implementation plan in Markdown, in the language of the request. Include concrete steps, the files or subsystems you expect to touch, and how you will verify the result.
 - Do not emit a completion receipt in this planning turn.
 - The server stores your exact final message after trimming it. It must be non-empty and at most ${BOT_PLAN_MAX_LENGTH} characters; an empty or oversized final message fails the task rather than executing it.`;

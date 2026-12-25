@@ -1,4 +1,4 @@
-import type { Bot, BotId } from "@stego-dev/contracts";
+import type { Bot, BotId, EnvironmentId } from "@stego-dev/contracts";
 import { useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
 
@@ -6,18 +6,21 @@ import type { BotActivity } from "~/state/bots";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { BotAvatar } from "./BotAvatar";
+import { useBotMenu } from "./useBotMenu";
 
 const buttonClassName =
   "group/bot flex size-13 shrink-0 cursor-pointer items-center justify-center rounded-full outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 /** Who the composer below talks to. The others stand back until they are picked. */
 export function BotTeamPicker({
+  environmentId,
   bots,
   activityByBotId,
   pickedBotId,
   onPick,
   onCreate,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly bots: ReadonlyArray<Bot>;
   readonly activityByBotId: ReadonlyMap<BotId, BotActivity>;
   readonly pickedBotId: BotId | null;
@@ -25,6 +28,7 @@ export function BotTeamPicker({
   readonly onCreate: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const openMenu = useBotMenu(environmentId);
   return (
     <ScrollArea
       hideScrollbars
@@ -47,6 +51,7 @@ export function BotTeamPicker({
                 type="button"
                 aria-pressed={bot.id === pickedBotId}
                 aria-label={bot.name}
+                onContextMenu={(event) => openMenu(bot, event)}
                 onClick={(event) => {
                   onPick(bot.id);
                   event.currentTarget.scrollIntoView({ block: "nearest", inline: "center" });

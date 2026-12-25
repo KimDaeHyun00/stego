@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   Bot,
+  BotId,
   BotCreateInput,
   type BotHireMember,
   type BotTask,
@@ -1155,6 +1156,36 @@ it.effect("deleting a captain ends its work, hands its team over and leaves no h
     assert.ok(yield* disk("SOUL.md"));
     yield* sql`UPDATE live_swarms SET status = 'stopped'`;
 
+    const now = "2026-01-01T00:00:00.000Z";
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+        thread_id: "thread:captain",
+        project_id: projectId,
+        title: "Captain",
+        default_provider: "codex",
+        runtime_mode: "full-access",
+        interaction_mode: "default",
+        created_at: now,
+        updated_at: now,
+        payload_json: JSON.stringify({ botId: captain.id }),
+      })}
+    `;
+    yield* sql`
+      INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+        subagent_id: "helper:away",
+        thread_id: "thread:captain",
+        parent_node_id: "node:root",
+        provider: "codex",
+        origin: "app_owned",
+        status: "running",
+        updated_at: now,
+        payload_json: JSON.stringify({ remoteChild: { environmentId: "environment:box" } }),
+      })}
+    `;
+    const away = yield* service.delete({ id: captain.id }).pipe(Effect.flip);
+    assert.include(away.message, "another computer");
+    yield* sql`UPDATE orchestration_v2_projection_subagents SET status = 'interrupted'`;
+
     const deleted = yield* service.delete({ id: captain.id });
     assert.deepStrictEqual(
       [deleted.alsoMoved?.id, deleted.alsoMoved?.role],
@@ -1186,6 +1217,56 @@ it.effect("deleting a captain ends its work, hands its team over and leaves no h
     assert.isTrue(Exit.isFailure(yield* Effect.exit(disk("SOUL.md"))));
     assert.deepStrictEqual((yield* look).suggestions, []);
     assert.deepStrictEqual(yield* sql`SELECT * FROM bot_files`, []);
+  }).pipe(Effect.provide(archivistLayer)),
+);
+
+it.effect("a copy knows and may do what the bot does that it is made from", () =>
+  Effect.gen(function* () {
+    const { service, bot, learn, look } = yield* makeArchivist;
+    yield* service.update({ id: bot.id, runtimeMode: "approval-required", reviewGate: true });
+    yield* service.writeFile({ id: bot.id, file: "memory", content: "- Likes tea.\n" });
+    yield* learn("filing", {
+      target: "skill",
+      skill: "file-notes",
+      description: "Use when notes come in. Files them.",
+      text: "1. Sort by date.",
+    });
+    const [skill] = (yield* look).suggestions;
+    yield* service.decideSuggestion("started", { id: skill!.id });
+    const copy = Effect.fnUntraced(function* (name: string) {
+      const created = yield* service.create({
+        name,
+        projectId: ProjectId.make("project:elsewhere"),
+        copyOf: bot.id,
+      });
+      const read = (file: "memory" | "soul") =>
+        Effect.map(service.readFile({ id: created.bot.id, file }), ({ content }) => content);
+      return { ...created.bot, memory: yield* read("memory"), soul: yield* read("soul") };
+    });
+
+    const plain = yield* copy("Librarian");
+    assert.deepStrictEqual(
+      [plain.runtimeMode, plain.reviewGate, plain.memory],
+      ["approval-required", true, "- Likes tea.\n"],
+    );
+    // Nobody has given the first one a character, so the copy goes by its own name.
+    assert.include(plain.soul, "# Librarian");
+    assert.deepStrictEqual(
+      (yield* look).skills.map(({ botId, name }) => [botId, name]).toSorted(),
+      [
+        [bot.id, "file-notes"],
+        [plain.id, "file-notes"],
+      ].toSorted(),
+    );
+
+    yield* service.writeFile({ id: bot.id, file: "soul", content: "# Archivist\n\nI am terse.\n" });
+    assert.strictEqual((yield* copy("Second")).soul, "# Archivist\n\nI am terse.\n");
+    assert.include(
+      yield* service
+        .create({ name: "Third", copyOf: BotId.make("bot:gone") })
+        .pipe(Effect.match({ onFailure: ({ message }) => message, onSuccess: () => "made" })),
+      "Bot not found",
+    );
   }).pipe(Effect.provide(archivistLayer)),
 );
 

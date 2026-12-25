@@ -2567,6 +2567,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         readonly level: number;
         readonly running: number;
         readonly replay?: true;
+        readonly away?: true;
       }) {
         let delegated = false;
         const base = () =>
@@ -2627,7 +2628,12 @@ describe("OrchestratorMcpService provider resolution", () => {
           ServerSettings.layerTest(),
         );
         return yield* Effect.flatMap(OrchestratorMcpService.OrchestratorMcpService, (service) =>
-          service.delegateTask(scope, { task: "Summarize the diff." }),
+          service.delegateTask(scope, {
+            task: "Summarize the diff.",
+            ...(caller.away && {
+              target: { environmentId: EnvironmentId.make("environment:mcp-other-computer") },
+            }),
+          }),
         ).pipe(
           Effect.match({ onFailure: ({ message }) => message, onSuccess: ({ status }) => status }),
           Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))),
@@ -2638,6 +2644,8 @@ describe("OrchestratorMcpService provider resolution", () => {
       assert.include(yield* delegate({ level: 3, running: 0 }), "already 3 levels deep");
       assert.include(yield* delegate({ level: 0, running: 8 }), "8 delegates are running");
       assert.equal(yield* delegate({ level: 3, running: 8, replay: true }), "running");
+      assert.include(yield* delegate({ level: 3, running: 0, away: true }), "3 levels deep");
+      assert.include(yield* delegate({ level: 0, running: 8, away: true }), "8 delegates");
     }),
   );
 

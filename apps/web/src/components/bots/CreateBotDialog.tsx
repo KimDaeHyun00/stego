@@ -21,6 +21,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import {
   Dialog,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogPanel,
@@ -191,6 +192,7 @@ export function CreateBotDialog({
           avatarHue: bot.avatarHue,
           // One without a recipe leads its project when it is the first there; the server knows.
           ...(bot.recipe === null ? {} : { role: roleOf(bot.recipe) }),
+          ...(template === undefined ? {} : { copyOf: template.id }),
         },
       });
       if (created._tag !== "Success") {
@@ -280,6 +282,11 @@ export function CreateBotDialog({
                   gt`Copy ${{ bot: template.name }} to another project`
                 )}
               </DialogTitle>
+              {template === undefined ? null : (
+                <DialogDescription>
+                  <T>Its character, memory and skills come with it. Its conversations do not.</T>
+                </DialogDescription>
+              )}
             </DialogHeader>
             {template === undefined ? (
               <BotRecipeList

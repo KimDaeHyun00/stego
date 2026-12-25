@@ -101,6 +101,7 @@ export function BotsHome({
             <div className="relative w-full">
               <HomeHorizon underfoot="90%" />
               <BotTeamPicker
+                environmentId={environmentId}
                 bots={team}
                 activityByBotId={activityByBotId}
                 pickedBotId={picked?.id ?? null}

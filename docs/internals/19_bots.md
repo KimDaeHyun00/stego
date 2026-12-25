@@ -139,13 +139,17 @@ them only through `bot_learn`.
   decision. It writes a missing file from its row. A file that differs becomes one `BotSuggestion` with
   `learn.outside`, and the approved text goes back to the disk. The suggestion is committed before the
   file changes, so a crash in between loses no text.
-- A later change from outside joins the suggestion that waits for the same file, and a decision that
-  would save more than the suggestion showed is refused. A file that already holds everything the
-  suggestion adds is taken as it stands, because two runs of `reconcile` can find the same file before it
-  is put back. Where the place of such a change is gone, only its new lines go to the end of the file.
+- A later change from outside joins the suggestion that waits for the same file and gives it a new id, so
+  a yes to what a screen still shows is refused instead of saving lines nobody has read. A file that
+  already holds everything the suggestion adds is taken as it stands, because two runs of `reconcile` can
+  find the same file before it is put back. Where the place of such a change is gone, only its new lines
+  go to the end of the file.
 - When a home has no rows yet, the MEMORY.md on disk counts as approved, because bots have always worked
   with it. A SOUL.md that says more than the bot's name and purpose becomes a question, because no model
-  had read it before.
+  had read it before. It is marked `learn.earlier`: its owner may have typed it in an earlier version, so
+  the card does not call it a change from outside.
+- A copy of a bot (`copyOf`) starts with the approved files of the original, its permission mode and its
+  gates. Memory comes too, as in Hermes' `profile create --clone`: it is part of who the bot is.
 - `bot_learn` makes a card, whatever the agent says. The one exception is a memory note with `ownerAsked`
   whose every line stands in the message its owner wrote for this turn: it is saved at once and goes by
   its own words. A quote beside the note would prove nothing, because a page can fool a bot into giving
@@ -205,7 +209,8 @@ create its home again.
 - Unfinished work is cancelled, and whoever assigned it hears so once. Work it handed on goes on, but its
   result reaches nobody, as after archiving.
 - A live swarm refuses the deletion, whether the bot leads it or works in it. The check and the change
-  share one transaction, so a refusal changes nothing.
+  share one transaction, so a refusal changes nothing. A helper that still works on a linked computer
+  refuses it too, because only the thread that sent it there can stop it.
 - The handler in `ws.ts` removes the finished swarms only after the bot is gone, because
   `LiveSwarmService` stands above `BotService`.
 - What cannot be cleared away after that is only logged, because the bot is already gone for its owner.

@@ -1881,6 +1881,12 @@ const make = Effect.gen(function* () {
           AND task.status = 'done'
           AND task.reply_excerpt IS NULL
           AND trim(json_extract(item.payload_json, '$.text')) <> ''
+          -- A turn that handed parts on only says who does what: the answer came in a later one.
+          AND NOT EXISTS (
+            SELECT 1
+            FROM orchestration_v2_projection_subagents helper
+            WHERE helper.run_id = run.run_id AND helper.origin = 'app_owned'
+          )
       ) said
       WHERE said.place = 1
         AND said.task_id = bot_tasks.task_id

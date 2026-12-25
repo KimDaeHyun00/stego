@@ -722,8 +722,32 @@ const make = Effect.gen(function* () {
     return bot;
   });
 
-  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* (input) {
-    const bot = yield* addBot(input);
+  const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* ({
+    copyOf,
+    ...input
+  }) {
+    const bot = yield* copyOf === undefined
+      ? addBot(input)
+      : sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const original = yield* loadBot(copyOf);
+              const { reviewGate, reviewModelSelection, runtimeMode } = original;
+              const bot = yield* addBot({
+                reviewGate,
+                reviewModelSelection,
+                runtimeMode,
+                ...input,
+              });
+              yield* knowledge.copy(original, bot);
+              return bot;
+            }),
+          )
+          .pipe(
+            Effect.catchTags({
+              SqlError: (cause) => Effect.fail(botError("Could not save bot.", { cause })),
+            }),
+          );
     // A card may ask for this very bot, and the owner made it by hand instead.
     const cards = yield* sql<{ readonly suggestion_id: string }>`
       SELECT s.suggestion_id
@@ -919,6 +943,21 @@ const make = Effect.gen(function* () {
             yield* sql`SELECT b.bot_id FROM bots b WHERE b.bot_id = ${id} AND ${inLiveSwarm}`;
           if (busy.length > 0) {
             return yield* botError("Stop the swarm first.", { botId: id, reason: "busy" });
+          }
+          // Only the thread that handed a task to another computer can stop it there.
+          const away = yield* sql`
+            SELECT helper.subagent_id
+            FROM orchestration_v2_projection_subagents helper
+            JOIN orchestration_v2_projection_threads thread ON thread.thread_id = helper.thread_id
+            WHERE json_extract(thread.payload_json, '$.botId') = ${id}
+              AND json_extract(helper.payload_json, '$.remoteChild') IS NOT NULL
+              AND helper.status IN ('pending', 'running', 'waiting')
+          `;
+          if (away.length > 0) {
+            return yield* botError("Stop its work first: a part of it runs on another computer.", {
+              botId: id,
+              reason: "busy",
+            });
           }
           yield* sql`
             UPDATE bots

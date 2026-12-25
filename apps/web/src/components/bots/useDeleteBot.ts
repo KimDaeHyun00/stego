@@ -79,7 +79,7 @@ export function useDeleteBot(environmentId: EnvironmentId | null) {
         type: "error",
         title: gt`Could not delete the bot.`,
         description:
-          isBotError(failure) && failure.reason === "busy" ? gt`Stop its swarm first.` : undefined,
+          isBotError(failure) && failure.reason === "busy" ? gt`Stop its work first.` : undefined,
       });
       return;
     }
