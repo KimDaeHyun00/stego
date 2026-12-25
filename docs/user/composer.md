@@ -215,14 +215,14 @@ When a preview asks for a file password, enter it and select **Unlock**. Stego u
 
 Select an image or video attachment or link to preview it.
 
-- **Web and desktop**: Right-click media to save it or copy its path/URL.
+- **Web and desktop**: Images the agent shows, and links to image and video files, open in the right panel. Right-click one and choose **Preview media** for the large view, where the arrow keys move through the images beside it. Images you attached and images from the web open in the large view directly. Right-click media to save it or copy its path/URL.
 - **Mobile**: Long-press a thumbnail and choose **Save or share**.
 
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.
 
 ## Files outside the workspace
 
-Following an agent's file link to a file outside the workspace opens it read-only. External HTML files cannot load neighboring scripts, styles, or images.
+Following an agent's link to a file outside the workspace, such as a screenshot in a temporary folder, opens it read-only in the right panel. External HTML files cannot load neighboring scripts, styles, or images.
 
 ## HTML and PDF files in the file viewer
 

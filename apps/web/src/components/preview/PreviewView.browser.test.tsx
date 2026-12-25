@@ -7,7 +7,6 @@ import {
   FILL_PREVIEW_VIEWPORT,
   ThreadId,
 } from "@stego-dev/contracts";
-import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -212,13 +211,13 @@ const TEST_THREAD_REF = {
 } as const;
 const TEST_RUNTIME_TAB_ID = previewRuntimeTabId(TEST_THREAD_REF, null, "tab-1");
 
-function view(onSendAnnotation?: ComponentProps<typeof PreviewView>["onSendAnnotation"]) {
+function view() {
   return (
     <PreviewView
       threadRef={TEST_THREAD_REF}
       tabId="tab-1"
       visible
-      {...(onSendAnnotation ? { onSendAnnotation } : {})}
+      onSendAnnotation={() => undefined}
     />
   );
 }

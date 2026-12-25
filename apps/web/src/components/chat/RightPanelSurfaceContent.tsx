@@ -82,23 +82,24 @@ export function RightPanelSurfaceContent(props: {
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
-  readonly composerDraftTarget: ScopedThreadRef | DraftId;
+  /** Null where no chat takes comments and hand-offs; a diff then has nowhere to show. */
+  readonly composerDraftTarget: ScopedThreadRef | DraftId | null;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly previewScripts: ReadonlyArray<ProjectScript> | undefined;
   readonly workspaceMutationId: string | null;
   /** What the diff is read under, as the Changes totals are; see `useWorkspaceRevision`. */
   readonly workspaceRevision: string | null;
   readonly getShortcutContext: () => ShortcutMatchContext;
-  readonly onSendAnnotation: (
+  readonly onSendAnnotation?: (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
   ) => void;
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
-  readonly terminal: RightPanelTerminalProps;
+  readonly terminal?: RightPanelTerminalProps;
   readonly pullRequest: RightPanelPullRequestProps;
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
-  readonly sideChatParentPanel: SideChatParentPanel;
+  readonly sideChatParentPanel?: SideChatParentPanel;
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
@@ -113,21 +114,21 @@ export function RightPanelSurfaceContent(props: {
             tabId={surface.resourceId}
             configuredUrls={getConfiguredPreviewUrls(props.previewScripts)}
             visible={visible}
-            onSendAnnotation={props.onSendAnnotation}
+            {...(props.onSendAnnotation ? { onSendAnnotation: props.onSendAnnotation } : {})}
           />
         </Suspense>
       );
     case "terminal":
-      return (
+      return props.terminal ? (
         <PersistentThreadTerminalPanel
           {...props.terminal}
           visible={visible}
           threadRef={threadRef}
           surface={surface}
         />
-      );
+      ) : null;
     case "diff":
-      return (
+      return props.composerDraftTarget === null ? null : (
         <Suspense fallback={null}>
           <DiffPanel
             key={scopedThreadKey(threadRef)}
@@ -257,7 +258,7 @@ export function RightPanelSurfaceContent(props: {
       );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
-      return (
+      return props.sideChatParentPanel ? (
         <SideThreadPane
           key={surface.id}
           parentRef={threadRef}
@@ -265,7 +266,7 @@ export function RightPanelSurfaceContent(props: {
           parentPanel={props.sideChatParentPanel}
           onClose={() => onCloseSurface(surface)}
         />
-      );
+      ) : null;
     case "linked-thread":
       return (
         <LinkedThreadPane

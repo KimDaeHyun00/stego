@@ -8,6 +8,7 @@ import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { taskDurationMs } from "./BotConversation.logic";
+import { BotMarkdown } from "./BotFiles";
 import { MessageActions } from "./BotMessage";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
 
@@ -16,13 +17,17 @@ export function ReceiptDetail({
   children,
 }: {
   readonly title: ReactNode;
-  readonly children: ReactNode;
+  readonly children: string;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="font-medium text-foreground">{title}</dt>
-      <dd className="leading-5 whitespace-pre-wrap wrap-anywhere text-muted-foreground">
-        {children}
+      <dd className="min-w-0">
+        <BotMarkdown
+          text={children}
+          lineBreaks
+          className="text-xs leading-5 text-muted-foreground"
+        />
       </dd>
     </div>
   );

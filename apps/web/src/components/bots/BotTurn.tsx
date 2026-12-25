@@ -8,7 +8,6 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import type { BotActivity } from "~/state/bots";
 import { useAssistantMessageText } from "~/state/entities";
-import ChatMarkdown from "../ChatMarkdown";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
@@ -20,6 +19,7 @@ import {
   type BotExchange,
 } from "./BotConversation.logic";
 import { useBotFailureText } from "./BotFailure";
+import { BotMarkdown } from "./BotFiles";
 import { BotLiveText } from "./BotLiveText";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
 import { BotTurnFrame, MessageAction, MessageActions, arriveClassName } from "./BotMessage";
@@ -200,10 +200,9 @@ export function BotTurn({
               ref={live ? observeVisibleAnimation : undefined}
               className={cn("min-w-0", live && turn.phase === "writing" && "reply-caret")}
             >
-              <ChatMarkdown
+              <BotMarkdown
                 text={text}
                 previewMarkdownFences
-                cwd={workspaceRoot}
                 isStreaming={live}
                 streamingId={task.id}
                 lineBreaks

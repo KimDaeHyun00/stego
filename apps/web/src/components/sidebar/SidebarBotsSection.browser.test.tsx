@@ -13,6 +13,7 @@ import "~/index.css";
 import { act, render } from "../../../test/render";
 import Sidebar from "../Sidebar";
 import { BotSidebar } from "../bots/BotSidebar";
+import { botPanelRef, selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { useBotsEnvironmentId } from "~/state/bots";
 import { useQuietThreadShells } from "~/state/entities";
 import { useEnvironmentQuery, type EnvironmentQueryView } from "~/state/query";
@@ -278,6 +279,32 @@ describe("SidebarBotsSection", () => {
     await userEvent.click(toggle);
     await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
     expect(localStorage.getItem(SIDEBAR_BOTS_EXPANDED_KEY)).toBe("true");
+  });
+
+  it("opens a bot's settings in place of the files left open beside its conversation", async () => {
+    localStorage.removeItem(SIDEBAR_BOTS_EXPANDED_KEY);
+    const bot = makeBot({ id: "bot-files", name: "Keeper" });
+    const panelRef = botPanelRef(ENV_ID, bot.id);
+    mockBotsState({ environmentId: ENV_ID, query: makeQueryResult({ bots: [bot], tasks: [] }) });
+    useRightPanelStore.setState({ byThreadKey: {} });
+    useRightPanelStore.getState().openFile(panelRef, "docs/report.pdf");
+
+    await using screen = await render(
+      <SidebarProvider>
+        <SidebarBotsSection />
+      </SidebarProvider>,
+    );
+    const navigateSpy = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Keeper" }), { button: "right" });
+    await userEvent.click(page.getByRole("menuitem", { name: "Bot settings" }));
+
+    expect(navigateSpy).toHaveBeenLastCalledWith({
+      to: "/bots",
+      search: { environment: ENV_ID, bot: bot.id, settings: true },
+    });
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef).isOpen,
+    ).toBe(false);
   });
 
   it("keeps a large team to five rows and one line of faces, with new replies in front", async () => {

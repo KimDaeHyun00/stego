@@ -20,6 +20,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render, type Screen } from "../../../test/render";
+import { botPanelRef, selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { SidebarProvider } from "../ui/sidebar";
 import { BotTaskList } from "./BotTaskList";
 
@@ -307,6 +308,30 @@ describe("BotTaskList", () => {
         panel: "work",
       });
     });
+  });
+
+  it("opens work in place of the files left open beside the bot's conversation", async () => {
+    const bot = makeBot("bot-alpha", "Alpha");
+    const task = makeTask({
+      id: "task-parser",
+      botId: bot.id,
+      ordinal: 1,
+      prompt: "Investigate parser regression",
+      status: "queued",
+      createdAt: "2026-01-02T00:00:00.000Z",
+    });
+    const panelRef = botPanelRef(environmentId, bot.id);
+    useRightPanelStore.getState().openFile(panelRef, "docs/report.pdf");
+    const mounted = await mountBotTaskList({ bots: [bot], tasks: [task] });
+    await using screen = mounted.screen;
+
+    await screen.getByRole("button", { name: /Investigate parser regression/ }).click();
+    await vi.waitFor(() =>
+      expect(mounted.router.state.location.search).toMatchObject({ task: task.id, panel: "work" }),
+    );
+    expect(
+      selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, panelRef),
+    ).toMatchObject({ isOpen: false, surfaces: [{ relativePath: "docs/report.pdf" }] });
   });
 
   it("does not overflow horizontally at 235px with long Korean names", async () => {

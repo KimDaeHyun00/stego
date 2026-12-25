@@ -1,9 +1,12 @@
+import { scopedThreadKey } from "@stego-dev/client-runtime/environment";
 import { type EnvironmentId, type ScopedThreadRef } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
+import { useEffect, useEffectEvent } from "react";
 
 import { ComposerHandleContext } from "../../composerHandleContext";
 import type { SideChatParentPanel } from "../../lib/sideChatPane";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../../state/shell";
 import { linkedThreadRouteParams, linkedThreadSurface } from "../../linkedThreadSurface";
@@ -59,6 +62,22 @@ function ConnectedWorkflowThreadPane({ threadRef }: { readonly threadRef: Scoped
   const shell = useQuietThreadShell(threadRef);
   const snapshotLoaded = useEnvironmentShellHasSnapshot(threadRef.environmentId);
   const openFull = () => openThreadPage(threadRef);
+  const showPanel = useEffectEvent(openFull);
+  const threadKey = scopedThreadKey(threadRef);
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- follows the panel store: a file or link opened here shows in the right panel of the full thread view
+  useEffect(
+    () =>
+      useRightPanelStore.subscribe((state, previous) => {
+        if (
+          state.byThreadKey[threadKey]?.isOpen &&
+          state.userActionRevisionByThreadKey[threadKey] !==
+            previous.userActionRevisionByThreadKey[threadKey]
+        ) {
+          showPanel();
+        }
+      }),
+    [threadKey],
+  );
   // The diff panel and the terminal drawer belong to the full thread view, so both lead there.
   const panel: SideChatParentPanel = {
     hostRef: threadRef,

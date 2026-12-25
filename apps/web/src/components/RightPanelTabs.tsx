@@ -193,6 +193,8 @@ export interface RightPanelTabsProps {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   sideChatAvailable?: boolean;
+  /** Leaves out unavailable kinds, for a panel where nothing makes them available. */
+  hideUnavailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
@@ -381,13 +383,14 @@ function RightPanelEmptyState(props: {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   sideChatAvailable: boolean;
+  hideUnavailable: boolean;
   sideChatDisabledReason: string | null;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
 
-  const actions = [
+  const kinds = [
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -462,6 +465,7 @@ function RightPanelEmptyState(props: {
         ]
       : []),
   ] as const;
+  const actions = kinds.filter((kind) => kind.available || !props.hideUnavailable);
 
   type SurfaceAction = (typeof actions)[number];
 
@@ -1298,7 +1302,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     });
   };
 
-  const addSurfaceActions = [
+  const surfaceKinds = [
     {
       label: msg("Browser"),
       icon: Globe2,
@@ -1371,6 +1375,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ]
       : []),
   ] as const;
+  const addSurfaceActions = surfaceKinds.filter(
+    (kind) => kind.available || props.hideUnavailable !== true,
+  );
   const canAddSurface = addSurfaceActions.some((action) => action.available);
 
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
@@ -1900,6 +1907,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
             sideChatAvailable={props.sideChatAvailable === true}
+            hideUnavailable={props.hideUnavailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />
         ) : (

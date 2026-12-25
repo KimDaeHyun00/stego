@@ -14,6 +14,7 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  FilesIcon,
   HistoryIcon,
   MessageSquareIcon,
   MoreHorizontalIcon,
@@ -194,6 +195,7 @@ function HeaderButton({
   children,
   className,
   ref,
+  ...attributes
 }: {
   readonly label: string;
   readonly pressed: boolean;
@@ -201,11 +203,13 @@ function HeaderButton({
   readonly children: ReactNode;
   readonly className?: string;
   readonly ref?: Ref<HTMLButtonElement> | undefined;
+  readonly "data-right-panel-toggle"?: true;
 }) {
   return (
     <SharedTooltipTrigger
       render={
         <Button
+          {...attributes}
           ref={ref}
           variant={pressed ? "secondary" : "ghost-muted"}
           size="icon-sm"
@@ -239,6 +243,7 @@ export function BotDetailHeader({
   workOpen,
   workButtonRef,
   onToggleWork,
+  onToggleFiles,
   settingsOpen,
   onToggleSettings,
   onOpenSettings,
@@ -263,6 +268,8 @@ export function BotDetailHeader({
   readonly workOpen: boolean | null;
   readonly workButtonRef: Ref<HTMLButtonElement>;
   readonly onToggleWork: () => void;
+  /** Null while the panel of files and pages shows its own toggle. */
+  readonly onToggleFiles: (() => void) | null;
   readonly settingsOpen: boolean;
   readonly onToggleSettings: () => void;
   readonly onOpenSettings: () => void;
@@ -336,6 +343,7 @@ export function BotDetailHeader({
   // The default purpose is an agent instruction, not something the owner wrote about the bot.
   const purpose = botLine(bot, resolve);
   const historyLabel = gt({ context: "bot detail section" })`History`;
+  const filesLabel = gt`Toggle right panel`;
   const hasHistory = finished.length > 0 && surface === "chat";
 
   return (
@@ -543,6 +551,17 @@ export function BotDetailHeader({
             <PanelRightIcon />
           </HeaderButton>
         )}
+        {onToggleFiles === null ? null : (
+          <HeaderButton
+            label={filesLabel}
+            pressed={false}
+            onClick={onToggleFiles}
+            className="@max-[30rem]/bot-header:hidden"
+            data-right-panel-toggle
+          >
+            <FilesIcon />
+          </HeaderButton>
+        )}
         <HeaderButton
           label={gt`Bot settings`}
           pressed={settingsOpen}
@@ -595,6 +614,12 @@ export function BotDetailHeader({
                 <MenuItem onClick={onToggleWork}>
                   <PanelRightIcon aria-hidden />
                   {workOpen ? <T>Hide work detail</T> : <T>View work detail</T>}
+                </MenuItem>
+              )}
+              {onToggleFiles === null ? null : (
+                <MenuItem onClick={onToggleFiles}>
+                  <FilesIcon aria-hidden />
+                  {filesLabel}
                 </MenuItem>
               )}
               <MenuItem onClick={() => setEditing("name")} disabled={!canUpdate}>

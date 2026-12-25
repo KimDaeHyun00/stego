@@ -424,7 +424,7 @@ export function PullRequestDetailPanel({
   ) => void;
   onClose?: () => void;
   context?: "page" | "thread";
-  composerDraftTarget?: ScopedThreadRef | DraftId;
+  composerDraftTarget?: ScopedThreadRef | DraftId | null;
   onBack?: (() => void) | undefined;
   onGuideShown?: (() => void) | undefined;
   /** A clicked link into this pull request, waiting to be shown. */

@@ -416,6 +416,28 @@ describe("source file focus", () => {
   });
 });
 
+describe("source file without a chat", () => {
+  it("shows no editor, whose comments would have nowhere to go", async () => {
+    using _settings = setup();
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    state.file = {
+      relativePath: "server.ts",
+      contents: "const server = 1;\n",
+      byteLength: 18,
+      truncated: false,
+    };
+    await using _screen = await render(
+      <FilePreviewPanel {...filePreview("server.ts").props} composerDraftTarget={null} />,
+    );
+    const source = () =>
+      [...document.querySelectorAll("*")]
+        .map((element) => element.shadowRoot?.querySelector<HTMLElement>("[data-content]"))
+        .find((content) => content != null);
+    await vi.waitFor(() => expect(source()?.textContent).toContain("server = 1"));
+    expect(source()!.isContentEditable).toBe(false);
+  });
+});
+
 describe("source file scroll", () => {
   it("returns a file tab to where it was scrolled after another file was shown", async () => {
     using _settings = setup();

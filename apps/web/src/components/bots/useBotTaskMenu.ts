@@ -6,6 +6,7 @@ import type { MouseEvent } from "react";
 
 import { openContextMenu } from "~/contextMenuActions";
 import { useCopyMessageMenu } from "~/hooks/useCopyMessageMenu";
+import { botPanelRef, useRightPanelStore } from "~/rightPanelStore";
 import { serverEnvironment } from "~/state/server";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -32,6 +33,8 @@ export function useBotTaskMenu(environmentId: EnvironmentId) {
 
   const openTask = (task: BotTask) => {
     if (isMobile) setOpenMobile(false);
+    // Files left open beside the conversation would cover the work.
+    useRightPanelStore.getState().close(botPanelRef(environmentId, task.botId));
     void navigate({
       to: "/bots",
       search: {

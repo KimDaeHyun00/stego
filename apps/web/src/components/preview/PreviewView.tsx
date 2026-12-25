@@ -127,6 +127,7 @@ interface Props {
   tabId?: string | null;
   configuredUrls?: ReadonlyArray<string> | undefined;
   visible: boolean;
+  /** Absent beside something other than a chat, which takes no annotations and floats no player. */
   onSendAnnotation?: (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -626,11 +627,15 @@ export function PreviewView({
         type: status.type,
         title: status.title,
         description: status.description,
-        actionProps: {
-          children: gt`Attach to chat`,
-          disabled: attaching,
-          onClick: attachToChat,
-        },
+        ...(onSendAnnotation
+          ? {
+              actionProps: {
+                children: gt`Attach to chat`,
+                disabled: attaching,
+                onClick: attachToChat,
+              },
+            }
+          : {}),
         data: {
           threadRef: captureThreadRef,
           additionalActions: [
@@ -989,12 +994,16 @@ export function PreviewView({
         captureDisabled={!desktopOverlay || isUnreachable}
         recording={recordingRuntimeTabId !== null}
         onPictureInPicture={
-          tabId && (isServerTab || previewBridge) ? handlePictureInPicture : undefined
+          onSendAnnotation && tabId && (isServerTab || previewBridge)
+            ? handlePictureInPicture
+            : undefined
         }
         pictureInPictureDisabled={
           isUnreachable || (!isServerTab && !desktopOverlay?.hasWebContents)
         }
-        onPickElement={previewBridge && tabId && !isServerTab ? handlePickElement : undefined}
+        onPickElement={
+          onSendAnnotation && previewBridge && tabId && !isServerTab ? handlePickElement : undefined
+        }
         pickActive={pickActive}
         pickDisabled={!tabId || isUnreachable}
         pickDisabledReason={

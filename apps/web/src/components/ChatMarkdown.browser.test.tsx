@@ -3,13 +3,13 @@ import { readAloudText } from "@stego-dev/shared/read-aloud";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
 import "../index.css";
 
 import { filesystemEnvironment } from "../state/filesystem";
-import { useRightPanelStore } from "../rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@stego-dev/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 
@@ -963,6 +963,38 @@ describe("ChatMarkdown Windows file links", () => {
     [...container.querySelectorAll(".chat-markdown-file-link")].map((chip) =>
       chip.getAttribute("href"),
     );
+
+  it("opens a picture from outside the project in the right panel", async () => {
+    setup();
+    const threadRef = { environmentId, threadId: ThreadId.make("thread") };
+    await using screen = await renderText("`C:\\Temp\\shot.png`", {
+      cwd: "C:/Users/shawn/project",
+      threadRef,
+    });
+    await act(async () => screen.container.querySelector("a")!.click());
+
+    await vi.waitFor(() =>
+      expect(
+        selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+      ).toMatchObject({ kind: "file", relativePath: "C:\\Temp\\shot.png" }),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("opens a picture from the web in the large view, as it has no file for the panel", async () => {
+    setup();
+    const threadRef = { environmentId, threadId: ThreadId.make("thread-web") };
+    await using screen = await renderText(`![Chart](${location.origin}/icon-192x192.png)`, {
+      cwd: "C:/Users/shawn/project",
+      threadRef,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Preview Chart" }));
+
+    await expect.element(page.getByRole("dialog").getByAltText("Chart")).toBeVisible();
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+    ).toBeNull();
+  });
 
   it("still rejects unsafe schemes", async () => {
     setup();

@@ -11,6 +11,7 @@ import { useCopyMessageMenu } from "~/hooks/useCopyMessageMenu";
 import { openMessageMenu } from "~/contextMenuActions";
 import { cn } from "~/lib/utils";
 import { BotAvatar } from "../bots/BotAvatar";
+import { BotMarkdown } from "../bots/BotFiles";
 import {
   arriveClassName,
   botToneStyle,
@@ -18,7 +19,6 @@ import {
   MessageActions,
   MessageTime,
 } from "../bots/BotMessage";
-import ChatMarkdown from "../ChatMarkdown";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
 import { Badge } from "../ui/badge";
@@ -101,9 +101,8 @@ export function PostText({
           long && !open && "max-h-52 overflow-hidden mask-b-from-70%",
         )}
       >
-        <ChatMarkdown
+        <BotMarkdown
           text={markdown}
-          cwd={undefined}
           lineBreaks
           renderContextReference={({ contextId, kind, label }) => {
             const target = mentions[Number(contextId)];

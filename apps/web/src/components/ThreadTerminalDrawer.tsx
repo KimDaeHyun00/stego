@@ -503,6 +503,8 @@ interface TerminalViewportProps {
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
+  /** For a terminal with no thread view beside it, where an in-app browser tab would stay unseen. */
+  openLinksInSystemBrowser?: boolean;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
 }
@@ -538,6 +540,7 @@ function TerminalSessionViewport({
   onSessionExited,
   onAddTerminalContext,
   autoFocus = false,
+  openLinksInSystemBrowser = false,
   visible,
   keybindings,
 }: TerminalViewportProps) {
@@ -711,7 +714,13 @@ function TerminalSessionViewport({
   const openLinkInSystemBrowser = useEffectEvent((url: string) => openInSystemBrowser(url));
   const openLinkInPreview = useEffectEvent(
     (url: string, forceBrowser: boolean, fallbackToBrowser: () => void) =>
-      openTerminalLinkInPreview({ url, threadRef, openPreview, fallbackToBrowser, forceBrowser }),
+      openTerminalLinkInPreview({
+        url,
+        threadRef,
+        openPreview,
+        fallbackToBrowser,
+        forceBrowser: forceBrowser || openLinksInSystemBrowser,
+      }),
   );
 
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- sets the terminal input's readOnly from the operate grant and consumes a pending focus request

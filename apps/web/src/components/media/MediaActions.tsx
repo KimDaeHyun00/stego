@@ -133,10 +133,13 @@ export function MediaActions({
   source,
   children,
   showTooltip = true,
+  onPreview,
 }: {
   source: MediaActionSource;
   children: ReactElement;
   showTooltip?: boolean;
+  /** Offers the large view where pressing the media opens its file instead. */
+  onPreview?: ((media: Element) => void) | undefined;
 }) {
   const { save, copyImage, canReadMedia, assertCanReadMedia } = useMediaActions(source);
   const [tooltipOpen, setTooltipOpen] = useState(false);
@@ -144,7 +147,11 @@ export function MediaActions({
   const reference = source.reference;
   const tooltip = reference?.kind === "file" ? reference.path : (reference?.url ?? source.name);
 
-  const showMenu = async (position: { x: number; y: number }, menuSource: ContextMenuSource) => {
+  const showMenu = async (
+    media: Element,
+    position: { x: number; y: number },
+    menuSource: ContextMenuSource,
+  ) => {
     const api = readLocalApi();
     if (!api || menuOpen.current) return;
     menuOpen.current = true;
@@ -158,7 +165,7 @@ export function MediaActions({
         typeof navigator !== "undefined" &&
         Boolean(navigator.clipboard?.write) &&
         typeof ClipboardItem !== "undefined";
-      const items: ContextMenuItem<MediaActionId>[] = [];
+      const items: ContextMenuItem<MediaActionId | "preview-media">[] = [];
       if (reference?.kind === "file") {
         items.push({ id: "copy-full-path", label: m(msg("Copy full path")) });
         if (reference.relativePath)
@@ -172,6 +179,7 @@ export function MediaActions({
           label: m(msg("Open in file viewer")),
           disabled: !canReadMedia,
         });
+      if (onPreview) items.push({ id: "preview-media", label: m(msg("Preview media")) });
       items.push({
         id: "save",
         label: isImage ? m(msg("Save image")) : m(msg("Save video")),
@@ -231,6 +239,8 @@ export function MediaActions({
       } else if (action === "open-file") {
         assertCanReadMedia();
         source.onOpenFile?.();
+      } else if (action === "preview-media") {
+        onPreview?.(media);
       } else if (action === "save" || action === "copy-image") {
         progressToast = toastManager.add({
           type: "loading",
@@ -269,6 +279,7 @@ export function MediaActions({
           event.stopPropagation();
           const bounds = event.currentTarget.getBoundingClientRect();
           void showMenu(
+            event.currentTarget,
             event.clientX === 0 && event.clientY === 0
               ? { x: bounds.left, y: bounds.bottom }
               : { x: event.clientX, y: event.clientY },
@@ -284,7 +295,7 @@ export function MediaActions({
           event.preventDefault();
           event.stopPropagation();
           const bounds = event.currentTarget.getBoundingClientRect();
-          void showMenu({ x: bounds.left, y: bounds.bottom }, "keyboard");
+          void showMenu(event.currentTarget, { x: bounds.left, y: bounds.bottom }, "keyboard");
         }}
       />
       <TooltipPopup variant={reference?.kind === "file" ? "path" : "code"}>{tooltip}</TooltipPopup>

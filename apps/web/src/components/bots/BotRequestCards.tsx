@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@stego-dev/contracts";
 import type { BotTask, ScopedThreadRef } from "@stego-dev/contracts";
 import { useGT } from "gt-react";
-import { useRef, type ReactNode } from "react";
+import { use, useRef, type ReactNode } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { cn } from "~/lib/utils";
@@ -22,6 +22,7 @@ import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { BotQuestionAttachments } from "./BotAttachments";
 import { taskRuns } from "./BotConversation.logic";
+import { BotFilesContext } from "./BotFiles";
 import { arriveClassName } from "./BotMessage";
 
 /** Permission prompts and questions the running turn is blocked on, answered in the conversation. */
@@ -40,6 +41,7 @@ export function BotRequestCards({
   readonly fallback?: ReactNode;
 }) {
   const gt = useGT();
+  const files = use(BotFilesContext);
   const { environmentId, threadId } = threadRef;
   // The quiet projection: permission prompts are structural, and streaming text would only
   // re-render this small card for nothing.
@@ -161,8 +163,8 @@ export function BotRequestCards({
         >
           <ComposerPendingUserInputPanel
             pendingUserInputs={requests.pendingUserInputs}
-            cwd={undefined}
-            threadRef={threadRef}
+            cwd={files?.cwd}
+            threadRef={files?.threadRef}
             disabled={
               !canOperate ||
               busy ||

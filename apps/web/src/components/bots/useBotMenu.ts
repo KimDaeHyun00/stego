@@ -5,6 +5,7 @@ import { useGT } from "gt-react";
 import type { MouseEvent } from "react";
 
 import { openContextMenu } from "~/contextMenuActions";
+import { botPanelRef, useRightPanelStore } from "~/rightPanelStore";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useSidebarMobile } from "../ui/sidebar";
@@ -29,6 +30,10 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
 
   const open = (bot: Bot, what: Pick<BotsSearch, "settings" | "action">) => {
     if (isMobile) setOpenMobile(false);
+    // Files left open beside the conversation would cover the settings in a narrow window.
+    if (environmentId !== null) {
+      useRightPanelStore.getState().close(botPanelRef(environmentId, bot.id));
+    }
     void navigate({
       to: "/bots",
       search: {

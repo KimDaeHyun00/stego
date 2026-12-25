@@ -874,6 +874,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <V2ItemInspector
               projectedItem={workEntry.projectedItem}
               environmentId={ctx.activeThreadEnvironmentId}
+              threadRef={threadRef}
               cwd={ctx.markdownCwd}
               workspaceRoot={workspaceRoot}
               onOpenToolDiff={ctx.onOpenToolDiff}

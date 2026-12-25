@@ -14,12 +14,12 @@ import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
-import ChatMarkdown from "../ChatMarkdown";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { BotAvatar } from "./BotAvatar";
+import { BotMarkdown } from "./BotFiles";
 import { WorkElapsed } from "./BotLiveTurn";
 import { botToneStyle } from "./BotMessage";
 import { SwarmJobMark } from "./BotSwarmPhase";
@@ -321,7 +321,7 @@ function JobRow({
                   </p>
                 ) : (
                   <div className="text-sm leading-relaxed wrap-anywhere text-foreground/90">
-                    <ChatMarkdown text={job.text} cwd={undefined} lineBreaks />
+                    <BotMarkdown text={job.text} lineBreaks />
                   </div>
                 )}
               </Detail>

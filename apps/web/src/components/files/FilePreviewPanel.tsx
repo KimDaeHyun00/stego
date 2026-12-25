@@ -166,7 +166,8 @@ interface FilePreviewPanelProps {
   attachment?: ChatFileAttachment;
   onAttachFile?: AttachPreviewFile | undefined;
   threadRef: ScopedThreadRef;
-  composerDraftTarget: ScopedThreadRef | DraftId;
+  /** Null shows files read-only: the editor's line comments would have no chat to go to. */
+  composerDraftTarget: ScopedThreadRef | DraftId | null;
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   openInShortcutEnabled: boolean;
@@ -195,6 +196,19 @@ type FilePostRender = <LAnnotation>(
   phase: PostRenderPhase,
 ) => void;
 
+function AttemptedPath({ path }: { readonly path: string }) {
+  return (
+    <p className="text-muted-foreground">
+      <T>
+        Attempted path
+        <code className="block break-all font-mono text-foreground select-all">
+          <Var>{path}</Var>
+        </code>
+      </T>
+    </p>
+  );
+}
+
 function WorkspaceImagePreview(props: {
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef;
@@ -204,6 +218,7 @@ function WorkspaceImagePreview(props: {
   readonly alt: string;
   readonly workspaceMutationId: string | null;
 }) {
+  const gt = useGT();
   const isLocalFile = useAtomValue(clientHostEnvironmentAtom(props.environmentId));
   const resource = workspaceAssetResource({
     kind:
@@ -233,8 +248,16 @@ function WorkspaceImagePreview(props: {
   if (assetUrl._tag === "Failure") {
     return (
       <MediaActions source={actionsSource}>
-        <div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-destructive">
-          <T>Unable to load workspace image.</T>
+        <div
+          role="alert"
+          className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-xs leading-relaxed"
+        >
+          <p className="text-destructive">
+            {assetUrl.reason === "missing-file-access"
+              ? gt`This connection cannot read host files. Pair again with a new link to view it.`
+              : gt`The file could not be loaded. It may have been moved or deleted.`}
+          </p>
+          <AttemptedPath path={props.absolutePath} />
         </div>
       </MediaActions>
     );
@@ -1398,6 +1421,7 @@ function FilePreviewPanelContent({
   const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
   const isHostFile =
     attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
+  const viewOnly = isHostFile || composerDraftTarget === null;
   const fileAccess = useFilesystemReadAccess(environmentId, m);
   const { canReadFiles } = fileAccess;
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -1504,7 +1528,7 @@ function FilePreviewPanelContent({
     !isDocument;
   const mayOpenEditor =
     previewPath !== null &&
-    !isHostFile &&
+    !viewOnly &&
     canWriteFiles &&
     file.error === null &&
     !file.data?.truncated &&
@@ -1843,7 +1867,7 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
-      {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
+      {relativePath && !attachment && !viewOnly && !canWriteFiles && !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
         </div>
@@ -1985,16 +2009,7 @@ function FilePreviewPanelContent({
                 <p className="text-destructive">
                   {file.readError ? filePreviewReadErrorMessage(file.readError, m) : file.error}
                 </p>
-                {attemptedPath ? (
-                  <p className="text-muted-foreground">
-                    <T>
-                      Attempted path
-                      <code className="block break-all font-mono text-foreground select-all">
-                        <Var>{attemptedPath}</Var>
-                      </code>
-                    </T>
-                  </p>
-                ) : null}
+                {attemptedPath ? <AttemptedPath path={attemptedPath} /> : null}
                 {!isHostFile ? (
                   <p className="text-muted-foreground">
                     <T>
@@ -2028,7 +2043,7 @@ function FilePreviewPanelContent({
                 // A refresh re-mints embedded images too; their cached URLs keep the old bytes.
                 workspaceMutationId={withRefreshRevision(workspaceMutationId, fileRefreshRevision)}
                 readOnly={
-                  file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
+                  file.data.truncated || file.data.readOnly === true || viewOnly || !canWriteFiles
                 }
                 onPendingChange={handlePendingChange}
               />
@@ -2040,10 +2055,7 @@ function FilePreviewPanelContent({
                 truncated={file.data.truncated}
                 delimiter={tableDelimiter}
               />
-            ) : file.data.truncated ||
-              file.data.readOnly === true ||
-              isHostFile ||
-              !canWriteFiles ? (
+            ) : file.data.truncated || file.data.readOnly === true || viewOnly || !canWriteFiles ? (
               <WorkspaceSourcePreview
                 key={`${threadRef.threadId}:${relativePath}`}
                 cwd={cwd}

@@ -58,9 +58,10 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     const target = readRouteTarget();
     return target?.kind === "server" ? target.threadRef : null;
   };
-  const readRouteEnvironmentId = () => {
+  const readRouteEnvironmentId = (): EnvironmentId | null => {
     const target = readRouteTarget();
-    if (!target) return null;
+    // The bots page, whose panel shows files and web pages too, names its environment in the address.
+    if (!target) return router.state.location.search.environment ?? null;
     return target.kind === "server"
       ? target.threadRef.environmentId
       : (useComposerDraftStore.getState().getDraftSession(target.draftId)?.environmentId ?? null);

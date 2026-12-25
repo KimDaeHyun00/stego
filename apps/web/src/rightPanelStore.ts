@@ -3,7 +3,13 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@stego-dev/client-runtime/environment";
-import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@stego-dev/contracts";
+import {
+  EnvironmentId,
+  RunId,
+  ThreadId,
+  type BotId,
+  type ScopedThreadRef,
+} from "@stego-dev/contracts";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -155,6 +161,10 @@ export const ISSUES_PANEL_REF = scopeThreadRef(
   EnvironmentId.make("issues-panel"),
   ThreadId.make("issues-panel"),
 );
+
+/** Owns a bot's right panel in place of a thread: a bot changes threads, and its tabs stay. */
+export const botPanelRef = (environmentId: EnvironmentId, botId: BotId) =>
+  scopeThreadRef(environmentId, ThreadId.make(`bot-panel-${botId}`));
 
 /**
  * The pull-request, issues and workflows pages' shared panels are session

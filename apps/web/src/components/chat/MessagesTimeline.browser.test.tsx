@@ -51,8 +51,10 @@ import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@stego-dev/shared/composerContextReferences";
+import { scopedThreadKey } from "@stego-dev/client-runtime/environment";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -144,6 +146,12 @@ vi.mock(import("~/state/session"), async (original) => {
       actual.readEnvironmentScope(...args)) as typeof actual.readEnvironmentScope,
   };
 });
+
+const openUrlInPreview = vi.hoisted(() => vi.fn());
+vi.mock(import("~/browser/openFileInPreview"), async (original) => ({
+  ...(await original()),
+  openUrlInPreview,
+}));
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-local");
 const CREATED_AT = "2026-03-17T19:12:28.000Z";
@@ -399,6 +407,38 @@ describe("MessagesTimeline work rows", () => {
       }
     },
   );
+
+  it("opens a web search result inherited by a fork beside the fork, not its parent", async () => {
+    setup();
+    previewAccess.granted = true;
+    openUrlInPreview.mockResolvedValue(AsyncResult.success(undefined));
+    onTestFinished(() => {
+      previewAccess.granted = false;
+    });
+    const forkRef = { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("fork") };
+    const url = "https://example.com/notes";
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          v2Item("web_search", {
+            runId: null,
+            results: [{ title: "Release notes", url }],
+            updatedAt: DateTime.makeUnsafe(CREATED_AT),
+          }),
+        ],
+        optimisticMessages: [],
+      }),
+      { routeThreadKey: scopedThreadKey(forkRef) },
+    );
+    await screen.getByRole("button", { expanded: false }).click();
+    await screen.getByRole("link", { name: "Release notes" }).click();
+
+    await vi.waitFor(() =>
+      expect(openUrlInPreview).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ threadRef: forkRef, url }),
+      ),
+    );
+  });
 
   it("keeps following a streaming turn after a heading is expanded at the bottom", async () => {
     const props = { ...baseProps(), isWorking: true };
@@ -1507,18 +1547,19 @@ describe("MessagesTimeline attachments", () => {
     await vi.waitFor(() => expect(one!.isConnected).toBe(false));
   });
 
-  it("opens a viewed image as a gallery of the images beside it", async () => {
+  it("opens a viewed image in the panel, and the images beside it from its menu", async () => {
     stubbedAsset.url =
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
     onTestFinished(() => {
       stubbedAsset.url = "";
     });
     const onImageExpand = vi.fn<ComponentProps<typeof MessagesTimeline>["onImageExpand"]>();
+    const threadRef = { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") };
     await using screen = await renderElement(
       <TimelineRowCtx
         value={
           {
-            threadRef: { environmentId: ENVIRONMENT_ID, threadId: ThreadId.make("thread-1") },
+            threadRef,
             workspaceRoot: "/repo",
             onImageExpand,
           } as never
@@ -1537,7 +1578,15 @@ describe("MessagesTimeline attachments", () => {
         />
       </TimelineRowCtx>,
     );
-    await screen.getByRole("button", { name: "Preview second.png" }).click();
+    const image = screen.getByRole("button", { name: "Preview second.png" });
+    await image.click();
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+    ).toMatchObject({ kind: "file", relativePath: "second.png" });
+    expect(onImageExpand).not.toHaveBeenCalled();
+
+    await image.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Preview media" }).click();
     expect(onImageExpand).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         index: 1,

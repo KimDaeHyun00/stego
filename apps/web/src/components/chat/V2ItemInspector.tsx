@@ -52,6 +52,8 @@ import {
 interface V2ItemInspectorProps {
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
+  /** The thread on screen, where links open; an item a fork inherited comes from another one. */
+  readonly threadRef: ScopedThreadRef | null;
   readonly cwd?: string | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly onOpenToolDiff?: ((target: ToolCallDiffTarget) => void) | undefined;
@@ -294,7 +296,7 @@ export function FetchedToolOutput(props: {
 
 function WebSearchResultLink(props: {
   readonly href: string;
-  readonly threadRef: ScopedThreadRef;
+  readonly threadRef: ScopedThreadRef | null;
   readonly children: ReactNode;
 }) {
   const openLink = useOpenLink(props.threadRef);
@@ -406,10 +408,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
               <ChatMarkdown
                 text={item.text}
                 cwd={props.cwd}
-                threadRef={{
-                  environmentId: props.environmentId,
-                  threadId: props.projectedItem.sourceThreadId,
-                }}
+                threadRef={props.threadRef ?? undefined}
                 lineBreaks
               />
             </div>
@@ -521,13 +520,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
             return (
               <li key={JSON.stringify(result)}>
                 {safeHref ? (
-                  <WebSearchResultLink
-                    href={safeHref}
-                    threadRef={{
-                      environmentId: props.environmentId,
-                      threadId: props.projectedItem.sourceThreadId,
-                    }}
-                  >
+                  <WebSearchResultLink href={safeHref} threadRef={props.threadRef}>
                     {result.title ?? result.url}
                   </WebSearchResultLink>
                 ) : (

@@ -15,7 +15,7 @@ Configure defaults in **Settings → Browser**:
 
 - **Browser profiles**: Maintain separate cookie/storage profiles and set a **Default browser profile**. Desktop users can copy signed-in cookies from Chrome, Safari, Firefox, Zen, or Helium ([Import browser sessions](./browser-import.md)).
 - **Viewport, zoom & appearance**: Set **Default browser viewport** (fill, freeform, or phone/tablet presets with portrait/landscape rotation), **Default browser zoom**, and **Default browser appearance** (system/light/dark).
-- **Links & search**: Configure **Open links in** and **Search engine**.
+- **Links & search**: Links in the chat and terminal open in a browser tab in the right panel. Set **Open links in** to **Your default browser** to open them there instead, or hold `mod` while clicking a single link. Choose which **Search engine** the address bar uses.
 
 ## Pick elements, annotate, and record
 

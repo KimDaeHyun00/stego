@@ -1585,6 +1585,7 @@ function AgentInstallTerminal({
             advancedTypography={advancedTypography}
             onSessionExited={onClose}
             autoFocus
+            openLinksInSystemBrowser
             visible
             keybindings={keybindings}
           />

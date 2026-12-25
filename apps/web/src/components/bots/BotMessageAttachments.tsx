@@ -1,21 +1,37 @@
 import type { BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useGT } from "gt-react";
 import { FileIcon } from "lucide-react";
-import { useState } from "react";
+import { use, useState } from "react";
 
 import { useAssetUrls } from "~/assets/assetUrls";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
 import type { BotOutgoing } from "~/state/bots";
-import { isImageAttachment } from "~/types";
+import { isFileAttachment, isImageAttachment, type ChatAttachment } from "~/types";
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
+import { BotFilesContext } from "./BotFiles";
 
 type MessageFile = {
   readonly id: string;
   readonly name: string;
   readonly image: boolean;
   readonly url: string | null;
+  /** Absent for a document no panel can show yet. */
+  readonly onOpen?: (() => void) | undefined;
 };
+
+const documentClassName =
+  "inline-flex max-w-60 items-center gap-1.5 glass-panel rounded-lg px-2.5 py-1.5 text-xs text-foreground";
+
+/** Shows a document the server has in the bot's right panel. */
+function useOpenDocument() {
+  const botFiles = use(BotFilesContext);
+  return (attachment: ChatAttachment | undefined) =>
+    botFiles === null || attachment === undefined || !isFileAttachment(attachment)
+      ? undefined
+      : () => useRightPanelStore.getState().openAttachment(botFiles.threadRef, attachment);
+}
 
 function MessageFiles({
   files,
@@ -60,15 +76,32 @@ function MessageFiles({
       ) : null}
       {documents.length > 0 ? (
         <div className={cn("flex max-w-full flex-wrap gap-1.5", align === "end" && "justify-end")}>
-          {documents.map((file) => (
-            <span
-              key={file.id}
-              className="inline-flex max-w-60 items-center gap-1.5 glass-panel rounded-lg px-2.5 py-1.5 text-xs text-foreground"
-            >
-              <FileIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-              <span className="truncate">{file.name}</span>
-            </span>
-          ))}
+          {documents.map((file) => {
+            const label = (
+              <>
+                <FileIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+                <span className="truncate">{file.name}</span>
+              </>
+            );
+            return file.onOpen === undefined ? (
+              <span key={file.id} className={documentClassName}>
+                {label}
+              </span>
+            ) : (
+              <button
+                key={file.id}
+                type="button"
+                aria-label={gt`Open ${{ name: file.name }}`}
+                onClick={file.onOpen}
+                className={cn(
+                  documentClassName,
+                  "cursor-pointer outline-hidden hover:bg-foreground/3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       ) : null}
       {preview === null ? null : (
@@ -88,6 +121,7 @@ export function StoredAttachments({
   readonly environmentId: EnvironmentId;
   readonly align?: "start" | "end";
 }) {
+  const openDocument = useOpenDocument();
   const images = attachments.filter(isImageAttachment);
   const urls = useAssetUrls(
     environmentId,
@@ -102,6 +136,7 @@ export function StoredAttachments({
         name: attachment.name,
         image: urlById.has(attachment.id),
         url: urlById.get(attachment.id) ?? null,
+        onOpen: openDocument(attachment),
       }))}
     />
   );
@@ -117,14 +152,17 @@ export function BotMessageAttachments({
   readonly outgoing: BotOutgoing | null;
   readonly environmentId: EnvironmentId;
 }) {
+  const openDocument = useOpenDocument();
   if (outgoing !== null) {
     return (
       <MessageFiles
-        files={outgoing.attachments.map((attachment) => ({
+        files={outgoing.attachments.map((attachment, index) => ({
           id: attachment.id,
           name: attachment.name,
           image: attachment.type === "image",
           url: attachment.type === "image" ? attachment.previewUrl : null,
+          // The server keeps the order the files were sent in.
+          onOpen: openDocument(task?.attachments?.[index]),
         }))}
       />
     );

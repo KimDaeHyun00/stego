@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ThreadId,
   type Bot,
   type BotTask,
   type ServerProvider,
@@ -26,7 +27,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
-import { render, type Screen } from "../../../test/render";
+import { act, render, type Screen } from "../../../test/render";
+import { botPanelRef, selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import { botComposerDraftKey, getBotDraft, patchBotDraft } from "~/state/bots";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { toastManager } from "../ui/toast";
@@ -186,6 +188,7 @@ vi.mock("./BotSwarmPanel", () => ({
 vi.mock("./BotWorkPanel", () => ({
   BotWorkPanel: () => <div data-testid="work-panel-stub" style={{ width: 20, height: 20 }} />,
 }));
+vi.mock("./BotRightPanel", () => ({ BotRightPanel: () => null }));
 vi.mock("./BotComposer", () => ({
   BotComposer: ({ onStartSwarm }: { readonly onStartSwarm?: typeof state.onStartSwarm }) => {
     state.onStartSwarm = onStartSwarm;
@@ -312,6 +315,7 @@ function reset() {
   });
   localStorage.clear();
   sessionStorage.clear();
+  useRightPanelStore.setState({ byThreadKey: {} });
 }
 
 const searchParam = (value: unknown): string | undefined =>
@@ -630,6 +634,38 @@ describe("BotDetailView swarm availability", () => {
     await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
     expect(screen.container.querySelector("[data-bot-work-panel]")).toBeNull();
     expect(screen.container.querySelector("[data-testid='right-panel-sheet-stub']")).not.toBeNull();
+  });
+
+  it("shows a file from a message in place of the work panel, and the work again after it", async () => {
+    reset();
+    const threadId = ThreadId.make("thread-work");
+    const panelRef = botPanelRef(environmentId, botId);
+    state.tasks = [{ ...makeWorkTask(), threadId }];
+    await using screen = await mountDetail({
+      width: 1000,
+      search: { task: taskId, panel: "work" },
+    });
+    const work = screen.getByTestId("work-panel-stub");
+    // A message opens its files for the thread the bot wrote it in.
+    const openReport = () =>
+      act(() =>
+        useRightPanelStore.getState().openFile({ environmentId, threadId }, "docs/report.pdf"),
+      );
+    await expect.element(work).toBeVisible();
+
+    await openReport();
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, panelRef),
+    ).toMatchObject({ kind: "file", relativePath: "docs/report.pdf" });
+    await expect.element(work).not.toBeInTheDocument();
+
+    await act(() => useRightPanelStore.getState().close(panelRef));
+    await expect.element(work).toBeVisible();
+
+    await openReport();
+    await expect.element(work).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View work detail" }));
+    await expect.element(work).toBeVisible();
   });
 
   it("auto-enables workflows before calling startMasterSwarm from master chat and switches to the swarm view", async () => {

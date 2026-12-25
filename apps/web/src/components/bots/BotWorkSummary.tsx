@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { DotMatrix } from "../DotMatrix";
 import { isLiveTask, taskDurationMs, taskTitle } from "./BotConversation.logic";
 import { useBotFailureText } from "./BotFailure";
+import { BotMarkdown } from "./BotFiles";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
 import { FoldingText, MessageTime } from "./BotMessage";
 import { BotOutcomeMark, useBotOutcome } from "./BotOutcome";
@@ -165,9 +166,7 @@ export function BotWorkSummary({
           {note === null ? null : <p className="text-xs leading-5 text-muted-foreground">{note}</p>}
           {report === null ? null : (
             <>
-              <p className="text-sm leading-relaxed whitespace-pre-wrap wrap-anywhere text-foreground">
-                {report.summary}
-              </p>
+              <BotMarkdown text={report.summary} lineBreaks className="text-foreground" />
               {report.verification === null && report.remainingRisks == null ? null : (
                 <dl className="flex min-w-0 flex-col gap-3 text-xs">
                   {report.verification === null ? null : (

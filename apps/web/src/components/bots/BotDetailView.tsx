@@ -1,9 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import {
   deriveLatestContextWindowSnapshot,
   latestProviderTurnTokenUsage,
 } from "@stego-dev/client-runtime/state/context-window";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
+import { deriveWorkspaceMutationId } from "@stego-dev/client-runtime/state/threads";
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
@@ -20,10 +22,17 @@ import { SettingsIcon, WaypointsIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { isElectron } from "~/env";
+import { PREVIEW_PANEL_MIN_WIDTH } from "~/hooks/usePreviewPanelInlineSize";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { observeResize } from "~/lib/observeResize";
-import { newMessageId } from "~/lib/utils";
+import { cn, newMessageId } from "~/lib/utils";
 import { usePanelAnimationSettings, usePanelPresence } from "~/panelAnimations";
+import {
+  botPanelRef,
+  hostRightPanel,
+  selectThreadRightPanelState,
+  useRightPanelStore,
+} from "~/rightPanelStore";
 import {
   botActivity,
   botComposerDraftKey,
@@ -57,6 +66,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { readWorktreeBaseBranch } from "~/worktreeRepositoryChoiceStore";
 import type { ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
 import { useKeptPageSearch } from "../KeptPage";
+import { dockFloatingPreviewInPanel } from "../preview/agentOpenedPreviews";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { useSwarmFromChat } from "../swarm/useStartLiveSwarm";
 import { Button, InlineButton } from "../ui/button";
@@ -84,6 +94,7 @@ import {
 import { BotConversationIntro } from "./BotConversationIntro";
 import { BotDetailHeader, reportBotActionFailure, type BotSurface } from "./BotDetailHeader";
 import { BotEmptyConversation } from "./BotEmptyConversation";
+import { BotFilesContext } from "./BotFiles";
 import { BotHireCard } from "./BotHireCard";
 import { BotLookAroundScanCard } from "./BotLookAroundScanCard";
 import { BotModelPicker } from "./BotModelPicker";
@@ -91,6 +102,7 @@ import { BotPlanCard } from "./BotPlanCard";
 import { BotPoolNotice } from "./BotPoolNotice";
 import { BotQueueDock } from "./BotQueueDock";
 import { recipeOfBot } from "./botRecipes";
+import { BotRightPanel } from "./BotRightPanel";
 import { BotRoutineOffer } from "./BotRoutineOffer";
 import { BotRoutineSummary } from "./BotRoutineSummary";
 import { BotSettingsSheet } from "./BotSettingsSheet";
@@ -130,6 +142,7 @@ const INLINE_WORK_PANEL_CHAT_MIN_WIDTH = 400;
 const INLINE_WORK_PANEL_LAYOUT_MIN_WIDTH =
   INLINE_WORK_PANEL_MIN_WIDTH + INLINE_WORK_PANEL_CHAT_MIN_WIDTH;
 const INLINE_WORK_PANEL_WIDTH_RATIO = 0.34;
+const INLINE_FILES_LAYOUT_MIN_WIDTH = PREVIEW_PANEL_MIN_WIDTH + INLINE_WORK_PANEL_CHAT_MIN_WIDTH;
 
 function inlineWorkPanelWidth(containerWidth: number) {
   const preferredWidth = Math.max(
@@ -272,6 +285,16 @@ export function BotDetailView({
     detailLayoutWidth === null
       ? INLINE_WORK_PANEL_MIN_WIDTH
       : inlineWorkPanelWidth(detailLayoutWidth);
+  // Files, pictures and web pages share the right side with the work panel, and cover it while open.
+  const panelRef = botPanelRef(environmentId, bot.id);
+  const filesPanel = useRightPanelStore((state) =>
+    selectThreadRightPanelState(state.byThreadKey, panelRef),
+  );
+  const filesOpen = filesPanel.isOpen;
+  const filesMaximized = filesOpen && filesPanel.maximized === true;
+  const filesSheet = !filesMaximized && (detailLayoutWidth ?? 0) < INLINE_FILES_LAYOUT_MIN_WIDTH;
+  const filesInline = filesOpen && !filesSheet;
+  const closeFiles = () => useRightPanelStore.getState().close(panelRef);
   const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
   if (search.action === "copy" && !copyDialogOpen) setCopyDialogOpen(true);
@@ -392,6 +415,7 @@ export function BotDetailView({
   // Opening pushes a new address; switching tabs or closing replaces it, so only the initial
   // open becomes a back stop.
   const inspectTask = (task: BotTask) => {
+    closeFiles();
     void navigate({
       to: "/bots",
       search: {
@@ -460,6 +484,7 @@ export function BotDetailView({
   // Settings and the work panel never share the screen: opening one navigates the other away,
   // and closePanel's search drops both params, so it closes whichever surface is open.
   const navigateToSettings = () => {
+    closeFiles();
     void navigate({
       to: "/bots",
       search: { ...pageSearch, settings: true },
@@ -520,7 +545,8 @@ export function BotDetailView({
     openPanel !== null ? (selectedTaskId !== null ? urlSelectedTask : headerTask) : null;
   // What the panel showed stays in it while it slides shut. A plain string, because the hook takes
   // any new identity for a new value.
-  const workKey = openPanel === null || panelTask === null ? null : `${openPanel}:${panelTask.id}`;
+  const workKey =
+    openPanel === null || panelTask === null || filesOpen ? null : `${openPanel}:${panelTask.id}`;
   const { value: shownWorkKey } = usePanelPresence(
     workKey !== null,
     workKey,
@@ -568,12 +594,20 @@ export function BotDetailView({
         null,
       );
   const contextThreadId = latestContextTask?.threadId ?? null;
+  const fileThreadRef =
+    contextThreadId === null ? panelRef : scopeThreadRef(environmentId, contextThreadId);
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- registers this page's panel as the one where the files and links of the bot's thread open
+  useEffect(() => hostRightPanel(fileThreadRef, panelRef), [fileThreadRef, panelRef]);
   const contextShell = useThreadShell(
     contextThreadId !== null ? { environmentId, threadId: contextThreadId } : null,
   );
   const contextProjection = useQuietThreadProjection(
     contextThreadId !== null ? { environmentId, threadId: contextThreadId } : null,
   );
+  const workspaceMutationId =
+    contextProjection === null
+      ? null
+      : deriveWorkspaceMutationId(contextProjection.projection.visibleTurnItems, null);
   const contextThreadActive = contextShell !== null && contextShell.archivedAt === null;
   const contextActiveProviderThread =
     contextProjection !== null
@@ -870,7 +904,7 @@ ${starter}`,
   // Esc closes the inline panel unless the keystroke belongs to a menu, a modal or an IME.
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- subscribes a window key listener while the panel is open
   useEffect(() => {
-    if (openPanel === null || !isInlinePanel) return;
+    if (openPanel === null || !isInlinePanel || filesOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) {
@@ -882,7 +916,7 @@ ${starter}`,
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openPanel, isInlinePanel, closePanelWithFocusRestore]);
+  }, [openPanel, isInlinePanel, filesOpen, closePanelWithFocusRestore]);
 
   const cancel = async (task: BotTask) => {
     if (cancellingId !== null) return;
@@ -1039,13 +1073,20 @@ ${starter}`,
       />
     );
 
-  return (
+  const page = (
     <div
       ref={detailLayoutRef}
       data-bot-detail-layout=""
       className="flex min-h-0 min-w-0 flex-1 overflow-hidden"
     >
-      <div data-bot-detail-main="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div
+        data-bot-detail-main=""
+        inert={filesMaximized}
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col overflow-hidden",
+          filesMaximized ? "w-0 flex-none" : "flex-1",
+        )}
+      >
         <BotDetailHeader
           bot={bot}
           environmentId={environmentId}
@@ -1072,15 +1113,24 @@ ${starter}`,
           finished={finished}
           allTasks={tasksQuery.data?.tasks ?? []}
           onOpenFinished={openFinished}
-          workOpen={headerTask === null || swarmSurface ? null : openPanel !== null}
+          workOpen={headerTask === null || swarmSurface ? null : openPanel !== null && !filesOpen}
           workButtonRef={headerWorkButtonRef}
           onToggleWork={() => {
-            if (openPanel !== null) closePanel();
+            if (openPanel !== null && filesOpen) closeFiles();
+            else if (openPanel !== null) closePanel();
             else if (headerTask !== null) {
               workPanelOpenerRef.current = headerWorkButtonRef.current;
               inspectTask(urlSelectedTask ?? headerTask);
             }
           }}
+          onToggleFiles={
+            filesInline
+              ? null
+              : () => {
+                  useRightPanelStore.getState().toggleVisibility(panelRef);
+                  dockFloatingPreviewInPanel(panelRef);
+                }
+          }
           settingsOpen={search.settings === true}
           onToggleSettings={() => {
             if (search.settings === true) closePanel();
@@ -1089,7 +1139,7 @@ ${starter}`,
           onOpenSettings={openSettings}
           onCopyBot={() => setCopyDialogOpen(true)}
           renameRequested={search.action === "rename"}
-          reserveWindowControls={isElectron && !inlinePanelOpen}
+          reserveWindowControls={isElectron && !inlinePanelOpen && !filesInline}
         />
         {swarmSurface ? (
           serverConfig == null ? (
@@ -1336,6 +1386,16 @@ ${starter}`,
           {workPanel}
         </RightPanelSheet>
       )}
+      {detailLayoutWidth === null ? null : (
+        <BotRightPanel
+          panelRef={panelRef}
+          fileThreadRef={fileThreadRef}
+          project={workspaceProject ?? null}
+          sheet={filesSheet}
+          maximized={filesMaximized}
+          workspaceMutationId={workspaceMutationId}
+        />
+      )}
       {search.settings === true ? (
         <BotSettingsSheet
           key={`${environmentId}:${bot.id}`}
@@ -1363,5 +1423,10 @@ ${starter}`,
         />
       ) : null}
     </div>
+  );
+  return (
+    <BotFilesContext value={{ threadRef: fileThreadRef, cwd: workspaceProject?.workspaceRoot }}>
+      {page}
+    </BotFilesContext>
   );
 }

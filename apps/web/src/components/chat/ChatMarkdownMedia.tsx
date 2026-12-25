@@ -4,6 +4,7 @@ import type {
   EnvironmentId,
   SOURCE_CONTROL_MEDIA_ASSET,
 } from "@stego-dev/contracts";
+import { isHostPath } from "@stego-dev/shared/path";
 import { msg, useGT, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import {
@@ -106,19 +107,18 @@ export const MarkdownLinkContext = createContext(false);
 /** The thread's workspace mutation id, so a host image the agent rewrites gets a fresh URL. */
 export const WorkspaceMutationIdContext = createContext<string | null | undefined>(undefined);
 
-function expandableMarkdownImageProps(
-  onImageExpand: ((preview: ExpandedImagePreview) => void) | undefined,
+function pressableMarkdownImageProps(
+  onPress: ((image: Element) => void) | undefined,
   alt: string,
   resolve: MessageResolver,
 ) {
-  if (!onImageExpand) return {};
+  if (!onPress) return {};
   const previewName = alt.trim();
-  const expand = (event: ReactMouseEvent | ReactKeyboardEvent) => {
+  const press = (event: ReactMouseEvent | ReactKeyboardEvent) => {
     if (event.currentTarget.closest("a")) return;
     event.preventDefault();
     event.stopPropagation();
-    const item = markdownImageItems.get(event.currentTarget);
-    if (item) onImageExpand(markdownImageGallery(event.currentTarget, item));
+    onPress(event.currentTarget);
   };
   return {
     role: "button" as const,
@@ -126,9 +126,9 @@ function expandableMarkdownImageProps(
     "aria-label": previewName
       ? resolve(msg`Preview ${{ name: previewName }}`)
       : resolve(msg("Preview image")),
-    onClick: expand,
+    onClick: press,
     onKeyDown: (event: ReactKeyboardEvent) => {
-      if (event.key === "Enter" || event.key === " ") expand(event);
+      if (event.key === "Enter" || event.key === " ") press(event);
     },
   };
 }
@@ -225,6 +225,14 @@ export function ChatMarkdownImage(props: {
       ...(props.originalUrl ? { originalUrl: props.originalUrl } : {}),
     });
   };
+  const { onImageExpand } = props;
+  const { onOpenFile } = props.actionsSource;
+  const expand = onImageExpand
+    ? (image: Element) => {
+        const item = markdownImageItems.get(image);
+        if (item) onImageExpand(markdownImageGallery(image, item));
+      }
+    : undefined;
   const imageEvents = (loadingSrc: string) => ({
     onLoad: () => {
       setLoadedSrc(loadingSrc);
@@ -238,7 +246,7 @@ export function ChatMarkdownImage(props: {
 
   if (settled) {
     return (
-      <MediaActions source={props.actionsSource}>
+      <MediaActions source={props.actionsSource} onPreview={onOpenFile && expand}>
         <img
           {...props.imageProps}
           ref={markLoadedIfComplete}
@@ -251,10 +259,10 @@ export function ChatMarkdownImage(props: {
           className={cn(
             CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME,
             props.className,
-            props.onImageExpand && "cursor-zoom-in",
+            expand && (onOpenFile ? "cursor-pointer" : "cursor-zoom-in"),
           )}
           style={props.style}
-          {...expandableMarkdownImageProps(props.onImageExpand, props.alt, m)}
+          {...pressableMarkdownImageProps(expand && (onOpenFile ?? expand), props.alt, m)}
           {...imageEvents(src)}
         />
       </MediaActions>
@@ -388,7 +396,9 @@ export function assetMediaActionsSource(input: {
     : input.originalUrl
       ? mediaUrlReference(input.originalUrl)
       : undefined;
-  const relativePath = reference?.kind === "file" ? reference.relativePath : undefined;
+  const openPath =
+    (reference?.kind === "file" ? reference.relativePath : undefined) ??
+    (resource._tag === "media-file" && isHostPath(resource.path) ? resource.path : undefined);
   return {
     kind: input.kind,
     name: input.name,
@@ -397,14 +407,14 @@ export function assetMediaActionsSource(input: {
       ? {}
       : { asset: { environmentId, resource } }),
     ...(reference ? { reference } : {}),
-    ...(relativePath &&
+    ...(openPath &&
     !input.pending &&
     (resource._tag === "media-file" || resource._tag === "workspace-file")
       ? {
           onOpenFile: () =>
             useRightPanelStore
               .getState()
-              .openFile({ environmentId, threadId: resource.threadId }, relativePath),
+              .openFile({ environmentId, threadId: resource.threadId }, openPath),
         }
       : {}),
   };

@@ -13,10 +13,11 @@ type Match = {
   readonly routeId: string;
   readonly pathname: string;
   readonly params?: { readonly environmentId: string; readonly threadId: string };
+  readonly search?: { readonly environment: string };
 };
 
 function routerAt(matches: Match[]) {
-  const state = { matches };
+  const state = { matches, location: { search: matches.at(-1)?.search ?? {} } };
   return {
     router: { state } as unknown as AnyRouter,
     navigate: (next: Match[]) => {
@@ -94,15 +95,21 @@ describe("chat route commands", () => {
       expect(pressMod(key).defaultPrevented).toBe(true);
   });
 
-  it("leaves Find unclaimed on Diff but routes it to Files and Browser on a thread", () => {
-    const { router } = routerAt([
-      ...CHAT,
+  it.each<[string, Match]>([
+    [
+      "a thread",
       {
         routeId: "/_chat/$environmentId/$threadId",
         pathname: "/local/thread-1",
         params: { environmentId: "local", threadId: "thread-1" },
       },
-    ]);
+    ],
+    [
+      "the bots page",
+      { routeId: "/_chat/bots", pathname: "/bots", search: { environment: "local" } },
+    ],
+  ])("leaves Find unclaimed on Diff but routes it to Files and Browser on %s", (_page, match) => {
+    const { router } = routerAt([...CHAT, match]);
     using _scope = vi.spyOn(session, "readEnvironmentScope").mockReturnValue(true);
     using stack = new DisposableStack();
     stack.defer(installChatRouteCommands(router));

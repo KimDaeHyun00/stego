@@ -14,12 +14,12 @@ import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
-import ChatMarkdown from "../ChatMarkdown";
 import { DotMatrix } from "../DotMatrix";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { reportBotActionFailure } from "./BotDetailHeader";
+import { BotMarkdown } from "./BotFiles";
 import { FoldingText } from "./BotMessage";
 import {
   swarmChainLabel,
@@ -184,7 +184,7 @@ export function SwarmQuestionText({
     <section className="flex min-w-0 flex-col gap-3 glass-panel rounded-xl px-4 py-3.5">
       {view.body === null ? null : (
         <div className="min-w-0 text-sm leading-relaxed wrap-anywhere">
-          <ChatMarkdown text={view.body} cwd={undefined} />
+          <BotMarkdown text={view.body} />
         </div>
       )}
       {fallback === null ? null : (

@@ -4,12 +4,12 @@ import { ChevronDownIcon, ClipboardListIcon } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
-import ChatMarkdown from "../ChatMarkdown";
 import { DotMatrix } from "../DotMatrix";
 import { Button, InlineButton } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { BotMarkdown } from "./BotFiles";
 import { arriveClassName } from "./BotMessage";
 
 const LONG_PLAN_LENGTH = 700;
@@ -26,7 +26,7 @@ export function BotPlanText({ plan }: { readonly plan: string }) {
           long && !expanded && "max-h-56 overflow-hidden mask-b-from-60%",
         )}
       >
-        <ChatMarkdown text={plan} cwd={undefined} lineBreaks />
+        <BotMarkdown text={plan} lineBreaks />
       </div>
       {long ? (
         <span className="text-xs">
