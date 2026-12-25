@@ -1064,6 +1064,7 @@ ${starter}`,
     />
   );
   const suggestions = tasksQuery.data?.suggestions ?? [];
+  const hireRequests = openHireRequests(suggestions).filter((request) => request.botId === bot.id);
   const learnRequests = openLearnRequests(suggestions).filter(({ botId }) => botId === bot.id);
   const learnRequest = learnRequests[0];
   const learned = tasksQuery.data?.learned ?? [];
@@ -1324,18 +1325,19 @@ ${starter}`,
                     canDecide={canOperate}
                     renderPlan={renderPlan}
                   />
-                ) : (
-                  openHireRequests(suggestions).map((request) =>
-                    request.botId === bot.id ? (
+                ) : hireRequests.length === 0 ? null : (
+                  <div className="flex max-h-[min(28rem,45dvh)] min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain">
+                    {hireRequests.map((request) => (
                       <BotHireCard
                         key={request.id}
                         environmentId={environmentId}
                         request={request}
                         bot={bot}
+                        bots={tasksQuery.data?.bots ?? []}
                         canDecide={canOperate}
                       />
-                    ) : null,
-                  )
+                    ))}
+                  </div>
                 )}
                 {/* One at a time, so that they never push the conversation away. */}
                 {archived || bot.role === "chief" || learnRequest === undefined ? null : (

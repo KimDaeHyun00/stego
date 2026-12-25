@@ -50,9 +50,11 @@ import {
   BOT_SUGGESTION_ASK_MAX_LENGTH,
   BOT_SUGGESTION_TITLE_MAX_LENGTH,
   BOT_SUGGESTION_WHY_MAX_LENGTH,
+  BOT_TEAM_MAX,
   BotFileKind,
   BotId,
   BotSkillName,
+  BotSuggestionId,
   BotTaskId,
   BotTaskStatus,
 } from "./bot.ts";
@@ -691,6 +693,18 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
+  /** The account's limits that have not reset yet. */
+  usage: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        label: Schema.String,
+        usedPercent: Schema.Number,
+        resetsAt: Schema.optional(IsoDateTime),
+      }),
+    ),
+  ),
+  /** The accounts that take over from each other. A bot on one of them uses them all. */
+  pool: Schema.optional(Schema.String),
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),
@@ -1182,49 +1196,84 @@ export const OrchestratorMcpBotSendResult = Schema.Struct({
 });
 export type OrchestratorMcpBotSendResult = typeof OrchestratorMcpBotSendResult.Type;
 
+/** Room for a character, not for a manual. The owner may approve a longer one: `BOT_SOUL_LIMIT`. */
+const BOT_SOUL_PROPOSAL_MAX = 2_000;
+
+// The model sees the schema of the text before it is trimmed, so all it should know stands there.
+const describedText = (maxLength: number, description: string) =>
+  Schema.String.check(Schema.isMaxLength(maxLength))
+    .annotate({ description })
+    .pipe(Schema.decodeTo(TrimmedNonEmptyString));
+
+const OrchestratorMcpNewBot = Schema.Struct({
+  name: describedText(
+    BOT_SUGGESTION_TITLE_MAX_LENGTH,
+    "A short name in the owner's language, or the one the owner gave.",
+  ),
+  projectId: Schema.optional(ProjectId).annotate({
+    description:
+      "From `stego_project_list`. The master names one for every bot; a captain leaves it out.",
+  }),
+  purpose: describedText(
+    BOT_SUGGESTION_ASK_MAX_LENGTH,
+    "What it owns and what it leaves to others, in one or two sentences. Other bots choose it by this.",
+  ),
+  soul: describedText(
+    BOT_SOUL_PROPOSAL_MAX,
+    "Its complete SOUL.md, 8 to 20 lines in the owner's language and in the first person: `# Name` and one or two sentences on who it is and what it cares about, then `## How I work`, `## How I talk` and `## What I avoid` with two to four lines each. Write what this role does differently from a careful generalist, as habits with a reason. Leave out praise, a life story and everything from its purpose. Character only: no paths, commands, model names, permissions or secrets.",
+  ),
+  target: Schema.Struct({
+    providerInstanceId: OrchestratorMcpTarget.fields.providerInstanceId,
+    driverKind: OrchestratorMcpTarget.fields.driverKind,
+    model: OrchestratorMcpTarget.fields.model,
+    options: OrchestratorMcpTarget.fields.options,
+  }).annotate({
+    description:
+      "The AI it runs on, from `orchestrator_capabilities`: the strongest model for the captain and for hard building, a fast one for routine work, the owner's favorites before others. Put a bot that checks work on another provider than the one that builds, when two are connected. Avoid an account that is nearly used up unless it resets soon, and spread the bots over the accounts.",
+  }),
+  reason: describedText(200, "Why this AI suits it, in one plain sentence. The owner reads it."),
+  runtimeMode: Schema.optional(
+    OrchestratorMcpRuntimeMode.annotate({
+      description: "Only when it needs less freedom than you have, such as a bot that only reads.",
+    }),
+  ),
+});
+
+// Flat, because the top level of a tool's input must be an object: the server refuses a call with
+// both `bots` and `approve`, or neither.
 export const OrchestratorMcpBotCreateInput = Schema.Struct({
-  name: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_TITLE_MAX_LENGTH)).annotate({
-    description: "The name the owner gave it, or else a short one in the owner's language.",
-  }),
-  purpose: TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_ASK_MAX_LENGTH)).annotate({
+  bots: Schema.optional(
+    Schema.Array(OrchestratorMcpNewBot).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(BOT_TEAM_MAX),
+    ),
+  ),
+  why: Schema.optional(
+    describedText(
+      BOT_SUGGESTION_WHY_MAX_LENGTH,
+      "With `bots`: what the team is for and what you assumed, in the owner's language. The owner decides by this.",
+    ),
+  ),
+  approve: Schema.optional(BotSuggestionId).annotate({
     description:
-      "What it is for and good at, in one or two sentences. It reads this as its role, and other bots choose it by this.",
+      "Alone, without `bots`: the proposalId the owner just said yes to in words, without a change.",
   }),
-  projectId: Schema.optional(
-    ProjectId.annotate({
-      description:
-        "The project it works in, from `stego_project_list`. The master has to name one; a captain adds bots to its own project only.",
-    }),
-  ),
-  target: Schema.optional(
-    Schema.Struct({
-      providerInstanceId: OrchestratorMcpTarget.fields.providerInstanceId,
-      driverKind: OrchestratorMcpTarget.fields.driverKind,
-      model: OrchestratorMcpTarget.fields.model,
-      options: OrchestratorMcpTarget.fields.options,
-    }).annotate({
-      description:
-        "The AI it runs on, from `orchestrator_capabilities`. Leave it out unless one was named: the project's default applies.",
-    }),
-  ),
-  requestedByOwner: Schema.Boolean.annotate({
-    description:
-      "True only when the owner asked for this bot in the message you are answering. A question from the owner or an idea of yours is not a request: pass false and the owner decides first.",
-  }),
-  reason: Schema.optional(
-    TrimmedNonEmptyString.check(Schema.isMaxLength(BOT_SUGGESTION_WHY_MAX_LENGTH)).annotate({
-      description:
-        "With `requestedByOwner` false: the work that needs it, in plain words and the owner's language. The owner reads this line to decide.",
-    }),
-  ),
 });
 export type OrchestratorMcpBotCreateInput = typeof OrchestratorMcpBotCreateInput.Type;
 
 export const OrchestratorMcpBotCreateResult = Schema.Struct({
-  status: Schema.Literals(["created", "exists", "waiting_for_owner"]),
-  /** Null until the owner has decided. */
-  botId: Schema.NullOr(BotId),
-  role: Schema.NullOr(OrchestratorMcpBotRole),
+  status: Schema.Literals(["proposed", "created"]),
+  proposalId: BotSuggestionId,
+  bots: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      project: Schema.String,
+      /** What it becomes, as long as it is only proposed. */
+      role: OrchestratorMcpBotRole,
+      /** Null until the owner has approved. */
+      botId: Schema.NullOr(BotId),
+    }),
+  ),
   next: Schema.String,
 });
 export type OrchestratorMcpBotCreateResult = typeof OrchestratorMcpBotCreateResult.Type;

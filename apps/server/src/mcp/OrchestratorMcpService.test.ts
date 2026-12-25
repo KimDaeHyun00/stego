@@ -3,7 +3,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type Bot,
+  type BotHireMember,
   BotId,
+  type BotSuggestion,
+  BotSuggestionId,
   type BotTask,
   BotTaskId,
   CommandId,
@@ -24,6 +27,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderPoolId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
@@ -93,6 +97,51 @@ const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
+
+const providerSnapshot = (input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly driver: ProviderDriverKind;
+  readonly model?: string;
+  readonly enabled?: boolean;
+}): ServerProvider => ({
+  instanceId: input.instanceId,
+  driver: input.driver,
+  enabled: input.enabled ?? true,
+  installed: input.enabled !== false,
+  version: input.enabled === false ? null : "test",
+  status: input.enabled === false ? "disabled" : "ready",
+  auth: { status: input.enabled === false ? "unknown" : "authenticated" },
+  ...(input.enabled === false ? { message: "Provider is disabled in Stego settings." } : {}),
+  checkedAt: "2026-09-13T00:00:00.000Z",
+  models:
+    input.model === undefined
+      ? []
+      : [{ slug: input.model, name: input.model, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+});
+
+const providerRegistryLayer = (providers: ReadonlyArray<ServerProvider>) =>
+  Layer.mock(ProviderRegistry.ProviderRegistry)({
+    getProviders: Effect.succeed(providers),
+    refreshInstance: () => Effect.succeed(providers),
+  });
+
+const adapterRegistryLayer = (instanceIds: ReadonlyArray<ProviderInstanceId>) =>
+  Layer.succeed(
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+      list: () => Effect.succeed(instanceIds),
+      get: (instanceId) =>
+        instanceIds.includes(instanceId)
+          ? Effect.succeed({
+              instanceId,
+            } as unknown as ProviderAdapter.ProviderAdapterV2["Service"])
+          : Effect.fail(
+              new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
+            ),
+    }),
+  );
 
 describe("OrchestratorMcpService", () => {
   it.effect("retries terminal acknowledgement with a fresh command id", () =>
@@ -1234,51 +1283,6 @@ describe("OrchestratorMcpService provider resolution", () => {
     issuedAt: 1,
   };
 
-  const providerSnapshot = (input: {
-    readonly instanceId: ProviderInstanceId;
-    readonly driver: ProviderDriverKind;
-    readonly model?: string;
-    readonly enabled?: boolean;
-  }): ServerProvider => ({
-    instanceId: input.instanceId,
-    driver: input.driver,
-    enabled: input.enabled ?? true,
-    installed: input.enabled !== false,
-    version: input.enabled === false ? null : "test",
-    status: input.enabled === false ? "disabled" : "ready",
-    auth: { status: input.enabled === false ? "unknown" : "authenticated" },
-    ...(input.enabled === false ? { message: "Provider is disabled in Stego settings." } : {}),
-    checkedAt: "2026-09-13T00:00:00.000Z",
-    models:
-      input.model === undefined
-        ? []
-        : [{ slug: input.model, name: input.model, isCustom: false, capabilities: null }],
-    slashCommands: [],
-    skills: [],
-  });
-
-  const providerRegistryLayer = (providers: ReadonlyArray<ServerProvider>) =>
-    Layer.mock(ProviderRegistry.ProviderRegistry)({
-      getProviders: Effect.succeed(providers),
-      refreshInstance: () => Effect.succeed(providers),
-    });
-
-  const adapterRegistryLayer = (instanceIds: ReadonlyArray<ProviderInstanceId>) =>
-    Layer.succeed(
-      ProviderAdapterRegistry.ProviderAdapterRegistryV2,
-      ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
-        list: () => Effect.succeed(instanceIds),
-        get: (instanceId) =>
-          instanceIds.includes(instanceId)
-            ? Effect.succeed({
-                instanceId,
-              } as unknown as ProviderAdapter.ProviderAdapterV2["Service"])
-            : Effect.fail(
-                new ProviderAdapterRegistry.ProviderAdapterRegistryLookupError({ instanceId }),
-              ),
-      }),
-    );
-
   const parentProjection = (
     subagents: ReadonlyArray<unknown>,
     modelSelection: {
@@ -1741,11 +1745,32 @@ describe("OrchestratorMcpService provider resolution", () => {
             driver: ProviderDriverKind.make("acpRegistry"),
             model: "acp-model",
           }),
-          providerSnapshot({
-            instanceId: antigravityInstanceId,
-            driver: ProviderDriverKind.make("antigravity"),
-            model: "ant-model",
-          }),
+          {
+            ...providerSnapshot({
+              instanceId: antigravityInstanceId,
+              driver: ProviderDriverKind.make("antigravity"),
+              model: "ant-model",
+            }),
+            usageLimits: {
+              checkedAt: "1970-01-01T00:00:00.000Z",
+              windows: [
+                {
+                  id: "gemini-5h",
+                  kind: "session",
+                  label: "Gemini 5h",
+                  usedPercent: 97,
+                  resetsAt: "1970-01-01T00:00:00.000Z",
+                },
+                {
+                  id: "3p-weekly",
+                  kind: "weekly",
+                  label: "Claude and GPT weekly",
+                  usedPercent: 40,
+                  resetsAt: "1970-01-02T00:00:00.000Z",
+                },
+              ],
+            },
+          },
           providerSnapshot({
             instanceId: disabledAntigravityInstanceId,
             driver: ProviderDriverKind.make("antigravity"),
@@ -1786,6 +1811,18 @@ describe("OrchestratorMcpService provider resolution", () => {
                 enabled: true,
               },
               [projectDisabledInstanceId]: { driver: ProviderDriverKind.make("codex") },
+            },
+            providerPools: {
+              [ProviderPoolId.make("google")]: {
+                driver: ProviderDriverKind.make("antigravity"),
+                displayName: "Google accounts",
+                memberInstanceIds: [antigravityInstanceId],
+              },
+              [ProviderPoolId.make("resting")]: {
+                driver: ProviderDriverKind.make("codex"),
+                memberInstanceIds: [codexInstanceId],
+                enabled: false,
+              },
             },
             projectSettingsOverrides: {
               [projectId]: {
@@ -1862,6 +1899,18 @@ describe("OrchestratorMcpService provider resolution", () => {
             assert.isTrue(entry!.canRunCrossProviderChildTask);
             assert.deepEqual(entry!.constraints, []);
           }
+          assert.deepInclude(byId.get(antigravityInstanceId), {
+            pool: "Google accounts",
+            usage: [
+              {
+                label: "Claude and GPT weekly",
+                usedPercent: 40,
+                resetsAt: "1970-01-02T00:00:00.000Z",
+              },
+            ],
+          });
+          assert.notProperty(byId.get(codexInstanceId), "pool");
+          assert.notProperty(byId.get(codexInstanceId), "usage");
 
           const disabled = byId.get(disabledAntigravityInstanceId);
           assert.isDefined(disabled);
@@ -4645,73 +4694,157 @@ describe("OrchestratorMcpService bots", () => {
     }),
   );
 
-  // A bot can only claim that the owner asked, so whose turn it is has to agree.
-  it.effect("adds a bot at once on the owner's word, and otherwise asks the owner", () =>
-    Effect.gen(function* () {
-      const shop = ProjectId.make("project:shop");
-      const blog = ProjectId.make("project:blog");
-      const roster = (
-        [
-          ["chief", ProjectId.make("project:scratch")],
-          ["master", shop],
-          ["teammate", shop],
-        ] as const
-      ).map(
-        ([role, projectId]) =>
-          ({ id: BotId.make(`bot:${role}`), name: role, role, projectId, archivedAt: null }) as Bot,
-      );
-      const done: Array<string> = [];
-      const layerBots = (delegated: boolean) =>
-        OrchestratorMcpService.layer.pipe(
+  describe("new bots", () => {
+    const shop = ProjectId.make("project:shop");
+    const blog = ProjectId.make("project:blog");
+    const codex = ProviderInstanceId.make("codex");
+    const antigravity = ProviderInstanceId.make("antigravity");
+    const turnedOff = ProviderInstanceId.make("codex-off");
+    const roster = (
+      [
+        ["chief", ProjectId.make("project:scratch")],
+        ["master", shop],
+        ["teammate", shop],
+      ] as const
+    ).map(
+      ([role, projectId]) =>
+        ({
+          id: BotId.make(`bot:${role}`),
+          name: role,
+          role,
+          projectId,
+          runtimeMode: "auto-accept-edits",
+          archivedAt: null,
+        }) as Bot,
+    );
+    const newBot = (name: string, projectId?: ProjectId) => ({
+      name,
+      ...(projectId === undefined ? {} : { projectId }),
+      purpose: `What ${name} does.`,
+      soul: `# ${name}`,
+      target: { providerInstanceId: codex, model: "gpt-5.4" },
+      reason: "It is quick.",
+    });
+    const card = (id: string, botId: string, name: string): BotSuggestion => ({
+      id: BotSuggestionId.make(id),
+      botId: BotId.make(botId),
+      title: name,
+      why: "Nobody works there yet.",
+      ask: `Yes, add ${name} and carry on.`,
+      link: null,
+      hire: {
+        name,
+        purpose: "Writes",
+        projectId: blog,
+        modelSelection: null,
+        forTaskId: BotTaskId.make("task:proposing"),
+      },
+      status: "pending",
+      createdAt: "2026-01-01T10:00:00.000Z",
+      decidedAt: null,
+    });
+
+    /** One call of the tool, and what reached the bot service because of it. */
+    const call = (
+      role: "chief" | "master" | "teammate",
+      input: OrchestratorMcpBotCreateInput,
+      turn: Partial<BotTask> = {},
+      thread = `thread:${role}`,
+    ) =>
+      Effect.gen(function* () {
+        const asked: Array<ReadonlyArray<BotHireMember>> = [];
+        const decided: Array<ReadonlyArray<unknown>> = [];
+        const bots = [...roster];
+        const task = {
+          id: BotTaskId.make("task:now"),
+          botId: BotId.make(`bot:${role}`),
+          threadId: ThreadId.make(`thread:${role}`),
+          ordinal: 1,
+          status: "active",
+          kind: "chat",
+          createdAt: "2026-01-01T11:00:00.000Z",
+          ...turn,
+        } as BotTask;
+        const layerNewBots = OrchestratorMcpService.layer.pipe(
           Layer.provide(
             Layer.mergeAll(
               NodeCrypto.layer,
-              ServerSettings.layerTest(),
-              Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-              Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
-              Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+              ServerSettings.layerTest({
+                providerPools: {
+                  [ProviderPoolId.make("google")]: {
+                    driver: ProviderDriverKind.make("antigravity"),
+                    memberInstanceIds: [antigravity],
+                  },
+                },
+              }),
+              providerRegistryLayer([
+                providerSnapshot({
+                  instanceId: codex,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+                providerSnapshot({
+                  instanceId: turnedOff,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+                providerSnapshot({
+                  instanceId: antigravity,
+                  driver: ProviderDriverKind.make("antigravity"),
+                  model: "gemini-3",
+                }),
+              ]),
+              adapterRegistryLayer([codex, turnedOff, antigravity]),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadRecords: () =>
+                  Effect.succeed({
+                    thread: {
+                      projectId: ProjectId.make("project:scratch"),
+                      modelSelection: { instanceId: codex, model: "gpt-5.4" },
+                      runtimeMode: "auto-accept-edits",
+                      interactionMode: "default",
+                    },
+                  } as unknown as OrchestrationV2ThreadProjection),
+                isProviderInstanceEnabledForProject: ({ instanceId }) =>
+                  Effect.succeed(instanceId !== turnedOff),
+              }),
               Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
               Layer.mock(GitVcsDriver.GitVcsDriver)({}),
               Layer.mock(ProjectService.ProjectService)({
-                getById: (id) => Effect.succeedSome({ id, title: "Project" } as never),
+                getById: (id) => Effect.succeedSome({ id, title: "Shop" } as never),
+                listShells: () => Effect.succeed([{ id: shop, title: "Shop" }] as never),
               }),
               Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
               Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
               Layer.mock(BotService.BotService)({
-                list: () => Effect.succeed({ bots: roster }),
-                listTasks: ({ botId }) =>
-                  Effect.succeed({
-                    tasks: [
-                      {
-                        id: BotTaskId.make("task:1"),
-                        botId,
-                        threadId: ThreadId.make(`thread:${botId?.slice("bot:".length)}`),
-                        ordinal: 1,
-                        status: "active",
-                        kind: "chat",
-                        ...(delegated ? { delegatedByTaskId: BotTaskId.make("task:0") } : {}),
-                      } as BotTask,
-                    ],
-                  }),
-                create: (input) =>
+                list: () => Effect.succeed({ bots }),
+                listTasks: () => Effect.succeed({ tasks: [task] }),
+                listSuggestions: () =>
+                  Effect.succeed([
+                    card("proposal:mine", "bot:chief", "Dan"),
+                    card("proposal:captains", "bot:master", "Eve"),
+                  ]),
+                requestHire: ({ members }) =>
                   Effect.sync(() => {
-                    done.push(`create ${input.name} in ${input.projectId}`);
-                    return { bot: { ...roster[2], ...input, id: BotId.make("bot:new") } as Bot };
+                    asked.push(members);
+                    return { id: BotSuggestionId.make("proposal:new"), replaced: null };
                   }),
-                requestHire: ({ botId, hire }) =>
-                  Effect.sync(() => void done.push(`${botId} asks for ${hire.name}`)),
+                decideSuggestion: (...args) =>
+                  Effect.sync(() => {
+                    decided.push(args);
+                    bots.push({
+                      ...roster[1]!,
+                      id: BotId.make("bot:dan"),
+                      name: "Dan",
+                      projectId: blog,
+                    });
+                  }),
               }),
             ),
           ),
         );
-      const add = (
-        role: "chief" | "master" | "teammate",
-        input: Partial<OrchestratorMcpBotCreateInput>,
-        delegated = false,
-        thread = `thread:${role}`,
-      ) =>
-        Effect.gen(function* () {
+        const result = yield* Effect.gen(function* () {
           const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* mcp.botCreate(
             {
@@ -4720,39 +4853,158 @@ describe("OrchestratorMcpService bots", () => {
               thread: {
                 threadId: ThreadId.make(thread),
                 providerSessionId: "bots",
-                providerInstanceId: ProviderInstanceId.make("codex"),
+                providerInstanceId: codex,
                 botId: BotId.make(`bot:${role}`),
               },
               client: undefined,
               capabilities: new Set(["orchestration"]),
               issuedAt: 1,
             },
-            { name: "Ada", purpose: "Draws screens", requestedByOwner: true, ...input },
+            input,
           );
-        }).pipe(
-          Effect.match({ onFailure: ({ code }) => code, onSuccess: ({ status }) => status }),
-          Effect.provide(layerBots(delegated)),
-        );
+        }).pipe(Effect.result, Effect.provide(layerNewBots));
+        return { result, asked, decided, task };
+      });
+    const refusal = (attempt: ReturnType<typeof call>) =>
+      Effect.map(attempt, ({ result, asked, decided }) => {
+        assert.deepEqual([asked, decided], [[], []]);
+        assert.isTrue(Result.isFailure(result));
+        return Result.isFailure(result) ? [result.failure.code, result.failure.message] : [];
+      });
 
-      assert.strictEqual(yield* add("chief", { projectId: blog }), "created");
-      assert.strictEqual(yield* add("master", {}), "created");
-      assert.strictEqual(yield* add("master", { name: "teammate" }), "exists");
-      assert.strictEqual(yield* add("master", { requestedByOwner: false }), "waiting_for_owner");
-      // The master's assignment is not the owner's word, whatever the captain claims.
-      assert.strictEqual(yield* add("master", { name: "Ben" }, true), "waiting_for_owner");
-      // A look-around scan reads what strangers wrote, and it runs while its owner is talking.
-      assert.strictEqual(yield* add("master", {}, false, "thread:scan"), "invalid_request");
-      assert.strictEqual(yield* add("chief", {}), "invalid_request");
-      assert.strictEqual(yield* add("master", { projectId: blog }), "capability_denied");
-      assert.strictEqual(yield* add("teammate", {}), "capability_denied");
-      assert.deepEqual(done, [
-        "create Ada in project:blog",
-        "create Ada in project:shop",
-        "bot:master asks for Ada",
-        "bot:master asks for Ben",
-      ]);
-    }),
-  );
+    it.effect("puts a whole team in front of the owner and creates nothing itself", () =>
+      Effect.gen(function* () {
+        const { result, asked, decided } = yield* call("chief", {
+          bots: [
+            {
+              ...newBot("Mina", blog),
+              target: { providerInstanceId: antigravity, model: "gemini-3" },
+            },
+            { ...newBot("Nuri", blog), runtimeMode: "approval-required" },
+            newBot("Ben", shop),
+          ],
+          why: "The blog has nobody.",
+        });
+        assert.isTrue(Result.isSuccess(result));
+        if (Result.isFailure(result)) return;
+        assert.strictEqual(result.success.status, "proposed");
+        assert.deepEqual(result.success.bots, [
+          { name: "Mina", project: blog, role: "captain", botId: null },
+          { name: "Nuri", project: blog, role: "teammate", botId: null },
+          { name: "Ben", project: "Shop", role: "teammate", botId: null },
+        ]);
+        assert.deepEqual(decided, []);
+        // An account of a pool brings the pool, as a pick on the screen does.
+        assert.deepEqual(
+          asked[0]?.map((member) => member.modelSelection?.poolId),
+          ["google", undefined, undefined],
+        );
+        assert.deepEqual(
+          asked[0]?.map((member) => member.runtimeMode),
+          [undefined, "approval-required", undefined],
+        );
+      }),
+    );
+
+    it.effect("sends a plan back to the bot, by name, before the owner sees it", () =>
+      Effect.gen(function* () {
+        const why = "The shop needs hands.";
+        const ada = newBot("Ada");
+        const refused = (
+          role: "chief" | "master" | "teammate",
+          input: OrchestratorMcpBotCreateInput,
+        ) => refusal(call(role, input));
+        for (const [role, bot, code, message] of [
+          ["chief", ada, "invalid_request", "Pass the projectId"],
+          ["master", newBot("Ada", blog), "capability_denied", "its own project only"],
+          ["master", newBot("teammate"), "invalid_request", "already has a bot named teammate"],
+          [
+            "master",
+            { ...ada, target: { providerInstanceId: codex, model: "gpt-0" } },
+            "model_unavailable",
+            "gpt-0",
+          ],
+          [
+            "master",
+            { ...ada, target: { providerInstanceId: turnedOff, model: "gpt-5.4" } },
+            "provider_unavailable",
+            "turned off for Shop",
+          ],
+          [
+            "master",
+            { ...ada, runtimeMode: "full-access" },
+            "runtime_mode_escalation_denied",
+            "broader",
+          ],
+        ] as const) {
+          const [refusedAs, said] = yield* refused(role, { bots: [newBot("Eve", shop), bot], why });
+          assert.strictEqual(refusedAs, code);
+          assert.include(said, message);
+          assert.isTrue(said?.startsWith(`${bot.name}: `), said);
+        }
+        assert.include(
+          (yield* refused("master", { bots: [ada, ada], why }))[1],
+          "already has a bot named Ada",
+        );
+        for (const [role, input, code] of [
+          ["teammate", { bots: [ada], why }, "capability_denied"],
+          ["master", { bots: [ada] }, "invalid_request"],
+          ["master", {}, "invalid_request"],
+          [
+            "chief",
+            { bots: [ada], why, approve: BotSuggestionId.make("proposal:mine") },
+            "invalid_request",
+          ],
+        ] as const) {
+          assert.strictEqual((yield* refused(role, input))[0], code);
+        }
+        // A look-around scan reads what strangers wrote, and it runs while its owner is talking.
+        assert.strictEqual(
+          (yield* refusal(call("master", { bots: [ada], why }, {}, "thread:scan")))[0],
+          "invalid_request",
+        );
+      }),
+    );
+
+    // A bot can only claim that its owner said yes, so the turn it calls from has to allow for it.
+    it.effect(
+      "takes the owner's yes in words only from a turn the owner wrote after the card",
+      () =>
+        Effect.gen(function* () {
+          const approve = BotSuggestionId.make("proposal:mine");
+          const { result, decided, task } = yield* call("chief", { approve });
+          assert.isTrue(Result.isSuccess(result));
+          if (Result.isFailure(result)) return;
+          assert.deepEqual(result.success.bots, [
+            { name: "Dan", project: blog, role: "captain", botId: BotId.make("bot:dan") },
+          ]);
+          assert.deepEqual(decided, [["started", { id: approve }, task]]);
+
+          const before = { createdAt: "2026-01-01T10:00:00.000Z" } as const;
+          const other = BotTaskId.make("task:other");
+          for (const [input, turn] of [
+            [{ approve }, before],
+            [{ approve }, { delegatedByTaskId: other }],
+            [{ approve }, { reportForTaskId: other }],
+            [{ approve }, { kind: "review" }],
+            [{ approve: BotSuggestionId.make("proposal:captains") }, {}],
+          ] as const) {
+            assert.strictEqual(
+              (yield* refusal(call("chief", input, turn)))[0],
+              "capability_denied",
+            );
+          }
+          assert.strictEqual(
+            (yield* refusal(call("chief", { approve }, {}, "thread:scan")))[0],
+            "invalid_request",
+          );
+          assert.deepEqual(
+            yield* refusal(call("chief", { approve: BotSuggestionId.make("proposal:old") })),
+            ["invalid_request", "No proposal with this id is open. Open: proposal:mine (Dan)."],
+          );
+        }),
+    );
+  });
 
   it.effect("refuses bot delegation that would widen MCP server access", () =>
     Effect.gen(function* () {

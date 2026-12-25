@@ -185,16 +185,18 @@ const BotTasksTool = Tool.make("bot_tasks", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
+// One review for a whole team follows OpenMausBot's team setup (Apache-2.0); that a bot is proposed
+// with its complete character, CopilotKit's OpenBot (MIT).
 const BotCreateTool = Tool.make("bot_create", {
   description:
-    "Add a bot to a project, on the AI of your choice. A bot added to a project without a captain becomes its captain, later ones join its team, so add the captain first. When the owner asked for the bot it exists at once. Otherwise the owner gets a request with your `reason`, and the answer reaches you as a queued message.",
+    "Propose new bots to the owner: one bot, or whole teams for several projects, all in one call. The owner gets one card, can change or leave out any bot, and approves it as a whole; nothing exists before that. The answer reaches you as a queued message. List the captain of a project first: the first bot of a project without a captain becomes its captain. A new proposal replaces your open one from this conversation. When the owner approves in words instead of on the card, call it with only `approve`.",
   parameters: OrchestratorMcpBotCreateInput,
   success: OrchestratorMcpBotCreateResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies,
 })
-  .annotate(Tool.Title, "Add a bot")
+  .annotate(Tool.Title, "Propose bots")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyLeadBots);

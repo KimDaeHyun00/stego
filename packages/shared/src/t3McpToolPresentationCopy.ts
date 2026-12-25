@@ -126,6 +126,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["List the team's bots", msg("List the team's bots")],
   ["Hand work to a bot", msg("Hand work to a bot")],
   ["Check the bots' work", msg("Check the bots' work")],
+  ["Propose new bots", msg("Propose new bots")],
   ["Suggest something to keep", msg("Suggest something to keep")],
   ["Start a swarm", msg("Start a swarm")],
   ["Post on the swarm's board", msg("Post on the swarm's board")],

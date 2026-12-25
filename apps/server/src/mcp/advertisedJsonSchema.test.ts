@@ -104,3 +104,27 @@ it("advertises target.options and modelSelection.options as an object map, not a
     expect(options, tool.name).not.toHaveProperty("items");
   }
 });
+
+// How to choose an AI and how to write a SOUL.md stands in these descriptions and nowhere else.
+it("tells the model how to fill in every field of a proposed bot", () => {
+  const told = { type: "string", description: expect.any(String) };
+  expect(advertisedJsonSchema(OrchestratorToolkit.tools.bot_create)).toMatchObject({
+    properties: {
+      bots: {
+        items: {
+          properties: {
+            name: told,
+            projectId: told,
+            purpose: told,
+            soul: { type: "string", description: expect.stringContaining("## What I avoid") },
+            target: { type: "object", description: expect.stringContaining("nearly used up") },
+            reason: told,
+            runtimeMode: told,
+          },
+        },
+      },
+      why: told,
+      approve: told,
+    },
+  });
+});

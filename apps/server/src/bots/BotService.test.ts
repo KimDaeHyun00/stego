@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import {
   Bot,
   BotCreateInput,
+  type BotHireMember,
   type BotTask,
   type BotSwarmRoute,
   BotSuggestionId,
@@ -11,6 +12,7 @@ import {
   BotTaskId,
   BotUpdateInput,
   DEFAULT_BOT_PURPOSE,
+  hireMembers,
   type OrchestratorMcpBotLearnInput,
   ProjectId,
   ProviderFailoverChainId,
@@ -577,67 +579,230 @@ it.effect("one chief stands over every project, and only captains reach back up 
   }).pipe(Effect.provide(serviceLayer)),
 );
 
+const blog = ProjectId.make("project:blog");
+const newBot = (name: string, fields: Partial<BotHireMember> = {}): BotHireMember => ({
+  name,
+  purpose: `What ${name} does.`,
+  projectId,
+  modelSelection: null,
+  soul: `# ${name}`,
+  reason: "It is quick.",
+  ...fields,
+});
+const placed = (bots: ReadonlyArray<Bot>) =>
+  bots.map((bot) => [bot.name, bot.projectId, bot.role]).toSorted();
+
+/** A chief whose owner has just asked for something, which is what its proposals are for. */
+const askedChief = Effect.gen(function* () {
+  const service = yield* BotService.BotService;
+  const { bot: chief } = yield* service.create(
+    yield* decodeCreate({ name: "Chief", role: "chief" }),
+  );
+  const { task } = yield* enqueue(service, chief.id, "make me a team");
+  const propose = (members: ReadonlyArray<BotHireMember>, forTask = task) =>
+    service.requestHire({ botId: chief.id, members, why: "Nobody works there yet.", forTask });
+  return { service, chief, task, propose, sql: yield* SqlClient.SqlClient };
+});
+
 it.effect("a bot asks for new bots, and hears the owner's answer in the work it asked for", () =>
   Effect.gen(function* () {
     const service = yield* BotService.BotService;
     const sql = yield* SqlClient.SqlClient;
     const captain = (yield* service.create(yield* decodeCreate({ name: "Captain", projectId })))
       .bot;
-    const { task } = yield* enqueue(service, captain.id, "build the checkout");
-    yield* sql`UPDATE bot_tasks SET delegated_by_task_id = 'task:chief' WHERE task_id = ${task.id}`;
+    const { task: owners } = yield* enqueue(service, captain.id, "build the checkout");
+    yield* sql`UPDATE bot_tasks SET delegated_by_task_id = 'task:chief' WHERE task_id = ${owners.id}`;
+    const task = { ...owners, delegatedByTaskId: BotTaskId.make("task:chief") };
     const ask = (name: string) =>
       service.requestHire({
         botId: captain.id,
-        hire: { name, purpose: "Draws", projectId, modelSelection: null, forTaskId: task.id },
-        reason: "Every page needs one.",
+        members: [newBot(name)],
+        why: "Every page needs one.",
+        forTask: task,
       });
-    const pending = sql<{ readonly suggestion_id: string; readonly title: string }>`
-      SELECT suggestion_id, title FROM bot_suggestions WHERE status = 'pending' ORDER BY title
-    `;
-    yield* ask("Designer");
-    yield* ask("Designer");
-    yield* ask("Tester");
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(ask("Writer"))));
-    const [designer, tester] = yield* pending;
-    assert.deepStrictEqual([designer?.title, tester?.title], ["Designer", "Tester"]);
+    const answers = Effect.map(service.listTasks({ botId: captain.id }), ({ tasks }) =>
+      tasks.slice(1).map((row) => [row.prompt, row.continuesTaskId]),
+    );
 
     yield* service.decideSuggestion("started", {
-      id: BotSuggestionId.make(designer!.suggestion_id),
+      id: (yield* ask("Designer")).id,
       message: "응, 추가해.",
     });
     yield* service.decideSuggestion("dismissed", {
-      id: BotSuggestionId.make(tester!.suggestion_id),
+      id: (yield* ask("Tester")).id,
       message: "지금은 말고.",
     });
-    assert.deepStrictEqual(
-      (yield* service.list()).bots.map((bot) => [bot.name, bot.role]).toSorted(),
-      [
-        ["Captain", "master"],
-        ["Designer", "teammate"],
-      ],
-    );
+    assert.deepStrictEqual(placed((yield* service.list()).bots), [
+      ["Captain", projectId, "master"],
+      ["Designer", projectId, "teammate"],
+    ]);
     // Both answers belong to the work the chief assigned, so its result still reaches the chief.
-    assert.deepStrictEqual(
-      (yield* service.listTasks({ botId: captain.id })).tasks
-        .slice(1)
-        .map((row) => [row.prompt, row.continuesTaskId]),
-      [
-        ["응, 추가해.", task.id],
-        ["지금은 말고.", task.id],
-      ],
-    );
+    const heard = [
+      ["응, 추가해.", task.id],
+      ["지금은 말고.", task.id],
+    ];
+    assert.deepStrictEqual(yield* answers, heard);
 
-    // The owner may answer in words, and the captain then adds the bot without the card.
-    yield* ask("Writer");
-    yield* service.create(yield* decodeCreate({ name: "Writer", projectId }));
-    assert.deepStrictEqual(yield* pending, []);
+    // Said in the very turn that goes on with that work, the answer needs no turn of its own.
+    yield* service.decideSuggestion("started", { id: (yield* ask("Writer")).id }, task);
+    assert.deepStrictEqual(yield* answers, heard);
+
+    // The owner may make the bot by hand, which answers the card. This one is from before teams.
+    yield* sql`
+      INSERT INTO bot_suggestions ${sql.insert({
+        suggestion_id: "bot-suggestion:old",
+        bot_id: captain.id,
+        title: "Editor",
+        why: "Every page needs one.",
+        ask: "Yes, add Editor and carry on.",
+        hire_json: `{"name":"Editor","purpose":"Edits","projectId":"${projectId}","modelSelection":null,"forTaskId":"${task.id}"}`,
+        status: "pending",
+        created_at: captain.createdAt,
+      })}
+    `;
+    yield* service.create(yield* decodeCreate({ name: "Editor", projectId }));
+    assert.deepStrictEqual(yield* service.listSuggestions(), []);
     assert.strictEqual(
-      (yield* service.list()).bots.filter((bot) => bot.name === "Writer").length,
+      (yield* service.list()).bots.filter((bot) => bot.name === "Editor").length,
       1,
     );
-    assert.strictEqual(
-      (yield* service.listTasks({ botId: captain.id })).tasks.at(-1)?.continuesTaskId,
-      task.id,
+    assert.deepStrictEqual(yield* answers, [...heard, ["Yes, add Editor and carry on.", task.id]]);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("an approved team is the one on the card, with each project's captain first", () =>
+  Effect.gen(function* () {
+    const { service, propose, sql } = yield* askedChief;
+    const { id } = yield* propose([
+      newBot("Mina"),
+      newBot("Nuri", { runtimeMode: "approval-required" }),
+      newBot("Dan", { projectId: blog, soul: " " }),
+    ]);
+    const [card] = yield* service.listSuggestions();
+    assert.strictEqual(card?.hire?.name, "Mina, Nuri, Dan");
+
+    yield* service.decideSuggestion("started", { id });
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(service.decideSuggestion("started", { id }))));
+    const team = (yield* service.list()).bots.filter((bot) => bot.role !== "chief");
+    assert.deepStrictEqual(placed(team), [
+      ["Dan", blog, "master"],
+      ["Mina", projectId, "master"],
+      ["Nuri", projectId, "teammate"],
+    ]);
+    assert.strictEqual(team.find((bot) => bot.name === "Nuri")?.runtimeMode, "approval-required");
+    const faces = (bots: ReadonlyArray<{ name: string; avatarHue?: number }>) =>
+      bots.map((bot) => [bot.name, bot.avatarHue]).toSorted();
+    assert.deepStrictEqual(faces(team), faces(hireMembers(card!.hire!)));
+    assert.strictEqual(new Set(team.map((bot) => bot.avatarHue)).size, 3);
+    assert.deepStrictEqual(
+      yield* sql`
+        SELECT b.name, f.path, f.content
+        FROM bot_files f JOIN bots b ON b.bot_id = f.bot_id
+        ORDER BY b.name
+      `,
+      [
+        { name: "Mina", path: "SOUL.md", content: "# Mina" },
+        { name: "Nuri", path: "SOUL.md", content: "# Nuri" },
+      ],
+    );
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("what the owner changed on the card is what comes into being", () =>
+  Effect.gen(function* () {
+    const { service, propose, sql } = yield* askedChief;
+    const { id } = yield* propose([newBot("Mina"), newBot("Nuri"), newBot("Dan")]);
+    yield* service.decideSuggestion("started", {
+      id,
+      members: [newBot("Nari"), newBot("Dan"), newBot("Dan", { soul: "# Dan, too" })],
+    });
+    assert.deepStrictEqual(placed((yield* service.list()).bots).slice(1), [
+      ["Dan", projectId, "teammate"],
+      ["Dan", projectId, "teammate"],
+      ["Nari", projectId, "master"],
+    ]);
+    assert.deepStrictEqual(yield* sql`SELECT content FROM bot_files ORDER BY content`, [
+      { content: "# Dan" },
+      { content: "# Dan, too" },
+      { content: "# Nari" },
+    ]);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a team that cannot be made whole is not made, and its card stays", () =>
+  Effect.gen(function* () {
+    const { service, chief, propose, sql } = yield* askedChief;
+    const { id } = yield* propose([newBot("Mina"), newBot("Dan", { projectId: blog })]);
+    const refused = Effect.gen(function* () {
+      const error = yield* Effect.flip(service.decideSuggestion("started", { id }));
+      assert.deepStrictEqual((yield* service.list()).bots, [chief]);
+      assert.deepStrictEqual(
+        (yield* service.listSuggestions()).map((suggestion) => suggestion.id),
+        [id],
+      );
+      assert.strictEqual((yield* service.listTasks({ botId: chief.id })).tasks.length, 1);
+      return error.message;
+    });
+
+    yield* sql`
+      CREATE TRIGGER fail_second_soul
+      BEFORE INSERT ON bot_files WHEN NEW.content = '# Dan'
+      BEGIN
+        SELECT RAISE(ABORT, 'forced file insert failure');
+      END
+    `;
+    yield* refused;
+    yield* sql`DROP TRIGGER fail_second_soul`;
+
+    yield* sql`
+      INSERT INTO projection_projects ${sql.insert({
+        project_id: blog,
+        title: "Blog",
+        workspace_root: "/projects/blog",
+        scripts_json: "[]",
+        created_at: chief.createdAt,
+        updated_at: chief.createdAt,
+        deleted_at: chief.createdAt,
+      })}
+    `;
+    assert.strictEqual(yield* refused, "The project for Dan was removed. Leave it out.");
+
+    yield* service.decideSuggestion("started", { id, members: [newBot("Mina")] });
+    assert.strictEqual((yield* service.list()).bots.length, 2);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("a proposal takes the place of the one before it, unless it is for other work", () =>
+  Effect.gen(function* () {
+    const { service, chief, propose, sql } = yield* askedChief;
+    const { task: chat } = yield* decodeEnqueue({
+      botId: chief.id,
+      prompt: "and a designer",
+      kind: "chat",
+    }).pipe(Effect.flatMap(service.enqueueTask), Effect.provide(enqueueCallerDependencies));
+    const first = yield* propose([newBot("Mina"), newBot("Dan")]);
+    assert.isNull(first.replaced);
+    assert.deepStrictEqual(yield* propose([newBot("Mina"), newBot("Dan")]), first);
+
+    // The chief has one conversation, so its talk with the owner carries the same proposal on.
+    const second = yield* propose([newBot("Mina"), newBot("Nuri")], chat);
+    assert.strictEqual(second.replaced, "Mina, Dan");
+    assert.strictEqual((yield* service.listTasks({ botId: chief.id })).tasks.length, 2);
+
+    const proposeFor = Effect.fnUntraced(function* (delegatedByTaskId: BotTaskId, name: string) {
+      const { task } = yield* enqueue(service, chief.id, "help me");
+      yield* sql`
+        UPDATE bot_tasks SET delegated_by_task_id = ${delegatedByTaskId} WHERE task_id = ${task.id}
+      `;
+      return yield* propose([newBot(name)], { ...task, delegatedByTaskId });
+    });
+    assert.isNull((yield* proposeFor(BotTaskId.make("task:shop"), "Ada")).replaced);
+    assert.deepStrictEqual(
+      (yield* service.listSuggestions()).map((suggestion) => suggestion.title),
+      ["Mina, Nuri", "Ada"],
+    );
+    assert.isTrue(
+      Exit.isFailure(yield* Effect.exit(proposeFor(BotTaskId.make("task:blog"), "Ben"))),
     );
   }).pipe(Effect.provide(serviceLayer)),
 );

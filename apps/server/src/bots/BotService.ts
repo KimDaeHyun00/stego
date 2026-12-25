@@ -12,9 +12,11 @@ import {
   BotTask,
   BotTaskAttachments,
   BotTaskId,
-  type BotHire,
+  type BotHireMember,
+  type BotSuggestion,
   BotSuggestionId,
   type BotSuggestionStartInput,
+  BOT_SUGGESTION_TITLE_MAX_LENGTH,
   CompletionReceipt,
   OrchestrationV2ProviderFailure,
   DEFAULT_BOT_PURPOSE,
@@ -40,6 +42,7 @@ import {
   type BotTaskMutationResult,
   type BotTaskRejectInput,
   type BotUpdateInput,
+  hireMembers,
   ModelSelection,
   type ProjectId,
 } from "@stego-dev/contracts";
@@ -47,6 +50,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -58,7 +62,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
-import { botHomeDir, skillOfFile } from "./botHome.ts";
+import { botFileName, botHomeDir, skillOfFile } from "./botHome.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
 import { skillDescription } from "./botLearning.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
@@ -133,22 +137,32 @@ export class BotService extends Context.Service<
       input: BotUsageBoardInput,
       pricing: { readonly table: RateTable; readonly overrides: RateTable },
     ) => Effect.Effect<BotUsageBoardResult, BotError>;
+    /** What waits for the owner's word. */
+    readonly listSuggestions: () => Effect.Effect<ReadonlyArray<BotSuggestion>, BotError>;
     /**
-     * The owner's word on a suggestion. Starting one queues its ask; starting a request for a new
-     * bot makes that bot. The bot that asked for one gets the owner's `message` as its next turn
-     * either way, because the work it was for has to go on. Starting a change to what a bot keeps
-     * saves it, dismissing it later takes it back, and neither queues a turn.
+     * The owner's word on a suggestion. Starting an idea queues its ask, and starting a request for
+     * new bots makes all of them or none. The bot that asked for them goes on with `message` either
+     * way, unless `saidIn` is a turn of that same conversation. A change to what a bot keeps is
+     * saved, or taken back by dismissing it later, and queues nothing.
      */
     readonly decideSuggestion: (
       decision: "started" | "dismissed",
       input: BotSuggestionStartInput,
+      saidIn?: BotTask,
     ) => Effect.Effect<void, BotError>;
-    /** Asks the owner for a new bot. A retried call finds the request it already made. */
+    /**
+     * Asks the owner for new bots, `members` in the order they are to be made. It takes the place
+     * of what the same conversation asked before; a retried call finds the request it already made.
+     */
     readonly requestHire: (input: {
       readonly botId: BotId;
-      readonly hire: BotHire;
-      readonly reason: string;
-    }) => Effect.Effect<void, BotError>;
+      readonly members: ReadonlyArray<BotHireMember>;
+      readonly why: string;
+      readonly forTask: BotTask;
+    }) => Effect.Effect<
+      { readonly id: BotSuggestionId; readonly replaced: string | null },
+      BotError
+    >;
     readonly learn: BotKnowledge.BotKnowledge["Service"]["propose"];
     readonly enqueueTask: (
       input: BotTaskEnqueueInput,
@@ -316,12 +330,26 @@ const validateSwarmRoutesInput = Effect.fn("BotService.validateSwarmRoutesInput"
 
 const encodeHireJson = Schema.encodeSync(BotHireJson);
 
-/** A bot waits for the owner on at most this many new ones, as many as Crewly's team leads get. */
+/** A bot waits for the owner on at most this many proposals, as many as Crewly's team leads get. */
 const MAX_OPEN_HIRES = 2;
+
+/** Every name if they fit in a title, or else the first and how many more: "Ada +11". */
+function teamName(names: ReadonlyArray<string>): string {
+  const all = names.join(", ");
+  if (all.length <= BOT_SUGGESTION_TITLE_MAX_LENGTH) return all;
+  return `${names[0]!.slice(0, BOT_SUGGESTION_TITLE_MAX_LENGTH - 5).trimEnd()} +${names.length - 1}`;
+}
+
+const withoutFaces = (members: ReadonlyArray<BotHireMember>) =>
+  members.map(({ avatarHue: _, ...member }) => member);
 
 /** The work another bot assigned that a turn belongs to, null for the owner's own. */
 const assignmentOf = (task: BotTask): BotTaskId | null =>
   task.continuesTaskId ?? (task.delegatedByTaskId === undefined ? null : task.id);
+
+/** Whether two turns of a bot share a thread and its work. The chief has one thread for all it says. */
+const sameConversation = (bot: Bot, one: BotTask, other: BotTask): boolean =>
+  assignmentOf(one) === assignmentOf(other) && (bot.role === "chief" || one.kind === other.kind);
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -611,6 +639,10 @@ const make = Effect.gen(function* () {
     return rows[0];
   });
 
+  const facesInUse = sql<{ readonly avatar_hue: number }>`
+    SELECT avatar_hue FROM bots WHERE archived_at IS NULL
+  `.pipe(Effect.map((rows) => rows.map((row) => row.avatar_hue)));
+
   const addBot = Effect.fn("BotService.addBot")(function* (input: BotCreateInput) {
     const projectId =
       // The chief stands over every project, so it lives in none of them.
@@ -634,10 +666,7 @@ const make = Effect.gen(function* () {
               AND role = 'master'
               AND archived_at IS NULL
           `;
-          const faces = yield* sql<{ readonly avatar_hue: number }>`
-            SELECT avatar_hue FROM bots WHERE archived_at IS NULL
-          `;
-          const avatarHue = input.avatarHue ?? newFace(faces.map((row) => row.avatar_hue));
+          const avatarHue = input.avatarHue ?? newFace(yield* facesInUse);
           const bot: Bot = {
             id,
             name: input.name.trim(),
@@ -694,7 +723,7 @@ const make = Effect.gen(function* () {
 
   const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* (input) {
     const bot = yield* addBot(input);
-    // A card may ask for this very bot, and the owner answered it in words instead.
+    // A card may ask for this very bot, and the owner made it by hand instead.
     const cards = yield* sql<{ readonly suggestion_id: string }>`
       SELECT s.suggestion_id
       FROM bot_suggestions s
@@ -1124,7 +1153,7 @@ const make = Effect.gen(function* () {
 
   const decideSuggestion: BotService["Service"]["decideSuggestion"] = Effect.fn(
     "BotService.decideSuggestion",
-  )(function* (decision, { id, message, text }) {
+  )(function* (decision, { id, message, members, text }, saidIn) {
     const [learned] = yield* sql<{ readonly bot_id: string }>`
       SELECT bot_id FROM bot_suggestions WHERE suggestion_id = ${id} AND learn_json IS NOT NULL
     `.pipe(
@@ -1157,24 +1186,63 @@ const make = Effect.gen(function* () {
             return yield* botError("This bot is archived.", { botId: bot.id });
           }
           if (hire !== undefined && decision === "started") {
-            const there = yield* sql`
-              SELECT bot_id
+            const wanted = members ?? hireMembers(hire);
+            const inProjects = sql.in(
+              "project_id",
+              wanted.map(({ projectId }) => projectId),
+            );
+            const removed = yield* sql<{ readonly project_id: string }>`
+              SELECT project_id
+              FROM projection_projects
+              WHERE ${inProjects}
+                AND deleted_at IS NOT NULL
+            `;
+            const there = yield* sql<{ readonly project_id: string; readonly name: string }>`
+              SELECT project_id, name
               FROM bots
-              WHERE project_id = ${hire.projectId}
-                AND name = ${hire.name}
+              WHERE ${inProjects}
                 AND archived_at IS NULL
             `;
-            if (there.length === 0) {
-              yield* addBot({
-                name: hire.name,
-                purpose: hire.purpose,
-                projectId: hire.projectId,
-                ...(hire.modelSelection === null ? {} : { modelSelection: hire.modelSelection }),
-                runtimeMode: bot.runtimeMode,
+            for (const member of wanted) {
+              if (removed.some((row) => row.project_id === member.projectId)) {
+                return yield* botError(
+                  `The project for ${member.name} was removed. Leave it out.`,
+                  { botId: bot.id },
+                );
+              }
+              // The owner may have made it by hand while the card was waiting.
+              if (
+                there.some((row) => row.project_id === member.projectId && row.name === member.name)
+              ) {
+                continue;
+              }
+              const { id: newBotId } = yield* addBot({
+                name: member.name,
+                purpose: member.purpose,
+                projectId: member.projectId,
+                modelSelection: member.modelSelection ?? undefined,
+                avatarHue: member.avatarHue,
+                runtimeMode: member.runtimeMode ?? bot.runtimeMode,
               });
+              if (member.soul.trim() === "") continue;
+              yield* sql`
+                INSERT INTO bot_files ${sql.insert({
+                  bot_id: newBotId,
+                  path: botFileName.soul,
+                  content: member.soul,
+                  updated_at: now,
+                })}
+              `;
             }
           }
           const asking = hire === undefined ? undefined : yield* loadTask(hire.forTaskId);
+          if (
+            asking !== undefined &&
+            saidIn !== undefined &&
+            sameConversation(bot, asking, saidIn)
+          ) {
+            return undefined;
+          }
           yield* insertQueuedTaskRow({
             id: taskId,
             botId: bot.id,
@@ -1203,54 +1271,81 @@ const make = Effect.gen(function* () {
   });
 
   const requestHire: BotService["Service"]["requestHire"] = Effect.fn("BotService.requestHire")(
-    function* ({ botId, hire, reason }) {
+    function* ({ botId, members, why, forTask }) {
       const id = BotSuggestionId.make(
         `bot-suggestion:${yield* newUuid("Could not generate request id.")}`,
       );
       const now = yield* isoNow;
-      yield* sql
+      const title = teamName(members.map(({ name }) => name));
+      const request = yield* sql
         .withTransaction(
           Effect.gen(function* () {
-            const open = (yield* listSuggestionRows()).filter(
-              (suggestion) => suggestion.botId === botId && suggestion.hire !== undefined,
+            const bot = yield* loadBot(botId);
+            const open = (yield* listSuggestionRows()).flatMap(({ botId: asker, hire, ...row }) =>
+              asker === botId && hire !== undefined ? [{ ...row, hire }] : [],
             );
-            if (
-              open.some(
-                (suggestion) =>
-                  suggestion.title === hire.name && suggestion.hire?.projectId === hire.projectId,
-              )
-            )
-              return;
-            if (open.length >= MAX_OPEN_HIRES) {
+            const earlier = yield* Effect.filter(open, ({ hire }) =>
+              Effect.map(loadTask(hire.forTaskId), (task) => sameConversation(bot, task, forTask)),
+            );
+            const same = earlier.find(({ hire }) =>
+              Equal.equals(withoutFaces(hireMembers(hire)), withoutFaces(members)),
+            );
+            if (same !== undefined) return { id: same.id, replaced: null };
+            if (open.length - earlier.length >= MAX_OPEN_HIRES) {
               return yield* botError(
-                `The owner has not answered your last ${MAX_OPEN_HIRES} requests for a bot yet. Go on with the bots you have.`,
+                `The owner has not answered your last ${MAX_OPEN_HIRES} proposals for new bots yet. Go on with the bots you have.`,
                 { botId },
               );
             }
             yield* sql`
+              UPDATE bot_suggestions SET status = 'dismissed', decided_at = ${now}
+              WHERE ${sql.in(
+                "suggestion_id",
+                earlier.map((row) => row.id),
+              )}
+            `;
+            const faces = yield* facesInUse;
+            const faced = members.map((member) => {
+              const avatarHue = newFace(faces);
+              faces.push(avatarHue);
+              return { ...member, avatarHue };
+            });
+            yield* sql`
               INSERT INTO bot_suggestions ${sql.insert({
                 suggestion_id: id,
                 bot_id: botId,
-                title: hire.name,
-                why: reason,
-                ask: `Yes, add ${hire.name} and carry on.`,
+                title,
+                why,
+                ask: `Yes, add ${title} and carry on.`,
                 link: null,
-                hire_json: encodeHireJson(hire),
+                hire_json: encodeHireJson({
+                  name: title,
+                  purpose: members.map(({ name, purpose }) => `${name}: ${purpose}`).join("\n"),
+                  projectId: members[0]!.projectId,
+                  modelSelection: members[0]!.modelSelection,
+                  forTaskId: forTask.id,
+                  members: faced,
+                }),
                 status: "pending",
                 created_at: now,
                 decided_at: null,
               })}
             `;
+            return {
+              id,
+              replaced: earlier.length === 0 ? null : earlier.map((row) => row.title).join(", "),
+            };
           }),
         )
         .pipe(
           Effect.mapError((cause) =>
             cause._tag === "BotError"
               ? cause
-              : botError("Could not ask the owner for a bot.", { botId, cause }),
+              : botError("Could not ask the owner for new bots.", { botId, cause }),
           ),
         );
       yield* changeEvents.notify;
+      return request;
     },
   );
 
@@ -2119,6 +2214,7 @@ const make = Effect.gen(function* () {
     delete: deleteBot,
     listTasks,
     enqueueTask,
+    listSuggestions: listSuggestionRows,
     decideSuggestion,
     requestHire,
     learn: knowledge.propose,

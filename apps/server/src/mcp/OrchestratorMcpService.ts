@@ -16,9 +16,11 @@ import {
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
   OrchestratorMcpFailure,
-  BOT_SUGGESTION_WHY_MAX_LENGTH,
+  type Bot,
+  type BotHireMember,
   BotId,
   type BotTask,
+  hireMembers,
   ORCHESTRATOR_MCP_BOT_SEND_NEXT,
   type OrchestratorMcpBotCreateInput,
   type OrchestratorMcpBotCreateResult,
@@ -67,6 +69,8 @@ import {
   type ProviderInteractionMode,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
+  type ProviderPoolConfigMap,
+  ProviderPoolId,
   ProviderRequestKind,
   type RuntimeMode,
   type ScheduledTask,
@@ -217,6 +221,16 @@ function promptTitle(prompt: string): string {
   }
   return title;
 }
+
+/** The first pool in use that has this account, as a pick in the model picker would name it. */
+const poolOf = (pools: ProviderPoolConfigMap, instanceId: ServerProvider["instanceId"]) => {
+  const found = Object.entries(pools).find(
+    ([, pool]) => pool.enabled && pool.memberInstanceIds.includes(instanceId),
+  );
+  return found === undefined
+    ? undefined
+    : { id: ProviderPoolId.make(found[0]), name: found[1].displayName ?? found[0] };
+};
 
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
@@ -2684,6 +2698,35 @@ const make = Effect.gen(function* () {
     return occupying.sort((a, b) => b.ordinal - a.ordinal)[0];
   });
 
+  const projectTitles = (inProjects: ReadonlyArray<Pick<Bot, "projectId">>) =>
+    projects
+      .listShells({ projectIds: [...new Set(inProjects.map(({ projectId }) => projectId))] })
+      .pipe(
+        Effect.mapError(botFailure),
+        Effect.map((shells) => new Map(shells.map((project) => [project.id, project.title]))),
+      );
+
+  /** Proposed bots as `bot_create` returns them, with their ids once they are in the roster. */
+  const describeNewBots = Effect.fn("OrchestratorMcpService.describeNewBots")(function* (
+    members: ReadonlyArray<BotHireMember>,
+    roster: ReadonlyArray<Bot>,
+  ) {
+    const titles = yield* projectTitles(members);
+    const active = roster.filter((bot) => bot.archivedAt === null);
+    const led = new Set(active.flatMap((bot) => (bot.role === "master" ? [bot.projectId] : [])));
+    return members.map(({ name, projectId }) => {
+      const bot = active.find((mate) => mate.projectId === projectId && mate.name === name);
+      const role = bot?.role ?? (led.has(projectId) ? "teammate" : "master");
+      led.add(projectId);
+      return {
+        name,
+        project: titles.get(projectId) ?? projectId,
+        role: BOT_ROLE_TITLE[role],
+        botId: bot?.id ?? null,
+      };
+    });
+  });
+
   return OrchestratorMcpService.of({
     botList: Effect.fn("OrchestratorMcpService.botList")(function* (scope) {
       const { callerBot, roster } = yield* requireBotCaller(scope);
@@ -2701,10 +2744,7 @@ const make = Effect.gen(function* () {
       const reachable = roster.filter(
         (bot) => bot.archivedAt === null && (bot.id === callerBot.id || botReaches(callerBot, bot)),
       );
-      const shells = yield* projects
-        .listShells({ projectIds: [...new Set(reachable.map((bot) => bot.projectId))] })
-        .pipe(Effect.mapError(botFailure));
-      const titles = new Map(shells.map((project) => [project.id, project.title]));
+      const titles = yield* projectTitles(reachable);
       return {
         bots: reachable.map((bot) => {
           const project = titles.get(bot.projectId);
@@ -2874,24 +2914,9 @@ const make = Effect.gen(function* () {
       if (callerBot.role === "teammate") {
         return yield* failure(
           "capability_denied",
-          "Only the master and the captains add bots. Tell your captain what the team is missing.",
+          "Only the master and the captains propose bots. Tell your captain what the team is missing.",
         );
       }
-      const projectId =
-        input.projectId ?? (callerBot.role === "chief" ? undefined : callerBot.projectId);
-      if (projectId === undefined) {
-        return yield* failure(
-          "invalid_request",
-          "Pass the projectId the bot is for. stego_project_list has them.",
-        );
-      }
-      if (callerBot.role === "master" && projectId !== callerBot.projectId) {
-        return yield* failure(
-          "capability_denied",
-          "A captain adds bots to its own project only. The master adds them elsewhere.",
-        );
-      }
-      const project = yield* requireProject(projectId);
       const sourceTask = yield* callingBotTask(scope, callerBot.id);
       if (sourceTask === undefined) {
         return yield* failure(
@@ -2899,85 +2924,143 @@ const make = Effect.gen(function* () {
           "No running task of yours carries this call. Retry from the work itself.",
         );
       }
-      // The name is what makes a retried call find the bot it already added.
-      const existing = roster.find(
-        (bot) => bot.archivedAt === null && bot.projectId === projectId && bot.name === input.name,
-      );
-      if (existing !== undefined) {
-        return {
-          status: "exists",
-          botId: existing.id,
-          role: BOT_ROLE_TITLE[existing.role],
-          next: `${project.title} already has a bot with this name. Work with that one, or pick another name.`,
-        } satisfies OrchestratorMcpBotCreateResult;
-      }
-      let modelSelection: ModelSelection | null = null;
-      if (input.target !== undefined) {
-        const { parent } = yield* loadCaller(scope, []);
-        if (parent === undefined) {
-          return yield* failure("parent_not_active", "The calling thread is no longer available.");
-        }
-        // Resolved as if the call came from the bot's own project, whose settings it runs under.
-        const target = yield* resolveTargetRechecking({
-          parent: { thread: { ...parent.thread, projectId } },
-          target: input.target,
-          providers: yield* loadProviders,
-          cwd: undefined,
-        });
-        const enabled = yield* threadManagement.isProviderInstanceEnabledForProject({
-          projectId,
-          instanceId: target.modelSelection.instanceId,
-        });
-        if (!enabled) {
+      if (input.approve !== undefined && input.bots === undefined) {
+        const open = (yield* bots.listSuggestions().pipe(Effect.mapError(botFailure))).flatMap(
+          ({ hire, ...proposal }) => (hire === undefined ? [] : [{ ...proposal, hire }]),
+        );
+        const proposal = open.find(({ id }) => id === input.approve);
+        if (proposal === undefined) {
+          const own = open.flatMap(({ botId, id, title }) =>
+            botId === callerBot.id ? [`${id} (${title})`] : [],
+          );
           return yield* failure(
-            "provider_unavailable",
-            `${target.modelSelection.instanceId} is turned off for ${project.title}. Pick another AI, or ask the owner to turn it on.`,
+            "invalid_request",
+            own.length === 0
+              ? "It was already answered. No proposal of yours is open."
+              : `No proposal with this id is open. Open: ${own.join(", ")}.`,
           );
         }
-        modelSelection = target.modelSelection;
-      }
-      const ownersTurn =
-        sourceTask.delegatedByTaskId === undefined &&
-        sourceTask.reportForTaskId === undefined &&
-        sourceTask.kind !== "review";
-      if (input.requestedByOwner && ownersTurn) {
-        const { bot } = yield* bots
-          .create({
-            name: input.name,
-            purpose: input.purpose,
-            projectId,
-            ...(modelSelection === null ? {} : { modelSelection }),
-            runtimeMode: callerBot.runtimeMode,
-          })
+        // What the owner wrote before the card was there is no answer to it, and a report or
+        // another bot's assignment is not the owner at all.
+        const ownersAnswer =
+          sourceTask.delegatedByTaskId === undefined &&
+          sourceTask.reportForTaskId === undefined &&
+          sourceTask.kind !== "review" &&
+          sourceTask.createdAt > proposal.createdAt;
+        if (proposal.botId !== callerBot.id || !ownersAnswer) {
+          return yield* failure(
+            "capability_denied",
+            "Only the owner can approve this. The card is waiting for them.",
+          );
+        }
+        yield* bots
+          .decideSuggestion("started", { id: proposal.id }, sourceTask)
           .pipe(Effect.mapError(botFailure));
+        const { bots: joined } = yield* bots.list().pipe(Effect.mapError(botFailure));
         return {
           status: "created",
-          botId: bot.id,
-          role: BOT_ROLE_TITLE[bot.role],
-          next:
-            bot.role === "master"
-              ? `It is the captain of ${project.title} now. Hand it work with bot_send, and tell the owner it is there.`
-              : `It joined the bots of ${project.title}. Hand it work with bot_send, and tell the owner it is there.`,
+          proposalId: proposal.id,
+          bots: yield* describeNewBots(hireMembers(proposal.hire), joined),
+          next: "They exist now. Start the work the owner asked for in this conversation with `bot_send`, without asking again, and introduce the team in one sentence.",
         } satisfies OrchestratorMcpBotCreateResult;
       }
-      yield* bots
-        .requestHire({
-          botId: callerBot.id,
-          hire: {
-            name: input.name,
-            purpose: input.purpose,
+      if (input.bots === undefined || input.approve !== undefined) {
+        return yield* failure(
+          "invalid_request",
+          "Pass `bots` and `why` to propose new bots, or `approve` alone when the owner said yes to a proposal in words.",
+        );
+      }
+      if (input.why === undefined) {
+        return yield* failure(
+          "invalid_request",
+          "Say in `why` what these bots are for and what you assumed. The owner decides by it.",
+        );
+      }
+      const { parent } = yield* loadCaller(scope, []);
+      if (parent === undefined) {
+        return yield* failure("parent_not_active", "The calling thread is no longer available.");
+      }
+      const { providerPools } = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      const providers = yield* loadProviders;
+      const taken = new Set(
+        roster.flatMap((bot) => (bot.archivedAt === null ? [`${bot.projectId} ${bot.name}`] : [])),
+      );
+      const members = yield* Effect.forEach(input.bots, (bot) =>
+        Effect.gen(function* () {
+          const projectId =
+            bot.projectId ?? (callerBot.role === "chief" ? undefined : callerBot.projectId);
+          if (projectId === undefined) {
+            return yield* failure(
+              "invalid_request",
+              "Pass the projectId it is for. stego_project_list has them.",
+            );
+          }
+          if (callerBot.role === "master" && projectId !== callerBot.projectId) {
+            return yield* failure(
+              "capability_denied",
+              "A captain proposes bots for its own project only. The master proposes them elsewhere.",
+            );
+          }
+          const project = yield* requireProject(projectId);
+          if (taken.has(`${projectId} ${bot.name}`)) {
+            return yield* failure(
+              "invalid_request",
+              `${project.title} already has a bot named ${bot.name}. Work with that one, or choose another name.`,
+            );
+          }
+          taken.add(`${projectId} ${bot.name}`);
+          // Resolved as if the call came from the bot's own project, whose settings it runs under.
+          const target = yield* resolveTargetRechecking({
+            parent: { thread: { ...parent.thread, projectId } },
+            target: bot.target,
+            providers,
+            cwd: undefined,
+          });
+          const { instanceId } = target.modelSelection;
+          const enabled = yield* threadManagement.isProviderInstanceEnabledForProject({
             projectId,
-            modelSelection,
-            forTaskId: sourceTask.id,
-          },
-          reason: input.reason ?? input.purpose.slice(0, BOT_SUGGESTION_WHY_MAX_LENGTH),
-        })
+            instanceId,
+          });
+          if (!enabled) {
+            return yield* failure(
+              "provider_unavailable",
+              `${instanceId} is turned off for ${project.title}. Pick another AI, or ask the owner to turn it on.`,
+            );
+          }
+          const pool = poolOf(providerPools, instanceId);
+          const runtimeMode = yield* resolveRuntimeMode(
+            callerBot.runtimeMode,
+            bot.runtimeMode,
+            target,
+          );
+          return {
+            name: bot.name,
+            purpose: bot.purpose,
+            projectId,
+            modelSelection: {
+              ...(pool === undefined ? {} : { poolId: pool.id }),
+              ...target.modelSelection,
+            },
+            soul: bot.soul,
+            reason: bot.reason,
+            ...(runtimeMode === callerBot.runtimeMode ? {} : { runtimeMode }),
+          } satisfies BotHireMember;
+        }).pipe(Effect.mapError(({ code, message }) => failure(code, `${bot.name}: ${message}`))),
+      );
+      const { id, replaced } = yield* bots
+        .requestHire({ botId: callerBot.id, members, why: input.why, forTask: sourceTask })
         .pipe(Effect.mapError(botFailure));
       return {
-        status: "waiting_for_owner",
-        botId: null,
-        role: null,
-        next: 'The owner has your request, and the answer reaches you as a queued message, so do not ask again or end with "needs_input" for it. Go on with what does not need this bot, then end your turn.',
+        status: "proposed",
+        proposalId: id,
+        bots: yield* describeNewBots(members, roster),
+        next: `The owner has the card with your whole proposal, and the answer reaches you as a queued message. Do not repeat the proposal, ask for a yes, or end with "needs_input" for it. Say in one or two sentences what you propose and why, then go on with what does not need these bots, or end your turn.${
+          replaced === null
+            ? ""
+            : ` It replaced your earlier proposal for ${replaced}. Propose everything still wanted together.`
+        }`,
       } satisfies OrchestratorMcpBotCreateResult;
     }),
 
@@ -3402,6 +3485,7 @@ const make = Effect.gen(function* () {
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
       const inherited = parent?.thread.modelSelection;
+      const now = yield* Clock.currentTimeMillis;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
         parentThreadId: parent?.thread.id ?? null,
@@ -3444,6 +3528,13 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const usage = (provider.usageLimits?.windows ?? []).flatMap(
+            ({ label, resetsAt, usedPercent }) =>
+              Date.parse(resetsAt ?? "") <= now
+                ? []
+                : [{ label, usedPercent, ...(resetsAt === undefined ? {} : { resetsAt }) }],
+          );
+          const pool = poolOf(settings.providerPools, provider.instanceId);
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
@@ -3464,6 +3555,8 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
+            ...(usage.length === 0 ? {} : { usage }),
+            ...(pool === undefined ? {} : { pool: pool.name }),
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],

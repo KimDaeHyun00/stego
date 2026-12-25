@@ -83,6 +83,7 @@ export function BotTeamRequests({
                     environmentId={environmentId}
                     request={row.request}
                     bot={bot}
+                    bots={bots}
                     canDecide={canDecide}
                   />
                 </li>

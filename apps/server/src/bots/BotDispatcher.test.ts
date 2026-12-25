@@ -1900,14 +1900,18 @@ it.effect("work handed down two levels climbs back as one answer, and a question
       });
       yield* bots.requestHire({
         botId: captain.id,
-        hire: {
-          name: "Tester",
-          purpose: "Tests the checkout.",
-          projectId,
-          modelSelection: null,
-          forTaskId: BotTaskId.make("task:hiring"),
-        },
-        reason: "Nobody tests it yet.",
+        members: [
+          {
+            name: "Tester",
+            purpose: "Tests the checkout.",
+            projectId,
+            modelSelection: null,
+            soul: "# Tester",
+            reason: "It is quick.",
+          },
+        ],
+        why: "Nobody tests it yet.",
+        forTask: (yield* tasksOf(captain)).find((task) => task.id === "task:hiring")!,
       });
       const aboutHiring = Effect.gen(function* () {
         yield* dispatcher.wake(chief.id);

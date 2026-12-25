@@ -11,6 +11,7 @@ export function MarkdownPage({
   name,
   text,
   draft,
+  maxLength,
   editing,
   readOnly,
   status = null,
@@ -25,6 +26,7 @@ export function MarkdownPage({
   /** What there is to read. */
   readonly text: string;
   readonly draft: string;
+  readonly maxLength?: number;
   readonly editing: boolean;
   readonly readOnly: boolean;
   readonly status?: string | null;
@@ -66,6 +68,7 @@ export function MarkdownPage({
           aria-label={gt`Edit ${name}`}
           className="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-3 font-mono text-xs leading-5 text-foreground outline-hidden"
           value={draft}
+          maxLength={maxLength}
           readOnly={readOnly}
           onChange={(event) => onDraftChange(event.currentTarget.value)}
           onBlur={onLeave}

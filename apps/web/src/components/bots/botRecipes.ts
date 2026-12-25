@@ -55,7 +55,7 @@ export const CHIEF_RECIPE: BotRecipe = {
   line: msg`The one you talk to. Leads every project through its captain`,
   purpose: msg`Be the one I talk to about all my projects. Give each piece of work to the captain of its project, follow it until it is done, and bring me one answer: what was done, what was checked, and what still needs me.`,
   sample: msg`The shop's new checkout page is done and its tests pass. The admin page needs one decision from you: may it delete old orders?`,
-  ask: msg`Look at my projects and suggest which ones should get a captain first, and on which AI.`,
+  ask: msg`Look at my projects and propose a team for the ones that need it, with the AI that suits each bot.`,
 };
 
 /** The one that leads a project's bots, for the role `master`. */
