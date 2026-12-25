@@ -281,6 +281,7 @@ function MemberPart({
       {member.state === "needs_owner" && member.threadId !== null ? (
         <BotRequestCards
           threadRef={scopeThreadRef(environmentId, member.threadId)}
+          botName={member.name}
           taskId={null}
           fallback={<Spinner size="sm" />}
         />

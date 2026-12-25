@@ -122,7 +122,6 @@ export function BotWorkPanel({
               allTasks={allTasks}
               changes={changes}
               environmentId={environmentId}
-              workspaceRoot={workspaceRoot}
               waitingOnOwner={waitingOnOwner}
               onShowChanges={() => onPanelChange("changes")}
               onShowActivity={() => onPanelChange("activity")}

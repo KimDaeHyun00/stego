@@ -1,30 +1,82 @@
 import type { BotTask } from "@stego-dev/contracts";
-import { useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
+import { ExternalLinkIcon } from "lucide-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { Button } from "../ui/button";
+import { FoldingText } from "./BotMessage";
 
-/** Why a turn failed in one sentence, with the time a usage limit lifts in the viewer's zone. */
-export function useBotFailureText(task: BotTask): string | null {
+type BotFailure = {
+  readonly text: string;
+  /** The engine's own message. Null where the text already says all of it. */
+  readonly detail: string | null;
+};
+
+/** Why a turn failed, as the bot would say it. */
+export function useBotFailureText(task: BotTask): BotFailure | null {
   const gt = useGT();
+  const messages = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const failure = task.failureDetail;
   if (failure === null) return null;
-  const labels: Record<string, string> = {
-    usage_limit: gt`Usage limit`,
-    provider_error: gt`Provider error`,
-    transport_error: gt`Connection error`,
-    permission_error: gt`Permission error`,
-    validation_error: gt`Validation error`,
-  };
-  const message =
-    failure.code === "bot_plan_missing"
-      ? gt`The bot did not return a usable plan. No execution was started.`
-      : failure.message;
-  const reason = `${labels[failure.class] ?? gt`Error`}: ${message}`;
-  if (failure.class !== "usage_limit" || failure.resetAt == null) return reason;
-  // The reset time is the viewer's local time; naming the zone keeps it unambiguous.
-  const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const resetTime = `${formatUpcomingTimestamp(failure.resetAt, timestampFormat, undefined, timeZone)} (${timeZone})`;
-  return `${reason} ${gt`Retry after ${{ resetTime }}.`}`;
+  if (failure.code === "bot_plan_missing") {
+    return { text: gt`I couldn't write a usable plan, so I haven't started.`, detail: null };
+  }
+  const detail = failure.message;
+  switch (failure.class) {
+    case "usage_limit": {
+      if (failure.resetAt == null) {
+        return { text: gt`I've reached my usage limit, so this isn't finished.`, detail };
+      }
+      // The reset time is the viewer's local time; naming the zone keeps it unambiguous.
+      const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const resetTime = `${formatUpcomingTimestamp(failure.resetAt, timestampFormat, undefined, timeZone, messages)} (${timeZone})`;
+      return {
+        text: gt`I've reached my usage limit. I can go on after ${{ resetTime }}.`,
+        detail: null,
+      };
+    }
+    case "transport_error":
+      return { text: gt`I lost the connection before this was finished.`, detail };
+    case "permission_error":
+      return failure.verificationUrl === undefined
+        ? { text: gt`I wasn't allowed to do this.`, detail }
+        : {
+            text: gt`Google wants you to verify your account before I can go on.`,
+            detail: null,
+          };
+    case "validation_error":
+      return { text: gt`This couldn't be started the way it is set up.`, detail };
+    case "provider_error":
+    case "unknown":
+      return { text: gt`My AI service ran into a problem, so this isn't finished.`, detail };
+  }
+}
+
+export function BotFailureText({ failure }: { readonly failure: BotFailure }) {
+  return (
+    <>
+      {failure.text}
+      {failure.detail === null ? null : (
+        <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+          <FoldingText text={failure.detail} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The way out where Google holds the account back until its owner has verified it. */
+export function VerifyAccountButton({ url }: { readonly url: string }) {
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      render={<a href={url} target="_blank" rel="noopener noreferrer" />}
+    >
+      <T>Verify Google account</T>
+      <ExternalLinkIcon aria-hidden />
+    </Button>
+  );
 }

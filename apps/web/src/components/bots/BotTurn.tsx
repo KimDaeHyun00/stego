@@ -18,7 +18,7 @@ import {
   splitLegacyReviewFeedback,
   type BotExchange,
 } from "./BotConversation.logic";
-import { useBotFailureText } from "./BotFailure";
+import { BotFailureText, useBotFailureText, VerifyAccountButton } from "./BotFailure";
 import { BotMarkdown } from "./BotFiles";
 import { BotLiveText } from "./BotLiveText";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
@@ -45,10 +45,12 @@ function QuietLine({ children }: { readonly children: ReactNode }) {
 /** Reviews run in their own thread, so each one shows the prompts its own turn is blocked on. */
 function TurnReviews({
   exchange,
+  botName,
   environmentId,
   renderPlan,
 }: {
   readonly exchange: BotExchange;
+  readonly botName: string;
   readonly environmentId: EnvironmentId;
 } & Pick<BotTurnHandlers, "renderPlan">) {
   const { task, reviews } = exchange;
@@ -66,6 +68,7 @@ function TurnReviews({
     <BotReview
       key={review.id}
       review={review}
+      botName={botName}
       environmentId={environmentId}
       renderPlan={renderPlan}
     />
@@ -74,10 +77,12 @@ function TurnReviews({
 
 export function BotReview({
   review,
+  botName,
   environmentId,
   renderPlan,
 }: {
   readonly review: BotTask;
+  readonly botName: string;
   readonly environmentId: EnvironmentId;
 } & Pick<BotTurnHandlers, "renderPlan">) {
   return (
@@ -86,6 +91,7 @@ export function BotReview({
         <BotRequestCards
           key={review.threadId}
           threadRef={scopeThreadRef(environmentId, review.threadId)}
+          botName={botName}
           taskId={review.id}
         />
       ) : null}
@@ -103,7 +109,6 @@ export function BotTurn({
   exchange,
   task,
   environmentId,
-  workspaceRoot,
   activity,
   waitingOnOwner,
   stopping,
@@ -117,7 +122,6 @@ export function BotTurn({
   readonly exchange: BotExchange;
   readonly task: BotTask;
   readonly environmentId: EnvironmentId;
-  readonly workspaceRoot: string | undefined;
   /** Set on the newest turn only: its avatar wears the bot's current mood. */
   readonly activity: BotActivity | undefined;
   readonly waitingOnOwner: boolean;
@@ -127,9 +131,10 @@ export function BotTurn({
   const live = isLiveTask(task);
   const threadRef =
     live && task.threadId !== null ? scopeThreadRef(environmentId, task.threadId) : null;
-  const turn = useBotLiveTurn(live ? task : null, threadRef, workspaceRoot);
+  const turn = useBotLiveTurn(live ? task : null, threadRef);
   const streamed = useAssistantMessageText(threadRef, turn.textItemId);
   const failure = useBotFailureText(task);
+  const verificationUrl = task.failureDetail?.verificationUrl;
   // A planning turn streams its plan in the agent's own markup; the card shows it once it is whole.
   const text = !live
     ? settledReplyText(task)
@@ -138,9 +143,7 @@ export function BotTurn({
       : liveReplyText(streamed ?? turn.rowText);
   const isWork = task.kind === "task";
   const openWork =
-    onViewWork === undefined || !isWork
-      ? undefined
-      : (opener: HTMLButtonElement) => onViewWork(task, opener);
+    onViewWork === undefined ? undefined : (opener: HTMLButtonElement) => onViewWork(task, opener);
   const planned =
     task.status === "awaiting_approval" || (task.plan !== null && task.status !== "planning");
   const settledSilently = !live && text === "";
@@ -241,6 +244,7 @@ export function BotTurn({
         <BotRequestCards
           key={task.threadId}
           threadRef={scopeThreadRef(environmentId, task.threadId)}
+          botName={bot.name}
           taskId={task.id}
         />
       ) : null}
@@ -264,11 +268,14 @@ export function BotTurn({
           <span className="flex min-w-0 items-start gap-2">
             <DotMatrix mark="failed" className="mt-0.75" />
             <span className="min-w-0 wrap-anywhere text-foreground">
-              {failure ?? gt`This work failed.`}
+              {failure === null ? gt`This wasn't finished.` : <BotFailureText failure={failure} />}
             </span>
           </span>
-          {onRetry === undefined && openWork === undefined ? null : (
+          {onRetry === undefined &&
+          openWork === undefined &&
+          verificationUrl === undefined ? null : (
             <span data-message-actions="" className="flex flex-wrap items-center gap-1.5 ps-6">
+              {verificationUrl === undefined ? null : <VerifyAccountButton url={verificationUrl} />}
               {onRetry === undefined ? null : (
                 <Button variant="outline" size="xs" onClick={() => onRetry(task)}>
                   <T>Try again</T>
@@ -310,9 +317,14 @@ export function BotTurn({
         </div>
       ) : null}
       {settledSilently && task.status === "done" && !isWork ? (
-        <QuietLine>{gt`Finished without a message.`}</QuietLine>
+        <QuietLine>{gt`Finished without anything to add.`}</QuietLine>
       ) : null}
-      <TurnReviews exchange={exchange} environmentId={environmentId} renderPlan={renderPlan} />
+      <TurnReviews
+        exchange={exchange}
+        botName={bot.name}
+        environmentId={environmentId}
+        renderPlan={renderPlan}
+      />
     </BotTurnFrame>
   );
 }

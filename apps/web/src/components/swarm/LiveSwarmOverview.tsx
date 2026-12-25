@@ -141,6 +141,7 @@ function MemberRequest({
       </button>
       <BotRequestCards
         threadRef={scopeThreadRef(environmentId, member.threadId)}
+        botName={member.name}
         taskId={null}
         framed={false}
       />

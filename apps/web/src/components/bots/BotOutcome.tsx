@@ -41,7 +41,7 @@ export function useBotOutcome(task: BotTask, waitingOnOwner: boolean): BotOutcom
       return { label: gt({ context: "bot task outcome" })`Cancelled`, tone: "skipped" };
     case "completed_unverified":
     case "malformed_completion":
-      return { label: gt({ context: "bot task outcome" })`Unverified`, tone: "unverified" };
+      return { label: gt({ context: "bot task outcome" })`Done, not checked`, tone: "unverified" };
     case null:
       return { label: gt({ context: "bot task status" })`Done`, tone: "neutral" };
   }

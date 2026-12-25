@@ -623,18 +623,23 @@ describe("BotDetailView swarm availability", () => {
     expect(composerRect.right).toBeLessThanOrEqual(panelRect.left + 0.5);
   });
 
-  it("keeps the work panel as a sheet at a 390px detail container", async () => {
-    reset();
-    state.tasks = [makeWorkTask()];
-    await using screen = await mountDetail({
-      width: 390,
-      search: { task: taskId, panel: "work" },
-    });
+  it.each(["task", "chat"] as const)(
+    "opens the work panel of a %s turn as a sheet at a 390px detail container",
+    async (kind) => {
+      reset();
+      state.tasks = [{ ...makeWorkTask(), kind }];
+      await using screen = await mountDetail({
+        width: 390,
+        search: { task: taskId, panel: "work" },
+      });
 
-    await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
-    expect(screen.container.querySelector("[data-bot-work-panel]")).toBeNull();
-    expect(screen.container.querySelector("[data-testid='right-panel-sheet-stub']")).not.toBeNull();
-  });
+      await expect.element(screen.getByTestId("work-panel-stub")).toBeVisible();
+      expect(screen.container.querySelector("[data-bot-work-panel]")).toBeNull();
+      expect(
+        screen.container.querySelector("[data-testid='right-panel-sheet-stub']"),
+      ).not.toBeNull();
+    },
+  );
 
   it("shows a file from a message in place of the work panel, and the work again after it", async () => {
     reset();

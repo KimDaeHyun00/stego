@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 import { DotMatrix } from "../DotMatrix";
 import { isLiveTask, taskDurationMs, taskTitle } from "./BotConversation.logic";
-import { useBotFailureText } from "./BotFailure";
+import { BotFailureText, useBotFailureText } from "./BotFailure";
 import { BotMarkdown } from "./BotFiles";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
 import { FoldingText, MessageTime } from "./BotMessage";
@@ -29,13 +29,11 @@ function WorkStatus({
   task,
   waitingOnOwner,
   environmentId,
-  workspaceRoot,
   onShowActivity,
 }: {
   readonly task: BotTask;
   readonly waitingOnOwner: boolean;
   readonly environmentId: EnvironmentId;
-  readonly workspaceRoot: string | undefined;
   readonly onShowActivity: () => void;
 }) {
   const gt = useGT();
@@ -44,7 +42,6 @@ function WorkStatus({
   const turn = useBotLiveTurn(
     running ? task : null,
     running && task.threadId !== null ? scopeThreadRef(environmentId, task.threadId) : null,
-    workspaceRoot,
   );
   const outcome = useBotOutcome(task, waitingOnOwner);
   if (running) {
@@ -94,7 +91,6 @@ export function BotWorkSummary({
   allTasks,
   changes,
   environmentId,
-  workspaceRoot,
   waitingOnOwner,
   onShowChanges,
   onShowActivity,
@@ -104,7 +100,6 @@ export function BotWorkSummary({
   readonly allTasks: ReadonlyArray<BotTask>;
   readonly changes: BotFileChanges;
   readonly environmentId: EnvironmentId;
-  readonly workspaceRoot: string | undefined;
   readonly waitingOnOwner: boolean;
   readonly onShowChanges: () => void;
   readonly onShowActivity: () => void;
@@ -122,7 +117,6 @@ export function BotWorkSummary({
             task={task}
             waitingOnOwner={waitingOnOwner}
             environmentId={environmentId}
-            workspaceRoot={workspaceRoot}
             onShowActivity={onShowActivity}
           />
           <MessageTime
@@ -136,7 +130,7 @@ export function BotWorkSummary({
       </div>
       {failure === null ? null : (
         <p className="glass-panel rounded-xl px-3 py-2.5 text-xs leading-5 wrap-anywhere text-foreground">
-          {failure}
+          <BotFailureText failure={failure} />
         </p>
       )}
       {changes.files.length === 0 ? null : (

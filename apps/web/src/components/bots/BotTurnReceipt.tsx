@@ -37,10 +37,10 @@ export function ReceiptDetail({
 export function useBotReportNote(task: BotTask): string | null {
   const gt = useGT();
   if (task.outcome === "malformed_completion") {
-    return gt`Finished, but its completion report was malformed.`;
+    return gt`Finished, but it isn't clear whether the result was checked.`;
   }
   return task.outcome === "completed_unverified"
-    ? gt`Finished without a verification report.`
+    ? gt`Finished. The result has not been checked.`
     : null;
 }
 

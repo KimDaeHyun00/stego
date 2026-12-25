@@ -24,9 +24,11 @@ import { BotRequestCards } from "./BotRequestCards";
 /** One look around: how it is going, what it waits for, and the way into its full log. */
 export function BotLookAroundScanCard({
   environmentId,
+  botName,
   shell,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly botName: string;
   readonly shell: Pick<
     EnvironmentThreadShell,
     "id" | "latestRun" | "hasPendingApprovals" | "hasPendingUserInput"
@@ -132,6 +134,7 @@ export function BotLookAroundScanCard({
       {waiting ? (
         <BotRequestCards
           threadRef={scopeThreadRef(environmentId, shell.id)}
+          botName={botName}
           taskId={null}
           framed={false}
           fallback={

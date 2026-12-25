@@ -1,3 +1,7 @@
+import {
+  resolveWorkEntryToolPresentation,
+  toolGroupAction,
+} from "@stego-dev/client-runtime/work-log/presentation";
 import { msg } from "gt-react";
 
 import { formatWorkspaceRelativePath } from "~/filePathDisplay";
@@ -25,6 +29,53 @@ export function botStepLabel(
   if (edited === undefined) return liveWorkEntryLabel(entry, workspaceRoot, running, resolve);
   const file = formatWorkspaceRelativePath(edited, workspaceRoot);
   return resolve(running ? msg`Editing ${{ file }}` : msg`Edited ${{ file }}`);
+}
+
+/** The same step as a person would say it. Its command, path or tool name stays in the work. */
+export function botDoingLabel(entry: WorkLogEntry, resolve: MessageResolver): string {
+  // Stego's own tools are whole sentences already.
+  const own = resolveWorkEntryToolPresentation(
+    { ...entry, toolLifecycleStatus: "inProgress" },
+    undefined,
+    resolve,
+  );
+  if (own !== null) return own.displayName;
+  const item = entry.structuredPayload;
+  if (item?.type === "error" && item.retry !== undefined && item.status === "running") {
+    return resolve(
+      msg({
+        context: "what a bot is doing right now",
+      })`The connection stumbled, trying again`,
+    );
+  }
+  if (entry.itemType === "compaction") {
+    return resolve(
+      msg({ context: "what a bot is doing right now" })`Going back over a long conversation`,
+    );
+  }
+  if (entry.itemType === "todo_list") {
+    return resolve(msg({ context: "what a bot is doing right now" })`Planning the next steps`);
+  }
+  if (entry.toolSurface === "browser") {
+    return resolve(msg({ context: "what a bot is doing right now" })`Using the browser`);
+  }
+  switch (toolGroupAction(entry)) {
+    case "read":
+      return resolve(msg({ context: "what a bot is doing right now" })`Reading files`);
+    case "edit":
+      return resolve(msg({ context: "what a bot is doing right now" })`Editing files`);
+    case "command":
+      return resolve(msg({ context: "what a bot is doing right now" })`Running a command`);
+    case "file-search":
+    case "code-search":
+      return resolve(
+        msg({ context: "what a bot is doing right now" })`Looking through the project`,
+      );
+    case "search":
+      return resolve(msg({ context: "what a bot is doing right now" })`Searching the web`);
+    default:
+      return resolve(msg({ context: "what a bot is doing right now" })`Working on it`);
+  }
 }
 
 export type BotWorkStep =

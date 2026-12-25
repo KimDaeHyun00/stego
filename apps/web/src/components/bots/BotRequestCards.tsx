@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { ThreadStructure } from "@stego-dev/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope } from "@stego-dev/contracts";
 import type { BotTask, ScopedThreadRef } from "@stego-dev/contracts";
 import { useGT } from "gt-react";
@@ -6,6 +7,7 @@ import { use, useRef, type ReactNode } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { cn } from "~/lib/utils";
+import type { PendingApproval } from "~/session-logic";
 import { useQuietThreadProjection } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
@@ -25,14 +27,46 @@ import { taskRuns } from "./BotConversation.logic";
 import { BotFilesContext } from "./BotFiles";
 import { arriveClassName } from "./BotMessage";
 
+/** Engines file web and app tools under "command" too, so only the tool's own step tells the act. */
+function RequestTitle({
+  approval: { requestId, requestKind },
+  botName,
+  turnItems,
+}: {
+  readonly approval: PendingApproval;
+  readonly botName: string;
+  readonly turnItems: ThreadStructure["turnItems"];
+}) {
+  const gt = useGT();
+  const nativeId = turnItems.find(
+    (item) => item.type === "approval_request" && item.requestId === requestId,
+  )?.nativeItemRef?.nativeId;
+  const tool =
+    nativeId == null
+      ? undefined
+      : turnItems.find(
+          (item) => item.type !== "approval_request" && item.nativeItemRef?.nativeId === nativeId,
+        )?.type;
+  if (requestKind === "file-change") return gt`${{ bot: botName }} wants to change files`;
+  if (requestKind === "command" && tool === "command_execution") {
+    return gt`${{ bot: botName }} wants to run a command`;
+  }
+  if (requestKind === "file-read" && tool !== undefined && tool !== "web_search") {
+    return gt`${{ bot: botName }} wants to read a file`;
+  }
+  return gt`${{ bot: botName }} needs your permission`;
+}
+
 /** Permission prompts and questions the running turn is blocked on, answered in the conversation. */
 export function BotRequestCards({
   threadRef,
+  botName,
   taskId,
   framed = true,
   fallback,
 }: {
   readonly threadRef: ScopedThreadRef;
+  readonly botName: string;
   /** Null takes every request in the thread, for a thread that is not a queue of tasks. */
   readonly taskId: BotTask["id"] | null;
   /** False inside a card that already draws the frame. */
@@ -128,7 +162,13 @@ export function BotRequestCards({
         >
           <p className="flex items-center gap-2 text-xs font-medium text-foreground">
             <DotMatrix mark="approve" />
-            {gt`The bot is asking for permission`}
+            <span className="min-w-0 wrap-anywhere">
+              <RequestTitle
+                approval={approval}
+                botName={botName}
+                turnItems={projection?.turnItems ?? []}
+              />
+            </span>
           </p>
           {approval.detail === undefined ? null : (
             <p className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-foreground/4 px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/90">

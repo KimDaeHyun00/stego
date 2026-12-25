@@ -322,6 +322,7 @@ describe("BotWorkPanel", () => {
       onOpenRoutine: noop,
     });
 
+    await expect.element(screen.getByRole("button", { name: "Getting started" })).toBeVisible();
     await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
     await expect.element(screen.getByText("Starting Claude")).toBeVisible();
     await expect.element(screen.getByText("Thinking")).not.toBeInTheDocument();

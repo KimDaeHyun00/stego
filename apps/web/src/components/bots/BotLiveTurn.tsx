@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
 import type { MessageResolver } from "~/i18n/messages";
@@ -18,7 +18,7 @@ import { workEntryIconName } from "../chat/TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "../chat/TimelineWorkGroupRows.logic";
 import { isPlanningRun, taskRuns } from "./BotConversation.logic";
 import { BotLiveText } from "./BotLiveText";
-import { botStepLabel } from "./BotWorkSteps.logic";
+import { botDoingLabel } from "./BotWorkSteps.logic";
 
 type TurnRow = ReturnType<typeof useTimelineVisibleTurnItems>[number];
 
@@ -63,12 +63,16 @@ export type BotLiveTurn = {
 /** Records about the run itself, such as one the server cut off by restarting. */
 const BOOKKEEPING: ReadonlySet<TurnRow["item"]["type"]> = new Set(["system_notice", "checkpoint"]);
 
-function liveStep(
-  row: TurnRow,
-  workspaceRoot: string | undefined,
-  resolve: MessageResolver,
-): BotLiveStep | null {
+function liveStep(row: TurnRow, resolve: MessageResolver): BotLiveStep | null {
   if (BOOKKEEPING.has(row.item.type)) return null;
+  if (row.item.type === "subagent") {
+    return {
+      label: resolve(
+        msg({ context: "what a bot is doing right now" })`Working on parts at the same time`,
+      ),
+      mark: "team",
+    };
+  }
   const [entry] = deriveTimelineEntriesFromVisibleTurnItems({
     visibleTurnItems: [row],
     optimisticMessages: [],
@@ -77,7 +81,7 @@ function liveStep(
   // A model's private reasoning is not an update for the owner; it reads as plain thinking.
   if (entry?.kind !== "work" || entry.entry.itemType === "reasoning") return null;
   return {
-    label: botStepLabel(entry.entry, workspaceRoot, true, resolve),
+    label: botDoingLabel(entry.entry, resolve),
     mark: stepMark(workEntryIconName(entry.entry)),
   };
 }
@@ -86,7 +90,6 @@ function liveStep(
 export function useBotLiveTurn(
   task: BotTask | null,
   threadRef: ScopedThreadRef | null,
-  workspaceRoot: string | undefined,
 ): BotLiveTurn {
   const messages = useMessages();
   const structure = useQuietThreadProjection(threadRef);
@@ -132,7 +135,7 @@ export function useBotLiveTurn(
     };
   if (last === undefined)
     return { phase: run === null ? "starting" : "thinking", step: null, ...reply };
-  const step = liveStep(last, workspaceRoot, messages);
+  const step = liveStep(last, messages);
   return { phase: step === null ? "thinking" : "working", step, ...reply };
 }
 
@@ -181,21 +184,23 @@ export function BotLiveActivity({
 }) {
   const gt = useGT();
   const writing = planning || live.phase === "writing";
+  // Which engine is coming up is told in the work itself.
+  const step = live.phase === "starting" ? null : live.step;
   const label =
     live.phase === "waiting"
       ? gt`Needs you`
-      : (live.step?.label ??
+      : (step?.label ??
         (planning
-          ? gt`Writing a plan`
+          ? gt({ context: "what a bot is doing right now" })`Writing a plan`
           : writing
-            ? gt({ context: "a bot is writing its reply" })`Writing`
+            ? gt({ context: "what a bot is doing right now" })`Writing`
             : live.phase === "starting"
-              ? gt({ context: "a bot is about to begin its work" })`Getting started`
-              : gt`Thinking`));
+              ? gt({ context: "what a bot is doing right now" })`Getting started`
+              : gt({ context: "what a bot is doing right now" })`Thinking`));
   const mark =
     live.phase === "waiting"
       ? "answer"
-      : (live.step?.mark ??
+      : (step?.mark ??
         (writing ? "writing" : live.phase === "starting" ? "connecting" : "thinking"));
   const content = (
     <>

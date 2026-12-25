@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
-import { useBotFailureText } from "./BotFailure";
+import { BotFailureText, useBotFailureText, VerifyAccountButton } from "./BotFailure";
 import { arriveClassName } from "./BotMessage";
 
 type ReviewTone = "queued" | "unverified" | "live" | "passed" | "sent-back" | "failed" | "stopped";
@@ -25,7 +25,7 @@ function useReviewStatus(review: BotTask): { readonly label: string; readonly to
       if (review.outcome === "failed" || review.outcome === "needs_input") {
         return { label: gt`Sent back`, tone: "sent-back" };
       }
-      return { label: gt`Unverified`, tone: "unverified" };
+      return { label: gt`No verdict`, tone: "unverified" };
     case "failed":
       return { label: gt`Failed`, tone: "failed" };
     case "cancelled":
@@ -103,6 +103,7 @@ export function BotReviewCard({
   const gt = useGT();
   const status = useReviewStatus(review);
   const failure = useBotFailureText(review);
+  const verificationUrl = review.failureDetail?.verificationUrl;
   return (
     <ReviewFrame
       data-bot-task-id={review.id}
@@ -122,18 +123,21 @@ export function BotReviewCard({
             </p>
           ) : null}
         </>
-      ) : review.status === "done" && review.outcome === "malformed_completion" ? (
+      ) : status.tone === "unverified" ? (
         <p className="leading-5 text-muted-foreground">
-          {gt`Finished, but its review report was malformed.`}
-        </p>
-      ) : review.status === "done" && review.outcome === "completed_unverified" ? (
-        <p className="leading-5 text-muted-foreground">
-          {gt`Finished without a verification report.`}
+          {gt`The review ended without a clear verdict.`}
         </p>
       ) : review.status === "failed" ? (
-        <p className="leading-5 wrap-anywhere text-muted-foreground">
-          {failure ?? gt`Review failed.`}
-        </p>
+        <>
+          <p className="leading-5 wrap-anywhere text-muted-foreground">
+            {failure === null ? gt`Review failed.` : <BotFailureText failure={failure} />}
+          </p>
+          {verificationUrl === undefined ? null : (
+            <div className="pt-1">
+              <VerifyAccountButton url={verificationUrl} />
+            </div>
+          )}
+        </>
       ) : null}
       {children}
     </ReviewFrame>

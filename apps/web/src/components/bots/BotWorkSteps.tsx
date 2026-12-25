@@ -17,7 +17,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { BotAvatar } from "./BotAvatar";
 import { isLiveTask, taskDurationMs, taskRuns } from "./BotConversation.logic";
-import { useBotFailureText } from "./BotFailure";
+import { BotFailureText, useBotFailureText } from "./BotFailure";
 import { BotLiveText } from "./BotLiveText";
 import { stepMark, useBotLiveTurn, WorkElapsed, type BotLiveTurn } from "./BotLiveTurn";
 import { arriveClassName } from "./BotMessage";
@@ -159,7 +159,11 @@ function LastRow({
             {formatDuration(durationMs, messages)}
           </span>
         )}
-        {failure === null ? null : <p className="mt-0.5 text-muted-foreground">{failure}</p>}
+        {failure === null ? null : (
+          <p className="mt-0.5 text-muted-foreground">
+            <BotFailureText failure={failure} />
+          </p>
+        )}
       </RailRow>
     );
   }
@@ -302,7 +306,7 @@ export function BotWorkSteps({
   const threadRef = task.threadId === null ? null : scopeThreadRef(environmentId, task.threadId);
   const structure = useQuietThreadProjection(threadRef);
   const rows = useTimelineVisibleTurnItems(threadRef);
-  const turn = useBotLiveTurn(live ? task : null, live ? threadRef : null, workspaceRoot);
+  const turn = useBotLiveTurn(live ? task : null, live ? threadRef : null);
 
   if (threadRef === null && !live) {
     return (

@@ -527,11 +527,11 @@ export function BotDetailView({
   const { active: panelMotion, durationMs: workPanelAnimationMs } = usePanelAnimationSettings();
   useMarkBotRepliesSeen(environmentId, bot.id, botTasks, !swarmSurface);
 
-  // The panel inspects tracked work. The URL's selected task wins; without one the header opens
-  // the running task or the latest work item. Chat-only bots never grow files or diagnostics.
+  // The panel inspects the turn the URL names, be it work or chat. Without one the header opens the
+  // running task or the latest work item, so it offers nothing for a bot that only chatted.
   const workTasks = botTasks.filter((task) => task.kind !== "chat");
   const urlSelectedTask =
-    selectedTaskId !== null ? (workTasks.find((task) => task.id === selectedTaskId) ?? null) : null;
+    selectedTaskId !== null ? (botTasks.find((task) => task.id === selectedTaskId) ?? null) : null;
   const latestWorkTask = workTasks.reduce<BotTask | null>(
     (best, task) =>
       wasTakenBack(task) || (best !== null && task.ordinal <= best.ordinal) ? best : task,
@@ -539,8 +539,8 @@ export function BotDetailView({
   );
   const headerTask =
     runningTask !== null && runningTask.kind !== "chat" ? runningTask : latestWorkTask;
-  // A URL naming chat or foreign work is not a silent invitation to inspect whatever ran
-  // latest: only a selection that actually resolves opens the panel.
+  // A URL naming foreign work is not a silent invitation to inspect whatever ran latest: only a
+  // selection that actually resolves opens the panel.
   const panelTask =
     openPanel !== null ? (selectedTaskId !== null ? urlSelectedTask : headerTask) : null;
   // What the panel showed stays in it while it slides shut. A plain string, because the hook takes
@@ -558,7 +558,7 @@ export function BotDetailView({
   const shownTask =
     shownPanel === null
       ? null
-      : (workTasks.find((task) => shownWorkKey === `${shownPanel}:${task.id}`) ?? null);
+      : (botTasks.find((task) => shownWorkKey === `${shownPanel}:${task.id}`) ?? null);
   const runningShell = useThreadShell(
     runningTask?.threadId != null ? { environmentId, threadId: runningTask.threadId } : null,
   );
@@ -1179,7 +1179,6 @@ ${starter}`,
                 conversation={conversation}
                 tasks={botTasks}
                 environmentId={environmentId}
-                workspaceRoot={workspaceRoot}
                 activity={activity}
                 roster={tasksQuery.data?.bots ?? []}
                 allTasks={tasksQuery.data?.tasks ?? []}
@@ -1280,6 +1279,7 @@ ${starter}`,
                   <BotLookAroundScanCard
                     key={shell.id}
                     environmentId={environmentId}
+                    botName={bot.name}
                     shell={shell}
                   />
                 ))}

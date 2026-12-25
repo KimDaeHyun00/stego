@@ -115,6 +115,7 @@ export function BotTeamRequests({
               ) : task.threadId === null ? null : (
                 <BotRequestCards
                   threadRef={scopeThreadRef(environmentId, task.threadId)}
+                  botName={bot.name}
                   taskId={task.id}
                   fallback={plain}
                 />

@@ -118,7 +118,6 @@ export function BotConversation({
   conversation,
   tasks,
   environmentId,
-  workspaceRoot,
   activity,
   roster = [],
   allTasks = [],
@@ -139,7 +138,6 @@ export function BotConversation({
   readonly conversation: BotConversationModel;
   readonly tasks: ReadonlyArray<BotTask>;
   readonly environmentId: EnvironmentId;
-  readonly workspaceRoot?: string | undefined;
   readonly activity?: BotActivity | undefined;
   /** The environment's full roster and task snapshot, for naming who a delegated line came from. */
   readonly roster?: ReadonlyArray<Bot>;
@@ -344,6 +342,7 @@ export function BotConversation({
                     <BotReview
                       key={item.review.id}
                       review={item.review}
+                      botName={bot.name}
                       environmentId={environmentId}
                       renderPlan={renderPlan}
                     />
@@ -372,7 +371,6 @@ export function BotConversation({
                         exchange={exchange}
                         task={task}
                         environmentId={environmentId}
-                        workspaceRoot={workspaceRoot}
                         activity={newestTurn ? activity : undefined}
                         waitingOnOwner={waitingOnOwner.has(task.id)}
                         onReply={canReply ? onReply : undefined}

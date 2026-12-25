@@ -87,7 +87,7 @@ export function BotPlanCard({
             <h3 className="flex min-h-5 items-center gap-2 text-xs font-medium text-foreground">
               <DotMatrix mark={plan.length === 0 ? "problem" : "approve"} />
               {plan.length === 0 ? (
-                gt`The bot did not return a usable plan. No execution was started.`
+                gt`I couldn't write a usable plan, so I haven't started.`
               ) : (
                 <T>Plan ready for approval</T>
               )}

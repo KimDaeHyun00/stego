@@ -180,7 +180,11 @@ export function BotLookAroundPage({
       </div>
       <div className="flex min-w-0 flex-col gap-5 px-4 py-5">
         {latestScan === null ? null : (
-          <BotLookAroundScanCard environmentId={environmentId} shell={latestScan} />
+          <BotLookAroundScanCard
+            environmentId={environmentId}
+            botName={bot.name}
+            shell={latestScan}
+          />
         )}
         <BotSettingsSection
           note={

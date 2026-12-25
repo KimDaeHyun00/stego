@@ -164,6 +164,8 @@ function makeApprovalProjection(input: {
   readonly taskId: string;
   readonly runId: string;
   readonly requestId: string;
+  /** The step of the tool that asks: engines file both of these as a "command". */
+  readonly toolType: "command_execution" | "web_search";
   readonly detail: string;
   /** The run a server restart cut off; the request then comes from the one that carries on. */
   readonly cutOffRunId?: string;
@@ -201,10 +203,18 @@ function makeApprovalProjection(input: {
       ],
       turnItems: [
         {
+          id: `item:tool:${input.requestId}`,
+          runId: input.runId,
+          type: input.toolType,
+          nativeItemRef: { nativeId: input.requestId },
+          status: "running",
+        },
+        {
           id: `item:${input.requestId}`,
           runId: input.runId,
           type: "approval_request",
           requestId: input.requestId,
+          nativeItemRef: { nativeId: input.requestId },
           status: "pending",
           prompt: input.detail,
         },
@@ -213,7 +223,7 @@ function makeApprovalProjection(input: {
         {
           id: input.requestId,
           nodeId: `node:${input.requestId}`,
-          kind: "command_execution",
+          kind: "command",
           status: "pending",
           createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
           responseCapability: { type: "live" },
@@ -380,6 +390,7 @@ describe("BotConversation review rendering", () => {
         cutOffRunId: "run-work-cut-off",
         runId: "run-work",
         requestId: "req-work",
+        toolType: "command_execution",
         detail: "Approve work command",
       }),
     );
@@ -390,7 +401,8 @@ describe("BotConversation review rendering", () => {
         taskId: activeReview.id,
         runId: "run-review",
         requestId: "req-review",
-        detail: "Approve review command",
+        toolType: "web_search",
+        detail: "Approve review page",
       }),
     );
 
@@ -398,9 +410,68 @@ describe("BotConversation review rendering", () => {
 
     await expect.element(screen.getByTestId("approval-action-req-work")).toBeVisible();
     await expect.element(screen.getByTestId("approval-action-req-review")).toBeVisible();
+    await expect.element(screen.getByText("Routine wants to run a command")).toBeVisible();
+    await expect.element(screen.getByText("Routine needs your permission")).toBeVisible();
     expect(screen.container.textContent).toContain("Approve work command");
-    expect(screen.container.textContent).toContain("Approve review command");
+    expect(screen.container.textContent).toContain("Approve review page");
     expect(screen.container.textContent).not.toContain("Review finished work you did not write");
+  });
+
+  it("says why work was not finished and what lets it go on", async () => {
+    state.projections.clear();
+    const verificationUrl = "https://accounts.google.com/signin/continue?token=test";
+    const failures = {
+      limited: {
+        class: "usage_limit",
+        message: "429 rate_limit_error",
+        code: "api_error_429",
+        retryable: true,
+        resetAt: "2026-01-01T05:00:00.000Z",
+      },
+      unverified: {
+        class: "permission_error",
+        message: "Verify your account.",
+        code: "VALIDATION_REQUIRED",
+        retryable: false,
+        verificationUrl,
+      },
+      refused: {
+        class: "validation_error",
+        message: "The message is too long.",
+        code: null,
+        retryable: null,
+      },
+    } satisfies Record<string, BotTask["failureDetail"]>;
+    const checked = makeTask({ id: BotTaskId.make("checked"), ordinal: 4 });
+    await using screen = await mountConversation([
+      ...Object.entries(failures).map(([id, failureDetail], index) =>
+        makeTask({ id: BotTaskId.make(id), ordinal: index + 1, status: "failed", failureDetail }),
+      ),
+      checked,
+      makeTask({
+        id: BotTaskId.make("review"),
+        ordinal: 5,
+        kind: "review",
+        reviewForTaskId: checked.id,
+        status: "failed",
+        failureDetail: failures.unverified,
+      }),
+    ]);
+
+    const limited = screen.container.querySelector('[data-bot-task-id="limited"]')?.textContent;
+    expect(limited).toMatch(/I can go on after .*\d:\d\d/);
+    expect(limited).not.toContain("rate_limit_error");
+    const links = screen.getByRole("link", { name: "Verify Google account" }).elements();
+    expect(
+      links.map((link) => [
+        link.closest("[data-bot-task-id]")?.getAttribute("data-bot-task-id"),
+        link.getAttribute("href"),
+      ]),
+    ).toEqual([
+      ["unverified", verificationUrl],
+      ["review", verificationUrl],
+    ]);
+    await expect.element(screen.getByText("The message is too long.")).toBeVisible();
   });
 
   it("splits legacy appended review feedback out of the user bubble", async () => {

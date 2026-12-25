@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   shells: [] as EnvironmentThreadShell[],
   pendingApprovals: [] as ReadonlyArray<{
     readonly requestId: RuntimeRequestId;
+    readonly requestKind: "command";
     readonly detail?: string;
     readonly reason?: string;
     readonly responseCapability: "live" | "not_resumable";
@@ -202,6 +203,7 @@ describe("BotLookAroundPage", () => {
     mocks.pendingApprovals = [
       {
         requestId: approvalRequestId,
+        requestKind: "command",
         detail: "git status",
         reason: "Inspect working tree",
         responseCapability: "live",
@@ -213,7 +215,7 @@ describe("BotLookAroundPage", () => {
     );
 
     await expect.element(screen.getByText("Command needs approval")).toBeVisible();
-    await expect.element(screen.getByText("The bot is asking for permission")).toBeVisible();
+    await expect.element(screen.getByText("Ada needs your permission")).toBeVisible();
     await expect.element(screen.getByText("git status")).toBeVisible();
     await expect.element(screen.getByText("Inspect working tree")).toBeVisible();
 

@@ -122,7 +122,7 @@ export function HomeAttentionRow({
   const question =
     compactBotPreviewText(row.question) ??
     (row.kind === "plan"
-      ? gt`The bot did not return a usable plan. No execution was started.`
+      ? gt`I couldn't write a usable plan, so I haven't started.`
       : row.kind === "permission"
         ? gt`It needs your permission before it can go on.`
         : gt`It has a question before it can go on.`);
