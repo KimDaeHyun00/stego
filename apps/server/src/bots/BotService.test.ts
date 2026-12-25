@@ -1302,6 +1302,24 @@ it.effect("a change from outside stands in its question once, however often it i
   }).pipe(Effect.provide(archivistLayer)),
 );
 
+it.effect("saves no text from outside that its question did not show", () =>
+  Effect.gen(function* () {
+    const { service, disk, look, read, write } = yield* makeArchivist;
+    const approved = yield* read("memory");
+    yield* write("MEMORY.md", `${approved}- Seen.\n`);
+    yield* read("memory");
+    const [question] = (yield* look).suggestions;
+    yield* write("MEMORY.md", `${approved}- Not seen.\n`);
+    const save = service.decideSuggestion("started", { id: question!.id });
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(save)));
+    assert.strictEqual(yield* disk("MEMORY.md"), approved);
+    // The question shows it now.
+    assert.strictEqual((yield* look).suggestions[0]?.learn?.after, "- Seen.\n- Not seen.\n");
+    yield* save;
+    assert.strictEqual(yield* disk("MEMORY.md"), `${approved}- Seen.\n- Not seen.\n`);
+  }).pipe(Effect.provide(archivistLayer)),
+);
+
 it.effect("a change is neither made nor undone where the file has moved on", () =>
   Effect.gen(function* () {
     const { service, bot, learn, look, read } = yield* makeArchivist;

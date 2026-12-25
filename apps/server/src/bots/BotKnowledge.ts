@@ -625,6 +625,7 @@ const make = Effect.gen(function* () {
       } else if (bot.archivedAt !== null) {
         return yield* refusal(bot, "This bot is archived.");
       }
+      const [shown] = yield* changes(sql`suggestion_id = ${id}`);
       // What changed in the file meanwhile is kept even when this decision fails.
       yield* reconcile(bot);
       yield* sql.withTransaction(
@@ -636,6 +637,12 @@ const make = Effect.gen(function* () {
             return yield* refusal(bot, "Only a pending suggestion can be started.");
           }
           const { learn } = row;
+          if (learn.after !== shown?.learn.after || learn.before !== shown.learn.before) {
+            return yield* refusal(
+              bot,
+              "There is more in this now. Read it again before you save it.",
+            );
+          }
           const file = botFilePath(learn);
           const current = (yield* approvedTexts(bot)).get(file) ?? "";
           const change =
