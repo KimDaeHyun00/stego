@@ -816,7 +816,10 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   message: Schema.String,
   botId: Schema.optional(BotId),
   taskId: Schema.optional(BotTaskId),
-  /** `botId` has work to finish before it can leave its project, or a swarm to stop before it can go. */
-  reason: Schema.optional(Schema.Literal("busy")),
+  /**
+   * `busy`: `botId` has work to finish before it can leave its project, or a swarm to stop before it
+   * can go. `away`: before it can go, a linked environment has to stop a part of its work.
+   */
+  reason: Schema.optional(Schema.Literals(["busy", "away"])),
   cause: Schema.optional(Schema.Defect()),
 }) {}

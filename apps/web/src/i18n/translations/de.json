@@ -10883,6 +10883,7 @@
   "8a5ad83185143a0c": [["name"], " übernimmt als Kapitän."],
   "0ce97ab835141228": "Der Bot konnte nicht gelöscht werden.",
   "111e4f16609e43e7": "Stoppe zuerst die Arbeit des Bots.",
+  "f0f7a66f182cbf11": "Stoppe zuerst die Arbeit des Bots. Ein Teil davon läuft in einer verknüpften Umgebung. Bleibt sie offline, entferne die Verknüpfung.",
   "34883c22137cf3aa": [["name"], " wurde gelöscht."],
   "c5adc99415515586": [["name"], " ist jetzt Kapitän von ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " ist jetzt der Master."],

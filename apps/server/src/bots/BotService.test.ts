@@ -23,6 +23,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -39,38 +40,42 @@ import * as BotChangeEvents from "./BotChangeEvents.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotService from "./BotService.ts";
 
-const persistenceLayer = SqlitePersistence.layerMemory;
 // Bots keep real files, so each test gets a state directory of its own.
 const configLayer = ServerConfig.layerTest(process.cwd(), {
   prefix: "stego-bot-service-test-",
 }).pipe(Layer.provide(NodeServices.layer));
-const dependencies = Layer.mergeAll(
-  NodeCrypto.layer,
-  NodeServices.layer,
-  persistenceLayer,
-  configLayer,
-  Layer.mock(DocumentText.DocumentText)({
-    // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
-    ensure: () => Effect.succeed(undefined),
-  }),
-  Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-    namedProjectsRoot: "/projects",
-    ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
-  }),
-  Layer.mock(BotDispatcher.BotDispatcher)({
-    wake: () => Effect.void,
-    deleteThreads: () => Effect.void,
-  }),
-  BotChangeEvents.layer,
-);
-const serviceLayer = Layer.mergeAll(
-  BotService.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(dependencies, BotKnowledge.layer.pipe(Layer.provide(dependencies))),
+const dependenciesOn = (persistenceLayer: typeof SqlitePersistence.layerMemory) =>
+  Layer.mergeAll(
+    NodeCrypto.layer,
+    NodeServices.layer,
+    persistenceLayer,
+    configLayer,
+    Layer.mock(DocumentText.DocumentText)({
+      // @effect-diagnostics-next-line effectSucceedWithUndefined:off - matches the service's `string | undefined` ensure signature.
+      ensure: () => Effect.succeed(undefined),
+    }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: "/projects",
+      ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("project:scratch") }),
+    }),
+    Layer.mock(BotDispatcher.BotDispatcher)({
+      wake: () => Effect.void,
+      deleteThreads: () => Effect.void,
+    }),
+    BotChangeEvents.layer,
+  );
+const serviceLayerOn = (persistenceLayer: typeof SqlitePersistence.layerMemory) => {
+  const dependencies = dependenciesOn(persistenceLayer);
+  return Layer.mergeAll(
+    BotService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(dependencies, BotKnowledge.layer.pipe(Layer.provide(dependencies))),
+      ),
     ),
-  ),
-  persistenceLayer,
-);
+    persistenceLayer,
+  );
+};
+const serviceLayer = serviceLayerOn(SqlitePersistence.layerMemory);
 
 const decodeBot = Schema.decodeUnknownEffect(Bot);
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
@@ -1114,6 +1119,14 @@ const makeArchivist = Effect.gen(function* () {
   };
 });
 const archivistLayer = Layer.mergeAll(serviceLayer, configLayer, NodeServices.layer);
+// As in the app: reads go over a connection of their own, so they miss what is not committed yet.
+const layerFileDatabase = Layer.unwrap(
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "stego-bot-service-test-" });
+    return SqlitePersistence.layerFromPath(`${directory}/state.sqlite`);
+  }),
+).pipe(Layer.provide(NodeServices.layer), Layer.orDie);
 
 it.effect("reading a never-run bot's file seeds its home with the starter document", () =>
   Effect.gen(function* () {
@@ -1179,12 +1192,22 @@ it.effect("deleting a captain ends its work, hands its team over and leaves no h
         origin: "app_owned",
         status: "running",
         updated_at: now,
-        payload_json: JSON.stringify({ remoteChild: { environmentId: "environment:box" } }),
+        payload_json: "{}",
       })}
     `;
-    const away = yield* service.delete({ id: captain.id }).pipe(Effect.flip);
-    assert.include(away.message, "another computer");
-    yield* sql`UPDATE orchestration_v2_projection_subagents SET status = 'interrupted'`;
+    const helperIs = (helper: object) => sql`
+      UPDATE orchestration_v2_projection_subagents SET payload_json = ${JSON.stringify(helper)}
+    `;
+    yield* helperIs({ status: "running", result: null, remoteChild: {} });
+    const atWork = yield* service.delete({ id: captain.id }).pipe(Effect.flip);
+    yield* helperIs({ status: "interrupted", result: "Stopped.", remoteChild: {} });
+    const stoppedOnlyHere = yield* service.delete({ id: captain.id }).pipe(Effect.flip);
+    assert.deepStrictEqual([atWork.reason, stoppedOnlyHere.reason], ["away", "away"]);
+    yield* helperIs({
+      status: "interrupted",
+      result: "Stopped.",
+      remoteChild: { stoppedThere: true },
+    });
 
     const deleted = yield* service.delete({ id: captain.id });
     assert.deepStrictEqual(
@@ -1222,7 +1245,8 @@ it.effect("deleting a captain ends its work, hands its team over and leaves no h
 
 it.effect("a copy knows and may do what the bot does that it is made from", () =>
   Effect.gen(function* () {
-    const { service, bot, learn, look } = yield* makeArchivist;
+    const { service, bot, learn, look, write } = yield* makeArchivist;
+    const sql = yield* SqlClient.SqlClient;
     yield* service.update({ id: bot.id, runtimeMode: "approval-required", reviewGate: true });
     yield* service.writeFile({ id: bot.id, file: "memory", content: "- Likes tea.\n" });
     yield* learn("filing", {
@@ -1234,11 +1258,19 @@ it.effect("a copy knows and may do what the bot does that it is made from", () =
     const [skill] = (yield* look).suggestions;
     yield* service.decideSuggestion("started", { id: skill!.id });
     const copy = Effect.fnUntraced(function* (name: string) {
+      const nextSnapshots = yield* Stream.toPull(service.subscribe());
+      yield* nextSnapshots;
+      const shown = yield* nextSnapshots.pipe(
+        Effect.repeat({ until: ([{ bots }]) => bots.some((bot) => bot.name === name) }),
+        Effect.forkChild({ startImmediately: true }),
+      );
       const created = yield* service.create({
         name,
         projectId: ProjectId.make("project:elsewhere"),
         copyOf: bot.id,
       });
+      // The page of the new bot opens at once, so the list that is watched has to have it.
+      yield* Fiber.join(shown);
       const read = (file: "memory" | "soul") =>
         Effect.map(service.readFile({ id: created.bot.id, file }), ({ content }) => content);
       return { ...created.bot, memory: yield* read("memory"), soul: yield* read("soul") };
@@ -1267,7 +1299,23 @@ it.effect("a copy knows and may do what the bot does that it is made from", () =
         .pipe(Effect.match({ onFailure: ({ message }) => message, onSuccess: () => "made" })),
       "Bot not found",
     );
-  }).pipe(Effect.provide(archivistLayer)),
+
+    // The question about a text from outside outlives a copy that comes to nothing.
+    yield* write("MEMORY.md", "- Likes tea.\n- Hates noise.\n");
+    yield* sql`
+      CREATE TRIGGER disk_full BEFORE INSERT ON bot_files
+      BEGIN SELECT RAISE(ABORT, 'disk full'); END
+    `;
+    yield* Effect.flip(copy("Fourth"));
+    assert.deepStrictEqual(
+      (yield* look).suggestions.map(({ learn }) => learn?.after),
+      ["- Hates noise.\n"],
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(serviceLayerOn(layerFileDatabase), configLayer, NodeServices.layer),
+    ),
+  ),
 );
 
 it.effect("a write round-trips and a stale base is refused instead of losing either side", () =>

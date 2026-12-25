@@ -78,8 +78,13 @@ export function useDeleteBot(environmentId: EnvironmentId | null) {
       toastManager.add({
         type: "error",
         title: gt`Could not delete the bot.`,
-        description:
-          isBotError(failure) && failure.reason === "busy" ? gt`Stop its work first.` : undefined,
+        description: !isBotError(failure)
+          ? undefined
+          : failure.reason === "busy"
+            ? gt`Stop its work first.`
+            : failure.reason === "away"
+              ? gt`Stop its work first. Part of it runs in a linked environment. If that one stays offline, forget its link.`
+              : undefined,
       });
       return;
     }

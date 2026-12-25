@@ -149,7 +149,9 @@ them only through `bot_learn`.
   had read it before. It is marked `learn.earlier`: its owner may have typed it in an earlier version, so
   the card does not call it a change from outside.
 - A copy of a bot (`copyOf`) starts with the approved files of the original, its permission mode and its
-  gates. Memory comes too, as in Hermes' `profile create --clone`: it is part of who the bot is.
+  gates. Memory comes too, as in Hermes' `profile create --clone`: it is part of who the bot is. The
+  original is reconciled before the transaction that copies it, because a rollback would take back the
+  question about a text from outside, but not what became of the file.
 - `bot_learn` makes a card, whatever the agent says. The one exception is a memory note with `ownerAsked`
   whose every line stands in the message its owner wrote for this turn: it is saved at once and goes by
   its own words. A quote beside the note would prove nothing, because a page can fool a bot into giving
@@ -209,8 +211,9 @@ create its home again.
 - Unfinished work is cancelled, and whoever assigned it hears so once. Work it handed on goes on, but its
   result reaches nobody, as after archiving.
 - A live swarm refuses the deletion, whether the bot leads it or works in it. The check and the change
-  share one transaction, so a refusal changes nothing. A helper that still works on a linked computer
-  refuses it too, because only the thread that sent it there can stop it.
+  share one transaction, so a refusal changes nothing. A helper in a linked environment refuses it too
+  until that environment has carried out the Stop, because only the thread that sent the helper there
+  can deliver it. A link that is forgotten or has expired leaves nothing to stop.
 - The handler in `ws.ts` removes the finished swarms only after the bot is gone, because
   `LiveSwarmService` stands above `BotService`.
 - What cannot be cleared away after that is only logged, because the bot is already gone for its owner.

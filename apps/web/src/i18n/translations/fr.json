@@ -10876,6 +10876,7 @@
   "8a5ad83185143a0c": [["name"], " prendra le relais comme capitaine."],
   "0ce97ab835141228": "Impossible de supprimer le bot.",
   "111e4f16609e43e7": "Arrêtez d’abord son travail.",
+  "f0f7a66f182cbf11": "Arrêtez d’abord son travail. Une partie s’exécute dans un environnement associé. S’il reste hors ligne, supprimez l’association.",
   "34883c22137cf3aa": ["Le bot ", ["name"], " a été supprimé."],
   "c5adc99415515586": [["name"], " est maintenant le capitaine du projet ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " est maintenant le bot principal."],

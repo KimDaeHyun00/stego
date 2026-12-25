@@ -10833,6 +10833,7 @@
   "8a5ad83185143a0c": [["name"], " assumirá como capitão."],
   "0ce97ab835141228": "Não foi possível excluir o bot.",
   "111e4f16609e43e7": "Pare primeiro o trabalho dele.",
+  "f0f7a66f182cbf11": "Pare primeiro o trabalho dele. Uma parte é executada em um ambiente vinculado. Se ele continuar offline, esqueça o vínculo.",
   "34883c22137cf3aa": ["O bot ", ["name"], " foi excluído."],
   "c5adc99415515586": [["name"], " agora é o capitão de ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " agora é o principal."],

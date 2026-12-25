@@ -2584,6 +2584,22 @@ const isInlineWorkOutput = (payloadJson: string) => {
   );
 };
 
+/**
+ * SQL for a task that was handed to a linked environment and may still run there: it has no result
+ * yet, or it ended here and no stop is recorded there.
+ */
+export const mayStillRunRemotely = (payload: string) => `(
+  json_type(${payload}, '$.remoteChild') = 'object'
+  AND (
+    json_type(${payload}, '$.result') = 'null'
+    OR (
+      json_extract(${payload}, '$.status') IN ('cancelled', 'interrupted')
+      AND json_type(${payload}, '$.remoteChild.stoppedThere') IS NOT 'true'
+    )
+    OR json_type(${payload}, '$.remoteChild.stoppedThere') = 'false'
+  )
+)`;
+
 type ProjectionStoreServices = SqlClient.SqlClient | Digest.Digest;
 
 export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreServices> = Layer.effect(
@@ -11176,15 +11192,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       SELECT thread_id, subagent_id FROM orchestration_v2_projection_subagents
       WHERE origin = 'app_owned'
         AND child_thread_id IS NULL
-        AND json_type(payload_json, '$.remoteChild') = 'object'
-        AND (
-          json_type(payload_json, '$.result') = 'null'
-          OR (
-            json_extract(payload_json, '$.status') IN ('cancelled', 'interrupted')
-            AND json_type(payload_json, '$.remoteChild.stoppedThere') IS NOT 'true'
-          )
-          OR json_type(payload_json, '$.remoteChild.stoppedThere') = 'false'
-        )
+        AND ${sql.literal(mayStillRunRemotely("payload_json"))}
     `.pipe(
       Effect.map((rows) =>
         rows.map((row) => ({

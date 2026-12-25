@@ -11807,6 +11807,7 @@
   "8a5ad83185143a0c": [["name"], " przejmie rolę kapitana."],
   "0ce97ab835141228": "Nie udało się usunąć bota.",
   "111e4f16609e43e7": "Najpierw zatrzymaj jego pracę.",
+  "f0f7a66f182cbf11": "Najpierw zatrzymaj jego pracę. Część z niej działa w powiązanym środowisku. Jeśli pozostaje ono offline, usuń powiązanie.",
   "34883c22137cf3aa": ["Usunięto bota ", ["name"], "."],
   "c5adc99415515586": [["name"], " jest teraz kapitanem projektu ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " jest teraz głównym botem."],

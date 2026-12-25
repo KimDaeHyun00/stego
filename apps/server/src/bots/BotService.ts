@@ -87,6 +87,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../config.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
+import { mayStillRunRemotely } from "../orchestration-v2/ProjectionStore.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import { botReaches } from "./botReach.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
@@ -211,7 +212,7 @@ export class BotService extends Context.Service<
 
 function botError(
   message: string,
-  input?: { botId?: BotId; taskId?: BotTaskId; reason?: "busy"; cause?: unknown },
+  input?: { botId?: BotId; taskId?: BotTaskId; reason?: BotError["reason"]; cause?: unknown },
 ) {
   return new BotError({
     message,
@@ -722,32 +723,34 @@ const make = Effect.gen(function* () {
     return bot;
   });
 
+  const addCopy = Effect.fn("BotService.addCopy")(function* (copyOf: BotId, input: BotCreateInput) {
+    // Before the transaction, which could take back a question, but not what became of the file.
+    yield* knowledge.reconcile(yield* loadBot(copyOf));
+    const bot = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const original = yield* loadBot(copyOf);
+          const { reviewGate, reviewModelSelection, runtimeMode } = original;
+          const bot = yield* addBot({ reviewGate, reviewModelSelection, runtimeMode, ...input });
+          yield* knowledge.copy(original, bot);
+          return bot;
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          SqlError: (cause) => Effect.fail(botError("Could not save bot.", { cause })),
+        }),
+      );
+    // Whoever read the bots on the signal of `addBot` did not find this one yet.
+    yield* changeEvents.notify;
+    return bot;
+  });
+
   const create: BotService["Service"]["create"] = Effect.fn("BotService.create")(function* ({
     copyOf,
     ...input
   }) {
-    const bot = yield* copyOf === undefined
-      ? addBot(input)
-      : sql
-          .withTransaction(
-            Effect.gen(function* () {
-              const original = yield* loadBot(copyOf);
-              const { reviewGate, reviewModelSelection, runtimeMode } = original;
-              const bot = yield* addBot({
-                reviewGate,
-                reviewModelSelection,
-                runtimeMode,
-                ...input,
-              });
-              yield* knowledge.copy(original, bot);
-              return bot;
-            }),
-          )
-          .pipe(
-            Effect.catchTags({
-              SqlError: (cause) => Effect.fail(botError("Could not save bot.", { cause })),
-            }),
-          );
+    const bot = yield* copyOf === undefined ? addBot(input) : addCopy(copyOf, input);
     // A card may ask for this very bot, and the owner made it by hand instead.
     const cards = yield* sql<{ readonly suggestion_id: string }>`
       SELECT s.suggestion_id
@@ -950,14 +953,13 @@ const make = Effect.gen(function* () {
             FROM orchestration_v2_projection_subagents helper
             JOIN orchestration_v2_projection_threads thread ON thread.thread_id = helper.thread_id
             WHERE json_extract(thread.payload_json, '$.botId') = ${id}
-              AND json_extract(helper.payload_json, '$.remoteChild') IS NOT NULL
-              AND helper.status IN ('pending', 'running', 'waiting')
+              AND ${sql.literal(mayStillRunRemotely("helper.payload_json"))}
           `;
           if (away.length > 0) {
-            return yield* botError("Stop its work first: a part of it runs on another computer.", {
-              botId: id,
-              reason: "busy",
-            });
+            return yield* botError(
+              "Stop its work first: a part of it runs in a linked environment.",
+              { botId: id, reason: "away" },
+            );
           }
           yield* sql`
             UPDATE bots

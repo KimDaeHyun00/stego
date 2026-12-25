@@ -113,7 +113,7 @@ export class BotKnowledge extends Context.Service<
      * that stores them.
      */
     readonly reseed: (from: Bot, to: Bot) => Effect.Effect<void, BotError>;
-    /** Gives a new bot what another one has learned. */
+    /** Gives a new bot what another one has learned. Reconcile that one before the transaction. */
     readonly copy: (from: Bot, to: Bot) => Effect.Effect<void, BotError>;
   }
 >()("stego/bots/BotKnowledge") {}
@@ -760,7 +760,6 @@ const make = Effect.gen(function* () {
   // As `hermes profile create --clone` has it, memory is part of who a bot is, like its character.
   const copy: BotKnowledge["Service"]["copy"] = Effect.fn("BotKnowledge.copy")(
     function* (from, to) {
-      yield* reconcile(from);
       for (const [file, text] of yield* approvedTexts(from)) {
         if (file === botFileName.soul && sameText(text, soulSeed(from))) continue;
         yield* approve(to, file, text);

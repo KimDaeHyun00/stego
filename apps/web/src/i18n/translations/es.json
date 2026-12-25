@@ -10800,6 +10800,7 @@
   "8a5ad83185143a0c": [["name"], " tomará el relevo como capitán."],
   "0ce97ab835141228": "No se pudo eliminar el bot.",
   "111e4f16609e43e7": "Detén primero su trabajo.",
+  "f0f7a66f182cbf11": "Detén primero su trabajo. Una parte se ejecuta en un entorno vinculado. Si ese entorno sigue sin conexión, olvida el vínculo.",
   "34883c22137cf3aa": ["Se eliminó el bot ", ["name"], "."],
   "c5adc99415515586": [["name"], " es ahora el capitán de ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " es ahora el maestro."],

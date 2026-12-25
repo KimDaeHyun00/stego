@@ -115,7 +115,7 @@ A right click on a bot also opens its settings, renames it, copies it to another
 
 - **Copy to another project** makes a second bot with the same character, memory, skills, and permission mode. The conversations stay with the first one.
 - **Archive bot** keeps everything. The bot finishes the turn it is in and starts no other until you choose **Unarchive bot**.
-- **Delete bot** cannot be undone. Its conversations, memory, instructions, and routines are gone, and its unfinished work stops. The files in your project stay. A bot that is part of a live swarm can be deleted once that swarm has stopped, and one whose helper works on another computer once that helper has stopped.
+- **Delete bot** cannot be undone. Its conversations, memory, instructions, and routines are gone, and its unfinished work stops. The files in your project stay. A bot that is part of a live swarm can be deleted once that swarm has stopped, and one whose helper works in a linked environment once it has stopped there. If that environment stays offline, forget its link under **Settings → Environments → Linked environments**.
 
 When you archive or delete a captain, the bot that has been in the project longest takes over. If you bring an archived captain back while another bot leads the project, it works below that one.
 

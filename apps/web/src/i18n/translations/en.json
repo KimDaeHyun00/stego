@@ -10640,6 +10640,7 @@
   "8a5ad83185143a0c": [["name"], " takes over as captain."],
   "0ce97ab835141228": "Could not delete the bot.",
   "111e4f16609e43e7": "Stop its work first.",
+  "f0f7a66f182cbf11": "Stop its work first. Part of it runs in a linked environment. If that one stays offline, forget its link.",
   "34883c22137cf3aa": [["name"], " was deleted."],
   "c5adc99415515586": [["name"], " is now the captain of ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " is now the master."],

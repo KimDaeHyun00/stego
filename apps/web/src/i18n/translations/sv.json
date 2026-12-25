@@ -10741,6 +10741,7 @@
   "8a5ad83185143a0c": [["name"], " tar över som kapten."],
   "0ce97ab835141228": "Det gick inte att ta bort boten.",
   "111e4f16609e43e7": "Stoppa först bottens arbete.",
+  "f0f7a66f182cbf11": "Stoppa först bottens arbete. En del av det körs i en länkad miljö. Om den förblir offline, ta bort länken.",
   "34883c22137cf3aa": [["name"], " togs bort."],
   "c5adc99415515586": [["name"], " är nu kapten för ", ["project"], "."],
   "5b972b58a70063d6": [["name"], " är nu master."],
