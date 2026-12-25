@@ -36,6 +36,7 @@ function TeamPageRow({
   return (
     <button
       type="button"
+      data-sidebar-row={id}
       data-active={active || undefined}
       data-highlight-key={id}
       aria-current={active ? "page" : undefined}
@@ -121,6 +122,7 @@ export function BotSidebarRow({
   nowMs,
   isRouteActive = false,
   compact = false,
+  navigationParent,
   onActivate,
   onContextMenu,
 }: {
@@ -134,6 +136,8 @@ export function BotSidebarRow({
   readonly isRouteActive?: boolean;
   /** Shorter, for a list that shares its sidebar with something else. */
   readonly compact?: boolean;
+  /** The sidebar tree row it stands under. */
+  readonly navigationParent?: string | undefined;
   readonly onActivate: (botId: BotId) => void;
   readonly onContextMenu?: ((bot: Bot, event: React.MouseEvent) => void) | undefined;
 }) {
@@ -194,6 +198,8 @@ export function BotSidebarRow({
   return (
     <button
       type="button"
+      data-sidebar-row={bot.id}
+      data-sidebar-parent={navigationParent}
       data-active={isRouteActive || undefined}
       data-highlight-key={bot.id}
       aria-label={label}

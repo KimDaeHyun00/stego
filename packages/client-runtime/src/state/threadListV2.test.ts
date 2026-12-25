@@ -1,4 +1,4 @@
-import { EnvironmentId, ProviderInstanceId } from "@stego-dev/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { previewThreads } from "../threadRowPreviewThreads.ts";
@@ -62,5 +62,38 @@ describe("buildThreadListV2Items", () => {
       "v2-settled-shelf",
       settledOpen!.id,
     ]);
+  });
+
+  it("lists nothing in a closed project folder, and the open thread past an open one's preview", () => {
+    const layoutOf = (threadCount: number, collapsed: boolean) =>
+      buildThreadListV2Items({
+        threads: Array.from({ length: threadCount }, (_, index) => ({
+          ...active!,
+          id: ThreadId.make(`thread-${index}`),
+          latestUserMessageAt: `2026-06-01T00:0${9 - index}:00.000Z`,
+        })),
+        environmentId: null,
+        searchQuery: "",
+        now: NOW,
+        projectFolders: {
+          groups: [{ key: "project", memberProjectRefs: [active!] }],
+          collapsedKeys: new Set(collapsed ? ["project"] : []),
+          showAllKeys: new Set(),
+        },
+        selectedThreadKey: `${active!.environmentId}:thread-${threadCount - 1}`,
+      });
+
+    const closed = layoutOf(1, true);
+    expect(closed.items).toEqual([]);
+    // The open thread asks for input, so the folder that hides it says so.
+    expect(closed.projectFolders).toMatchObject([
+      { rowCount: 0, hiddenCount: 1, dot: "attention" },
+    ]);
+
+    const open = layoutOf(8, false);
+    expect(open.items.map((item) => item.thread.id)).toEqual(
+      [0, 1, 2, 3, 4, 5, 7].map((index) => `thread-${index}`),
+    );
+    expect(open.projectFolders).toMatchObject([{ rowCount: 7, hiddenCount: 1 }]);
   });
 });

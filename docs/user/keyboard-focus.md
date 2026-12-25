@@ -17,6 +17,8 @@ In a web browser, plain `F6` may focus the browser toolbar. Use `mod+F6` and `mo
 - `F2`: Renames the focused thread.
 - `Shift+F10` (or Context Menu key): Opens the focused thread's menu (`Esc` closes it).
 
+The same keys, except `F2`, work in the list of bots.
+
 ## Focus behavior
 
 - Closing the command palette returns focus to the composer in chat (or the previous control elsewhere).

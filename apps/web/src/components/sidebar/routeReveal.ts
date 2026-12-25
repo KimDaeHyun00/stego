@@ -16,6 +16,8 @@ export interface SidebarRouteReveal {
   pendingKey: string | null;
   // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
+  // The last route a closed folder could open for. Unset until the first one.
+  folderKey?: string;
 }
 
 function pendingSidebarRouteReveal(
@@ -34,6 +36,16 @@ function pendingSidebarRouteReveal(
 
 function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
   reveal.pendingKey = null;
+}
+
+/**
+ * Whether the route moved here since its folder was last asked for, which opens a closed one once.
+ * The app's first route does not: folders start the way they were left.
+ */
+export function takeSidebarFolderReveal(reveal: SidebarRouteReveal, routeKey: string): boolean {
+  const moved = reveal.folderKey !== undefined && reveal.folderKey !== routeKey;
+  reveal.folderKey = routeKey;
+  return moved;
 }
 
 // Each route change and each mount scroll to the open thread once. Render records

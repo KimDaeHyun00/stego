@@ -42,9 +42,9 @@ import {
 import {
   deriveThreadListShelves,
   partitionThreadList,
-  PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
   searchThreadList,
+  sliceProjectFolder,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
   THREAD_LIST_SETTLED_PAGE_COUNT,
 } from "@stego-dev/client-runtime/state/thread-list";
@@ -260,6 +260,7 @@ import { sidebarSubagentGroups, type SidebarSubagentView } from "./sidebar/sideb
 import {
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
+  takeSidebarFolderReveal,
   useActiveRowReveal,
 } from "./sidebar/routeReveal";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -584,23 +585,21 @@ function useSidebarThreads(input: {
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
           );
-          const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
-          // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
-          const listsAll = showAll || hidden.length === 0;
+          const isOpenThread = (thread: EnvironmentThreadShell) =>
+            threadShellKey(thread) === routeRowThreadKey;
+          const { shown, hidden, canShowLess } = sliceProjectFolder({
+            threads: folder.threads,
+            collapsed,
+            showAll: showAllFolderKeys.has(folder.group.projectKey),
+            isOpenThread,
+          });
           return {
             group: folder.group,
             collapsed,
-            threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
-            hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
-            canShowLess: showAll && hidden.length > 0,
+            threads: shown,
+            hiddenThreads: hidden,
+            hidesOpenThread: hidden.some(isOpenThread),
+            canShowLess,
           };
         });
   const orderedThreads = [
@@ -1516,6 +1515,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       scopedProjectGroups.length > 0 || (!group.archived && (group.pinned || !group.isScratch)),
   });
 
+  const awaitsRouteThread =
+    routeRowThreadKey !== null &&
+    !threads.some((thread) => threadShellKey(thread) === routeRowThreadKey);
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- opens the closed folder of a thread reached by history, a link or the palette; no navigation handler knows the folders
+  useEffect(() => {
+    if (routeRevealKey === null || awaitsRouteThread) return;
+    if (!takeSidebarFolderReveal(routeReveal, routeRevealKey)) return;
+    const folder = projectFolders?.find((candidate) => candidate.hidesOpenThread);
+    if (folder) {
+      useUiStateStore.getState().setProjectExpanded(sidebarFolderExpansionKeys(folder.group), true);
+    }
+  }, [awaitsRouteThread, projectFolders, routeReveal, routeRevealKey]);
+
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
@@ -1825,7 +1837,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     wrap = true,
   ): (() => void) | null => {
     if (readRouteThreadKey(router) !== threadKey) return null;
-    const shell = threadByKeyRef.current.get(threadKey);
+    // A closed project folder lists no rows, not even the open thread's.
+    const threadRef = parseScopedThreadKey(threadKey);
+    const shell = threadRef && readThreadShell(threadRef);
     const orderedKeys = orderedThreadKeysRef.current;
     const settledKeys = settledThreadKeysRef.current;
     const snoozedKeys = snoozedThreadKeysRef.current;
@@ -3326,7 +3340,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         navigateToRowKey(
           resolveAdjacentThreadId({
             threadIds: orderedRowKeys,
-            currentThreadId: routeRowKey,
+            // Null while its row is not listed, which starts at the near end of the list.
+            currentThreadId: orderedRowKeys.find((key) => key === routeRowKey) ?? null,
             direction: traversalDirection,
           }),
         );
@@ -3996,6 +4011,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               group={folder.group}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              hidesOpenThread={folder.hidesOpenThread}
                               isRenaming={renamingProjectKey === folder.group.projectKey}
                               onRename={renameProjectFolder}
                               onToggle={toggleProjectFolder}

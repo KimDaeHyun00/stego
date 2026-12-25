@@ -2,7 +2,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@stego-dev/client-runtime/state/runtime";
-import type { Bot, BotRole, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotRole, EnvironmentId, ProjectId } from "@stego-dev/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -55,6 +55,7 @@ export function CreateBotDialog({
   environmentId,
   existingBots,
   start,
+  projectId,
   onCreated,
   onClose,
   template,
@@ -63,6 +64,8 @@ export function CreateBotDialog({
   readonly existingBots: readonly Bot[];
   /** The recommended bot or team to open with. */
   readonly start?: string | undefined;
+  /** The project to open with; null is the private workspace. */
+  readonly projectId?: ProjectId | null | undefined;
   /** Gets the bot to talk to first. */
   readonly onCreated: (bot: Bot) => void;
   readonly onClose: () => void;
@@ -102,6 +105,7 @@ export function CreateBotDialog({
     needsProject: team !== undefined || (recipe !== null && recipe.worksAnywhere !== true),
     everywhere: recipe === CHIEF_RECIPE,
     template,
+    startsIn: projectId,
   });
   const sittingMaster = existingBots.find(
     (bot) =>

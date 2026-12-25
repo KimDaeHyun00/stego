@@ -123,6 +123,9 @@ Use these before drawing a form, a list or a status by hand.
 - [`Empty`](../../apps/web/src/components/ui/empty.tsx): nothing here yet, or nothing found
   (`size="inline"`). `Alert` for what went wrong or needs to be known first.
 - [`DotMatrix`](../../apps/web/src/components/DotMatrix.tsx): how something stands.
+- [`SidebarFolderRow`](../../apps/web/src/components/sidebar/SidebarFolderRow.tsx): a project above
+  its rows in a sidebar. Closed, it hides all of them, the open one too, and says how many there are
+  and whether one needs somebody. Only a move to a row inside opens it again without a click.
 
 A row reads the same everywhere: a 16px mark, one line of title, its age on the right, and a muted
 second line for the rest. No filled circle behind an icon, and no icon where a word already says it.

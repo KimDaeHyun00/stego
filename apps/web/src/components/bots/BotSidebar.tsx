@@ -1,31 +1,46 @@
-import type { Bot, BotId, BotTask } from "@stego-dev/contracts";
+import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@stego-dev/client-runtime/state/project-grouping";
+import type { EnvironmentProject } from "@stego-dev/client-runtime/state/shell";
+import type { ProjectFolderDot } from "@stego-dev/client-runtime/state/thread-list";
+import type { Bot, BotId, BotTask, ProjectId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { ArrowLeftIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeftIcon, FolderIcon, PlusIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { useBotMenu } from "./useBotMenu";
+import { openContextMenu } from "~/contextMenuActions";
 import { isElectron } from "~/env";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useListMotion } from "~/hooks/useListMotion";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
+import { m } from "~/i18n/messages";
+import { attachSidebarTree } from "~/lib/sidebarTree";
 import { cn } from "~/lib/utils";
 import { countUnreadReplies, useSeenBotReplies } from "~/state/botReplies";
 import { botActivity, botRuntimeWaits, botWaitTarget, useBotsEnvironmentId } from "~/state/bots";
-import { useQuietThreadShells } from "~/state/entities";
+import { useProjects, useQuietThreadShells } from "~/state/entities";
 import { useBotSwarmSignals } from "~/state/liveSwarms";
 import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { SlidingHighlight } from "../SlidingHighlight";
 import type { BotSidebarSection } from "../sidebar/GlobalNavigationRail";
 import { usePageInView } from "../sidebar/mainAppLocation";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
+import { SidebarFolderRow } from "../sidebar/SidebarFolderRow";
 import { Button } from "../ui/button";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "../ui/sidebar";
 import { Skeleton } from "../ui/skeleton";
+import { toastManager } from "../ui/toast";
 import { BotAvatar } from "./BotAvatar";
 import { BotRoutineSidebarList, NewRoutineButton } from "./BotRoutineSidebarList";
 import { BotChartRow, BotHomeRow, BotSidebarRow } from "./BotSidebarRow";
@@ -39,6 +54,13 @@ import { useBotProjectName } from "./useBotProjectName";
 const BOTS_SIDEBAR_ARCHIVED_EXPANDED_KEY = "t3code:bot-sidebar:archived-expanded";
 const BOTS_SIDEBAR_NEEDS_YOU_EXPANDED_KEY = "t3code:bot-sidebar:needs-you-expanded";
 const BOTS_SIDEBAR_SEARCH_KEY = "t3code:bot-sidebar:search";
+const BOTS_SIDEBAR_CLOSED_PROJECTS_KEY = "t3code:bot-sidebar:closed-projects";
+const ClosedProjects = Schema.Array(Schema.String);
+const NO_CLOSED_PROJECTS: typeof ClosedProjects.Type = [];
+
+// The page the list saw last. Kept across remounts, so a project the owner closes around the open
+// bot stays closed until they go to another one. The rule is Orca's bot-auto-unfold-memory (MIT).
+let lastSeenPage: string | null = null;
 
 function useRouteBotId(): BotId | null {
   return usePageInView((location) =>
@@ -138,8 +160,13 @@ export function BotSidebar({
     true,
     Schema.Boolean,
   );
+  const [closedProjects, setClosedProjects] = useLocalStorage(
+    BOTS_SIDEBAR_CLOSED_PROJECTS_KEY,
+    NO_CLOSED_PROJECTS,
+    ClosedProjects,
+  );
   const [seenReplies] = useSeenBotReplies(environmentId);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<{ readonly projectId?: ProjectId | null } | null>(null);
   const effectiveSection: BotSidebarSection =
     section !== "bots" && environmentId === null ? "bots" : section;
   const [searchQuery, setSearchQuery] = useLocalStorage(BOTS_SIDEBAR_SEARCH_KEY, "", Schema.String);
@@ -157,7 +184,9 @@ export function BotSidebar({
   const bots = rosterQuery.data?.bots ?? [];
   const waits = botRuntimeWaits(useQuietThreadShells(), environmentId);
   const swarms = useBotSwarmSignals(environmentId);
+  const projects = useProjects();
   const projectName = useBotProjectName(environmentId);
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activityByBotId = new Map(
     bots.map(
       (bot) =>
@@ -190,8 +219,25 @@ export function BotSidebar({
       .filter(matchesSearch)
       .filter((bot) => !needsYouExpanded || !needingYouIds.has(bot.id)),
   );
-  const severalProjects =
-    new Set(activeBots.flatMap((bot) => (bot.role === "chief" ? [] : [bot.projectId]))).size > 1;
+  // A search shows every match, so no project is closed then.
+  const projectGroups = [
+    ...new Set(listedActive.flatMap((bot) => (bot.role === "chief" ? [] : [bot.projectId]))),
+  ].map((projectId) => {
+    const key = `${environmentId}:${projectId}`;
+    return {
+      key,
+      name: projectName(projectId),
+      /** Undefined for a private workspace, which is no project of the owner's. */
+      project: projects.find(
+        (project) =>
+          project.environmentId === environmentId &&
+          project.id === projectId &&
+          project.isScratch !== true,
+      ),
+      closed: query === "" && closedProjects.includes(key),
+      bots: listedActive.filter((bot) => bot.role !== "chief" && bot.projectId === projectId),
+    };
+  });
   const listedArchived = bots.filter((bot) => bot.archivedAt !== null && matchesSearch(bot));
   const nothingMatches =
     rosterQuery.data !== null &&
@@ -207,14 +253,42 @@ export function BotSidebar({
         ? "chart"
         : "home",
   );
+  const shownPage = teamPage ?? routeBotId;
+  const openBot = bots.find((bot) => bot.id === routeBotId);
+  const awaitsOpenBot = routeBotId !== null && openBot === undefined;
+  // The closed project the open bot is listed in; under "Needs you" it is in sight.
+  const closedAroundOpenBot =
+    openBot !== undefined && openBot.role !== "chief" && listedActive.includes(openBot)
+      ? (closedProjects.find((key) => key === `${environmentId}:${openBot.projectId}`) ?? null)
+      : null;
+  const openBotHiddenIn = query === "" ? closedAroundOpenBot : null;
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- opens the closed project of a bot reached from the chart, the home page or a notification; none of them knows what this device closed
+  useEffect(() => {
+    // The address leaves the bots one commit before this list does.
+    if (shownPage === null || awaitsOpenBot) return;
+    const moved = lastSeenPage !== null && lastSeenPage !== shownPage;
+    lastSeenPage = shownPage;
+    if (moved && closedAroundOpenBot !== null) {
+      setClosedProjects((closed) => closed.filter((key) => key !== closedAroundOpenBot));
+    }
+  }, [awaitsOpenBot, closedAroundOpenBot, setClosedProjects, shownPage]);
   const layoutKey = JSON.stringify([
     activeBots.length > 0,
     query === "",
     needsYouExpanded ? needingYou.map((bot) => bot.id) : needingYou.length > 0,
     listedActive.map((bot) => bot.id),
+    closedProjects,
     archivedExpanded ? listedArchived.map((bot) => bot.id) : listedArchived.length > 0,
   ]);
   const attachListMotion = useListMotion(layoutKey);
+  const attachList = (list: HTMLUListElement) => {
+    const detachMotion = attachListMotion(list);
+    const detachTree = attachSidebarTree(list);
+    return () => {
+      detachTree?.();
+      detachMotion();
+    };
+  };
 
   const openTeamPage = (page: { readonly chart?: true } = {}) => {
     if (isMobile) setOpenMobile(false);
@@ -238,7 +312,66 @@ export function BotSidebar({
 
   const openBotMenu = useBotMenu(environmentId);
 
-  const renderRow = (bot: Bot, archived: boolean) => {
+  const toggleProject = (key: string) => {
+    if (query !== "") return;
+    setClosedProjects((closed) =>
+      closed.includes(key) ? closed.filter((entry) => entry !== key) : [...closed, key],
+    );
+  };
+
+  const createBotIn = (project: EnvironmentProject | undefined) =>
+    setCreating({ projectId: project?.id ?? null });
+
+  const openProjectMenu = (event: React.MouseEvent, project: EnvironmentProject | undefined) =>
+    openContextMenu(event, [
+      { label: gt`New bot`, icon: "user-plus", run: () => createBotIn(project) },
+      ...(project === undefined
+        ? []
+        : [
+            {
+              label: gt`Copy path`,
+              icon: "copy",
+              run: () =>
+                void writeTextToClipboard(project.workspaceRoot).catch((error: unknown) =>
+                  toastManager.add({
+                    type: "error",
+                    title: gt`Failed to copy path`,
+                    description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+                  }),
+                ),
+            },
+            {
+              label: gt`Project settings`,
+              icon: "settings",
+              run: () => {
+                if (isMobile) setOpenMobile(false);
+                void navigate({
+                  to: "/projects/$projectKey",
+                  params: {
+                    projectKey: deriveLogicalProjectKeyFromSettings(
+                      project,
+                      projectGroupingSettings,
+                    ),
+                  },
+                });
+              },
+            },
+          ]),
+    ]);
+
+  const unreadReplies = (bot: Bot) =>
+    countUnreadReplies(tasksByBotId.get(bot.id) ?? [], seenReplies, bot.id);
+
+  /** What a closed project says about its bots; who needs the owner comes first. */
+  const dotOf = (hidden: ReadonlyArray<Bot>): ProjectFolderDot | null => {
+    const kinds = hidden.map((bot) => classifyBotStatus(activityByBotId.get(bot.id)));
+    if (kinds.includes("approval") || kinds.includes("answer")) return "attention";
+    if (kinds.includes("stuck")) return "failed";
+    if (kinds.includes("working")) return "working";
+    return hidden.some((bot) => bot.id !== routeBotId && unreadReplies(bot) > 0) ? "unread" : null;
+  };
+
+  const renderRow = (bot: Bot, archived: boolean, parent?: string) => {
     const target = archived ? {} : botWaitTarget(activityByBotId.get(bot.id));
     return (
       <li key={bot.id} className="list-none">
@@ -248,11 +381,10 @@ export function BotSidebar({
           allTasks={allTasks}
           statusKnown={rosterQuery.data !== null}
           archived={archived}
-          unread={
-            archived ? 0 : countUnreadReplies(tasksByBotId.get(bot.id) ?? [], seenReplies, bot.id)
-          }
+          unread={archived ? 0 : unreadReplies(bot)}
           nowMs={nowMs}
           isRouteActive={routeBotId === bot.id}
+          navigationParent={parent}
           onActivate={(botId) => activate(botId, target)}
           onContextMenu={openBotMenu}
         />
@@ -281,7 +413,7 @@ export function BotSidebar({
                     size="icon-sm"
                     aria-label={gt`Create a bot`}
                     className="shrink-0"
-                    onClick={() => setCreating(true)}
+                    onClick={() => setCreating({})}
                   />
                 }
               >
@@ -335,11 +467,11 @@ export function BotSidebar({
             <SidebarContent className="min-h-full">
               <SidebarGroup className="isolate flex-1" role="presentation">
                 <SlidingHighlight
-                  activeKey={teamPage ?? routeBotId}
+                  activeKey={openBotHiddenIn ?? shownPage}
                   layoutKey={layoutKey}
                   className="-z-10"
                 />
-                <ul ref={attachListMotion} className="relative flex flex-col gap-0.5">
+                <ul ref={attachList} className="relative flex flex-col gap-0.5">
                   <li key="home" className="list-none">
                     <BotHomeRow
                       active={teamPage === "home"}
@@ -360,6 +492,7 @@ export function BotSidebar({
                   {needingYou.length > 0 ? (
                     <li key="needs-you" className="list-none pt-1.5">
                       <CollapsibleSectionHeader
+                        data-sidebar-row="needs-you"
                         expanded={needsYouExpanded}
                         onClick={() => setNeedsYouExpanded((value) => !value)}
                         accessory={
@@ -372,7 +505,9 @@ export function BotSidebar({
                       </CollapsibleSectionHeader>
                     </li>
                   ) : null}
-                  {needsYouExpanded ? needingYou.map((bot) => renderRow(bot, false)) : null}
+                  {needsYouExpanded
+                    ? needingYou.map((bot) => renderRow(bot, false, "needs-you"))
+                    : null}
                   {listedActive.length > 0 ? (
                     <li
                       key="team"
@@ -381,26 +516,36 @@ export function BotSidebar({
                       {gt({ context: "bot sidebar section, every bot that is not waiting" })`Team`}
                     </li>
                   ) : null}
-                  {listedActive.flatMap((bot, index) => {
-                    const before = listedActive[index - 1];
-                    const startsProject =
-                      severalProjects &&
-                      bot.role !== "chief" &&
-                      (before === undefined ||
-                        before.role === "chief" ||
-                        before.projectId !== bot.projectId);
-                    return startsProject
-                      ? [
-                          <li
-                            key={`project:${bot.projectId}`}
-                            className="list-none truncate px-(--sidebar-row-content-inset) pt-2 pb-0.5 text-2xs text-sidebar-muted-foreground"
-                          >
-                            {projectName(bot.projectId)}
-                          </li>,
-                          renderRow(bot, false),
-                        ]
-                      : [renderRow(bot, false)];
-                  })}
+                  {listedActive.map((bot) => (bot.role === "chief" ? renderRow(bot, false) : null))}
+                  {projectGroups.flatMap((group) => [
+                    <SidebarFolderRow
+                      key={group.key}
+                      rowId={group.key}
+                      icon={
+                        group.project === undefined ? (
+                          <FolderIcon
+                            aria-hidden
+                            className="size-4 shrink-0 text-(--sidebar-icon-color)"
+                          />
+                        ) : (
+                          <ProjectFavicon project={group.project} className="size-4 shrink-0" />
+                        )
+                      }
+                      name={group.name}
+                      collapsed={group.closed}
+                      hiddenCount={group.bots.length}
+                      dot={group.closed ? dotOf(group.bots) : null}
+                      current={group.key === openBotHiddenIn}
+                      slidingHighlight
+                      actionLabel={gt`New bot in ${{ project: group.name }}`}
+                      onAction={() => createBotIn(group.project)}
+                      onToggle={() => toggleProject(group.key)}
+                      onContextMenu={(event) => openProjectMenu(event, group.project)}
+                    />,
+                    ...(group.closed
+                      ? []
+                      : group.bots.map((bot) => renderRow(bot, false, group.key))),
+                  ])}
                   {rosterQuery.data !== null ||
                   environmentId === null ? null : rosterQuery.error === null ? (
                     <li key="loading" className="list-none">
@@ -421,7 +566,7 @@ export function BotSidebar({
                   )}
                   {rosterQuery.data !== null && bots.length === 0 && query === "" ? (
                     <li key="first-bot" className="list-none">
-                      <FirstBotRow onCreate={() => setCreating(true)} />
+                      <FirstBotRow onCreate={() => setCreating({})} />
                     </li>
                   ) : null}
                   {nothingMatches ? (
@@ -435,6 +580,7 @@ export function BotSidebar({
                   {listedArchived.length > 0 ? (
                     <li key="archived" className="list-none pt-1.5">
                       <CollapsibleSectionHeader
+                        data-sidebar-row="archived"
                         expanded={archivedExpanded}
                         onClick={() => setArchivedExpanded((value) => !value)}
                         accessory={
@@ -447,7 +593,9 @@ export function BotSidebar({
                       </CollapsibleSectionHeader>
                     </li>
                   ) : null}
-                  {archivedExpanded ? listedArchived.map((bot) => renderRow(bot, true)) : null}
+                  {archivedExpanded
+                    ? listedArchived.map((bot) => renderRow(bot, true, "archived"))
+                    : null}
                 </ul>
               </SidebarGroup>
             </SidebarContent>
@@ -455,15 +603,16 @@ export function BotSidebar({
         </div>
         <SidebarChromeFooter />
       </div>
-      {creating && environmentId !== null ? (
+      {creating !== null && environmentId !== null ? (
         <CreateBotDialog
           environmentId={environmentId}
           existingBots={bots}
+          projectId={creating.projectId}
           onCreated={(bot) => {
-            setCreating(false);
+            setCreating(null);
             activate(bot.id);
           }}
-          onClose={() => setCreating(false)}
+          onClose={() => setCreating(null)}
         />
       ) : null}
     </>

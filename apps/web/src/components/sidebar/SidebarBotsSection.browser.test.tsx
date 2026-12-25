@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import Sidebar from "../Sidebar";
 import { BotSidebar } from "../bots/BotSidebar";
 import { useBotsEnvironmentId } from "~/state/bots";
@@ -422,6 +422,61 @@ describe("SidebarBotsSection", () => {
     await expect.element(approvalRow).toBeVisible();
     await expect.element(approvalRow.getByText("Needs approval")).toBeVisible();
     expect(approvalRow.element().querySelector('[data-mark="approve"]')).not.toBeNull();
+  });
+
+  it("folds a project in BotSidebar, says what it hides, and opens it for a bot reached from elsewhere", async () => {
+    localStorage.removeItem("t3code:bot-sidebar:closed-projects");
+    const captain = makeBot({ id: "bot-captain", name: "Conductor", role: "master" });
+    const worker = makeBot({ id: "bot-worker", name: "Worker" });
+    mockBotsState({
+      environmentId: ENV_ID,
+      query: makeQueryResult({
+        bots: [captain, worker],
+        tasks: [makeTask({ id: "t-work", botId: worker.id, ordinal: 1, status: "active" })],
+      }),
+    });
+    const sidebar = () => (
+      <SidebarProvider>
+        <div className="flex h-150 w-64 flex-col">
+          <BotSidebar section="bots" onSectionChange={() => {}} />
+        </div>
+      </SidebarProvider>
+    );
+    await using screen = await render(sidebar(), { router: "/bots" });
+    const folder = screen.getByRole("button", { name: /^Personal workspace/ });
+    const captainRow = screen.getByRole("button", { name: "Conductor, Captain" });
+    await expect.element(captainRow).toBeVisible();
+
+    await userEvent.click(folder);
+    await expect.element(captainRow).not.toBeInTheDocument();
+    await expect.element(folder).toHaveAccessibleName(/working/);
+    // The pointer is on the row, where the button to add a bot covers the count.
+    await expect.element(folder.getByText("2", { exact: true })).toBeInTheDocument();
+    await expect.element(folder).not.toHaveAttribute("aria-current");
+
+    await act(() => screen.router!.navigate({ to: "/bots", search: { bot: captain.id } as never }));
+    await expect.element(captainRow).toHaveAttribute("aria-current", "page");
+
+    // Closed around the open bot it stays closed, also when the sidebar comes back.
+    await userEvent.click(folder);
+    await screen.rerender(null);
+    await screen.rerender(sidebar());
+    await expect.element(folder).toHaveAttribute("aria-expanded", "false");
+    await expect.element(folder).toHaveAttribute("aria-current", "true");
+
+    // A search looks into closed projects too.
+    const search = screen.getByRole("searchbox", { name: "Search bots" });
+    await userEvent.fill(search, "conduct");
+    await expect.element(captainRow).toBeVisible();
+    await userEvent.clear(search);
+    await expect.element(captainRow).not.toBeInTheDocument();
+
+    // The arrow keys open it and step in, as in the code sidebar.
+    await act(() => (folder.element() as HTMLElement).focus());
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(folder).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(captainRow).toHaveFocus();
   });
 
   it("hides the integrated bots section inside Sidebar while thread search is active", async () => {

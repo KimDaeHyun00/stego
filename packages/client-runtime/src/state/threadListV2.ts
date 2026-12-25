@@ -348,7 +348,33 @@ export function getThreadListV2OrderedSection(input: {
 export type ThreadListV2Variant = "card" | "slim" | "folder";
 export type ProjectFolderDot = "attention" | "failed" | "unread" | "working";
 
-export const PROJECT_FOLDER_PREVIEW_COUNT = 6;
+const PROJECT_FOLDER_PREVIEW_COUNT = 6;
+const NO_THREADS: readonly never[] = [];
+
+/** What a project folder lists: a closed one nothing, an open one always the open thread as well. */
+export function sliceProjectFolder<T>(input: {
+  readonly threads: ReadonlyArray<T>;
+  readonly collapsed: boolean;
+  readonly showAll: boolean;
+  readonly isOpenThread: (thread: T) => boolean;
+}): {
+  readonly shown: ReadonlyArray<T>;
+  readonly hidden: ReadonlyArray<T>;
+  readonly canShowLess: boolean;
+} {
+  const { threads, collapsed, showAll, isOpenThread } = input;
+  if (collapsed) return { shown: NO_THREADS, hidden: threads, canShowLess: false };
+  const tail = threads.slice(PROJECT_FOLDER_PREVIEW_COUNT);
+  const hidden = tail.filter((thread) => !isOpenThread(thread));
+  if (showAll || hidden.length === 0) {
+    return { shown: threads, hidden: NO_THREADS, canShowLess: hidden.length > 0 };
+  }
+  return {
+    shown: [...threads.slice(0, PROJECT_FOLDER_PREVIEW_COUNT), ...tail.filter(isOpenThread)],
+    hidden,
+    canShowLess: false,
+  };
+}
 
 export interface ThreadListV2ProjectFolders {
   readonly groups: ReadonlyArray<{
@@ -416,25 +442,20 @@ export function buildProjectFolderSections(input: {
     const threads = buckets[index]!;
     if (threads.length === 0 && !group.keepEmpty) continue;
     const collapsed = collapsedKeys.has(group.key);
-    const showAll = !collapsed && showAllKeys.has(group.key);
-    const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-    const tail = threads.slice(previewCount);
-    const isSelected = (thread: EnvironmentThreadShell) =>
-      `${thread.environmentId}:${thread.id}` === input.selectedThreadKey;
-    const hidden = tail.filter((thread) => !isSelected(thread));
-    const listsAll = showAll || hidden.length === 0;
-    const shown = listsAll
-      ? threads
-      : [...threads.slice(0, previewCount), ...tail.filter(isSelected)];
-    const hiddenThreads = listsAll ? [] : hidden;
+    const { shown, hidden, canShowLess } = sliceProjectFolder({
+      threads,
+      collapsed,
+      showAll: showAllKeys.has(group.key),
+      isOpenThread: (thread) => `${thread.environmentId}:${thread.id}` === input.selectedThreadKey,
+    });
     folders.push({
       key: group.key,
       collapsed,
       startIndex: input.startIndex + visibleThreads.length,
       rowCount: shown.length,
-      hiddenCount: hiddenThreads.length,
-      dot: resolveProjectFolderDot(hiddenThreads),
-      canShowLess: showAll && hidden.length > 0,
+      hiddenCount: hidden.length,
+      dot: resolveProjectFolderDot(hidden),
+      canShowLess,
     });
     visibleThreads.push(...shown);
   }

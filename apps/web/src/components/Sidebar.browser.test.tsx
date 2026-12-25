@@ -54,6 +54,7 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import type { Project } from "../types";
+import { useUiStateStore } from "../uiStateStore";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -455,6 +456,64 @@ describe("sidebar thread click", () => {
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
     );
+  });
+});
+
+describe("sidebar project folders", () => {
+  it("hides the open thread in its closed folder and opens the folder of one reached from elsewhere", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarGroupByProject: true });
+    const previousUiState = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previousUiState, true));
+    const projects = [project("alpha"), project("beta")];
+    const threads = projects.map(({ id }, index) => threadShell(id, index));
+    vi.mocked(useProjects).mockReturnValue(projects);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    const routeTo = (index: number) => {
+      const threadRef = scopeThreadRef(threads[index]!.environmentId, threads[index]!.id);
+      vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef });
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectRef: null,
+        defaultProjectFallbackReady: true,
+        handleNewThread: vi.fn().mockResolvedValue(null),
+        routeDraftId: null,
+        routeThreadRef: threadRef,
+      });
+    };
+    // AppSidebarLayout keeps this one across remounts of the sidebar.
+    const routeReveal = { observedKey: null, pendingKey: null };
+    const sidebar = () => (
+      <SidebarProvider>
+        <Sidebar routeReveal={routeReveal} />
+      </SidebarProvider>
+    );
+
+    routeTo(0);
+    await using screen = await render(sidebar());
+    const alpha = screen.getByRole("button", { name: /^alpha/ });
+    const beta = screen.getByRole("button", { name: /^beta/ });
+    await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+    await userEvent.click(alpha);
+    await userEvent.click(beta);
+    await expect.element(screen.getByText("Thread 0")).not.toBeInTheDocument();
+    await expect.element(alpha).toHaveAttribute("aria-current", "true");
+    await expect.element(beta).not.toHaveAttribute("aria-current");
+
+    // Another visit to the same thread leaves the folder as its owner did.
+    await screen.rerender(null);
+    await screen.rerender(sidebar());
+    await expect.element(alpha).toHaveAttribute("aria-expanded", "false");
+
+    routeTo(1);
+    await screen.rerender(sidebar());
+    await expect.element(beta).toHaveAttribute("aria-expanded", "true");
+    await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+    await expect.element(alpha).toHaveAttribute("aria-expanded", "false");
+    await expect.element(alpha).not.toHaveAttribute("aria-current");
   });
 });
 

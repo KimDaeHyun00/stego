@@ -27,6 +27,7 @@ export function useNewBotWorkspace({
   needsProject,
   everywhere,
   template,
+  startsIn,
 }: {
   readonly environmentId: EnvironmentId;
   readonly existingBots: ReadonlyArray<Bot>;
@@ -35,6 +36,8 @@ export function useNewBotWorkspace({
   /** It leads all projects and works in none, so there is nothing to choose but its model. */
   readonly everywhere: boolean;
   readonly template: Bot | undefined;
+  /** What is picked at first; null is the private workspace. */
+  readonly startsIn: ProjectId | null | undefined;
 }) {
   const allProjects = useProjects();
   const threads = useQuietThreadShells();
@@ -52,7 +55,9 @@ export function useNewBotWorkspace({
   const settings = useEnvironmentSettings(environmentId);
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(
+    startsIn === undefined ? null : (startsIn ?? SCRATCH_WORKSPACE),
+  );
   // Null rides the project and environment defaults at dispatch: the zero-config path.
   const [modelSelection, setModelSelection] = useState<ModelSelection | null>(
     template?.modelSelection ?? null,
