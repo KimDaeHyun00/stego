@@ -119,6 +119,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn framing_is_invariant_at_every_byte_boundary() {
+        fn collect(mut mode: ProviderMode, input: &[u8], split: usize) -> Vec<ProvEvent> {
+            let mut out = mode.feed(&input[..split], 0.0);
+            out.extend(mode.feed(b"", 0.0));
+            out.extend(mode.feed(&input[split..], 0.0));
+            out.extend(mode.eof(0.0));
+            out.into_iter().flat_map(|batch| batch.events).collect()
+        }
+
+        let json = "{\"id\":1,\"result\":\"\u{d55c}\"}\r\n{\"id\":2,\"result\":true}\n{\"id\":3,\"result\":0}";
+        let mixed = "one\r\ntwo\rthree\n\r\nfour\r";
+        let sse = "data: {\"type\":\"ping\"}\r\n\r\n: msg\r\rdata: tail\r";
+        for (make, input) in [
+            (
+                (|| ProviderMode::codex(Default::default())) as fn() -> ProviderMode,
+                json,
+            ),
+            (
+                (|| ProviderMode::acp(Default::default())) as fn() -> ProviderMode,
+                json,
+            ),
+            (
+                (|| ProviderMode::claude(Default::default())) as fn() -> ProviderMode,
+                mixed,
+            ),
+            (
+                (|| ProviderMode::cursor(Default::default())) as fn() -> ProviderMode,
+                mixed,
+            ),
+            (
+                (|| ProviderMode::opencode(Default::default())) as fn() -> ProviderMode,
+                sse,
+            ),
+        ] {
+            let expected = collect(make(), input.as_bytes(), 0);
+            for split in 1..=input.len() {
+                assert_eq!(
+                    collect(make(), input.as_bytes(), split),
+                    expected,
+                    "split at {split}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn provider_mode_dispatches_acp_cursor_and_opencode() {
         let mut acp = ProviderMode::acp(AcpReducerConfig::default());
         let acp_in = concat!(

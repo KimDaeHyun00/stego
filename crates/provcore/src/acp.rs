@@ -111,10 +111,9 @@ impl AcpReducerSession {
         let mut start = 0usize;
         while start < bytes.len() {
             let window = &bytes[start..];
-            match window.iter().position(|&b| b == b'\n') {
+            match memchr::memchr(b'\n', window) {
                 Some(pos) => {
-                    self.line_bytes.extend_from_slice(&window[..pos]);
-                    let line = std::mem::take(&mut self.line_bytes);
+                    let line = crate::core::complete_line(&mut self.line_bytes, &window[..pos]);
                     self.process_line(&line, true, now_ms, &mut wire);
                     start += pos + 1;
                 }

@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::core::{
     Batch, DEFAULT_BATCH_BYTE_CAP, DEFAULT_BATCH_EVENT_CAP, DEFAULT_FLUSH_INTERVAL_MS, ProvEvent,
-    TerminationError, TerminationTag,
+    TerminationError, TerminationTag, WireOut,
 };
 use crate::json::{Json, JsonStr, js_trim_empty, parse};
 
@@ -136,30 +136,14 @@ impl ClaudeReducerSession {
         if matches!(self.state, SessionState::Terminated) {
             return Vec::new();
         }
-        for &byte in bytes {
-            if self.skip_lf_after_cr {
-                self.skip_lf_after_cr = false;
-                if byte == b'\n' {
-                    continue;
-                }
-            }
-            match byte {
-                b'\r' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.process_line(&line, now_ms, &mut wire);
-                    self.skip_lf_after_cr = true;
-                }
-                b'\n' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.process_line(&line, now_ms, &mut wire);
-                }
-                _ => self.line_bytes.push(byte),
-            }
-            if matches!(self.state, SessionState::Terminated) {
-                break;
-            }
-        }
-        wire.finish(&self.config)
+        let mut pending = std::mem::take(&mut self.line_bytes);
+        let mut skip_lf = self.skip_lf_after_cr;
+        crate::core::feed_readline(bytes, &mut pending, &mut skip_lf, |line| {
+            self.process_line(line, now_ms, &mut wire);
+        });
+        self.line_bytes = pending;
+        self.skip_lf_after_cr = skip_lf;
+        wire.finish(self.config.batch_byte_cap, self.config.batch_event_cap)
     }
 
     /// Timer expiry handling. Returns ordered reduced wire bytes when increments were due.
@@ -177,7 +161,7 @@ impl ClaudeReducerSession {
         }
         let mut wire = WireOut::default();
         self.flush_pending_wire(&mut wire);
-        wire.finish(&self.config)
+        wire.finish(self.config.batch_byte_cap, self.config.batch_event_cap)
     }
 
     /// stdout EOF: process the trailing partial line, flush any pending increment,
@@ -193,7 +177,7 @@ impl ClaudeReducerSession {
             self.process_line(&line, now_ms, &mut wire);
         }
         self.flush_pending_wire(&mut wire);
-        let mut batches = wire.finish(&self.config);
+        let mut batches = wire.finish(self.config.batch_byte_cap, self.config.batch_event_cap);
         self.state = SessionState::Terminated;
         batches.push(Batch {
             events: vec![ProvEvent::Terminated {
@@ -610,53 +594,6 @@ fn write_json(value: &Json<'_>, out: &mut String) {
 
 fn write_json_string(text: &str, out: &mut String) {
     out.push_str(&serde_json::to_string(text).expect("string serialization"));
-}
-
-#[derive(Default)]
-struct WireOut {
-    segments: Vec<Vec<u8>>,
-}
-
-impl WireOut {
-    fn push_line(&mut self, line: &[u8]) {
-        let mut bytes = Vec::with_capacity(line.len() + 1);
-        bytes.extend_from_slice(line);
-        bytes.push(b'\n');
-        self.segments.push(bytes);
-    }
-
-    /// Pack ordered segments into capped batches. WireBytes chunks are pure byte-stream
-    /// fragments, so an oversize frame may be split at an arbitrary byte boundary;
-    /// the SDK's streaming UTF-8 decoder and readline reassemble it exactly.
-    fn finish(self, config: &ClaudeReducerConfig) -> Vec<Batch> {
-        let byte_cap = config.batch_byte_cap.max(1);
-        let event_cap = config.batch_event_cap.max(1);
-        let mut batches = Vec::new();
-        let mut events = Vec::new();
-        let mut batch_bytes = 0usize;
-        for segment in self.segments {
-            let mut offset = 0usize;
-            while offset < segment.len() {
-                if events.len() >= event_cap || batch_bytes >= byte_cap {
-                    batches.push(Batch {
-                        events: std::mem::take(&mut events),
-                    });
-                    batch_bytes = 0;
-                }
-                let remaining = byte_cap - batch_bytes;
-                let take = remaining.min(segment.len() - offset).max(1);
-                events.push(ProvEvent::WireBytes {
-                    bytes: segment[offset..offset + take].to_vec(),
-                });
-                batch_bytes += take;
-                offset += take;
-            }
-        }
-        if !events.is_empty() {
-            batches.push(Batch { events });
-        }
-        batches
-    }
 }
 
 #[cfg(test)]

@@ -125,29 +125,13 @@ impl CursorReducerSession {
             return Vec::new();
         }
         let mut wire = WireOut::default();
-        for &byte in bytes {
-            if self.skip_lf_after_cr {
-                self.skip_lf_after_cr = false;
-                if byte == b'\n' {
-                    continue;
-                }
-            }
-            match byte {
-                b'\r' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.process_line(&line, now_ms, &mut wire);
-                    self.skip_lf_after_cr = true;
-                }
-                b'\n' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.process_line(&line, now_ms, &mut wire);
-                }
-                _ => self.line_bytes.push(byte),
-            }
-            if matches!(self.state, SessionState::Terminated) {
-                break;
-            }
-        }
+        let mut pending = std::mem::take(&mut self.line_bytes);
+        let mut skip_lf = self.skip_lf_after_cr;
+        crate::core::feed_readline(bytes, &mut pending, &mut skip_lf, |line| {
+            self.process_line(line, now_ms, &mut wire);
+        });
+        self.line_bytes = pending;
+        self.skip_lf_after_cr = skip_lf;
         wire.finish(self.config.batch_byte_cap, self.config.batch_event_cap)
     }
 

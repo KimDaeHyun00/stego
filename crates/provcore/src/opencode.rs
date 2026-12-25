@@ -133,36 +133,37 @@ impl OpenCodeReducerSession {
             return Vec::new();
         }
         let mut wire = WireOut::default();
-        for &byte in bytes {
-            if self.pending_cr {
-                self.pending_cr = false;
-                if byte == b'\n' {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.accept_line(&line, b"\r\n", now_ms, &mut wire);
-                    if matches!(self.state, SessionState::Terminated) {
-                        break;
-                    }
-                    continue;
-                }
+        let mut input = bytes;
+        while !input.is_empty() {
+            if std::mem::take(&mut self.pending_cr) {
                 let line = std::mem::take(&mut self.line_bytes);
-                self.accept_line(&line, b"\r", now_ms, &mut wire);
-                if matches!(self.state, SessionState::Terminated) {
-                    break;
+                if input[0] == b'\n' {
+                    self.accept_line(&line, b"\r\n", now_ms, &mut wire);
+                    input = &input[1..];
+                } else {
+                    self.accept_line(&line, b"\r", now_ms, &mut wire);
                 }
+                continue;
             }
-            match byte {
-                b'\r' => {
-                    self.pending_cr = true;
-                }
-                b'\n' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.accept_line(&line, b"\n", now_ms, &mut wire);
-                }
-                _ => self.line_bytes.push(byte),
-            }
-            if matches!(self.state, SessionState::Terminated) {
+            let Some(end) = memchr::memchr2(b'\r', b'\n', input) else {
+                self.line_bytes.extend_from_slice(input);
+                break;
+            };
+            // SSE passthrough preserves the exact delimiter. Defer a trailing CR.
+            if input[end] == b'\r' && end + 1 == input.len() {
+                self.line_bytes.extend_from_slice(&input[..end]);
+                self.pending_cr = true;
                 break;
             }
+            let next = end
+                + if input[end..].starts_with(b"\r\n") {
+                    2
+                } else {
+                    1
+                };
+            let line = crate::core::complete_line(&mut self.line_bytes, &input[..end]);
+            self.accept_line(&line, &input[end..next], now_ms, &mut wire);
+            input = &input[next..];
         }
         wire.finish(self.config.batch_byte_cap, self.config.batch_event_cap)
     }
