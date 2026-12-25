@@ -9,7 +9,7 @@ import { useGT } from "gt-react";
 
 import type { ContextMenuAction } from "~/contextMenuActions";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readProjects } from "~/state/entities";
+import { useProjects } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -28,6 +28,7 @@ const closeLastNotice = () => {
 /** Gives bots another place among the others, says where everyone is then, and takes it back. */
 export function useMoveBot(environmentId: EnvironmentId | null) {
   const gt = useGT();
+  const projects = useProjects();
   const projectName = useBotProjectName(environmentId);
   const updateBot = useAtomCommand(serverEnvironment.updateBot, {
     label: "bot move",
@@ -113,20 +114,31 @@ export function useMoveBot(environmentId: EnvironmentId | null) {
     });
   };
 
-  /** What a menu offers to do with the place of a bot. */
-  const placeActions = (bot: Bot): ReadonlyArray<ContextMenuAction> => {
-    if (!canMove) return [];
-    const bots = readBots();
-    const chief = bot.role === "chief";
-    const projects = readProjects()
+  /** The projects a bot can go to, and what it becomes in each. `bots` are the ones that work. */
+  const placesOf = (bot: Bot, bots: ReadonlyArray<Bot>) =>
+    projects
       .filter(
         (project) =>
           project.environmentId === environmentId &&
           project.archivedAt == null &&
-          (chief || project.id !== bot.projectId),
+          (bot.role === "chief" || project.id !== bot.projectId),
       )
-      .map((project) => ({ id: project.id, name: projectName(project.id) }))
+      .map(({ id: projectId }) => {
+        const captain = captainOf(bots, projectId);
+        const role = captain === undefined ? "master" : "teammate";
+        return {
+          name: projectName(projectId),
+          detail: captain === undefined ? gt`as captain` : gt`under ${{ captain: captain.name }}`,
+          target: { id: bot.id, role, projectId } satisfies BotMove,
+        };
+      })
       .toSorted((a, b) => a.name.localeCompare(b.name));
+
+  /** What a menu offers to do with the place of a bot. */
+  const placeActions = (bot: Bot): ReadonlyArray<ContextMenuAction> => {
+    if (!canMove) return [];
+    const chief = bot.role === "chief";
+    const places = placesOf(bot, readBots());
     return [
       ...(chief
         ? []
@@ -144,31 +156,20 @@ export function useMoveBot(environmentId: EnvironmentId | null) {
             },
           ]
         : []),
-      ...(projects.length === 0
+      ...(places.length === 0
         ? []
         : [
             {
               label: chief ? gt`Step down as master` : gt`Move to another project`,
-              children: projects.map(({ id: projectId, name }) => {
-                const captain = captainOf(bots, projectId);
-                return {
-                  label: name,
-                  detail:
-                    captain === undefined ? gt`as captain` : gt`under ${{ captain: captain.name }}`,
-                  run: () =>
-                    void move(bot, [
-                      {
-                        id: bot.id,
-                        role: captain === undefined ? "master" : "teammate",
-                        projectId,
-                      },
-                    ]),
-                };
-              }),
+              children: places.map(({ name, detail, target }) => ({
+                label: name,
+                detail,
+                run: () => void move(bot, [target]),
+              })),
             },
           ]),
     ];
   };
 
-  return { canMove, move, placeActions };
+  return { canMove, move, placesOf, placeActions };
 }

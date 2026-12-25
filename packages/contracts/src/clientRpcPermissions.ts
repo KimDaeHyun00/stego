@@ -92,6 +92,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // A queued bot task is work an agent will run, as a scheduled task's prompt is.
   [WS_METHODS.botsCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksEnqueue]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksApprove]: AuthOrchestrationOperateScope,

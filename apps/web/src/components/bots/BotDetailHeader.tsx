@@ -20,6 +20,7 @@ import {
   PanelRightIcon,
   PencilIcon,
   SettingsIcon,
+  Trash2Icon,
   WaypointsIcon,
 } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
@@ -55,6 +56,8 @@ import { Segmented } from "../Segmented";
 import { PhaseMark } from "../swarm/LiveSwarmPeople";
 import { botCharacter } from "./botCharacters";
 import { botLine } from "./botRecipes";
+import { useDeleteBot } from "./useDeleteBot";
+import { useMoveBot } from "./useMoveBot";
 
 export type BotSurface = "chat" | "swarm";
 
@@ -240,6 +243,7 @@ export function BotDetailHeader({
   onToggleSettings,
   onOpenSettings,
   onCopyBot,
+  renameRequested,
   reserveWindowControls,
 }: {
   readonly bot: Bot;
@@ -263,6 +267,8 @@ export function BotDetailHeader({
   readonly onToggleSettings: () => void;
   readonly onOpenSettings: () => void;
   readonly onCopyBot: () => void;
+  /** True for a moment, when a menu elsewhere opened the page to rename the bot. */
+  readonly renameRequested: boolean;
   readonly reserveWindowControls: boolean;
 }) {
   const gt = useGT();
@@ -274,6 +280,8 @@ export function BotDetailHeader({
     label: "bot update",
     reportFailure: false,
   });
+  const { canMove, move } = useMoveBot(environmentId);
+  const { canDelete, deleteBot } = useDeleteBot(environmentId);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -283,6 +291,7 @@ export function BotDetailHeader({
   // Name and purpose edit in place, as a thread title does; only one at a time.
   const [editing, setEditing] = useState<"name" | "purpose" | null>(null);
   if (editing !== null && !canUpdate) setEditing(null);
+  if (renameRequested && canUpdate && editing !== "name") setEditing("name");
   const status = useBotStatus({ bot, activity });
 
   const update = async (patch: Omit<BotUpdateInput, "id">, fallback: string) => {
@@ -616,12 +625,11 @@ export function BotDetailHeader({
                 <MenuCheckboxItem
                   variant="switch"
                   checked={bot.role === "master"}
-                  onCheckedChange={(checked) =>
-                    void update(
-                      { role: checked === true ? "master" : "teammate" },
-                      gt`Could not update the team role.`,
-                    )
-                  }
+                  onCheckedChange={(checked) => {
+                    const role = checked === true ? "master" : "teammate";
+                    if (canMove && !archived) void move(bot, [{ id: bot.id, role }]);
+                    else void update({ role }, gt`Could not update the team role.`);
+                  }}
                 >
                   <T>Captain: leads the project&apos;s bots</T>
                 </MenuCheckboxItem>
@@ -647,6 +655,12 @@ export function BotDetailHeader({
                 <T>Archive bot</T>
               </MenuItem>
             )}
+            {canDelete ? (
+              <MenuItem variant="destructive" onClick={() => void deleteBot(bot)}>
+                <Trash2Icon aria-hidden />
+                <T>Delete bot</T>
+              </MenuItem>
+            ) : null}
           </MenuPopup>
         </Menu>
       </div>

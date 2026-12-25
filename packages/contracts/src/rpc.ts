@@ -494,6 +494,8 @@ import {
 } from "./scheduledTask.ts";
 import {
   BotCreateInput,
+  BotDeleteInput,
+  BotDeleteResult,
   BotError,
   BotId,
   BotFileReadInput,
@@ -765,6 +767,7 @@ export const WS_METHODS = {
   botsList: "bots.list",
   botsCreate: "bots.create",
   botsUpdate: "bots.update",
+  botsDelete: "bots.delete",
   botsTasksList: "bots.tasks.list",
   botsTasksEnqueue: "bots.tasks.enqueue",
   botsTasksCancel: "bots.tasks.cancel",
@@ -2842,6 +2845,12 @@ const WsBotsUpdateRpc = Rpc.make(WS_METHODS.botsUpdate, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
+  payload: BotDeleteInput,
+  success: BotDeleteResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsTasksListRpc = Rpc.make(WS_METHODS.botsTasksList, {
   payload: BotTaskListInput,
   success: BotTaskListResult,
@@ -3072,6 +3081,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsListRpc,
   WsBotsCreateRpc,
   WsBotsUpdateRpc,
+  WsBotsDeleteRpc,
   WsBotsTasksListRpc,
   WsBotsTasksEnqueueRpc,
   WsBotsTasksCancelRpc,

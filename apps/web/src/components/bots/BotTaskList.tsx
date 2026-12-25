@@ -222,7 +222,7 @@ export function BotTaskList({
   for (const task of workTasks) {
     const bot = activeBots.get(task.botId);
     if (bot === undefined) continue;
-    const title = taskTitle(task, teamTasks);
+    const title = taskTitle(task, tasks);
     if (
       query !== "" &&
       !bot.name.toLowerCase().includes(query) &&

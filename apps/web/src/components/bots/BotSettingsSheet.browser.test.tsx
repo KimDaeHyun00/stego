@@ -105,13 +105,18 @@ const state = vi.hoisted(() => ({
   updateFail: null as string | null,
   canUpdate: true,
   canWriteFiles: true,
+  botPlaces: false,
+  projects: [] as ReadonlyArray<unknown>,
+  roster: [] as ReadonlyArray<Bot>,
 }));
 
 const updatePermissionAtom = Atom.readable(() => state.canUpdate);
 const writeFilesPermissionAtom = Atom.readable(() => state.canWriteFiles);
 const settingsAtom = Atom.make<ServerSettings | null>(settingsFixture);
 const providersAtom = Atom.make<ReadonlyArray<ServerProvider> | null>(providersFixture);
-const configAtom = Atom.make<null>(null);
+const configAtom = Atom.readable(() => ({
+  environment: { capabilities: { botPlaces: state.botPlaces } },
+}));
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
@@ -135,7 +140,7 @@ vi.mock(import("../../state/server"), async (original) => {
         ...actual.serverEnvironment.refreshProviders,
         __mockKind: "refreshProviders",
       } as never,
-      botsLive: (() => ({ query: "botsLive" })) as never,
+      botsLive: (() => Atom.make(AsyncResult.success({ bots: state.roster, tasks: [] }))) as never,
       settingsValueAtom: (() => settingsAtom) as never,
       providersValueAtom: (() => providersAtom) as never,
       configValueAtom: (() => configAtom) as never,
@@ -146,11 +151,16 @@ vi.mock(import("../../state/server"), async (original) => {
 vi.mock(import("../../state/query"), async (original) => ({
   ...(await original()),
   useEnvironmentQuery: (() => ({
-    data: { bots: [], tasks: [], routines: [], suggestions: [] },
+    data: { bots: state.roster, tasks: [], routines: [], suggestions: [] },
     error: null,
     isPending: false,
     refresh: vi.fn(),
   })) as never,
+}));
+
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useProjects: (() => state.projects) as never,
 }));
 
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
@@ -182,7 +192,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
         if (state.updateFail !== null) {
           return Promise.resolve(AsyncResult.failure(Cause.fail(new Error(state.updateFail))));
         }
-        return Promise.resolve(AsyncResult.success({ bot: null }));
+        return Promise.resolve(AsyncResult.success({ bot: makeBot(arg.input as Partial<Bot>) }));
       }
       return Promise.resolve(AsyncResult.success(undefined));
     }) as never,
@@ -242,6 +252,9 @@ function reset() {
   state.updateFail = null;
   state.canUpdate = true;
   state.canWriteFiles = true;
+  state.botPlaces = false;
+  state.projects = [];
+  state.roster = [];
 }
 
 async function mountSheet(bot: Bot): Promise<Screen> {
@@ -282,6 +295,82 @@ async function closePicker() {
   await userEvent.keyboard("{Escape}");
   await expect.element(page.getByRole("option").first()).not.toBeInTheDocument();
 }
+
+const project = (id: string, title: string) => ({
+  environmentId,
+  id: ProjectId.make(id),
+  title,
+  archivedAt: null,
+});
+
+describe("BotSettingsSheet project", () => {
+  it("lists the other projects with what the bot becomes there and moves it to one", async () => {
+    reset();
+    state.botPlaces = true;
+    const bot = makeBot();
+    state.projects = [
+      project(projectId, "Stego"),
+      project("shop", "Shop"),
+      project("blog", "Blog"),
+    ];
+    state.roster = [
+      bot,
+      makeBot({ id: BotId.make("bot-nova"), name: "Nova", projectId: ProjectId.make("shop") }),
+      makeBot({
+        id: BotId.make("bot-gone"),
+        name: "Gone",
+        projectId: ProjectId.make("blog"),
+        archivedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    ];
+    await using screen = await mountSheet(bot);
+
+    await userEvent.click(screen.getByRole("button", { name: "Project: Stego" }));
+    const places = page.getByRole("menuitemradio");
+    await expect.element(places.first()).toHaveAttribute("aria-checked", "true");
+    expect(places.elements().map((place) => place.textContent)).toEqual([
+      "Stego",
+      "Blogas captain",
+      "Shopunder Nova",
+    ]);
+
+    await userEvent.click(places.nth(2));
+    expect(state.updateCalls).toEqual([
+      { id: botId, role: "teammate", projectId: ProjectId.make("shop") },
+    ]);
+  });
+
+  it.each<[string, Partial<Bot>, { readonly botPlaces: boolean; readonly projects: number }]>([
+    [
+      "an archived bot",
+      { archivedAt: "2026-01-01T00:00:00.000Z" },
+      { botPlaces: true, projects: 2 },
+    ],
+    ["a server that cannot move bots", {}, { botPlaces: false, projects: 2 }],
+    ["the only project", {}, { botPlaces: true, projects: 1 }],
+  ])("names the project without a choice for %s", async (_case, overrides, server) => {
+    reset();
+    state.botPlaces = server.botPlaces;
+    state.projects = [project(projectId, "Stego"), project("shop", "Shop")].slice(
+      0,
+      server.projects,
+    );
+    await using screen = await mountSheet(makeBot(overrides));
+    await expect.element(screen.getByRole("button", { name: "Project: Stego" })).toBeDisabled();
+    expect(screen.getByText("Add another project to move it").query() !== null).toBe(
+      server.projects === 1,
+    );
+  });
+
+  it("has no single project for the master", async () => {
+    reset();
+    state.botPlaces = true;
+    state.projects = [project(projectId, "Stego"), project("shop", "Shop")];
+    await using screen = await mountSheet(makeBot({ role: "chief" }));
+    await expect.element(screen.getByText("All projects")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Project/ }).query()).toBeNull();
+  });
+});
 
 describe("BotSettingsSheet worker routing", () => {
   it("adds a worker route with a pool selection and sends swarmRoutes to updateBot", async () => {

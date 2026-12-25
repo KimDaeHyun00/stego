@@ -1,4 +1,5 @@
 import {
+  BotError,
   BotId,
   BotTaskId,
   EnvironmentId,
@@ -17,6 +18,8 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
+import * as Cause from "effect/Cause";
+import { AsyncResult, Atom } from "effect/reactivity";
 import type { ReactNode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -25,8 +28,10 @@ import "~/index.css";
 
 import { render, type Screen } from "../../../test/render";
 import { botComposerDraftKey, getBotDraft, patchBotDraft } from "~/state/bots";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { toastManager } from "../ui/toast";
 import { BotDetailView } from "./BotDetailView";
+import type { BotsSearch } from "./BotsPage";
 import { readRecordedSwarmRunIds, readSelectedSwarmRunId } from "./masterSwarm.logic";
 
 const environmentId = EnvironmentId.make("env-test");
@@ -36,7 +41,7 @@ const instanceId = ProviderInstanceId.make("codex");
 const taskId = BotTaskId.make("task-work");
 
 const state = vi.hoisted(() => ({
-  botsLiveRequest: { query: "botsLive" },
+  botsLiveRequest: { query: "botsLive" } as unknown,
   config: null as unknown,
   providers: [] as ReadonlyArray<ServerProvider> | undefined,
   enqueuePermission: true,
@@ -45,6 +50,8 @@ const state = vi.hoisted(() => ({
   canWriteSettings: true,
   updateSettings: vi.fn(),
   startMasterSwarm: vi.fn(),
+  updateBot: vi.fn(),
+  deleteBot: vi.fn(),
   tasks: [] as BotTask[],
   project: null as unknown,
   swarmCanOperate: null as boolean | null,
@@ -83,6 +90,7 @@ vi.mock("~/state/server", async (importOriginal) => {
       approveBotTask: command("approve"),
       rejectBotTask: command("reject"),
       updateBot: command("update"),
+      deleteBot: command("delete"),
       startMasterSwarm: command("start"),
       updateSettings: command("updateSettings"),
       configValueAtom: () => ({ atomKey: "config" }),
@@ -132,7 +140,11 @@ vi.mock("~/state/use-atom-command", () => ({
       ? (payload: unknown) => state.updateSettings(payload)
       : cmd?.atomKey === "start"
         ? (payload: unknown) => state.startMasterSwarm(payload)
-        : () => Promise.resolve({ _tag: "Success", value: undefined }),
+        : cmd?.atomKey === "update"
+          ? (payload: unknown) => state.updateBot(payload)
+          : cmd?.atomKey === "delete"
+            ? (payload: unknown) => state.deleteBot(payload)
+            : () => Promise.resolve({ _tag: "Success", value: undefined }),
 }));
 
 vi.mock("~/state/session", async (importOriginal) => ({
@@ -182,7 +194,9 @@ vi.mock("./BotComposer", () => ({
 }));
 vi.mock("./BotModelPicker", () => ({ BotModelPicker: () => null }));
 vi.mock("./BotCharacterPicker", () => ({ BotCharacterPicker: () => null }));
-vi.mock("./CreateBotDialog", () => ({ CreateBotDialog: () => null }));
+vi.mock("./CreateBotDialog", () => ({
+  CreateBotDialog: () => <div data-testid="copy-dialog-stub" />,
+}));
 vi.mock("./BotAvatar", () => ({
   BotAvatar: () => <span data-testid="bot-avatar-stub" />,
 }));
@@ -260,7 +274,7 @@ function makeWorkTask(): BotTask {
 
 function serverConfig(workflowsEnabled: boolean) {
   return {
-    environment: { capabilities: { botTaskReplies: true } },
+    environment: { capabilities: { botTaskReplies: true, botDelete: true } },
     settings: { workflowsEnabled },
   };
 }
@@ -276,6 +290,8 @@ function reset() {
   state.startMasterSwarm
     .mockReset()
     .mockResolvedValue({ _tag: "Success", value: { runId: "run-swarm-1" } });
+  state.updateBot.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+  state.deleteBot.mockReset();
   state.tasks = [];
   state.project = {
     id: projectId,
@@ -306,7 +322,7 @@ async function mountDetail({
   search = {},
 }: {
   readonly width?: number;
-  readonly search?: { readonly task?: string; readonly panel?: "work" };
+  readonly search?: Pick<BotsSearch, "task" | "panel" | "action">;
 } = {}): Promise<Screen> {
   await page.viewport(width, 800);
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
@@ -327,6 +343,7 @@ async function mountDetail({
           ? raw.panel
           : undefined,
       settings: raw.settings === true ? true : undefined,
+      action: raw.action === "rename" || raw.action === "copy" ? raw.action : undefined,
     }),
     component: () => (
       <div className="flex h-[700px] min-h-0 flex-col">
@@ -355,6 +372,7 @@ async function mountDetail({
           bot: botId,
           ...(search.task === undefined ? {} : { task: search.task }),
           ...(search.panel === undefined ? {} : { panel: search.panel }),
+          ...(search.action === undefined ? {} : { action: search.action }),
         }).toString()}`,
       ],
     }),
@@ -363,12 +381,100 @@ async function mountDetail({
   await router.load();
   const container = document.createElement("div");
   container.style.width = `${width}px`;
-  const screen = await render(<RouterProvider router={router} />, {
-    container,
-    router: false,
-  });
+  const screen = await render(
+    <>
+      <RouterProvider router={router} />
+      <ConfirmDialogHost />
+    </>,
+    { container, router: false },
+  );
   return Object.assign(screen, { router }) as Screen;
 }
+
+const addressOf = (screen: Screen) => screen.router!.state.location.search as BotsSearch;
+
+describe("BotDetailView actions of a menu", () => {
+  it("opens on the name when a menu elsewhere asked to rename the bot", async () => {
+    reset();
+    await using screen = await mountDetail({ search: { action: "rename" } });
+    const name = screen.getByRole("textbox", { name: "Bot name" });
+    await expect.element(name).toHaveFocus();
+    // Taken out only at the end, it would close a modal that has opened over the page since.
+    await expect.poll(() => addressOf(screen).action).toBeUndefined();
+    await userEvent.fill(name, "새 이름");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(name).not.toBeInTheDocument();
+    expect(state.updateBot).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { id: botId, name: "새 이름" },
+    });
+  });
+
+  it("opens the copy dialog a menu elsewhere asked for, and drops it from the address", async () => {
+    reset();
+    await using screen = await mountDetail({ search: { action: "copy" } });
+    await expect.element(screen.getByTestId("copy-dialog-stub")).toBeInTheDocument();
+    await expect.poll(() => addressOf(screen).action).toBeUndefined();
+  });
+
+  it("says what goes with a bot, and shows it again when the server keeps it", async () => {
+    const toast = vi.spyOn(toastManager, "add");
+    onTestFinished(() => toast.mockRestore());
+    reset();
+    const heir: Bot = {
+      ...makeBot(),
+      id: BotId.make("bot-heir"),
+      name: "보조",
+      role: "teammate",
+    };
+    state.tasks = [makeWorkTask()];
+    state.botsLiveRequest = Atom.make(
+      AsyncResult.success({ bots: [makeBot(), heir], tasks: state.tasks }),
+    );
+    await using screen = await mountDetail();
+    const deleteIt = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Bot actions" }));
+      await userEvent.click(page.getByRole("menuitem", { name: "Delete bot" }));
+      const question = page.getByRole("alertdialog", { name: "Delete 마스터?" });
+      await expect
+        .element(question)
+        .toMatchTextContent(/unfinished work, which stops\.\s+보조 takes over as captain\./);
+      await userEvent.click(question.getByRole("button", { name: "Delete" }));
+      await expect.element(question).not.toBeInTheDocument();
+    };
+
+    const refusal = Promise.withResolvers<unknown>();
+    state.deleteBot.mockReturnValueOnce(refusal.promise);
+    await deleteIt();
+    expect(state.deleteBot).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { id: botId },
+    });
+    expect(addressOf(screen).bot).toBeUndefined();
+    refusal.resolve(
+      AsyncResult.failure(
+        Cause.fail(new BotError({ message: "Stop the swarm first.", botId, reason: "busy" })),
+      ),
+    );
+    await expect.poll(() => addressOf(screen).bot).toBe(botId);
+    expect(toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: "error", description: "Stop its swarm first." }),
+    );
+
+    state.deleteBot.mockResolvedValueOnce(
+      AsyncResult.success({ id: botId, alsoMoved: { ...heir, role: "master" } }),
+    );
+    await deleteIt();
+    expect(addressOf(screen).bot).toBeUndefined();
+    expect(toast).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "success",
+        title: "마스터 was deleted.",
+        description: "보조 is now the captain of 테스트 프로젝트.",
+      }),
+    );
+  });
+});
 
 describe("BotDetailView swarm availability", () => {
   it("keeps the toggle usable when workflows are off and links to the workflows lab setting", async () => {

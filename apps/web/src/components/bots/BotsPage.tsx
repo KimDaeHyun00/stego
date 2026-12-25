@@ -37,6 +37,8 @@ export interface BotsSearch {
   /** What the creation dialog opens with: a recommended bot or a team of them. */
   readonly recipe?: string | undefined;
   readonly settings?: boolean | undefined;
+  /** What a menu elsewhere starts on the bot's page, which then takes it out of the address. */
+  readonly action?: "rename" | "copy" | undefined;
   /** A live swarm the bot leads, and whom in it to open. */
   readonly swarm?: string | undefined;
   readonly member?: string | undefined;
@@ -138,6 +140,7 @@ export function BotsPage() {
       ...(search.chart === true ? { chart: true } : {}),
       ...(search.create === true ? { create: true, recipe: search.recipe } : {}),
       ...(search.settings === true ? { settings: true } : {}),
+      ...(search.action !== undefined ? { action: search.action } : {}),
     };
   })();
 
@@ -256,6 +259,21 @@ export function BotsPage() {
               <T>It may have been archived or removed on another device.</T>
             </EmptyDescription>
           </EmptyHeader>
+          <EmptyContent>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void navigate({
+                  to: "/bots",
+                  search: environmentId !== null ? { environment: environmentId } : {},
+                  replace: true,
+                })
+              }
+            >
+              {gt`Back to the bots`}
+            </Button>
+          </EmptyContent>
         </Empty>
       ) : selectedTaskMissing ? (
         <Empty className="flex-1">

@@ -9,6 +9,8 @@ import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useSidebarMobile } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
+import type { BotsSearch } from "./BotsPage";
+import { useDeleteBot } from "./useDeleteBot";
 import { useMoveBot } from "./useMoveBot";
 
 /** What a right click on a bot offers, wherever it is listed or drawn. */
@@ -21,16 +23,18 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
     reportFailure: false,
   });
   const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
+  const canCreateBot = useAtomValue(serverEnvironment.createBot.permissionAtom(environmentId));
   const { placeActions } = useMoveBot(environmentId);
+  const { canDelete, deleteBot } = useDeleteBot(environmentId);
 
-  const openSettings = (bot: Bot) => {
+  const open = (bot: Bot, what: Pick<BotsSearch, "settings" | "action">) => {
     if (isMobile) setOpenMobile(false);
     void navigate({
       to: "/bots",
       search: {
         ...(environmentId !== null ? { environment: environmentId } : {}),
         bot: bot.id,
-        settings: true,
+        ...what,
       },
     });
   };
@@ -49,7 +53,27 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
   return (bot: Bot, event: MouseEvent) => {
     const archived = bot.archivedAt !== null;
     openContextMenu(event, [
-      { label: gt`Bot settings`, icon: "settings", run: () => openSettings(bot) },
+      { label: gt`Bot settings`, icon: "settings", run: () => open(bot, { settings: true }) },
+      ...(archived
+        ? []
+        : [
+            {
+              label: gt`Rename bot`,
+              icon: "pencil",
+              disabled: !canUpdateBot,
+              run: () => open(bot, { action: "rename" }),
+            },
+          ]),
+      ...(bot.role === "chief"
+        ? []
+        : [
+            {
+              label: gt`Copy to another project`,
+              icon: "copy",
+              disabled: !canCreateBot,
+              run: () => open(bot, { action: "copy" }),
+            },
+          ]),
       ...(archived ? [] : placeActions(bot)).map((action, index) =>
         index === 0 ? { ...action, separatorBefore: true } : action,
       ),
@@ -60,6 +84,16 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
         separatorBefore: true,
         run: () => void setArchived(bot, !archived),
       },
+      ...(canDelete
+        ? [
+            {
+              label: gt`Delete bot`,
+              icon: "trash",
+              destructive: true,
+              run: () => void deleteBot(bot),
+            },
+          ]
+        : []),
     ]);
   };
 }

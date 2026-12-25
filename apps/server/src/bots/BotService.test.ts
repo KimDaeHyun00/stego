@@ -51,6 +51,7 @@ const dependencies = Layer.mergeAll(
   }),
   Layer.mock(BotDispatcher.BotDispatcher)({
     wake: () => Effect.void,
+    deleteThreads: () => Effect.void,
   }),
   BotChangeEvents.layer,
 );
@@ -665,8 +666,8 @@ it.effect("unarchiving a former master steps down while another master is active
     const second = (yield* service.create(yield* decodeCreate({ name: "Second", projectId }))).bot;
 
     // First steps away still holding the master role; second takes the project over.
-    yield* service.update(yield* decodeUpdate({ id: first.id, archived: true }));
-    yield* service.update(yield* decodeUpdate({ id: second.id, role: "master" }));
+    const away = yield* service.update(yield* decodeUpdate({ id: first.id, archived: true }));
+    assert.deepStrictEqual([away.alsoMoved?.id, away.alsoMoved?.role], [second.id, "master"]);
 
     // The return must not dead-end behind an error the UI cannot resolve: first comes back as
     // a teammate, and exactly one master remains.
@@ -682,6 +683,7 @@ it.effect("unarchiving a former master steps down while another master is active
     );
 
     // Uncontested, the archived master keeps its role — archiving alone does not vacate it.
+    yield* service.update(yield* decodeUpdate({ id: first.id, archived: true }));
     yield* service.update(yield* decodeUpdate({ id: second.id, archived: true }));
     const uncontested = yield* service.update(
       yield* decodeUpdate({ id: second.id, archived: false }),
@@ -689,7 +691,6 @@ it.effect("unarchiving a former master steps down while another master is active
     assert.strictEqual(uncontested.bot.role, "master");
 
     // An explicit handover while unarchiving still wins over the sitting master.
-    yield* service.update(yield* decodeUpdate({ id: first.id, archived: true }));
     yield* service.update(yield* decodeUpdate({ id: first.id, archived: false, role: "master" }));
     const secondRoster = yield* service.list();
     assert.strictEqual(secondRoster.bots.find((bot) => bot.id === first.id)?.role, "master");
@@ -922,6 +923,69 @@ it.effect("reading a never-run bot's file seeds its home with the starter docume
     assert.isTrue(
       yield* fs.exists(`${baseDir}/bots/${bot.id.replaceAll(":", "-")}/SOUL.md`).pipe(Effect.orDie),
     );
+  }).pipe(Effect.provide(Layer.mergeAll(serviceLayer, NodeServices.layer))),
+);
+
+it.effect("deleting a captain ends its work, hands its team over and leaves no home behind", () =>
+  Effect.gen(function* () {
+    const { fs, service, baseDir, bot: captain, provide } = yield* makeBotFilesHome;
+    const sql = yield* SqlClient.SqlClient;
+    const home = `${baseDir}/bots/${captain.id.replaceAll(":", "-")}`;
+    const painter = (yield* service.create(yield* decodeCreate({ name: "Painter", projectId })))
+      .bot;
+    yield* service.readFile({ id: captain.id, file: "soul" }).pipe(provide);
+    const { task: running } = yield* enqueue(service, captain.id, "rebuild the page");
+    yield* enqueue(service, captain.id, "then the footer");
+    yield* sql`UPDATE bot_tasks SET status = 'active' WHERE task_id = ${running.id}`;
+    const { task: handedOn } = yield* service.delegateTask({
+      targetBotId: painter.id,
+      prompt: "draw the header",
+      kind: "task",
+      sourceBotId: captain.id,
+      sourceTaskId: running.id,
+    });
+
+    const swarm = sql`
+      INSERT INTO live_swarms (swarm_id, bot_id, status, payload_json, created_at)
+      VALUES ('swarm-1', ${captain.id}, 'running', '{}', '2026-01-01T00:00:00.000Z')
+    `;
+    yield* swarm;
+    const before = yield* service.list();
+    const refused = yield* service.delete({ id: captain.id }).pipe(provide, Effect.flip);
+    assert.strictEqual(refused.reason, "busy");
+    assert.deepStrictEqual(yield* service.list(), before);
+    assert.isTrue(yield* fs.exists(home).pipe(Effect.orDie));
+    yield* sql`UPDATE live_swarms SET status = 'stopped'`;
+
+    const deleted = yield* service.delete({ id: captain.id }).pipe(provide);
+    assert.deepStrictEqual(
+      [deleted.alsoMoved?.id, deleted.alsoMoved?.role],
+      [painter.id, "master"],
+    );
+    assert.deepStrictEqual(
+      (yield* service.list()).bots.map((bot) => bot.id),
+      [painter.id],
+    );
+    // What the painter still works on names the captain's task, so that one row stays.
+    assert.deepStrictEqual(
+      (yield* service.listTasks({})).tasks.map((task) => [task.id, task.status]).toSorted(),
+      [
+        [handedOn.id, "queued"],
+        [running.id, "cancelled"],
+      ].toSorted(),
+    );
+
+    const afterwards = yield* Effect.all([
+      Effect.flip(service.update({ id: captain.id, name: "Back again" })),
+      Effect.flip(enqueue(service, captain.id, "one more thing")),
+      Effect.flip(service.readFile({ id: captain.id, file: "memory" }).pipe(provide)),
+      Effect.flip(service.delete({ id: captain.id }).pipe(provide)),
+    ]);
+    assert.deepStrictEqual(
+      afterwards.map((error) => error.message),
+      Array.from(afterwards, () => "Bot not found."),
+    );
+    assert.isFalse(yield* fs.exists(home).pipe(Effect.orDie));
   }).pipe(Effect.provide(Layer.mergeAll(serviceLayer, NodeServices.layer))),
 );
 

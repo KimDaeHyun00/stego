@@ -274,6 +274,12 @@ export function BotDetailView({
       : inlineWorkPanelWidth(detailLayoutWidth);
   const [replyTarget, setReplyTarget] = useState<BotTask | null>(null);
   const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  if (search.action === "copy" && !copyDialogOpen) setCopyDialogOpen(true);
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- takes a started action out of the address at once: Back would start it again, and a modal over the page owns the address
+  useEffect(() => {
+    if (search.action === undefined) return;
+    void navigate({ to: "/bots", search: { ...search, action: undefined }, replace: true });
+  }, [navigate, search]);
   const [selectedRoutineId, setSelectedRoutineId] = useState<BotRoutineId | null>(null);
   const headerWorkButtonRef = useRef<HTMLButtonElement | null>(null);
   const workPanelOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -1082,6 +1088,7 @@ ${starter}`,
           }}
           onOpenSettings={openSettings}
           onCopyBot={() => setCopyDialogOpen(true)}
+          renameRequested={search.action === "rename"}
           reserveWindowControls={isElectron && !inlinePanelOpen}
         />
         {swarmSurface ? (

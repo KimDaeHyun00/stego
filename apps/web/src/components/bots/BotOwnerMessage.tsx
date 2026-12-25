@@ -232,7 +232,7 @@ export function BotOwnerMessage({
             "max-w-[min(85%,36rem)] min-w-0 origin-bottom-right rounded-2xl rounded-ee-md px-3.5 py-2 text-sm leading-relaxed starting:translate-y-5 starting:scale-90",
             takenBack
               ? "border border-dashed border-muted-foreground/40 text-muted-foreground"
-              : source === null
+              : task?.delegatedByTaskId === undefined
                 ? "bg-message text-message-foreground"
                 : "bg-foreground/6 text-foreground",
             unsent !== null && "opacity-60",

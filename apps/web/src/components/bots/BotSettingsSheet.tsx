@@ -26,6 +26,7 @@ import {
   ListChecksIcon,
   NotebookPenIcon,
   ScanSearchIcon,
+  Trash2Icon,
   WaypointsIcon,
   XIcon,
 } from "lucide-react";
@@ -47,6 +48,7 @@ import { BOT_FILE_NAME, type BotDocument, BotFilePage, useBotFiles } from "./Bot
 import { BotLookAroundPage, useEveryLabels } from "./BotLookAroundPage";
 import { botToneStyle } from "./BotMessage";
 import { BotModelPicker } from "./BotModelPicker";
+import { BotProjectRow } from "./BotProjectRow";
 import { BotRoutineEditorPage } from "./BotRoutineEditor";
 import type { BotRoutineIdea } from "./botRoutineCatalog";
 import { BotRoutinesListPage } from "./BotRoutines";
@@ -60,6 +62,8 @@ import {
 } from "./BotSettingsRows";
 import { BotUsagePage, formatTokensCompact } from "./BotUsagePage";
 import { BotWorkerRoutes } from "./BotWorkerRoutes";
+import { useDeleteBot } from "./useDeleteBot";
+import { useMoveBot } from "./useMoveBot";
 
 type SheetPage =
   | "root"
@@ -129,6 +133,8 @@ export function BotSettingsSheet({
     label: "bot settings update",
     reportFailure: false,
   });
+  const { canMove, move } = useMoveBot(environmentId);
+  const { canDelete, deleteBot } = useDeleteBot(environmentId);
   const routinesQuery = useEnvironmentQuery(
     serverEnvironment.botsLive({ environmentId, input: {} }),
   );
@@ -325,6 +331,14 @@ export function BotSettingsSheet({
           }}
         />
         <div className="flex min-w-0 flex-col gap-6 px-4 py-5">
+          <BotSettingsSection>
+            <BotProjectRow
+              environmentId={environmentId}
+              bot={bot}
+              roster={routinesQuery.data?.bots ?? []}
+            />
+          </BotSettingsSection>
+
           <BotSettingsSection title={<T>Brain</T>}>
             <BotSettingsControlRow icon={<BrainIcon />} label={<T>Model</T>}>
               <BotModelPicker
@@ -412,12 +426,11 @@ export function BotSettingsSheet({
                 label={<T>Captain: leads the project&apos;s bots</T>}
                 checked={bot.role === "master"}
                 disabled={!editable}
-                onCheckedChange={(captain) =>
-                  void update(
-                    { role: captain ? "master" : "teammate" },
-                    gt`Could not change the bot's role.`,
-                  )
-                }
+                onCheckedChange={(captain) => {
+                  const role = captain ? "master" : "teammate";
+                  if (canMove) void move(bot, [{ id: bot.id, role }]);
+                  else void update({ role }, gt`Could not change the bot's role.`);
+                }}
               />
             )}
           </BotSettingsSection>
@@ -482,6 +495,18 @@ export function BotSettingsSheet({
                 )
               }
             />
+            {canDelete ? (
+              <BotSettingsLinkRow
+                icon={<Trash2Icon className="text-destructive-foreground" />}
+                label={
+                  <span className="text-destructive-foreground">
+                    <T>Delete bot</T>
+                  </span>
+                }
+                navigates={false}
+                onClick={() => void deleteBot(bot)}
+              />
+            ) : null}
           </BotSettingsSection>
         </div>
       </ScrollArea>

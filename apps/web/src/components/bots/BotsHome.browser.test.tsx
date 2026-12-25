@@ -8,6 +8,7 @@ import { SidebarProvider } from "../ui/sidebar";
 import { BotsHome } from "./BotsHome";
 
 vi.mock("~/state/entities", () => ({
+  useProjects: () => [],
   useQuietThreadShells: () => [],
 }));
 vi.mock("~/state/use-atom-command", () => ({

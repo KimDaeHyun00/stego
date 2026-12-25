@@ -131,6 +131,7 @@ describe("V2 preview upgrade", () => {
         [150, "BotSwarmRoutes"],
         [151, "LiveSwarms"],
         [152, "BotTree"],
+        [153, "BotDeletion"],
         [154, "BotLearning"],
       ]);
       assert.deepStrictEqual(yield* runMigrations(), []);

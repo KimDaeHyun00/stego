@@ -4,7 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 /** Bot homes live under the server state directory, keyed by the filesystem-safe bot id. */
-const botHomeDir = (baseDir: string, bot: Bot, path: Path.Path): string =>
+export const botHomeDir = (baseDir: string, bot: Bot, path: Path.Path): string =>
   path.join(baseDir, "bots", bot.id.replaceAll(":", "-"));
 
 export const botFileName = { soul: "SOUL.md", memory: "MEMORY.md" } as const;

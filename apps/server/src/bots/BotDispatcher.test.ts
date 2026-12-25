@@ -83,6 +83,7 @@ function makeTestLayer(input: {
   readonly modeSets?: Ref.Ref<
     ReadonlyArray<{ readonly threadId: string; readonly runtimeMode: string }>
   >;
+  readonly deletions?: Ref.Ref<ReadonlyArray<ThreadId>>;
   readonly guardrailLayer?: Layer.Layer<BotGuardrailService.BotGuardrailService>;
 }) {
   const shellMode = { current: "full-access" };
@@ -171,6 +172,9 @@ function makeTestLayer(input: {
                 { threadId: command.threadId, runtimeMode: command.runtimeMode },
               ]);
             }
+          }
+          if (command.type === "thread.delete" && input.deletions !== undefined) {
+            yield* Ref.update(input.deletions, (current) => [...current, command.threadId]);
           }
           return {} as never;
         }),
@@ -1813,6 +1817,99 @@ it.effect("a cancelled delegated task still owes its report", () =>
       const report = masterTasks.find((task) => task.reportForTaskId !== undefined);
       assert.ok(report !== undefined);
       assert.include(report.prompt, "cancelled");
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a deleted bot loses its threads, and whoever waits for its work hears so once", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const deletions = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
+    const now = "2026-01-01T00:00:00.000Z";
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      deletions,
+      terminalStatus: "completed",
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const sql = yield* SqlClient.SqlClient;
+      const captain = (yield* bots.create(yield* decodeCreate({ name: "Captain", projectId }))).bot;
+      const worker = (yield* bots.create(yield* decodeCreate({ name: "Worker", projectId }))).bot;
+      const sourceTaskId = BotTaskId.make("bot-task:delete-source");
+      yield* sql`
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: sourceTaskId,
+          bot_id: captain.id,
+          ordinal: 1,
+          prompt: "coordinate the factory",
+          status: "done",
+          created_at: now,
+          completed_at: now,
+        })}
+      `;
+      const { task } = yield* bots.delegateTask({
+        targetBotId: worker.id,
+        prompt: "build the login page",
+        kind: "task",
+        sourceBotId: captain.id,
+        sourceTaskId,
+      });
+      assert.strictEqual(task.status, "active");
+      yield* enqueue(bots, { botId: worker.id, prompt: "then the footer" });
+      for (const [id, botId, deletedAt] of [
+        [threadId, worker.id, null],
+        ["thread:gone", worker.id, now],
+        ["thread:captain", captain.id, null],
+      ] as const) {
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads ${sql.insert({
+            thread_id: id,
+            project_id: projectId,
+            title: id,
+            default_provider: "codex",
+            runtime_mode: "full-access",
+            interaction_mode: "default",
+            created_at: now,
+            updated_at: now,
+            deleted_at: deletedAt,
+            payload_json: JSON.stringify({ id, botId }),
+          })}
+        `;
+      }
+
+      yield* bots.delete({ id: worker.id });
+      assert.deepStrictEqual(yield* Ref.get(deletions), [threadId]);
+
+      // A turn that ends in the same moment changes nothing any more.
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(
+        (yield* bots.listTasks({ botId: worker.id })).tasks.map((row) => [row.id, row.status]),
+        [[task.id, "cancelled"]],
+      );
+      assert.strictEqual(
+        (yield* Ref.get(launches)).filter(({ botId }) => botId === worker.id).length,
+        1,
+      );
+      const reports = (yield* bots.listTasks({ botId: captain.id })).tasks.filter(
+        (row) => row.reportForTaskId !== undefined,
+      );
+      assert.deepStrictEqual(
+        reports.map((row) => row.reportForTaskId),
+        [task.id],
+      );
+      assert.include(reports[0]?.prompt, "cancelled");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -19,6 +19,8 @@ import {
   OrchestrationV2ProviderFailure,
   DEFAULT_BOT_PURPOSE,
   type BotCreateInput,
+  type BotDeleteInput,
+  type BotDeleteResult,
   type BotFileReadInput,
   type BotFileReadResult,
   type BotFileWriteInput,
@@ -39,6 +41,7 @@ import {
   type BotTaskRejectInput,
   type BotUpdateInput,
   ModelSelection,
+  type ProjectId,
 } from "@stego-dev/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -55,7 +58,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
-import { botFileName, ensureBotHomeFiles } from "./botHome.ts";
+import { botFileName, botHomeDir, ensureBotHomeFiles } from "./botHome.ts";
 import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
 import { summarizeBotUsageBoard, type BoardTaskRow, type BoardTurnRow } from "./botUsageBoard.ts";
 import { attributeTurnsToTasks, type TaskUsageTurnRow } from "./botTaskUsage.ts";
@@ -99,6 +102,18 @@ export class BotService extends Context.Service<
     readonly subscribe: () => Stream.Stream<BotSubscriptionSnapshot, BotError>;
     readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
+    /**
+     * Takes the bot out of every list, then ends its work and clears away its threads, tasks and
+     * home. A live swarm refuses it; the finished ones it led are the caller's to remove, because
+     * their service stands above this one.
+     */
+    readonly delete: (
+      input: BotDeleteInput,
+    ) => Effect.Effect<
+      BotDeleteResult,
+      BotError,
+      FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
+    >;
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
     /**
      * Per-bot burn. The caller reads the pricing snapshot itself (the usage service sits outside
@@ -457,6 +472,7 @@ const make = Effect.gen(function* () {
         archived_at
       FROM bots
       WHERE bot_id = ${id}
+        AND deleted_at IS NULL
     `.pipe(
       NodeSqliteClient.readOnly,
       Effect.mapError((cause) => botError("Could not load bot.", { botId: id, cause })),
@@ -495,6 +511,7 @@ const make = Effect.gen(function* () {
         updated_at,
         archived_at
       FROM bots
+      WHERE deleted_at IS NULL
       -- A roster reads as a team: first hired first, and the order never moves under the pointer.
       ORDER BY created_at ASC, bot_id ASC
     `.pipe(
@@ -521,11 +538,43 @@ const make = Effect.gen(function* () {
           RETURNING bot_id
         `;
 
+  // A captain that leaves its team hands it to whoever has been there longest, because the master
+  // reaches a project only through its captain.
+  const handSeatOver = (projectId: ProjectId, now: string) =>
+    sql<{ readonly bot_id: string }>`
+      UPDATE bots
+      SET role = 'master', updated_at = ${now}
+      WHERE bot_id = (
+        SELECT bot_id
+        FROM bots
+        WHERE project_id = ${projectId}
+          AND role = 'teammate'
+          AND archived_at IS NULL
+        ORDER BY created_at ASC, bot_id ASC
+        LIMIT 1
+      )
+      RETURNING bot_id
+    `;
+
   const scratchProjectId = managedFolders.ensureScratchProject.pipe(
     Effect.map(({ projectId }) => projectId),
     // Scratch errors are built for the user, so their messages carry through.
     Effect.mapError((cause) => botError(cause.message, { cause })),
   );
+
+  /** Whether the bot in `bots b` leads a live swarm or works in one. */
+  const inLiveSwarm = sql`
+    EXISTS (
+      SELECT 1
+      FROM live_swarms swarm
+      LEFT JOIN live_swarm_rows member
+        ON member.swarm_id = swarm.swarm_id
+        AND member.kind = 'member'
+        AND json_extract(member.payload_json, '$.state') IS NOT 'retired'
+      WHERE swarm.status IN ('planning', 'awaiting_approval', 'running')
+        AND b.bot_id IN (swarm.bot_id, json_extract(member.payload_json, '$.botId'))
+    )
+  `;
 
   // What a bot has to finish belongs to the project it is in: its own turns, whatever it handed
   // on, however far down, a bot it asked the owner for, and a swarm it is part of.
@@ -559,16 +608,7 @@ const make = Effect.gen(function* () {
             JOIN bot_tasks t ON t.task_id = unfinished.task_id
             WHERE t.bot_id = b.bot_id
           )
-          OR EXISTS (
-            SELECT 1
-            FROM live_swarms swarm
-            LEFT JOIN live_swarm_rows member
-              ON member.swarm_id = swarm.swarm_id
-              AND member.kind = 'member'
-              AND json_extract(member.payload_json, '$.state') IS NOT 'retired'
-            WHERE swarm.status IN ('planning', 'awaiting_approval', 'running')
-              AND b.bot_id IN (swarm.bot_id, json_extract(member.payload_json, '$.botId'))
-          )
+          OR ${inLiveSwarm}
         )
       LIMIT 1
     `.pipe(
@@ -778,11 +818,11 @@ const make = Effect.gen(function* () {
       updatedAt: now,
       archivedAt,
     };
-    const { alsoMoved, rows } = yield* sql
+    const alsoMoved = yield* sql
       .withTransaction(
         Effect.gen(function* () {
           const [stoodUp] = bot.archivedAt === null ? yield* clearSeat(bot, now) : [];
-          const rows = yield* sql<{ readonly bot_id: string }>`
+          const rows = yield* sql`
           UPDATE bots
           SET name = ${bot.name},
               purpose = ${bot.purpose},
@@ -800,45 +840,33 @@ const make = Effect.gen(function* () {
               updated_at = ${bot.updatedAt},
               archived_at = ${bot.archivedAt}
           WHERE bot_id = ${bot.id}
+            AND deleted_at IS NULL
           RETURNING bot_id
         `;
+          // The bot was deleted between the read and the write, so nobody makes room for it.
+          if (rows.length === 0) return yield* botError("Bot not found.", { botId: bot.id });
           // An archived bot had no place that somebody could take over.
-          if (existing.archivedAt !== null) return { alsoMoved: stoodUp, rows };
+          if (existing.archivedAt !== null) return stoodUp;
           if (stoodUp !== undefined) {
             yield* sql`
               UPDATE bots
               SET role = ${existing.role}, project_id = ${existing.projectId}
               WHERE bot_id = ${stoodUp.bot_id}
             `;
-            return { alsoMoved: stoodUp, rows };
+            return stoodUp;
           }
-          if (existing.role !== "master" || !(moves || role === "chief")) {
-            return { alsoMoved: undefined, rows };
-          }
-          // A captain that leaves its team hands it to whoever has been there longest, because the
-          // master reaches a project only through its captain.
-          const [next] = yield* sql<{ readonly bot_id: string }>`
-            UPDATE bots
-            SET role = 'master', updated_at = ${now}
-            WHERE bot_id = (
-              SELECT bot_id
-              FROM bots
-              WHERE project_id = ${existing.projectId}
-                AND role = 'teammate'
-                AND archived_at IS NULL
-              ORDER BY created_at ASC, bot_id ASC
-              LIMIT 1
-            )
-            RETURNING bot_id
-          `;
-          return { alsoMoved: next, rows };
+          const leaves = moves || role === "chief" || bot.archivedAt !== null;
+          if (existing.role !== "master" || !leaves) return undefined;
+          return (yield* handSeatOver(existing.projectId, now))[0];
         }),
       )
-      .pipe(Effect.mapError((cause) => botError("Could not save bot.", { botId: bot.id, cause })));
-    if (rows.length === 0) {
-      // The bot was deleted between the read and the write.
-      return yield* botError("Bot not found.", { botId: bot.id });
-    }
+      .pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "BotError"
+            ? cause
+            : botError("Could not save bot.", { botId: bot.id, cause }),
+        ),
+      );
     // A restored bot has a queue to go on with. An archived one leaves work undone, and whoever
     // waits for it hears so now.
     if ((existing.archivedAt === null) !== (bot.archivedAt === null)) {
@@ -851,6 +879,88 @@ const make = Effect.gen(function* () {
         ? {}
         : { alsoMoved: yield* loadBot(BotId.make(alsoMoved.bot_id)) }),
     } satisfies BotMutationResult;
+  });
+
+  const deleteBot: BotService["Service"]["delete"] = Effect.fn("BotService.delete")(function* ({
+    id,
+  }) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const now = yield* isoNow;
+    const { bot, alsoMoved } = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const bot = yield* loadBot(id);
+          const busy =
+            yield* sql`SELECT b.bot_id FROM bots b WHERE b.bot_id = ${id} AND ${inLiveSwarm}`;
+          if (busy.length > 0) {
+            return yield* botError("Stop the swarm first.", { botId: id, reason: "busy" });
+          }
+          yield* sql`
+            UPDATE bots
+            SET archived_at = COALESCE(archived_at, ${now}),
+                deleted_at = ${now},
+                look_around_next_run_at = NULL,
+                updated_at = ${now}
+            WHERE bot_id = ${id}
+          `;
+          yield* sql`
+            UPDATE bot_tasks
+            SET status = 'cancelled',
+                outcome = 'cancelled',
+                completed_at = ${now}
+            WHERE bot_id = ${id}
+              AND status NOT IN ('done', 'failed', 'cancelled')
+          `;
+          yield* sql`DELETE FROM bot_routines WHERE bot_id = ${id}`;
+          yield* sql`DELETE FROM bot_suggestions WHERE bot_id = ${id}`;
+          yield* sql`DELETE FROM bot_files WHERE bot_id = ${id}`;
+          const [next] =
+            bot.role === "master" && bot.archivedAt === null
+              ? yield* handSeatOver(bot.projectId, now)
+              : [];
+          return { bot, alsoMoved: next && (yield* loadBot(BotId.make(next.bot_id))) };
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "BotError"
+            ? cause
+            : botError("Could not delete bot.", { botId: id, cause }),
+        ),
+      );
+    yield* changeEvents.notify;
+    // The bot is gone from here on, so whatever cannot be cleared away is only logged.
+    const clear = <E, R>(effect: Effect.Effect<unknown, E, R>) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("a deleted bot left something behind", { botId: id, cause }),
+        ),
+      );
+    // Whoever waits for its work hears now that nothing comes of it.
+    yield* clear(dispatcher.wake(id));
+    yield* clear(dispatcher.deleteThreads(id));
+    yield* clear(sql`
+      DELETE FROM bot_task_inputs
+      WHERE task_id IN (SELECT task_id FROM bot_tasks WHERE bot_id = ${id})
+    `);
+    // Work it was handed or handed on stays: other bots' reports and chats still refer to it.
+    yield* clear(sql`
+      DELETE FROM bot_tasks
+      WHERE bot_id = ${id}
+        AND delegated_by_task_id IS NULL
+        AND continues_task_id IS NULL
+        AND report_for_task_id IS NULL
+        AND task_id NOT IN (
+          SELECT delegated_by_task_id FROM bot_tasks WHERE delegated_by_task_id IS NOT NULL
+        )
+    `);
+    yield* clear(
+      fileSystem.remove(botHomeDir(baseDir, bot, path), { recursive: true, force: true }),
+    );
+    yield* changeEvents.notify;
+    return { id, ...(alsoMoved === undefined ? {} : { alsoMoved }) } satisfies BotDeleteResult;
   });
 
   const listTasks: BotService["Service"]["listTasks"] = Effect.fn("BotService.listTasks")(
@@ -1992,6 +2102,7 @@ const make = Effect.gen(function* () {
     usageBoard,
     create,
     update,
+    delete: deleteBot,
     listTasks,
     enqueueTask,
     decideSuggestion,

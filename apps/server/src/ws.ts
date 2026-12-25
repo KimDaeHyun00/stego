@@ -3212,6 +3212,28 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.id": input.id }).pipe(
             Effect.andThen(bots.update(input)),
           ),
+        [WS_METHODS.botsDelete]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.id }).pipe(
+            Effect.andThen(bots.delete(input)),
+            Effect.tap(() =>
+              swarmStore.list.pipe(
+                Effect.map((led) => led.filter((swarm) => swarm.botId === input.id)),
+                Effect.flatMap(
+                  Effect.forEach(({ id }) => swarms.control({ swarmId: id, action: "delete" }), {
+                    discard: true,
+                  }),
+                ),
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("a deleted bot left its swarms behind", {
+                    botId: input.id,
+                    cause,
+                  }),
+                ),
+              ),
+            ),
+            // A client that hangs up halfway must not leave the bot's turns running.
+            Effect.uninterruptible,
+          ),
         [WS_METHODS.botsTasksList]: (input) => bots.listTasks(input),
         [WS_METHODS.botsTasksEnqueue]: (input) =>
           Effect.annotateCurrentSpan({ "bot.id": input.botId }).pipe(

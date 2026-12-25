@@ -2765,6 +2765,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsUpdate,
       onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
     }),
+    deleteBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:delete",
+      tag: WS_METHODS.botsDelete,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
     enqueueBotTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:enqueue-task",
       tag: WS_METHODS.botsTasksEnqueue,

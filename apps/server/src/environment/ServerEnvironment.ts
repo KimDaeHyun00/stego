@@ -235,6 +235,7 @@ export const make = Effect.gen(function* () {
       liveSwarms: true,
       botChief: true,
       botPlaces: true,
+      botDelete: true,
       botLearning: true,
       accessTokenRenewal: true,
       questionAttachments: true,

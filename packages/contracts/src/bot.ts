@@ -584,6 +584,18 @@ export const BotMutationResult = Schema.Struct({
 });
 export type BotMutationResult = typeof BotMutationResult.Type;
 
+export const BotDeleteInput = Schema.Struct({
+  id: BotId,
+});
+export type BotDeleteInput = typeof BotDeleteInput.Type;
+
+export const BotDeleteResult = Schema.Struct({
+  id: BotId,
+  /** Who took over the team it led. */
+  alsoMoved: Schema.optionalKey(Bot),
+});
+export type BotDeleteResult = typeof BotDeleteResult.Type;
+
 export const BotTaskListInput = Schema.Struct({
   /** Present scopes the answer to one bot; absent answers every bot's tasks, for the sidebar roster. */
   botId: Schema.optional(BotId),
@@ -804,7 +816,7 @@ export class BotError extends Schema.TaggedError<BotError>()("BotError", {
   message: Schema.String,
   botId: Schema.optional(BotId),
   taskId: Schema.optional(BotTaskId),
-  /** `botId` has work to finish before it can leave its project. */
+  /** `botId` has work to finish before it can leave its project, or a swarm to stop before it can go. */
   reason: Schema.optional(Schema.Literal("busy")),
   cause: Schema.optional(Schema.Defect()),
 }) {}

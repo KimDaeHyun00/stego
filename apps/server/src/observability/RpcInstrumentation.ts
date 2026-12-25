@@ -141,6 +141,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.botsList]: "bots",
   [WS_METHODS.botsCreate]: "bots",
   [WS_METHODS.botsUpdate]: "bots",
+  [WS_METHODS.botsDelete]: "bots",
   [WS_METHODS.botsTasksList]: "bots",
   [WS_METHODS.botsTasksEnqueue]: "bots",
   [WS_METHODS.botsTasksCancel]: "bots",

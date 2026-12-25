@@ -250,6 +250,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   botChief: Schema.optionalKey(Schema.Boolean),
   /** `bots.update` changes a bot's project and seats a master; older servers ignore the project. */
   botPlaces: Schema.optionalKey(Schema.Boolean),
+  /** Answers `bots.delete`; older servers can only archive a bot. */
+  botDelete: Schema.optionalKey(Schema.Boolean),
   /** Bots propose what they keep, and owners decide, undo and edit skills; older servers do neither. */
   botLearning: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */

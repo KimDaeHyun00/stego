@@ -74,6 +74,8 @@ export class BotDispatcher extends Context.Service<
   {
     /** Claims or resumes at most one active task for this bot, then returns before the turn ends. */
     readonly wake: (botId: BotId) => Effect.Effect<void, BotError>;
+    /** Deletes every thread of a bot that is gone, which also ends the turn it is in. */
+    readonly deleteThreads: (botId: BotId) => Effect.Effect<void, BotError>;
     /** Test and shutdown hook: wait for every watcher this dispatcher started. */
     readonly drain: Effect.Effect<void>;
   }
@@ -1729,6 +1731,41 @@ const make = Effect.gen(function* () {
     return yield* inBotOrder(botId, processBot(botId));
   });
 
+  const deleteThreads: BotDispatcher["Service"]["deleteThreads"] = Effect.fn(
+    "BotDispatcher.deleteThreads",
+  )(
+    function* (botId) {
+      const rows = yield* sql<{ readonly thread_id: string }>`
+        SELECT thread_id
+        FROM orchestration_v2_projection_threads
+        WHERE json_extract(payload_json, '$.botId') = ${botId}
+          AND deleted_at IS NULL
+      `.pipe(
+        NodeSqliteClient.readOnly,
+        Effect.mapError((cause) => botError("Could not load the bot's threads.", { botId, cause })),
+      );
+      yield* Effect.forEach(
+        rows,
+        ({ thread_id: threadId }) =>
+          random.uuidV4().pipe(
+            Effect.flatMap((id) =>
+              threadManagement.dispatch({
+                type: "thread.delete",
+                commandId: CommandId.make(`bot-delete:${id}`),
+                threadId: ThreadId.make(threadId),
+              }),
+            ),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("bot thread could not be deleted", { botId, threadId, cause }),
+            ),
+          ),
+        { concurrency: 4, discard: true },
+      );
+    },
+    // A turn that is just being launched has its thread once its place in the order is over.
+    (effect, botId) => inBotOrder(botId, effect),
+  );
+
   // Finished work once kept its receipt and dropped the answer around it. The run that did the
   // work still has those words, so a row without an answer takes them from there.
   const restoreAnswers = Effect.fn("BotDispatcher.restoreAnswers")(function* () {
@@ -1794,6 +1831,7 @@ const make = Effect.gen(function* () {
 
   return BotDispatcher.of({
     wake,
+    deleteThreads,
     drain: FiberSet.awaitEmpty(watcherFibers),
   });
 });
