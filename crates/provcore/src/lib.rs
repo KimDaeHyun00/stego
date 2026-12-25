@@ -77,3 +77,37 @@ impl ProviderMode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn framing_is_invariant_at_every_byte_boundary() {
+        fn collect(mut mode: ProviderMode, input: &[u8], split: usize) -> Vec<ProvEvent> {
+            let mut out = mode.feed(&input[..split], 0.0);
+            out.extend(mode.feed(b"", 0.0));
+            out.extend(mode.feed(&input[split..], 0.0));
+            out.extend(mode.eof(0.0));
+            out.into_iter().flat_map(|batch| batch.events).collect()
+        }
+
+        let json = "{\"id\":1,\"result\":\"\u{d55c}\"}\r\n{\"id\":2,\"result\":true}\n{\"id\":3,\"result\":0}";
+        let mixed = "one\r\ntwo\rthree\n\r\nfour\r";
+        type Case = (fn() -> ProviderMode, &'static str);
+        let cases: [Case; 2] = [
+            (|| ProviderMode::codex(Default::default()), json),
+            (|| ProviderMode::claude(Default::default()), mixed),
+        ];
+        for (make, input) in cases {
+            let expected = collect(make(), input.as_bytes(), 0);
+            for split in 1..=input.len() {
+                assert_eq!(
+                    collect(make(), input.as_bytes(), split),
+                    expected,
+                    "split at {split}"
+                );
+            }
+        }
+    }
+}

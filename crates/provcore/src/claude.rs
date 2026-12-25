@@ -136,29 +136,13 @@ impl ClaudeReducerSession {
         if matches!(self.state, SessionState::Terminated) {
             return Vec::new();
         }
-        for &byte in bytes {
-            if self.skip_lf_after_cr {
-                self.skip_lf_after_cr = false;
-                if byte == b'\n' {
-                    continue;
-                }
-            }
-            match byte {
-                b'\r' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.process_line(&line, now_ms, &mut wire);
-                    self.skip_lf_after_cr = true;
-                }
-                b'\n' => {
-                    let line = std::mem::take(&mut self.line_bytes);
-                    self.process_line(&line, now_ms, &mut wire);
-                }
-                _ => self.line_bytes.push(byte),
-            }
-            if matches!(self.state, SessionState::Terminated) {
-                break;
-            }
-        }
+        let mut pending = std::mem::take(&mut self.line_bytes);
+        let mut skip_lf = self.skip_lf_after_cr;
+        crate::core::feed_readline(bytes, &mut pending, &mut skip_lf, |line| {
+            self.process_line(line, now_ms, &mut wire);
+        });
+        self.line_bytes = pending;
+        self.skip_lf_after_cr = skip_lf;
         wire.finish(&self.config)
     }
 
@@ -644,6 +628,11 @@ impl WireOut {
                     batch_bytes = 0;
                 }
                 let remaining = byte_cap - batch_bytes;
+                if offset == 0 && segment.len() <= remaining {
+                    batch_bytes += segment.len();
+                    events.push(ProvEvent::WireBytes { bytes: segment });
+                    break;
+                }
                 let take = remaining.min(segment.len() - offset).max(1);
                 events.push(ProvEvent::WireBytes {
                     bytes: segment[offset..offset + take].to_vec(),

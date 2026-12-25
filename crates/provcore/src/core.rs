@@ -114,6 +114,39 @@ impl Batch {
     }
 }
 
+/// Only a line spanning input chunks needs an owned buffer.
+pub(crate) fn complete_line<'a>(
+    pending: &mut Vec<u8>,
+    fragment: &'a [u8],
+) -> std::borrow::Cow<'a, [u8]> {
+    if pending.is_empty() {
+        return std::borrow::Cow::Borrowed(fragment);
+    }
+    pending.extend_from_slice(fragment);
+    std::borrow::Cow::Owned(std::mem::take(pending))
+}
+
+/// Node readline emits CR immediately and absorbs one following LF, even across reads.
+pub(crate) fn feed_readline(
+    mut input: &[u8],
+    pending: &mut Vec<u8>,
+    skip_lf: &mut bool,
+    mut emit: impl FnMut(&[u8]),
+) {
+    while !input.is_empty() {
+        if std::mem::take(skip_lf) && input[0] == b'\n' {
+            input = &input[1..];
+        }
+        let Some(end) = memchr::memchr2(b'\r', b'\n', input) else {
+            pending.extend_from_slice(input);
+            return;
+        };
+        emit(&complete_line(pending, &input[..end]));
+        *skip_lf = input[end] == b'\r';
+        input = &input[end + 1..];
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Framing state machine (protocol.ts:454-530 replicated in byte space)
 // ---------------------------------------------------------------------------
@@ -196,7 +229,7 @@ impl CodexSession {
         let mut start = 0usize;
         while start < bytes.len() {
             let window = &bytes[start..];
-            let newline = window.iter().position(|b| *b == b'\n');
+            let newline = memchr::memchr(b'\n', window);
             let fragment = match newline {
                 Some(pos) => &window[..pos],
                 None => window,
@@ -205,10 +238,11 @@ impl CodexSession {
             // line byte length. Because lossy replacement never shrinks the byte
             // count, exceeding the cap in raw bytes guarantees termination.
             let projected = self.line_bytes.len() as u64 + fragment.len() as u64;
-            self.line_bytes.extend_from_slice(fragment);
             if newline.is_none() {
                 if projected > self.config.max_message_bytes {
                     self.terminate_transport(&mut out);
+                } else {
+                    self.line_bytes.extend_from_slice(fragment);
                 }
                 break;
             }
@@ -216,7 +250,7 @@ impl CodexSession {
                 self.terminate_transport(&mut out);
                 break;
             }
-            let line_raw = std::mem::take(&mut self.line_bytes);
+            let line_raw = complete_line(&mut self.line_bytes, fragment);
             self.process_line_bytes(&line_raw, now_ms, &mut out);
             if matches!(self.state, SessionState::Terminated) {
                 break;
