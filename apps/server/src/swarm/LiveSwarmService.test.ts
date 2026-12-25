@@ -224,7 +224,14 @@ const makeEngine = Effect.gen(function* () {
     } as never),
     Layer.mock(BotKnowledge.BotKnowledge)({
       open: () =>
-        Effect.succeed({ homeDir: "/stego/home", soul: "", memory: "", skills: [], declined: [] }),
+        Effect.succeed({
+          homeDir: "/stego/home",
+          soul: "",
+          memory: "",
+          skills: [],
+          declined: [],
+          needsSoul: false,
+        }),
     }),
     FileSystem.layerNoop({}),
     NodePlatformCrypto.layer,

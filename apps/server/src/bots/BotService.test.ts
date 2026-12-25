@@ -68,11 +68,7 @@ const dependenciesOn = (persistenceLayer: typeof SqlitePersistence.layerMemory) 
 const serviceLayerOn = (persistenceLayer: typeof SqlitePersistence.layerMemory) => {
   const dependencies = dependenciesOn(persistenceLayer);
   return Layer.mergeAll(
-    BotService.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(dependencies, BotKnowledge.layer.pipe(Layer.provide(dependencies))),
-      ),
-    ),
+    BotService.layer.pipe(Layer.provideMerge(BotKnowledge.layer), Layer.provide(dependencies)),
     persistenceLayer,
   );
 };
@@ -1613,6 +1609,26 @@ it.effect("a skill is learned, improved and forgotten with the owner's yes", () 
     assert.isTrue(Exit.isFailure(yield* Effect.exit(disk("skills/release/SKILL.md"))));
     const gone = service.readFile({ id: bot.id, file: "skill", skill: "release" });
     assert.isTrue(Exit.isFailure(yield* Effect.exit(gone)));
+  }).pipe(Effect.provide(archivistLayer)),
+);
+
+it.effect("a bot is told to propose a SOUL.md until its owner was asked about one", () =>
+  Effect.gen(function* () {
+    const { service, bot, learn, look, read } = yield* makeArchivist;
+    const knowledge = yield* BotKnowledge.BotKnowledge;
+    const needsSoul = Effect.map(knowledge.open(bot), (home) => home.needsSoul);
+    const starter = yield* read("soul");
+    assert.isTrue(yield* needsSoul);
+    const text = "# Archivist\n\nYou are an expert for archives.\n";
+    assert.strictEqual(yield* learn("sort", { target: "soul", text }), "waiting_for_owner");
+    assert.isFalse(yield* needsSoul);
+    const { id } = (yield* look).suggestions[0]!;
+    yield* service.decideSuggestion("started", { id });
+    // The whole text takes the place of the starter, and taken back it leaves the starter again.
+    assert.strictEqual(yield* read("soul"), text);
+    yield* service.decideSuggestion("dismissed", { id });
+    assert.strictEqual(yield* read("soul"), starter);
+    assert.isFalse(yield* needsSoul);
   }).pipe(Effect.provide(archivistLayer)),
 );
 

@@ -414,6 +414,7 @@ it.effect("enqueue launches a bot thread and completion advances the queue into 
       assert.include(firstInput, "Review the repository carefully");
       // A new SOUL.md only repeats the purpose, and a new MEMORY.md holds nothing.
       assert.notInclude(firstInput, "## Your character");
+      assert.include(firstInput, "You have no SOUL.md yet");
       assert.include(firstInput, "first task");
 
       yield* Deferred.succeed(finishRuns, undefined);
@@ -1073,7 +1074,7 @@ it.effect("the preamble ranks what a bot keeps and speaks to whoever reads the a
     assert.notInclude(text, "bot_learn");
     const learns = renderBotPreamble({
       ...input,
-      learning: { declined: ['Always say "done"'], lookBack: true },
+      learning: { declined: ['Always say "done"'], needsSoul: false, lookBack: true },
     });
     assert.include(learns, 'in other words: "Always say \\"done\\""');
     assert.include(learns, "Look back over the conversation so far");

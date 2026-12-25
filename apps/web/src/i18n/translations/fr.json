@@ -9988,7 +9988,7 @@
   "22039ec2757b28f9": "Garder ma version",
   "07bc879ca74f86e8": "Le bot lit ceci quand le travail s’y prête.",
   "4a98db8e9cb7fede": "Le bot lit ceci avant chaque tour et peut aussi le modifier. Si le contenu a changé pendant que vous écriviez, vous choisissez la version à garder.",
-  "6b40db98d0d9e852": "Le bot lit ceci avant chaque tour et parle comme indiqué ici. Il suggère des modifications dans la discussion, et c’est vous qui décidez.",
+  "be7965b724b6a4c2": "Le bot lit ceci avant chaque tour, puis travaille et parle comme indiqué ici. Il suggère des modifications dans la discussion, et c’est vous qui décidez.",
   "7d1d56409d68b770": "Le bot lit ceci avant chaque tour. Il suggère des modifications dans la discussion, et c’est vous qui décidez.",
   "adb51f596c450a88": "Assistants",
   "c92657bb7f2293ff": "Approbation requise",

@@ -338,7 +338,7 @@ export function renderEvalPreamble(taskText: string): string {
     approvedPlan: null,
     teammates: [],
     provenance: { kind: "owner" },
-    learning: { declined: [], lookBack: false },
+    learning: { declined: [], needsSoul: false, lookBack: false },
   });
 }
 

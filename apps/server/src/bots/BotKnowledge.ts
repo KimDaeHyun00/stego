@@ -81,6 +81,8 @@ export class BotKnowledge extends Context.Service<
       BotHome & {
         /** Titles of what the owner turned down, the newest first. */
         readonly declined: ReadonlyArray<string>;
+        /** Whether it has no SOUL.md of its own, and its owner was not asked about one either. */
+        readonly needsSoul: boolean;
       },
       BotError
     >;
@@ -439,9 +441,11 @@ const make = Effect.gen(function* () {
         ORDER BY decided_at DESC, rowid DESC
         LIMIT 10
       `.pipe(NodeSqliteClient.readOnly);
+      const ownSoul = sameText(soul, soulSeed(bot)) ? "" : textForTurn(soul);
+      const asked = yield* changes(sql`bot_id = ${bot.id} AND status <> 'started'`);
       return {
         homeDir,
-        soul: sameText(soul, soulSeed(bot)) ? "" : textForTurn(soul),
+        soul: ownSoul,
         memory: sameText(memory, MEMORY_SEED) ? "" : textForTurn(memory),
         skills: [...texts].flatMap(([file, text]) => {
           const name = skillOfFile(file);
@@ -450,6 +454,13 @@ const make = Effect.gen(function* () {
             : [{ name, description: skillDescription(text), file: path.join(homeDir, file) }];
         }),
         declined: declined.map(({ title }) => title),
+        // A no to a text from outside is no answer to one of its own.
+        needsSoul:
+          ownSoul === "" &&
+          !asked.some(
+            ({ learn, status }) =>
+              learn.file === "soul" && (status === "pending" || learn.outside !== true),
+          ),
       };
     },
     (effect, bot) => effect.pipe(framed("Could not prepare bot home.", bot)),
@@ -528,7 +539,11 @@ const make = Effect.gen(function* () {
             if (find === undefined && text === undefined) {
               return yield* refusal(bot, "Give the new text in `text`.");
             }
-            next = yield* edited(current);
+            // A whole SOUL.md has its own heading and takes the place of the starter.
+            next =
+              target === "soul" && text?.startsWith("# ") && sameText(current, soulSeed(bot))
+                ? text
+                : yield* edited(current);
           } else if (current === "") {
             if (find !== undefined || description === undefined || text === undefined) {
               return yield* refusal(

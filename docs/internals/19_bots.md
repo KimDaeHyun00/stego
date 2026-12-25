@@ -127,6 +127,10 @@ never sees it. Teammates cannot call it, which is what keeps the depth at three.
   `soul`, where the agent reads it while it fills them in. A description on a schema that trims its text
   never reaches an agent, so these fields put it on the text before the trimming (`describedText`), and
   `advertisedJsonSchema.test.ts` checks that every field is described.
+- `BOT_SOUL_GUIDE` asks for an expert with rules that can be checked and proof before "done". The word
+  "expert" alone does not make a model better, so the rules are the part to keep when the guide changes.
+  A bot reads its SOUL.md in every turn. Without a condition on each costly step ("when a query changed,
+  ..."), a wording fix runs the whole programme.
 
 ## What a bot keeps
 
@@ -148,6 +152,10 @@ them only through `bot_learn`.
   with it. A SOUL.md that says more than the bot's name and purpose becomes a question, because no model
   had read it before. It is marked `learn.earlier`: its owner may have typed it in an earlier version, so
   the card does not call it a change from outside.
+- A bot its owner made by hand has no SOUL.md beyond the starter with its name and purpose. Its preamble
+  tells it to propose a whole one by the same `BOT_SOUL_GUIDE` (`needsSoul`), until its owner has one in
+  front of them or has refused one. A text that starts with a heading of its own takes the place of the
+  starter; anything shorter is added below it.
 - A copy of a bot (`copyOf`) starts with the approved files of the original, its permission mode and its
   gates. Memory comes too, as in Hermes' `profile create --clone`: it is part of who the bot is. The
   original is reconciled before the transaction that copies it, because a rollback would take back the

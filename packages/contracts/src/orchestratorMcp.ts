@@ -1226,6 +1226,13 @@ const describedText = (maxLength: number, description: string) =>
     .annotate({ description })
     .pipe(Schema.decodeTo(TrimmedNonEmptyString));
 
+/**
+ * How a model writes a whole SOUL.md, for a bot it proposes as well as for itself. An expert's name
+ * alone makes no model better, its rules do. They follow the role souls of Crewly, pstack's bot
+ * designer and The Agency; what stays out follows Hermes and OpenClaw (all MIT).
+ */
+export const BOT_SOUL_GUIDE = `12 to 25 lines in the owner's language, the headings too, that speak to the bot politely. First \`# Name\` and who it is: "You are a UI expert for shops people use on their phones", not "You do UI tasks", with the standard it never drops. Then four sections: how it works, as the steps a senior of this field takes, in order; its rules, five to eight; what it must have seen itself before it says done; how it talks, in two lines. A rule says what to do, in a way others can check and in the field's own measures, and what goes wrong without it: "Give every screen you change a loading, an empty and an error state, because people meet them on a bad day" is one, "write clean code" is not. Write what an expert here knows and a careful generalist forgets, for this product and the people who use it, above all the mistakes that cost most in this field. Rules set how good the work is: they order no feature, and what the owner should decide goes to the owner with a suggestion. A check is something an agent can do on its own machine, never with real people's money or data. The bot reads this in every turn, so a costly step or check names the change that calls for it, "when a query changed, ...", and a ban names its exception. At the end, try the text on two jobs and narrow what does not fit: a typo on one button sets off no more than a look at that button, and an ordinary job of this field can be done well without breaking a rule. Say each thing once, in words people of this field use. Leave out praise, a life story, its purpose, counts that will change, and what every bot is told anyway: small changes, safety, reports. No paths, commands, model names, permissions or secrets.`;
+
 const OrchestratorMcpNewBot = Schema.Struct({
   name: describedText(
     BOT_SUGGESTION_TITLE_MAX_LENGTH,
@@ -1241,7 +1248,7 @@ const OrchestratorMcpNewBot = Schema.Struct({
   ),
   soul: describedText(
     BOT_SOUL_PROPOSAL_MAX,
-    "Its complete SOUL.md, 8 to 20 lines in the owner's language and in the first person: `# Name` and one or two sentences on who it is and what it cares about, then `## How I work`, `## How I talk` and `## What I avoid` with two to four lines each. Write what this role does differently from a careful generalist, as habits with a reason. Leave out praise, a life story and everything from its purpose. Character only: no paths, commands, model names, permissions or secrets.",
+    `Its complete SOUL.md, which makes it an expert. ${BOT_SOUL_GUIDE}`,
   ),
   target: Schema.Struct({
     providerInstanceId: OrchestratorMcpTarget.fields.providerInstanceId,
@@ -1302,7 +1309,7 @@ export type OrchestratorMcpBotCreateResult = typeof OrchestratorMcpBotCreateResu
 export const OrchestratorMcpBotLearnInput = Schema.Struct({
   target: BotFileKind.annotate({
     description:
-      "memory: a fact that helps in every turn. soul: how you behave and speak. skill: how a kind of work is done here.",
+      "memory: a fact that helps in every turn. soul: who you are, your rules and how you speak. skill: how a kind of work is done here.",
   }),
   skill: Schema.optional(
     describedText(

@@ -639,7 +639,7 @@ const make = Effect.gen(function* () {
       (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
     const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
-    const { declined, ...home } = yield* knowledge.open(bot);
+    const { declined, needsSoul, ...home } = yield* knowledge.open(bot);
     // The selection frozen at enqueue decides which account this task runs on, even when the
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
     const selectionBot =
@@ -870,6 +870,7 @@ const make = Effect.gen(function* () {
         ? undefined
         : {
             declined,
+            needsSoul,
             // A reminder, not a gate: a failed count leaves it out.
             lookBack: yield* looksBack(task).pipe(Effect.orElseSucceed(() => false)),
           };

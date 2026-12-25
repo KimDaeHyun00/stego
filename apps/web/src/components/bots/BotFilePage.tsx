@@ -285,8 +285,8 @@ export function BotFilePage({
           </T>
         ) : file === "soul" ? (
           <T>
-            The bot reads this before every turn and talks the way it says here. It suggests changes
-            in the chat, and you decide.
+            The bot reads this before every turn and works and talks the way it says here. It
+            suggests changes in the chat, and you decide.
           </T>
         ) : (
           <T>

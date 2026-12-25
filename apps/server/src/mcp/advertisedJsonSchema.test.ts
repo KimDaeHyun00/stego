@@ -116,7 +116,7 @@ it("tells the model how to fill in every field of a proposed bot", () => {
             name: told,
             projectId: told,
             purpose: told,
-            soul: { type: "string", description: expect.stringContaining("## What I avoid") },
+            soul: { type: "string", description: expect.stringContaining("You are a UI expert") },
             target: { type: "object", description: expect.stringContaining("nearly used up") },
             reason: told,
             runtimeMode: told,

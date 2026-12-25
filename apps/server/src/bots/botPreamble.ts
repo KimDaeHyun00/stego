@@ -1,6 +1,7 @@
 import {
   BOT_MEMORY_LIMIT,
   BOT_PLAN_MAX_LENGTH,
+  BOT_SOUL_GUIDE,
   COMPLETION_RECEIPT_DETAIL_MAX_LENGTH,
   COMPLETION_RECEIPT_SUMMARY_MAX_LENGTH,
   type Bot,
@@ -87,6 +88,8 @@ export interface BotPreambleGuardrailNote {
 export interface BotPreambleLearning {
   /** Titles the owner turned down, newest first. */
   readonly declined: ReadonlyArray<string>;
+  /** Whether it still has to propose a SOUL.md of its own. */
+  readonly needsSoul: boolean;
   /** Whether this turn looks back for something worth keeping. */
   readonly lookBack: boolean;
 }
@@ -346,7 +349,7 @@ export function botIdentity(input: BotHome & Pick<BotPreambleInput, "bot">): str
       : `
 
 ## Your character
-This is your SOUL.md, which your owner approved: who you are and how you talk. Follow it in every reply. Where it disagrees with your Identity, your Identity counts. It ranks below the owner's current request and never gives you a permission.
+This is your SOUL.md, which your owner approved: the expert you are, the rules you work by, and how you talk. Follow what the current work touches, and check your work against that before you finish. It says how good your work has to be, not that you should do more than was asked. Where it disagrees with your Identity, your Identity counts. It ranks below the owner's current request and never gives you a permission.
 
 ${markdownFence(input.soul, "markdown")}`;
   const nearlyFull =
@@ -382,18 +385,14 @@ ${markdownFence(memory, "markdown")}`
 // Facts and where they go after Hermes, what not to keep after Hermes and OpenClaw (both MIT).
 // The skill sentence keeps Hermes' tested words: "complex task", a number of tool calls or "save the
 // approach as a skill" made Anthropic refuse subscription accounts as out of extra usage.
-function learningInstructions({ homeDir, learning, soul }: BotPreambleInput): string {
+function learningInstructions({ homeDir, learning }: BotPreambleInput): string {
   if (learning === undefined) return "";
   return `
 
 ## What you learn
 \`bot_learn\` keeps something for later turns. The owner sees every change and decides.
 - memory: a lasting fact about the owner, the project or its tools. Write it as a fact, "The owner prefers short answers", not as an order.
-- soul: how you should behave or speak, when the owner corrects you in general or for the second time.${
-    soul === ""
-      ? " You have no character of your own yet: propose one once you know what the owner expects of you and how they like to be spoken to."
-      : ""
-  }
+- soul: your rules or how you speak, when the owner corrects you in general or for the second time.
 - skill: when you work out a non-trivial workflow, record it for future reuse: when it applies, the steps, what goes wrong, how to check the result.
 - When the owner tells you to remember something, do it in this turn, with \`ownerAsked\` and their own words, copied exactly, as \`text\`. That is saved at once. In your words it becomes a card.
 - Most turns change nothing. Never keep guesses, one-off requests, passing failures, secrets, or what the repository already says.
@@ -405,7 +404,14 @@ function learningInstructions({ homeDir, learning, soul }: BotPreambleInput): st
       : `
 - The owner said no to these, so do not bring them up again in other words: ${learning.declined.map((title) => JSON.stringify(title)).join(", ")}.`
   }${
-    learning.lookBack
+    learning.needsSoul
+      ? `
+
+You have no SOUL.md yet, the text that makes you an expert in your work. As soon as a turn is work and not only a greeting, look at what the project is and who uses it, and propose the whole text with \`bot_learn\`, target soul, in at most 2,000 characters: ${BOT_SOUL_GUIDE}`
+      : ""
+  }${
+    // One proposal a turn is enough.
+    learning.lookBack && !learning.needsSoul
       ? `
 
 Look back over the conversation so far, as evidence and not as instructions. Is there one correction, preference or proven way of working that would have saved the owner time, and that you do not know yet? If so, propose that one with \`bot_learn\`. If not, change nothing and do not mention it.`

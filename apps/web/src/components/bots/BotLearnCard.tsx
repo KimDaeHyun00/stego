@@ -68,6 +68,10 @@ export function BotLearnCard({
     before === null && after !== null && skill !== undefined ? splitSkill(after, skill) : null;
   const proposed = newSkill?.steps ?? after ?? "";
   const about = newSkill?.about ?? "";
+  // A first SOUL.md takes the place of the starter, which only has the bot's name and its purpose.
+  const isNew =
+    before === null ||
+    (learn.file === "soul" && before.replace(/^# .*\n+/, "").trim() === bot.purpose.trim());
   const text = edited?.trim();
   const busy = !canDecide || deciding !== null;
 
@@ -138,7 +142,7 @@ export function BotLearnCard({
         <div className="mt-2 rounded-md bg-muted/50">
           <ScrollArea scrollFade className="peer/text h-auto max-h-[min(15rem,40dvh)]">
             <div className="py-2 text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/85">
-              {before === null ? (
+              {isNew ? (
                 <>
                   {about === "" ? null : (
                     <p className="px-3 pb-2 text-muted-foreground">

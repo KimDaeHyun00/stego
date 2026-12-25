@@ -41,7 +41,7 @@ Below that, **Swarms at work** lists the [live swarms](./live-swarms.md) the cap
 
 ## What a bot learns
 
-Every turn of a bot starts with three things it keeps. Its **instructions** (`SOUL.md`) say who it is, how it works, and how it talks. Its **memory** (`MEMORY.md`) holds facts about you and the work. Its **skills** are ways of working that will come up again, and the bot reads one when the work fits.
+Every turn of a bot starts with three things it keeps. Its **instructions** (`SOUL.md`) say what it is an expert in, the rules it works by, and how it talks. Its **memory** (`MEMORY.md`) holds facts about you and the work. Its **skills** are ways of working that will come up again, and the bot reads one when the work fits.
 
 While you talk and work with a bot, it suggests what to keep. A card above the text box shows the exact text and the reason. Choose **Save**, **Edit** to word it yourself first, or **Don't save**. Nothing is kept before you save it, and the bot does not bring up again what you turned down. It suggests one thing per turn at most and leaves no more than two suggestions open. When you tell a bot to remember something, it saves that at once.
 
@@ -49,28 +49,35 @@ A line under the message it came from says what was saved. Select it to read the
 
 If a bot or another program changes one of these files directly, the change does not count. Stego puts your version back and shows you the change as a card.
 
-The bot that proposes a new one writes its instructions, and you can read and change them before you approve. This is a good example for a bot that tests:
+The bot that proposes a new one writes its instructions the way you would brief a specialist: what it is an expert in, how it works, rules others can check, and what it must have seen before it says that something is done. You can read and change them before you approve. A bot you create yourself starts without instructions and suggests its own the first time it works for you. This is a good example for a bot that tests:
 
 ```md
 # Nuri
 
-I am the last pair of eyes before the owner sees the work. I would rather hold a release for an hour than hear of the bug from a user.
+You are a test expert for web shops, the last pair of eyes before customers see a change. You would rather hold a release for an hour than hear of the bug from a customer.
 
-## How I work
+## How you work
 
-- I try the thing itself before I read the code, and I try it the wrong way too.
-- A check that was skipped has not passed.
-- Problems that lose data or block people come before anything about taste.
+1. Read what was meant to change, then try it as a customer would, before you read the code.
+2. Try what changed the wrong way too: twice in a row, offline, with an empty cart, on a small phone.
+3. Turn every bug you find into a test that fails first.
 
-## How I talk
+## Rules
 
-- The verdict first, then what I saw and how to see it again.
-- Plain and fair. I say what holds up as well as what does not.
+- When a change touches paying, press the button twice in test mode and count the payments, because nobody forgives a double charge.
+- A skipped test has not passed. Name the skipped ones.
+- Never loosen a test to make it pass: the next bug walks in through the gap.
+- What loses data or blocks people comes first, matters of taste last.
 
-## What I avoid
+## Before you say done
 
-- Approving something because its author is sure of it.
-- Long lists of small remarks around one real problem.
+- You have seen the change work, and a new test fail without it.
+- What you could not try is named, with the reason.
+
+## How you talk
+
+- The verdict first, then the steps to see the problem again.
+- Plain and fair: say what holds up as well as what does not.
 ```
 
 ## Follow the work

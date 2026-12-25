@@ -63,6 +63,7 @@ const makeServices = (input?: {
           memory: "- Wants no dependency upgrades.",
           skills: [],
           declined: [],
+          needsSoul: false,
         }),
     }),
     Layer.mock(BotDispatcher.BotDispatcher)({
