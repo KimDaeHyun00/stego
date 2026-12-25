@@ -131,9 +131,9 @@ export const ko: Messages = {
         detail: "한도 시 자동 전환 · 자동 전환 체인 직접 설정",
       },
       {
-        name: "사이드바 통합 봇 & 말 한마디 /swarm",
-        body: "사이드바 상단에서 모든 봇의 상태를 한눈에 보고, 입력창에서 /swarm으로 병렬 멀티 에이전트를 바로 시작하세요. /grill-me, /plan, /review 내장 커맨드로 공식 CLI를 건드리지 않고 기획부터 리뷰까지 끝냅니다.",
-        detail: "사이드바 통합 봇 · /swarm · /grill-me · /plan · /review",
+        name: "사이드바 통합 봇 & 말 한마디 /stgswarm",
+        body: "사이드바 상단에서 모든 봇의 상태를 한눈에 보고, 입력창에서 /stgswarm으로 병렬 멀티 에이전트를 바로 시작하세요. /stggrill-me, /stgplan, /stgreview 내장 커맨드로 공식 CLI를 건드리지 않고 기획부터 리뷰까지 끝냅니다.",
+        detail: "사이드바 통합 봇 · /stgswarm · /stggrill-me · /stgplan · /stgreview",
       },
       {
         name: "사용 기록 분석",

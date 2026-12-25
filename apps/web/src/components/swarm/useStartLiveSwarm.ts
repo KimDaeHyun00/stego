@@ -44,7 +44,7 @@ export function useStartLiveSwarm(environmentId: EnvironmentId) {
   };
 }
 
-/** `/swarm` in a conversation with the master. Resolves to false when it could not start. */
+/** `/stgswarm` in a conversation with the master. Resolves to false when it could not start. */
 export function useSwarmFromChat({
   bot,
   environmentId,
@@ -62,7 +62,7 @@ export function useSwarmFromChat({
     const said = goal.trim();
     const problem =
       said === ""
-        ? gt`Add a goal after /swarm to start a swarm.`
+        ? gt`Add a goal after /stgswarm to start a swarm.`
         : bot.archivedAt !== null
           ? gt`This bot is archived. Unarchive it to hand the swarm work.`
           : !canStart

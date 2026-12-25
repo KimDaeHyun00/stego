@@ -34,6 +34,7 @@ import {
   setComposerDraftContext,
   useComposerDraftSelection,
 } from "../../state/use-composer-drafts";
+import { providerSlashCommands } from "@stego-dev/shared/stegoCommands";
 import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
 import {
   detectComposerTrigger,
@@ -52,7 +53,6 @@ import {
   getProviderSlashCommandsForSlashMenu,
   isProviderSkillUserInvocable,
   resolveProviderSkillsForCwd,
-  resolveProviderSlashCommandsForCwd,
 } from "@stego-dev/client-runtime/providerSkills";
 import {
   formatComposerModelMention,
@@ -122,7 +122,7 @@ export function buildComposerSlashCommandItems(
     readonly hasThread: boolean;
     readonly hasCompactableConversation?: boolean;
     readonly offersUsageLimits?: boolean;
-    /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
+    /** `/stgclear` replaces the provider's `/clear`, which would clear a session Stego still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
@@ -130,52 +130,44 @@ export function buildComposerSlashCommandItems(
   resolve: MessageResolver = m,
 ): ComposerCommandItem[] {
   const query = input.query.toLowerCase();
-  const items: ComposerCommandItem[] = "model".includes(query)
-    ? [
-        {
-          id: "cmd:model",
-          type: "slash-command",
-          command: "model",
-          label: "/model",
-          description: resolve(msg("Switch model")),
-        },
-      ]
-    : [];
-
-  // Providers expand commands only at the start of a message. T3 commands
-  // change local state and do not have this restriction, except `/clear`.
-  if (!input.atMessageStart) return items;
-  if (input.offersSideChat) {
-    for (const [command, description] of [
-      ["side", resolve(msg("Ask a side question in a new side chat"))],
-      ["btw", resolve(msg("Same as /side"))],
-    ] as const) {
-      if (!command.includes(query)) continue;
-      items.push({
-        id: `cmd:${command}`,
-        type: "slash-command",
-        command,
-        label: `/${command}`,
-        description,
-      });
-    }
-  }
-  if (input.offersFreshSession && "clear".includes(query)) {
-    items.push({
-      id: "cmd:clear",
+  const { atMessageStart } = input;
+  const items: ComposerCommandItem[] = [
+    { command: "model", description: resolve(msg("Switch model")) },
+    ...(atMessageStart && input.offersSideChat
+      ? [
+          { command: "side", description: resolve(msg("Ask a side question in a new side chat")) },
+          { command: "btw", description: resolve(msg("Same as /stgside")) },
+        ]
+      : []),
+    ...(atMessageStart && input.offersFreshSession
+      ? [{ command: "clear", description: resolve(msg("Start a fresh session")) }]
+      : []),
+    ...(atMessageStart && input.offersUsageLimits && input.hasThread
+      ? [
+          {
+            command: "usage-limits",
+            description: resolve(msg("Show this provider's usage limits")),
+          },
+        ]
+      : []),
+  ]
+    .filter(({ command }) => `stg${command}`.includes(query))
+    .map(({ command, description }) => ({
+      id: `cmd:${command}`,
       type: "slash-command",
-      command: "clear",
-      label: "/clear",
-      description: resolve(msg("Start a fresh session")),
-    });
-  }
+      command,
+      label: `/stg${command}`,
+      description,
+    }));
+
+  // Every command but the model picker works only at the start of a message.
+  if (!atMessageStart) return items;
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!command.name.toLowerCase().includes(query)) continue;
+    // Stego has its own rows for these; the provider's would bypass its picker or panel.
+    if (command.name === "model" || command.name === USAGE_LIMITS_COMMAND.name) continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
-    if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
-      continue;
-    }
     if (
       !input.hasThread &&
       input.selectedProviderStatus?.driver === "codex" &&
@@ -249,7 +241,7 @@ export function resolveComposerCommandSelection(input: {
   } else if (item.type === "skill") {
     replacement = `$${item.skill.name} `;
   } else if (item.type === "slash-command") {
-    replacement = `/${item.command} `;
+    replacement = `${item.label} `;
   } else if (item.type === "provider-slash-command") {
     replacement = `/${item.command.name} `;
   } else if (item.type === "model") {
@@ -274,7 +266,6 @@ export function useComposerCommandMenu({
   selectedProviderStatus,
   hasThread,
   hasCompactableConversation,
-  offersUsageLimits = false,
   enabled = true,
   onChangeDraftMessage,
   onUsageLimits,
@@ -300,15 +291,15 @@ export function useComposerCommandMenu({
   readonly selectedProviderStatus: ServerProvider | null;
   readonly hasThread: boolean;
   readonly hasCompactableConversation: boolean;
-  readonly offersUsageLimits?: boolean;
   readonly enabled?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
+  /** Opens the usage limits; absent where `/stgusage-limits` is unavailable. */
   readonly onUsageLimits?: () => void;
-  /** `/model` opens this picker instead of inserting text. */
+  /** `/stgmodel` opens this picker instead of inserting text. */
   readonly onOpenModelPicker: () => void;
   readonly modelOptions?: ReadonlyArray<ModelOption>;
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
-  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
+  /** Arms a fresh session for the next message; absent where `/stgclear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
 }) {
@@ -417,14 +408,18 @@ export function useComposerCommandMenu({
           atMessageStart: trigger.rangeStart === 0,
           hasThread,
           hasCompactableConversation,
-          offersUsageLimits,
+          offersUsageLimits: onUsageLimits !== undefined,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           selectedProviderStatus: selectedProviderStatus
             ? {
                 ...selectedProviderStatus,
                 slashCommands: getProviderSlashCommandsForSlashMenu(
-                  resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd),
+                  providerSlashCommands(
+                    modelProviders ?? [],
+                    selectedProviderInstanceId,
+                    projectCwd,
+                  ),
                   visibleSkills,
                 ),
               }
@@ -697,11 +692,7 @@ export function useComposerCommandMenu({
       clearTriggerThen(onFreshSession);
       return;
     }
-    if (
-      item.type === "provider-slash-command" &&
-      item.command.name === USAGE_LIMITS_COMMAND.name &&
-      onUsageLimits
-    ) {
+    if (item.type === "slash-command" && item.command === "usage-limits" && onUsageLimits) {
       clearTriggerThen(onUsageLimits);
       return;
     }

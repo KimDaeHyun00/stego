@@ -145,7 +145,7 @@ describe("composer menu arrows", () => {
             id: "model",
             type: "slash-command",
             command: "model",
-            label: "/model",
+            label: "/stgmodel",
             description: "",
           },
         ],

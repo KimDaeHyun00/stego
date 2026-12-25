@@ -73,7 +73,7 @@ test(
     await t3.open(parent);
     await screen.getByText("first fixture turn complete", { exact: false }).waitFor();
     const composer = screen.getByRole("textbox", "Message Main work");
-    const prompt = "/side What should we check?";
+    const prompt = "/stgside What should we check?";
     await composer.fill(prompt);
     await composer.press("Enter");
     const reply = await browser.evaluate(() => window.sideChatForkReply);

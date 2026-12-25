@@ -174,13 +174,13 @@ export function isSlashCommand(message: {
   return message.attachments.length === 0 && /^\/[\w:-]+(?:\s|$)/u.test(message.text.trim());
 }
 
-/** `/clear` as the whole message arms a fresh session instead of sending. */
+/** `/stgclear`, or `/clear`, as the whole message arms a fresh session instead of sending. */
 export function isClearComposerCommand(text: string): boolean {
-  return /^\/clear\s*$/i.test(text.trim());
+  return /^\/(?:stg)?clear\s*$/i.test(text.trim());
 }
 
-/** `/side [prompt]`, or its alias `/btw [prompt]`, as the whole message. */
+/** `/stgside [prompt]`, or its alias `/stgbtw [prompt]`, as the whole message. */
 export function parseSideChatCommand(text: string): { prompt: string } | null {
-  const match = /^\/(?:side|btw)(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
+  const match = /^\/stg(?:side|btw)(?=\s|$)[^\S\n]*([\s\S]*)$/i.exec(text.trim());
   return match ? { prompt: trimMessageText(match[1] ?? "") } : null;
 }

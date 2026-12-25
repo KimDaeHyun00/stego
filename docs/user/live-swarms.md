@@ -6,7 +6,7 @@ It works with any provider a bot can use and with several of them in one team. I
 
 ## Start a swarm
 
-- **In a chat**: type `/swarm` and the goal in the chat of a captain, or in the composer on the bots' home. Attached pictures and files go along.
+- **In a chat**: type `/stgswarm` and the goal in the chat of a captain, or in the composer on the bots' home. Attached pictures and files go along. `/swarm` without `stg` is a provider's own command, for example Antigravity's, and starts that provider's swarm instead.
 - **On the Swarm page** of a captain: **New swarm** → **Live team**. Here you can also set how many members work at once (6 unless you change it, 16 at most), and switch on **Check the plan first** so that nobody starts before you have seen the plan.
 - **In words**: ask the captain for a swarm, or say yes when it proposes one.
 

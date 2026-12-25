@@ -623,7 +623,7 @@ function EnvironmentHandoffRow({
   return <HandoffRow {...props} environmentId={environmentId} providers={providers} />;
 }
 
-/** Marks where `/clear` or an automation started a new provider session in this thread. */
+/** Marks where `/stgclear` or an automation started a new provider session in this thread. */
 export function FreshSessionRow() {
   const gt = useGT();
   return <TimelineSystemDivider label={gt`New session`} icon={EraserIcon} />;

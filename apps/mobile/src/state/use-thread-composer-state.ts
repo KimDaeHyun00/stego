@@ -541,12 +541,12 @@ export function useThreadComposerState(input: {
       );
       return;
     }
-    // A queued message stays in its thread, so saving `/side` would send it to main.
+    // A queued message stays in its thread, so saving `/stgside` would send it to main.
     if (parseSideChatCommand(text)) {
       Dialog.alert(
         m(msg("Queued message not updated")),
         m(
-          msg`A queued message can't move to a side chat. Remove ${{ side: "/side" }} or ${{ btw: "/btw" }} to save it.`,
+          msg`A queued message can't move to a side chat. Remove ${{ side: "/stgside" }} or ${{ btw: "/stgbtw" }} to save it.`,
         ),
       );
       return;
@@ -706,7 +706,7 @@ export function useThreadComposerState(input: {
       return null;
     }
 
-    // A redirect's text answers its approval, so `/side` there is that text, not the command.
+    // A redirect's text answers its approval, so `/stgside` there is that text, not the command.
     const sideChatCommand = beforeDispatch === undefined ? parseSideChatCommand(text) : null;
     if (sideChatCommand) {
       if (sideChatUnavailableReason !== null) {
@@ -718,7 +718,7 @@ export function useThreadComposerState(input: {
       ) {
         Dialog.alert(
           m(msg("Ask a side question")),
-          m(msg`Type the question after ${{ command: "/side" }}, then send it.`),
+          m(msg`Type the question after ${{ command: "/stgside" }}, then send it.`),
         );
       } else if (modelUnavailable) {
         alertModelUnavailable();
@@ -784,7 +784,7 @@ export function useThreadComposerState(input: {
       }
       return null;
     }
-    // A redirect's text answers its approval, so /clear there is that text, not the command.
+    // A redirect's text answers its approval, so /stgclear there is that text, not the command.
     if (
       beforeDispatch === undefined &&
       selectedEnvironmentRuntime?.serverConfig?.environment.capabilities.freshContext === true &&

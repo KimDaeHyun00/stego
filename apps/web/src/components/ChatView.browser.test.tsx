@@ -19,6 +19,7 @@ import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import {
+  CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
@@ -518,7 +519,7 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
   );
 });
 
-it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {
+it("/stgside sends the draft's attachments and context, and keeps them when it does not start", async () => {
   await page.viewport(1400, 900);
   const thread = threadWithHistory("side-attachments", 1);
   let holdFork = false;
@@ -553,11 +554,11 @@ it("/side sends the draft's attachments and context, and keeps them when it does
         new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
       );
     await expect.element(image).toBeVisible();
-    await insertText("/side what is this?");
+    await insertText("/stgside what is this?");
     await userEvent.keyboard("{Enter}");
     await expect.element(image).not.toBeInTheDocument();
   };
-  // The tab opens once the start finished; until then `/side` refuses another side chat.
+  // The tab opens once the start finished; until then `/stgside` refuses another side chat.
   const sideChatTabs = page.getByRole("button", { name: "Side chat", exact: true });
   const sentMessage = async (fields: Record<string, unknown>, openTabs: number) => {
     await vi.waitFor(() =>
@@ -584,7 +585,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   // A reply alone is enough to send.
   await page.getByRole("button", { name: "Reply to this response" }).first().click();
   await userEvent.click(editor);
-  await insertText("/side ");
+  await insertText("/stgside ");
   await userEvent.keyboard("{Enter}");
   await sentMessage(
     {
@@ -609,8 +610,61 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   await vi.waitFor(() =>
     expect((editor.element() as HTMLElement).innerText.split("\n").filter(Boolean)).toEqual([
       "next draft",
-      "/side what is this?",
+      "/stgside what is this?",
     ]),
+  );
+});
+
+it("sends a provider's command as typed, and renames a Stego one typed under its old name", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("slash-commands", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [{ ...CODEX_PROVIDER, slashCommands: [{ name: "plan" }, { name: "model" }] }],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const sentTexts = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "message.dispatch" ? [command.text] : [],
+    );
+
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  const optionIn = (group: string, command: string) =>
+    page.getByRole("group", { name: group, exact: true }).getByText(command, { exact: true });
+  await userEvent.click(editor);
+  await insertText("/");
+  await expect.element(optionIn("Stego", "/stgplan")).toBeVisible();
+  await expect.element(optionIn("Stego", "/stgmodel")).toBeInTheDocument();
+  await expect.element(optionIn("Codex", "/plan")).toBeInTheDocument();
+  await expect.element(page.getByText("/model", { exact: true })).not.toBeInTheDocument();
+
+  await insertText("plan the cache");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["/plan the cache"]));
+
+  await userEvent.click(editor);
+  await insertText("/review the cache");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(editor).toHaveTextContent("/stgreview the cache");
+  await expect
+    .element(page.getByText("/review is now /stgreview. Send again to run it."))
+    .toBeVisible();
+  expect(sentTexts()).toHaveLength(1);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(sentTexts()[1]).toMatch(/^\[Harness Mode: stgreview [\s\S]*the cache$/),
   );
 });
 

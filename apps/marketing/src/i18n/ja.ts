@@ -133,9 +133,9 @@ export const ja: Messages = {
         detail: "上限時の自動切替 · フォールバックチェーン設定",
       },
       {
-        name: "サイドバー統合ボット & ワンライン /swarm",
-        body: "スレッド一覧の上でボットの状態を一目で確認し、チャットから /swarm で並列スウォームを即開始。公式CLIを改変せず /grill-me・/plan・/review コマンドも内蔵しています。",
-        detail: "サイドバー統合ボット · /swarm · /grill-me · /plan · /review",
+        name: "サイドバー統合ボット & ワンライン /stgswarm",
+        body: "スレッド一覧の上でボットの状態を一目で確認し、チャットから /stgswarm で並列スウォームを即開始。公式CLIを改変せず /stggrill-me・/stgplan・/stgreview コマンドも内蔵しています。",
+        detail: "サイドバー統合ボット · /stgswarm · /stggrill-me · /stgplan · /stgreview",
       },
       {
         name: "使用履歴の分析",

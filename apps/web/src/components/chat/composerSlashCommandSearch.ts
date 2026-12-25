@@ -3,6 +3,7 @@ import {
   normalizeSearchQuery,
   scoreQueryMatch,
 } from "@stego-dev/shared/searchRanking";
+import { groupBy } from "effect/Array";
 
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { scoreProviderSkill } from "../../providerSkillSearch";
@@ -12,7 +13,7 @@ type SlashSearchItem = Extract<
   { type: "slash-command" | "provider-slash-command" | "skill" }
 >;
 
-/** Provider commands, `/side`, `/btw` and `/clear` work only at the message start. */
+/** Every command but the model picker works only at the message start. */
 export function slashCommandItemsForPromptPosition(
   items: ReadonlyArray<SlashSearchItem>,
   isAtPromptStart: boolean,
@@ -21,12 +22,7 @@ export function slashCommandItemsForPromptPosition(
     return [...items];
   }
   return items.filter(
-    (item) =>
-      item.type === "skill" ||
-      (item.type === "slash-command" &&
-        item.command !== "side" &&
-        item.command !== "btw" &&
-        item.command !== "clear"),
+    (item) => item.type === "skill" || (item.type === "slash-command" && item.command === "model"),
   );
 }
 
@@ -43,10 +39,8 @@ function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | n
     return "skill".startsWith(query) ? Number.MAX_SAFE_INTEGER : null;
   }
 
-  const primaryValue =
-    item.type === "slash-command"
-      ? item.command.toLowerCase()
-      : item.command.name.normalize("NFC").toLowerCase();
+  // By the name one types, so a provider's exact `/swarm` ranks above `/stgswarm`.
+  const primaryValue = item.label.slice(1).normalize("NFC").toLowerCase();
   const description = item.description.normalize("NFC").toLowerCase();
   const commandQuery = query.normalize("NFC");
 
@@ -115,5 +109,8 @@ export function searchSlashCommandItems(
     );
   }
 
-  return ranked.map((entry) => entry.item);
+  // The menu heads each type once, and the arrow keys follow this order.
+  return Object.values(groupBy(ranked, ({ item }) => item.type))
+    .flat()
+    .map((entry) => entry.item);
 }

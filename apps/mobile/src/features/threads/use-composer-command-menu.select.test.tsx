@@ -23,7 +23,7 @@ vi.mock("../../state/server", () => ({
 
 import { useComposerCommandMenu } from "./use-composer-command-menu";
 
-it("/model clears only its trigger and opens the model picker", async () => {
+it("/stgmodel clears only its trigger and opens the model picker", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const onChangeDraftMessage = vi.fn();
   const onOpenModelPicker = vi.fn();
@@ -46,7 +46,7 @@ it("/model clears only its trigger and opens the model picker", async () => {
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(<Probe />));
   const model = menu?.items.find((item) => item.id === "cmd:model");
-  if (!model) throw new Error("Expected /model in the slash menu");
+  if (!model) throw new Error("Expected /stgmodel in the slash menu");
   await act(async () => menu?.onSelect(model));
 
   expect(onOpenModelPicker).toHaveBeenCalledOnce();

@@ -26,6 +26,7 @@ import {
   withLinkedComposerPullRequestsFirst,
 } from "@stego-dev/shared/composerPullRequestMatches";
 import { formatProviderSkillDisplayName } from "@stego-dev/shared/inlineSkills";
+import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
 
 import type { ComposerTrigger } from "../../composer-logic";
 import type { DraftId } from "../../composerDraftStore";
@@ -57,7 +58,7 @@ import {
   searchSlashCommandItems,
   slashCommandItemsForPromptPosition,
 } from "./composerSlashCommandSearch";
-import { HARNESS_SLASH_COMMANDS, isHarnessSlashCommand } from "./harnessSlashCommands";
+import { HARNESS_SLASH_COMMANDS } from "./harnessSlashCommands";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -77,6 +78,7 @@ export function useComposerMenuItems({
   sideChatAvailable,
   sideChatDisabledReason,
   freshSessionAvailable,
+  usageLimitsAvailable,
   compactSlashCommandAvailable,
   selectedProvider,
   selectedProviderSkills,
@@ -97,6 +99,7 @@ export function useComposerMenuItems({
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
+  readonly usageLimitsAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedProviderSkills: ServerProvider["skills"];
@@ -266,23 +269,19 @@ export function useComposerMenuItems({
       ];
     }
     if (composerTrigger.kind === "slash-command") {
-      const harnessSlashCommandItems =
-        composerTrigger.rangeStart === 0
-          ? HARNESS_SLASH_COMMANDS.map((entry) => ({
-              id: `slash:${entry.command}`,
-              type: "slash-command" as const,
-              command: entry.command,
-              label: entry.slashLabel,
-              description: messages(entry.description),
-            }))
-          : [];
       const builtInSlashCommandItems = [
-        ...harnessSlashCommandItems,
+        ...HARNESS_SLASH_COMMANDS.map((entry) => ({
+          id: `slash:${entry.command}`,
+          type: "slash-command" as const,
+          command: entry.command,
+          label: entry.slashLabel,
+          description: messages(entry.description),
+        })),
         {
           id: "slash:model",
           type: "slash-command",
           command: "model",
-          label: "/model",
+          label: "/stgmodel",
           description: gt`Switch response model for this thread`,
         },
         ...(sideChatAvailable
@@ -291,15 +290,15 @@ export function useComposerMenuItems({
                 id: "slash:side",
                 type: "slash-command",
                 command: "side",
-                label: "/side",
+                label: "/stgside",
                 description: sideChatDisabledReason ?? gt`Ask a side question in a new side chat`,
               },
               {
                 id: "slash:btw",
                 type: "slash-command",
                 command: "btw",
-                label: "/btw",
-                description: sideChatDisabledReason ?? gt`Same as /side`,
+                label: "/stgbtw",
+                description: sideChatDisabledReason ?? gt`Same as /stgside`,
               },
             ] as const)
           : []),
@@ -309,8 +308,19 @@ export function useComposerMenuItems({
                 id: "slash:clear",
                 type: "slash-command",
                 command: "clear",
-                label: "/clear",
+                label: "/stgclear",
                 description: gt`Start a fresh session; earlier messages stay visible`,
+              },
+            ] as const)
+          : []),
+        ...(usageLimitsAvailable
+          ? ([
+              {
+                id: "slash:usage-limits",
+                type: "slash-command",
+                command: "usage-limits",
+                label: "/stgusage-limits",
+                description: gt`Show this provider's usage limits`,
               },
             ] as const)
           : []),
@@ -342,12 +352,13 @@ export function useComposerMenuItems({
           skill.description ??
           (skill.scope ? gt`${{ scope: skill.scope }} skill` : ""),
       }));
-      // T3's `/clear` and built-in harness commands replace provider commands with the same name.
+      // Stego has its own rows for these; the provider's would bypass its session, picker or panel.
       const visibleProviderSlashCommandItems = providerSlashCommandItems.filter(
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
           (item.command.name !== "clear" || !freshSessionAvailable) &&
-          !isHarnessSlashCommand(item.command.name),
+          item.command.name !== "model" &&
+          item.command.name !== USAGE_LIMITS_COMMAND.name,
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(
         [...builtInSlashCommandItems, ...visibleProviderSlashCommandItems, ...skillItems],

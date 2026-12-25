@@ -151,7 +151,7 @@ export function sendMessage(
     /** The send-mode menu's pick while a turn runs; else the follow-up setting. */
     readonly followUp?: ActiveTurnComposerAction;
     readonly canSteer?: boolean;
-    /** `/clear`: starts a new provider session without the thread's earlier context. */
+    /** `/stgclear`: starts a new provider session without the thread's earlier context. */
     readonly freshContext?: boolean;
     /** apps/mobile's compact-before-send: `/compact` the idle thread's history, then send. */
     readonly compactFirst?: boolean;

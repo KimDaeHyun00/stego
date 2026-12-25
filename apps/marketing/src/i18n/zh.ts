@@ -126,9 +126,9 @@ export const zh: Messages = {
         detail: "达上限自动切换 · 自动切换链由你配置",
       },
       {
-        name: "侧栏集成机器人 & 一句话 /swarm",
-        body: "在会话列表上方一眼查看机器人状态，在聊天框输入 /swarm 即可启动并行多智能体集群；内置 /grill-me、/plan、/review 指令，无需修改官方 CLI。",
-        detail: "侧栏集成机器人 · /swarm · /grill-me · /plan · /review",
+        name: "侧栏集成机器人 & 一句话 /stgswarm",
+        body: "在会话列表上方一眼查看机器人状态，在聊天框输入 /stgswarm 即可启动并行多智能体集群；内置 /stggrill-me、/stgplan、/stgreview 指令，无需修改官方 CLI。",
+        detail: "侧栏集成机器人 · /stgswarm · /stggrill-me · /stgplan · /stgreview",
       },
       {
         name: "分析使用记录",

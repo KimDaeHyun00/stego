@@ -4,8 +4,7 @@ export type HarnessSlashCommand = "grill-me" | "plan" | "review";
 
 export interface HarnessSlashCommandDefinition {
   readonly command: HarnessSlashCommand;
-  readonly slashLabel: `/${HarnessSlashCommand}`;
-  readonly insertionText: `/${HarnessSlashCommand} `;
+  readonly slashLabel: `/stg${HarnessSlashCommand}`;
   readonly description: string;
 }
 
@@ -21,24 +20,21 @@ export interface ParsedSwarmSlashCommand {
 export const HARNESS_SLASH_COMMANDS: ReadonlyArray<HarnessSlashCommandDefinition> = [
   {
     command: "grill-me",
-    slashLabel: "/grill-me",
-    insertionText: "/grill-me ",
+    slashLabel: "/stggrill-me",
     description: msg(
       "Interview me one question at a time on goals, edge cases, and tradeoffs before coding",
     ),
   },
   {
     command: "plan",
-    slashLabel: "/plan",
-    insertionText: "/plan ",
+    slashLabel: "/stgplan",
     description: msg(
       "Inspect the codebase first and propose a step-by-step plan without editing files",
     ),
   },
   {
     command: "review",
-    slashLabel: "/review",
-    insertionText: "/review ",
+    slashLabel: "/stgreview",
     description: msg(
       "Review current changes or a target for bugs, regressions, UX issues, and missing tests",
     ),
@@ -49,8 +45,8 @@ const HARNESS_SLASH_COMMAND_SET: ReadonlySet<string> = new Set(
   HARNESS_SLASH_COMMANDS.map((entry) => entry.command),
 );
 
-const HARNESS_COMMAND_PATTERN = /^\/(grill-me|plan|review)(?:$|\s+([\s\S]*))$/i;
-const SWARM_COMMAND_PATTERN = /^\/swarm(?:$|\s+([\s\S]*))$/i;
+const HARNESS_COMMAND_PATTERN = /^\/stg(grill-me|plan|review)(?:$|\s+([\s\S]*))$/i;
+const SWARM_COMMAND_PATTERN = /^\/stgswarm(?:$|\s+([\s\S]*))$/i;
 
 export function isHarnessSlashCommand(value: string): value is HarnessSlashCommand {
   return HARNESS_SLASH_COMMAND_SET.has(value);
@@ -73,6 +69,7 @@ export function parseSwarmSlashCommand(text: string): ParsedSwarmSlashCommand | 
   return { goal: (match[1] ?? "").trim() };
 }
 
+// No slash in the headers: Antigravity runs a command it finds anywhere in a prompt.
 function buildGrillMePrompt(argument: string): string {
   const focus =
     argument.length > 0
@@ -80,7 +77,7 @@ function buildGrillMePrompt(argument: string): string {
       : "Topic / request:\nUse the current conversation context and workspace changes as the topic.";
 
   return [
-    "[Harness Mode: /grill-me (Design Interview)]",
+    "[Harness Mode: stggrill-me (Design Interview)]",
     "Do not edit any files or start implementing yet.",
     "Conduct a focused 1:1 interview to clarify the user's goal, key design decisions, edge cases, constraints, and tradeoffs before agreeing on a concrete plan:",
     "- Ask only ONE concise question per turn.",
@@ -100,7 +97,7 @@ function buildPlanPrompt(argument: string): string {
       : "Target / task:\nUse the current conversation context and recent workspace state as the target.";
 
   return [
-    "[Harness Mode: /plan (Read-Only Implementation Plan)]",
+    "[Harness Mode: stgplan (Read-Only Implementation Plan)]",
     "Do not modify any files yet. First inspect the relevant codebase, then propose a clear, actionable plan structured as:",
     "1. Goal and scope",
     "2. Relevant files and current behavior",
@@ -121,7 +118,7 @@ function buildReviewPrompt(argument: string): string {
       : "Review target / focus:\nReview the current uncommitted workspace changes (such as git status and git diff) and recent conversation context.";
 
   return [
-    "[Harness Mode: /review (Senior Code & UX Review)]",
+    "[Harness Mode: stgreview (Senior Code & UX Review)]",
     "Act as a senior reviewer. Do not edit files unless explicitly asked.",
     "Prioritize real issues ordered by severity:",
     "- Bugs, logic errors, race conditions, and behavioral regressions",
@@ -137,7 +134,7 @@ function buildReviewPrompt(argument: string): string {
 }
 
 /**
- * Expands built-in harness slash commands (`/grill-me`, `/plan`, `/review`) into structured
+ * Expands built-in harness slash commands (`/stggrill-me`, `/stgplan`, `/stgreview`) into structured
  * standard prompts at the Stego app layer so official CLIs work without any binary modification.
  * Non-matching text is returned unchanged.
  */
@@ -155,20 +152,21 @@ export function expandHarnessSlashCommand(text: string): string {
   }
 }
 
+// Stored prompts from before the `stg` names have `/plan` in the header.
 const EXPANDED_PROMPT_PATTERN =
-  /^\[Harness Mode: \/(grill-me|plan|review) \([^\n]*\)\]\n[\s\S]*?\n\n(?:Topic \/ request|Target \/ task|Review target \/ focus):\n([\s\S]*)$/;
+  /^\[Harness Mode: (?:\/|(stg))(grill-me|plan|review) \([^\n]*\)\]\n[\s\S]*?\n\n(?:Topic \/ request|Target \/ task|Review target \/ focus):\n([\s\S]*)$/;
 
 /**
  * Turns a prompt that `expandHarnessSlashCommand` wrote back into what the user typed, so a stored
- * message reads as `/plan the login page` and not as the template sent to the agent.
+ * message reads as `/stgplan the login page` and not as the template sent to the agent.
  */
 export function collapseHarnessPrompt(prompt: string): string {
   const match = EXPANDED_PROMPT_PATTERN.exec(prompt);
-  const command = match?.[1];
-  if (command === undefined) return prompt;
-  const argument = match?.[2]?.trim() ?? "";
-  const bare = `/${command}`;
-  return argument === "" || expandHarnessSlashCommand(bare) === prompt
-    ? bare
-    : `${bare} ${argument}`;
+  if (match === null) return prompt;
+  const typed = `/${match[1] ?? ""}${match[2]}`;
+  const argument = match[3]?.trim() ?? "";
+  const withoutArgument = expandHarnessSlashCommand(`/stg${match[2]}`);
+  return argument === "" || prompt.replace("Mode: /", "Mode: stg") === withoutArgument
+    ? typed
+    : `${typed} ${argument}`;
 }

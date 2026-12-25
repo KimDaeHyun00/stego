@@ -411,7 +411,7 @@ describe("mobile task permissions", () => {
     expect(state.enqueue).toHaveBeenLastCalledWith(expect.objectContaining({ freshContext: true }));
   });
 
-  it("starts a side chat for /side instead of sending to the thread", async () => {
+  it("starts a side chat for /stgside instead of sending to the thread", async () => {
     state.grantedEnvironments.add("secondary");
     state.serverConfig = {
       ...state.serverConfig,
@@ -425,7 +425,7 @@ describe("mobile task permissions", () => {
     };
     state.draft = {
       ...state.draft,
-      text: "/side why does this fail?",
+      text: "/stgside why does this fail?",
       modelSelection: selection,
       runtimeMode: "approval-required",
     };
@@ -455,7 +455,7 @@ describe("mobile task permissions", () => {
     } as OrchestrationMessageContext["records"][number];
     state.draft = {
       ...state.draft,
-      text: "/side what is this?",
+      text: "/stgside what is this?",
       attachments: [
         { id: "shot", type: "image", name: "shot.png" } as DraftComposerImageAttachment,
       ],
@@ -497,7 +497,7 @@ describe("mobile task permissions", () => {
       restoreOrder.push(`append ${attachments.length} restore=${options.restore}`),
     );
     expect(await restoring.onSendMessage()).toBeNull();
-    expect(restoreOrder).toEqual(["merge /side what is this?", "append 1 restore=true"]);
+    expect(restoreOrder).toEqual(["merge /stgside what is this?", "append 1 restore=true"]);
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(heldDuringStart).toEqual(["file:///shot.png"]);
     expect(state.fileHolds).toEqual([]);

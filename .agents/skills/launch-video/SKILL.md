@@ -50,7 +50,7 @@ There are three ways to build one:
      `tool` step keeps the output, or the `pick` regex match in it, as `<var:name>` for the
      turn's later steps (`delegate_task` then `task_status` with the picked `taskId` finishes
      the parent in one turn, before the wake-up turn the app shows only as "Background activity
-     updated"). A `/btw` side chat's prompt carries the parent's history, so give its turn a
+     updated"). A `/stgbtw` side chat's prompt carries the parent's history, so give its turn a
      match only the question has and put it before the parent's turn. A workflow
      `agent` step with `returns` finishes on `submit: { ... }`, which hands it that value
      through `stego_submit_output`. `fake-claude.log` in the home records the protocol, for debugging.
@@ -176,7 +176,7 @@ Steps:
   then lands on "Dana moved this to In Review", the comment, and the linked threads.
 - **A multi-step beat is one flow.** Preview → files → terminal read as incoherent. The
   2.4 tablet beat follows one task instead: the agent fixed MUG-142 with a subagent, so the
-  user checks the subagent, tries the fix on localhost, then asks a `/btw` side question.
+  user checks the subagent, tries the fix on localhost, then asks a `/stgbtw` side question.
   Numbered pills ("1 · Check the subagent") light up in step. Read the feature's PR first: the
   Android inspector PR was about subagents, side chats and previews, not files.
 - **The tablet beat gets the same chrome** as the phone beats: number, tag, headline, pills,

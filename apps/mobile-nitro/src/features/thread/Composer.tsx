@@ -46,6 +46,7 @@ import {
   parseSideChatCommand,
   replaceTextRange,
 } from "@stego-dev/shared/composerTrigger";
+import { providerCommandNames, renamedStegoCommand } from "@stego-dev/shared/stegoCommands";
 import { isUsageLimitsCommand } from "@stego-dev/shared/usageLimits";
 import { trimMessageText } from "@stego-dev/shared/model";
 import { msg } from "gt-i18n";
@@ -664,7 +665,7 @@ export function Composer(props: {
     !uploading;
   const controls = props.run?.controls;
   const redirectsApproval = (props.run?.approvals.length ?? 0) > 0;
-  // `/side`, `/clear`, `/usage` and Codex's `/feedback` run here, so they never queue or steer.
+  // `/stgside`, `/stgclear`, `/stgusage-limits` and Codex's `/feedback` run here, so they never queue or steer.
   const draftRunsLocally = composerRunsDraftLocally({
     text: draft,
     holdsOnlyText: attachments.length === 0,
@@ -718,7 +719,25 @@ export function Composer(props: {
     if (queuedEdit !== null && parseSideChatCommand(text)) {
       void showAlert(
         "Queued message not updated",
-        "A queued message can't move to a side chat. Remove /side or /btw to save it.",
+        "A queued message can't move to a side chat. Remove /stgside or /stgbtw to save it.",
+      );
+      return;
+    }
+    const renamed = renamedStegoCommand(
+      text,
+      [
+        ...(threadCommand || queuedEdit !== null ? ["side", "btw"] : []),
+        ...(local.offersUsageLimits ? ["usage-limits"] : []),
+      ],
+      providerCommandNames(picks.config?.providers ?? [], picks.selection?.instanceId, cwd),
+    );
+    if (renamed !== null) {
+      replaceDraft(renamed.text);
+      void showAlert(
+        m(
+          msg`${{ old: `/${renamed.name}` }} is now ${{ next: `/stg${renamed.name}` }}. Send again to run it.`,
+        ),
+        "",
       );
       return;
     }
@@ -734,7 +753,7 @@ export function Composer(props: {
         return;
       }
       if (sideChat.prompt === "" && sending.length === 0 && records.length === 0) {
-        void showAlert("Ask a side question", "Type the question after /side, then send it.");
+        void showAlert("Ask a side question", "Type the question after /stgside, then send it.");
         return;
       }
     }

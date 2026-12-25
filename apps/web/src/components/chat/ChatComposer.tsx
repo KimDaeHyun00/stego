@@ -73,7 +73,11 @@ import {
 import { useLocalFolders } from "./useLocalFolders";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@stego-dev/shared/model";
-import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
+import {
+  providerCommandNames,
+  providerSlashCommands,
+  renamedStegoCommand,
+} from "@stego-dev/shared/stegoCommands";
 import {
   memo,
   use,
@@ -263,7 +267,11 @@ import {
   isComposerSubmissionBlocked,
   submitComposerDraft,
 } from "./composerSubmission";
-import { expandHarnessSlashCommand, isHarnessSlashCommand } from "./harnessSlashCommands";
+import {
+  HARNESS_SLASH_COMMANDS,
+  expandHarnessSlashCommand,
+  isHarnessSlashCommand,
+} from "./harnessSlashCommands";
 import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation";
 import { pendingDraftWork } from "./pendingDraftWork";
 import { importComposerThreadAttachment } from "./composerThreadImport";
@@ -295,10 +303,7 @@ import {
   type ComposerDispatchMode,
 } from "@stego-dev/client-runtime/state/composer-dispatch";
 import { parseCodexFeedbackCommand } from "@stego-dev/client-runtime/state/threads";
-import {
-  resolveProviderSkillsForCwd,
-  resolveProviderSlashCommandsForCwd,
-} from "@stego-dev/client-runtime/providerSkills";
+import { resolveProviderSkillsForCwd } from "@stego-dev/client-runtime/providerSkills";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
@@ -462,7 +467,7 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
-  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
+  /** Arms a fresh session for the next message; absent where `/stgclear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
   environmentUnavailable: {
     readonly label: string;
@@ -579,7 +584,6 @@ export interface ChatComposerProps {
 }
 
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
-const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 
 // Component-local cursor clamp cache: avoids re-tokenizing unchanged prompts on caret moves
 // and reuses already-bounded selections emitted by the Tiptap editor on edits.
@@ -1148,9 +1152,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const selectedProviderSkills = selectedProviderStatus
     ? resolveProviderSkillsForCwd(selectedProviderStatus, gitCwd)
     : NO_PROVIDER_SKILLS;
-  const selectedProviderSlashCommands = selectedProviderStatus
-    ? resolveProviderSlashCommandsForCwd(selectedProviderStatus, gitCwd)
-    : NO_PROVIDER_SLASH_COMMANDS;
+  const selectedProviderSlashCommands = providerSlashCommands(
+    providerStatuses,
+    selectedProviderEntry?.instanceId,
+    gitCwd,
+  );
   const { refresh: refreshWorkspaceSnapshotOnTyping, scanning: workspaceSkillsScanning } =
     useProviderWorkspaceSnapshotRefresh({
       environmentId,
@@ -1344,6 +1350,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
     freshSessionAvailable: props.onFreshSession !== undefined,
+    usageLimitsAvailable: props.onUsageLimitsCommand !== undefined,
     compactSlashCommandAvailable,
     selectedProvider,
     selectedProviderSkills,
@@ -2213,6 +2220,28 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const { onUsageLimitsCommand } = props;
+  /** Puts a command typed by the name it had before `/stg…` back in the draft, renamed and unsent. */
+  const holdRenamedCommand = (text: string, writeDraft: (text: string) => void): boolean => {
+    const answering = submissionTarget === "pending-user-input";
+    const sideChatRefused = (props.sideChatDisabledReason ?? null) !== null;
+    const renamed = renamedStegoCommand(
+      text,
+      [
+        ...(answering ? [] : HARNESS_SLASH_COMMANDS.map(({ command }) => command)),
+        // Where a side chat cannot start, the text can still be a literal answer.
+        ...((sideChatRefused ? !answering : props.sideChatAvailable) ? ["side", "btw"] : []),
+        ...(onUsageLimitsCommand ? ["usage-limits"] : []),
+      ],
+      providerCommandNames(providerStatuses, selectedProviderEntry?.instanceId, gitCwd),
+    );
+    if (renamed === null) return false;
+    writeDraft(renamed.text);
+    toastManager.add({
+      type: "info",
+      title: gt`${{ old: `/${renamed.name}` }} is now ${{ next: `/stg${renamed.name}` }}. Send again to run it.`,
+    });
+    return true;
+  };
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (composerSelectLockRef.current) return;
     composerSelectLockRef.current = true;
@@ -2264,14 +2293,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,
-          `/${item.command} `,
+          `${item.label} `,
           { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
         );
         if (applied) setComposerHighlightedItemId(null);
         return;
       }
       if (isHarnessSlashCommand(item.command)) {
-        const replacement = `/${item.command} `;
+        const replacement = `${item.label} `;
         const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
           snapshot.value,
           trigger.rangeEnd,
@@ -2288,20 +2317,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (applied) setComposerHighlightedItemId(null);
         return;
       }
-      return;
-    }
-    if (item.type === "provider-slash-command") {
-      if (item.command.name === USAGE_LIMITS_COMMAND.name && onUsageLimitsCommand) {
+      if (item.command === "usage-limits") {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
           focusEditorAfterReplace: false,
         });
         if (applied) {
           setComposerHighlightedItemId(null);
-          onUsageLimitsCommand();
+          onUsageLimitsCommand?.();
         }
         return;
       }
+      return;
+    }
+    if (item.type === "provider-slash-command") {
       const replacement = `/${item.command.name} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,
@@ -2517,6 +2546,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           liveTarget !== null
             ? useComposerDraftStore.getState().getComposerDraft(liveTarget)
             : null;
+        const held = holdRenamedCommand(transcribedText, (text) => {
+          if (liveTarget !== null) setComposerDraftPrompt(liveTarget, text);
+        });
+        if (held) return;
         const expandedTranscribedText =
           capturedSubmissionTarget === "provider-turn"
             ? expandHarnessSlashCommand(transcribedText)
@@ -2603,6 +2636,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return true;
     }
     const rawPrompt = promptRef.current;
+    const held = holdRenamedCommand(rawPrompt, (text) => {
+      applyPromptReplacement(0, rawPrompt.length, text);
+    });
+    if (held) {
+      event?.preventDefault();
+      return false;
+    }
     const expandedPrompt =
       submissionTarget === "provider-turn" ? expandHarnessSlashCommand(rawPrompt) : rawPrompt;
     const submission = submitComposerDraft({
@@ -2778,7 +2818,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThread,
     activeThreadRuns,
   );
-  // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
+  // After /stgclear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
   const offeredPromptSuggestion =
@@ -4440,6 +4480,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   resolvedTheme={resolvedTheme}
                   isLoading={isComposerMenuLoading}
                   triggerKind={composerTriggerKind}
+                  providerName={selectedProviderEntry?.displayName}
                   emptyStateText={composerMenuEmptyState}
                   activeItemId={activeComposerMenuItem?.id ?? null}
                   onHighlightedItemChange={onComposerMenuItemHighlightedStable}

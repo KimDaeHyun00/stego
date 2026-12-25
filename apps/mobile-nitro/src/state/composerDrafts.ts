@@ -172,7 +172,7 @@ export function restoreComposerDraft(
 
 const freshSessionFamily = Atom.family((_key: string) => Atom.make(false).pipe(Atom.keepAlive));
 
-/** Set while `/clear` is armed: the thread's next message starts a fresh provider session. */
+/** Set while `/stgclear` is armed: the thread's next message starts a fresh provider session. */
 export function freshSessionAtom(key: string) {
   return freshSessionFamily(key);
 }

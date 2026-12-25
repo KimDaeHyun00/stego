@@ -268,7 +268,7 @@ interface ComposerSendInput {
   readonly panelAnimationsActive: boolean;
   readonly panelAnimationDurationMs: number;
   readonly keepFullHistory: boolean;
-  /** `/clear` can arm a fresh session on this thread. */
+  /** `/stgclear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
@@ -305,7 +305,7 @@ interface ComposerSendInput {
   readonly acknowledgeActiveThreadWoke: () => void;
   /** Resolves true once the side chat started and got the message. */
   readonly onSideChat?: ((message: SideChatMessage | undefined) => Promise<boolean>) | undefined;
-  /** Refuses `/side` with this reason and keeps the draft. */
+  /** Refuses `/stgside` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
   readonly handleNewThreadInActiveProject: () => void;
   readonly persistThreadSettingsForNextTurn: (input: {
@@ -486,7 +486,7 @@ export function useComposerSend(input: ComposerSendInput) {
       ? detachedOverride.sendContext
       : composerRef.current?.getSendContext();
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
-    // `/side` beats an open question and a plan follow-up, which would send the text to main.
+    // `/stgside` beats an open question and a plan follow-up, which would send the text to main.
     const sideChatCommand =
       sendCtx && !directAnnotation && !queuedRunEdit.isEditing
         ? parseSideChatCommand(promptAtSend)
@@ -573,7 +573,7 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       return;
     }
-    // Where side chats are unavailable, `/side` text can still be a literal answer.
+    // Where side chats are unavailable, `/stgside` text can still be a literal answer.
     if (sideChatDisabledReason !== null && sideChatCommand && !answeringQuestion) {
       toastManager.add(
         stackedThreadToast({
@@ -850,14 +850,16 @@ export function useComposerSend(input: ComposerSendInput) {
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
-      // A queued message stays in its thread, so saving `/side` would send it to main.
+      // A queued message stays in its thread, so saving `/stgside` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {
         toastManager.add(
           stackedThreadToast({
             type: "warning",
             title: m(msg("Queued message not updated")),
             description: m(
-              msg("A queued message can't move to a side chat. Remove /side or /btw to save it."),
+              msg(
+                "A queued message can't move to a side chat. Remove /stgside or /stgbtw to save it.",
+              ),
             ),
           }),
         );

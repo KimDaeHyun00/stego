@@ -10,7 +10,19 @@ import type {
 } from "@stego-dev/contracts";
 import { getProviderAttachmentLimitError } from "@stego-dev/contracts";
 import { settlePromise } from "@stego-dev/client-runtime/state/runtime";
-import { serializeComposerFileLink } from "@stego-dev/shared/composerTrigger";
+import {
+  isClearComposerCommand,
+  serializeComposerFileLink,
+} from "@stego-dev/shared/composerTrigger";
+import { inheritedModelSelection } from "@stego-dev/shared/projectSettings";
+import {
+  isNativeBotCommand,
+  opensWithProviderCommand,
+  providerCommandNames,
+  providerSlashCommands,
+  renamedStegoCommand,
+} from "@stego-dev/shared/stegoCommands";
+import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { PaperclipIcon, XIcon } from "lucide-react";
 import {
@@ -70,6 +82,7 @@ import { ComposerAttachInput } from "../chat/ComposerAttachmentStrip";
 import { ComposerContextRing } from "../chat/ComposerContextRing";
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
+import { searchSlashCommandItems } from "../chat/composerSlashCommandSearch";
 import {
   HARNESS_SLASH_COMMANDS,
   expandHarnessSlashCommand,
@@ -77,6 +90,7 @@ import {
   parseSwarmSlashCommand,
 } from "../chat/harnessSlashCommands";
 import { useLocalFolders } from "../chat/useLocalFolders";
+import { useProviderWorkspaceSnapshotRefresh } from "../chat/useProviderWorkspaceSnapshotRefresh";
 import { BotAttachmentPreviews } from "./BotAttachments";
 import { BotAvatar } from "./BotAvatar";
 import { BotComposerModes, type BotComposerMode } from "./BotComposerModes";
@@ -85,7 +99,17 @@ import { reportBotActionFailure } from "./BotDetailHeader";
 import { BotModelPicker } from "./BotModelPicker";
 import { useBotAttachments } from "./useBotAttachments";
 import type { BotMessageToSend } from "./useBotDelivery";
+import { useBotProviders } from "./useBotProviders";
 import { useBotRuntimeMode } from "./useBotRuntimeMode";
+
+/** Stego has its own clear and model, a bot may not sign out, and it has no screen for the rest. */
+const NOT_OFFERED_TO_BOTS = new Set([
+  "clear",
+  "model",
+  "logout",
+  "feedback",
+  USAGE_LIMITS_COMMAND.name,
+]);
 
 /** The bot composer: the thread composer's surface over the per-bot keyed ephemeral draft store. */
 export function BotComposer({
@@ -194,6 +218,17 @@ export function BotComposer({
   });
   const [savingRuntimeMode, setSavingRuntimeMode] = useState(false);
 
+  const { entries: providerEntries } = useBotProviders(environmentId, bot.projectId);
+  const providers = providerEntries.map((entry) => entry.snapshot);
+  const providerId = (bot.modelSelection ?? inheritedModelSelection(settings, bot.projectId))
+    ?.instanceId;
+  const provider = providerEntries.find((entry) => entry.instanceId === providerId);
+  const { refresh: refreshProviderCommands } = useProviderWorkspaceSnapshotRefresh({
+    environmentId,
+    gitCwd: cwd,
+    instanceId: provider?.instanceId,
+  });
+
   const pathTriggerActive = trigger?.kind === "path";
   const workspaceEntries = useComposerPathSearch(
     {
@@ -219,84 +254,90 @@ export function BotComposer({
       }));
     }
     if (trigger.kind === "slash-command") {
-      const promptStartItems: Array<Extract<ComposerCommandItem, { type: "slash-command" }>> =
-        replyTo === null && trigger.rangeStart === 0
-          ? [
-              ...(canStartSwarm
-                ? [
-                    {
-                      id: "slash:swarm",
-                      type: "slash-command" as const,
-                      command: "swarm" as const,
-                      label: "/swarm",
-                      description: gt`Start a parallel multi-agent swarm from this message`,
-                    },
-                  ]
-                : []),
-              ...HARNESS_SLASH_COMMANDS.map((entry) => ({
+      const opensMessage = replyTo === null && trigger.rangeStart === 0;
+      return searchSlashCommandItems(
+        [
+          ...(opensMessage && canStartSwarm
+            ? [
+                {
+                  id: "slash:swarm",
+                  type: "slash-command" as const,
+                  command: "swarm" as const,
+                  label: "/stgswarm",
+                  description: gt`Start a parallel multi-agent swarm from this message`,
+                },
+              ]
+            : []),
+          ...(opensMessage
+            ? HARNESS_SLASH_COMMANDS.map((entry) => ({
                 id: `slash:${entry.command}`,
                 type: "slash-command" as const,
                 command: entry.command,
                 label: entry.slashLabel,
                 description: messages(entry.description),
-              })),
-            ]
-          : [];
-      const builtins: Array<Extract<ComposerCommandItem, { type: "slash-command" }>> = [
-        ...promptStartItems,
-        {
-          id: "slash:model",
-          type: "slash-command" as const,
-          command: "model" as const,
-          label: "/model",
-          description: gt`Choose the model this bot uses`,
-        },
-        ...(onCompact !== undefined && canCompact
-          ? [
-              {
-                id: "slash:compact",
-                type: "slash-command" as const,
-                command: "compact" as const,
-                label: "/compact",
-                description: gt`Compact this bot's current conversation context`,
-              },
-            ]
-          : []),
-        ...(onResetContext !== undefined && canResetContext
-          ? [
-              {
-                id: "slash:clear",
-                type: "slash-command" as const,
-                command: "clear" as const,
-                label: "/clear",
-                description: gt`Start a fresh thread with a clean context`,
-              },
-            ]
-          : []),
-        {
-          id: "slash:task",
-          type: "slash-command" as const,
-          command: "task" as const,
-          label: "/task",
-          description: gt`Switch to a tracked task`,
-        },
-        {
-          id: "slash:chat",
-          type: "slash-command" as const,
-          command: "chat" as const,
-          label: "/chat",
-          description: gt`Switch to a plain message`,
-        },
-      ];
-      const query = trigger.query.trim().toLowerCase();
-      return builtins.filter(
-        (item) =>
-          (query.length === 0 ||
-            item.label.slice(1).startsWith(query) ||
-            item.label.slice(1).includes(query) ||
-            item.description.toLowerCase().includes(query)) &&
-          (item.command !== "model" || canSetModel) &&
-          ((item.command !== "task" && item.command !== "chat") || replyTo === null),
+              }))
+            : []),
+          ...(canSetModel
+            ? [
+                {
+                  id: "slash:model",
+                  type: "slash-command" as const,
+                  command: "model" as const,
+                  label: "/stgmodel",
+                  description: gt`Choose the model this bot uses`,
+                },
+              ]
+            : []),
+          ...(onResetContext !== undefined && canResetContext
+            ? [
+                {
+                  id: "slash:clear",
+                  type: "slash-command" as const,
+                  command: "clear" as const,
+                  label: "/stgclear",
+                  description: gt`Start a fresh thread with a clean context`,
+                },
+              ]
+            : []),
+          ...(replyTo === null
+            ? [
+                {
+                  id: "slash:task",
+                  type: "slash-command" as const,
+                  command: "task" as const,
+                  label: "/stgtask",
+                  description: gt`Switch to a tracked task`,
+                },
+                {
+                  id: "slash:chat",
+                  type: "slash-command" as const,
+                  command: "chat" as const,
+                  label: "/stgchat",
+                  description: gt`Switch to a plain message`,
+                },
+              ]
+            : []),
+          ...(opensMessage && provider !== undefined
+            ? providerSlashCommands(providers, provider.instanceId, cwd)
+                .filter(({ name }) =>
+                  name === "compact"
+                    ? onCompact !== undefined && canCompact
+                    : !NOT_OFFERED_TO_BOTS.has(name),
+                )
+                .map((command) => ({
+                  id: `provider-slash-command:${command.name}`,
+                  type: "provider-slash-command" as const,
+                  provider: provider.driverKind,
+                  command,
+                  label: `/${command.name}`,
+                  description:
+                    command.name === "compact"
+                      ? gt`Compact this bot's current conversation context`
+                      : (command.description ?? command.input?.hint ?? gt`Run provider command`),
+                }))
+            : []),
+        ],
+        trigger.query,
       );
     }
     return [];
@@ -391,11 +432,14 @@ export function BotComposer({
       requestAnimationFrame(() => editorRef.current?.focusAtEnd());
       return;
     }
-    if (item.type === "slash-command") {
+    if (item.type === "slash-command" || item.type === "provider-slash-command") {
       if (latestTrigger?.kind !== "slash-command") return;
-      const command = item.command;
-      if (command === "swarm" || isHarnessSlashCommand(command)) {
-        const replacement = `/${command} `;
+      const takesText =
+        item.type === "slash-command"
+          ? item.command === "swarm" || isHarnessSlashCommand(item.command)
+          : item.command.name !== "compact";
+      if (takesText) {
+        const replacement = `${item.label} `;
         const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
           latestText,
           latestTrigger.rangeEnd,
@@ -408,14 +452,14 @@ export function BotComposer({
       // The trigger text is part of the original draft; it leaves with the command, and the
       // destination kind's own draft comes back untouched.
       applyReplacement(latestTrigger.rangeStart, latestTrigger.rangeEnd, "");
-      if (command === "model") {
-        setModelPickerOpen(true);
-      } else if (command === "compact") {
+      if (item.type === "provider-slash-command") {
         onCompact?.();
-      } else if (command === "clear") {
+      } else if (item.command === "model") {
+        setModelPickerOpen(true);
+      } else if (item.command === "clear") {
         onResetContext?.();
-      } else if (command === "task" || command === "chat") {
-        switchMode(command);
+      } else if (item.command === "task" || item.command === "chat") {
+        switchMode(item.command);
       }
       requestAnimationFrame(() => editorRef.current?.focusAtEnd());
     }
@@ -480,7 +524,7 @@ export function BotComposer({
       }
       return;
     }
-    if (replyTo === null && /^\/clear$/i.test(rawPrompt)) {
+    if (replyTo === null && isClearComposerCommand(rawPrompt)) {
       if (onResetContext !== undefined && canResetContext && !resettingContext) {
         patchBotDraft(key, { text: "", cursor: 0 });
         setTrigger(null);
@@ -493,14 +537,54 @@ export function BotComposer({
       }
       return;
     }
+    const commandNames = providerCommandNames(providers, provider?.instanceId, cwd);
+    const renamed =
+      replyTo !== null
+        ? null
+        : renamedStegoCommand(
+            rawPrompt,
+            [
+              ...(canStartSwarm ? ["swarm"] : []),
+              ...HARNESS_SLASH_COMMANDS.map(({ command }) => command),
+              "task",
+              "chat",
+            ],
+            commandNames,
+          );
+    if (renamed !== null) {
+      patchBotDraft(key, {
+        text: renamed.text,
+        cursor: collapseExpandedComposerCursor(renamed.text, renamed.text.length),
+      });
+      setTrigger(null);
+      toastManager.add({
+        type: "info",
+        title: gt`${{ old: `/${renamed.name}` }} is now ${{ next: `/stg${renamed.name}` }}. Send again to run it.`,
+      });
+      return;
+    }
+    const asked = replyTo === null ? /^\/stg(task|chat)(?!\S)\s*/i.exec(rawPrompt) : null;
+    const sentKind = asked === null ? kind : asked[1]?.toLowerCase() === "task" ? "task" : "chat";
+    const text = rawPrompt.slice(asked?.[0].length ?? 0);
+    if (text === "") {
+      patchBotDraft(key, { text: "", cursor: 0 });
+      switchMode(sentKind);
+      return;
+    }
+    const prompt = replyTo === null ? expandHarnessSlashCommand(text) : text;
     if (replyTo === null && canStartSwarm) {
       const swarmSlash = parseSwarmSlashCommand(rawPrompt);
-      if (swarmSlash !== null || isSwarmMode) {
+      const isGoal =
+        isSwarmMode &&
+        asked === null &&
+        prompt === text &&
+        !opensWithProviderCommand(text, commandNames);
+      if (swarmSlash !== null || isGoal) {
         const goal = (swarmSlash !== null ? swarmSlash.goal : rawPrompt).trim();
         if (goal.length === 0) {
           toastManager.add({
             type: "warning",
-            title: gt`Add a goal after /swarm to start a swarm.`,
+            title: gt`Add a goal after /stgswarm to start a swarm.`,
           });
           return;
         }
@@ -523,15 +607,27 @@ export function BotComposer({
       return;
     }
     onSend({
-      text: rawPrompt,
-      prompt: replyTo === null ? expandHarnessSlashCommand(rawPrompt) : rawPrompt,
-      kind,
+      text,
+      prompt,
+      // A planned task must come back with a plan, which a provider's command never writes.
+      kind:
+        bot.planGate &&
+        replyTo === null &&
+        isNativeBotCommand(
+          { text, attachments: snapshot.attachments },
+          providers,
+          provider?.instanceId,
+          cwd,
+        )
+          ? "chat"
+          : sentKind,
       attachments: snapshot.attachments,
       replyToTaskId: replyTo?.id ?? null,
     });
     // The message now lives in the conversation, files included; the composer is free at once.
     patchBotDraft(key, { text: "", cursor: 0, attachments: [] });
     setTrigger(null);
+    if (asked !== null) switchMode(sentKind);
     if (replyTo !== null) onCancelReply?.();
   });
 
@@ -552,6 +648,7 @@ export function BotComposer({
       _contextIds: string[],
       textChanged: boolean,
     ) => {
+      refreshProviderCommands();
       if (textChanged) patchBotDraft(draftKey, { text: nextValue, cursor: nextCursor });
       else patchBotDraft(draftKey, { cursor: nextCursor });
       setTrigger(detectComposerTrigger(nextValue, expandedCursor));
@@ -633,9 +730,7 @@ export function BotComposer({
               ? // The heading above has asked already.
                 gt`Describe the work, or paste a link or a file`
               : gt`What should ${{ bot: bot.name }} do?`
-            : canStartSwarm
-              ? gt`Message ${{ bot: bot.name }} · /swarm, /grill-me, /plan`
-              : gt`Message ${{ bot: bot.name }} · /grill-me, /plan, /review`;
+            : gt`Message ${{ bot: bot.name }} · / for commands`;
 
   return (
     <ComposerSurface.Shell>
@@ -732,6 +827,7 @@ export function BotComposer({
                     resolvedTheme={resolvedTheme}
                     isLoading={pathTriggerActive === true && workspaceEntries.isPending}
                     triggerKind={trigger?.kind ?? null}
+                    providerName={provider?.displayName}
                     activeItemId={activeItem?.id ?? null}
                     onHighlightedItemChange={setHighlightedItemId}
                     onSelect={onSelectItem}

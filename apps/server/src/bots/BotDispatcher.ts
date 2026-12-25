@@ -46,11 +46,14 @@ import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import { isNativeBotCommand, opensWithCommand } from "@stego-dev/shared/stegoCommands";
 import * as ServerConfig from "../config.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { quoteSlashCommands } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
@@ -174,6 +177,7 @@ const make = Effect.gen(function* () {
   const planArtifacts = yield* PlanArtifacts.PlanArtifacts;
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -623,6 +627,23 @@ const make = Effect.gen(function* () {
     const selectionBot =
       task.modelSelection === undefined ? bot : { ...bot, modelSelection: task.modelSelection };
     const modelSelection = yield* resolveBotModelSelection(selectionBot, projects, settingsService);
+    const project = yield* projects.getById(bot.projectId).pipe(Effect.orElseSucceed(Option.none));
+    // The owner's own provider command goes out bare: inside the operating input it is only text.
+    const nativeCommand =
+      mode === "execute" &&
+      task.plan === null &&
+      task.reviewRound === 0 &&
+      task.kind !== "review" &&
+      task.replyToTaskId === undefined &&
+      task.delegatedByTaskId === undefined &&
+      task.reportForTaskId === undefined &&
+      task.continuesTaskId === undefined &&
+      isNativeBotCommand(
+        { text: task.prompt, attachments: task.attachments },
+        yield* providerRegistry.getProviders,
+        modelSelection.instanceId,
+        Option.getOrUndefined(project)?.workspaceRoot,
+      );
     // An answer carries the question it answers server-side: the model sees request, question and
     // answer together, while the stored user-visible message stays the owner's reply text alone.
     let inputTask = task;
@@ -675,10 +696,13 @@ const make = Effect.gen(function* () {
           answer: task.prompt,
         }) as BotTask["prompt"],
       };
+    } else if (opensWithCommand(task.prompt, "logout")) {
+      // Antigravity would find it inside the operating input too, and sign its account out.
+      inputTask = { ...task, prompt: quoteSlashCommands(task.prompt) as BotTask["prompt"] };
     }
     // The visible message stays the owner's words; the operating input travels server-side,
     // keyed by this dispatch's deterministic message id. Written before acceptance so no turn
-    // starts bare; first write wins, so retries replay byte-identical input.
+    // that needs it starts bare; first write wins, so retries replay byte-identical input.
     // The roster is guidance, not gate: a failed read only leaves the team section out.
     const teammates = yield* sql<{
       readonly bot_id: string;
@@ -837,22 +861,24 @@ const make = Effect.gen(function* () {
       ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
       ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
     });
-    yield* botTaskInputs
-      .put({
-        messageId,
-        taskId: task.id,
-        phase: mode,
-        renderedInput,
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          botError("Could not store bot task input.", {
-            botId: bot.id,
-            taskId: task.id,
-            cause,
-          }),
-        ),
-      );
+    if (!nativeCommand) {
+      yield* botTaskInputs
+        .put({
+          messageId,
+          taskId: task.id,
+          phase: mode,
+          renderedInput,
+        })
+        .pipe(
+          Effect.mapError((cause) =>
+            botError("Could not store bot task input.", {
+              botId: bot.id,
+              taskId: task.id,
+              cause,
+            }),
+          ),
+        );
+    }
     const text = task.prompt;
     // An answer belongs to the thread its question ran in — never to whatever unrelated task
     // happened to run latest. Only without either pointer does the kind's latest thread apply.

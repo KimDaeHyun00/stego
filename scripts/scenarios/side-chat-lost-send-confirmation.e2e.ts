@@ -78,7 +78,7 @@ test(
     await t3.open(parent);
     await screen.getByText("first fixture turn complete", { exact: false }).waitFor();
     const composer = screen.getByRole("textbox", "Message Main work");
-    const prompt = "/side What should we check?";
+    const prompt = "/stgside What should we check?";
     await composer.fill(prompt);
     await composer.press("Enter");
     const reply = await browser.evaluate(() => window.sideChatSendReply);
@@ -91,7 +91,7 @@ test(
         const parentComposer = [
           ...document.querySelectorAll('[data-testid="composer-editor"]'),
         ].find((editor) => !editor.closest("[data-side-chat-pane]"));
-        const question = prompt.replace("/side ", "");
+        const question = prompt.replace("/stgside ", "");
         if (parentComposer?.textContent?.includes(question)) return true;
         const sentQuestion = [
           ...document.querySelectorAll("[data-side-chat-pane] [data-user-message-bubble]"),

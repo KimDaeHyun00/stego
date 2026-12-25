@@ -175,12 +175,14 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 ## Commands and skills
 
-Type `/` for commands or `$` for skills from the selected environment and provider.
+Type `/` for commands or `$` for skills from the selected environment and provider. The `/` menu groups them under **Stego**, the provider's name, and **Skills**.
 
-- Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
-- Provider commands must start the message; Stego commands (like `/model`) and `$` skills work on any line.
+- **Stego's commands** all start with `/stg`, so typing `/stg` lists them. `/stgmodel` works on any line, the others only at the start of a message.
+- **Provider commands** keep the names the provider gives them, such as `/goal` or Antigravity's `/swarm`. Stego sends them as you typed them, in threads and in [bot](./bots.md) chats. They must start the message, though Antigravity also runs its own anywhere in it.
+- **Old names**: Stego's commands had no `stg` before. If you send one by its old name, such as `/side`, and the provider has no command of that name, Stego does not send it. It puts the new name in the composer instead, and you send it again.
+- Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced). `$` skills work on any line.
 - `/compact` reduces context usage when supported by the provider.
-- `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
+- `/stgclear` or `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
 - Turn on **Settings → Appearance → Thread details → Context window** to view reported context usage. For automatic idle compaction on Claude, see [compact long conversations](./providers-claude.md#compact-long-conversations).
 

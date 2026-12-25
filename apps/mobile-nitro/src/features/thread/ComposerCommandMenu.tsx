@@ -19,8 +19,8 @@ import {
   type ProviderSkillSourceKind,
   resolveProviderSkillSourceKind,
   resolveProviderSkillsForCwd,
-  resolveProviderSlashCommandsForCwd,
 } from "@stego-dev/client-runtime/providerSkills";
+import { resolveProviderInstanceDisplayName } from "@stego-dev/client-runtime/state/provider-instance-display";
 import {
   AuthFilesystemReadScope,
   type ComposerContextRecord,
@@ -58,6 +58,7 @@ import {
   normalizeSearchQuery,
   scoreQueryMatch,
 } from "@stego-dev/shared/searchRanking";
+import { providerSlashCommands } from "@stego-dev/shared/stegoCommands";
 import { USAGE_LIMITS_COMMAND } from "@stego-dev/shared/usageLimits";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -109,7 +110,7 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "usage";
+      readonly command: "side" | "btw" | "clear" | "usage-limits";
       readonly label: string;
       readonly description: string;
     }
@@ -246,10 +247,11 @@ const PULL_REQUEST_STATE_LABELS = {
   merged: msg({ context: "pull request state" })`merged`,
 } as const;
 
-/** `/`: apps/mobile's T3 and provider commands, then skills. */
+/** `/`: apps/mobile's Stego and provider commands, then skills. */
 function slashItems(input: {
   readonly trigger: ComposerTrigger;
   readonly provider: ServerProvider | null;
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly cwd: string | null;
   readonly hasThread: boolean;
   readonly local: LocalCommands;
@@ -257,25 +259,25 @@ function slashItems(input: {
 }): CommandItem[] {
   const { resolve } = input;
   const query = input.trigger.query.toLowerCase();
-  const items: CommandItem[] = "model".includes(query)
+  const items: CommandItem[] = "stgmodel".includes(query)
     ? [
         {
           id: "cmd:model",
           type: "model-picker",
-          label: "/model",
+          label: "/stgmodel",
           description: resolve(msg("Switch model")),
         },
       ]
     : [];
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
-  const local = (command: "side" | "btw" | "clear" | "usage", description: string) => {
-    if (command.includes(query)) {
+  const local = (command: "side" | "btw" | "clear" | "usage-limits", description: string) => {
+    if (`stg${command}`.includes(query)) {
       items.push({
         id: `cmd:${command}`,
         type: "command",
         command,
-        label: `/${command}`,
+        label: `/stg${command}`,
         description,
       });
     }
@@ -283,24 +285,24 @@ function slashItems(input: {
   // Providers expand commands only at the start of a message, and T3's own run only there too.
   if (input.trigger.rangeStart === 0 && input.local.sideChatUnavailableReason === null) {
     local("side", resolve(msg("Ask a side question in a new side chat")));
-    local("btw", resolve(msg("Same as /side")));
+    local("btw", resolve(msg("Same as /stgside")));
   }
   if (input.trigger.rangeStart === 0 && input.local.offersFreshSession) {
     local("clear", resolve(msg("Start a fresh session")));
   }
+  if (input.trigger.rangeStart === 0 && input.local.offersUsageLimits) {
+    local("usage-limits", resolve(msg("Show this provider's usage limits")));
+  }
   if (input.trigger.rangeStart === 0 && input.provider) {
     const commands = getProviderSlashCommandsForSlashMenu(
-      resolveProviderSlashCommandsForCwd(input.provider, input.cwd),
+      providerSlashCommands(input.providers, input.provider.instanceId, input.cwd),
       visibleSkills,
     );
     for (const command of commands) {
       if (!command.name.toLowerCase().includes(query)) continue;
+      // Stego has its own rows for these; the provider's would bypass its picker or panel.
+      if (command.name === "model" || command.name === USAGE_LIMITS_COMMAND.name) continue;
       if (command.name === "clear" && input.local.offersFreshSession) continue;
-      // Opens the Usage tab; sent as text, the provider would not know it.
-      if (command.name === USAGE_LIMITS_COMMAND.name) {
-        if (input.local.offersUsageLimits) local("usage", command.description ?? "");
-        continue;
-      }
       if (command.name === "compact" && !input.local.hasCompactableConversation) continue;
       if (!input.hasThread && input.provider.driver === "codex" && command.name === "feedback") {
         continue;
@@ -427,7 +429,7 @@ function modelItems(
 function replacementFor(item: CommandItem): string {
   switch (item.type) {
     case "command":
-      return item.command === "side" || item.command === "btw" ? `/${item.command} ` : "";
+      return item.command === "side" || item.command === "btw" ? `${item.label} ` : "";
     case "thread":
     case "environment":
     case "pull-request":
@@ -593,7 +595,7 @@ function groupLabel(
 ): string | null {
   switch (kind) {
     case "slash-command":
-      return resolve(msg("Commands"));
+      return null;
     case "skill":
       return resolve(msg("Skills"));
     case "path":
@@ -603,6 +605,39 @@ function groupLabel(
     case "pull-request":
       return resolve(msg("Pull requests"));
   }
+}
+
+/** Slash rows arrive grouped; each group's first row says whose commands follow. */
+function slashGroupLabel(
+  type: CommandItem["type"],
+  provider: ServerProvider | null,
+  resolve: MessageResolver,
+): string | null {
+  switch (type) {
+    case "model-picker":
+    case "command":
+      return "Stego";
+    case "provider-slash-command":
+      return provider && resolveProviderInstanceDisplayName(provider);
+    case "skill":
+      return resolve(msg("Skills"));
+    default:
+      return null;
+  }
+}
+
+function GroupLabel(props: { readonly label: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      fontSize={11}
+      fontWeight="bold"
+      color={theme.muted}
+      layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 4 }}
+    >
+      {props.label.toLocaleUpperCase()}
+    </Text>
+  );
 }
 
 function Row(props: {
@@ -732,6 +767,7 @@ function MenuPopover(props: {
       ? slashItems({
           trigger,
           provider: props.provider,
+          providers: props.providers,
           cwd: props.cwd,
           hasThread: props.hasThread,
           local: props.local,
@@ -802,7 +838,11 @@ function MenuPopover(props: {
           ? m(msg("Loading…"))
           : m(msg("No matching pull requests."));
   if (items.length === 0 && pullRequestNotice === null) return null;
-  const label = groupLabel(trigger.kind, items, m)?.toLocaleUpperCase() ?? null;
+  const label = groupLabel(trigger.kind, items, m);
+  const headings =
+    trigger.kind === "slash-command"
+      ? items.map((item) => slashGroupLabel(item.type, props.provider, m))
+      : [];
   // Mentions put their chip in the text and the record it names in the draft's context.
   const attach = (record: ComposerContextRecord) => {
     if (!addComposerDraftRecord(props.draftKey, record)) {
@@ -845,7 +885,7 @@ function MenuPopover(props: {
     if (item.type === "command" && item.command === "clear") {
       setFreshSessionPending(props.draftKey, true);
     }
-    if (item.type === "command" && item.command === "usage") openAppLink({ kind: "usage" });
+    if (item.type === "command" && item.command === "usage-limits") openAppLink({ kind: "usage" });
   };
   return (
     <View
@@ -866,31 +906,28 @@ function MenuPopover(props: {
           layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
         />
       )}
-      {label === null ? null : (
-        <Text
-          fontSize={11}
-          fontWeight="bold"
-          color={theme.muted}
-          layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 10, paddingBottom: 4 }}
-        >
-          {label}
-        </Text>
-      )}
+      {label === null ? null : <GroupLabel label={label} />}
       {pullRequestNotice === null ? (
         <ScrollView layout={{ flex: undefined, maxHeight: MAX_LIST_HEIGHT }}>
           <ScrollViewContent>
-            {items.map((item, index) => (
-              <View key={item.id}>
-                {index === 0 ? null : (
-                  <View layout={{ height: 0.5 }} style={{ background: theme.border }} />
-                )}
-                <Row
-                  item={item}
-                  slashSkill={trigger.kind === "slash-command" && item.type === "skill"}
-                  onPress={() => select(item)}
-                />
-              </View>
-            ))}
+            {items.map((item, index) => {
+              const heading = headings[index];
+              return (
+                <View key={item.id}>
+                  {index === 0 ? null : (
+                    <View layout={{ height: 0.5 }} style={{ background: theme.border }} />
+                  )}
+                  {heading && heading !== headings[index - 1] ? (
+                    <GroupLabel label={heading} />
+                  ) : null}
+                  <Row
+                    item={item}
+                    slashSkill={trigger.kind === "slash-command" && item.type === "skill"}
+                    onPress={() => select(item)}
+                  />
+                </View>
+              );
+            })}
           </ScrollViewContent>
         </ScrollView>
       ) : (

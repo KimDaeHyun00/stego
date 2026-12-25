@@ -13,9 +13,12 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicySummary,
   ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   RunId,
   ThreadId,
   type BotTaskEnqueueInput,
+  type ServerProvider,
 } from "@stego-dev/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -41,6 +44,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotGuardrailService from "./BotGuardrailService.ts";
@@ -87,6 +91,7 @@ function makeTestLayer(input: {
   readonly deletions?: Ref.Ref<ReadonlyArray<ThreadId>>;
   readonly guardrailLayer?: Layer.Layer<BotGuardrailService.BotGuardrailService>;
   readonly managedPolicy?: ManagedPolicySummary;
+  readonly providers?: ReadonlyArray<ServerProvider>;
 }) {
   const shellMode = { current: "full-access" };
   const shell = {
@@ -130,6 +135,7 @@ function makeTestLayer(input: {
         },
       } as never),
     }),
+    ProviderRegistryMock.layer(input.providers),
     CompletionReceipts.layer,
     PlanArtifacts.layer,
     LiveSwarmStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
@@ -1265,6 +1271,108 @@ it.effect("a plan-gated bot still runs conversation without planning", () =>
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
       assert.strictEqual(tasks[0]?.status, "done");
       assert.strictEqual(tasks[0]?.plan, null);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a provider command runs bare, but only in the owner's own words", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const provider = (driver: string, commands: ReadonlyArray<string>): ServerProvider => ({
+      instanceId: ProviderInstanceId.make(driver),
+      driver: ProviderDriverKind.make(driver),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "unknown" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: commands.map((name) => ({ name })),
+      skills: [],
+    });
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      providers: [provider("codex", ["goal"]), provider("antigravity", ["goal", "logout"])],
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      const hire = (name: string, options: object = {}) =>
+        decodeCreate({ name, projectId, ...options }).pipe(
+          Effect.flatMap(bots.create),
+          Effect.map(({ bot }) => bot.id),
+        );
+      const inputOf = (messageKey: string) =>
+        taskInputs.forMessage(MessageId.make(`bot-task-message:${messageKey}`));
+
+      const ada = yield* hire("Ada");
+      const goal = yield* enqueue(bots, { botId: ada, prompt: "/goal ship it", kind: "chat" });
+      assert.strictEqual((yield* Ref.get(launches))[0]?.initialMessage?.text, "/goal ship it");
+      assert.isUndefined(yield* inputOf(goal.task.id));
+
+      const unknown = yield* enqueue(bots, { botId: yield* hire("Ben"), prompt: "/deploy now" });
+      assert.include(yield* inputOf(unknown.task.id), "/deploy now");
+
+      const delegated = yield* bots.delegateTask({
+        targetBotId: yield* hire("Cem"),
+        prompt: "/goal ship it",
+        kind: "task",
+        sourceBotId: ada,
+        sourceTaskId: goal.task.id,
+      });
+      assert.include(yield* inputOf(delegated.task.id), "/goal ship it");
+
+      // This turn owes a plan, which a bare command never writes.
+      const gated = yield* enqueue(bots, {
+        botId: yield* hire("Dora", { planGate: true }),
+        prompt: "/goal ship it",
+      });
+      assert.include(yield* inputOf(`${gated.task.id}:plan`), "/goal ship it");
+
+      // Codex sets no goal from a message with a file, so the bot needs its instructions.
+      const pendingId = createPendingAttachmentId("txt");
+      yield* (yield* FileSystem.FileSystem).writeFileString(
+        (yield* Path.Path).join(baseDir, `${pendingId}.txt`),
+        "test",
+      );
+      const withFile = yield* enqueue(bots, {
+        botId: yield* hire("Eli"),
+        prompt: "/goal ship it",
+        attachments: [
+          { type: "file", id: pendingId, name: "spec.txt", mimeType: "text/plain", sizeBytes: 4 },
+        ],
+      });
+      assert.include(yield* inputOf(withFile.task.id), "/goal ship it");
+
+      const onAntigravity = { modelSelection: { instanceId: "antigravity", model: "gemini" } };
+      const native = yield* enqueue(bots, {
+        botId: yield* hire("Fay", onAntigravity),
+        prompt: "/goal ship it",
+      });
+      assert.isUndefined(yield* inputOf(native.task.id));
+      const signOut = yield* enqueue(bots, {
+        botId: yield* hire("Gil", onAntigravity),
+        prompt: "/logout now",
+        kind: "chat",
+      });
+      const signOutInput = yield* inputOf(signOut.task.id);
+      assert.include(signOutInput, "logout now");
+      assert.notInclude(signOutInput, "/logout");
+
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

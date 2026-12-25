@@ -26,6 +26,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@stego-dev/shared/usageLimits";
+import { providerCommandNames, renamedStegoCommand } from "@stego-dev/shared/stegoCommands";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
@@ -156,13 +157,13 @@ export interface ThreadComposerProps {
     readonly keepFullHistory: boolean;
     readonly toggleKeepFullHistory: () => void;
   } | null;
-  /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
+  /** Arms a fresh session for the next message; absent where `/stgclear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
   readonly activeThreadBusy: boolean;
-  /** Sending declines a pending approval and redirects the agent, so `/side` is plain text. */
+  /** Sending declines a pending approval and redirects the agent, so `/stgside` is plain text. */
   readonly redirectsApproval: boolean;
   readonly canStopThread: boolean;
   readonly environmentId: EnvironmentId;
@@ -378,7 +379,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
-  // Updating a queued message saves `/usage-limits` as its text.
+  // Updating a queued message saves `/stgusage-limits` as its text.
   const usageLimitsOffered =
     queuedEdit === null &&
     selectedProviderStatus !== null &&
@@ -390,7 +391,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const draftRunsLocally = composerRunsDraftLocally({
     text: draftMessage,
     holdsOnlyText: draftAttachments.length === 0,
-    // A redirect's text answers its approval, so `/side` there is that text.
+    // A redirect's text answers its approval, so `/stgside` there is that text.
     sideChat: !props.redirectsApproval,
     usageLimits: usageLimitsOffered,
     codexFeedback: selectedProviderStatus?.driver === "codex",
@@ -454,7 +455,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     hasThread: !props.isDraft,
     hasCompactableConversation: props.hasCompactableConversation,
     onChangeDraftMessage: props.onChangeDraftMessage,
-    offersUsageLimits: usageLimitsOffered,
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
     onOpenModelPicker: settingsSheetPresentation.open,
@@ -582,6 +582,28 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     inFlightThreadIdsRef.current.add(threadKey);
     await inputRef.current?.flushPendingInput();
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
+    const renamed = renamedStegoCommand(
+      draftAtSend.text,
+      [
+        ...(props.isDraft || props.redirectsApproval ? [] : ["side", "btw"]),
+        ...(usageLimitsOffered ? ["usage-limits"] : []),
+      ],
+      providerCommandNames(
+        props.serverConfig?.providers ?? [],
+        currentModelSelection.instanceId,
+        props.projectCwd,
+      ),
+    );
+    if (renamed !== null) {
+      const { name, text } = renamed;
+      inFlightThreadIdsRef.current.delete(threadKey);
+      composerMenu.onSelectionChange({ start: text.length, end: text.length });
+      onChangeDraftMessage(text);
+      Dialog.alert(
+        gt`${{ old: `/${name}` }} is now ${{ next: `/stg${name}` }}. Send again to run it.`,
+      );
+      return;
+    }
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
@@ -788,6 +810,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             <ComposerCommandPopover
               items={composerMenu.items}
               triggerKind={composerMenu.trigger.kind}
+              provider={selectedProviderStatus}
               isLoading={composerMenu.isLoading}
               error={composerMenu.error}
               onSelect={composerMenu.onSelect}

@@ -703,9 +703,9 @@ export const layer: Layer.Layer<
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
-      // Bot-owned messages are never slash commands, whatever their prompt starts with: the
-      // provider receives the rendered operating input around the owner's words, never the bare
-      // text. Load the owned set once for every classification below.
+      // A message with a stored bot input is never a slash command, whatever its prompt starts
+      // with: the provider receives the rendered operating input around the owner's words, never
+      // the bare text. Load the owned set once for every classification below.
       const botOwnedMessageIds = yield* Option.match(botTaskInputStore, {
         onNone: () => Effect.succeed(new Set<string>()),
         onSome: (store) =>
@@ -909,8 +909,8 @@ export const layer: Layer.Layer<
       const providerMessage = unsentResumeMessage ?? message;
       // Bot dispatches store the owner's request as the visible message and keep the operating
       // input server-side. This is the one boundary where text becomes provider input, so the
-      // stored input joins here — for the first start and every retry alike. A lookup failure
-      // fails the start: a bot turn must never run bare, without its identity and rules.
+      // stored input joins here, for every start and retry alike. A lookup failure fails the
+      // start: a bot turn runs bare only when none was stored, for a provider's own command.
       const botTaskInputText = yield* Option.match(botTaskInputStore, {
         onNone: () => Effect.undefined,
         onSome: (store) =>

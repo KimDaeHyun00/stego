@@ -134,9 +134,9 @@ export const en = {
         detail: "auto-switch on limit · configurable fallback chains",
       },
       {
-        name: "Sidebar Bots & One-Line /swarm",
-        body: "See active and waiting bots right above your thread list, launch parallel multi-agent swarms with /swarm from chat, and use built-in /grill-me, /plan, and /review commands without patching official CLIs.",
-        detail: "sidebar bots · /swarm · /grill-me · /plan · /review",
+        name: "Sidebar Bots & One-Line /stgswarm",
+        body: "See active and waiting bots right above your thread list, launch parallel multi-agent swarms with /stgswarm from chat, and use built-in /stggrill-me, /stgplan, and /stgreview commands without patching official CLIs.",
+        detail: "sidebar bots · /stgswarm · /stggrill-me · /stgplan · /stgreview",
       },
       {
         name: "Analyze usage history",

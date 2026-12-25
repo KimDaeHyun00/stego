@@ -2,9 +2,7 @@
 // the server-wide fallback chain. Shared by the dispatcher (tasks) and the look-around runner
 // (scans) so both resolve the same bot to the same model.
 import { BotError, type Bot, type BotId } from "@stego-dev/contracts";
-import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
-import { fallbackTextGenerationModelSelection } from "@stego-dev/shared/serverSettings";
-import { resolveProviderInstanceEnabled } from "@stego-dev/contracts";
+import { inheritedModelSelection } from "@stego-dev/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -38,24 +36,12 @@ export const resolveBotModelSelection = Effect.fn("resolveBotModelSelection")(fu
       botError("Could not load server settings.", { botId: bot.id, cause }),
     ),
   );
-  const selection = resolveProjectSettings(settings, bot.projectId, project.value).settings
-    .defaultModelSelection;
-  if (selection !== null) {
-    return selection;
-  }
-  const fallback = fallbackTextGenerationModelSelection(
-    settings.providerInstances,
-    (instanceId, driver) =>
-      resolveProviderInstanceEnabled(
-        settings.providerInstances[instanceId] ?? { driver, config: {} },
-      ),
-    { defaultModelSelection: settings.defaultModelSelection },
-  );
-  if (fallback === null) {
+  const selection = inheritedModelSelection(settings, bot.projectId, project.value);
+  if (selection === null) {
     return yield* botError(
       "This bot has no model override and no enabled provider has a default model.",
       { botId: bot.id },
     );
   }
-  return fallback;
+  return selection;
 });

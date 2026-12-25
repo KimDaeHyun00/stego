@@ -38,8 +38,8 @@ const PACE_LABEL = {
 type Account = UsageLimitsReport["accounts"][number];
 
 /**
- * apps/mobile's ComposerUsageLimits: the composer's `/usage` card with the limits of the accounts
- * the thread's current provider and model draw on, read when it opens.
+ * apps/mobile's ComposerUsageLimits: the composer's `/stgusage-limits` card with the limits of the
+ * accounts the thread's current provider and model draw on, read when it opens.
  */
 export function ComposerUsageLimits(props: {
   readonly threadRef: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };

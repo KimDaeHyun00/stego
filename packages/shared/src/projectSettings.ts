@@ -12,6 +12,7 @@ import {
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   resolveProjectProviderInstanceEnabled,
+  resolveProviderInstanceEnabled,
   resolveTextGenerationSelectionEnabled,
   type ResolvedServerSettings,
   type ServerSettings,
@@ -77,6 +78,25 @@ export function resolveProjectSettings(
 ): ResolvedProjectSettings {
   const resolved = resolveProjectOverrides(settings, projectId, project);
   return projectFile === undefined ? resolved : applyProjectFile(resolved, projectFile);
+}
+
+/** The model a bot without one of its own runs on: the project's default, else the first enabled account. */
+export function inheritedModelSelection(
+  settings: ServerSettings,
+  projectId: ProjectId,
+  project?: LegacyProjectSettingsFields | null,
+): ModelSelection | null {
+  return (
+    resolveProjectSettings(settings, projectId, project).settings.defaultModelSelection ??
+    fallbackTextGenerationModelSelection(
+      settings.providerInstances,
+      (instanceId, driver) =>
+        resolveProviderInstanceEnabled(
+          settings.providerInstances[instanceId] ?? { driver, config: {} },
+        ),
+      { defaultModelSelection: settings.defaultModelSelection },
+    )
+  );
 }
 
 function applyProjectFile(

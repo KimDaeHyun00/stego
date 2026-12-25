@@ -42,8 +42,8 @@ const NO_SHELL = Atom.make(null);
 const SHELL_WAIT_MS = 2_000;
 
 /**
- * The composer's own commands for a thread, as apps/mobile's composer state offers them: `/side`,
- * `/clear`, `/usage`, Codex's `/feedback` and whether `/compact` has anything to compact.
+ * The composer's own commands for a thread, as apps/mobile's composer state offers them: `/stgside`,
+ * `/stgclear`, `/stgusage-limits`, Codex's `/feedback` and whether `/compact` has anything to compact.
  */
 export function useComposerLocalCommands(threadRef: ScopedThreadRef, hasThread: boolean) {
   const m = useMessages();

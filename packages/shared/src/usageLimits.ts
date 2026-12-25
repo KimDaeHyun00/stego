@@ -932,13 +932,14 @@ export function resetCountdown(
   return { kind: "in", ms: resetsAt - now };
 }
 
+/** Older clients know the command on the wire by this name; typed, it is `/stgusage-limits`. */
 export const USAGE_LIMITS_COMMAND = {
   name: "usage-limits",
   description: "Show this provider's usage limits",
 } satisfies ServerProviderSlashCommand;
 
 export function isUsageLimitsCommand(prompt: string): boolean {
-  return prompt.trim().toLowerCase() === "/usage-limits";
+  return prompt.trim().toLowerCase() === "/stgusage-limits";
 }
 
 // A hub that could not be read may route any driver. An HTTP quota source never lists accounts

@@ -2,18 +2,20 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@stego-dev/client-runtime/providerSkills";
+import { resolveProviderInstanceDisplayName } from "@stego-dev/client-runtime/state/provider-instance-display";
 import type {
   EnvironmentId,
   EnvironmentMachineKind,
   PullRequestContextMetadata,
   ScopedThreadRef,
+  ServerProvider,
   ServerProviderSkill,
   ServerProviderSlashCommand,
 } from "@stego-dev/contracts";
 import type { ComposerTriggerKind } from "@stego-dev/shared/composerTrigger";
 import { formatProviderSkillDisplayName } from "@stego-dev/shared/inlineSkills";
 import { msg, useMessages } from "gt-react-native";
-import { memo } from "react";
+import { Fragment, memo } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type ViewStyle } from "react-native";
 
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
@@ -89,6 +91,8 @@ export type ComposerCommandItem =
 interface ComposerCommandPopoverProps {
   readonly items: ReadonlyArray<ComposerCommandItem>;
   readonly triggerKind: ComposerTriggerKind | null;
+  /** Its name heads its own commands. */
+  readonly provider: ServerProvider | null;
   readonly isLoading: boolean;
   readonly error?: string | null;
   readonly onSelect: (item: ComposerCommandItem) => void;
@@ -148,8 +152,6 @@ function groupLabel(
   switch (triggerKind) {
     case "pull-request":
       return resolve(msg("Pull requests"));
-    case "slash-command":
-      return resolve(msg("Commands"));
     case "skill":
       return resolve(msg("Skills"));
     case "path":
@@ -159,6 +161,34 @@ function groupLabel(
     default:
       return null;
   }
+}
+
+/** Slash rows arrive grouped by type; each type's first row says whose commands follow. */
+function slashGroupLabel(
+  type: ComposerCommandItem["type"],
+  provider: ServerProvider | null,
+  resolve: MessageResolver,
+): string | null {
+  switch (type) {
+    case "slash-command":
+      return "Stego";
+    case "provider-slash-command":
+      return provider && resolveProviderInstanceDisplayName(provider);
+    case "skill":
+      return resolve(msg("Skills"));
+    default:
+      return null;
+  }
+}
+
+function GroupLabel(props: { readonly label: string }) {
+  return (
+    <View className="px-3.5 pt-2.5 pb-1">
+      <Text className="text-3xs font-t3-bold tracking-[0.8px] uppercase text-foreground-muted">
+        {props.label}
+      </Text>
+    </View>
+  );
 }
 
 function emptyText(
@@ -251,28 +281,31 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
 
   return (
     <PopoverSurface>
-      {label ? (
-        <View className="px-3.5 pt-2.5 pb-1">
-          <Text className="text-3xs font-t3-bold tracking-[0.8px] uppercase text-foreground-muted">
-            {label}
-          </Text>
-        </View>
-      ) : null}
+      {label ? <GroupLabel label={label} /> : null}
       {props.items.length > 0 ? (
         <ScrollView
           className="max-h-[180px]"
           keyboardShouldPersistTaps="always"
           showsVerticalScrollIndicator={false}
         >
-          {props.items.map((item, index) => (
-            <CommandRow
-              key={item.id}
-              item={item}
-              onPress={() => props.onSelect(item)}
-              isLast={index === props.items.length - 1}
-              isSlashSkill={props.triggerKind === "slash-command" && item.type === "skill"}
-            />
-          ))}
+          {props.items.map((item, index) => {
+            const isSlash = props.triggerKind === "slash-command";
+            const heading =
+              isSlash && item.type !== props.items[index - 1]?.type
+                ? slashGroupLabel(item.type, props.provider, m)
+                : null;
+            return (
+              <Fragment key={item.id}>
+                {heading ? <GroupLabel label={heading} /> : null}
+                <CommandRow
+                  item={item}
+                  onPress={() => props.onSelect(item)}
+                  isLast={index === props.items.length - 1}
+                  isSlashSkill={isSlash && item.type === "skill"}
+                />
+              </Fragment>
+            );
+          })}
         </ScrollView>
       ) : (
         <View className="px-3.5 py-2.5">

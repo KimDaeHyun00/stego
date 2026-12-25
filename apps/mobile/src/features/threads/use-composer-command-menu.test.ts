@@ -65,7 +65,31 @@ describe("mobile slash commands", () => {
     ).toEqual({ text: "/plan ", cursor: 6 });
   });
 
-  it("offers T3's /clear in place of the provider's, only at the message start", () => {
+  it("names Stego's commands /stg… beside the provider's own", () => {
+    const items = buildComposerSlashCommandItems({
+      query: "side",
+      atMessageStart: true,
+      hasThread: true,
+      offersSideChat: true,
+      selectedProviderStatus: {
+        driver: ProviderDriverKind.make("antigravity"),
+        slashCommands: [{ name: "side", description: "Antigravity's own" }],
+      },
+    });
+
+    expect(items.map((item) => item.label)).toEqual(["/stgside", "/side"]);
+    const item = items[0];
+    if (!item) throw new Error("Expected Stego's side chat command");
+    expect(
+      resolveComposerCommandSelection({
+        draftMessage: "/side",
+        trigger: { rangeStart: 0, rangeEnd: 5 },
+        item,
+      }),
+    ).toEqual({ text: "/stgside ", cursor: 9 });
+  });
+
+  it("offers /stgclear in place of the provider's /clear, only at the message start", () => {
     const claude = {
       driver: ProviderDriverKind.make("claudeAgent"),
       slashCommands: [{ name: "clear", description: "Clear conversation history" }],

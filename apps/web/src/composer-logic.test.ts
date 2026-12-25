@@ -250,10 +250,10 @@ describe("detectComposerTrigger", () => {
   );
 
   it.each([
-    ["/grill-me", "grill-me"],
-    ["/plan", "plan"],
-    ["/review", "review"],
-    ["/swarm", "swarm"],
+    ["/stggrill-me", "stggrill-me"],
+    ["/stgplan", "stgplan"],
+    ["/stgreview", "stgreview"],
+    ["/stgswarm", "stgswarm"],
   ] as const)("detects built-in slash command %s at prompt start", (text, query) => {
     expect(detectComposerTrigger(text, text.length)).toEqual({
       kind: "slash-command",

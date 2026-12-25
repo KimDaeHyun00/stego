@@ -645,7 +645,7 @@ export function BotDetailView({
     if (trimmedGoal.length === 0) {
       toastManager.add({
         type: "warning",
-        title: gt`Add a goal after /swarm to start a swarm.`,
+        title: gt`Add a goal after /stgswarm to start a swarm.`,
       });
       return false;
     }
