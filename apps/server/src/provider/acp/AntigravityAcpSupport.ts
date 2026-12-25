@@ -244,11 +244,11 @@ export function antigravityPermissionDisposition(
   const tool = antigravityT3McpToolOf(request);
   if (tool !== undefined && SWARM_MEMBER_TOOLS.has(tool)) return "allow";
   if (disposition === "deny") return "deny";
-  // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
+  // Stego authorizes its own MCP server, so its tools run unasked in every mode, as Claude's do.
   if (
-    (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
+    tool !== undefined &&
     (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
-    tool !== undefined
+    unknownRecord(policy.sandboxPolicy)?.type !== "readOnly"
   ) {
     return "allow";
   }

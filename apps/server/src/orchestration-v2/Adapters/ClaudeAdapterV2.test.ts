@@ -314,6 +314,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       workspace: {
         folders: [{ name: "api", path: "/repos/api", isGitRepository: true }],
         extraRoots: ["/repos/api"],
+        readRoots: ["/bots/ada"],
       },
       attachmentsDir: "/attachments",
       settings: {
@@ -325,6 +326,7 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.deepEqual(options.additionalDirectories, [
       "/workspace",
       "/repos/api",
+      "/bots/ada",
       "/attachments",
       "../apps",
       "../lib",
@@ -937,6 +939,42 @@ describe("ClaudeAdapterV2 session permissions", () => {
         destination: "session",
       },
     ]);
+  });
+
+  it("adds a session's grants to the settings of its next process, without its mode switch", () => {
+    const modeSwitch = { type: "setMode", mode: "acceptEdits", destination: "session" } as const;
+    assert.deepEqual(
+      ClaudeAdapterV2.claudeSettingsWithSessionGrants(
+        { model: "opus", permissions: { allow: ["WebSearch"], deny: ["WebFetch"] } },
+        [
+          modeSwitch,
+          {
+            type: "addRules",
+            rules: [
+              { toolName: "Bash", ruleContent: "echo $(date) C:\\temp Bash" },
+              { toolName: "mcp__github__list_issues" },
+              { toolName: "WebSearch" },
+            ],
+            behavior: "allow",
+            destination: "session",
+          },
+          { type: "addDirectories", directories: ["/shared (old)"], destination: "session" },
+        ],
+      ),
+      {
+        model: "opus",
+        permissions: {
+          allow: [
+            "WebSearch",
+            "Bash(echo $\\(date\\) C:\\\\temp Bash)",
+            "mcp__github__list_issues",
+          ],
+          deny: ["WebFetch"],
+          additionalDirectories: ["/shared (old)"],
+        },
+      },
+    );
+    assert.isUndefined(ClaudeAdapterV2.claudeSettingsWithSessionGrants(undefined, [modeSwitch]));
   });
 });
 
@@ -6328,6 +6366,119 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           ),
         ),
       ),
+  );
+
+  it.effect("keeps a session grant over an idle release, until the permission mode changes", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        close: (sdkMessages) => Queue.shutdown(sdkMessages),
+        freshQueueOnReopen: true,
+      });
+      let ordinal = 0;
+      const startTurn = Effect.fnUntraced(function* (
+        runtime: typeof harness.runtime,
+        runtimeMode: "approval-required" | "auto-accept-edits",
+      ) {
+        ordinal += 1;
+        yield* runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`session-grant-${ordinal}`),
+            providerTurnOrdinal: ordinal,
+            text: "Check the repository.",
+            attachments: [],
+            runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              runtimeMode,
+              interactionMode: "default",
+              cwd: "/workspace",
+            }),
+          }),
+        );
+        const options = harness.getOpenedOptions()!;
+        return {
+          options,
+          permissions: (options.settings as { permissions?: unknown } | undefined)?.permissions,
+        };
+      });
+      const finishTurn = Effect.suspend(() =>
+        harness
+          .offerAndWait(makeResultFrame({ uuid: `session-grant-${ordinal}`, result: "Clean." }))
+          .pipe(Effect.andThen(Queue.take(harness.terminalReceipts))),
+      );
+
+      const first = yield* startTurn(harness.runtime, "approval-required");
+      assert.isUndefined(first.permissions);
+      // The next process's command line has room for 8,000 characters: the oldest grant makes way,
+      // and one that is too long by itself leaves the others alone.
+      const kept = ["git status", `echo ${"b".repeat(5_000)}`];
+      for (const command of [`echo ${"a".repeat(6_000)}`, ...kept, `echo ${"c".repeat(9_000)}`]) {
+        const permission = yield* Effect.promise(() =>
+          first.options.canUseTool!(
+            "Bash",
+            { command },
+            {
+              signal: new AbortController().signal,
+              toolUseID: `toolu_01SessionGrant${command.length}`,
+              requestId: `request-session-grant-${command.length}`,
+              suggestions: [
+                {
+                  type: "addRules",
+                  rules: [{ toolName: "Bash", ruleContent: command }],
+                  behavior: "allow",
+                  destination: "localSettings",
+                },
+              ],
+            },
+          ),
+        ).pipe(Effect.forkScoped);
+        const request = (yield* Queue.take(harness.runtimeRequestReceipts)).runtimeRequest;
+        yield* harness.runtime.respondToRuntimeRequest({
+          requestId: request.id,
+          decision: "acceptForSession",
+        });
+        assert.equal((yield* Fiber.join(permission))?.behavior, "allow");
+      }
+      yield* finishTurn;
+      // The process that was given the grant runs on.
+      const second = yield* startTurn(harness.runtime, "approval-required");
+      assert.strictEqual(second.options, first.options);
+      yield* finishTurn;
+
+      const reopened = yield* harness.adapter.openSession({
+        threadId: harness.threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-wake-2"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      yield* reopened.events.pipe(
+        Stream.runForEach((event) =>
+          event.type === "turn.terminal"
+            ? Queue.offer(harness.terminalReceipts, event)
+            : Effect.void,
+        ),
+        Effect.forkScoped,
+      );
+      assert.deepEqual((yield* startTurn(reopened, "approval-required")).permissions, {
+        allow: kept.map((command) => `Bash(${command})`),
+        additionalDirectories: [],
+      });
+      yield* finishTurn;
+      assert.isUndefined((yield* startTurn(reopened, "auto-accept-edits")).permissions);
+      yield* finishTurn;
+      assert.isUndefined((yield* startTurn(reopened, "approval-required")).permissions);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   // regression: #38284 an MCP app's update-model-context note must reach Claude's next turn

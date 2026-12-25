@@ -2449,6 +2449,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
   const shownMcpStartupFailures = new Map<string, Map<string, string>>();
+  // Codex acceptForSession covers only the exact command or patch, not future commands.
+  // Adapter-wide so that an idle release does not end what the user allowed for the session.
+  const sessionApprovals = new Map<
+    string,
+    { readonly runtimeMode: RuntimeMode; readonly kinds: Set<ProviderRequestKind> }
+  >();
 
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: adapterOptions.instanceId,
@@ -2742,11 +2748,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             new Set([...(pinnedStdioMcpServers.get(nativeThreadId) ?? []), ...names]),
           );
         };
-        /** Codex acceptForSession covers only the exact command or patch, not future commands. */
-        const sessionApprovals = new Map<
-          string,
-          { readonly runtimeMode: RuntimeMode; readonly kinds: Set<ProviderRequestKind> }
-        >();
         // `codex resume` and the Codex app list the native name. A failed rename, including on a
         // Codex without thread/name/set, is forgotten so the next turn sends it again.
         const appliedThreadNames = new Map<string, string>();
@@ -9491,10 +9492,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           unloadThread: Effect.fn("CodexAdapterV2.unloadThread")(
             function* (unloadInput) {
               const nativeThreadId = yield* getNativeThreadId(unloadInput.providerThread);
-              sessionApprovals.delete(nativeThreadId);
               // Archive also unloads, inline and without thread/closed; resumeNativeThread
               // unarchives it on the next turn.
               if (unloadInput.archive === true) {
+                sessionApprovals.delete(nativeThreadId);
                 yield* client.request("thread/archive", { threadId: nativeThreadId });
                 pinnedStdioMcpServers.delete(nativeThreadId);
               } else {

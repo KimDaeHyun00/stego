@@ -46,7 +46,7 @@ interface ComposerPermissions {
   readonly mode: RuntimeMode;
   readonly options: ReadonlyArray<RuntimeModeOption>;
   readonly onChange: (mode: RuntimeMode) => void;
-  /** What the mode does not cover here. */
+  /** What the mode covers here. */
   readonly note?: ReactNode;
 }
 

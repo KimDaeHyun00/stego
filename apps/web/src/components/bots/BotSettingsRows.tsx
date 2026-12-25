@@ -4,7 +4,8 @@ import { ChevronRightIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
-import { resolveRuntimeModeOption, runtimeModeOptions } from "../chat/runtimeModeConfig";
+import type { RuntimeModeOption } from "../chat/ComposerFooterControls";
+import { resolveRuntimeModeOption } from "../chat/runtimeModeConfig";
 import { SettingsGroup } from "../settings/SettingsGroup";
 import { Button } from "../ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
@@ -167,10 +168,12 @@ export function BotSettingsControlRow({
 
 export function BotRuntimeModeRow({
   value,
+  options,
   disabled = false,
   onChange,
 }: {
   readonly value: RuntimeMode;
+  readonly options: ReadonlyArray<RuntimeModeOption>;
   readonly disabled?: boolean;
   readonly onChange: (mode: RuntimeMode) => void;
 }) {
@@ -202,17 +205,21 @@ export function BotRuntimeModeRow({
               if (mode !== value) onChange(mode);
             }}
           >
-            {runtimeModeOptions.map((mode) => {
-              const option = resolveRuntimeModeOption(mode);
+            {options.map((option) => {
               const OptionIcon = option.icon;
               return (
-                <MenuRadioItem key={mode} value={mode} closeOnClick>
+                <MenuRadioItem
+                  key={option.mode}
+                  value={option.mode}
+                  disabled={option.disabledReason !== undefined}
+                  closeOnClick
+                >
                   <span className="flex items-start gap-2 py-0.5">
                     <OptionIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
                     <span className="grid min-w-0">
                       <span className="truncate">{option.label}</span>
                       <span className="text-wrap text-xs leading-4 text-muted-foreground">
-                        {option.description}
+                        {option.disabledReason ?? option.description}
                       </span>
                     </span>
                   </span>

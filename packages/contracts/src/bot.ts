@@ -157,11 +157,7 @@ export const Bot = Schema.Struct({
   /** Opt-in gate: tasks must win owner approval of their plan before execution. */
   planGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   reviewGate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /**
-   * How far the bot's unattended task work may go before a human approves each step. Rows
-   * predating the setting read as full access, which is what task dispatch always was; chat
-   * turns stay supervised regardless, because the owner is right there to answer.
-   */
+  /** How far the bot may go, in conversation and in work, before a human approves each step. */
   runtimeMode: RuntimeMode.pipe(Schema.withDecodingDefault(Effect.succeed("full-access" as const))),
   lookAround: BotLookAround.pipe(
     Schema.withDecodingDefault(Effect.succeed(BOT_LOOK_AROUND_DEFAULT)),
@@ -543,7 +539,7 @@ export const BotCreateInput = Schema.Struct({
   planGate: Schema.optional(Schema.Boolean),
   /** Missing completes work without a fresh-thread review verdict. */
   reviewGate: Schema.optional(Schema.Boolean),
-  /** Missing runs unattended work with full access, as task dispatch always has. */
+  /** Missing means full access. */
   runtimeMode: Schema.optional(RuntimeMode),
   /** Omit on creation to let the server pick a hue. */
   avatarHue: Schema.optional(BotAvatarHue),

@@ -46,7 +46,6 @@ import {
   useBotComposerKind,
   type BotDraft,
 } from "~/state/bots";
-import { useManagedPolicy } from "~/state/managedPolicy";
 import { useComposerPathSearch } from "~/state/queries";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -77,7 +76,6 @@ import {
   isHarnessSlashCommand,
   parseSwarmSlashCommand,
 } from "../chat/harnessSlashCommands";
-import { resolveRuntimeModeOptions, runtimeModeOptions } from "../chat/runtimeModeConfig";
 import { useLocalFolders } from "../chat/useLocalFolders";
 import { BotAttachmentPreviews } from "./BotAttachments";
 import { BotAvatar } from "./BotAvatar";
@@ -87,6 +85,7 @@ import { reportBotActionFailure } from "./BotDetailHeader";
 import { BotModelPicker } from "./BotModelPicker";
 import { useBotAttachments } from "./useBotAttachments";
 import type { BotMessageToSend } from "./useBotDelivery";
+import { useBotRuntimeMode } from "./useBotRuntimeMode";
 
 /** The bot composer: the thread composer's surface over the per-bot keyed ephemeral draft store. */
 export function BotComposer({
@@ -185,7 +184,7 @@ export function BotComposer({
     remove: removeAttachment,
   } = useBotAttachments({ environmentId, draftKey, locked });
   const localFolders = useLocalFolders(environmentId);
-  const managedPolicy = useManagedPolicy(environmentId);
+  const permissionMode = useBotRuntimeMode(environmentId, bot);
   const canUpdateBot =
     useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId)) &&
     bot.archivedAt === null;
@@ -348,7 +347,7 @@ export function BotComposer({
   };
 
   const setRuntimeMode = async (runtimeMode: RuntimeMode) => {
-    // A task runs in the mode the server holds when it starts, so sending waits for the save.
+    // A turn runs in the mode the server holds when it starts, so sending waits for the save.
     setSavingRuntimeMode(true);
     const result = await updateBot({
       environmentId,
@@ -788,16 +787,12 @@ export function BotComposer({
                     permissions={
                       canUpdateBot
                         ? {
-                            mode: bot.runtimeMode,
-                            options: resolveRuntimeModeOptions(
-                              runtimeModeOptions,
-                              managedPolicy,
-                              messages,
-                            ),
+                            ...permissionMode,
                             onChange: (mode) => void setRuntimeMode(mode),
                             note: (
                               <T>
-                                Applies to unattended work. Conversations always ask before acting.
+                                The permission mode covers conversations and assigned work, from the
+                                next message on.
                               </T>
                             ),
                           }

@@ -4534,17 +4534,22 @@ describe("OpenCodeAdapterV2", () => {
     );
     assert.equal(permissionAction(approvalRequiredWorkspaceWrite, "edit"), "ask");
 
-    // A multi-folder thread reaches its other folders, and edits there still ask.
-    const multiFolder = openCodePermissionRules(
-      runtimePolicy("approval-required", {
-        workspace: { folders: [], extraRoots: ["/repos/api/", "/repos/api?", "/repos/a*"] },
-      }),
-    );
-    // A root with a glob character would also match its siblings, so it keeps asking.
-    assert.deepEqual(
-      multiFolder
+    const workspace = {
+      folders: [],
+      extraRoots: ["/repos/api/", "/repos/api?", "/repos/a*"],
+      readRoots: ["/bots/ada"],
+    };
+    const allowedFolders = (rules: ReturnType<typeof openCodePermissionRules>) =>
+      rules
         .filter((rule) => rule.permission === "external_directory" && rule.action === "allow")
-        .map((rule) => rule.pattern),
+        .map((rule) => rule.pattern);
+    // A multi-folder thread reaches its other folders, and edits there still ask.
+    const multiFolder = openCodePermissionRules(runtimePolicy("approval-required", { workspace }));
+    // A root with a glob character would also match its siblings, so it keeps asking.
+    assert.deepEqual(allowedFolders(multiFolder), ["/repos/api/*", "/bots/ada/*"]);
+    // Where edits run unasked, a folder meant only for reading keeps asking.
+    assert.deepEqual(
+      allowedFolders(openCodePermissionRules(runtimePolicy("auto-accept-edits", { workspace }))),
       ["/repos/api/*"],
     );
     assert.deepInclude(multiFolder, {

@@ -64,6 +64,7 @@ import { BotUsagePage, formatTokensCompact } from "./BotUsagePage";
 import { BotWorkerRoutes } from "./BotWorkerRoutes";
 import { useDeleteBot } from "./useDeleteBot";
 import { useMoveBot } from "./useMoveBot";
+import { useBotRuntimeMode } from "./useBotRuntimeMode";
 
 type SheetPage =
   | "root"
@@ -142,6 +143,7 @@ export function BotSettingsSheet({
   const canUpdateBot = useAtomValue(serverEnvironment.updateBot.permissionAtom(environmentId));
   const canWriteFiles = useAtomValue(serverEnvironment.writeBotFile.permissionAtom(environmentId));
   const editable = canUpdateBot && !archived;
+  const permissionMode = useBotRuntimeMode(environmentId, bot);
   const documents = useBotFiles(environmentId, bot.id);
   const { usage, tasks: taskUsage } = useBotUsage(environmentId, bot);
   const [page, setPage] = useState<SheetPage>(
@@ -391,7 +393,12 @@ export function BotSettingsSheet({
 
           <BotSettingsSection
             title={<T>Rules</T>}
-            note={<T>Applies to unattended work. Conversations always ask before acting.</T>}
+            note={
+              <T>
+                The permission mode covers conversations and assigned work, from the next message
+                on.
+              </T>
+            }
           >
             <BotSettingsToggleRow
               icon={<ListChecksIcon />}
@@ -414,7 +421,8 @@ export function BotSettingsSheet({
               }
             />
             <BotRuntimeModeRow
-              value={bot.runtimeMode}
+              value={permissionMode.mode}
+              options={permissionMode.options}
               disabled={!editable}
               onChange={(runtimeMode) =>
                 void update({ runtimeMode }, gt`Could not change the permission mode.`)

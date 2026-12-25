@@ -18,6 +18,7 @@ import {
   type OrchestrationV2Run,
   type RunId,
   ThreadId,
+  clampManagedRuntimeMode,
 } from "@stego-dev/contracts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -603,12 +604,11 @@ const make = Effect.gen(function* () {
 
   const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
     const mode = task.status === "planning" ? ("plan" as const) : ("execute" as const);
-    // The bot's configured ceiling governs every unattended dispatch, not just the first launch:
-    // a reused thread otherwise keeps whatever mode it was born with and the owner's setting
-    // silently stops applying after the first task. Chat stays supervised regardless — the owner
-    // is right there to answer, and an open session would walk around the plan gate.
+    // The bot's configured mode governs every dispatch, conversation included, not just the first
+    // launch: a reused thread otherwise keeps the mode it was born with. A conversation is held
+    // back from changing files by its instructions, as a planning turn is.
     const targetRuntimeMode =
-      task.kind === "chat" ? ("approval-required" as const) : bot.runtimeMode;
+      clampManagedRuntimeMode(settingsService.managedPolicy, bot.runtimeMode) ?? bot.runtimeMode;
     // Gated tasks need per-phase deterministic ids: reusing the planning id would replay the
     // planning turn instead of accepting the owner-approved execution message. Revision rounds
     // salt the same way: a task sent back by review must not replay the turn the verdict rejected.

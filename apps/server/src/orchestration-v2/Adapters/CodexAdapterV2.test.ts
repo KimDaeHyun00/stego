@@ -240,6 +240,8 @@ describe("CodexAdapterV2 runtime policy", () => {
       const workspace = {
         folders: [{ name: "api", path: "/work/api", isGitRepository: true }],
         extraRoots: ["/work/api"],
+        // Readable only, so never among the writable roots below.
+        readRoots: ["/bots/ada"],
       };
       const build = (runtimeMode: "approval-required" | "auto-accept-edits" | "full-access") =>
         CodexAdapterV2.buildCodexTurnStartParams({
@@ -1521,13 +1523,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const continuationRequests: Array<ProviderContinuationRequests.ProviderContinuationRequest> =
         [];
       const commandStopWatchers: Array<PortScanner.AgentCommandStopWatcher> = [];
-      const driver = yield* CodexReplay.makeReplayDriver(
-        withConfigReads(transcript),
-        beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
-      );
+      // Each app-server replays the transcript from its start.
       const clientFactory: CodexAdapterV2.CodexAppServerClientFactoryShape = {
         open: (openInput) =>
-          Layer.build(CodexReplay.layerReplayWithDriver(driver)).pipe(
+          CodexReplay.makeReplayDriver(
+            withConfigReads(transcript),
+            beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
+          ).pipe(
+            Effect.flatMap((driver) => Layer.build(CodexReplay.layerReplayWithDriver(driver))),
             Effect.mapError(
               (cause) =>
                 new ProviderAdapter.ProviderAdapterOpenSessionError({
@@ -1641,6 +1644,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           > => event.type === "subagent.updated",
         );
       return {
+        adapter,
         runtime,
         providerThread,
         threadId,
@@ -3971,6 +3975,131 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       yield* harness.awaitTerminal(3);
       assert.lengthOf(requests(), 4);
     }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("still allows what the user allowed for the session after an idle release", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "released-approval-thread";
+      const nativeTurnId = "released-approval-turn";
+      const prompt = "Review the repository.";
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "codex-released-approval",
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId,
+              prompt,
+              turnPolicy: { approvalPolicy: "untrusted", sandboxPolicy: { type: "readOnly" } },
+            }),
+            {
+              type: "emit_inbound",
+              label: "approval",
+              frame: {
+                id: 100,
+                method: "item/commandExecution/requestApproval",
+                params: {
+                  threadId: nativeThreadId,
+                  turnId: nativeTurnId,
+                  itemId: "command",
+                  startedAtMs: 1782622441000,
+                  command: "cat README.md",
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              label: "decision",
+              frame: { id: 100, result: { decision: "acceptForSession" } },
+            },
+            {
+              type: "emit_inbound",
+              label: "turn/completed",
+              frame: {
+                method: "turn/completed",
+                params: {
+                  threadId: nativeThreadId,
+                  turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              label: "unsubscribe",
+              frame: { id: 4, method: "thread/unsubscribe", params: { threadId: nativeThreadId } },
+            },
+            {
+              type: "emit_inbound",
+              label: "unsubscribe result",
+              frame: { id: 4, result: { status: "unsubscribed" } },
+            },
+          ],
+        }),
+      );
+      const runtimePolicy = {
+        ...CODEX_TEST_RUNTIME_POLICY,
+        runtimeMode: "approval-required",
+      } as const;
+      const startTurn = Effect.fnUntraced(function* (
+        runtime: typeof harness.runtime,
+        providerThread: OrchestrationV2ProviderThread,
+      ) {
+        yield* runtime.startTurn({
+          ...makeCodexTestTurnInput({
+            threadId: harness.threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("released-approval-attempt"),
+            text: prompt,
+          }),
+          runtimePolicy,
+        });
+      });
+
+      yield* startTurn(harness.runtime, harness.providerThread);
+      const findRequest = () =>
+        harness.events.find((event) => event.type === "runtime_request.updated");
+      yield* harness.until(() => findRequest() !== undefined);
+      yield* harness.runtime.respondToRuntimeRequest({
+        requestId: findRequest()!.runtimeRequest.id,
+        decision: "acceptForSession",
+      });
+      yield* harness.awaitTerminal(1);
+      yield* harness.runtime.unloadThread!({ providerThread: harness.providerThread });
+
+      const reopened = yield* harness.adapter.openSession({
+        threadId: harness.threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-released-approval-2"),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy,
+      });
+      const events = yield* reopened.events.pipe(
+        Stream.filter(
+          (event) => event.type === "runtime_request.updated" || event.type === "turn.terminal",
+        ),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+      yield* startTurn(
+        reopened,
+        yield* reopened.ensureThread({
+          threadId: harness.threadId,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          runtimePolicy,
+        }),
+      );
+      assert.equal(Option.getOrThrow(yield* Fiber.join(events)).type, "turn.terminal");
+    }).pipe(
+      Effect.scoped,
       Effect.provide(
         Layer.mergeAll(
           IdAllocator.layer,

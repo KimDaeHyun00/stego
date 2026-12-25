@@ -518,8 +518,14 @@ const sessionRules = (
         rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
         rule("external_directory", "ask"),
         // The thread's other folders count as workspace; `edit` still decides whether writes ask.
+        // Edits that run unasked would reach the folders meant only for reading, so those ask then.
         // A glob character in the path would allow sibling folders, so such a root keeps asking.
-        ...(policy.workspace?.extraRoots ?? [])
+        ...[
+          ...(policy.workspace?.extraRoots ?? []),
+          ...(policy.runtimeMode === "auto-accept-edits"
+            ? []
+            : (policy.workspace?.readRoots ?? [])),
+        ]
           .filter((root) => !/[*?]/.test(root))
           .map((root): Rule => ({
             action: "external_directory",

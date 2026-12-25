@@ -1,11 +1,11 @@
-import type { Bot } from "@stego-dev/contracts";
+import type { Bot, BotId } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 /** Bot homes live under the server state directory, keyed by the filesystem-safe bot id. */
-export const botHomeDir = (baseDir: string, bot: Bot, path: Path.Path): string =>
-  path.join(baseDir, "bots", bot.id.replaceAll(":", "-"));
+export const botHomeDir = (baseDir: string, botId: BotId, path: Path.Path): string =>
+  path.join(baseDir, "bots", botId.replaceAll(":", "-"));
 
 export const botFileName = { soul: "SOUL.md", memory: "MEMORY.md" } as const;
 
@@ -37,7 +37,7 @@ export const ensureBotHomeFiles = Effect.fn("ensureBotHomeFiles")(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const homeDir = botHomeDir(baseDir, bot, path);
+  const homeDir = botHomeDir(baseDir, bot.id, path);
   yield* fileSystem.makeDirectory(homeDir, { recursive: true });
   const soulPath = path.join(homeDir, botFileName.soul);
   if (!(yield* fileSystem.exists(soulPath))) {

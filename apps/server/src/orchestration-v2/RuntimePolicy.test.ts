@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  BotId,
+  type BotRole,
   type ManagedPolicySummary,
   type ModelSelection,
   type OrchestrationV2AppThread,
@@ -12,10 +14,14 @@ import {
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import type { ProviderInstance } from "@stego-dev/provider-core/server/driver";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -96,9 +102,36 @@ const layerWorkspaceFoldersTest = Layer.mock(WorkspaceFolders.WorkspaceFolders)(
     Effect.succeed(input.worktreePath === null ? trackedWorkspace : noWorkspace),
 });
 
+const layerProjectStoreTest = Layer.mock(ProjectStore.ProjectStoreV2)({
+  get: () =>
+    Effect.succeedSome({
+      projectId,
+      title: "Project",
+      workspaceRoot: "/project-root",
+      defaultModelSelection: null,
+      defaultThreadEnvMode: null,
+      hasCustomTitle: false,
+      autoPull: false,
+      faviconPath: null,
+      projectIcon: null,
+      scripts: [],
+      trackedFolders: [],
+      pinnedAt: null,
+      archivedAt: null,
+      createdAt: "2026-06-21T00:00:00.000Z",
+      updatedAt: "2026-06-21T00:00:00.000Z",
+      deletedAt: null,
+    }),
+});
+
 const layerWithPolicy = (
   policy?: ManagedPolicySummary,
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
+  layerProjectStore: Layer.Layer<
+    ProjectStore.ProjectStoreV2,
+    never,
+    SqlClient.SqlClient
+  > = layerProjectStoreTest,
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
     Layer.provide(ServerSettings.layerTest({}, policy)),
@@ -112,29 +145,10 @@ const layerWithPolicy = (
         subscribeChanges: Effect.never,
       }),
     ),
-    Layer.provide(
-      Layer.mock(ProjectStore.ProjectStoreV2)({
-        get: () =>
-          Effect.succeedSome({
-            projectId,
-            title: "Project",
-            workspaceRoot: "/project-root",
-            defaultModelSelection: null,
-            defaultThreadEnvMode: null,
-            hasCustomTitle: false,
-            autoPull: false,
-            faviconPath: null,
-            projectIcon: null,
-            scripts: [],
-            trackedFolders: [],
-            pinnedAt: null,
-            archivedAt: null,
-            createdAt: "2026-06-21T00:00:00.000Z",
-            updatedAt: "2026-06-21T00:00:00.000Z",
-            deletedAt: null,
-          }),
-      }),
-    ),
+    Layer.provide(layerProjectStore),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "runtime-policy-" })),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provideMerge(NodeServices.layer),
   );
 
 const layerTest = layerWithPolicy();
@@ -186,6 +200,100 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
     }),
   );
 });
+
+it.layer(layerWithPolicy(undefined, undefined, ProjectStore.layer))(
+  "RuntimePolicyV2 for a bot",
+  (it) => {
+    it.effect("lets it read its home and what it leads, and nothing else", () =>
+      Effect.gen(function* () {
+        const policy = yield* RuntimePolicy.RuntimePolicyV2;
+        const { baseDir } = yield* ServerConfig.ServerConfig;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const at = DateTime.formatIso(now);
+        yield* Effect.forEach(
+          [
+            "bots/bot-chief",
+            "bots/bot-master",
+            "bots/bot-teammate",
+            "scratch",
+            "projects/shop",
+            "docs",
+            "projects/old",
+            "projects/deleted",
+            "worktrees/shop/feature",
+          ],
+          (folder) => fileSystem.makeDirectory(path.join(baseDir, folder), { recursive: true }),
+        );
+        const addProject = (
+          name: string,
+          folder: string,
+          row: { archived_at?: string; deleted_at?: string; tracked_folders_json?: string } = {},
+        ) =>
+          sql`INSERT INTO projection_projects ${sql.insert({
+            project_id: name,
+            title: name,
+            workspace_root: path.join(baseDir, folder),
+            scripts_json: "[]",
+            tracked_folders_json: "[]",
+            created_at: at,
+            updated_at: at,
+            archived_at: null,
+            deleted_at: null,
+            ...row,
+          })}`;
+        yield* addProject("scratch", "scratch");
+        yield* addProject("shop", "projects/shop", {
+          tracked_folders_json: JSON.stringify([
+            { name: "docs", path: path.join(baseDir, "docs") },
+          ]),
+        });
+        yield* addProject("old", "projects/old", { archived_at: at });
+        yield* addProject("deleted", "projects/deleted", { deleted_at: at });
+        yield* addProject("gone", "projects/gone");
+        const resolve = (project: string, botId?: BotId) =>
+          policy.resolve({
+            thread: {
+              ...makeThread({ now, worktreePath: null }),
+              projectId: ProjectId.make(project),
+              ...(botId === undefined ? {} : { botId }),
+            },
+            modelSelection,
+          });
+        const readable = Effect.fnUntraced(function* (role: BotRole, project: string) {
+          const botId = BotId.make(`bot:${role}`);
+          yield* sql`INSERT INTO bots ${sql.insert({
+            bot_id: botId,
+            name: role,
+            purpose: "",
+            avatar_seed: role,
+            avatar_hue: 0,
+            project_id: project,
+            role,
+            created_at: at,
+            updated_at: at,
+          })}`;
+          const { workspace } = yield* resolve(project, botId);
+          assert.deepEqual(workspace?.extraRoots, trackedWorkspace.extraRoots);
+          return (workspace?.readRoots ?? [])
+            .filter((root) => root.startsWith(baseDir))
+            .map((root) => path.relative(baseDir, root).replaceAll("\\", "/"));
+        });
+
+        assert.deepEqual(yield* readable("chief", "scratch"), [
+          "bots/bot-chief",
+          "docs",
+          "projects/shop",
+        ]);
+        assert.deepEqual(yield* readable("master", "shop"), ["bots/bot-master", "worktrees/shop"]);
+        assert.deepEqual(yield* readable("teammate", "shop"), ["bots/bot-teammate"]);
+        assert.deepEqual((yield* resolve("shop")).workspace, trackedWorkspace);
+      }),
+    );
+  },
+);
 
 it.layer(layerTaskFolderPolicy)("RuntimePolicyV2 in a task folder", (it) => {
   it.effect("reaches the task folder's worktrees, never the checkouts they were made from", () =>

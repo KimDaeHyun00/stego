@@ -723,10 +723,10 @@ function openCodeRuntimePermissionRules(
     { permission: "read", pattern: "*.env.example", action: "allow" },
   );
 
-  if (
+  const editsRunUnasked =
     runtimePolicy.runtimeMode === "auto-accept-edits" ||
-    (!requiresApproval && sandboxType === "workspaceWrite")
-  ) {
+    (!requiresApproval && sandboxType === "workspaceWrite");
+  if (editsRunUnasked) {
     rules.push({ permission: "edit", pattern: "*", action: "allow" });
   }
 
@@ -759,7 +759,11 @@ function openCodeRuntimePermissionRules(
   }
 
   // The thread's other folders count as workspace; `edit` still decides whether writes ask.
-  for (const root of runtimePolicy.workspace?.extraRoots ?? []) {
+  // Edits that run unasked would reach the folders meant only for reading, so those ask then.
+  for (const root of [
+    ...(runtimePolicy.workspace?.extraRoots ?? []),
+    ...(editsRunUnasked ? [] : (runtimePolicy.workspace?.readRoots ?? [])),
+  ]) {
     // A glob character in the path would allow sibling folders, so such a root keeps asking.
     if (/[*?]/.test(root)) continue;
     rules.push({

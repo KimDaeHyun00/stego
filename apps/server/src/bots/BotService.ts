@@ -888,7 +888,7 @@ const make = Effect.gen(function* () {
     const path = yield* Path.Path;
     const { baseDir } = yield* ServerConfig.ServerConfig;
     const now = yield* isoNow;
-    const { bot, alsoMoved } = yield* sql
+    const alsoMoved = yield* sql
       .withTransaction(
         Effect.gen(function* () {
           const bot = yield* loadBot(id);
@@ -920,7 +920,7 @@ const make = Effect.gen(function* () {
             bot.role === "master" && bot.archivedAt === null
               ? yield* handSeatOver(bot.projectId, now)
               : [];
-          return { bot, alsoMoved: next && (yield* loadBot(BotId.make(next.bot_id))) };
+          return next && (yield* loadBot(BotId.make(next.bot_id)));
         }),
       )
       .pipe(
@@ -957,7 +957,7 @@ const make = Effect.gen(function* () {
         )
     `);
     yield* clear(
-      fileSystem.remove(botHomeDir(baseDir, bot, path), { recursive: true, force: true }),
+      fileSystem.remove(botHomeDir(baseDir, id, path), { recursive: true, force: true }),
     );
     yield* changeEvents.notify;
     return { id, ...(alsoMoved === undefined ? {} : { alsoMoved }) } satisfies BotDeleteResult;

@@ -4,6 +4,8 @@ Permission modes control when an agent must ask for your approval before running
 
 Configure the default for new threads in **Settings → Threads → New threads → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
 
+A [bot](./bots.md) has its own mode in its settings (default: **Full access**), for conversations and assigned work alike. When it looks around on its own, it only reads.
+
 | Mode                  | Behavior                                                                                  |
 | --------------------- | ----------------------------------------------------------------------------------------- |
 | **Supervised**        | Requests approval for commands and file changes.                                          |

@@ -24,7 +24,7 @@ On web and desktop, choose **+** at the left of the message box, in a thread or 
 - **Add folder** (desktop app): adds the path of a folder on this computer.
 - **Slash commands**: types `/` at the end of your message and opens the command list.
 - **Plugins**: the tools connected to this machine and which of them need attention. Opens the marketplace.
-- **Permission mode**: see [Permission modes](./permission-modes.md). For a bot it applies to tasks; in a chat a bot always asks before acting.
+- **Permission mode**: see [Permission modes](./permission-modes.md). For a bot it covers conversations and assigned work.
 
 ## Attach files
 

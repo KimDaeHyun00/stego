@@ -103,6 +103,9 @@ Traps that have broken multiple adapters:
   report after T3's turn settles. Route subagent updates by subagent (not active run), request
   continuations when needed, and report pending background work so idle cleanup does not kill the
   session.
+- **Grants for the session.** What the user allowed "for this session" lives in the provider's
+  process, which idle cleanup ends after minutes. Keep it in the adapter by native thread, and drop
+  it when the thread's permission mode changes.
 - **Terminal settlement.** Every terminal path (completion, Stop, provider error, process exit) must
   settle open tool calls, subagents, and pending requests.
 - **Usage limits.** Classify quota/rate-limit errors as `usage_limit` (with reset time when

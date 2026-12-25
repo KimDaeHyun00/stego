@@ -825,6 +825,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
       const replacement = yield* folderWith("replacement");
       const linkTarget = yield* folderWith("link-target");
       const unrelated = yield* folderWith("unrelated");
+      const readable = yield* folderWith("readable");
       // The user added this folder by a path that is a link to it.
       const linkedFolder = path.join(
         yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-links-" }),
@@ -849,6 +850,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
                     isGitRepository: false,
                   })),
                   extraRoots,
+                  readRoots: [readable.folder],
                 },
               }),
         });
@@ -907,6 +909,7 @@ describe("AntigravityAdapterV2 workspace changes", () => {
       });
 
       assert.equal(yield* read(added.file), "from added");
+      assert.equal(yield* read(readable.file), "from readable");
       const viaLinkedFolder = path.join(linkedFolder, "note.txt");
       assert.equal(yield* read(viaLinkedFolder), "from link-target");
       assert.equal(yield* read(linkTarget.file), "from link-target");

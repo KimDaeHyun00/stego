@@ -11,6 +11,7 @@ import {
   MessageId,
   ModelSelection,
   DEFAULT_SERVER_SETTINGS,
+  type ManagedPolicySummary,
   ProjectId,
   RunId,
   ThreadId,
@@ -85,6 +86,7 @@ function makeTestLayer(input: {
   >;
   readonly deletions?: Ref.Ref<ReadonlyArray<ThreadId>>;
   readonly guardrailLayer?: Layer.Layer<BotGuardrailService.BotGuardrailService>;
+  readonly managedPolicy?: ManagedPolicySummary;
 }) {
   const shellMode = { current: "full-access" };
   const shell = {
@@ -119,6 +121,7 @@ function makeTestLayer(input: {
         ),
     }),
     Layer.mock(ServerSettings.ServerSettingsService)({
+      managedPolicy: input.managedPolicy,
       getSettings: Effect.succeed({
         ...DEFAULT_SERVER_SETTINGS,
         projectSettingsOverrides: {
@@ -1010,7 +1013,7 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
       assert.strictEqual(launchesAfterChat.length, 2);
       assert.strictEqual(sendsAfterChat.length, 0);
       assert.strictEqual(launchesAfterChat[0]?.runtimeMode, "auto-accept-edits");
-      assert.strictEqual(launchesAfterChat[1]?.runtimeMode, "approval-required");
+      assert.strictEqual(launchesAfterChat[1]?.runtimeMode, "auto-accept-edits");
 
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
       // The receipt grades the work; the words around it stay readable as the answer.
@@ -1083,7 +1086,70 @@ it.effect("a bot that moved to another project starts afresh in that project's f
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a tightened permission mode is enforced on the reused execution thread", () =>
+it.effect.each(["task", "chat"] as const)(
+  "a tightened permission mode is enforced on the reused %s thread",
+  (kind) =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const modeSets = yield* Ref.make<
+        ReadonlyArray<{ readonly threadId: string; readonly runtimeMode: string }>
+      >([]);
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "completed",
+        replyText: `Work done.
+
+\`\`\`receipt json
+{"outcome":"verified","summary":"did the work","verification":null,"remainingRisks":null}
+\`\`\``,
+        modeSets,
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(
+          yield* decodeCreate({
+            name: "Ada",
+            purpose: "Keep the repository healthy",
+            projectId,
+            modelSelection: { instanceId: "codex", model: "gpt-5" },
+          }),
+        )).bot;
+        assert.strictEqual(bot.runtimeMode, "full-access");
+
+        yield* enqueue(bots, { botId: bot.id, prompt: "first", kind });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+        assert.strictEqual((yield* Ref.get(launches)).length, 1);
+        // The first dispatch launched the thread at the bot's own mode, so there is nothing to flip.
+        assert.strictEqual((yield* Ref.get(modeSets)).length, 0);
+
+        // The owner tightens the bot after its thread already exists: the next turn must not
+        // inherit the looser mode the thread was born with.
+        yield* bots.update({ id: bot.id, runtimeMode: "approval-required" });
+        yield* enqueue(bots, { botId: bot.id, prompt: "second", kind });
+        yield* dispatcher.drain;
+
+        const sets = yield* Ref.get(modeSets);
+        assert.strictEqual(sets.length, 1);
+        assert.strictEqual(sets[0]?.runtimeMode, "approval-required");
+        // Reuse, not relaunch: the flip is what makes the tightened mode apply to the same session.
+        assert.strictEqual((yield* Ref.get(launches)).length, 1);
+        assert.strictEqual((yield* Ref.get(sends)).length, 1);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a bot above the administrator's ceiling launches in the broadest mode allowed", () =>
   Effect.gen(function* () {
     const baseDir = yield* makeTempBaseDir();
     const finishRuns = yield* Deferred.make<void>();
@@ -1091,55 +1157,37 @@ it.effect("a tightened permission mode is enforced on the reused execution threa
     const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
       [],
     );
-    const modeSets = yield* Ref.make<
-      ReadonlyArray<{ readonly threadId: string; readonly runtimeMode: string }>
-    >([]);
     const layer = makeTestLayer({
       baseDir,
       finishRuns,
       launches,
       sends,
       terminalStatus: "completed",
-      replyText: `Work done.
-
-\`\`\`receipt json
-{"outcome":"verified","summary":"did the work","verification":null,"remainingRisks":null}
-\`\`\``,
-      modeSets,
+      managedPolicy: {
+        organization: "Example Corp",
+        lockedSettings: [],
+        limits: { maxRuntimeMode: "auto-accept-edits" },
+      },
     });
 
     yield* Effect.gen(function* () {
       const bots = yield* BotService.BotService;
       const dispatcher = yield* BotDispatcher.BotDispatcher;
-      const bot = (yield* bots.create(
+      const { bot } = yield* bots.create(
         yield* decodeCreate({
           name: "Ada",
-          purpose: "Keep the repository healthy",
           projectId,
           modelSelection: { instanceId: "codex", model: "gpt-5" },
         }),
-      )).bot;
+      );
       assert.strictEqual(bot.runtimeMode, "full-access");
-
-      yield* enqueue(bots, { botId: bot.id, prompt: "first task" });
+      yield* enqueue(bots, { botId: bot.id, prompt: "hello", kind: "chat" });
       yield* Deferred.succeed(finishRuns, undefined);
       yield* dispatcher.drain;
-      assert.strictEqual((yield* Ref.get(launches)).length, 1);
-      // The first dispatch launched the thread at the bot's own mode, so there is nothing to flip.
-      assert.strictEqual((yield* Ref.get(modeSets)).length, 0);
-
-      // The owner tightens the bot after its execution thread already exists: the next task must
-      // not inherit the looser mode the thread was born with.
-      yield* bots.update({ id: bot.id, runtimeMode: "approval-required" });
-      yield* enqueue(bots, { botId: bot.id, prompt: "second task" });
-      yield* dispatcher.drain;
-
-      const sets = yield* Ref.get(modeSets);
-      assert.strictEqual(sets.length, 1);
-      assert.strictEqual(sets[0]?.runtimeMode, "approval-required");
-      // Reuse, not relaunch: the flip is what makes the tightened mode apply to the same session.
-      assert.strictEqual((yield* Ref.get(launches)).length, 1);
-      assert.strictEqual((yield* Ref.get(sends)).length, 1);
+      assert.deepStrictEqual(
+        (yield* Ref.get(launches)).map((launch) => launch.runtimeMode),
+        ["auto-accept-edits"],
+      );
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

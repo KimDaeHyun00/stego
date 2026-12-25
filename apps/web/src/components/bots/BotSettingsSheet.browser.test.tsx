@@ -30,6 +30,7 @@ const claudeDriver = ProviderDriverKind.make("claudeAgent");
 const codexDriver = ProviderDriverKind.make("codex");
 const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
 const codexInstanceId = ProviderInstanceId.make("codex");
+const kiroInstanceId = ProviderInstanceId.make("kiro");
 const claudePoolId = ProviderPoolId.make("claude-opus-pool");
 const codexPoolId = ProviderPoolId.make("codex-pool");
 
@@ -73,6 +74,20 @@ const providersFixture: ReadonlyArray<ServerProvider> = [
     ],
     slashCommands: [],
     skills: [],
+  },
+  {
+    instanceId: kiroInstanceId,
+    driver: ProviderDriverKind.make("kiro"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [{ slug: "auto", name: "Auto", isCustom: false, capabilities: null }],
+    slashCommands: [],
+    skills: [],
+    supportedRuntimeModes: ["approval-required", "full-access"],
   },
 ];
 
@@ -587,5 +602,26 @@ describe("BotSettingsSheet worker routing", () => {
 
     await expect.element(screen.getByRole("heading", { name: "Brain" })).toBeVisible();
     expect(screen.getByRole("button", { name: /^Worker routing/ }).query()).toBeNull();
+  });
+});
+
+describe("BotSettingsSheet permission mode", () => {
+  it("shows the mode the bot runs in on its provider, and only the modes that provider has", async () => {
+    reset();
+    await using screen = await mountSheet(
+      makeBot({
+        runtimeMode: "auto",
+        modelSelection: { instanceId: kiroInstanceId, model: "auto" },
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Permission mode: Supervised" }));
+    await expect.element(page.getByRole("menuitemradio", { name: /^Supervised/ })).toBeChecked();
+    await userEvent.click(page.getByRole("menuitemradio", { name: /^Full access/ }));
+    expect(state.updateCalls).toEqual([{ id: botId, runtimeMode: "full-access" }]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Permission mode: Supervised" }));
+    await expect.element(page.getByRole("menuitemradio").first()).toBeVisible();
+    expect(page.getByRole("menuitemradio").elements()).toHaveLength(2);
   });
 });

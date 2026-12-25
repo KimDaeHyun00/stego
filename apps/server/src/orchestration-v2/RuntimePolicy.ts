@@ -1,4 +1,6 @@
 import {
+  type BotId,
+  type BotRole,
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
@@ -8,16 +10,24 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@stego-dev/contracts";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { botHomeDir } from "../bots/botHome.ts";
+import * as ServerConfig from "../config.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { resolveWorktreesDirectory } from "../worktreesDirectory.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 
 export class RuntimePolicyResolveError extends Schema.TaggedError<RuntimePolicyResolveError>()(
@@ -131,9 +141,13 @@ export const layerEnforcingCeiling: Layer.Layer<
 export const layerFromProjectStore: Layer.Layer<
   RuntimePolicyV2,
   never,
+  | FileSystem.FileSystem
+  | Path.Path
   | ProjectStore.ProjectStoreV2
   | ProviderInstanceRegistry.ProviderInstanceRegistry
+  | ServerConfig.ServerConfig
   | ServerSettings.ServerSettingsService
+  | SqlClient.SqlClient
   | WorkspaceFolders.WorkspaceFolders
 > = Layer.effect(
   RuntimePolicyV2,
@@ -141,9 +155,68 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const settingsService = yield* ServerSettings.ServerSettingsService;
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = settingsService;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
+
+    /** What a bot leads: every live project, or the worktrees its own project's bots work in. */
+    const ledFolders = Effect.fn("RuntimePolicyV2.ledFolders")(function* (
+      botId: BotId,
+      projectId: ProjectId,
+    ) {
+      const [bot] = yield* sql<{
+        readonly role: BotRole;
+      }>`SELECT role FROM bots WHERE bot_id = ${botId}`.pipe(NodeSqliteClient.readOnly);
+      if (bot?.role === "chief") {
+        return (yield* projects.list()).flatMap((project) =>
+          project.archivedAt === null
+            ? [project.workspaceRoot, ...project.trackedFolders.map((folder) => folder.path)]
+            : [],
+        );
+      }
+      if (bot?.role !== "master") return [];
+      const project = yield* projects.get(projectId);
+      const worktrees = resolveWorktreesDirectory(
+        (yield* settingsService.getSettings).worktreesDirectory,
+        config.worktreesDir,
+        path,
+        yield* HostProcess.HomeDirectory,
+      );
+      // Their common parent: naming each worktree would restart Claude's process with every new one.
+      return Option.isNone(project) || worktrees === null
+        ? []
+        : [path.join(worktrees, path.basename(path.resolve(project.value.workspaceRoot)))];
+    });
+
+    const botReadRoots = Effect.fn("RuntimePolicyV2.botReadRoots")(function* (
+      botId: BotId,
+      projectId: ProjectId,
+    ) {
+      const led = yield* ledFolders(botId, projectId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not resolve the folders a bot leads.", cause).pipe(
+            Effect.as([]),
+          ),
+        ),
+      );
+      // Both spellings of each folder that exists, as the tracked folders are granted.
+      const roots = yield* Effect.forEach(
+        [botHomeDir(config.baseDir, botId, path), ...led],
+        (root) =>
+          fileSystem.realPath(root).pipe(
+            Effect.map((real) => [root, real]),
+            Effect.orElseSucceed(() => []),
+          ),
+        { concurrency: "unbounded" },
+      );
+      return [...new Set(roots.flat())].toSorted();
+    });
+
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
@@ -186,16 +259,23 @@ export const layerFromProjectStore: Layer.Layer<
           .pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Could not resolve the thread's tracked folders.", cause).pipe(
-                Effect.as(undefined),
+                Effect.as({ folders: [], extraRoots: [] }),
               ),
             ),
           );
+        const { botId, projectId } = input.thread;
+        const readRoots =
+          botId === undefined
+            ? []
+            : (yield* botReadRoots(botId, projectId)).filter((root) => root !== cwd);
         return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
           runtimeMode: providerRuntimeMode(input.thread.runtimeMode, supportedRuntimeModes),
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
-          ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
+          ...(workspace.folders.length === 0 && readRoots.length === 0
+            ? {}
+            : { workspace: { ...workspace, ...(readRoots.length === 0 ? {} : { readRoots }) } }),
         });
       }),
     });

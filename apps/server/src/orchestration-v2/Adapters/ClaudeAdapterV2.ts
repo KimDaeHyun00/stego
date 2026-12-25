@@ -3105,6 +3105,8 @@ export function makeClaudeQueryOptions(input: {
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
+    // Claude has one list for reading and editing: a mode that accepts edits accepts them here too.
+    ...(input.workspace?.readRoots ?? []),
     ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
     ...claudeLaunchArgDirectories(input.settings?.launchArgs),
   ];
@@ -5450,6 +5452,39 @@ function toSessionPermissionUpdates(
   ];
 }
 
+/**
+ * Hands a session's grants to its next CLI process. `allowedTools` is one space-separated string,
+ * where `Bash(echo $(date) Bash)` could become a grant for all of Bash. A `setMode` stays behind:
+ * the thread's mode is Stego's.
+ */
+export function claudeSettingsWithSessionGrants(
+  settings: ClaudeSdkSettings | undefined,
+  grants: ReadonlyArray<PermissionUpdate>,
+): ClaudeSdkSettings | undefined {
+  const allow = grants.flatMap((grant) =>
+    grant.type === "addRules" && grant.behavior === "allow"
+      ? grant.rules.map(({ toolName, ruleContent }) =>
+          ruleContent ? `${toolName}(${ruleContent.replace(/[\\()]/g, "\\$&")})` : toolName,
+        )
+      : [],
+  );
+  const additionalDirectories = grants.flatMap((grant) =>
+    grant.type === "addDirectories" ? grant.directories : [],
+  );
+  if (allow.length === 0 && additionalDirectories.length === 0) return settings;
+  const permissions = settings?.permissions;
+  return {
+    ...settings,
+    permissions: {
+      ...permissions,
+      allow: [...new Set([...(permissions?.allow ?? []), ...allow])],
+      additionalDirectories: [
+        ...new Set([...(permissions?.additionalDirectories ?? []), ...additionalDirectories]),
+      ],
+    },
+  };
+}
+
 const awaitClaudeApprovalDecision = Effect.fn("awaitClaudeApprovalDecision")(function* (
   decision: Deferred.Deferred<ClaudeApprovalResponse>,
   signal: AbortSignal,
@@ -6772,6 +6807,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   // Sessions Claude Code reported gone on resume; resumeThread fails them into a fresh session.
   // Adapter-wide because an idle provider session closes before the user resends.
   const missingNativeThreads = new Set<string>();
+  // "Always allow this session" by native session id. The grants live in the CLI process, which an
+  // idle session loses; they last until the server stops or the thread's permission mode changes.
+  const sessionGrants = new Map<
+    string,
+    { readonly permissionMode: PermissionMode; readonly updates: ReadonlyArray<PermissionUpdate> }
+  >();
   const resolveBypassAvailability = (cwd: string | null) =>
     resolveClaudeModeAvailability({
       settings: adapterOptions.settings,
@@ -7572,6 +7613,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           moveMapKey(settledTurnByNativeThread, fromId, toId);
           moveMapKey(scheduledWakeupsByNativeThread, fromId, toId);
           moveMapKey(modelLedgers, fromId, toId);
+          moveMapKey(sessionGrants, fromId, toId);
           if (possibleEarlyWakeNativeThreads.delete(fromId)) {
             possibleEarlyWakeNativeThreads.add(toId);
           }
@@ -14538,7 +14580,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           if (!(yield* Deferred.isDone(decision))) yield* cancelWithdrawnRequest(artifacts);
 
-          return permissionResultFromDecision({
+          const result = permissionResultFromDecision({
             toolName,
             ...resolvedDecision,
             toolInput,
@@ -14548,6 +14590,23 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { suggestions: callbackOptions.suggestions }),
           });
+          // The next process gets the grants on its command line, which Windows ends at 32,767
+          // characters: one too long by itself is left out, otherwise the oldest make way.
+          if (
+            result.behavior === "allow" &&
+            result.updatedPermissions !== undefined &&
+            jsonStringifyForTool(result.updatedPermissions).length <= 8_000
+          ) {
+            const { permissionMode } = context.queryPolicy;
+            const earlier = sessionGrants.get(context.nativeThreadId);
+            const updates = [
+              ...(earlier?.permissionMode === permissionMode ? earlier.updates : []),
+              ...result.updatedPermissions,
+            ];
+            while (jsonStringifyForTool(updates).length > 8_000) updates.shift();
+            sessionGrants.set(context.nativeThreadId, { permissionMode, updates });
+          }
+          return result;
         });
 
         const canUseTool: CanUseTool = (toolName, toolInput, callbackOptions) =>
@@ -14979,10 +15038,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 return pendingWake !== undefined && (yield* pendingWake) ? { continue: false } : {};
               }),
             );
+          const readOnlySandbox =
+            sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly";
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
-            readOnlySandbox:
-              sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
+            readOnlySandbox,
             ...(queryPolicy.allowedTools === undefined
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
@@ -15210,11 +15270,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
-          const sdkSettings = withThreadSkillSettings(
-            launchArgSettings === undefined
-              ? undefined
-              : claudeSdkLaunchArgSettings(launchArgSettings),
-            mcpOverrides.sdkSettings,
+          if (sessionGrants.get(nativeThreadId)?.permissionMode !== queryPolicy.permissionMode) {
+            sessionGrants.delete(nativeThreadId);
+          }
+          // Not part of the query policy key: a new grant must not restart the process that has it.
+          const sdkSettings = claudeSettingsWithSessionGrants(
+            withThreadSkillSettings(
+              launchArgSettings === undefined
+                ? undefined
+                : claudeSdkLaunchArgSettings(launchArgSettings),
+              mcpOverrides.sdkSettings,
+            ),
+            readOnlySandbox ? [] : (sessionGrants.get(nativeThreadId)?.updates ?? []),
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",

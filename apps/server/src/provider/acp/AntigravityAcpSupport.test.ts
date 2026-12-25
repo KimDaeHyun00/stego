@@ -150,10 +150,10 @@ describe("Antigravity Auto", () => {
     },
   );
 
-  it("asks before a swarm starts, and never when its people talk", () => {
+  it("lets the people of a swarm talk even where approvals are on request", () => {
     const disposition = (title: string) =>
       antigravityPermissionDisposition(
-        { runtimeMode: "approval-required", cwd: "/workspace" },
+        { runtimeMode: "approval-required", approvalPolicy: "on-request", cwd: "/workspace" },
         {
           sessionId: "session-1",
           toolCall: { toolCallId: "call-1", title, kind: "execute" },
@@ -165,7 +165,7 @@ describe("Antigravity Auto", () => {
     expect(disposition("Run mcp_github_swarm_post?")).toBe("ask");
   });
 
-  it.each(["auto", "auto-accept-edits"] as const)(
+  it.each(["approval-required", "auto", "auto-accept-edits"] as const)(
     "runs only server-qualified T3 MCP calls unasked in %s",
     (runtimeMode) => {
       const policy = { runtimeMode, cwd: "/workspace" };
@@ -178,6 +178,7 @@ describe("Antigravity Auto", () => {
         options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
       });
       for (const t3Call of [
+        request("Run mcp_stego_swarm_start?"),
         request("Run mcp_stego_stego_thread_list?"),
         request("Run mcp_stego_tool_search?"),
         request("Run mcp_stego_tool_call?", { name: "preview_status", arguments: {} }),
@@ -197,7 +198,7 @@ describe("Antigravity Auto", () => {
             { ...policy, sandboxPolicy: { type: "readOnly" } },
             t3Call,
           ),
-        ).toBe("deny");
+        ).toBe(runtimeMode === "approval-required" ? "ask" : "deny");
       }
       for (const otherCall of [
         // Names no server, so another MCP server's tool of the same name looks identical.
