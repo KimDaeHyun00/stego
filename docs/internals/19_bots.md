@@ -1,7 +1,7 @@
 # Bots that lead bots
 
-Bots stand in three levels: the master over every project, a captain for each project, and the bots
-below it. The [user guide](../user/bots.md) says what that does. This page says what has to stay true.
+Bots stand in three levels: the master over every project, a captain for each project, and the bots below
+it. The [user guide](../user/bots.md) says what that does. This page says what has to stay true.
 
 ## Names
 
@@ -23,29 +23,155 @@ accepts and whom a bot sees in its roster, so an agent is never told of a bot it
 
 ## Work climbs back
 
-- Work that a bot assigned is a queued task with `delegatedByTaskId`. A later turn that carries it on
-  has `continuesTaskId`, always the original assignment and never the turn before.
-- The assigner hears the result once: from the last turn of the assignment, when nothing it handed on
-  is outstanding. A turn that ends with `needs_input` is reported at once, so a question climbs level
-  by level until somebody can answer it.
-- A request for a new bot does not climb. Its owner already sees it as a card, and the assignment
-  counts as outstanding until the card is answered. Adding a bot with that name answers it too,
-  because an owner may just type "yes".
+- Work that a bot assigned is a queued task with `delegatedByTaskId`. A later turn that carries it on has
+  `continuesTaskId`, always the original assignment and never the turn before.
+- The assigner hears the result once: from the last turn of the assignment, when nothing it handed on is
+  outstanding. A turn that ends with `needs_input` is reported at once, so a question climbs level by
+  level until somebody can answer it.
+- A proposal for new bots does not climb. Its owner already sees it as a card, and the assignment counts
+  as outstanding until the card is answered. Making that one bot by hand answers it too. A "yes" in words
+  answers it through `approve`, and then no turn is queued if the owner said it in the conversation that
+  asked, because that turn goes on by itself.
 - An archived bot finishes the turn it is in and starts no other. What waits in its queue is not
   outstanding, so archiving a bot can be what lets a result climb.
+
+## A task lasts as long as its helpers
+
+A bot's task ends when its turn and everything that turn delegated have settled, because the turn that
+starts helpers only announces them. `waitForTerminalRun` in
+[`BotDispatcher`](../../apps/server/src/bots/BotDispatcher.ts) waits with `untilDelegatedWorkSettled` and
+takes the answer from `resultRun`, the turn that the results woke. It ignores a `resultRun` older than
+the task's own turn, which it gets when that turn never began or was rolled back.
+
+- Stop can come when that turn has ended and only its helpers still work. The turn stays completed then,
+  so `terminalArtifactForRun` ends the task as cancelled when the thread has a `run_interrupt_request`
+  from after the turn began. It looks at the whole thread because Stop marks the newest turn, which can
+  be a wake that never began.
+- A helper's thread carries the `botId` of the bot that started it. At a usage limit it moves to the next
+  account of its pool like any other delegate. The bot's own thread does not, because its task has
+  already ended as failed. A helper that goes on hours later wakes the bot outside any task, and what the
+  bot answers then does not show in its chat.
+- A run that a finished helper wakes belongs to the task of the run that asked for the help: `taskRuns`
+  follows `delegatedCompletion.parentRunId` of the message that started it, so pass it the messages of
+  the same projection.
 
 ## The master has one thread
 
 Every other bot has a thread for chat and one for its tasks. The master has one for both: its owner
-answers by just typing, and an agent only understands "yes" in the thread where it asked. Permission
-still follows the turn, so a chat asks before acting and a task runs in the bot's own mode.
+answers by just typing, and an agent only understands "yes" in the thread where it asked. Both run in the
+bot's own permission mode. What keeps a conversation from changing files is its instructions, not the
+mode.
+
+Besides its working folder, a bot may read its own home without asking. The master may also read every
+live project, and a captain the folder its project's worktrees live in. They travel as `readRoots` of the
+runtime workspace, never as `extraRoots`, so a sandboxed Codex cannot write to them. Claude, OpenCode and
+the ACP providers that read files through Stego honour them; Codex, Cursor and Muse do not get them.
+Claude has one list for reading and editing, so in a mode that accepts edits it may edit there too.
+OpenCode would have the same gap in Auto-accept edits, so in that mode it does not get them and asks
+before it reads there.
+
+What the owner allows for the session outlives an idle provider process. It ends with a change of the
+permission mode or a server restart.
+
+## A provider's own command
+
+A bot turn normally gets the operating input that
+[`BotDispatcher`](../../apps/server/src/bots/BotDispatcher.ts) renders and stores under the message id,
+and `ProviderTurnStartService` sends that in place of the message. When the message opens with a command
+that the bot's provider runs, `BotDispatcher` stores nothing, so the bare text goes out.
+
+- `isNativeBotCommand` in [`stegoCommands.ts`](../../packages/shared/src/stegoCommands.ts) decides this
+  for the dispatcher and for the composer. A command the account advertises counts, with or without
+  files. Codex reads no commands itself: Stego carries out `/goal` and `/compact` for it, and only
+  without files, so nothing else counts there. `/logout` never counts, because in a thread it takes the
+  right to manage providers, which the bot methods do not ask for.
+- Only the owner's own words qualify, and a routine's instruction counts as such. A planning turn, a
+  review or its revision, an answer to a question, work another bot assigned, and a result that climbs
+  back are always wrapped, so a provider that reads commands only at the start of a prompt runs none of
+  them. Antigravity looks for commands in the whole prompt, so the dispatcher also breaks up a `/logout`
+  that opens a wrapped message; any other command in wrapped text can still start there.
+- A turn under the plan gate has to return a plan, which a native command never does, so the composer
+  sends such a command as chat.
+- The same module decides whose a name is. Everything Stego adds starts with `/stg` and any other name is
+  the provider's, so never add a Stego command without the prefix. An empty command list means that the
+  provider has none, except for Antigravity and the registry agents, which report theirs only in a
+  session: until then an old name goes out as typed.
+- `inheritedModelSelection` in [`projectSettings.ts`](../../packages/shared/src/projectSettings.ts) picks
+  the account of a bot without a model of its own, for the dispatcher and for the composer, so the menu
+  lists the commands of the account that will run the turn.
 
 ## Adding bots
 
-`bot_create` looks at the turn that calls it, not at what the agent says. In a turn its owner asked
-for, the bot is made. In one another bot assigned, it becomes a `BotSuggestion` with `hire` for the
-owner to answer. Teammates cannot call it, which is what keeps the depth at three. A bot added to a project
-without a captain takes that seat, because the master reaches a project only through its captain.
+`bot_create` never makes a bot by itself. It puts one `BotSuggestion` with `hire.members` in front of the
+owner, for one bot as for whole teams in several projects, whoever asked for them. Project, name, AI and
+permission mode are checked before that, so a plan that cannot work goes back to the bot and the owner
+never sees it. Teammates cannot call it, which is what keeps the depth at three.
+
+- The order of `members` decides who leads. `addBot` seats the first bot of a project without a captain,
+  because the master reaches a project only through its captain. Nothing else names the captain, so the
+  tag on the card moves when the owner leaves one out.
+- `decideSuggestion` makes all of the bots in one transaction or none, and then the card stays. The
+  SOUL.md of a new bot is a row of `bot_files` from the same transaction. A bot whose name is already in
+  the project is skipped, because the owner may have made it by hand while the card was waiting.
+- A proposal belongs to the conversation it came from: the thread and the assignment its turn works on
+  (`sameConversation`). A changed proposal from there takes the place of the open one without a turn, and
+  an equal one, such as a retried call, finds the card that is there. A bot has at most `MAX_OPEN_HIRES`
+  proposals open.
+- A typed "yes" applies the stored proposal by its id (`approve`), never a text the agent writes again.
+  The server accepts it only for the bot's own proposal and in a turn that was queued after the card, and
+  refuses it in a report, a review and a turn that another bot assigned. It cannot check that the owner's
+  words were a yes, and it cannot tell a routine's turn from one the owner wrote. What the owner changed
+  on the card exists only there until they approve there, so the card says so as soon as something is
+  changed.
+- How to choose an AI and how to write a SOUL.md stands in the descriptions of the fields `target` and
+  `soul`, where the agent reads it while it fills them in. A description on a schema that trims its text
+  never reaches an agent, so these fields put it on the text before the trimming (`describedText`), and
+  `advertisedJsonSchema.test.ts` checks that every field is described.
+
+## What a bot keeps
+
+The table `bot_files` holds SOUL.md, MEMORY.md and every `skills/<name>/SKILL.md` of a bot as its owner
+approved them. The files in the bot's home are copies for the bot to read.
+[`BotKnowledge`](../../apps/server/src/bots/BotKnowledge.ts) keeps the two in line, and a bot changes
+them only through `bot_learn`.
+
+- `reconcile` compares rows and files before a turn, when a turn ends, and before every read, save and
+  decision. It writes a missing file from its row. A file that differs becomes one `BotSuggestion` with
+  `learn.outside`, and the approved text goes back to the disk. The suggestion is committed before the
+  file changes, so a crash in between loses no text.
+- A later change from outside joins the suggestion that waits for the same file, and a decision that
+  would save more than the suggestion showed is refused. A file that already holds everything the
+  suggestion adds is taken as it stands, because two runs of `reconcile` can find the same file before it
+  is put back. Where the place of such a change is gone, only its new lines go to the end of the file.
+- When a home has no rows yet, the MEMORY.md on disk counts as approved, because bots have always worked
+  with it. A SOUL.md that says more than the bot's name and purpose becomes a question, because no model
+  had read it before.
+- `bot_learn` makes a card, whatever the agent says. The one exception is a memory note whose
+  `ownerAsked` stands in the message its owner wrote for this turn: it is saved at once. Assignments,
+  reports and work started from a suggestion are not the owner's words.
+- Neither saving a change nor taking it back queues a turn: the next preamble carries the new text. The
+  row keeps the text that went and the text that came, so undo makes the same change backwards and
+  refuses when the file has moved on.
+- Every tenth turn since a bot last kept something or asked to, its preamble asks it to look back. That
+  is part of a turn that runs anyway, never a turn of its own.
+
+[`BotLearnCard`](../../apps/web/src/components/bots/BotLearnCard.tsx) is where the owner decides, so it
+shows the whole text, as plain text and not as Markdown, and names every character that cannot be seen.
+No work waits for such a card. It stands after everything that does, on the home, in the inbox and in the
+master's chat. It sends no notification, does not change the bot's face and does not mark the bot's row
+in the sidebar. The number on the inbox does count it.
+
+- The owner edits a new skill without its header, and the server puts the header back. `SKILL_HEADER` in
+  [`botKnowledge.logic.ts`](../../apps/web/src/components/bots/botKnowledge.logic.ts) and in
+  [`botLearning.ts`](../../apps/server/src/bots/botLearning.ts) therefore has to stay the same. An answer
+  carries at most `BOT_SKILL_LIMIT` characters, so the card offers no Edit for a longer text. The owner
+  saves it as it is and changes it in the settings.
+- The snapshot carries the 50 newest saved changes of all bots together, so What it learned speaks of the
+  latest changes only.
+- Writing an empty skill deletes it, so the editor never saves an emptied one. Only the delete button,
+  which asks first, does.
+- Clients show Skills and What it learned only with the `botLearning` capability. Without it, the pages
+  for `SOUL.md` and `MEMORY.md` say that the bot can edit them itself, because on such a server it does.
 
 ## Moving bots
 
@@ -53,15 +179,104 @@ A bot's place is its role and its project, nothing else. `update` in `BotService
 when one of them changes:
 
 - Whoever sits in the seat a bot takes gets the place that bot leaves.
-- A captain that leaves its team hands it to the bot that has been there longest.
-- A bot changes its project only once nothing is left to finish there. Its turns, the work it handed
-  on, the bots it asked for and a swarm it is part of belong to that project. A role within the
-  project can change at any time.
+- A captain that leaves its team hands it to the bot that has been there longest, also when it leaves
+  because it is archived or deleted. An archived captain that returns to a taken seat becomes a teammate.
+- A bot changes its project only once nothing is left to finish there. Its turns, the work it handed on,
+  the bots it asked for and a swarm it is part of belong to that project. A role within the project can
+  change at any time.
 - In its new project a bot starts a new thread, because a thread belongs to one folder. Its chat still
   shows the old messages.
 
 `alsoMoved` names the other bot of such a trade, which is what lets a client take the move back. Older
 servers do none of this, so clients offer moves only with the `botPlaces` capability.
+
+## Deleting bots
+
+`delete` in `BotService` keeps the row and sets `deleted_at` as well as `archived_at`. Work that another
+bot waits for can still report back through it, and every rule for archived bots applies without another
+condition. For everything that loads a bot through `BotService` it no longer exists, so no file call can
+create its home again.
+
+- What is only its own goes: its threads, its home, its rows in `bot_files`, its routines and
+  suggestions, the finished swarms it led, and the work only its owner gave it.
+- What other bots refer to stays: assignments it was given, reports it received, and tasks it handed work
+  on from. `bots.tasks.list` still returns those rows, so a client lists work by the bots in the roster.
+- Unfinished work is cancelled, and whoever assigned it hears so once. Work it handed on goes on, but its
+  result reaches nobody, as after archiving.
+- A live swarm refuses the deletion, whether the bot leads it or works in it. The check and the change
+  share one transaction, so a refusal changes nothing.
+- The handler in `ws.ts` removes the finished swarms only after the bot is gone, because
+  `LiveSwarmService` stands above `BotService`.
+- What cannot be cleared away after that is only logged, because the bot is already gone for its owner.
+
+Clients offer deletion only with the `botDelete` capability. No MCP tool deletes a bot, so an agent
+cannot do it.
+
+## What the chat says
+
+The chat says what a person would say, and the work itself keeps every detail.
+
+- The live line takes its words from `botDoingLabel` in
+  [`BotWorkSteps.logic.ts`](../../apps/web/src/components/bots/BotWorkSteps.logic.ts), which never
+  returns a path, a program, a tool name, or text of the model. The steps in **View work** and in the
+  swarm panel take theirs from `botStepLabel`, which does. The live line of a chat turn opens the same
+  panel, although the button in the header only appears once a bot has work.
+- A permission card is the exception: it always shows the exact command or file, because that is what its
+  owner allows. Engines file web and app tools under the request kind `command` as well, so the title of
+  the card names the act only where the step of the tool, which shares the request's native id, bears it
+  out.
+- `useBotFailureText` returns our sentence and the engine's message apart, so that the message can stand
+  below in small print. It leaves the message out only where the sentence already says all of it.
+
+## Helpers in the chat
+
+- `taskHelpers` lists whom a task's runs handed work to: the app-owned subagent records of those runs,
+  each helper once with its newest record. `BotHelpers` shows them under the turn, while it runs and
+  afterwards.
+- What a helper needs from the owner shows on its bot, never on the helper's own thread:
+  `botRuntimeWaits` reads `pendingSubagentRequest` of the bot's thread, which already includes the
+  helpers of helpers. Any other question of a helper goes to the bot that started it.
+- The live phase `waiting` without a step means that the owner is needed. With a step it means that the
+  bot waits for its helpers.
+- A helper's thread carries the `botId` of its bot, but `ThreadRouteView` opens it on its own page and
+  not at the bot. The page shows a bar instead of a composer, because `ThreadMessageIntake` refuses
+  messages to every thread with a `botId`; a question of the helper brings the composer back for the
+  answer, and a permission is settled in the timeline. It offers no fork, because a fork keeps the
+  `botId` and would open at the bot.
+- The chat follows its end until the reader scrolls up. A scroll event that finds the view short of the
+  end is no sign of that: more may have arrived since the jump there.
+
+## The files panel belongs to the bot
+
+What a bot's messages open stands in one right panel per bot. Its owner is an invented id,
+`bot-panel-<bot id>` (`botPanelRef` in `rightPanelStore.ts`), because a bot changes threads: chat and
+tasks have their own, and a cleared context or another project starts a new one. A panel keyed by a
+thread would lose its tabs each time.
+
+- `BotDetailView` sends the panel actions of the bot's newest thread to that owner with `hostRightPanel`.
+  The server reads a project's files for a real thread only, so `file` and `files` tabs get that thread,
+  and every other tab, the browser's included, gets the owner id.
+- Open files cover the work panel, and in a narrow window the bot's settings too. Whatever opens one of
+  those closes the files first: `inspectTask` and `navigateToSettings` in `BotDetailView`,
+  `useBotTaskMenu`, and `useBotMenu`.
+- Everything a bot wrote goes through `BotMarkdown`, which takes the thread and folder from
+  `BotFilesContext`. Without that context, on a page with no panel, a file name stays a button with a
+  copy menu.
+- No chat takes comments there, so `composerDraftTarget` is null and files are read-only.
+
+## The list in the sidebar
+
+[`BotSidebar`](../../apps/web/src/components/bots/BotSidebar.tsx) draws each project with
+`SidebarFolderRow`, the row code mode uses for its project folders, so both look and behave alike. Closed
+projects are kept per device under `t3code:bot-sidebar:closed-projects`, apart from code mode's folders,
+because closing a project's threads must not hide its team. Only a move to another bot opens the project
+that hides it, so a project closed around the open bot stays closed, also after the sidebar remounts.
+
+[`useBotMenu`](../../apps/web/src/components/bots/useBotMenu.ts) is the one menu of a bot, wherever it is
+listed or drawn. It asks the bot's page to start something with `action=rename` or `action=copy` in the
+address. The page takes that out as soon as it has started, so Back does not start it again. It also has
+nothing left to change in the address when the rename ends, which matters because a modal over the page
+owns the address by then.
 
 ## The org chart
 

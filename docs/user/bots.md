@@ -13,27 +13,111 @@ Bots of two projects do not write to each other. What one project needs from ano
 ## Set it up
 
 1. In bot mode choose **Create a bot** → **Master**, and pick the AI it runs on.
-2. Ask the master for captains, for example "Add a captain to the shop on ChatGPT and one to the admin page on Claude". A bot you ask for is added right away. In a project without a captain, it becomes the captain.
+2. Tell the master what you want, for example "Make a team for the shop and one for the blog". It looks at your projects and proposes the captains and bots, each with an AI that suits it and instructions of its own. One card shows all of them. Select a bot to read or change its name, purpose, AI, and instructions, clear the checkbox of one you do not want, and approve the rest with one button. Nothing is created before that. The first bot of a project without a captain becomes its captain.
 3. Give the master a goal. It hands the work to the captain of the project, who hands the parts to its bots. Results come back the same way, and the master tells you.
 
 You can still write to a captain or a bot yourself, and the master writes to a bot below a captain when you name it.
+
+## Say who does what
+
+Name the provider or the model for each part in one message, for example: "Antigravity, look for typos in the README. Claude, tidy up the test list with Opus." The bot gives each part to a helper on exactly that provider and model. Parts that do not depend on each other run at the same time, and you get one answer when all of them are done. The master passes your words on to the captain of the project, who starts the work.
+
+The helpers stand in a list under the bot's message, each with its model, how it stands, and how long it has worked. Select one to read its conversation; **Open parent** leads back to the bot. What you want to add goes to the bot, not to the helper. When a helper needs your permission, the question stands in the chat of its bot.
+
+Until all of them are done the bot counts as busy, so your next message waits in line. **Stop** stops the helpers too, and the work then ends as stopped, not as done. When a provider you named is missing or signed out, the bot tells you and asks. It does not use another one instead.
+
+To name a model exactly, type `@` and the first letters of its name. This works in every bot's chat and on the bots' start page.
 
 ## Settle what only you can
 
 Whatever waits for you stands in the master's chat, whichever bot it comes from:
 
 - **A question.** A bot asks its captain, and the captain asks the master. What none of them can settle reaches you. Write your answer in the chat.
-- **An approval.** Allow or refuse it on the card, or open the bot's own chat from there.
-- **A new bot.** When a captain needs one more bot, a card shows its project, AI, job, and the reason. Choose **Add bot** or **Not now**. A captain can have two requests open at a time. The bots below it cannot add any, so there are never more than three levels.
+- **An approval.** The card names the bot, says what it wants to do when that is a command or a file, and shows the exact request below. Allow or refuse it there, or open the bot's own chat. How often a bot asks is up to its permission mode, in its settings or under **+** in its chat. The mode covers conversations and assigned work, from the next message on.
+- **New bots.** When the master or a captain needs more bots, a card shows the reason and every bot it proposes. Choose **Add bot**, or **Create 5 bots** for a whole team, or **Not now**. With **Ask for changes** you write what should be different, and the next proposal then takes the place of the card. You can also just answer "yes" in the chat of the bot that asks. That creates the bots as they were proposed, so use the button on the card when you have changed something there. Each bot can have two proposals open at a time. The bots below a captain cannot propose any, so there are never more than three levels.
+- **Something to keep.** A bot wants to remember a fact, change how it works, or learn a skill. These cards stand last, because no work waits for them.
+
+Below that, **Swarms at work** lists the [live swarms](./live-swarms.md) the captains are leading right now. Select one to open it.
+
+## What a bot learns
+
+Every turn of a bot starts with three things it keeps. Its **instructions** (`SOUL.md`) say who it is, how it works, and how it talks. Its **memory** (`MEMORY.md`) holds facts about you and the work. Its **skills** are ways of working that will come up again, and the bot reads one when the work fits.
+
+While you talk and work with a bot, it suggests what to keep. A card above the text box shows the exact text and the reason. Choose **Save**, **Edit** to word it yourself first, or **Don't save**. Nothing is kept before you save it, and the bot does not bring up again what you turned down. It suggests one thing per turn at most and leaves no more than two suggestions open. When you tell a bot to remember something, it saves that at once.
+
+A line under the message it came from says what was saved. Select it to read the text, or choose **Undo** to take it back. In the bot's settings, **Knowledge** holds all of it: change the instructions, the memory, or a skill, delete a skill, or undo one of the latest changes under **What it learned**. That list and the lines in the chat go back 50 changes, counted over all your bots. Older ones stay saved, and you can still change the text itself.
+
+If a bot or another program changes one of these files directly, the change does not count. Stego puts your version back and shows you the change as a card.
+
+The bot that proposes a new one writes its instructions, and you can read and change them before you approve. This is a good example for a bot that tests:
+
+```md
+# Nuri
+
+I am the last pair of eyes before the owner sees the work. I would rather hold a release for an hour than hear of the bug from a user.
+
+## How I work
+
+- I try the thing itself before I read the code, and I try it the wrong way too.
+- A check that was skipped has not passed.
+- Problems that lose data or block people come before anything about taste.
+
+## How I talk
+
+- The verdict first, then what I saw and how to see it again.
+- Plain and fair. I say what holds up as well as what does not.
+
+## What I avoid
+
+- Approving something because its author is sure of it.
+- Long lists of small remarks around one real problem.
+```
+
+## Follow the work
+
+While a bot works, its chat says in plain words what it is doing, such as **Reading files** or **Running a command**. Select that line to see every command, file, and tool. Once a task has ended, or a reply has failed or been stopped, **View work** shows them.
+
+When a bot could not finish, it says why in its own words. If the message of its AI service tells you more, it stands below in small print. If Google asks you to verify your account, **Verify Google account** opens the page for it. **Done, not checked** means that the work is finished but its result has not been tested.
+
+## Look at files beside the chat
+
+Select a picture, a PDF, a file, or a web address in what a bot wrote, and it opens in the right panel beside the chat. This works in replies, plans, work reports, swarm posts, and questions, and for documents you sent to a bot. Files outside the project open too, for example a screenshot in a temporary folder. Files are read-only there.
+
+Several files stand in the panel as tabs, and each bot keeps its own. The panel shares its place with the work panel: a file covers the work, and closing the panel brings the work back. **Toggle right panel** at the top of the chat opens the panel without a link, and its **+** offers **Files** and **Browser**. In a narrow window the panel lies over the chat, and Esc closes it.
+
+Right-click a picture and choose **Preview media** for its large view. Web addresses open in Stego's own browser unless **Settings → Browser → Open links in** says otherwise (see [Built-in browser](./browser.md)).
+
+## Commands in a bot's chat
+
+Type `/` at the start of a message to a bot to see two groups of commands: Stego's own, which all start with `/stg`, and those of the AI the bot runs on, under that AI's name.
+
+`/stgswarm` starts a [live swarm](./live-swarms.md) with a captain. `/stggrill-me`, `/stgplan`, and `/stgreview` ask for an interview, a plan, or a review. `/stgtask` and `/stgchat` send what follows as a tracked task or as a plain message, `/stgmodel` picks the AI, and `/stgclear` or `/clear` starts a fresh conversation.
+
+The AI's own commands, such as Claude's `/context` or Antigravity's `/swarm`, go to it exactly as you type them, without the bot's name, job, and memory around them. They work only at the start of a message you write yourself. In an answer to a question, or in work another bot hands on, Stego passes the same words on as ordinary text. When a bot has to show you a plan before it works, such a command runs as a chat message and not as a task, because it never comes back with a plan.
+
+A bot never signs your account out. To do that, choose **Sign out** in **Settings → Providers** or send `/logout` in a thread.
+
+Stego's commands had no `stg` before. If you send one by its old name and the AI has no command of that name, Stego puts the new name in the composer instead, and you send it again.
 
 ## See who leads whom
 
 **Org chart** in the bots' sidebar shows everyone, what they work on, and who needs you. Point at a card to see only its lines, and select it to open that chat.
 
-To move a bot, drag its card onto another one. A label says what happens when you let go: the two trade places, or the bot joins the other one's team. Cards it cannot go to turn pale, and Esc lets go of it. A right click on a bot, here or in the sidebar, offers the same: **Make it the master**, **Make it the captain**, or **Move to another project**. **Undo** in the notice takes the move back.
+The bots' sidebar lists the master first, then each project with its captain and bots. Select a project to close or open it. A closed project shows how many bots it hides, with a mark when one of them needs you, is stuck, is working, or has a new reply. It is highlighted while it hides the bot you have open, and it opens when you reach that bot another way, such as from the org chart. A search also finds bots in closed projects. The **+** on a project adds a bot there, and a right click on it offers more.
+
+To move a bot, drag its card onto another one. A label says what happens when you let go: the two trade places, or the bot joins the other one's team. Cards it cannot go to turn pale, and Esc lets go of it. A right click on a bot offers the same wherever you see it: **Make it the master**, **Make it the captain**, or **Move to another project**. **Project** at the top of a bot's settings moves it too, and says for each project whether the bot becomes its captain or whom it works under. **Undo** in the notice takes the move back.
 
 A bot can leave its project once it has finished its work there. In the new one it works in that project's folder and starts a new conversation with its AI. Your earlier messages stay in its chat.
 
+## Rename, copy, archive, or delete a bot
+
+A right click on a bot also opens its settings, renames it, copies it to another project, archives it, or deletes it. The menu at the top of its page does all of this too.
+
+- **Archive bot** keeps everything. The bot finishes the turn it is in and starts no other until you choose **Unarchive bot**.
+- **Delete bot** cannot be undone. Its conversations, memory, instructions, and routines are gone, and its unfinished work stops. The files in your project stay. A bot that is part of a live swarm can be deleted once that swarm has stopped.
+
+When you archive or delete a captain, the bot that has been in the project longest takes over. If you bring an archived captain back while another bot leads the project, it works below that one.
+
 ## Usage
 
-Every bot is a conversation with its own AI, so each level uses quota. Give small work straight to one bot: that is faster and costs less. For a larger piece a captain can also lead a [live swarm](./live-swarms.md).
+Every bot is a conversation with its own AI, so each level uses quota, and so does every helper. Give small work straight to one bot: that is faster and costs less. For a larger piece a captain can also lead a [live swarm](./live-swarms.md).
