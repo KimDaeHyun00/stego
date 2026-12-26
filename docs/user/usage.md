@@ -53,7 +53,7 @@ When a thread or a bot's task stops at a usage limit, it goes on by itself with 
 
 An account with 5% or less left comes after all others.
 
-- **A provider change hands the conversation over**: The next agent reads the conversation so far as text, so another company receives it. A row in the thread says from where to where, and why. Files attached to that message go along; running background work does not.
+- **A provider change hands the conversation over**: The next agent reads the conversation so far as text, so another company receives it. A row in the thread says from where to where, and why. Files attached to that message and messages waiting for that account go along; running background work does not.
 - **Never picked**: Accounts that bill per use (API keys, custom endpoints, credit caps, spending budgets), accounts without a readable plan limit, and accounts that are turned off, signed out, failing, or already tried for this message. Only your own fallback model may bill per use.
 - **Every account full**: A thread goes on at the first reset, or earlier when another account gets room. You can cancel that in the thread. A bot's task ends and says when the limit resets.
 - **No surprise restarts**: Only a turn that stopped in the last 10 minutes moves. One you stopped, one with a provider's own slash command, and one whose limit resets within five minutes stay where they are.

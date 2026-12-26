@@ -87,8 +87,9 @@ describe("searchSettings", () => {
       id: "frosted-workspace",
       to: "/settings/appearance",
     });
-    expect(searchSettings("smoked glass").map((item) => item.id)).toContain("frosted-workspace");
-    expect(searchSettings("blue ice").map((item) => item.id)).toContain("frosted-workspace");
+    expect(searchSettings("translucent sidebar").map((item) => item.id)).toContain(
+      "frosted-workspace",
+    );
   });
 
   it("finds the home background in Appearance, also by its old name", () => {
