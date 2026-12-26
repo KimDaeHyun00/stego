@@ -170,10 +170,7 @@ import {
   latestRestartContinuation,
   runOutcome,
 } from "./RestartBackgroundNote.ts";
-import {
-  isBufferedProviderNotification,
-  isUndeliveredMailboxSteer,
-} from "./NotificationMailbox.ts";
+import { isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -232,6 +229,7 @@ import {
   subagentResultForRun,
   delegatedTaskProgress,
   delegatedTaskReportRuns,
+  isBufferedProviderNotification,
   monitorUpdateRunIds,
   subagentThreadTitle,
   withUsageLimitNote,
@@ -1179,8 +1177,8 @@ function queuedRunModelSelection(
 }
 
 /**
- * What a run waiting for the limited account takes instead. Undefined leaves it: a model picked for
- * that one message, a wake, or a run that follows the thread.
+ * What a run waiting for the limited account takes instead. Undefined leaves it: a wake, or a run
+ * that follows the thread. A model picked for that one message stays while the provider does.
  * From `limitSwitchQueuedRunSelection` in the T3 Code fork MikaMcFlurry/t3code (MIT).
  */
 function limitSwitchQueuedRunSelection(input: {
@@ -1188,8 +1186,9 @@ function limitSwitchQueuedRunSelection(input: {
   readonly message: OrchestrationV2ConversationMessage | undefined;
   readonly limited: ModelSelection;
   readonly switchedTo: ModelSelection;
+  readonly sameProvider: boolean;
 }): ModelSelection | undefined {
-  const { run, message, limited, switchedTo } = input;
+  const { run, message, limited, switchedTo, sameProvider } = input;
   if (
     message === undefined ||
     followsCurrentConversation(message) ||
@@ -1198,12 +1197,10 @@ function limitSwitchQueuedRunSelection(input: {
   ) {
     return undefined;
   }
-  if (run.modelSelection.model === switchedTo.model) {
-    const { options: _, ...account } = switchedTo;
-    const { options } = run.modelSelection;
-    return options === undefined ? account : { ...account, options };
-  }
-  return run.modelSelection.model === limited.model ? switchedTo : undefined;
+  const { model, options } = run.modelSelection;
+  if (model !== switchedTo.model && (!sameProvider || model === limited.model)) return switchedTo;
+  const { options: _, ...account } = switchedTo;
+  return { ...account, model, ...(options === undefined ? {} : { options }) };
 }
 
 /** The selection the thread will be on once every queued run has started. */
@@ -8167,12 +8164,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         recovery.resetAt === failure?.resetAt &&
         Date.parse(recovery.resetAt) <= DateTime.toEpochMillis(now) &&
         projection.thread.providerInstanceId === run?.providerInstanceId;
-      // Stop, or a cancelled resume, can commit after the worker read its candidate.
+      // Stop, or a cancelled resume, can commit after the worker read its candidate. A resume
+      // chosen after a Stop is the user's later word.
       const stoppedByUser =
         run != null &&
         !armedRecoveryDue &&
-        ((recovery?.runId === run.id && !recovery.autoResume) ||
-          (yield* stopReachedRun(command, command.threadId, run.id)));
+        (recovery?.runId === run.id
+          ? !recovery.autoResume
+          : yield* stopReachedRun(command, command.threadId, run.id));
       if (
         stoppedByUser ||
         run?.id !== command.usageLimitContinuationOfRunId ||
@@ -8967,12 +8966,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           waiting.map((run) => run.userMessageId),
         )
         .pipe(mapDispatchError(command));
+      const adapterOf = ({ instanceId }: ModelSelection) =>
+        Effect.option(providerAdapters.get(instanceId));
+      const left = yield* adapterOf(limitedRun.modelSelection);
+      const joined = yield* adapterOf(modelSelection);
+      const sameProvider =
+        Option.isSome(left) && Option.isSome(joined) && left.value.driver === joined.value.driver;
       for (const run of waiting) {
         const moved = limitSwitchQueuedRunSelection({
           run,
           message: messages.get(run.userMessageId),
           limited: limitedRun.modelSelection,
           switchedTo: modelSelection,
+          sameProvider,
         });
         if (moved === undefined) continue;
         yield* emit(
@@ -16921,21 +16927,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       taskIds: ReadonlyArray<NodeId>,
       options?: Parameters<typeof delegatedTaskProgress>[1],
     ) {
-      // Progress tells a held wake from a held message the user wrote by the run's message.
-      const withHeldMessages = Effect.fn("Orchestrator.readHeldRunMessages")(function* <
+      // Progress tells a queued wake from a message the user wrote by the run's message.
+      const withQueuedMessages = Effect.fn("Orchestrator.readQueuedRunMessages")(function* <
         A extends Omit<DelegatedChildControls, "runsFloor">,
       >(read: A) {
-        const heldRunIds = read.runs.flatMap((run) =>
-          run.status === "queued" && run.queueHeld === true ? [run.id] : [],
-        );
-        if (heldRunIds.length === 0) return read;
+        const queuedRunIds = read.runs.flatMap((run) => (run.status === "queued" ? [run.id] : []));
+        if (queuedRunIds.length === 0) return read;
         const { messages } = yield* projectionStore.getThreadRecords(childThreadId, ["messages"], {
           messageRoles: ["user"],
-          messageRunIds: heldRunIds,
+          messageRunIds: queuedRunIds,
         });
         return { ...read, messages: [...read.messages, ...messages] };
       });
-      const controls: DelegatedChildControls = yield* withHeldMessages(
+      const controls: DelegatedChildControls = yield* withQueuedMessages(
         yield* projectionStore.getDelegatedChildControls(childThreadId, {
           taskIds,
           windowSize: DELEGATED_CHILD_RUN_WINDOW,
@@ -16947,7 +16951,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         controls.runsFloor !== undefined &&
         (progress.resultRun === undefined || !ranSince(progress.resultRun, controls.runsFloor))
       ) {
-        const all = yield* withHeldMessages(yield* readAllDelegatedChildControls(childThreadId));
+        const all = yield* withQueuedMessages(yield* readAllDelegatedChildControls(childThreadId));
         return { controls: all, progress: delegatedTaskProgress(all, options) };
       }
       return { controls, progress };

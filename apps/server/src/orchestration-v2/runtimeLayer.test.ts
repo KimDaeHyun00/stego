@@ -9814,17 +9814,20 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
   // From the T3 Code fork MikaMcFlurry/t3code (MIT). A wake and a send queued on an account just
   // before it hit its usage limit held the thread's queue until the reset after the work had moved
   // on. The send moves along; the wake, which only its own session can replay, waits aside.
-  it.effect.each(["the same model", "another model"] as const)(
+  it.effect.each(["the same model", "another model", "another AI"] as const)(
     "runs waiting for a limited account move with the work to %s",
     (target) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
         const threadId = ThreadId.make(`runtime-layer-limit-move-${target.replaceAll(" ", "-")}`);
-        const switchedSelection = {
-          instanceId: alternateInstanceId,
-          model: target === "the same model" ? modelSelection.model : "gpt-5.5",
-        };
+        const switchedSelection =
+          target === "another AI"
+            ? { instanceId: claudeInstanceId, model: "claude-test" }
+            : {
+                instanceId: alternateInstanceId,
+                model: target === "the same model" ? modelSelection.model : "gpt-5.5",
+              };
         yield* orchestrator.dispatch({
           type: "thread.create",
           commandId: CommandId.make(`${threadId}:create`),
@@ -9878,7 +9881,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         const queuedSelection =
           target === "the same model" ? { ...switchedSelection, options } : switchedSelection;
         yield* send("queued", "queue_after_active", { ...modelSelection, options });
-        const [limited, wake, queued] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        // Neither must a model picked for it, which any account of the same AI has.
+        const ownModel = { ...modelSelection, model: "gpt-5.4-mini" };
+        yield* send("own", "queue_after_active", ownModel);
+        const [limited, wake, queued, own] = (yield* orchestrator.getThreadProjection(threadId))
+          .runs;
         assert(limited !== undefined && wake !== undefined && queued !== undefined);
         const now = yield* DateTime.now;
         const resetAt = DateTime.formatIso(DateTime.add(now, { hours: 1 }));
@@ -9948,41 +9955,38 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         // A refusal starts nothing and leaves the command free for the next try.
         assert.equal((yield* move({ modelSelection }).pipe(Effect.exit))._tag, "Failure");
         // Neither does a stop that reached the run just before its limit, nor a cancelled resume.
-        const stop = (status: "completed" | "cancelled") =>
-          eventSink.write({
-            events: [
-              {
-                id: EventId.make(`${threadId}:stop:${status}`),
-                type: "turn-item.updated",
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:stop`),
+              type: "turn-item.updated",
+              threadId,
+              runId: limited.id,
+              nodeId: limited.rootNodeId!,
+              providerInstanceId: limited.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`${threadId}:stop`),
+                type: "run_interrupt_request",
                 threadId,
                 runId: limited.id,
                 nodeId: limited.rootNodeId!,
-                providerInstanceId: limited.providerInstanceId,
-                occurredAt: now,
-                payload: {
-                  id: TurnItemId.make(`${threadId}:stop`),
-                  type: "run_interrupt_request",
-                  threadId,
-                  runId: limited.id,
-                  nodeId: limited.rootNodeId!,
-                  providerThreadId: limited.providerThreadId,
-                  providerTurnId: null,
-                  nativeItemRef: null,
-                  parentItemId: null,
-                  ordinal: 3,
-                  status,
-                  title: "Interrupt requested",
-                  startedAt: now,
-                  completedAt: now,
-                  updatedAt: now,
-                  message: "Stopped by the user.",
-                },
+                providerThreadId: limited.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 3,
+                status: "completed",
+                title: "Interrupt requested",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                message: "Stopped by the user.",
               },
-            ],
-          });
-        yield* stop("completed");
+            },
+          ],
+        });
         assert.equal((yield* move().pipe(Effect.exit))._tag, "Failure");
-        yield* stop("cancelled");
         const resume = (autoResume: boolean) =>
           orchestrator.dispatch({
             type: "thread.metadata.update",
@@ -9992,6 +9996,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           });
         yield* resume(false);
         assert.equal((yield* move().pipe(Effect.exit))._tag, "Failure");
+        // A resume the user asks for after the stop is the later word.
         yield* resume(true);
         yield* move();
         const switched = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
@@ -10022,8 +10027,22 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.equal(picked?.status, "queued");
         assert.deepEqual(picked?.modelSelection, modelSelection);
 
-        // Once the limited account resets, the wake replays there, ahead of the later pick.
+        // So does the one with a model of its own, long before the reset.
         yield* eventSink.write({ events: [ends(followed!, "completed")] });
+        yield* orchestrator.resumeQueuedRuns;
+        const kept = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === own?.id,
+        );
+        assert.equal(kept?.status, "starting");
+        assert.deepEqual(
+          kept?.modelSelection,
+          target === "another AI"
+            ? switchedSelection
+            : { ...ownModel, instanceId: alternateInstanceId },
+        );
+
+        // Once the limited account resets, the wake replays there, ahead of the later pick.
+        yield* eventSink.write({ events: [ends(kept!, "completed")] });
         yield* TestClock.adjust("61 minutes");
         yield* orchestrator.resumeQueuedRuns;
         const reset = yield* orchestrator.getThreadProjection(threadId);

@@ -1183,15 +1183,18 @@ const make = Effect.gen(function* () {
       // thread after it started: that would hold it until the whole queue drains. A later run
       // counts when it continues a counted run or received a counted run's task results; one a
       // send or another run's results started does not. Notification wakes name no run and count.
-      const laterRuns = all.runs
-        .filter((run) => input.runId !== undefined && run.ordinal > selectedRun.ordinal)
-        .toSorted((a, b) => a.ordinal - b.ordinal);
-      const laterMessages =
-        laterRuns.length === 0
+      const isLater = (run: OrchestrationV2Run) =>
+        input.runId !== undefined && run.ordinal > selectedRun.ordinal;
+      const laterRuns = all.runs.filter(isLater).toSorted((a, b) => a.ordinal - b.ordinal);
+      const askedRunIds = all.runs
+        .filter((run) => run.status === "queued" || isLater(run))
+        .map((run) => run.id);
+      const askedMessages =
+        askedRunIds.length === 0
           ? []
           : (yield* getProjectThreadRecords(input, ["messages"], {
               messageRoles: ["user"],
-              messageRunIds: laterRuns.map((run) => run.id),
+              messageRunIds: askedRunIds,
             })).messages;
       const dropped = new Set<RunId>();
       for (const run of laterRuns) {
@@ -1199,7 +1202,7 @@ const make = Effect.gen(function* () {
           if (dropped.has(run.restartContinuationOfRunId)) dropped.add(run.id);
           continue;
         }
-        const own = laterMessages.filter((message) => message.runId === run.id);
+        const own = askedMessages.filter((message) => message.runId === run.id);
         const wakes = own.flatMap((message) =>
           message.delegatedCompletion === undefined
             ? []
@@ -1213,7 +1216,11 @@ const make = Effect.gen(function* () {
       const records = {
         ...all,
         runs: all.runs.filter((run) => kept(run.id)),
-        messages: all.messages.filter((message) => kept(message.runId)),
+        // Only the wakes among them: a held message the user wrote does not hold this wait.
+        messages: [
+          ...all.messages,
+          ...askedMessages.filter((message) => message.notification !== undefined),
+        ].filter((message) => kept(message.runId)),
         subagents: all.subagents.filter((task) => kept(task.runId)),
         providerThreads: all.providerThreads.map((thread) => ({
           ...thread,

@@ -80,10 +80,11 @@ function makeTestLayer(input: {
   readonly statusForRun?: (runId: RunId) => "completed" | "failed";
   /** The thread's turns, which only a turn stopped at a usage limit looks through. */
   readonly runs?: Effect.Effect<ReadonlyArray<object>>;
+  readonly helpers?: ReadonlyArray<{ readonly status: "running" | "completed" }>;
   readonly moveOn?: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"]["moveOn"];
   readonly failureForRun?: (runId: RunId) =>
     | {
-        readonly class: "provider_error";
+        readonly class: "provider_error" | "usage_limit";
         readonly message: string;
         readonly code: null;
         readonly retryable: null;
@@ -231,7 +232,14 @@ function makeTestLayer(input: {
         ),
       getThreadRecords: (_threadId, fields, filter) => {
         if ((fields as ReadonlyArray<string>).includes("runs"))
-          return (input.runs ?? Effect.succeed([])).pipe(Effect.map((runs) => ({ runs }) as never));
+          return (input.runs ?? Effect.succeed([])).pipe(
+            Effect.map((runs) => {
+              const failure = input.failureForRun?.(firstRunId);
+              const error = { type: "error", status: "failed", runId: firstRunId, failure };
+              const turnItems = failure === undefined ? [] : [error];
+              return { runs, subagents: input.helpers ?? [], turnItems } as never;
+            }),
+          );
         if (filter?.turnItemTypes?.includes("run_interrupt_request")) {
           const turnItems = input.stoppedAt === undefined ? [] : [{ startedAt: input.stoppedAt }];
           return Effect.succeed({ messages: [], turnItems, providerTurns: [] } as never);
@@ -1730,6 +1738,51 @@ it.effect.each([
         assert.deepStrictEqual(
           yield* Ref.get(asked),
           origin === "already runs after a restart" ? [] : [{ threadId, taskId: task.id }],
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// A helper's answer queued behind that turn keeps the wait open, and starts only once the turn goes on.
+it.effect.each(["completed", "running"] as const)(
+  "a task stopped at a usage limit with no account left, whose helper is %s",
+  (status) =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const answered = RunId.make("run:answered");
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "failed",
+        failureForRun: (runId) =>
+          runId === firstRunId
+            ? { class: "usage_limit", message: "Resets at 14:00.", code: null, retryable: null }
+            : undefined,
+        replyTextForRun: (runId) => (runId === answered ? "The helper found it." : undefined),
+        runs: Effect.succeed([{ id: firstRunId, ordinal: 2, status: "failed" }]),
+        helpers: [{ status }],
+        newestRun: { id: answered, ordinal: 3 },
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
+        yield* enqueue(bots, { botId: bot.id, prompt: "tidy up", kind: "chat" });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+
+        const [ended] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        assert.deepStrictEqual(
+          [ended?.status, ended?.failureDetail?.class ?? ended?.replyExcerpt],
+          status === "completed" ? ["failed", "usage_limit"] : ["done", "The helper found it."],
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),

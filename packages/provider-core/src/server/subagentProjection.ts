@@ -20,7 +20,7 @@ import type {
   TurnItemId,
 } from "@stego-dev/contracts";
 import { backgroundWorkHoldsCompletion } from "@stego-dev/shared/orchestrationV2PendingBackgroundWork";
-import { runRanAfter } from "@stego-dev/shared/orchestrationV2ThreadError";
+import { latestExecutedRun, runRanAfter } from "@stego-dev/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { derive } from "./IdAllocator.ts";
@@ -423,6 +423,49 @@ export function subagentHoldsCompletion(
   );
 }
 
+/** A wake that drains output its provider already produced, so only its own session can take it. */
+export function isBufferedProviderNotification(
+  message: Pick<
+    OrchestrationV2ConversationMessage,
+    "createdBy" | "creationSource" | "notification" | "delegatedCompletion"
+  >,
+): boolean {
+  return (
+    message.createdBy === "agent" &&
+    message.creationSource === "provider" &&
+    message.notification !== undefined &&
+    message.delegatedCompletion === undefined
+  );
+}
+
+/** Wakes queued for an account the thread left at its usage limit, where they wait for the reset. */
+function wakesLeftBehind(projection: {
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly messages: ReadonlyArray<
+    Parameters<typeof isBufferedProviderNotification>[0] &
+      Pick<OrchestrationV2ConversationMessage, "runId">
+  >;
+}): ReadonlySet<OrchestrationV2Run["id"]> {
+  const { messages, runs } = projection;
+  const continued = new Set(runs.map((run) => run.usageLimitContinuationOfRunId));
+  const current = latestExecutedRun(runs)?.providerInstanceId;
+  const left = new Set(
+    runs
+      .filter((run) => continued.has(run.id) && run.providerInstanceId !== current)
+      .map((run) => run.providerInstanceId),
+  );
+  const wakes = new Set(
+    messages.filter(isBufferedProviderNotification).map((message) => message.runId),
+  );
+  return new Set(
+    runs
+      .filter(
+        (run) => run.status === "queued" && left.has(run.providerInstanceId) && wakes.has(run.id),
+      )
+      .map((run) => run.id),
+  );
+}
+
 /**
  * `unsettled`: the task has no result and no cancel, so a Monitor-woken run that completed
  * continued its wait and is its work, not an acknowledgement after its report. A cancel keeps
@@ -432,7 +475,10 @@ export function delegatedTaskProgress(
   projection: {
     readonly runs: OrchestrationV2ThreadProjection["runs"];
     readonly messages: ReadonlyArray<
-      Pick<OrchestrationV2ConversationMessage, "runId" | "notification" | "createdBy">
+      Pick<
+        OrchestrationV2ConversationMessage,
+        "runId" | "notification" | "createdBy" | "creationSource" | "delegatedCompletion"
+      >
     >;
     readonly subagents: ReadonlyArray<
       Pick<OrchestrationV2ThreadProjection["subagents"][number], "status" | "completionDelivery">
@@ -451,8 +497,9 @@ export function delegatedTaskProgress(
       ? projection.runs.filter((run) => run.status === "queued")
       : projection.runs,
   );
+  const leftBehind = wakesLeftBehind(projection);
   const workRuns = projection.runs.filter(
-    (run) => !monitorRuns.has(run.id) && run.status !== "rolled_back",
+    (run) => !monitorRuns.has(run.id) && !leftBehind.has(run.id) && run.status !== "rolled_back",
   );
   const held = (run: OrchestrationV2Run) => run.status === "queued" && run.queueHeld === true;
   const active = workRuns.some((run) => !terminal(run.status) && !held(run));

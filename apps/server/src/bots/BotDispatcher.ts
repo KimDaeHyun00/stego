@@ -19,6 +19,7 @@ import {
   type RunId,
   ThreadId,
   clampManagedRuntimeMode,
+  isOrchestrationV2WorkActive,
 } from "@stego-dev/contracts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -28,6 +29,7 @@ import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
 import { botReaches } from "./botReach.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { runRanAfter, usageLimitBlockedRun } from "@stego-dev/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -1158,6 +1160,25 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  /** The turn that stopped the thread at a usage limit, once no helper is at work. */
+  const limitedTurn = (task: BotTask, threadId: ThreadId) =>
+    threadManagement
+      .getThreadRecords(threadId, ["runs", "subagents", "turnItems"], { turnItemTypes: ["error"] })
+      .pipe(
+        Effect.map(({ runs, subagents, turnItems }) =>
+          subagents.some((helper) => isOrchestrationV2WorkActive(helper.status))
+            ? null
+            : usageLimitBlockedRun(runs, turnItems, null),
+        ),
+        Effect.mapError((cause) =>
+          botError("Could not read whether the bot turn stopped at a usage limit.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+
   const waitForTerminalRun = Effect.fn("BotDispatcher.waitForTerminalRun")(function* (
     task: BotTask,
     threadId: ThreadId,
@@ -1194,6 +1215,10 @@ const make = Effect.gen(function* () {
       }
       if (waited.timedOut) {
         yield* usageLimitRecovery.moveOn({ threadId, taskId: task.id });
+        // With no account to go on with, the helpers' results stay queued behind that turn, and the
+        // task ends as it does without helpers.
+        const limited = yield* limitedTurn(task, threadId);
+        if (limited !== null && !runRanAfter(waited.run, limited)) return limited;
         continue;
       }
       // If this turn never began or was taken back, the thread's newest answer is an older one.
