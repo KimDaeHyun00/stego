@@ -397,9 +397,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "frosted-workspace",
     title: msg("Frosted workspace"),
     to: "/settings/appearance",
-    searchTerms: [
-      msg("frosted glass smoked translucent transparent workspace panels cool blue ice graphite"),
-    ],
+    searchTerms: [msg("frosted glass translucent transparent sidebar workspace panels")],
   },
   {
     id: "home-background",
