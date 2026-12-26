@@ -6044,7 +6044,10 @@ const CLAUDE_USAGE_LIMIT_WINDOWS = {
   overage: "overage",
 } satisfies Record<NonNullable<SDKRateLimitInfo["rateLimitType"]>, string>;
 
+const CLAUDE_USAGE_LIMIT_MESSAGE = "Claude usage limit reached.";
 const CLAUDE_USAGE_LIMIT_MAX_WAIT_MS = 30 * 24 * 60 * 60 * 1000;
+/** The CLI can hold a refused request until the reset; one it ends itself takes seconds. */
+const CLAUDE_USAGE_LIMIT_HOLD_MS = 60_000;
 
 function describeClaudeUsageLimit(
   info: SDKRateLimitInfo,
@@ -6064,10 +6067,13 @@ function describeClaudeUsageLimit(
     waitMs !== undefined && waitMs > 0 && waitMs <= CLAUDE_USAGE_LIMIT_MAX_WAIT_MS
       ? formatClaudeUsageLimitWait(waitMs)
       : undefined;
-  return `Claude usage limit reached. This turn is paused until the ${
-    label ? `${label} ` : ""
-  }limit resets${wait ? ` in ${wait}` : ""}.`;
+  return `Claude ${label ? `${label} ` : ""}usage limit reached.${wait ? ` It resets in ${wait}.` : ""}`;
 }
+
+const latestUsageLimitReset = (times: ReadonlyArray<string | null>) =>
+  times.length > 0 && times.every((time) => time !== null)
+    ? times.reduce((latest, time) => (time! > latest ? time! : latest), "")
+    : null;
 
 function formatClaudeUsageLimitWait(waitMs: number): string {
   const totalMinutes = Math.ceil(waitMs / 60_000);
@@ -7938,12 +7944,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (!(yield* isUnanswered)) return;
           yield* failStalledTurn(
             context,
-            makeProviderFailure({
-              class: "transport_error",
-              code: "claude_request_unanswered",
-              message: `Claude sent nothing for ${PROVIDER_RETRY_BUDGET_MS / 60_000} minutes. The API or a gateway in front of it is not responding.`,
-              retryable: false,
-            }),
+            context.rejectedRateLimitTypes.size > 0
+              ? makeProviderFailure({
+                  class: "usage_limit",
+                  message: CLAUDE_USAGE_LIMIT_MESSAGE,
+                  retryable: false,
+                  resetAt: latestUsageLimitReset([...context.rateLimitResetTimes.values()]),
+                })
+              : makeProviderFailure({
+                  class: "transport_error",
+                  code: "claude_request_unanswered",
+                  message: `Claude sent nothing for ${PROVIDER_RETRY_BUDGET_MS / 60_000} minutes. The API or a gateway in front of it is not responding.`,
+                  retryable: false,
+                }),
             // Once the stop is sent, a frame clearing the silence must not skip forced settlement.
             Effect.map(Ref.get(activeTurn), (active) => active === context),
           );
@@ -7954,6 +7967,25 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           context.unansweredRequestWatch = undefined;
           return watch === undefined ? Effect.void : Fiber.interrupt(watch);
         };
+
+        const watchUnansweredRequest = Effect.fnUntraced(function* (
+          context: ActiveClaudeTurnContext,
+          silenceMs: number,
+        ) {
+          const since = yield* DateTime.now;
+          context.unansweredRequestSince = since;
+          const previousWatch = context.unansweredRequestWatch;
+          // Only the wait is interruptible: a fired failure runs on its own fiber.
+          context.unansweredRequestWatch = yield* Effect.sleep(silenceMs).pipe(
+            Effect.andThen(failUnansweredRequest(context, since).pipe(Effect.forkIn(sessionScope))),
+            Effect.forkIn(sessionScope),
+          );
+          if (previousWatch !== undefined) yield* Fiber.interrupt(previousWatch);
+          // A turn that settled meanwhile already cleared its watch, so drop the new one too.
+          if ((yield* Ref.get(activeTurn)) !== context) {
+            yield* clearUnansweredRequestWatch(context);
+          }
+        });
 
         const failStalledTurn = Effect.fn("ClaudeAdapterV2.failStalledTurn")(function* (
           context: ActiveClaudeTurnContext,
@@ -12466,6 +12498,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               context.rateLimitResetTimes.delete(limitType);
             }
             if (blocked) {
+              if (context.unansweredRequestSince !== undefined) {
+                yield* watchUnansweredRequest(context, CLAUDE_USAGE_LIMIT_HOLD_MS);
+              }
               const limitKey = `${limitType}:${rateLimitInfo.resetsAt ?? "unknown"}`;
               if (!context.announcedUsageLimits.has(limitKey)) {
                 context.announcedUsageLimits.add(limitKey);
@@ -12598,21 +12633,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 requestedQueries.add(input.query);
                 yield* reportStartupPhase("connecting");
               }
-              const since = yield* DateTime.now;
-              context.unansweredRequestSince = since;
-              const previousWatch = context.unansweredRequestWatch;
-              // Only the wait is interruptible: a fired failure runs on its own fiber.
-              context.unansweredRequestWatch = yield* Effect.sleep(PROVIDER_RETRY_BUDGET_MS).pipe(
-                Effect.andThen(
-                  failUnansweredRequest(context, since).pipe(Effect.forkIn(sessionScope)),
-                ),
-                Effect.forkIn(sessionScope),
-              );
-              if (previousWatch !== undefined) yield* Fiber.interrupt(previousWatch);
-              // A turn that settled meanwhile already cleared its watch, so drop the new one too.
-              if ((yield* Ref.get(activeTurn)) !== context) {
-                yield* clearUnansweredRequestWatch(context);
-              }
+              yield* watchUnansweredRequest(context, PROVIDER_RETRY_BUDGET_MS);
             } else if (
               // Background tasks from earlier turns keep streaming while the root request hangs.
               // Only the root starts depth-1 tasks, so such a start (a forked skill) is this turn's.
@@ -13972,9 +13993,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const failureHint = permissionDenied
               ? message.result
               : (context.authenticationFailureMessage ??
-                (usageLimited
-                  ? "Claude usage limit reached. Send the message again once the limit resets."
-                  : rewrittenVersionError));
+                (usageLimited ? CLAUDE_USAGE_LIMIT_MESSAGE : rewrittenVersionError));
             // Usage-limited /compact reports success; fail it so queued messages wait for the limit to clear.
             const limitedCompaction =
               usageLimited && message.subtype === "success" && message.local_command === "compact"
@@ -14012,10 +14031,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             if (resultResetAt != null) {
               resetTimes.push(resultResetAt);
             }
-            const resetAt =
-              resetTimes.length > 0 && resetTimes.every((time) => time !== null)
-                ? resetTimes.reduce((latest, time) => (time! > latest ? time! : latest), "")
-                : null;
+            const resetAt = latestUsageLimitReset(resetTimes);
             const terminalFailure =
               resultFailure?.class === "usage_limit"
                 ? { ...resultFailure, resetAt }

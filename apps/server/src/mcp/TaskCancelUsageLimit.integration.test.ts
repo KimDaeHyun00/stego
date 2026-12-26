@@ -46,6 +46,8 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
+import * as PoolService from "../pool/PoolService.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
@@ -167,6 +169,8 @@ const makeLayer = (
             }),
         }),
         ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+        Layer.mock(PoolService.PoolService)({}),
         ServerSettings.layerTest({ autoResumeLimitedThreads: true }),
       ),
     ),

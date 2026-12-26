@@ -53,7 +53,7 @@ to go on, and after that the swarm is `stalled` and the owner sees why. When the
 A word from the owner opens a finished swarm again. `ended` keeps how it had ended, so an answer that
 led to no new work puts it back there instead of asking the lead for a second ending.
 
-A usage limit is the server's own recovery first: another account of the pool, or a restart at the
+A usage limit is the server's own recovery first: another account with room, or a restart at the
 reset. Others hear of it only when neither helped.
 
 ## The page

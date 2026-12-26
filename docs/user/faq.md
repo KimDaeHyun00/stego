@@ -51,7 +51,7 @@ No one can guarantee a provider's enforcement decision. Stego uses the official 
 
 ## Can I add a bunch of accounts for one provider?
 
-Yes. Multi-account pools and ordered failover chains are core Stego fork features. Pool membership is explicit configuration over provider accounts you are entitled to use; Stego does not create spare accounts, hide account selection, or bypass provider quota rules. Separate work/personal accounts are documented for [Codex](./providers-codex.md#use-multiple-accounts) and [Claude](./providers-claude.md#multiple-accounts-and-presets), and externally managed usage hubs can be displayed under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
+Yes. Multi-account pools and ordered failover chains are core Stego fork features. Pool membership is explicit configuration over provider accounts you are entitled to use. Without a pool, work that stops at a usage limit goes on with another account you added that has room ([Usage limits](./usage.md#when-an-account-is-used-up)). Stego does not create spare accounts, hide account selection, or bypass provider quota rules. Separate work/personal accounts are documented for [Codex](./providers-codex.md#use-multiple-accounts) and [Claude](./providers-claude.md#multiple-accounts-and-presets), and externally managed usage hubs can be displayed under Usage ([Connect a hub](./usage.md#connect-a-cliproxyapi-hub)).
 
 ## Can I use an API key or OpenRouter instead of a subscription?
 

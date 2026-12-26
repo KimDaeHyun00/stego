@@ -564,6 +564,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset wake recover continue")],
   },
   {
+    id: "fallback-to-available-accounts",
+    title: msg("Continue with another account"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota rate limit fallback switch provider failover continue")],
+  },
+  {
     id: "auto-resume-limited-threads",
     title: msg("Resume after usage limits"),
     to: "/settings/threads",

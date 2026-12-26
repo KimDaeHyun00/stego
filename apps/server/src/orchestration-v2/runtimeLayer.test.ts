@@ -9811,6 +9811,172 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }),
   );
 
+  // From the T3 Code fork MikaMcFlurry/t3code (MIT). A wake and a send queued on an account just
+  // before it hit its usage limit held the thread's queue until the reset after the work had moved
+  // on. The send moves along; the wake, which only its own session can replay, waits aside.
+  it.effect.each(["the same model", "another model"] as const)(
+    "runs waiting for a limited account move with the work to %s",
+    (target) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const threadId = ThreadId.make(`runtime-layer-limit-move-${target.replaceAll(" ", "-")}`);
+        const switchedSelection = {
+          instanceId: alternateInstanceId,
+          model: target === "the same model" ? modelSelection.model : "gpt-5.5",
+        };
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          createdBy: "user",
+          creationSource: "web",
+          projectId: ProjectId.make(`${threadId}:project`),
+          title: "Limit move",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        const send = (name: string, type: "start_immediately" | "queue_after_active") =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`${threadId}:${name}`),
+            threadId,
+            messageId: MessageId.make(`${threadId}:${name}`),
+            text: name,
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+            modelSelection,
+            dispatchMode: { type },
+          });
+        yield* send("limited", "start_immediately");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:wake`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:wake`),
+          text: "Background activity updated",
+          notification: {
+            source: { kind: "background_task" },
+            outcome: "updated",
+            summary: "Background activity updated",
+          },
+          attachments: [],
+          createdBy: "agent",
+          creationSource: "provider",
+          dispatchMode: { type: "queue_after_active" },
+        });
+        yield* send("queued", "queue_after_active");
+        const [limited, wake, queued] = (yield* orchestrator.getThreadProjection(threadId)).runs;
+        assert(limited !== undefined && wake !== undefined && queued !== undefined);
+        const now = yield* DateTime.now;
+        const ends = (run: OrchestrationV2Run, status: "failed" | "completed") => ({
+          id: EventId.make(`${run.id}:${status}`),
+          type: "run.updated" as const,
+          threadId,
+          runId: run.id,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: { ...run, status, completedAt: now },
+        });
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:error`),
+              type: "turn-item.updated",
+              threadId,
+              runId: limited.id,
+              nodeId: limited.rootNodeId!,
+              providerInstanceId: limited.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: TurnItemId.make(`${threadId}:error`),
+                type: "error",
+                threadId,
+                runId: limited.id,
+                nodeId: limited.rootNodeId!,
+                providerThreadId: limited.providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 2,
+                status: "failed",
+                title: "Usage limit",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                failure: {
+                  class: "usage_limit",
+                  message: "Usage limit reached",
+                  code: "usage_limit",
+                  retryable: null,
+                  resetAt: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
+                },
+              },
+            },
+            ends(limited, "failed"),
+          ],
+        });
+
+        const move = (overrides: { readonly modelSelection?: ModelSelection } = {}) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`limit-pool-resume:${threadId}`),
+            messageId: MessageId.make(`limit-pool-resume:${threadId}`),
+            threadId,
+            usageLimitContinuationOfRunId: limited.id,
+            modelSelection: switchedSelection,
+            text: "Continue where you left off.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            createdBy: "agent",
+            creationSource: "server",
+            ...overrides,
+          });
+        // A refusal starts nothing and leaves the command free for the next try.
+        assert.equal((yield* move({ modelSelection }).pipe(Effect.exit))._tag, "Failure");
+        yield* move();
+        const switched = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.usageLimitContinuationOfRunId === limited.id,
+        );
+        assert.equal(switched?.status, "starting");
+        assert.deepEqual(switched?.modelSelection, switchedSelection);
+        // Recorded on the run, so an edit or a later pick still wins.
+        const moved = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === queued.id,
+        );
+        assert.equal(moved?.status, "queued");
+        assert.deepEqual(moved?.modelSelection, switchedSelection);
+        // Sent after the move, the limited account is the user's own pick for this message.
+        yield* send("picked", "queue_after_active");
+        yield* eventSink.write({ events: [ends(switched!, "completed")] });
+
+        yield* orchestrator.resumeQueuedRuns;
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(after.runs.find((run) => run.id === wake.id)?.status, "queued");
+        const followed = after.runs.find((run) => run.id === queued.id);
+        assert.equal(followed?.status, "starting");
+        assert.deepEqual(followed?.modelSelection, switchedSelection);
+        assert.deepEqual(after.thread.modelSelection, switchedSelection);
+        const picked = after.runs.find(
+          (run) => run.userMessageId === MessageId.make(`${threadId}:picked`),
+        );
+        assert.equal(picked?.status, "queued");
+        assert.deepEqual(picked?.modelSelection, modelSelection);
+
+        // Once the limited account resets, the wake replays there, ahead of the later pick.
+        yield* eventSink.write({ events: [ends(followed!, "completed")] });
+        yield* TestClock.adjust("61 minutes");
+        yield* orchestrator.resumeQueuedRuns;
+        const reset = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(reset.runs.find((run) => run.id === wake.id)?.status, "starting");
+        assert.equal(reset.runs.find((run) => run.id === picked!.id)?.status, "queued");
+      }),
+  );
+
   it.effect.each(["startup"] as const)(
     "sends a delegated task's prompt again after a %s cut it before the provider accepted it",
     (trigger) =>

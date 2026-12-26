@@ -16,7 +16,7 @@ Stego supports running parallel agents—either spawned natively by a provider o
 Name who does what, for example: "Antigravity, find the typos in the README. Claude with Opus, sort the list of tests. Put it together for me." The agent starts one subagent for each part on the provider and model you named, side by side where the parts do not depend on each other, and gives you one answer when all of them are done.
 
 - **Not available**: When a provider you named is missing or signed out, the agent tells you and asks. It does not use another one instead, and it starts the other parts meanwhile.
-- **Account pools**: Name a provider without an account and the work runs on your pool for it if you have one, so it can move to the next account at a usage limit. You can also name the pool.
+- **Account pools**: Name a provider without an account and the work runs on your pool for it if you have one, so at a usage limit it uses that pool's other accounts first. You can also name the pool.
 - **How many**: A thread runs up to 8 delegated subagents at once. They can delegate parts of their own work, up to three levels below your thread.
 
 ## Follow and manage subagents

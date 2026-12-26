@@ -577,6 +577,10 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
       : []),
+    ...(settings.fallbackToAvailableAccounts !==
+    DEFAULT_UNIFIED_SETTINGS.fallbackToAvailableAccounts
+      ? [gt`Continue with another account`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -770,6 +774,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      fallbackToAvailableAccounts: DEFAULT_UNIFIED_SETTINGS.fallbackToAvailableAccounts,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2099,6 +2104,22 @@ export function ThreadsSettingsPanel() {
       ) : null}
 
       <SettingsSection id="usage-limits" title={gt`Usage limits`}>
+        <SettingsRow
+          serverScoped
+          {...setting("fallback-to-available-accounts")}
+          description={gt`When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. Accounts that bill per use are never picked.`}
+          settingKeys={["fallbackToAvailableAccounts"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["fallbackToAvailableAccounts"]}
+              checked={settings.fallbackToAvailableAccounts}
+              onCheckedChange={(checked) =>
+                updateSettings({ fallbackToAvailableAccounts: Boolean(checked) })
+              }
+              aria-label={gt`Continue with another account`}
+            />
+          }
+        />
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}

@@ -239,8 +239,18 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   readonly modelSelection?: OrchestrationV2ThreadShell["modelSelection"];
   readonly latestRunProviderInstanceId?: OrchestrationV2Run["providerInstanceId"];
   readonly latestRunModelSelection?: OrchestrationV2Run["modelSelection"];
+  readonly latestRunUserMessageId?: OrchestrationV2Run["userMessageId"];
+  readonly projectId?: OrchestrationV2ThreadShell["projectId"];
+  /** Accounts this work already stopped on, but for those whose limit has reset since. */
   readonly previousFailoverInstances?: ReadonlyArray<OrchestrationV2Run["providerInstanceId"]>;
+  /** Continuations of this run that a restart cancelled before they were sent. */
+  readonly unsentContinuations?: number;
+  /** Whoever waits for this thread and goes on with it, when not the recovery worker. */
+  readonly continuedBy?: "bot" | "swarm";
 };
+
+/** A limit that resets sooner than this is a rate limit, not a used-up allowance. */
+export const RPM_RATE_LIMIT_WINDOW_MS = 5 * 60_000;
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -809,6 +819,10 @@ export interface ProjectionStoreV2Shape {
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
     readonly snooze: boolean;
+    /** Set while threads may go on with any account: those that failed since then, or wait for a reset. */
+    readonly fallbackSince?: DateTime.Utc;
+    /** Only this thread, whoever waits for it. */
+    readonly threadId?: ThreadId;
   }) => Effect.Effect<ReadonlyArray<ProjectionLimitRecoveryCandidate>, ProjectionStoreV2Error>;
   /** Epoch ms of the next armed reset or snooze end after `now`, when a waiting thread becomes a candidate. */
   readonly getLimitRecoveryWakeAt: (
@@ -6032,21 +6046,43 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
-        // A bot's task already ended as failed with its run, but a swarm waits for its member, and
-        // the thread that delegated is woken again.
+        const threadId = options.threadId ?? null;
+        const fallbackSince =
+          options.fallbackSince === undefined ? null : DateTime.formatIso(options.fallbackSince);
+        // A bot goes on with its own task by itself, but a swarm waits for its member, and the
+        // thread that delegated is woken again.
         const outlivesFailure = sql.literal(
-          "(json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.swarm') IS NOT NULL OR json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent')",
+          options.threadId !== undefined
+            ? "1"
+            : "(json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.swarm') IS NOT NULL OR json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent')",
         );
+        // Without a reset ahead, only a pool, a chain or a fresh failure can still move a thread.
+        const mayMoveWithoutReset = sql`(${outlivesFailure} AND (
+          julianday(r.completed_at) > julianday(${fallbackSince})
+          OR (
+            json_extract(item.payload_json, '$.failure.resetAt') IS NULL
+            AND (
+              json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
+              OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
+            )
+          )
+        ))`;
         const rows = yield* sql<{
           readonly payload_json: string;
           readonly run_payload_json: string;
           readonly run_id: string;
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
+          readonly unsent_continuations: number;
           readonly last_error: string | null;
         }>`
           SELECT t.payload_json, r.payload_json AS run_payload_json, r.run_id, r.completed_at,
             item.payload_json AS failure_payload_json,
+            (
+              SELECT COUNT(*) FROM orchestration_v2_projection_runs unsent
+              WHERE unsent.thread_id = t.thread_id AND unsent.status = 'cancelled'
+                AND json_extract(unsent.payload_json, '$.usageLimitContinuationOfRunId') = r.run_id
+            ) AS unsent_continuations,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
               -- Keep bindings outermost: one provider instance can hold every session.
@@ -6081,6 +6117,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             LIMIT 1
           )
           WHERE t.deleted_at IS NULL
+            AND (${threadId} IS NULL OR t.thread_id = ${threadId})
             -- The sweep runs every scheduler tick. Without this list the latest-run
             -- lookup above sorts every run of every thread, tens of milliseconds
             -- for one long thread; only threads with a usage-limit failure qualify.
@@ -6101,21 +6138,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
                 AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
               )
-              OR (
-                json_extract(item.payload_json, '$.failure.resetAt') IS NULL
-                AND ${outlivesFailure}
-                AND (
-                  json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
-                  OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
-                )
-              )
+              OR ${mayMoveWithoutReset}
             )
             AND (
               (
                 json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
                 AND json_extract(t.payload_json, '$.limitRecovery.resetAt') IS json_extract(item.payload_json, '$.failure.resetAt')
                 AND json_extract(t.payload_json, '$.limitRecovery.autoResume') = 1
-                AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(options.now)})
+                AND (
+                  julianday(json_extract(item.payload_json, '$.failure.resetAt')) <= julianday(${DateTime.formatIso(options.now)})
+                  -- Until then another account may get room.
+                  OR ${booleanInt(fallbackSince !== null || threadId !== null)}
+                )
                 AND (
                   json_extract(t.payload_json, '$.snoozedUntil') IS NULL
                   OR julianday(json_extract(t.payload_json, '$.snoozedUntil')) <= julianday(${DateTime.formatIso(options.now)})
@@ -6134,14 +6168,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(${DateTime.formatIso(options.now)})
                     AND (${booleanInt(options.snooze)} OR ${outlivesFailure})
                   )
-                  OR (
-                    json_extract(item.payload_json, '$.failure.resetAt') IS NULL
-                    AND ${outlivesFailure}
-                    AND (
-                      json_extract(t.payload_json, '$.modelSelection.poolId') IS NOT NULL
-                      OR json_extract(t.payload_json, '$.modelSelection.chainId') IS NOT NULL
-                    )
-                  )
+                  OR ${mayMoveWithoutReset}
+                )
+                -- Stop can reach a run just before its limit failure lands. Spelled as in
+                -- hasRunInterruptRequest so the partial index serves it.
+                AND NOT EXISTS (
+                  SELECT 1 FROM orchestration_v2_projection_turn_items stop
+                  WHERE stop.thread_id = t.thread_id AND stop.run_id = r.run_id
+                    AND stop.type = 'run_interrupt_request' AND stop.status <> 'cancelled'
                 )
                 -- A subagent of a settled, archived or deleted parent is abandoned work.
                 AND NOT EXISTS (
@@ -6187,27 +6221,56 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           if (summary.lastErrorClass !== "usage_limit") continue;
           // Follow only automatic switches. A user message or scheduled reset starts
           // a fresh round, even after a server restart or a pool cooldown.
-          const previousFailoverInstances = new Set<OrchestrationV2Run["providerInstanceId"]>();
+          const passed = new Set<OrchestrationV2Run["providerInstanceId"]>();
+          const previousFailoverInstances: Array<OrchestrationV2Run["providerInstanceId"]> = [];
           let cursor = latestRun;
           while (
             cursor.usageLimitContinuationOfRunId !== undefined &&
             cursor.userMessageId.startsWith("limit-pool-resume:")
           ) {
-            const [parent] = yield* sql<PayloadRow>`
-              SELECT payload_json FROM orchestration_v2_projection_runs
-              WHERE thread_id = ${thread.id} AND run_id = ${cursor.usageLimitContinuationOfRunId}
+            const [parent] = yield* sql<
+              PayloadRow & {
+                readonly completed_at: string | null;
+                readonly reset_at: string | null;
+              }
+            >`
+              SELECT run.payload_json, run.completed_at, (
+                SELECT json_extract(error.payload_json, '$.failure.resetAt')
+                FROM orchestration_v2_projection_turn_items error
+                WHERE error.thread_id = run.thread_id AND error.run_id = run.run_id
+                  AND error.type = 'error' AND error.status = 'failed'
+                  AND error.node_id IS json_extract(run.payload_json, '$.rootNodeId')
+                ORDER BY error.updated_at DESC, error.ordinal DESC, error.turn_item_id DESC
+                LIMIT 1
+              ) AS reset_at
+              FROM orchestration_v2_projection_runs run
+              WHERE run.thread_id = ${thread.id} AND run.run_id = ${cursor.usageLimitContinuationOfRunId}
             `;
             if (parent === undefined) break;
             cursor = yield* decodeRunPayload(parent.payload_json);
             // Bound traversal of legacy retry loops.
-            if (previousFailoverInstances.has(cursor.providerInstanceId)) break;
-            previousFailoverInstances.add(cursor.providerInstanceId);
+            if (passed.has(cursor.providerInstanceId)) break;
+            passed.add(cursor.providerInstanceId);
+            // An allowance that is back can take the work again; a rate limit would only send it
+            // round in circles.
+            const resetMs = Date.parse(parent.reset_at ?? "");
+            const isBack =
+              resetMs <= DateTime.toEpochMillis(options.now) &&
+              resetMs - Date.parse(parent.completed_at ?? "") > RPM_RATE_LIMIT_WINDOW_MS;
+            if (!isBack) previousFailoverInstances.push(cursor.providerInstanceId);
           }
           candidates.push({
-            ...(previousFailoverInstances.size > 0
-              ? { previousFailoverInstances: [...previousFailoverInstances] }
+            ...(previousFailoverInstances.length > 0 ? { previousFailoverInstances } : {}),
+            ...(row.unsent_continuations > 0
+              ? { unsentContinuations: row.unsent_continuations }
               : {}),
+            ...(thread.swarm !== undefined
+              ? { continuedBy: "swarm" as const }
+              : thread.botId !== undefined && thread.lineage.relationshipToParent !== "subagent"
+                ? { continuedBy: "bot" as const }
+                : {}),
             id: thread.id,
+            projectId: thread.projectId,
             status: "failed",
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt: summary.usageLimitResetAt,
@@ -6216,6 +6279,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             modelSelection: thread.modelSelection,
             latestRunProviderInstanceId: latestRun.providerInstanceId,
             latestRunModelSelection: latestRun.modelSelection,
+            latestRunUserMessageId: latestRun.userMessageId,
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,

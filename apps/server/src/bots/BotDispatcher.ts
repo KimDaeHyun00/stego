@@ -52,6 +52,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { quoteSlashCommands } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import {
   renderBotPreamble,
   type BotPreambleGuardrailNote,
@@ -278,6 +279,7 @@ const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const usageLimitRecovery = yield* UsageLimitRecoveryWorker.UsageLimitRecovery;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
   const botTaskInputs = yield* BotTaskInputs.BotTaskInputStore;
   const swarms = yield* LiveSwarmStore.LiveSwarmStore;
@@ -1134,18 +1136,39 @@ const make = Effect.gen(function* () {
     return { threadId: launched.threadId, runId: run.id };
   });
 
+  /** The turn that goes on with a turn's work after it stopped at a usage limit. */
+  const continuationOf = (task: BotTask, threadId: ThreadId, runId: RunId) =>
+    threadManagement.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map(({ runs }) =>
+        runs.findLast(
+          (run) =>
+            run.usageLimitContinuationOfRunId === runId &&
+            // A restart cancels one that was not sent yet.
+            (run.status !== "cancelled" || run.startedAt !== null),
+        ),
+      ),
+      Effect.mapError((cause) =>
+        botError("Could not read how the bot turn goes on.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+
   const waitForTerminalRun = Effect.fn("BotDispatcher.waitForTerminalRun")(function* (
     task: BotTask,
     threadId: ThreadId,
     runId: RunId,
     projectId: ProjectId,
   ) {
+    let targetRunId = runId;
     while (true) {
       const waited = yield* threadManagement
         .waitForThread({
           projectId,
           threadId,
-          runId,
+          runId: targetRunId,
           timeoutMs: WATCH_SLICE_MS,
           // The turn that starts helpers only announces them; the answer follows their results.
           // shortcut: a helper that resumes hours later wakes the bot outside any task, give that
@@ -1167,12 +1190,21 @@ const make = Effect.gen(function* () {
           taskId: task.id,
         });
       }
-      if (!waited.timedOut) {
-        // If this turn never began or was taken back, the thread's newest answer is an older one.
-        return waited.resultRun !== undefined && waited.resultRun.ordinal > waited.run.ordinal
+      if (waited.timedOut) continue;
+      // If this turn never began or was taken back, the thread's newest answer is an older one.
+      const run =
+        waited.resultRun !== undefined && waited.resultRun.ordinal > waited.run.ordinal
           ? waited.resultRun
           : waited.run;
-      }
+      if (run.status !== "failed") return run;
+      const continuation = continuationOf(task, threadId, run.id);
+      const next =
+        (yield* continuation) ??
+        (yield* usageLimitRecovery
+          .moveOn({ threadId, taskId: task.id })
+          .pipe(Effect.andThen(continuation)));
+      if (next === undefined) return run;
+      targetRunId = next.id;
     }
   });
 

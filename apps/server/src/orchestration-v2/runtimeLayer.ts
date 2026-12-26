@@ -503,10 +503,22 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   ),
 );
 const layerBotKnowledgeProvided = BotKnowledge.layer.pipe(Layer.provide(BotChangeEvents.layer));
+const layerUsageLimitRecoveryProvided = UsageLimitRecoveryWorker.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ProjectionStore.layer,
+      layerThreadManagementProvided,
+      layerOrchestratorProvided,
+      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+      BotTaskInputs.layer,
+    ),
+  ),
+);
 const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerBotKnowledgeProvided,
+      layerUsageLimitRecoveryProvided,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       CompletionReceipts.layer,
@@ -671,15 +683,7 @@ export const layerProduction = Layer.mergeAll(
   GuestShareService.layer.pipe(
     Layer.provide(Layer.merge(layerOrchestratorProvided, layerCommandOutputHubProvided)),
   ),
-  UsageLimitRecoveryWorker.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProjectionStore.layer,
-        layerThreadManagementProvided,
-        layerOrchestratorProvided,
-      ),
-    ),
-  ),
+  layerUsageLimitRecoveryProvided,
   layerProviderContinuationWorkerProvided,
   layerProjectMemoryServiceProvided,
   layerMemoryPressureTrimmerProvided,

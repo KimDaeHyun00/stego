@@ -34,6 +34,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
@@ -76,6 +77,10 @@ function makeTestLayer(input: {
   readonly launches: Ref.Ref<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>;
   readonly sends: Ref.Ref<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>;
   readonly terminalStatus: "completed" | "failed" | "cancelled";
+  readonly statusForRun?: (runId: RunId) => "completed" | "failed";
+  /** The thread's turns, which only a turn stopped at a usage limit looks through. */
+  readonly runs?: Effect.Effect<ReadonlyArray<object>>;
+  readonly moveOn?: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"]["moveOn"];
   readonly failureForRun?: (runId: RunId) =>
     | {
         readonly class: "provider_error";
@@ -159,6 +164,9 @@ function makeTestLayer(input: {
     CompletionReceipts.layer,
     PlanArtifacts.layer,
     LiveSwarmStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    Layer.succeed(UsageLimitRecoveryWorker.UsageLimitRecovery, {
+      moveOn: input.moveOn ?? (() => Effect.void),
+    }),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({
       launch: (launchInput) =>
         Ref.modify(input.launches, (current) => {
@@ -221,7 +229,9 @@ function makeTestLayer(input: {
             },
           } as never),
         ),
-      getThreadRecords: (_threadId, _fields, filter) => {
+      getThreadRecords: (_threadId, fields, filter) => {
+        if ((fields as ReadonlyArray<string>).includes("runs"))
+          return (input.runs ?? Effect.succeed([])).pipe(Effect.map((runs) => ({ runs }) as never));
         if (filter?.turnItemTypes?.includes("run_interrupt_request")) {
           const turnItems = input.stoppedAt === undefined ? [] : [{ startedAt: input.stoppedAt }];
           return Effect.succeed({ messages: [], turnItems, providerTurns: [] } as never);
@@ -271,7 +281,7 @@ function makeTestLayer(input: {
           run: {
             id: waitInput.runId,
             ordinal: 2,
-            status: input.terminalStatus,
+            status: input.statusForRun?.(waitInput.runId!) ?? input.terminalStatus,
             startedAt: turnStartedAt,
           },
           timedOut: false,
@@ -1659,6 +1669,62 @@ it.effect("a failed turn keeps the provider's structured failure and what the bo
       assert.strictEqual(tasks[0]?.replyExcerpt, "Two of the three issues are closed.");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each(["is asked for", "already runs after a restart"] as const)(
+  "a task stopped at a usage limit ends with the turn that goes on for it, which %s",
+  (origin) =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const unsent = {
+        id: RunId.make("run:unsent"),
+        usageLimitContinuationOfRunId: firstRunId,
+        status: "cancelled",
+        startedAt: null,
+      };
+      const next = { ...unsent, id: RunId.make("run:other-account"), status: "running" };
+      const runs = yield* Ref.make<ReadonlyArray<object>>(
+        origin === "is asked for" ? [unsent] : [unsent, next],
+      );
+      const asked = yield* Ref.make<ReadonlyArray<object>>([]);
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "failed",
+        statusForRun: (runId) => (runId === next.id ? "completed" : "failed"),
+        replyTextForRun: (runId) =>
+          runId === next.id ? "Finished on the other account." : "You've hit your limit.",
+        runs: Ref.get(runs),
+        moveOn: (request) =>
+          Ref.update(asked, (current) => [...current, request]).pipe(
+            Effect.andThen(Ref.update(runs, (current) => [...current, next])),
+          ),
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
+        const { task } = yield* enqueue(bots, { botId: bot.id, prompt: "tidy up", kind: "chat" });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+
+        const [ended] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        assert.strictEqual(ended?.status, "done");
+        assert.strictEqual(ended?.replyExcerpt, "Finished on the other account.");
+        assert.deepStrictEqual(
+          yield* Ref.get(asked),
+          origin === "is asked for" ? [{ threadId, taskId: task.id }] : [],
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("two bots run concurrently and finish their own queues independently", () =>

@@ -124,6 +124,7 @@ export function AutoSettleSettingsRows(props: {
 
   const writeToAll = (
     patch: Partial<AutoSettleSettings> & {
+      fallbackToAvailableAccounts?: boolean;
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
     },
@@ -152,6 +153,14 @@ export function AutoSettleSettingsRows(props: {
     <View className="gap-6">
       {!projectSelected ? (
         <SettingsSection title={gt`Usage limits`}>
+          <SettingsSwitchRow
+            icon="arrow.triangle.branch"
+            label={gt`Continue with another account`}
+            subtitle={gt`When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. Accounts that bill per use are never picked.`}
+            value={uniformMobileSetting(displayTargets, "fallbackToAvailableAccounts")}
+            disabled={disabledFor("fallbackToAvailableAccounts")}
+            onValueChange={(value) => writeToAll({ fallbackToAvailableAccounts: value })}
+          />
           <SettingsSwitchRow
             icon="clock"
             label={gt`Resume after usage limits`}

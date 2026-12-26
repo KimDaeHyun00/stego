@@ -47,10 +47,12 @@ the task's own turn, which it gets when that turn never began or was rolled back
   so `terminalArtifactForRun` ends the task as cancelled when the thread has a `run_interrupt_request`
   from after the turn began. It looks at the whole thread because Stop marks the newest turn, which can
   be a wake that never began.
-- A helper's thread carries the `botId` of the bot that started it. At a usage limit it moves to the next
-  account of its pool like any other delegate. The bot's own thread does not, because its task has
-  already ended as failed. A helper that goes on hours later wakes the bot outside any task, and what the
-  bot answers then does not show in its chat.
+- At a usage limit the bot's own thread moves within its task. The sweep of `UsageLimitRecoveryWorker`
+  leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.moveOn` and then waits for the run
+  that carries `usageLimitContinuationOfRunId`. With no account that has room the task ends as failed.
+- A helper's thread carries the `botId` of the bot that started it, but moves in the sweep like any other
+  delegate. A helper that goes on hours later wakes the bot outside any task, and what the bot answers
+  then does not show in its chat.
 - A run that a finished helper wakes belongs to the task of the run that asked for the help: `taskRuns`
   follows `delegatedCompletion.parentRunId` of the message that started it, so pass it the messages of
   the same projection.

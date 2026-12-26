@@ -40,7 +40,7 @@ The master's chat lists the running swarms of all captains under **Swarms at wor
 ## Usage, limits, and mistakes
 
 - Every member is a conversation with its own model, so a swarm uses more of your quota than one bot does. A member that stands by uses nothing until somebody writes to it.
-- A member that reaches a usage limit moves to another account of the same pool when there is one. Otherwise it waits and goes on by itself when the limit ends, or right away once you give it another model.
+- A member that reaches a usage limit [moves to another account that has room](./usage.md#when-an-account-is-used-up), first within its pool. When there is none, it waits and goes on by itself when the limit ends, or right away once you give it another model.
 - A turn that fails is tried again twice before the captain hears of it.
 - When a team writes a lot without finishing a task or changing a file, Stego first tells the captain to step in, and then pauses the swarm so that talk alone does not use up your quota.
 - A swarm goes on after Stego restarts. One that nobody touched for 12 hours stays paused until you let it go on.

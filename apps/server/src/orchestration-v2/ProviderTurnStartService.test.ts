@@ -1448,6 +1448,7 @@ function makeLocalCommandHarness(input: {
         ? Layer.empty
         : Layer.succeed(BotTaskInputs.BotTaskInputStore, {
             put: () => Effect.void,
+            forRun: () => Effect.die("Only the usage-limit recovery reads it."),
             forMessage: (id) => Effect.succeed(id === messageId ? input.botInput : undefined),
             ownedMessageIds: () => Effect.succeed(new Set<string>([messageId])),
           });
@@ -3011,6 +3012,7 @@ effectIt.effect("reads bot ownedMessageIds and forMessage concurrently via Effec
       failReadsAfterRunning: true,
       botTaskInputStoreOverride: {
         put: () => Effect.void,
+        forRun: () => Effect.die("Only the usage-limit recovery reads it."),
         ownedMessageIds: () =>
           Deferred.succeed(ownedEntered, undefined).pipe(
             Effect.andThen(Deferred.await(messageEntered)),

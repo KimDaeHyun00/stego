@@ -43,36 +43,52 @@ export function accountUsageWindows(
   );
 }
 
-export function exhaustedUsageWindow(
-  provider: ServerProvider | undefined,
-  now: number,
-  model?: string,
-) {
-  const windows = provider?.usageLimits?.windows ?? [];
-  const exhausted = windows.filter(
+const CLAUDE_SCOPED_WINDOW = "seven_day_";
+const scopeToken = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+
+export function claudeScopedWindowId(displayName: string): string {
+  return `${CLAUDE_SCOPED_WINDOW}${scopeToken(displayName)}`;
+}
+
+/** A model-scoped weekly allowance blocks only its own model; an unknown model is not blocked. */
+export function windowLimitsModel(
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string | null,
+): boolean {
+  if (!window.id.startsWith(CLAUDE_SCOPED_WINDOW)) return true;
+  return model !== null && scopeToken(model).includes(window.id.slice(CLAUDE_SCOPED_WINDOW.length));
+}
+
+const CURSOR_AUTO_MODEL = /^(auto|default|grok|composer)/;
+
+/** The windows that meter this model, reset or not. */
+function modelUsageWindows(
+  provider: ServerProvider,
+  model: string,
+): ReadonlyArray<ServerProviderUsageWindow> {
+  const windows = (provider.usageLimits?.windows ?? []).filter(
     (window) =>
-      (window.usedPercent ?? 0) >= 100 &&
-      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
-      (model === undefined ||
-        window.providerIds === undefined ||
-        window.providerIds.includes(model.split("/")[0] ?? "")) &&
-      (!window.resetsAt ||
-        !Number.isFinite(Date.parse(window.resetsAt)) ||
-        Date.parse(window.resetsAt) > now),
+      (!window.modelIds || window.modelIds.includes(model)) &&
+      (!window.providerIds || window.providerIds.includes(model.split("/")[0] ?? "")),
   );
-  if (model === undefined) return exhausted[0];
-  switch (provider?.driver) {
-    case "cursor": {
-      const api = exhausted.find((window) => window.id === "apiPercentUsed");
-      const auto = exhausted.find((window) => window.id === "autoPercentUsed");
-      return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
+  switch (provider.driver) {
+    case "claudeAgent":
+    case "codex": {
+      const plan = windows.filter((window) => !CREDIT_CAP_IDS.has(window.id));
+      return (plan.length > 0 ? plan : windows).filter((window) =>
+        windowLimitsModel(window, model),
+      );
     }
+    case "cursor":
+      return windows.filter(
+        (window) => window.id !== "autoPercentUsed" || CURSOR_AUTO_MODEL.test(model),
+      );
     case "antigravity": {
       // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
       // A saved default is an alias of the model the instance advertises as its default.
       const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
       const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
+      return windows.filter((window) => {
         const pool = window.id.match(/^(gemini|3p)-/)?.[1];
         return (
           pool === undefined ||
@@ -81,54 +97,176 @@ export function exhaustedUsageWindow(
         );
       });
     }
-    case "codex":
-      return accountUsageWindows(provider, now).find((window) => window.usedPercent >= 100);
     case "opencode":
-      return exhausted.find(
+      return windows.filter(
         (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
       );
     default:
-      return exhausted[0];
+      return windows;
   }
 }
 
-export function resolveNewThreadModelSelection(input: {
-  readonly defaultSelection: ModelSelection | null;
-  readonly explicitSelection?: ModelSelection | null;
-  readonly fallbackSelection: ModelSelection | null;
+export function exhaustedUsageWindow(
+  provider: ServerProvider | undefined,
+  now: number,
+  model?: string,
+) {
+  if (!provider) return undefined;
+  const windows =
+    model === undefined
+      ? (provider.usageLimits?.windows ?? [])
+      : modelUsageWindows(provider, model);
+  const exhausted = windows.filter(
+    (window) => (window.usedPercent ?? 0) >= 100 && !(Date.parse(window.resetsAt ?? "") <= now),
+  );
+  if (model === undefined || provider.driver !== "cursor") return exhausted[0];
+  const api = exhausted.find((window) => window.id === "apiPercentUsed");
+  const auto = exhausted.find((window) => window.id === "autoPercentUsed");
+  return CURSOR_AUTO_MODEL.test(model) ? auto && api : api;
+}
+
+interface AccountChoiceInput {
   readonly providers: readonly ServerProvider[];
   readonly now: number;
   readonly settings?: ServerSettings;
   readonly projectId?: ProjectId | null;
-}) {
+}
+
+function isUsableAccount(entry: ServerProvider, input: AccountChoiceInput): boolean {
+  return (
+    entry.enabled &&
+    entry.installed &&
+    entry.auth.status !== "unauthenticated" &&
+    isProviderAvailable(entry) &&
+    (!input.settings ||
+      resolveProjectProviderInstanceEnabled(
+        input.settings,
+        input.projectId ?? null,
+        entry.instanceId,
+      ))
+  );
+}
+
+function isUsableSelection(selection: ModelSelection, input: AccountChoiceInput): boolean {
+  const entry = input.providers.find((item) => item.instanceId === selection.instanceId);
+  return (
+    entry !== undefined &&
+    isUsableAccount(entry, input) &&
+    !exhaustedUsageWindow(entry, input.now, selection.model)
+  );
+}
+
+export function resolveNewThreadModelSelection(
+  input: AccountChoiceInput & {
+    readonly defaultSelection: ModelSelection | null;
+    readonly explicitSelection?: ModelSelection | null;
+    readonly fallbackSelection: ModelSelection | null;
+  },
+) {
   const selection = input.explicitSelection ?? input.defaultSelection;
   const unchanged = { selection, fallback: null };
   if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
-  const fallback = input.providers.find(
-    (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
-  );
-  if (
-    !provider ||
-    !window ||
-    !fallback?.enabled ||
-    !fallback.installed ||
-    fallback.auth.status === "unauthenticated" ||
-    !isProviderAvailable(fallback) ||
-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
-    (input.settings &&
-      !resolveProjectProviderInstanceEnabled(
-        input.settings,
-        input.projectId ?? null,
-        fallback.instanceId,
-      ))
-  )
-    return unchanged;
+  if (!provider || !window || !isUsableSelection(input.fallbackSelection, input)) return unchanged;
   return {
     selection: input.fallbackSelection,
     fallback: { provider, resetsAt: window.resetsAt ?? null },
   };
+}
+
+/** The share of the plan that meters this model still left, or 0 when no plan is known to. */
+function planRemainingPercent(provider: ServerProvider, model: string, now: number): number {
+  const windows = modelUsageWindows(provider, model).filter(
+    (window) => !CREDIT_CAP_IDS.has(window.id),
+  );
+  if (provider.usageLimits?.unavailable || windows.length === 0) return 0;
+  return Math.min(
+    ...windows.map((window) =>
+      Date.parse(window.resetsAt ?? "") <= now ? 100 : remainingPercent(window),
+    ),
+  );
+}
+
+// Every move costs a read of the whole conversation, so an account about to stop comes last.
+const NEARLY_FULL_PERCENT = 5;
+
+/**
+ * Where work goes on after a usage limit, or null when no account has room. Only plans with a known
+ * rest count: an unknown balance could be pay-per-use.
+ * Adapted from `availableAccountSelection` in the T3 Code fork MikaMcFlurry/t3code (MIT).
+ */
+export function availableAccountSelection(
+  input: AccountChoiceInput & {
+    readonly selection: ModelSelection;
+    readonly fallbackSelection?: ModelSelection | null;
+    /** Accounts this work already stopped on. */
+    readonly triedInstances?: ReadonlyArray<ProviderInstanceId>;
+  },
+): ModelSelection | null {
+  const { providers, now, selection } = input;
+  const limited = providers.find((entry) => entry.instanceId === selection.instanceId);
+  if (!limited) return null;
+  const isModel = (item: ServerProvider["models"][number], id: string) =>
+    item.slug === id || item.aliases?.includes(id) === true;
+  // An alias such as "default" can name another model on another account.
+  const limitedModel =
+    limited.models.find((item) => isModel(item, selection.model))?.slug ?? selection.model;
+  // The account itself still works when only this one model's allowance is used up.
+  const onlyModelLimited =
+    exhaustedUsageWindow(limited, now, limitedModel) !== undefined &&
+    accountUsageWindows(limited, now).every((window) => window.usedPercent < 100);
+  const resolveLogin = accountKeyResolver(providers.map(nativeReport));
+  const loginOf = (entry: ServerProvider) => resolveLogin(nativeReport(entry)) ?? entry.instanceId;
+  // Two entries signed in to the same login share one quota.
+  const triedLogins = new Set(
+    providers
+      .filter((entry) => entry === limited || input.triedInstances?.includes(entry.instanceId))
+      .map(loginOf),
+  );
+  const isOpen = (entry: ServerProvider) =>
+    isUsableAccount(entry, input) &&
+    (entry === limited ? onlyModelLimited : !triedLogins.has(loginOf(entry)));
+  const candidates = providers.flatMap((entry) => {
+    // Whoever runs a custom endpoint sends the bill.
+    if (!isOpen(entry) || entry.status === "error" || entry.auth.endpoint !== undefined) return [];
+    const sameDriver = entry.driver === limited.driver;
+    const same = sameDriver ? entry.models.find((item) => isModel(item, limitedModel)) : undefined;
+    const model = [
+      same,
+      ...entry.models.filter((item) => item.isDefault),
+      ...entry.models.filter((item) => !item.isLegacy),
+    ].find((item) => item !== undefined && planRemainingPercent(entry, item.slug, now) > 0);
+    if (model === undefined) return [];
+    const left = planRemainingPercent(entry, model.slug, now);
+    const keepsModel = model === same;
+    return [
+      {
+        selection: {
+          instanceId: entry.instanceId,
+          model: model.slug,
+          ...(keepsModel && selection.options ? { options: selection.options } : {}),
+        } satisfies ModelSelection,
+        left,
+        rank:
+          (left <= NEARLY_FULL_PERCENT ? 3 + providers.length : 0) +
+          (keepsModel
+            ? 0
+            : sameDriver
+              ? 2
+              : 3 + providers.findIndex((item) => item.driver === entry.driver)),
+      },
+    ];
+  });
+  const fallback = input.fallbackSelection;
+  if (
+    fallback &&
+    isUsableSelection(fallback, input) &&
+    providers.some((entry) => entry.instanceId === fallback.instanceId && isOpen(entry))
+  ) {
+    candidates.push({ selection: fallback, left: 100, rank: 1 });
+  }
+  return [...candidates].sort((a, b) => a.rank - b.rank || b.left - a.left)[0]?.selection ?? null;
 }
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";
