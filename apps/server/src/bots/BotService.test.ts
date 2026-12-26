@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   Bot,
+  applyBotTaskChanges,
   BotId,
   BotCreateInput,
   type BotHireMember,
@@ -246,6 +247,35 @@ it.effect("ordinals allocate sequentially per bot and are not reused after cance
         [4, "queued"],
       ],
     );
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
+it.effect("task changes keep history and never skip an unfinished task before a settled one", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const { bot } = yield* service.create({ name: "History", projectId });
+    const first = yield* enqueue(service, bot.id, "first");
+    const second = yield* enqueue(service, bot.id, "second");
+    yield* service.cancelTask({ id: second.task.id });
+    const next = yield* Stream.toPull(service.subscribe(true));
+    const initial = (yield* next)[0];
+    assert.lengthOf(initial.tasks, 2);
+    assert.isUndefined(initial.taskChanges);
+    yield* service.cancelTask({ id: first.task.id });
+    const settled = applyBotTaskChanges(initial, (yield* next)[0]);
+    assert.deepStrictEqual(settled.tasks, (yield* service.listTasks({})).tasks);
+    const third = yield* enqueue(service, bot.id, "third");
+    const update = (yield* next)[0];
+    assert.isTrue(update.taskChanges);
+    assert.deepStrictEqual(update.tasks, [third.task]);
+    assert.deepStrictEqual(
+      applyBotTaskChanges(settled, update).tasks,
+      (yield* service.listTasks({})).tasks,
+    );
+    const legacy = yield* Stream.toPull(service.subscribe());
+    assert.lengthOf((yield* legacy)[0].tasks, 3);
+    yield* service.cancelTask({ id: third.task.id });
+    assert.lengthOf((yield* legacy)[0].tasks, 3);
   }).pipe(Effect.provide(serviceLayer)),
 );
 

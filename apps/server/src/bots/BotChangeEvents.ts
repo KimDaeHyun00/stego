@@ -22,7 +22,7 @@ export class BotChangeEvents extends Context.Service<BotChangeEvents, BotChangeE
 export const layer: Layer.Layer<BotChangeEvents> = Layer.effect(
   BotChangeEvents,
   Effect.gen(function* () {
-    const pubsub = yield* PubSub.unbounded<void>();
+    const pubsub = yield* PubSub.sliding<void>(1);
     return BotChangeEvents.of({
       notify: PubSub.publish(pubsub, undefined).pipe(Effect.asVoid),
       subscribe: Effect.map(PubSub.subscribe(pubsub), Stream.fromSubscription),
