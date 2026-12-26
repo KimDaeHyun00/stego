@@ -762,15 +762,16 @@ function rankFilterOptions<A>(
     }
   }
   const rank = (item: A) => {
+    if (query.length === 0) return 0;
     const texts = input
       .textsOf(item)
       .flatMap((text) => (text ? [foldPullRequestCompletionSearch(text)] : []));
-    if (query.length === 0) return 0;
     if (texts.includes(query)) return 0;
     if (texts.some((text) => text.startsWith(query))) return 1;
     if (texts.some((text) => text.includes(query))) return 2;
     return null;
   };
+  let collator: Intl.Collator | undefined;
   const ranked = [...unique.values()]
     .flatMap((item) => {
       const score = rank(item);
@@ -781,7 +782,10 @@ function rankFilterOptions<A>(
         left.score - right.score ||
         (input.hostOrder === true
           ? 0
-          : left.key.localeCompare(right.key, undefined, { sensitivity: "base" })),
+          : (collator ??= new Intl.Collator(undefined, { sensitivity: "base" })).compare(
+              left.key,
+              right.key,
+            )),
     );
   return {
     items: ranked.slice(0, FILTER_OPTIONS_LIMIT).map(({ item }) => item),
