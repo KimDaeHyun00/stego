@@ -110,6 +110,15 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+export const HostGpuSnapshot = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  /** Share of the time the card was busy; null when it does not say. */
+  utilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  /** The card's own memory; null for one that shares the host's. */
+  memory: Schema.NullOr(Schema.Struct({ usedBytes: NonNegativeInt, totalBytes: NonNegativeInt })),
+});
+export type HostGpuSnapshot = typeof HostGpuSnapshot.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
@@ -121,6 +130,8 @@ export const HostResourcesSnapshot = Schema.Struct({
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** Mounted local storage volumes on the host; absent from older servers or when unreadable. */
   disks: Schema.optionalKey(Schema.Array(HostDiskSnapshot)),
+  /** Graphics cards that can be measured; absent from older servers or without one. */
+  gpus: Schema.optionalKey(Schema.Array(HostGpuSnapshot)),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

@@ -1314,7 +1314,7 @@ describe("shared server lifecycle stream", () => {
 });
 
 describe("live host resources", () => {
-  it.effect("polls every 15s while mounted and stops immediately on unmount", () =>
+  it.effect("polls every 5s while mounted and stops immediately on unmount", () =>
     Effect.gen(function* () {
       vi.useFakeTimers();
       try {
@@ -1382,10 +1382,7 @@ describe("live host resources", () => {
             expect(initial.sampledAt).toBe(0);
             expect(reads).toBe(1);
 
-            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(5_000));
-            expect(reads).toBe(1);
-
-            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(9_999));
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(4_999));
             expect(reads).toBe(1);
 
             yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));

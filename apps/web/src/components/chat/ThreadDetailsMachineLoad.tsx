@@ -7,7 +7,7 @@ import {
 } from "@stego-dev/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, plural, part } from "gt-react";
-import { use, useState, useSyncExternalStore } from "react";
+import { Fragment, use, useState, useSyncExternalStore } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
@@ -19,7 +19,7 @@ import {
   summarizeHostStorage,
 } from "./ThreadDetailsMachineLoad.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
+import { limitTone, UsageRow, type UsageTone } from "./UsageRow";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
@@ -144,22 +144,18 @@ function DiskTooltip({
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
-export function ThreadDetailsMachineLoad({
-  environmentId,
-}: {
-  readonly environmentId: EnvironmentId;
-}) {
-  const gt = useGT();
-  const hiddenThread = use(HiddenThreadContext);
+/**
+ * What a machine is busy with, refreshed while it is in view, and colored by whether work there
+ * stalls. Null while the machine is disconnected.
+ */
+export function useMachineLoad(environmentId: EnvironmentId, inView: boolean) {
   const documentVisible = useSyncExternalStore(
     subscribeDocumentVisibility,
     readDocumentVisible,
     readServerDocumentVisible,
   );
-  const pollingActive = !hiddenThread && documentVisible;
   const result = useAtomValue(
-    pollingActive
+    inView && documentVisible
       ? serverEnvironment.liveHostResources({ environmentId, input: {} })
       : IDLE_HOST_RESOURCES_ATOM,
   );
@@ -176,14 +172,130 @@ export function ThreadDetailsMachineLoad({
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
   if (!connected || sample === null || sample === staleSample) return null;
-  const snapshot = sample;
-  const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
+  const usedMemory = sample.totalMemoryBytes - sample.availableMemoryBytes;
+  const memoryPercent =
+    sample.totalMemoryBytes > 0 ? percentOf(usedMemory / sample.totalMemoryBytes) : null;
+  const gpuUses = sample.gpus?.flatMap((gpu) => gpu.utilization ?? []) ?? [];
+  return {
+    snapshot: sample,
+    pressure,
+    usedMemory,
+    cpuPercent: sample.cpuUtilization === null ? null : percentOf(sample.cpuUtilization),
+    // CPU and storage stalls both slow work down, so the CPU carries the worse of the two.
+    cpuTone:
+      pressure === undefined
+        ? null
+        : toneOf(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" })),
+    memoryPercent,
+    // Windows reports no memory pressure, so memory that is nearly full counts as well.
+    memoryTone:
+      toneOf(pressure?.memory) ?? (memoryPercent === null ? null : limitTone(100 - memoryPercent)),
+    /** Of the busiest card; null without one that can be measured. */
+    gpuPercent: gpuUses.length > 0 ? percentOf(Math.max(...gpuUses)) : null,
+  };
+}
+
+/** CPU, memory, graphics cards and disk of a machine. */
+export function MachineLoadRows({
+  load: { snapshot, pressure, usedMemory, cpuPercent, cpuTone, memoryPercent, memoryTone },
+}: {
+  readonly load: NonNullable<ReturnType<typeof useMachineLoad>>;
+}) {
+  const gt = useGT();
   const storage = summarizeHostStorage(snapshot);
-  // CPU and storage stalls both slow work down, so the CPU row carries the worse of the two.
-  const cpuTone =
-    pressure === undefined
-      ? null
-      : toneOf(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" }));
+  const gpus = snapshot.gpus ?? [];
+  return (
+    <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
+      <UsageRow
+        label={gt({ context: "machine load row label" })`CPU`}
+        fill={cpuPercent}
+        tone={cpuTone}
+        muted
+        value={cpuPercent === null ? gt`Unavailable` : `${cpuPercent}%`}
+        tooltip={
+          <span className="text-foreground">
+            {cpuTone === null
+              ? gt`${plural(
+                  { count: snapshot.cpuCount },
+                  {
+                    one: part`${{ count: snapshot.cpuCount }} CPU`,
+                    other: part`${{ count: snapshot.cpuCount }} CPUs`,
+                  },
+                )}`
+              : gt`Work waits for a free CPU or for the disk, so agents run slowly.`}
+          </span>
+        }
+      />
+      <UsageRow
+        label={gt({ context: "machine load row label" })`Memory`}
+        fill={memoryPercent}
+        tone={memoryTone}
+        muted
+        value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
+        tooltip={
+          <span className="text-foreground">
+            {pressure?.memory === undefined || pressure.memory === "none"
+              ? gt`${{ available: formatBytes(snapshot.availableMemoryBytes) }} available`
+              : gt`Agents keep waiting while the system frees up memory.`}
+          </span>
+        }
+      />
+      {gpus.map(({ name, utilization, memory }, index) => {
+        const label = gpus.length > 1 ? `GPU ${index + 1}` : "GPU";
+        const tooltip = <span className="text-foreground">{name}</span>;
+        return (
+          <Fragment key={label}>
+            <UsageRow
+              label={label}
+              fill={utilization === null ? null : percentOf(utilization)}
+              tone={null}
+              muted
+              value={utilization === null ? gt`Unavailable` : `${percentOf(utilization)}%`}
+              tooltip={tooltip}
+            />
+            {memory === null ? null : (
+              <UsageRow
+                label={gt`${{ gpu: label }} memory`}
+                fill={percentOf(memory.usedBytes / memory.totalBytes)}
+                tone={null}
+                muted
+                value={`${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`}
+                tooltip={tooltip}
+              />
+            )}
+          </Fragment>
+        );
+      })}
+      {storage !== null ? (
+        <UsageRow
+          label={gt({ context: "machine load row label" })`Disk`}
+          fill={storage.primary.usedPercent}
+          tone={toneOf(pressure?.disk)}
+          muted
+          value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
+          ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
+          tooltip={
+            <DiskTooltip
+              storage={storage}
+              diskPressure={pressure?.disk}
+              pressureFreeBytes={pressure?.diskFreeBytes}
+            />
+          }
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** The load of the machine the thread runs on. */
+export function ThreadDetailsMachineLoad({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const gt = useGT();
+  const load = useMachineLoad(environmentId, !use(HiddenThreadContext));
+  if (load === null) return null;
   return (
     <ThreadDetailsSection
       headingId="thread-details-machine-load-heading"
@@ -191,65 +303,7 @@ export function ThreadDetailsMachineLoad({
       showHeading={false}
       data-thread-details-compact-rows
     >
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
-        <UsageRow
-          label={gt({ context: "machine load row label" })`CPU`}
-          fill={snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization)}
-          tone={cpuTone}
-          muted
-          value={
-            snapshot.cpuUtilization === null
-              ? gt`Unavailable`
-              : `${percentOf(snapshot.cpuUtilization)}%`
-          }
-          tooltip={
-            <span className="text-foreground">
-              {cpuTone === null
-                ? gt`${plural(
-                    { count: snapshot.cpuCount },
-                    {
-                      one: part`${{ count: snapshot.cpuCount }} CPU`,
-                      other: part`${{ count: snapshot.cpuCount }} CPUs`,
-                    },
-                  )}`
-                : gt`Work waits for a free CPU or for the disk, so agents run slowly.`}
-            </span>
-          }
-        />
-        <UsageRow
-          label={gt({ context: "machine load row label" })`Memory`}
-          fill={
-            snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
-          }
-          tone={toneOf(pressure?.memory)}
-          muted
-          value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
-          tooltip={
-            <span className="text-foreground">
-              {pressure?.memory === undefined || pressure.memory === "none"
-                ? gt`${{ available: formatBytes(snapshot.availableMemoryBytes) }} available`
-                : gt`Agents keep waiting while the system frees up memory.`}
-            </span>
-          }
-        />
-        {storage !== null ? (
-          <UsageRow
-            label={gt({ context: "machine load row label" })`Disk`}
-            fill={storage.primary.usedPercent}
-            tone={toneOf(pressure?.disk)}
-            muted
-            value={`${formatBytes(storage.primary.usedBytes)} / ${formatBytes(storage.primary.totalBytes)}`}
-            ariaValue={gt`${{ used: formatBytes(storage.primary.usedBytes) }} of ${{ total: formatBytes(storage.primary.totalBytes) }} used, ${{ free: formatBytes(storage.primary.freeBytes) }} free`}
-            tooltip={
-              <DiskTooltip
-                storage={storage}
-                diskPressure={pressure?.disk}
-                pressureFreeBytes={pressure?.diskFreeBytes}
-              />
-            }
-          />
-        ) : null}
-      </div>
+      <MachineLoadRows load={load} />
     </ThreadDetailsSection>
   );
 }

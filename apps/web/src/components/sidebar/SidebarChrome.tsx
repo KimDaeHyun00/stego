@@ -39,6 +39,7 @@ import { isSidebarUtilityPage, useNavigateToMainApp, usePageInView } from "./mai
 import { useSidebarNavigationLabels } from "./sidebarNavigation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+import { SidebarMachineLoad } from "./SidebarMachineLoad";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -319,6 +320,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
         <SidebarUpdateArchitectureWarning />
       </div>
       <SidebarUtilityMenu />
+      <SidebarMachineLoad />
     </SidebarFooter>
   );
 });

@@ -35,6 +35,7 @@ If a turn fails because its workspace folder is missing, Stego pauses sending an
 
 - **Right-click** (web/desktop): Threads, projects, subagents, bots, bot tasks, routines, swarms and messages each have a menu, also in the inbox and on the bots' home page. A project's menu renames or removes it; a message's menu holds what its buttons do.
 - **Subagents** (web/desktop): The agents a thread started stand below it as a tree while one of them works. Click the count on the thread's row to fold or show them.
+- **Machine load** (web/desktop): The bottom of the sidebar shows how busy the machine that runs Stego is: CPU, memory, and an NVIDIA graphics card if it has one. The numbers cover everything on that machine, not only Stego, and refresh every 5 seconds. Click them for details. To hide them, right-click them or open **Settings → General → Navigation entries** (per device).
 - **Resize or hide** (web/desktop): Drag the sidebar's right edge past its minimum width to hide it; hover the left window edge and click or drag the handle to bring it back.
 - **Drop files onto a thread** (web/desktop): Drag files from your computer onto any thread row to open it and attach them to its composer.
 - **Pin and reorder**: Pin a thread from its menu or drag threads between **Pinned**, **Active**, and **Settled** (or drag out of **Snoozed** to wake). On mobile, use **Arrange threads** or **Move up / Move down** in the thread menu. Custom order syncs across devices (requires an up-to-date server).

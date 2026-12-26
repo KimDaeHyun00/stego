@@ -3,7 +3,7 @@ import {
   OPTIONAL_NAVIGATION_ENTRIES,
 } from "@stego-dev/client-runtime/navigation-entries";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { ChartNoAxesColumnIcon } from "lucide-react";
+import { ChartNoAxesColumnIcon, CpuIcon } from "lucide-react";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -16,6 +16,7 @@ const NAVIGATION_ENTRY_ICONS = {
   pullRequests: PullRequestGlyph.pullRequest,
   issues: IssueGlyph.issue,
   usage: ChartNoAxesColumnIcon,
+  machineLoad: CpuIcon,
 } as const;
 
 export function SidebarNavigationSettings() {
@@ -32,8 +33,7 @@ export function SidebarNavigationSettings() {
       devicePreference
       description={
         <T>
-          Choose which links appear in the sidebar. Settings always stays visible. Saved on this
-          device.
+          Choose what appears in the sidebar. Settings always stays visible. Saved on this device.
         </T>
       }
       resetAction={
