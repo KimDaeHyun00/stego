@@ -2,6 +2,7 @@ import { AgentScope } from "@stego-dev/shared/AgentScope";
 import * as KeyedLock from "@stego-dev/shared/KeyedLock";
 import { isMcpServerBotRestricted } from "@stego-dev/shared/mcpBotAccess";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
+import { listLoginShellCandidates } from "@stego-dev/shared/shell";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
@@ -37,6 +38,7 @@ import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -134,6 +136,62 @@ const MAX_PROMPT_SUGGESTIONS = 256;
 const SOFT_PROMPT_SUGGESTION_LIMIT = 64;
 const DEFAULT_SETTLED_SUGGESTION_IDLE_MS = DEFAULT_IDLE_TIMEOUT_MS;
 const DEFAULT_ORPHAN_SUBSCRIBER_IDLE_MS = 60 * 1000;
+const LOGIN_SHELL_VARS_CACHE_TTL_MS = 60 * 1000;
+
+interface LoginShellVarsCacheEntry {
+  readonly shell: string;
+  readonly profileSignature: string;
+  readonly fetchedAtMs: number;
+  readonly values: Readonly<Record<string, string | undefined>>;
+}
+
+function shellProfileCandidatePaths(
+  shell: string,
+  home: string,
+  environment: NodeJS.ProcessEnv,
+  joinPath: (base: string, ...segments: ReadonlyArray<string>) => string,
+): ReadonlyArray<string> {
+  const executable = shell.split(/[\\/]/).at(-1)?.toLowerCase() ?? "";
+  const zdotdir = environment.ZDOTDIR?.trim() || home;
+  const xdgConfigHome = environment.XDG_CONFIG_HOME?.trim() || joinPath(home, ".config");
+  const envFile = environment.ENV?.trim();
+  const candidates: Array<string> = [];
+  const add = (...paths: ReadonlyArray<string>) => {
+    for (const candidate of paths) {
+      if (candidate.length > 0 && !candidates.includes(candidate)) candidates.push(candidate);
+    }
+  };
+  if (executable === "zsh") {
+    add(
+      joinPath(zdotdir, ".zshenv"),
+      joinPath(zdotdir, ".zprofile"),
+      joinPath(zdotdir, ".zshrc"),
+      joinPath(zdotdir, ".zlogin"),
+    );
+  } else if (executable === "bash") {
+    add(
+      joinPath(home, ".bash_profile"),
+      joinPath(home, ".bash_login"),
+      joinPath(home, ".profile"),
+      joinPath(home, ".bashrc"),
+    );
+  } else if (executable === "fish") {
+    add(joinPath(xdgConfigHome, "fish", "config.fish"), joinPath(xdgConfigHome, "fish", "conf.d"));
+  } else {
+    add(
+      joinPath(zdotdir, ".zshenv"),
+      joinPath(zdotdir, ".zprofile"),
+      joinPath(zdotdir, ".zshrc"),
+      joinPath(home, ".bash_profile"),
+      joinPath(home, ".bashrc"),
+      joinPath(home, ".profile"),
+      joinPath(home, ".shrc"),
+      joinPath(xdgConfigHome, "fish", "config.fish"),
+    );
+  }
+  if (envFile) add(envFile);
+  return candidates;
+}
 const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
   "starting",
@@ -536,20 +594,103 @@ export const layerWithOptions = (
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+      const pathService = yield* Effect.serviceOption(Path.Path);
+      const joinPath = Option.isSome(pathService)
+        ? (base: string, ...segments: ReadonlyArray<string>) =>
+            pathService.value.join(base, ...segments)
+        : (base: string, ...segments: ReadonlyArray<string>) =>
+            [base.replace(/[\\/]+$/, ""), ...segments].join("/");
+      const loginShellVarsPermit = yield* Semaphore.make(1);
+      let loginShellVarsCache: LoginShellVarsCacheEntry | undefined;
+      const readShellProfileSignature = Effect.fnUntraced(function* (
+        shell: string,
+        environment: NodeJS.ProcessEnv,
+      ) {
+        const home = environment.HOME?.trim() || (yield* HostProcess.HomeDirectory);
+        if (!home) return "";
+        const files = shellProfileCandidatePaths(shell, home, environment, joinPath);
+        const parts = yield* Effect.forEach(
+          files,
+          (filePath) =>
+            fileSystem.stat(filePath).pipe(
+              Effect.map((info) => {
+                const mtimeMs = Option.getOrUndefined(
+                  Option.map(info.mtime, (mtime) => mtime.getTime()),
+                );
+                return `${filePath}:${mtimeMs ?? "none"}:${String(info.size)}`;
+              }),
+              Effect.orElseSucceed(() => `${filePath}:absent`),
+            ),
+          { concurrency: "unbounded" },
+        );
+        return parts.join("|");
+      });
+      const readCachedLoginShellVariables = (
+        unset: ReadonlyArray<string>,
+        environment: NodeJS.ProcessEnv,
+      ): Effect.Effect<Partial<Record<string, string>>> =>
+        loginShellVarsPermit.withPermit(
+          Effect.gen(function* () {
+            const platform = yield* HostProcess.Platform;
+            if (
+              unset.length === 0 ||
+              Option.isNone(spawner) ||
+              (platform !== "darwin" && platform !== "linux")
+            ) {
+              return {};
+            }
+            const [shell] = listLoginShellCandidates(platform, environment.SHELL);
+            if (!shell) return {};
+            const now = yield* Clock.currentTimeMillis;
+            const profileSignature = yield* readShellProfileSignature(shell, environment);
+            const cacheFresh =
+              loginShellVarsCache !== undefined &&
+              loginShellVarsCache.shell === shell &&
+              loginShellVarsCache.profileSignature === profileSignature &&
+              now >= loginShellVarsCache.fetchedAtMs &&
+              now - loginShellVarsCache.fetchedAtMs < LOGIN_SHELL_VARS_CACHE_TTL_MS;
+            // Bypass cache whenever shell profile mtime changed or any requested variable is missing,
+            // preserving token rotation and newly exported profile variables.
+            const hasMissing =
+              !cacheFresh || unset.some((name) => loginShellVarsCache!.values[name] === undefined);
+            if (!hasMissing) {
+              const hit: Partial<Record<string, string>> = {};
+              for (const name of unset) {
+                const value = loginShellVarsCache!.values[name];
+                if (value !== undefined) hit[name] = value;
+              }
+              return hit;
+            }
+            const fresh = yield* readLoginShellVariables(unset).pipe(
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
+            );
+            const nextValues: Record<string, string | undefined> = cacheFresh
+              ? { ...loginShellVarsCache!.values }
+              : {};
+            for (const name of unset) {
+              nextValues[name] = fresh[name];
+            }
+            loginShellVarsCache = {
+              shell,
+              profileSignature,
+              fetchedAtMs: now,
+              values: nextValues,
+            };
+            return fresh;
+          }),
+        );
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
       )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
         const names = environmentReferenceNames(tools.servers);
         if (names.length === 0) return tools;
         const environment = yield* HostProcess.Environment;
-        // Read each time, so a token rotated in the shell profile reaches the next session.
+        // Read each time a profile changes or a variable is missing, so a token rotated in the shell profile reaches the next session.
         const unset = names.filter((name) => environment[name] === undefined);
         const shell: Partial<Record<string, string>> =
           unset.length === 0 || Option.isNone(spawner)
             ? {}
-            : yield* readLoginShellVariables(unset).pipe(
-                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner.value),
-              );
+            : yield* readCachedLoginShellVariables(unset, environment);
         const expanded = expandEnvironmentReferences(
           tools.servers,
           (name) => environment[name] ?? shell[name],
@@ -767,6 +908,7 @@ export const layerWithOptions = (
             readonly authorizationHeader: string;
           },
           tools: McpProviderSessionTools,
+          cwd: string | undefined,
         ) {
           if (Option.isNone(mcpGateway)) {
             const withheld = tools.servers.filter(
@@ -779,6 +921,7 @@ export const layerWithOptions = (
           }
           return yield* mcpGateway.value.route({
             enabled: yield* mcpGatewayEnabled,
+            cwd,
             providerInstanceId,
             threadId,
             credentialId: credential.providerSessionId,
@@ -800,6 +943,7 @@ export const layerWithOptions = (
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
+        runtimeCwd?: string | null,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
           ? mcpSessions
@@ -839,6 +983,23 @@ export const layerWithOptions = (
                     swarm: undefined,
                   })),
                 );
+                // Reattaching an existing session has no turn policy. Resolve its workspace
+                // only for shared tools, never default to the server process directory.
+                let cwd = runtimeCwd ?? undefined;
+                if (
+                  runtimeCwd === undefined &&
+                  tools.servers.some(
+                    ({ transport }) => transport.type === "stdio" && transport.shared === true,
+                  )
+                ) {
+                  cwd = yield* Effect.gen(function* () {
+                    const thread = yield* projectionStore.getThread(threadId);
+                    if (thread.worktreePath != null) return thread.worktreePath;
+                    if (Option.isNone(projectService)) return undefined;
+                    const project = yield* projectService.value.getById(thread.projectId);
+                    return Option.getOrUndefined(project)?.workspaceRoot;
+                  }).pipe(Effect.orElseSucceed(() => undefined));
+                }
                 const subagent = callerThread.subagent;
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
@@ -882,6 +1043,7 @@ export const layerWithOptions = (
                           providerInstanceId,
                           existing,
                           tools,
+                          cwd,
                         ),
                       });
                     }).pipe(
@@ -924,6 +1086,7 @@ export const layerWithOptions = (
                     providerInstanceId,
                     credential.config,
                     tools,
+                    cwd,
                   ),
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
@@ -3862,6 +4025,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                cwd,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;

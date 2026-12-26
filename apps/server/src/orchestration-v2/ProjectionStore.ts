@@ -239,6 +239,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   readonly modelSelection?: OrchestrationV2ThreadShell["modelSelection"];
   readonly latestRunProviderInstanceId?: OrchestrationV2Run["providerInstanceId"];
   readonly latestRunModelSelection?: OrchestrationV2Run["modelSelection"];
+  readonly previousFailoverInstances?: ReadonlyArray<OrchestrationV2Run["providerInstanceId"]>;
 };
 
 export type ProjectionThreadPullRequests = Pick<
@@ -6184,7 +6185,28 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           );
           if (summary.lastErrorClass !== "usage_limit") continue;
+          // Follow only automatic switches. A user message or scheduled reset starts
+          // a fresh round, even after a server restart or a pool cooldown.
+          const previousFailoverInstances = new Set<OrchestrationV2Run["providerInstanceId"]>();
+          let cursor = latestRun;
+          while (
+            cursor.usageLimitContinuationOfRunId !== undefined &&
+            cursor.userMessageId.startsWith("limit-pool-resume:")
+          ) {
+            const [parent] = yield* sql<PayloadRow>`
+              SELECT payload_json FROM orchestration_v2_projection_runs
+              WHERE thread_id = ${thread.id} AND run_id = ${cursor.usageLimitContinuationOfRunId}
+            `;
+            if (parent === undefined) break;
+            cursor = yield* decodeRunPayload(parent.payload_json);
+            // Bound traversal of legacy retry loops.
+            if (previousFailoverInstances.has(cursor.providerInstanceId)) break;
+            previousFailoverInstances.add(cursor.providerInstanceId);
+          }
           candidates.push({
+            ...(previousFailoverInstances.size > 0
+              ? { previousFailoverInstances: [...previousFailoverInstances] }
+              : {}),
             id: thread.id,
             status: "failed",
             lastErrorClass: summary.lastErrorClass,

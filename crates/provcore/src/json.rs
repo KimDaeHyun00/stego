@@ -520,6 +520,97 @@ pub fn js_trim_empty(text: &str) -> bool {
     })
 }
 
+/// JavaScript `Number.isSafeInteger` semantics for wire indexes and request IDs.
+pub(crate) fn safe_integer(value: Option<&Json<'_>>) -> Option<i64> {
+    let number = value?.as_number()?;
+    if number == number.trunc() && number.abs() < 9007199254740992.0 {
+        Some(number as i64)
+    } else {
+        None
+    }
+}
+
+/// Last-wins mutable object member lookup matching JavaScript object semantics.
+pub(crate) fn object_get_mut<'a>(
+    value: &'a mut Json<'static>,
+    key: &str,
+) -> Option<&'a mut Json<'static>> {
+    let Json::Object(entries) = value else {
+        return None;
+    };
+    entries
+        .iter_mut()
+        .rev()
+        .find(|(entry_key, _)| entry_key.text.as_ref() == key)
+        .map(|(_, entry_value)| entry_value)
+}
+
+/// Serialize a parsed `Json` tree back into JSON text suitable for `JSON.parse`,
+/// preserving binary64 ±Infinity overflow tokens (`1e999` / `-1e999`).
+pub(crate) fn write_json(value: &Json<'_>, out: &mut String) {
+    match value {
+        Json::Null => out.push_str("null"),
+        Json::Bool(true) => out.push_str("true"),
+        Json::Bool(false) => out.push_str("false"),
+        Json::Number(number) => {
+            if number.is_finite() {
+                if number.fract() == 0.0 && number.abs() < 9007199254740992.0 {
+                    if *number == 0.0 {
+                        if number.is_sign_negative() {
+                            out.push_str("-0");
+                        } else {
+                            out.push('0');
+                        }
+                    } else {
+                        use std::fmt::Write as _;
+                        let _ = write!(out, "{}", *number as i64);
+                    }
+                } else {
+                    out.push_str(&serde_json::to_string(number).expect("finite number serializes"));
+                }
+            } else if *number == f64::INFINITY {
+                out.push_str("1e999");
+            } else if *number == f64::NEG_INFINITY {
+                out.push_str("-1e999");
+            } else {
+                out.push_str("null");
+            }
+        }
+        Json::Str(text) => write_json_string(text.text.as_ref(), out),
+        Json::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index != 0 {
+                    out.push(',');
+                }
+                write_json(item, out);
+            }
+            out.push(']');
+        }
+        Json::Object(entries) => {
+            out.push('{');
+            for (index, (key, item)) in entries.iter().enumerate() {
+                if index != 0 {
+                    out.push(',');
+                }
+                write_json_string(key.text.as_ref(), out);
+                out.push(':');
+                write_json(item, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn write_json_string(text: &str, out: &mut String) {
+    out.push_str(&serde_json::to_string(text).expect("string serialization"));
+}
+
+/// Count UTF-16 code units matching JavaScript `String.prototype.length`.
+pub(crate) fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

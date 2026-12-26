@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { Browser, BrowserContext, CDPSession } from "playwright-core";
+import type { Browser, BrowserContext, CDPSession, Page } from "playwright-core";
 
 import { sandboxDisabled } from "./PreviewBrowserHost.ts";
 
@@ -65,7 +65,7 @@ interface Options {
   readonly env?: NodeJS.ProcessEnv;
   /** Names Chrome in the browser's own user agent, which is all a service worker ever sends. */
   readonly chrome: { readonly version: string; readonly platform: NodeJS.Platform };
-  /** Closes the shared browser once it has held no context for this long. */
+  /** Closes idle browsers and empty persistent contexts after this long (defaults to 5 minutes). */
   readonly idleBrowserMs?: number;
   readonly onContextClose?: (context: BrowserContext) => void;
 }
@@ -133,9 +133,21 @@ export const presentAsChrome = async (
   if (identity) await cdp.send("Emulation.setUserAgentOverride", identity);
 };
 
+const DEFAULT_IDLE_BROWSER_MS = 5 * 60_000;
+
+const hasOpenPages = (context: BrowserContext) =>
+  context.pages().some((page) => !(typeof page.isClosed === "function" && page.isClosed()));
+
 export class ServerBrowserContexts {
   private readonly options: Options;
   private readonly contexts = new Map<string, Promise<BrowserContext>>();
+  private readonly persistentKeys = new Set<string>();
+  private readonly resolvedPersistent = new Map<
+    string,
+    { readonly pending: Promise<BrowserContext>; readonly context: BrowserContext }
+  >();
+  private readonly persistentIdleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly retiring = new Map<string, Promise<void>>();
   private readonly clearing = new Map<string, Promise<void>>();
   private browser: Promise<Browser> | undefined;
   private closing: Promise<void> | undefined;
@@ -215,9 +227,13 @@ export class ServerBrowserContexts {
     }
   }
 
+  private idleBrowserDelayMs() {
+    return this.options.idleBrowserMs ?? DEFAULT_IDLE_BROWSER_MS;
+  }
+
   private retireWhenIdle(launched: Promise<Browser>) {
-    const delay = this.options.idleBrowserMs;
-    if (delay === undefined || this.closing || this.pendingSharedContexts > 0) return;
+    const delay = this.idleBrowserDelayMs();
+    if (delay < 0 || this.closing || this.pendingSharedContexts > 0) return;
     clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => void this.retire(launched), delay);
     this.idleTimer.unref();
@@ -232,17 +248,115 @@ export class ServerBrowserContexts {
     await browser.close().catch(constVoid);
   }
 
+  private clearPersistentIdleTimer(key: string) {
+    const timer = this.persistentIdleTimers.get(key);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.persistentIdleTimers.delete(key);
+  }
+
+  private schedulePersistentIdle(
+    key: string,
+    pending: Promise<BrowserContext>,
+    context: BrowserContext,
+  ) {
+    const delay = this.idleBrowserDelayMs();
+    if (delay < 0 || this.closing || this.contexts.get(key) !== pending) return;
+    if (hasOpenPages(context)) return;
+    this.clearPersistentIdleTimer(key);
+    const timer = setTimeout(() => {
+      if (this.persistentIdleTimers.get(key) === timer) {
+        this.persistentIdleTimers.delete(key);
+      }
+      void this.retirePersistentContext(key, pending, context);
+    }, delay);
+    timer.unref();
+    this.persistentIdleTimers.set(key, timer);
+  }
+
+  private async retirePersistentContext(
+    key: string,
+    pending: Promise<BrowserContext>,
+    context: BrowserContext,
+  ) {
+    if (this.contexts.get(key) !== pending || hasOpenPages(context)) return;
+    this.clearPersistentIdleTimer(key);
+    this.persistentKeys.delete(key);
+    if (this.resolvedPersistent.get(key)?.pending === pending) {
+      this.resolvedPersistent.delete(key);
+    }
+    // Removed before close so a concurrent request waits on `retiring` and relaunches cleanly.
+    this.contexts.delete(key);
+    const closing = context.close().catch(constVoid);
+    this.retiring.set(key, closing);
+    try {
+      await closing;
+    } finally {
+      if (this.retiring.get(key) === closing) this.retiring.delete(key);
+    }
+  }
+
+  private watchPersistentContext(
+    key: string,
+    pending: Promise<BrowserContext>,
+    context: BrowserContext,
+  ) {
+    const watchedPages = new WeakSet<Page>();
+    const watchPage = (page: Page) => {
+      if (watchedPages.has(page)) return;
+      watchedPages.add(page);
+      const onPageClose = () => {
+        if (!hasOpenPages(context)) {
+          this.schedulePersistentIdle(key, pending, context);
+        }
+      };
+      if (typeof page.isClosed === "function" && page.isClosed()) {
+        onPageClose();
+        return;
+      }
+      page.on("close", onPageClose);
+    };
+
+    context.on("page", (page) => {
+      this.clearPersistentIdleTimer(key);
+      watchPage(page);
+    });
+    for (const page of context.pages()) watchPage(page);
+    if (!hasOpenPages(context)) {
+      this.schedulePersistentIdle(key, pending, context);
+    }
+  }
+
   contextFor(profileId: string, isolationKey?: string): Promise<BrowserContext> {
     if (this.closing) return Promise.reject(new Error("The preview browser is closed."));
     const key = JSON.stringify([profileId, isolationKey ?? null]);
+    const isPersistent = isolationKey === undefined && profileId !== INCOGNITO_BROWSER_PROFILE_ID;
     const cached = this.contexts.get(key);
-    if (cached) return cached;
-    const cleared = this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve();
-    const pending = cleared
+    if (cached) {
+      if (isPersistent) {
+        const resolved = this.resolvedPersistent.get(key);
+        if (resolved && resolved.pending === cached && this.persistentIdleTimers.has(key)) {
+          this.schedulePersistentIdle(key, cached, resolved.context);
+        }
+      }
+      return cached;
+    }
+    const prior = Promise.all([
+      this.clearing.get(key)?.catch(constVoid) ?? Promise.resolve(),
+      this.retiring.get(key)?.catch(constVoid) ?? Promise.resolve(),
+    ]);
+    const pending = prior
       .then(() => this.createContext(profileId, isolationKey))
       .then(async (context) => {
         context.on("close", () => {
-          if (this.contexts.get(key) === pending) this.contexts.delete(key);
+          this.clearPersistentIdleTimer(key);
+          if (this.contexts.get(key) === pending) {
+            this.contexts.delete(key);
+            this.persistentKeys.delete(key);
+          }
+          if (this.resolvedPersistent.get(key)?.pending === pending) {
+            this.resolvedPersistent.delete(key);
+          }
           this.options.onContextClose?.(context);
         });
         for (const page of context.pages()) await page.close().catch(constVoid);
@@ -250,13 +364,40 @@ export class ServerBrowserContexts {
           await context.close().catch(constVoid);
           throw new Error("The preview browser is closed.");
         }
+        if (isPersistent) {
+          this.resolvedPersistent.set(key, { pending, context });
+          this.watchPersistentContext(key, pending, context);
+        }
         return context;
       });
     this.contexts.set(key, pending);
+    if (isPersistent) this.persistentKeys.add(key);
     void pending.catch(() => {
-      if (this.contexts.get(key) === pending) this.contexts.delete(key);
+      if (this.contexts.get(key) === pending) {
+        this.contexts.delete(key);
+        this.persistentKeys.delete(key);
+      }
+      if (this.resolvedPersistent.get(key)?.pending === pending) {
+        this.resolvedPersistent.delete(key);
+      }
     });
     return pending;
+  }
+
+  async trimIdleContexts(): Promise<void> {
+    if (this.closing) return;
+    const idlePersistent = [...this.resolvedPersistent.entries()].filter(
+      ([key, entry]) => this.contexts.get(key) === entry.pending && !hasOpenPages(entry.context),
+    );
+    const tasks: Array<Promise<void>> = idlePersistent.map(([key, entry]) =>
+      this.retirePersistentContext(key, entry.pending, entry.context),
+    );
+    const launched = this.browser;
+    if (launched && this.pendingSharedContexts === 0) {
+      clearTimeout(this.idleTimer);
+      tasks.push(this.retire(launched));
+    }
+    await Promise.allSettled(tasks);
   }
 
   private async createContext(profileId: string, isolationKey?: string) {
@@ -318,12 +459,16 @@ export class ServerBrowserContexts {
     const existing = this.clearing.get(key);
     if (existing) return existing;
     const clearing = (async () => {
+      this.clearPersistentIdleTimer(key);
+      this.persistentKeys.delete(key);
+      this.resolvedPersistent.delete(key);
       const pending = this.contexts.get(key);
       if (pending) {
         this.contexts.delete(key);
         const context = await pending.catch(() => undefined);
         await context?.close();
       }
+      await this.retiring.get(key)?.catch(constVoid);
       await NodeFSP.rm(this.profileDirectory(profileId), { recursive: true, force: true });
     })();
     this.clearing.set(key, clearing);
@@ -341,9 +486,14 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
-    await Promise.allSettled(
-      [...this.contexts.values()].map(async (pending) => (await pending).close()),
-    );
+    for (const timer of this.persistentIdleTimers.values()) clearTimeout(timer);
+    this.persistentIdleTimers.clear();
+    this.persistentKeys.clear();
+    this.resolvedPersistent.clear();
+    await Promise.allSettled([
+      ...[...this.contexts.values()].map(async (pending) => (await pending).close()),
+      ...this.retiring.values(),
+    ]);
     const browser = await this.browser?.catch(() => undefined);
     await browser?.close().catch(constVoid);
     this.contexts.clear();

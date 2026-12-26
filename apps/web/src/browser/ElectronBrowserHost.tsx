@@ -8,7 +8,7 @@ import {
 } from "@stego-dev/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@stego-dev/client-runtime/state/runtime";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 
@@ -16,6 +16,7 @@ import { isElectron } from "~/env";
 import { useClientSettingsHydrated } from "~/hooks/useSettings";
 import { useDesktopHostedPreviewSessions } from "~/components/preview/usePreviewSession";
 import {
+  previewNavStatus,
   readActivePreviewSessions,
   type ThreadPreviewState,
   useActivePreviewSessions,
@@ -28,6 +29,13 @@ import { useEnvironmentScope } from "~/state/session";
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 import { useBrowserDefaults } from "./browserDefaults";
 import { useBrowserPointerStore } from "./browserPointerStore";
+import { useActiveBrowserRecordingTabIds } from "./browserRecording";
+import { useBrowserSurfaceStore } from "./browserSurfaceStore";
+import {
+  type BrowserWebviewSessionCandidate,
+  resolveMountedBrowserWebviewIds,
+  useBrowserWebviewSleepStore,
+} from "./browserWebviewSleepLru";
 import { HostedBrowserWebview } from "./HostedBrowserWebview";
 import { openUrlInPreview } from "./openFileInPreview";
 import { rendersServerTabNatively } from "./previewRuntime";
@@ -47,14 +55,26 @@ function hostedBrowserSessions(
               snapshot.runtime !== "server" ||
               rendersServerTabNatively(threadRef.environmentId, primaryEnvironmentId, snapshot),
           )
-          .map((snapshot) => ({
-            threadRef,
-            snapshot,
-            runtimeTabId: previewRuntimeTabId(threadRef, previewState.serverEpoch, snapshot.tabId),
-            pictureInPicture:
-              previewState.desktopByTabId[snapshot.tabId]?.pictureInPicture ?? false,
-            zoomFactor: previewState.desktopByTabId[snapshot.tabId]?.zoomFactor ?? 1,
-          }))
+          .map((snapshot) => {
+            const desktopOverlay = previewState.desktopByTabId[snapshot.tabId] ?? null;
+            const parsedUpdatedAt = Date.parse(snapshot.updatedAt);
+            return {
+              threadRef,
+              snapshot,
+              desktopOverlay,
+              runtimeTabId: previewRuntimeTabId(
+                threadRef,
+                previewState.serverEpoch,
+                snapshot.tabId,
+              ),
+              pictureInPicture: desktopOverlay?.pictureInPicture ?? false,
+              audible: desktopOverlay?.audible ?? false,
+              agentControlled:
+                snapshot.runtime === "server" || desktopOverlay?.controller === "agent",
+              zoomFactor: desktopOverlay?.zoomFactor ?? 1,
+              updatedAtMs: Number.isFinite(parsedUpdatedAt) ? parsedUpdatedAt : 0,
+            };
+          })
       : [];
   });
   // Electron destroys a moved webview's guest, so the render order must not follow the server's
@@ -131,40 +151,105 @@ export function startElectronBrowserHost(): () => void {
   };
 }
 
+function serializeSortedIds(ids: ReadonlyArray<string>): string {
+  if (ids.length === 0) return "";
+  return ids.length === 1 ? ids[0]! : ids.toSorted().join("\u0000");
+}
+
+function parseSerializedIds(serialized: string): ReadonlySet<string> {
+  return serialized.length === 0 ? new Set() : new Set(serialized.split("\u0000"));
+}
+
 export function ElectronBrowserHost() {
   const previewByThreadKey = useActivePreviewSessions();
   const primaryEnvironmentId = useAtomValue(primaryEnvironmentIdAtom);
+  const visibleSurfaceKey = useBrowserSurfaceStore((state) => {
+    const visibleIds: string[] = [];
+    for (const [tabId, presentation] of Object.entries(state.byTabId)) {
+      if (presentation.visible && presentation.rect !== null) visibleIds.push(tabId);
+    }
+    return serializeSortedIds(visibleIds);
+  });
+  const activitySurfaceKey = useBrowserSurfaceStore((state) => {
+    const activeIds: string[] = [];
+    for (const [tabId, count] of Object.entries(state.activityByTabId)) {
+      if (count > 0) activeIds.push(tabId);
+    }
+    return serializeSortedIds(activeIds);
+  });
+  const pointerTabKey = useBrowserPointerStore((state) =>
+    serializeSortedIds(Object.keys(state.byTabId)),
+  );
+  const recordingTabIds = useActiveBrowserRecordingTabIds();
+  const lruState = useBrowserWebviewSleepStore((state) => state.lruState);
+
   useDesktopHostedPreviewSessions(primaryEnvironmentId);
   const sessions = hostedBrowserSessions(previewByThreadKey, primaryEnvironmentId);
+  const visibleTabIds = parseSerializedIds(visibleSurfaceKey);
+  const activityTabIds = parseSerializedIds(activitySurfaceKey);
+  const pointerTabIds = parseSerializedIds(pointerTabKey);
+  const candidates: ReadonlyArray<BrowserWebviewSessionCandidate> = sessions.map((session) => ({
+    runtimeTabId: session.runtimeTabId,
+    visible: visibleTabIds.has(session.runtimeTabId),
+    pictureInPicture: session.pictureInPicture,
+    audible: session.audible,
+    recording: recordingTabIds.has(session.runtimeTabId),
+    agentControlled:
+      session.agentControlled ||
+      activityTabIds.has(session.runtimeTabId) ||
+      pointerTabIds.has(session.runtimeTabId),
+    initialPriorityAtMs: session.updatedAtMs,
+  }));
+  const mountedTabIds = resolveMountedBrowserWebviewIds(lruState, candidates);
+  // Keep surviving webviews in their fixed runtimeTabId order so sleeping/waking peers never
+  // detach or re-insert an already-live Electron guest.
+  const mountedSessions = sessions.filter((session) => mountedTabIds.has(session.runtimeTabId));
+
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- reconciles hosted webview sleep LRU and idle sweep timer with the latest session protection flags
+  useEffect(() => {
+    if (!isElectron) return;
+    useBrowserWebviewSleepStore.getState().syncCandidates(candidates);
+  }, [candidates]);
+
+  // oxlint-disable-next-line stego/no-unreasoned-state-sync -- clears module sleep timers and LRU state when the browser host unmounts
+  useEffect(
+    () => () => {
+      useBrowserWebviewSleepStore.getState().reset();
+    },
+    [],
+  );
 
   if (!isElectron) return null;
   return (
     <div className="contents" data-electron-browser-host>
-      {sessions.map(({ threadRef, snapshot, runtimeTabId, pictureInPicture, zoomFactor }) => {
-        const url = snapshot.navStatus._tag === "Idle" ? null : snapshot.navStatus.url;
-        return (
-          <AuthorizedBrowserWebview
-            key={runtimeTabId}
-            threadRef={threadRef}
-            tabId={snapshot.tabId}
-            runtimeTabId={runtimeTabId}
-            initialUrl={url}
-            viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
-            pictureInPicture={pictureInPicture}
-            profileId={snapshot.profileId}
-            zoomFactor={zoomFactor}
-            serverDriven={snapshot.runtime === "server"}
-            {...(snapshot.runtime === "server"
-              ? {
-                  serverRendering: {
-                    colorScheme: snapshot.colorScheme ?? "system",
-                    zoomFactor: snapshot.zoomFactor ?? 1,
-                  },
-                }
-              : {})}
-          />
-        );
-      })}
+      {mountedSessions.map(
+        ({ threadRef, snapshot, desktopOverlay, runtimeTabId, pictureInPicture, zoomFactor }) => {
+          const navStatus = previewNavStatus(snapshot, desktopOverlay);
+          const url = navStatus._tag === "Idle" ? null : navStatus.url;
+          return (
+            <AuthorizedBrowserWebview
+              key={runtimeTabId}
+              threadRef={threadRef}
+              tabId={snapshot.tabId}
+              runtimeTabId={runtimeTabId}
+              initialUrl={url}
+              viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
+              pictureInPicture={pictureInPicture}
+              profileId={snapshot.profileId}
+              zoomFactor={zoomFactor}
+              serverDriven={snapshot.runtime === "server"}
+              {...(snapshot.runtime === "server"
+                ? {
+                    serverRendering: {
+                      colorScheme: snapshot.colorScheme ?? "system",
+                      zoomFactor: snapshot.zoomFactor ?? 1,
+                    },
+                  }
+                : {})}
+            />
+          );
+        },
+      )}
     </div>
   );
 }

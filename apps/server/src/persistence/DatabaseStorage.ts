@@ -1,4 +1,5 @@
 import { DatabaseReclaimError, type DatabaseStorageStatus } from "@stego-dev/contracts";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -8,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -21,6 +23,7 @@ import { forkParked } from "../serverActivation.ts";
 
 // Bound each reclaim pass to one minute of churn.
 const RECLAIM_PAGES_PER_PASS = 1024;
+const RECLAIM_CHUNK_PAGES = 64;
 const COMPACTION_INTERVAL = Duration.hours(6);
 
 export class DatabaseStorage extends Context.Service<
@@ -28,6 +31,8 @@ export class DatabaseStorage extends Context.Service<
   {
     /** Return free pages to the filesystem on databases with incremental auto_vacuum. */
     readonly reclaim: Effect.Effect<void>;
+    /** Wakes the idle background reclaim loop after deletions or cleanup free pages. */
+    readonly notifySpaceFreed: Effect.Effect<void>;
     /** Current file accounting, re-published after each maintenance pass. Null until first read. */
     readonly status: Stream.Stream<DatabaseStorageStatus | null>;
     /** Checks free space, then stops the server; its shutdown runs the offline repair. */
@@ -117,21 +122,42 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("Database storage inspection failed", { cause })),
   );
 
+  const reclaimWakeup = yield* Queue.sliding<void>(1);
+  const notifySpaceFreed: Effect.Effect<void> = Queue.offer(reclaimWakeup, undefined).pipe(
+    Effect.asVoid,
+  );
+  const readFreelistCount = Effect.map(
+    sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`,
+    (rows) => rows[0]?.freelist_count ?? 0,
+  );
+
   const reclaim = Effect.suspend(() => {
-    let page = 0;
+    let reclaimedPages = 0;
     return Effect.gen(function* () {
       if (!(yield* readLayout).incrementalVacuum) return;
-      // The driver steps once per statement; incremental_vacuum frees one page per step. Yield between pages.
-      for (; page < RECLAIM_PAGES_PER_PASS; page++) {
-        const free = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
-        if ((free[0]?.freelist_count ?? 0) === 0) break;
-        yield* sql`PRAGMA incremental_vacuum(1)`;
+      const initialFree = yield* readFreelistCount;
+      let remaining = Math.min(initialFree, RECLAIM_PAGES_PER_PASS);
+      // PRAGMA incremental_vacuum(N) frees one page per sqlite3_step(); consuming all rows via
+      // executeValues (.values) reclaims up to 64 pages in a single worker round trip.
+      while (remaining > 0) {
+        const chunk = Math.min(RECLAIM_CHUNK_PAGES, remaining);
+        const rows = yield* sql.unsafe(`PRAGMA incremental_vacuum(${chunk})`).values;
+        const reclaimed = rows.length;
+        if (reclaimed === 0) break;
+        reclaimedPages += reclaimed;
+        remaining -= reclaimed;
+        if (reclaimed < chunk) break;
         yield* Effect.yieldNow;
       }
+      if (initialFree > reclaimedPages && reclaimedPages >= RECLAIM_PAGES_PER_PASS) {
+        yield* notifySpaceFreed;
+      }
     }).pipe(
-      Effect.ensuring(Effect.suspend(() => Effect.annotateCurrentSpan("db.reclaimed_pages", page))),
+      Effect.ensuring(
+        Effect.suspend(() => Effect.annotateCurrentSpan("db.reclaimed_pages", reclaimedPages)),
+      ),
       Effect.catch((cause) => Effect.logWarning("Database space reclamation failed", { cause })),
-      // The pass owns the span; tracing each page's two PRAGMAs floods the server trace.
+      // The pass owns the span; tracing each chunk's PRAGMA floods the server trace.
       Effect.withTracerEnabled(false),
       Effect.withSpan("DatabaseStorage.reclaim"),
     );
@@ -151,14 +177,16 @@ const make = Effect.gen(function* () {
       sliceStarted = yield* Clock.monotonicTimeNanos;
     });
     const result = yield* maintenance.pruneEventStore(betweenPages);
+    const hasDeletedRows =
+      result.deletedEventCount > 0 || result.deletedReceiptCount > 0 || result.purgedRowCount > 0;
+    if (hasDeletedRows || result.reclaimableBytes > 0) {
+      yield* notifySpaceFreed;
+    }
     const completedAt = yield* Clock.currentTimeMillis;
     yield* fs.writeFileString(compactedAtPath, String(completedAt)).pipe(Effect.ignore);
-    if (
-      result.deletedEventCount > 0 ||
-      result.deletedReceiptCount > 0 ||
-      result.purgedRowCount > 0
-    ) {
+    if (hasDeletedRows) {
       yield* Effect.logInfo("Compacted orchestration history", result);
+      yield* NodeSqliteClient.shrinkMemory().pipe(Effect.provideService(SqlClient.SqlClient, sql));
     }
   }).pipe(
     Effect.catch((cause) =>
@@ -188,12 +216,32 @@ const make = Effect.gen(function* () {
     ),
   );
   yield* forkParked(
-    publishStatus.pipe(
-      Effect.andThen(Effect.sleep("1 minute")),
-      Effect.andThen(
-        reclaim.pipe(Effect.andThen(publishStatus), Effect.repeat(Schedule.spaced("1 minute"))),
-      ),
-    ),
+    Effect.gen(function* () {
+      yield* publishStatus;
+      const incrementalVacuum = yield* readLayout.pipe(
+        Effect.map((current) => current.incrementalVacuum),
+        Effect.catch((cause) =>
+          Effect.logWarning("Database layout inspection failed", { cause }).pipe(Effect.as(false)),
+        ),
+      );
+      if (!incrementalVacuum) return;
+      // Pause background wakeups completely while freelist_count is 0; compaction or deletion
+      // triggers notifySpaceFreed to resume 1-minute reclaim passes until freelist drains again.
+      while (true) {
+        const free = yield* readFreelistCount.pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Database freelist inspection failed", { cause }).pipe(Effect.as(0)),
+          ),
+        );
+        if (free === 0) {
+          yield* Queue.take(reclaimWakeup);
+          continue;
+        }
+        yield* Effect.sleep("1 minute");
+        yield* reclaim;
+        yield* publishStatus;
+      }
+    }),
   );
 
   const requestReclaim = Effect.gen(function* () {
@@ -244,6 +292,7 @@ const make = Effect.gen(function* () {
 
   return DatabaseStorage.of({
     reclaim,
+    notifySpaceFreed,
     status: SubscriptionRef.changes(statusRef),
     requestReclaim,
   });

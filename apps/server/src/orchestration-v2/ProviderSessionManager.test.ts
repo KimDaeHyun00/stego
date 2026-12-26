@@ -35,8 +35,11 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { HttpServer } from "effect/http";
@@ -747,6 +750,7 @@ function layerTest(input: {
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
   readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
+  readonly spawnerLayer?: Layer.Layer<ChildProcessSpawner.ChildProcessSpawner>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -864,6 +868,7 @@ function layerTest(input: {
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
+          ...(input.spawnerLayer === undefined ? [] : [input.spawnerLayer]),
         ),
       ),
     ),
@@ -2614,6 +2619,181 @@ it.effect(
         },
       ]);
     }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 caches login shell variables for 60s and bypasses cache on profile mtime change or missing variables",
+  () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempHome = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "stego-shell-cache-home-",
+      });
+      const zshrcPath = path.join(tempHome, ".zshrc");
+      yield* fileSystem.writeFileString(zshrcPath, 'export LINEAR_TOKEN="v1"\n');
+      yield* fileSystem.utimes(zshrcPath, 1_700_000_000, 1_700_000_000);
+
+      let spawnCount = 0;
+      const shellValues: Record<string, string | undefined> = {
+        LINEAR_TOKEN: "v1",
+        OPTIONAL_TOKEN: undefined,
+      };
+      const fakeSpawner = ChildProcessSpawner.make(() =>
+        Effect.sync(() => {
+          spawnCount += 1;
+          const output = Object.entries(shellValues)
+            .filter((entry): entry is [string, string] => entry[1] !== undefined)
+            .map(
+              ([name, value]) =>
+                `__STEGO_ENV_${name}_START__\n${value}\n__STEGO_ENV_${name}_END__\n`,
+            )
+            .join("");
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(spawnCount),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(new TextEncoder().encode(output)),
+            stderr: Stream.empty,
+            all: Stream.make(new TextEncoder().encode(output)),
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }),
+      );
+
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const projectId = ProjectId.make("project-shell-cache");
+      const layerProjectService = Layer.mock(ProjectService.ProjectService)({
+        getById: (requestedProjectId) =>
+          Effect.succeedSome(makeBrowserAccessProject(requestedProjectId)),
+      });
+      const settingsLayer = ServerSettings.layerTest({
+        enableAgentBrowserAccess: true,
+        mcpServers: {
+          linear: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://mcp.linear.app/mcp",
+              headers: [
+                { name: "Authorization", value: "Bearer ${LINEAR_TOKEN}", sensitive: false },
+              ],
+            },
+          },
+          optional: {
+            enabled: true,
+            transport: {
+              type: "http",
+              url: "https://mcp.optional.example/mcp",
+              headers: [
+                { name: "Authorization", value: "Bearer ${OPTIONAL_TOKEN}", sensitive: false },
+              ],
+            },
+          },
+        },
+        projectSettingsOverrides: {
+          [projectId]: { enableAgentBrowserAccess: true },
+        },
+      });
+
+      const readHeader = (
+        config: McpProviderSession.McpProviderSessionConfig | undefined,
+        serverName: string,
+      ) => {
+        const server = config?.tools?.servers.find((candidate) => candidate.name === serverName);
+        return server?.transport.type === "http" ? server.transport.headers[0]?.value : undefined;
+      };
+
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        let openIndex = 0;
+
+        const openFresh = () =>
+          Effect.gen(function* () {
+            openIndex += 1;
+            const threadId = ThreadId.make(`thread-shell-cache-${openIndex}`);
+            const providerSessionId = yield* idAllocator.allocate.providerSession({
+              providerInstanceId: modelSelection.instanceId,
+              threadId,
+            });
+            yield* eventSink.write({
+              events: [
+                yield* makeThreadCreatedEvent({
+                  idAllocator,
+                  threadId,
+                  now,
+                  projectId,
+                }),
+              ],
+            });
+            yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+            yield* manager.close(providerSessionId);
+            return (yield* Ref.get(mcpConfigs)).at(-1);
+          });
+
+        // 1. OPTIONAL_TOKEN is missing -> reads shell (spawn 1).
+        const first = yield* openFresh();
+        assert.equal(spawnCount, 1);
+        assert.equal(readHeader(first, "linear"), "Bearer v1");
+        assert.isUndefined(readHeader(first, "optional"));
+
+        // 2. OPTIONAL_TOKEN is still missing -> bypasses cache and re-reads shell (spawn 2).
+        shellValues.OPTIONAL_TOKEN = "opt-v1";
+        const second = yield* openFresh();
+        assert.equal(spawnCount, 2);
+        assert.equal(readHeader(second, "linear"), "Bearer v1");
+        assert.equal(readHeader(second, "optional"), "Bearer opt-v1");
+
+        // 3. All requested variables present, within 60s TTL and unchanged profile mtime -> cache hit (no spawn).
+        shellValues.LINEAR_TOKEN = "unseen-without-mtime-change";
+        const third = yield* openFresh();
+        assert.equal(spawnCount, 2);
+        assert.equal(readHeader(third, "linear"), "Bearer v1");
+        assert.equal(readHeader(third, "optional"), "Bearer opt-v1");
+
+        // 4. Profile mtime changes (token rotation in ~/.zshrc) -> bypasses cache immediately (spawn 3).
+        shellValues.LINEAR_TOKEN = "v2-rotated";
+        yield* fileSystem.writeFileString(zshrcPath, 'export LINEAR_TOKEN="v2-rotated"\n');
+        yield* fileSystem.utimes(zshrcPath, 1_700_000_060, 1_700_000_060);
+        const fourth = yield* openFresh();
+        assert.equal(spawnCount, 3);
+        assert.equal(readHeader(fourth, "linear"), "Bearer v2-rotated");
+
+        // 5. After 60s TTL expires -> re-reads shell even without profile mtime change (spawn 4).
+        shellValues.LINEAR_TOKEN = "v3-after-ttl";
+        yield* TestClock.adjust("61 seconds");
+        const fifth = yield* openFresh();
+        assert.equal(spawnCount, 4);
+        assert.equal(readHeader(fifth, "linear"), "Bearer v3-after-ttl");
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 1_000,
+            mcpConfigs,
+            projectServiceLayer: layerProjectService,
+            serverSettingsLayer: settingsLayer,
+            spawnerLayer: Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, fakeSpawner),
+          }),
+        ),
+        Effect.provideService(HostProcess.Platform, "darwin"),
+        Effect.provideService(HostProcess.HomeDirectory, tempHome),
+        Effect.provideService(HostProcess.Environment, { SHELL: "/bin/zsh", HOME: tempHome }),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.effect("ProviderSessionManagerV2 revokes MCP credentials when release persistence fails", () =>

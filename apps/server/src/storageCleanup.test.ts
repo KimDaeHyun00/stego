@@ -2979,3 +2979,37 @@ describe("settled worktree rechecks", () => {
       ),
   );
 });
+
+describe("tool-output-offload cleanup", () => {
+  it.effect("removes offload files older than 7 days while keeping recent ones", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* cleanupFixture(DEFAULT_SERVER_SETTINGS.storageCleanup);
+        const path = yield* Path.Path;
+        const offloadDir = path.join(fixture.config.stateDir, "tool-output-offload");
+        yield* fixture.fs.makeDirectory(offloadDir, { recursive: true });
+        const expired = path.join(offloadDir, "expired.txt");
+        const fresh = path.join(offloadDir, "fresh.txt");
+        yield* fixture.fs.writeFileString(expired, "old output");
+        yield* fixture.fs.writeFileString(fresh, "fresh output");
+        const toUtcDate = (epochMs: number) => DateTime.toDateUtc(DateTime.makeUnsafe(epochMs));
+        yield* fixture.fs.utimes(
+          expired,
+          toUtcDate(NOW_MS - 8 * DAY_MS),
+          toUtcDate(NOW_MS - 8 * DAY_MS),
+        );
+        yield* fixture.fs.utimes(
+          fresh,
+          toUtcDate(NOW_MS - 2 * DAY_MS),
+          toUtcDate(NOW_MS - 2 * DAY_MS),
+        );
+
+        yield* fixture.service.runNow;
+
+        expect(yield* fixture.fs.exists(expired)).toBe(false);
+        expect(yield* fixture.fs.exists(fresh)).toBe(true);
+      }),
+    ),
+  );
+});

@@ -23,10 +23,9 @@ export type ThreadLiveInput = ThreadLiveEvent | { readonly kind: "synchronized" 
 
 function coalescibleUpdateKey(input: ThreadLiveEvent): string | null {
   const { event } = input;
-  const prefix = `${event.threadId}\u0000${event.runId ?? ""}\u0000${event.type}`;
   if (event.type === "message.updated") {
     return event.payload.role === "assistant" && event.payload.streaming
-      ? `${prefix}\u0000${event.payload.id}`
+      ? `${event.threadId}\u0000${event.runId ?? ""}\u0000message.updated\u0000${event.payload.id}`
       : null;
   }
   if (event.type !== "turn-item.updated" || event.payload.status !== "running") return null;
@@ -44,7 +43,7 @@ function coalescibleUpdateKey(input: ThreadLiveEvent): string | null {
     default:
       return null;
   }
-  return `${prefix}\u0000${event.payload.type}\u0000${event.payload.id}`;
+  return `${event.threadId}\u0000${event.runId ?? ""}\u0000turn-item.updated\u0000${event.payload.type}\u0000${event.payload.id}`;
 }
 
 // These events replace whole entities. Keep each survivor at its original
@@ -52,17 +51,21 @@ function coalescibleUpdateKey(input: ThreadLiveEvent): string | null {
 export function coalesceLiveUpdatedEvents(
   events: ReadonlyArray<ThreadLiveEvent>,
 ): ReadonlyArray<ThreadLiveEvent> {
-  const latestUpdates = new Map<string, number>();
-  const superseded = new Set<number>();
-  const pendingKeys = new Map<ThreadLiveEvent["event"]["type"], string>();
+  if (events.length <= 1) return events;
+  let latestUpdates: Map<string, number> | undefined;
+  let superseded: Set<number> | undefined;
+  let pendingKeys: Map<ThreadLiveEvent["event"]["type"], string> | undefined;
 
-  for (const [index, event] of events.entries()) {
+  for (let index = 0; index < events.length; index += 1) {
+    const event = events[index]!;
     const key = coalescibleUpdateKey(event);
     if (key === null) {
-      latestUpdates.clear();
-      pendingKeys.clear();
+      latestUpdates?.clear();
+      pendingKeys?.clear();
       continue;
     }
+    latestUpdates ??= new Map<string, number>();
+    pendingKeys ??= new Map<ThreadLiveEvent["event"]["type"], string>();
     // Both entity families use insertion order; partial timelines also reject
     // unseen items below their watermark. Keep identity switches within each
     // family, while allowing paired message/item updates to coalesce.
@@ -70,10 +73,58 @@ export function coalesceLiveUpdatedEvents(
     if (pendingKey !== undefined && pendingKey !== key) latestUpdates.clear();
     pendingKeys.set(event.event.type, key);
     const previous = latestUpdates.get(key);
-    if (previous !== undefined) superseded.add(previous);
+    if (previous !== undefined) {
+      superseded ??= new Set<number>();
+      superseded.add(previous);
+    }
     latestUpdates.set(key, index);
   }
-  return events.filter((_, index) => !superseded.has(index));
+  if (superseded === undefined) return events;
+  const out: Array<ThreadLiveEvent> = [];
+  for (let index = 0; index < events.length; index += 1) {
+    if (!superseded.has(index)) out.push(events[index]!);
+  }
+  return out;
+}
+
+function coalesceOfferBatch(
+  inputs: ReadonlyArray<ThreadLiveInput>,
+): ReadonlyArray<{ readonly input: ThreadLiveInput; readonly key: string | null }> | null {
+  if (inputs.length <= 1) return null;
+  let latestUpdates: Map<string, number> | undefined;
+  let superseded: Set<number> | undefined;
+  let pendingKeys: Map<ThreadLiveEvent["event"]["type"], string> | undefined;
+  const keys = new Array<string | null>(inputs.length);
+
+  for (let index = 0; index < inputs.length; index += 1) {
+    const input = inputs[index]!;
+    const key = input.kind === "event" ? coalescibleUpdateKey(input) : null;
+    keys[index] = key;
+    if (input.kind !== "event" || key === null) {
+      latestUpdates?.clear();
+      pendingKeys?.clear();
+      continue;
+    }
+    latestUpdates ??= new Map<string, number>();
+    pendingKeys ??= new Map<ThreadLiveEvent["event"]["type"], string>();
+    const pendingKey = pendingKeys.get(input.event.type);
+    if (pendingKey !== undefined && pendingKey !== key) latestUpdates.clear();
+    pendingKeys.set(input.event.type, key);
+    const previous = latestUpdates.get(key);
+    if (previous !== undefined) {
+      superseded ??= new Set<number>();
+      superseded.add(previous);
+    }
+    latestUpdates.set(key, index);
+  }
+
+  const out: Array<{ readonly input: ThreadLiveInput; readonly key: string | null }> = [];
+  for (let index = 0; index < inputs.length; index += 1) {
+    if (superseded === undefined || !superseded.has(index)) {
+      out.push({ input: inputs[index]!, key: keys[index]! });
+    }
+  }
+  return out;
 }
 
 export const makeThreadLiveEventCoalescer = Effect.fn(
@@ -108,7 +159,16 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
   });
 
   const flushPending = Effect.fnUntraced(function* () {
-    if (pendingUpdates.size === 0) {
+    const size = pendingUpdates.size;
+    if (size === 0) {
+      return;
+    }
+    if (size === 1) {
+      const only = pendingUpdates.values().next().value!;
+      pendingUpdates.clear();
+      latestUpdates.clear();
+      pendingKeys.clear();
+      yield* Queue.offer(output, only);
       return;
     }
     const items = Array.from(pendingUpdates);
@@ -134,63 +194,95 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
       ),
     );
 
+  const offerOneLocked = Effect.fnUntraced(function* (
+    input: ThreadLiveInput,
+    precomputedKey?: string | null,
+  ) {
+    yield* budget.check;
+    const startsWindow = pendingUpdates.size === 0;
+    const key =
+      precomputedKey !== undefined
+        ? precomputedKey
+        : input.kind === "event"
+          ? coalescibleUpdateKey(input)
+          : null;
+    if (input.kind === "event" && key !== null) {
+      const pendingKey = pendingKeys.get(input.event.type);
+      if (pendingKey !== undefined && pendingKey !== key) latestUpdates.clear();
+      pendingKeys.set(input.event.type, key);
+      const previous = latestUpdates.get(key);
+      if (previous === undefined) {
+        yield* budget.retain(input).pipe(
+          Effect.tap((item) =>
+            Effect.sync(() => {
+              pendingUpdates.add(item);
+              latestUpdates.set(key, item);
+            }),
+          ),
+          Effect.uninterruptible,
+        );
+      } else {
+        yield* budget.replace([previous], [input]).pipe(
+          Effect.tap(([item]) =>
+            Effect.sync(() => {
+              pendingUpdates.delete(previous);
+              pendingUpdates.add(item!);
+              latestUpdates.set(key, item!);
+            }),
+          ),
+          Effect.uninterruptible,
+        );
+      }
+      if (startsWindow) {
+        const generation = ++windowGeneration;
+        windowFiber = yield* Effect.forkIn(flushWindow(generation), coalescerScope);
+      }
+      if (pendingUpdates.size >= MAX_PENDING_UPDATES) {
+        yield* cancelWindow();
+        windowGeneration += 1;
+        yield* flushPending();
+      }
+      return;
+    }
+
+    if (input.kind === "event") {
+      yield* budget.retain(input).pipe(
+        Effect.tap((item) => Effect.sync(() => pendingUpdates.add(item))),
+        Effect.uninterruptible,
+      );
+    }
+    yield* cancelWindow();
+    windowGeneration += 1;
+    yield* flushPending();
+    if (input.kind === "synchronized") {
+      yield* budget.retain({ kind: "synchronized" as const }).pipe(
+        Effect.flatMap((marker) => Queue.offer(output, marker)),
+        Effect.uninterruptible,
+      );
+    }
+  });
+
   // Keep each source batch together so a synchronization marker cannot pass
   // events already pulled from PubSub but still being coalesced.
   const offerAll = Effect.fnUntraced(function* (inputs: ReadonlyArray<ThreadLiveInput>) {
+    if (inputs.length === 0) return;
+    if (inputs.length === 1) {
+      yield* mutex.withPermits(1)(offerOneLocked(inputs[0]!));
+      return;
+    }
+    const reduced = coalesceOfferBatch(inputs)!;
     yield* mutex.withPermits(1)(
-      Effect.forEach(
-        inputs,
-        (input) =>
-          Effect.gen(function* () {
-            yield* budget.check;
-            const startsWindow = pendingUpdates.size === 0;
-            const key = input.kind === "event" ? coalescibleUpdateKey(input) : null;
-            if (input.kind === "event" && key !== null) {
-              const pendingKey = pendingKeys.get(input.event.type);
-              if (pendingKey !== undefined && pendingKey !== key) latestUpdates.clear();
-              pendingKeys.set(input.event.type, key);
-              const previous = latestUpdates.get(key);
-              yield* budget.replace(previous ? [previous] : [], [input]).pipe(
-                Effect.tap(([item]) =>
-                  Effect.sync(() => {
-                    if (previous) pendingUpdates.delete(previous);
-                    pendingUpdates.add(item!);
-                    latestUpdates.set(key, item!);
-                  }),
-                ),
-                Effect.uninterruptible,
-              );
-              if (startsWindow) {
-                const generation = ++windowGeneration;
-                windowFiber = yield* Effect.forkIn(flushWindow(generation), coalescerScope);
-              }
-              if (pendingUpdates.size >= MAX_PENDING_UPDATES) {
-                yield* cancelWindow();
-                windowGeneration += 1;
-                yield* flushPending();
-              }
-              return;
-            }
-
-            if (input.kind === "event") {
-              yield* budget.retain(input).pipe(
-                Effect.tap((item) => Effect.sync(() => pendingUpdates.add(item))),
-                Effect.uninterruptible,
-              );
-            }
-            yield* cancelWindow();
-            windowGeneration += 1;
-            yield* flushPending();
-            if (input.kind === "synchronized") {
-              yield* budget.retain({ kind: "synchronized" as const }).pipe(
-                Effect.flatMap((marker) => Queue.offer(output, marker)),
-                Effect.uninterruptible,
-              );
-            }
-          }),
-        { discard: true },
-      ),
+      Effect.gen(function* () {
+        for (let index = 0; index < reduced.length; index += 1) {
+          const entry = reduced[index]!;
+          yield* offerOneLocked(entry.input, entry.key);
+        }
+      }),
     );
+  });
+
+  const offer = Effect.fnUntraced(function* (input: ThreadLiveInput) {
+    yield* mutex.withPermits(1)(offerOneLocked(input));
   });
 
   const close = (cause?: Cause.Cause<E | LiveStreamBufferError>) =>
@@ -222,7 +314,7 @@ export const makeThreadLiveEventCoalescer = Effect.fn(
   );
 
   return {
-    offer: (input: ThreadLiveInput) => offerAll([input]),
+    offer,
     close,
     end: mutex.withPermits(1)(
       Effect.gen(function* () {

@@ -430,6 +430,33 @@ describe("ThreadLiveEventCoalescer", () => {
       expect(yield* coalescer.usage).toEqual({ retainedItems: 0, retainedSerializedBytes: 0 });
     }),
   );
+  it("returns the original array reference when no updates are superseded", () => {
+    const events = [
+      makeMessage(1, "done-1"),
+      makeToolActivity(2, { kind: "tool.completed" }),
+      makeMessage(3, "done-2"),
+    ];
+    expect(coalesceLiveUpdatedEvents(events)).toBe(events);
+    expect(coalesceLiveUpdatedEvents([])).toEqual([]);
+  });
+
+  it.effect("handles empty offerAll and single offer without charging extra budget", () =>
+    Effect.gen(function* () {
+      const coalescer = yield* makeThreadLiveEventCoalescer();
+      yield* coalescer.offerAll([]);
+      expect(yield* coalescer.usage).toEqual({ retainedItems: 0, retainedSerializedBytes: 0 });
+      const msg = makeStreamingMessage(1, { text: "solo" });
+      yield* coalescer.offer(msg);
+      expect(yield* coalescer.usage).toEqual({
+        retainedItems: 1,
+        retainedSerializedBytes: Buffer.byteLength(encodeEvent(msg)),
+      });
+      yield* TestClock.adjust("50 millis");
+      yield* coalescer.end;
+      expect(yield* Stream.runCollect(coalescer.stream)).toEqual([msg]);
+      expect(yield* coalescer.usage).toEqual({ retainedItems: 0, retainedSerializedBytes: 0 });
+    }),
+  );
 });
 
 it.effect("propagates an upstream failure instead of leaving the subscriber waiting", () =>

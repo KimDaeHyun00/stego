@@ -11,6 +11,8 @@ export interface HostPressureDecision {
 }
 
 export interface HostPressureDetails extends HostPressureDecision {
+  readonly memoryHold: boolean;
+  readonly cpuHold: boolean;
   readonly freeBytes: number;
   readonly totalBytes: number;
   readonly freeRatio: number;
@@ -26,6 +28,10 @@ const GiB = 1024 ** 3;
 // and relatively, so 95% RAM use alone never holds a host with ample free memory.
 const MIN_FREE_MEMORY_BYTES = GiB;
 const MIN_FREE_MEMORY_RATIO = 0.04;
+// Process-local soft trim limits catch server RSS/heap growth on large-RAM hosts well before OOM
+// while remaining safely above normal steady-state and test-runner footprints.
+const DEFAULT_PROCESS_HEAP_SOFT_LIMIT_BYTES = Math.round(1.5 * GiB);
+const DEFAULT_PROCESS_RSS_SOFT_LIMIT_BYTES = Math.round(2.5 * GiB);
 
 // CPU use is a delta between synchronous callers. The first reading only warms the baseline.
 // A fresh 95%+ busy delta holds new work; the latch clears at 85% so recovery does not flicker.
@@ -148,6 +154,9 @@ const formatPercent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
 function evaluateHostPressure(): {
   readonly hold: boolean;
+  readonly memoryHold: boolean;
+  readonly cpuHold: boolean;
+  readonly reasons: ReadonlyArray<string>;
   readonly reason: string | null;
   readonly memory: MemoryMetrics;
   readonly cpuBusyRatio: number | null;
@@ -156,7 +165,9 @@ function evaluateHostPressure(): {
 
   const reasons: Array<string> = [];
   const memory = readMemoryMetrics();
-  if (memory.low) {
+  const memoryHold = memory.low;
+  const cpuHold = cpuMonitor.heldBusy !== null;
+  if (memoryHold) {
     reasons.push(
       `free RAM is ${formatBytes(memory.freeBytes)} (${formatPercent(memory.freeRatio)} of ${formatBytes(memory.totalBytes)}), below both the ${formatBytes(MIN_FREE_MEMORY_BYTES)} and ${formatPercent(MIN_FREE_MEMORY_RATIO)} admission floors`,
     );
@@ -168,7 +179,10 @@ function evaluateHostPressure(): {
   }
 
   return {
-    hold: reasons.length > 0,
+    hold: memoryHold || cpuHold,
+    memoryHold,
+    cpuHold,
+    reasons,
     reason: reasons.length === 0 ? null : reasons.join("; "),
     memory,
     cpuBusyRatio: cpuMonitor.heldBusy ?? cpuMonitor.lastBusy,
@@ -186,18 +200,56 @@ export function readHostPressure(): HostPressureDecision {
   return { hold, reason };
 }
 
-export function readHostPressureDetails(): HostPressureDetails {
-  const { hold, reason, memory, cpuBusyRatio } = evaluateHostPressure();
-  const processMemory = process.memoryUsage();
+export function readHostPressureDetails(options?: {
+  readonly maxHeapUsedBytes?: number | null;
+  readonly maxRssBytes?: number | null;
+  readonly readProcessMemory?: () => { readonly heapUsed: number; readonly rss: number };
+}): HostPressureDetails {
+  const host = evaluateHostPressure();
+  const processMemory = options?.readProcessMemory?.() ?? process.memoryUsage();
+  const maxHeapUsedBytes =
+    options?.maxHeapUsedBytes === undefined
+      ? DEFAULT_PROCESS_HEAP_SOFT_LIMIT_BYTES
+      : options.maxHeapUsedBytes;
+  const maxRssBytes =
+    options?.maxRssBytes === undefined ? DEFAULT_PROCESS_RSS_SOFT_LIMIT_BYTES : options.maxRssBytes;
+
+  const processHeapHigh =
+    maxHeapUsedBytes !== null &&
+    Number.isFinite(maxHeapUsedBytes) &&
+    maxHeapUsedBytes > 0 &&
+    processMemory.heapUsed >= maxHeapUsedBytes;
+  const processRssHigh =
+    maxRssBytes !== null &&
+    Number.isFinite(maxRssBytes) &&
+    maxRssBytes > 0 &&
+    processMemory.rss >= maxRssBytes;
+
+  const reasons = [...host.reasons];
+  if (processHeapHigh) {
+    reasons.push(
+      `process heap is ${formatBytes(processMemory.heapUsed)}, at or above the ${formatBytes(maxHeapUsedBytes)} soft trim limit`,
+    );
+  }
+  if (processRssHigh) {
+    reasons.push(
+      `process RSS is ${formatBytes(processMemory.rss)}, at or above the ${formatBytes(maxRssBytes)} soft trim limit`,
+    );
+  }
+
+  const memoryHold = host.memoryHold || processHeapHigh || processRssHigh;
+  const cpuHold = host.cpuHold;
   return {
-    hold,
-    reason,
-    freeBytes: memory.freeBytes,
-    totalBytes: memory.totalBytes,
-    freeRatio: memory.freeRatio,
+    hold: memoryHold || cpuHold,
+    memoryHold,
+    cpuHold,
+    reason: reasons.length === 0 ? null : reasons.join("; "),
+    freeBytes: host.memory.freeBytes,
+    totalBytes: host.memory.totalBytes,
+    freeRatio: host.memory.freeRatio,
     heapUsedBytes: processMemory.heapUsed,
     rssBytes: processMemory.rss,
-    cpuBusyRatio,
+    cpuBusyRatio: host.cpuBusyRatio,
   };
 }
 

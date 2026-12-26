@@ -1,5 +1,5 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - observes the children the launcher spawns with Node built-ins.
-import type * as NodeChildProcess from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - the free-space probe is a plain Promise callback.
 import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - models the service manager reading disk through the launcher's Promise callback.
@@ -21,6 +21,7 @@ import {
   renderBootServiceUnit,
 } from "./cloud/bootService.ts";
 import {
+  buildServiceChildEnvironment,
   databaseBackupBlocker,
   Launcher,
   main,
@@ -95,6 +96,42 @@ it("orders exact semantic versions without treating build metadata as precedence
   assert.equal(compareExactServiceVersions("2.0.0-alpha-beta", "2.0.0-alpha-alpha"), 1);
   assert.equal(compareExactServiceVersions("2.0.0", "2.0.0-rc.1"), 1);
   assert.equal(compareExactServiceVersions("2.0.0+one", "2.0.0+two"), 0);
+});
+
+it("enables --expose-gc via NODE_OPTIONS with a strip marker and preserves existing user options", () => {
+  const context = {
+    protocol: SERVICE_LAUNCHER_PROTOCOL,
+    childVersion: "1.0.0",
+  } as const;
+
+  const baseEmpty = Object.freeze({ PATH: process.env.PATH });
+  const fromEmpty = buildServiceChildEnvironment(baseEmpty, context);
+  assert.equal(fromEmpty.NODE_OPTIONS, "--expose-gc");
+  assert.equal(fromEmpty.STEGO_LAUNCHER_STRIP_EXPOSE_GC, "1");
+  assert.equal(fromEmpty.T3_SERVICE_LAUNCHER_CONTEXT, JSON.stringify(context));
+
+  const baseExisting = Object.freeze({
+    PATH: process.env.PATH,
+    NODE_OPTIONS: "--max-old-space-size=4096",
+  });
+  const fromExisting = buildServiceChildEnvironment(baseExisting, context);
+  assert.equal(fromExisting.NODE_OPTIONS, "--max-old-space-size=4096 --expose-gc");
+  assert.equal(fromExisting.STEGO_LAUNCHER_STRIP_EXPOSE_GC, "1");
+
+  const alreadyEnabled = buildServiceChildEnvironment(
+    Object.freeze({ NODE_OPTIONS: "--expose-gc --max-old-space-size=4096" }),
+    context,
+  );
+  assert.equal(alreadyEnabled.NODE_OPTIONS, "--expose-gc --max-old-space-size=4096");
+  assert.isUndefined(alreadyEnabled.STEGO_LAUNCHER_STRIP_EXPOSE_GC);
+
+  // Verify the constructed child env actually exposes globalThis.gc in a real Node subprocess.
+  const gcType = NodeChildProcess.execFileSync(
+    process.execPath,
+    ["-e", "process.stdout.write(typeof globalThis.gc)"],
+    { env: fromEmpty, encoding: "utf8" },
+  );
+  assert.equal(gcType, "function");
 });
 
 const unitPlan = (root: string, version: string) => ({

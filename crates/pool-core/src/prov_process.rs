@@ -806,7 +806,7 @@ struct PreparedSession {
     stats: SharedSessionStats,
 }
 
-fn build_reducer(
+pub(crate) fn build_reducer(
     config: &ProvConfigWire,
     provider: Option<&str>,
     mode: Option<&str>,
@@ -847,9 +847,33 @@ fn build_reducer(
             }
             Ok(provcore::ProviderMode::codex(core_config))
         }
-        ("claude-stream-json", Some(mode)) | ("codex-app-server", Some(mode)) => {
-            Err(format!("unsupported provSpawn mode: {mode}"))
+        ("acp-jsonrpc" | "cursor-stream-json" | "opencode-stream", None | Some("reducer")) => {
+            macro_rules! reducer {
+                ($kind:ident, $config:ident) => {{
+                    let mut options = provcore::$config::default();
+                    if let Some(ms) = config.flush_interval_ms {
+                        options.flush_interval_ms = ms;
+                    }
+                    if let Some(cap) = config.batch_byte_cap {
+                        options.batch_byte_cap = cap;
+                    }
+                    if let Some(cap) = config.batch_event_cap {
+                        options.batch_event_cap = cap;
+                    }
+                    Ok(provcore::ProviderMode::$kind(options))
+                }};
+            }
+            match provider {
+                "acp-jsonrpc" => reducer!(acp, AcpReducerConfig),
+                "cursor-stream-json" => reducer!(cursor, CursorReducerConfig),
+                _ => reducer!(opencode, OpenCodeReducerConfig),
+            }
         }
+        (
+            "claude-stream-json" | "codex-app-server" | "acp-jsonrpc" | "cursor-stream-json"
+            | "opencode-stream",
+            Some(mode),
+        ) => Err(format!("unsupported provSpawn mode: {mode}")),
         _ => Err(format!("unsupported provSpawn provider: {provider}")),
     }
 }

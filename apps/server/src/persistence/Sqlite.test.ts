@@ -55,18 +55,50 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
         rows.map((row) => [row.migration_id, row.name] as const),
         migrationManifest,
       );
+      const [writerCache] = yield* sql<{ readonly cache_size: number }>`PRAGMA cache_size`;
+      assert.equal(writerCache?.cache_size, -16000);
+      const [readerTempStore] = yield* sql<{ readonly temp_store: number }>`PRAGMA temp_store`.pipe(
+        NodeSqliteClient.readOnly,
+      );
+      const [readerCache] = yield* sql<{ readonly cache_size: number }>`PRAGMA cache_size`.pipe(
+        NodeSqliteClient.readOnly,
+      );
+      const [readerMmap] = yield* sql<{ readonly mmap_size: number }>`PRAGMA mmap_size`.pipe(
+        NodeSqliteClient.readOnly,
+      );
+      assert.equal(readerTempStore?.temp_store, 2);
+      assert.equal(readerCache?.cache_size, -8000);
+      assert.equal(readerMmap?.mmap_size, 0);
     }).pipe(
       Effect.provide(
         SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer)),
       ),
     );
-    assert.deepInclude(workerData.slice(startedBefore), {
+    const started = workerData.slice(startedBefore) as Array<Record<string, unknown>>;
+    const writer = started.find((entry) => entry.readOnly === false);
+    assert.isDefined(writer);
+    assert.deepInclude(writer!, {
       filename: dbPath,
       readOnly: false,
       requireWal: false,
       allowExtension: false,
       prepareCacheSize: 200,
     });
+    assert.instanceOf(writer!.received, Int32Array);
+    assert.instanceOf((writer!.received as Int32Array).buffer, SharedArrayBuffer);
+    assert.equal((writer!.received as Int32Array).buffer.byteLength, 4);
+
+    const reader = started.find((entry) => entry.readOnly === true);
+    assert.isDefined(reader);
+    assert.deepEqual(reader!.pragmas, [
+      "PRAGMA temp_store = MEMORY;",
+      "PRAGMA cache_size = -8000;",
+      "PRAGMA mmap_size = 0;",
+    ]);
+
+    const checkpointer = started.find((entry) => entry.frames !== undefined);
+    assert.isDefined(checkpointer);
+    assert.equal(checkpointer!.journalSizeLimitBytes, 128 * 1024 * 1024);
   }).pipe(
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true }))),
   );

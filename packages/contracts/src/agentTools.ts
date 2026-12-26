@@ -63,6 +63,8 @@ export const McpStdioTransport = Schema.Struct({
   command: TrimmedNonEmptyString,
   args: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   env: Schema.Array(McpServerVariable).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Opt-in: pool one stateless stdio MCP server process across threads via McpGateway. */
+  shared: Schema.optionalKey(Schema.Boolean),
 });
 export type McpStdioTransport = typeof McpStdioTransport.Type;
 

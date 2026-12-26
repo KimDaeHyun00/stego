@@ -26,6 +26,7 @@ import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vite-plus/test";
 
+import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
@@ -47,19 +48,24 @@ import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 
-const makePressureDetails = (
-  overrides: Partial<HostPressureDetails> = {},
-): HostPressureDetails => ({
-  hold: false,
-  reason: null,
-  freeBytes: 8 * 1024 ** 3,
-  totalBytes: 32 * 1024 ** 3,
-  freeRatio: 0.25,
-  heapUsedBytes: 128 * 1024 ** 2,
-  rssBytes: 256 * 1024 ** 2,
-  cpuBusyRatio: 0.15,
-  ...overrides,
-});
+const makePressureDetails = (overrides: Partial<HostPressureDetails> = {}): HostPressureDetails => {
+  const memoryHold = overrides.memoryHold ?? false;
+  const cpuHold = overrides.cpuHold ?? false;
+  const hold = overrides.hold ?? (memoryHold || cpuHold);
+  return {
+    reason: null,
+    freeBytes: 8 * 1024 ** 3,
+    totalBytes: 32 * 1024 ** 3,
+    freeRatio: 0.25,
+    heapUsedBytes: 128 * 1024 ** 2,
+    rssBytes: 256 * 1024 ** 2,
+    cpuBusyRatio: 0.15,
+    ...overrides,
+    hold,
+    memoryHold,
+    cpuHold,
+  };
+};
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const modelSelection = {
@@ -342,7 +348,7 @@ describe("MemoryPressureTrimmer", () => {
         const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
           pollIntervalMs: 1_000,
           periodicIdleIntervalMs: 5 * 60_000,
-          readPressureDetails: () => makePressureDetails({ hold: held }),
+          readPressureDetails: () => makePressureDetails({ memoryHold: held }),
           gc: null,
           notifyRecheck: () => undefined,
         }).pipe(
@@ -384,6 +390,193 @@ describe("MemoryPressureTrimmer", () => {
       }),
   );
 
+  it.effect(
+    "does not trigger memory_pressure trimming on a CPU >= 95% spike when memoryHold is false",
+    () =>
+      Effect.gen(function* () {
+        let memoryHold = false;
+        let cpuHold = false;
+        let cpuBusyRatio = 0.1;
+        const calls: Array<{ readonly aggressive: boolean }> = [];
+        let gcCount = 0;
+
+        const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
+          pollIntervalMs: 1_000,
+          periodicIdleIntervalMs: 5 * 60_000,
+          readPressureDetails: () =>
+            makePressureDetails({
+              hold: memoryHold || cpuHold,
+              memoryHold,
+              cpuHold,
+              cpuBusyRatio,
+              reason: cpuHold ? "CPU was 98.0% busy" : null,
+            }),
+          gc: () => {
+            gcCount += 1;
+          },
+          notifyRecheck: () => undefined,
+        }).pipe(
+          Layer.provide(
+            makeMockSessionManagerLayer((options) =>
+              Effect.sync(() => {
+                calls.push({ aggressive: options?.aggressive === true });
+                return { releasedSessions: 0, clearedSuggestions: 0, prunedSubscribers: 0 };
+              }),
+            ),
+          ),
+        );
+
+        yield* Effect.gen(function* () {
+          const trimmer = yield* MemoryPressureTrimmer.MemoryPressureTrimmer;
+
+          // CPU spike (98% busy) sets hold=true, cpuHold=true, memoryHold=false -> must NOT trim.
+          cpuHold = true;
+          cpuBusyRatio = 0.98;
+          yield* TestClock.adjust("10 seconds");
+          expect(calls).toEqual([]);
+          expect(gcCount).toBe(0);
+          expect(yield* trimmer.getLastReport).toBeNull();
+
+          // Real memory pressure (memoryHold=true) triggers aggressive trim immediately.
+          memoryHold = true;
+          yield* TestClock.adjust("1 second");
+          expect(calls).toEqual([{ aggressive: true }]);
+          expect(gcCount).toBe(1);
+          expect((yield* trimmer.getLastReport)?.reason).toBe("memory_pressure");
+        }).pipe(Effect.provide(trimmerLayer), Effect.scoped);
+      }),
+  );
+
+  it.effect(
+    "backs off polling from 5s to 30s when calm and idle, and returns to 5s immediately upon pressure",
+    () =>
+      Effect.gen(function* () {
+        let pressure = makePressureDetails();
+        let reads = 0;
+
+        const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
+          periodicIdleIntervalMs: 5 * 60_000,
+          readPressureDetails: () => {
+            reads += 1;
+            return pressure;
+          },
+          gc: null,
+          notifyRecheck: () => undefined,
+        }).pipe(Layer.provide(makeMockSessionManagerLayer()));
+
+        yield* Effect.gen(function* () {
+          // First 3 calm polls run at the 5s active interval (5s, 10s, 15s).
+          yield* TestClock.adjust("15 seconds");
+          expect(reads).toBe(3);
+
+          // Once backed off to 30s, the next 60s only wakes twice (45s, 75s) instead of 12 times.
+          yield* TestClock.adjust("60 seconds");
+          expect(reads).toBe(5);
+
+          // Pressure resets backoff immediately back to 5s on the next poll (105s -> 110s -> 115s).
+          pressure = makePressureDetails({ cpuHold: true, cpuBusyRatio: 0.97 });
+          yield* TestClock.adjust("30 seconds");
+          expect(reads).toBe(6);
+
+          yield* TestClock.adjust("10 seconds");
+          expect(reads).toBe(8);
+        }).pipe(Effect.provide(trimmerLayer), Effect.scoped);
+      }),
+  );
+
+  it.effect(
+    "isolates onBeforeTrim defects and synchronous throws so release and GC still complete",
+    () =>
+      Effect.gen(function* () {
+        const scenarios: ReadonlyArray<() => Effect.Effect<void>> = [
+          () => Effect.die(new Error("hook defect")),
+          () => {
+            throw new Error("hook sync throw");
+          },
+        ];
+
+        for (const scenario of scenarios) {
+          let releasedCalls = 0;
+          let gcCalls = 0;
+          let notifyCalls = 0;
+
+          const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
+            startMonitor: false,
+            readPressureDetails: () => makePressureDetails({ memoryHold: true }),
+            onBeforeTrim: () => scenario(),
+            gc: () => {
+              gcCalls += 1;
+            },
+            notifyRecheck: () => {
+              notifyCalls += 1;
+            },
+          }).pipe(
+            Layer.provide(
+              makeMockSessionManagerLayer(() =>
+                Effect.sync(() => {
+                  releasedCalls += 1;
+                  return { releasedSessions: 1, clearedSuggestions: 0, prunedSubscribers: 0 };
+                }),
+              ),
+            ),
+          );
+
+          const report = yield* Effect.gen(function* () {
+            const trimmer = yield* MemoryPressureTrimmer.MemoryPressureTrimmer;
+            return yield* trimmer.trimOnce({
+              reason: "memory_pressure",
+              aggressive: true,
+              force: true,
+            });
+          }).pipe(Effect.provide(trimmerLayer), Effect.scoped);
+
+          expect(report.executed).toBe(true);
+          expect(report.releasedSessions).toBe(1);
+          expect(report.gcRan).toBe(true);
+          expect(releasedCalls).toBe(1);
+          expect(gcCalls).toBe(1);
+          expect(notifyCalls).toBe(1);
+        }
+      }),
+  );
+
+  it.effect(
+    "strips launcher-injected --expose-gc from NODE_OPTIONS on initialization while preserving user options",
+    () =>
+      Effect.gen(function* () {
+        const fakeEnv: NodeJS.ProcessEnv = {
+          NODE_OPTIONS: "--max-old-space-size=4096 --expose-gc",
+          STEGO_LAUNCHER_STRIP_EXPOSE_GC: "1",
+        };
+
+        const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
+          startMonitor: false,
+        }).pipe(Layer.provide(makeMockSessionManagerLayer()));
+
+        yield* Effect.void.pipe(
+          Effect.provide(trimmerLayer),
+          Effect.provideService(HostProcess.Environment, fakeEnv),
+          Effect.scoped,
+        );
+
+        expect(fakeEnv.NODE_OPTIONS).toBe("--max-old-space-size=4096");
+        expect(fakeEnv.STEGO_LAUNCHER_STRIP_EXPOSE_GC).toBeUndefined();
+
+        // When --expose-gc was the only NODE_OPTIONS entry, remove NODE_OPTIONS cleanly.
+        const onlyExposeGcEnv: NodeJS.ProcessEnv = {
+          NODE_OPTIONS: "--expose-gc",
+          STEGO_LAUNCHER_STRIP_EXPOSE_GC: "1",
+        };
+        yield* Effect.void.pipe(
+          Effect.provide(trimmerLayer),
+          Effect.provideService(HostProcess.Environment, onlyExposeGcEnv),
+          Effect.scoped,
+        );
+        expect(onlyExposeGcEnv.NODE_OPTIONS).toBeUndefined();
+        expect(onlyExposeGcEnv.STEGO_LAUNCHER_STRIP_EXPOSE_GC).toBeUndefined();
+      }),
+  );
+
   it.effect("provides the default MemoryPressureTrimmer.layer cleanly", () =>
     Effect.gen(function* () {
       const trimmer = yield* MemoryPressureTrimmer.MemoryPressureTrimmer;
@@ -408,7 +601,7 @@ describe("MemoryPressureTrimmer", () => {
         const baseLayer = makeRealSessionManagerLayer(eventQueuesRef);
         const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
           startMonitor: false,
-          readPressureDetails: () => makePressureDetails({ hold: true }),
+          readPressureDetails: () => makePressureDetails({ memoryHold: true }),
           gc: () => undefined,
           readPauseNowMs: () => 10,
           notifyRecheck: () => undefined,
@@ -646,6 +839,49 @@ describe("MemoryPressureTrimmer", () => {
           });
           assert.equal(finalReport.releasedSessions, 1);
           assert.isFalse(yield* manager.isLive(busySessionId));
+        }).pipe(Effect.provide(trimmerLayer), Effect.scoped);
+      }),
+  );
+
+  it.effect(
+    "runs dynamically registered before-trim hooks in isolation and unregisters cleanly",
+    () =>
+      Effect.gen(function* () {
+        const events: Array<string> = [];
+        const trimmerLayer = MemoryPressureTrimmer.layerWithOptions({
+          startMonitor: false,
+          gc: () => {
+            events.push("gc");
+          },
+          notifyRecheck: () => undefined,
+          onBeforeTrim: ({ aggressive }) =>
+            Effect.sync(() => {
+              events.push(`static:${aggressive}`);
+            }),
+        }).pipe(Layer.provide(makeMockSessionManagerLayer()));
+
+        yield* Effect.gen(function* () {
+          const trimmer = yield* MemoryPressureTrimmer.MemoryPressureTrimmer;
+          const unregisterFailing = yield* trimmer.registerBeforeTrimHook("failing", () =>
+            Effect.die("boom"),
+          );
+          const unregisterOk = yield* trimmer.registerBeforeTrimHook(
+            "server-browser",
+            ({ reason }) =>
+              Effect.sync(() => {
+                events.push(`dynamic:${reason}`);
+              }),
+          );
+
+          yield* trimmer.trimOnce({ reason: "memory_pressure", aggressive: true, force: true });
+          expect(events).toEqual(["static:true", "dynamic:memory_pressure", "gc"]);
+
+          unregisterFailing();
+          unregisterOk();
+          events.length = 0;
+
+          yield* trimmer.trimOnce({ reason: "periodic_idle", aggressive: false, force: true });
+          expect(events).toEqual(["static:false", "gc"]);
         }).pipe(Effect.provide(trimmerLayer), Effect.scoped);
       }),
   );

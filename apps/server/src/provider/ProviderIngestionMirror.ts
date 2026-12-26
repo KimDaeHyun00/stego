@@ -12,6 +12,7 @@ import type { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as PooldClient from "../pool/PooldClient.ts";
+import { supportsProvcoreReducer } from "./provcoreCapabilities.ts";
 
 const BATCH_QUEUE_CAPACITY = 8;
 const TEXT_STREAMS = new Set(["agent", "plan", "reasoningSummary", "reasoningContent"]);
@@ -335,7 +336,7 @@ export const layer = Layer.effect(
         const daemonSessionId = `codex-mirror-${input.providerSessionId}-${nextDaemonSession++}`;
         const opened = yield* Effect.gen(function* () {
           const capabilities = yield* poold.capabilities;
-          if (!capabilities.includes("provcore")) return false;
+          if (!supportsProvcoreReducer(capabilities, "codex-app-server")) return false;
           yield* poold.provOpen({
             sessionId: daemonSessionId,
             provider: "codex-app-server",

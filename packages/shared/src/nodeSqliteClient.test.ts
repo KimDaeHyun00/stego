@@ -17,10 +17,14 @@ import * as TestClock from "effect/testing/TestClock";
 import type * as Tracer from "effect/Tracer";
 import { vi } from "vite-plus/test";
 
+import * as HostProcess from "./HostProcess.ts";
 import * as SqliteClient from "./nodeSqliteClient.ts";
 
 const startedWorkers = vi.hoisted((): Array<NodeWorkerThreads.Worker> => []);
 const workerExits = vi.hoisted(() => new WeakMap<NodeWorkerThreads.Worker, Promise<void>>());
+const workerDataByWorker = vi.hoisted(
+  () => new WeakMap<NodeWorkerThreads.Worker, Record<string, unknown> | undefined>(),
+);
 const silentWorkers = vi.hoisted(() => ({ on: false, readyOnTerminate: false }));
 const failingWorkers = vi.hoisted(() => ({ message: undefined as string | undefined }));
 const checkpointWorkers = vi.hoisted((): Array<NodeWorkerThreads.Worker> => []);
@@ -38,6 +42,7 @@ vi.mock("node:worker_threads", async (importOriginal) => {
       );
       startedWorkers.push(this);
       workerExits.set(this, new Promise((resolve) => this.once("exit", () => resolve())));
+      workerDataByWorker.set(this, args[1]?.workerData as Record<string, unknown> | undefined);
       if (args[1]?.workerData?.frames !== undefined) checkpointWorkers.push(this);
     }
     override terminate() {
@@ -729,4 +734,410 @@ it.effect("keeps writes moving while an outside reader pins the WAL, then trims 
       assert.deepEqual(yield* sql`SELECT COUNT(*) FROM blobs`.values, [[23]]);
     }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("applies reader PRAGMAs and forces mmap_size = 0 on Windows", () =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [tempStore] = yield* sql<{ readonly temp_store: number }>`PRAGMA temp_store`.pipe(
+        SqliteClient.readOnly,
+      );
+      const [cacheSize] = yield* sql<{ readonly cache_size: number }>`PRAGMA cache_size`.pipe(
+        SqliteClient.readOnly,
+      );
+      const [mmapSize] = yield* sql<{ readonly mmap_size: number }>`PRAGMA mmap_size`.pipe(
+        SqliteClient.readOnly,
+      );
+      assert.equal(tempStore?.temp_store, 2);
+      assert.equal(cacheSize?.cache_size, -8000);
+      assert.equal(mmapSize?.mmap_size, 0);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename, readerWorker: true })));
+
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const [mmapSize] = yield* sql<{ readonly mmap_size: number }>`PRAGMA mmap_size`.pipe(
+        SqliteClient.readOnly,
+      );
+      const [cacheSize] = yield* sql<{ readonly cache_size: number }>`PRAGMA cache_size`.pipe(
+        SqliteClient.readOnly,
+      );
+      assert.equal(cacheSize?.cache_size, -4000);
+      assert.equal(mmapSize?.mmap_size, 0);
+    }).pipe(
+      Effect.provide(
+        SqliteClient.layer({
+          filename,
+          readerWorker: true,
+          readerPragmas: [
+            "PRAGMA temp_store = MEMORY;",
+            "PRAGMA cache_size = -4000;",
+            "PRAGMA mmap_size = 67108864;",
+          ],
+        }),
+      ),
+      Effect.provideService(HostProcess.Platform, "win32"),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reuses one SharedArrayBuffer(4) per worker slot without per-query allocations", () =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`SELECT 1`.pipe(SqliteClient.readOnly);
+      const nonCheckpoint = startedWorkers.filter(
+        (candidate) => !checkpointWorkers.includes(candidate),
+      );
+      const reader = nonCheckpoint.at(-1)!;
+      const writer = nonCheckpoint.at(-2)!;
+      for (const worker of [writer, reader]) {
+        const data = workerDataByWorker.get(worker);
+        assert.instanceOf(data?.received, Int32Array);
+        const received = data?.received as Int32Array;
+        assert.instanceOf(received.buffer, SharedArrayBuffer);
+        assert.equal(received.buffer.byteLength, 4);
+      }
+
+      using readerMessages = vi.spyOn(reader, "postMessage");
+      using writerMessages = vi.spyOn(writer, "postMessage");
+      for (let i = 0; i < 5; i++) {
+        yield* sql`SELECT ${i} AS n`.pipe(SqliteClient.readOnly);
+        yield* sql`UPDATE counters SET value = ${i} WHERE id = 1`;
+      }
+      assert.isAtLeast(readerMessages.mock.calls.length, 5);
+      assert.isAtLeast(writerMessages.mock.calls.length, 5);
+      for (const [message] of [...readerMessages.mock.calls, ...writerMessages.mock.calls]) {
+        assert.notProperty(message as Record<string, unknown>, "received");
+      }
+    }).pipe(
+      Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readerWorker: true })),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "runs PRAGMA shrink_memory once after 30s idle without repeating until new activity",
+  () =>
+    Effect.gen(function* () {
+      const { filename } = yield* makeTempDatabase;
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`SELECT value FROM counters WHERE id = 1`.pipe(SqliteClient.readOnly);
+        const nonCheckpoint = startedWorkers.filter(
+          (candidate) => !checkpointWorkers.includes(candidate),
+        );
+        const reader = nonCheckpoint.at(-1)!;
+        const writer = nonCheckpoint.at(-2)!;
+        using writerMessages = vi.spyOn(writer, "postMessage");
+        using readerMessages = vi.spyOn(reader, "postMessage");
+        const countShrinks = (spy: {
+          readonly mock: { readonly calls: ReadonlyArray<ReadonlyArray<unknown>> };
+        }) =>
+          spy.mock.calls.filter(
+            ([payload]) =>
+              typeof payload === "object" &&
+              payload !== null &&
+              (payload as { type?: unknown }).type === "shrink_memory",
+          ).length;
+
+        yield* sql`UPDATE counters SET value = 1 WHERE id = 1`;
+        yield* sql`SELECT value FROM counters WHERE id = 1`.pipe(SqliteClient.readOnly);
+
+        yield* TestClock.adjust("29 seconds");
+        assert.equal(countShrinks(writerMessages), 0);
+        assert.equal(countShrinks(readerMessages), 0);
+
+        yield* TestClock.adjust("1 second");
+        yield* eventLoopTurn;
+        assert.equal(countShrinks(writerMessages), 1);
+        assert.equal(countShrinks(readerMessages), 1);
+
+        // No duplicate shrink_memory while staying idle.
+        yield* TestClock.adjust("2 minutes");
+        yield* eventLoopTurn;
+        assert.equal(countShrinks(writerMessages), 1);
+        assert.equal(countShrinks(readerMessages), 1);
+
+        // New activity re-arms the 30s idle shrink once.
+        yield* sql`UPDATE counters SET value = 2 WHERE id = 1`;
+        yield* sql`SELECT value FROM counters WHERE id = 1`.pipe(SqliteClient.readOnly);
+        yield* TestClock.adjust("30 seconds");
+        yield* eventLoopTurn;
+        assert.equal(countShrinks(writerMessages), 2);
+        assert.equal(countShrinks(readerMessages), 2);
+      }).pipe(
+        Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readerWorker: true })),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "scales down excess idle readers after 60s while keeping minWarmReaders = 1 warm and respawning on demand",
+  () =>
+    withReaderClient((sql) =>
+      Effect.gen(function* () {
+        const beforeStart = startedWorkers.length;
+        const openHolders = (count: number) =>
+          Effect.forEach(Array.from({ length: count }), () =>
+            Effect.gen(function* () {
+              const held = yield* Deferred.make<void>();
+              const release = yield* Deferred.make<void>();
+              const fiber = yield* sql
+                .withTransaction(
+                  countEntries(sql).pipe(
+                    Effect.andThen(Deferred.succeed(held, undefined)),
+                    Effect.andThen(Deferred.await(release)),
+                  ),
+                )
+                .pipe(SqliteClient.readOnly, Effect.forkChild);
+              yield* Deferred.await(held);
+              return { fiber, release };
+            }),
+          );
+
+        const holders = yield* openHolders(3);
+        const poolWorkers = startedWorkers.slice(beforeStart);
+        assert.lengthOf(poolWorkers, 3);
+        const [warmReader, excessReader1, excessReader2] = poolWorkers as [
+          NodeWorkerThreads.Worker,
+          NodeWorkerThreads.Worker,
+          NodeWorkerThreads.Worker,
+        ];
+        const excess1Received = workerDataByWorker.get(excessReader1)?.received;
+        assert.instanceOf(excess1Received, Int32Array);
+        const excess1Buffer = (excess1Received as Int32Array).buffer;
+
+        // Release slot 0 and slot 2 while keeping slot 1 inside an open transaction.
+        yield* Deferred.succeed(holders[0]!.release, undefined);
+        yield* Deferred.succeed(holders[2]!.release, undefined);
+        yield* Fiber.join(holders[0]!.fiber);
+        yield* Fiber.join(holders[2]!.fiber);
+
+        // After 60s: slot 2 closes, slot 0 stays warm, slot 1 stays alive because of its open transaction.
+        yield* TestClock.adjust("60 seconds");
+        yield* Effect.promise(() => workerExits.get(excessReader2)!);
+        const startedAfterFirstScaleDown = startedWorkers.length;
+
+        // Slot 1's open transaction still finishes cleanly and closes 60s after it ends.
+        yield* Deferred.succeed(holders[1]!.release, undefined);
+        yield* Fiber.join(holders[1]!.fiber);
+        yield* TestClock.adjust("60 seconds");
+        yield* Effect.promise(() => workerExits.get(excessReader1)!);
+
+        // Warm reader (slot 0) serves a read without spawning any new worker.
+        assert.equal(yield* countEntries(sql).pipe(SqliteClient.readOnly), 1);
+        assert.equal(startedWorkers.length, startedAfterFirstScaleDown);
+
+        // Another burst of 3 concurrent reads respawns the retired excess readers and reuses slot SAB.
+        const secondBurst = yield* openHolders(3);
+        assert.equal(startedWorkers.length, startedAfterFirstScaleDown + 2);
+        const respawnedExcess1 = startedWorkers[startedAfterFirstScaleDown]!;
+        const respawnedReceived = workerDataByWorker.get(respawnedExcess1)?.received;
+        assert.instanceOf(respawnedReceived, Int32Array);
+        assert.strictEqual((respawnedReceived as Int32Array).buffer, excess1Buffer);
+        for (const holder of secondBurst) {
+          yield* Deferred.succeed(holder.release, undefined);
+          yield* Fiber.join(holder.fiber);
+        }
+        // Keep reference to warmReader to prove it never exited before scope teardown.
+        assert.isDefined(warmReader);
+      }),
+    ),
+);
+
+it.effect("shrinkMemory immediately retires idle excess readers and shrinks active workers", () =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const beforeReaders = startedWorkers.length;
+      const holders = yield* Effect.forEach([0, 1, 2], () =>
+        Effect.gen(function* () {
+          const held = yield* Deferred.make<void>();
+          const release = yield* Deferred.make<void>();
+          const fiber = yield* sql
+            .withTransaction(
+              sql`SELECT value FROM counters WHERE id = 1`.pipe(
+                Effect.andThen(Deferred.succeed(held, undefined)),
+                Effect.andThen(Deferred.await(release)),
+              ),
+            )
+            .pipe(SqliteClient.readOnly, Effect.forkChild);
+          yield* Deferred.await(held);
+          return { fiber, release };
+        }),
+      );
+      for (const holder of holders) {
+        yield* Deferred.succeed(holder.release, undefined);
+        yield* Fiber.join(holder.fiber);
+      }
+      const readerWorkers = startedWorkers.slice(beforeReaders);
+      assert.lengthOf(readerWorkers, 3);
+      const [warmReader, excess1, excess2] = readerWorkers as [
+        NodeWorkerThreads.Worker,
+        NodeWorkerThreads.Worker,
+        NodeWorkerThreads.Worker,
+      ];
+      const writer = startedWorkers
+        .filter((candidate) => !checkpointWorkers.includes(candidate))
+        .at(-4)!;
+      const checkpointer = checkpointWorkers.at(-1)!;
+      using writerSpy = vi.spyOn(writer, "postMessage");
+      using warmReaderSpy = vi.spyOn(warmReader, "postMessage");
+      using checkpointSpy = vi.spyOn(checkpointer, "postMessage");
+
+      yield* SqliteClient.shrinkMemory();
+      yield* Effect.promise(() =>
+        Promise.all([workerExits.get(excess1)!, workerExits.get(excess2)!]),
+      );
+      const hasShrink = (spy: {
+        readonly mock: { readonly calls: ReadonlyArray<ReadonlyArray<unknown>> };
+      }) =>
+        spy.mock.calls.some(
+          ([payload]) =>
+            typeof payload === "object" &&
+            payload !== null &&
+            (payload as { type?: unknown }).type === "shrink_memory",
+        );
+      assert.isTrue(hasShrink(writerSpy));
+      assert.isTrue(hasShrink(warmReaderSpy));
+      assert.isTrue(hasShrink(checkpointSpy));
+
+      // Warm reader still serves reads without spawning a new worker.
+      const beforeWarmRead = startedWorkers.length;
+      assert.deepEqual(
+        yield* sql`SELECT value FROM counters WHERE id = 1`.pipe(SqliteClient.readOnly),
+        [{ value: 0 }],
+      );
+      assert.equal(startedWorkers.length, beforeWarmRead);
+
+      // Aggressive shrinkMemory also retires the warm reader, which respawns on the next read.
+      yield* SqliteClient.shrinkMemory({ aggressive: true });
+      yield* Effect.promise(() => workerExits.get(warmReader)!);
+      assert.deepEqual(
+        yield* sql`SELECT value FROM counters WHERE id = 1`.pipe(SqliteClient.readOnly),
+        [{ value: 0 }],
+      );
+      assert.equal(startedWorkers.length, beforeWarmRead + 1);
+    }).pipe(
+      Effect.provide(SqliteClient.layer({ filename, writerWorker: true, readerWorker: true })),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "checkpointWorker applies journal_size_limit and performs non-blocking idle TRUNCATE above threshold",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-truncate-wal-" });
+      const filename = path.join(directory, "state.sqlite");
+      const outside = yield* Effect.acquireRelease(
+        Effect.sync(() => new NodeSqlite.DatabaseSync(filename)),
+        (db) =>
+          Effect.sync(() => {
+            if (db.isTransaction) db.exec("COMMIT");
+            db.close();
+          }),
+      );
+      outside.exec("PRAGMA journal_mode = WAL; CREATE TABLE blobs(data BLOB NOT NULL)");
+      const walSize = fs.stat(`${filename}-wal`).pipe(
+        Effect.map((info) => Number(info.size)),
+        Effect.orElseSucceed(() => 0),
+      );
+      const threshold = 512 * 1024;
+      const payload = new Uint8Array(512 * 1024).fill(9);
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const checkpointer = checkpointWorkers.at(-1)!;
+        assert.equal(
+          workerDataByWorker.get(checkpointer)?.journalSizeLimitBytes,
+          128 * 1024 * 1024,
+        );
+
+        const nextChecked = (
+          predicate: (msg: { log?: number; checkpointed?: number; truncated?: boolean }) => boolean,
+        ) =>
+          Effect.callback<{ log?: number; checkpointed?: number; truncated?: boolean }>(
+            (resume) => {
+              const onMessage = (message: {
+                type?: unknown;
+                log?: number;
+                checkpointed?: number;
+                truncated?: boolean;
+              }) => {
+                if (message?.type === "checked" && predicate(message)) {
+                  resume(Effect.succeed(message));
+                }
+              };
+              checkpointer.on("message", onMessage);
+              checkpointer.ref();
+              return Effect.sync(() => {
+                checkpointer.off("message", onMessage);
+                checkpointer.unref();
+              });
+            },
+          );
+
+        // Pin the WAL with an active reader; idle TRUNCATE must yield immediately (busy_timeout = 0)
+        // instead of stalling for 5 seconds.
+        yield* sql`INSERT INTO blobs VALUES (${payload})`;
+        outside.exec("BEGIN");
+        outside.prepare("SELECT COUNT(*) FROM blobs").get();
+        const pinnedCheck = nextChecked((msg) => msg.truncated === false);
+        yield* sql`INSERT INTO blobs VALUES (${payload})`;
+        yield* sql`INSERT INTO blobs VALUES (${payload})`;
+        assert.isAbove(yield* walSize, threshold);
+        const pinnedResult = yield* pinnedCheck;
+        assert.isFalse(pinnedResult.truncated);
+
+        // Once the reader releases the WAL, the next idle checkpoint truncates the WAL to 0 bytes.
+        outside.exec("COMMIT");
+        const truncatedCheck = nextChecked((msg) => msg.truncated === true);
+        yield* sql`DELETE FROM blobs WHERE rowid = 1`;
+        const truncatedResult = yield* truncatedCheck;
+        assert.isTrue(truncatedResult.truncated);
+        assert.equal(yield* walSize, 0);
+      }).pipe(
+        Effect.provide(
+          SqliteClient.layer({
+            filename,
+            writerWorker: true,
+            truncateWalThresholdBytes: threshold,
+          }),
+        ),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([false, true])(
+  "consumes all rows for PRAGMA incremental_vacuum(64) so one call frees 64 pages (writerWorker=%s)",
+  (writerWorker) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sqlite-inc-vac-" });
+      const filename = writerWorker ? path.join(directory, "state.sqlite") : ":memory:";
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`PRAGMA auto_vacuum = INCREMENTAL`;
+        yield* sql`CREATE TABLE waste(data BLOB NOT NULL)`;
+        yield* sql`INSERT INTO waste VALUES (zeroblob(1048576))`;
+        yield* sql`DROP TABLE waste`;
+        const [beforeRow] = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
+        const before = beforeRow?.freelist_count ?? 0;
+        assert.isAtLeast(before, 128);
+
+        const rows = yield* sql.unsafe("PRAGMA incremental_vacuum(64)").values;
+        const [afterRow] = yield* sql<{ readonly freelist_count: number }>`PRAGMA freelist_count`;
+        const after = afterRow?.freelist_count ?? 0;
+        assert.equal(rows.length, 64);
+        assert.equal(before - after, 64);
+      }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

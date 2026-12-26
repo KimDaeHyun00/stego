@@ -2,7 +2,12 @@ import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -45,6 +50,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as SharedStdioMcpPool from "../mcp/SharedStdioMcpPool.ts";
 import * as MemoryPressureTrimmer from "./MemoryPressureTrimmer.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryService.ts";
@@ -80,7 +86,10 @@ import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotLookAroundService from "../bots/BotLookAroundService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
+import { isCodexSharedAppServerPrewarmer } from "./Adapters/CodexAdapterV2.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 
 export const layerEventInfrastructure = Layer.mergeAll(
@@ -180,8 +189,123 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
   ),
 );
 
-const layerMemoryPressureTrimmerProvided = MemoryPressureTrimmer.layer.pipe(
-  Layer.provide(layerProviderSessionManagerProvided),
+interface MemoryPressureBeforeTrimEntry {
+  readonly name: string;
+  readonly run: NonNullable<MemoryPressureTrimmer.MemoryPressureTrimmerOptions["onBeforeTrim"]>;
+}
+
+const composeMemoryPressureBeforeTrimHooks = (
+  hooks: ReadonlyArray<MemoryPressureBeforeTrimEntry>,
+): NonNullable<MemoryPressureTrimmer.MemoryPressureTrimmerOptions["onBeforeTrim"]> =>
+  Effect.fn("RuntimeLayer.memoryPressureBeforeTrim")(function* (input) {
+    for (const hook of hooks) {
+      yield* Effect.suspend(() => hook.run(input)).pipe(
+        Effect.catchCauseIf(
+          (cause) => !Cause.hasInterruptsOnly(cause),
+          (cause) =>
+            Effect.logWarning("orchestration-v2.memory-pressure-trimmer.before-hook-failed", {
+              hook: hook.name,
+              reason: input.reason,
+              cause,
+            }),
+        ),
+      );
+    }
+  });
+
+const layerProjectMemoryServiceProvided = ProjectMemoryService.layer;
+
+// Central memory-pressure trim hub: drains SQLite caches, project memory LRU, prewarmed Codex,
+// and inactive terminal histories before GC. Subsystems above runtime attach via registerBeforeTrimHook.
+const layerMemoryPressureTrimmerProvided = Layer.unwrap(
+  Effect.gen(function* () {
+    const hooks: Array<MemoryPressureBeforeTrimEntry> = [];
+    const sqlOption = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isSome(sqlOption)) {
+      const sql = sqlOption.value;
+      hooks.push({
+        name: "sqlite",
+        run: ({ aggressive }) =>
+          NodeSqliteClient.shrinkMemory({ aggressive }).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+          ),
+      });
+    }
+    const projectMemoryOption = yield* Effect.serviceOption(
+      ProjectMemoryService.ProjectMemoryService,
+    );
+    if (Option.isSome(projectMemoryOption)) {
+      const projectMemory = projectMemoryOption.value;
+      hooks.push({
+        name: "project-memory",
+        run: () => projectMemory.trimCache,
+      });
+    }
+    const pool = yield* Effect.serviceOption(SharedStdioMcpPool.SharedStdioMcpPool);
+    if (Option.isSome(pool)) {
+      hooks.push({ name: "shared-stdio-mcp", run: () => pool.value.trimIdle });
+    }
+    const terminalManagerOption = yield* Effect.serviceOption(TerminalManager.TerminalManager);
+    const reapIdle = Option.getOrUndefined(terminalManagerOption)?.reapIdlePtys;
+    if (reapIdle !== undefined) {
+      hooks.push({
+        name: "idle-terminals",
+        run: ({ aggressive }) =>
+          aggressive ? reapIdle({ minIdleMs: 5 * 60_000 }).pipe(Effect.asVoid) : Effect.void,
+      });
+    }
+    if (
+      Option.isSome(terminalManagerOption) &&
+      terminalManagerOption.value.trimInactiveHistory !== undefined
+    ) {
+      const trimInactiveHistory = terminalManagerOption.value.trimInactiveHistory;
+      hooks.push({
+        name: "terminal-manager",
+        run: () => trimInactiveHistory(),
+      });
+    }
+    const adapterRegistryOption = yield* Effect.serviceOption(
+      ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    );
+    if (Option.isSome(adapterRegistryOption)) {
+      const adapterRegistry = adapterRegistryOption.value;
+      hooks.push({
+        name: "codex-prewarm",
+        run: ({ aggressive }) =>
+          aggressive
+            ? adapterRegistry.list().pipe(
+                Effect.flatMap((instanceIds) =>
+                  Effect.forEach(
+                    instanceIds,
+                    (instanceId) =>
+                      adapterRegistry.get(instanceId).pipe(
+                        Effect.flatMap((adapter) =>
+                          isCodexSharedAppServerPrewarmer(adapter)
+                            ? adapter.releasePrewarmedAppServer()
+                            : Effect.void,
+                        ),
+                        Effect.ignore,
+                      ),
+                    { discard: true },
+                  ),
+                ),
+                Effect.ignore,
+              )
+            : Effect.void,
+      });
+    }
+    return MemoryPressureTrimmer.layerWithOptions({
+      onBeforeTrim: composeMemoryPressureBeforeTrimHooks(hooks),
+    });
+  }),
+).pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      layerProviderSessionManagerProvided,
+      layerProjectMemoryServiceProvided,
+      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+    ),
+  ),
 );
 
 const layerProviderAuthServiceProvided = ProviderAuthService.layer.pipe(
@@ -210,6 +334,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerEventSink,
       IdAllocator.layer,
       BotTaskInputs.layer,
+      layerProjectMemoryServiceProvided,
       ProjectionStore.layer,
       layerProviderSessionManagerProvided,
       layerProviderAuthServiceProvided,
@@ -260,7 +385,13 @@ const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pip
   ),
 );
 const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
-  Layer.provide(Layer.merge(layerCheckpointCaptureServiceProvided, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerCheckpointCaptureServiceProvided,
+      ProjectionStore.layer,
+      layerProjectMemoryServiceProvided,
+    ),
+  ),
 );
 
 const layerOrchestratorProvided = Orchestrator.layer.pipe(
@@ -550,6 +681,7 @@ export const layerProduction = Layer.mergeAll(
     ),
   ),
   layerProviderContinuationWorkerProvided,
+  layerProjectMemoryServiceProvided,
   layerMemoryPressureTrimmerProvided,
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,

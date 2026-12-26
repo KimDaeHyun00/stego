@@ -420,6 +420,8 @@ export class ServerBrowser extends Context.Service<
 
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
 
+    readonly trimIdle?: () => Effect.Effect<void>;
+
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
 >()("stego/preview/ServerBrowser") {}
@@ -585,7 +587,7 @@ const READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]> = new 
 
 const AGENT_TAB_LIMIT = 8;
 const SERVER_TAB_LIMIT = 32;
-const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
+const AGENT_TAB_IDLE_MS = 10 * 60 * 1000;
 const IDLE_SWEEP_INTERVAL = "1 minute";
 
 const DOWNLOAD_LIMIT = 20;
@@ -4180,9 +4182,16 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
+  const trimIdle = () =>
+    Effect.promise(async () => {
+      closeIdleAgentTabs();
+      await contexts.trimIdleContexts();
+    });
+
   return ServerBrowser.of({
     attachViewer,
     clearProfile,
+    trimIdle,
     profileReporter,
     openDownload,
     answerFileChooser,

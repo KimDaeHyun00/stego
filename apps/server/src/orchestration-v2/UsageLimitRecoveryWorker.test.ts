@@ -298,15 +298,16 @@ it.effect("exhausted pooled recovery advances a cross-provider chain with a hand
 );
 
 it.effect(
-  "a pooled thread without usageLimitResetAt reports rpm cooldown and switches to a sibling",
+  "a no-reset failure switches to a sibling once and cannot cycle back after cooldown",
   () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(nowMs);
       const targetInstanceId = ProviderInstanceId.make("claudeAgent_work");
-      const thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
+      let thread: ProjectionStore.ProjectionLimitRecoveryCandidate = {
         ...failedThread(0, -HOUR_MS),
         usageLimitResetAt: null,
       };
+      const originalInstanceId = thread.latestRunProviderInstanceId!;
       const rpmReports = yield* Queue.unbounded<{
         readonly instanceId: ProviderInstanceId;
         readonly untilMs?: number;
@@ -318,7 +319,13 @@ it.effect(
       const dispatched = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
       const poolService = PoolService.PoolService.of({
         resolveInstance: () =>
-          Effect.succeed({ instanceId: targetInstanceId, reason: "policy" as const }),
+          Effect.succeed({
+            instanceId:
+              thread.providerInstanceId === originalInstanceId
+                ? targetInstanceId
+                : originalInstanceId,
+            reason: "policy" as const,
+          }),
         acquireTurn: () => Effect.void,
         releaseTurn: () => Effect.void,
         reportUsageLimit: (input) => Queue.offer(quotaReports, input).pipe(Effect.asVoid),
@@ -359,7 +366,6 @@ it.effect(
         ),
       );
       yield* Effect.gen(function* () {
-        yield* TestClock.adjust("5 seconds");
         const command = yield* Queue.take(dispatched);
         assert.equal(command.type, "message.dispatch");
         if (command.type !== "message.dispatch") return;
@@ -371,6 +377,18 @@ it.effect(
           instanceId: thread.latestRunProviderInstanceId!,
         });
         assert.equal(yield* Queue.size(quotaReports), 0);
+        thread = {
+          ...thread,
+          latestRunId: RunId.make("run:another-failure"),
+          providerInstanceId: targetInstanceId,
+          latestRunProviderInstanceId: targetInstanceId,
+          modelSelection: command.modelSelection!,
+          latestRunModelSelection: command.modelSelection!,
+          previousFailoverInstances: [originalInstanceId],
+        };
+        yield* TestClock.adjust("10 minutes");
+        assert.isTrue((yield* Queue.size(rpmReports)) > 0);
+        assert.equal(yield* Queue.size(dispatched), 0);
       }).pipe(Effect.provide(layer));
     }),
 );

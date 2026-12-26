@@ -776,6 +776,8 @@ function withoutStraySpacers(tokens: ReadonlyArray<SidebarRowToken>) {
 const NO_INTENT_PREFETCH = {
   onPointerEnter: undefined,
   onPointerLeave: undefined,
+  onFocus: undefined,
+  onBlur: undefined,
   onPointerDown: undefined,
 } as const;
 
@@ -1867,6 +1869,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
+              onFocus={intentPrefetch.onFocus}
+              onBlur={intentPrefetch.onBlur}
               onPointerDown={intentPrefetch.onPointerDown}
               onDoubleClick={handleDoubleClick}
               onKeyDown={handleKeyDown}
@@ -2057,6 +2061,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
+            onFocus={intentPrefetch.onFocus}
+            onBlur={intentPrefetch.onBlur}
             onPointerDown={intentPrefetch.onPointerDown}
             onDoubleClick={handleDoubleClick}
             onKeyDown={handleKeyDown}

@@ -21,8 +21,8 @@ const DEFAULT_MAX_CACHED_PROJECTS = 64;
 const DEFAULT_CACHE_TTL_MS = 60_000;
 const MAX_SCANNED_TASK_ROWS = 80;
 const MAX_MANUAL_LESSONS_PER_PROJECT = 32;
-const RECENCY_HALF_LIFE_DAYS = 14;
-const MIN_RELEVANCE_SCORE = 0.75;
+export const RECENCY_HALF_LIFE_DAYS = 14;
+export const MIN_RELEVANCE_SCORE = 0.75;
 const JACCARD_DUPLICATE_THRESHOLD = 0.78;
 const CONTAINMENT_DUPLICATE_THRESHOLD = 0.9;
 
@@ -287,18 +287,18 @@ interface ProjectCacheEntry {
   manualLessons: Array<GuardrailLesson>;
 }
 
-function normalizeText(text: string): string {
+export function normalizeText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function isMeaningfulRisk(risk: string | null | undefined): risk is string {
+export function isMeaningfulRisk(risk: string | null | undefined): risk is string {
   if (risk === null || risk === undefined) return false;
   const normalized = normalizeText(risk);
   if (normalized.length < 4) return false;
   return !TRIVIAL_RISK_VALUES.has(normalized.toLowerCase());
 }
 
-function isActionableFailure(failure: OrchestrationV2ProviderFailure): boolean {
+export function isActionableFailure(failure: OrchestrationV2ProviderFailure): boolean {
   if (failure.class === "usage_limit" || failure.class === "transport_error") {
     return false;
   }
@@ -382,7 +382,7 @@ function expandPathTokens(rawPath: string, target: Set<string>): void {
   }
 }
 
-function extractPathSet(text: string, explicitPaths?: ReadonlyArray<string>): Set<string> {
+export function extractPathSet(text: string, explicitPaths?: ReadonlyArray<string>): Set<string> {
   const paths = new Set<string>();
   if (explicitPaths !== undefined) {
     for (const candidate of explicitPaths) {
@@ -405,7 +405,7 @@ function stripKoreanParticle(token: string): string {
   return token;
 }
 
-function extractKeywords(text: string): Set<string> {
+export function extractKeywords(text: string): Set<string> {
   const tokens = new Set<string>();
   // Split camelCase and acronym boundaries before lowercasing so `BotDispatcher` yields both
   // `botdispatcher` and `bot`, `dispatcher`.
@@ -451,14 +451,14 @@ function extractKeywords(text: string): Set<string> {
   return tokens;
 }
 
-function canonicalSummaryKey(summary: string): string {
+export function canonicalSummaryKey(summary: string): string {
   return normalizeText(summary)
     .toLowerCase()
     .replace(/[^a-z0-9\uAC00-\uD7A3]+/g, " ")
     .trim();
 }
 
-function areSimilarSummaries(
+export function areSimilarSummaries(
   leftKey: string,
   leftKeywords: ReadonlySet<string>,
   rightKey: string,
@@ -480,7 +480,7 @@ function areSimilarSummaries(
   return false;
 }
 
-function truncateSummary(summary: string, maxChars: number): string {
+export function truncateSummary(summary: string, maxChars: number): string {
   if (summary.length <= maxChars) return summary;
   if (maxChars <= 3) return summary.slice(0, maxChars);
   const budget = maxChars - 3;
@@ -499,19 +499,19 @@ function parseTimestampMs(iso: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function tokenWeight(token: string): number {
+export function tokenWeight(token: string): number {
   if (/[\uAC00-\uD7A3]/.test(token)) return token.length >= 2 ? 1.2 : 0.8;
   if (token.length >= 5 || /\d/.test(token)) return 1.2;
   if (token.length >= 4) return 1.0;
   return 0.7;
 }
 
-function isStrongKeyword(token: string): boolean {
+export function isStrongKeyword(token: string): boolean {
   if (/[\uAC00-\uD7A3]/.test(token)) return token.length >= 2;
   return token.length >= 4 || /\d/.test(token);
 }
 
-function scorePathMatch(pathToken: string): number {
+export function scorePathMatch(pathToken: string): number {
   if (pathToken.includes("/")) return 3.0;
   if (pathToken.includes(".")) return 2.2;
   return 1.6;

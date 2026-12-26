@@ -17,10 +17,12 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -406,6 +408,72 @@ describe("IdleCompactionService", () => {
         yield* TestClock.adjust(9 * MINUTE_MS);
       }).pipe(Effect.provide(dependencies));
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-2"]);
+    }),
+  );
+
+  it.effect("records a pre-compaction project memory snapshot before dispatching /compact", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const base = records({ usedTokens: 250_000, cacheExpiresInMs: 10 * MINUTE_MS });
+      const data: OrchestrationV2ThreadProjection = {
+        ...base,
+        attempts: [],
+        nodes: [],
+        subagents: [],
+        providerSessions: [],
+        plans: [],
+        checkpointScopes: [],
+        checkpoints: [],
+        contextHandoffs: [],
+        visibleTurnItems: [],
+        updatedAt: at(),
+      };
+      const events: Array<string> = [];
+      const streamDone = yield* Deferred.make<void>();
+      const dependencies = Layer.mergeAll(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          streamDomainEvents: Stream.make({
+            id: EventId.make("completed-idle-snapshot"),
+            type: "run.updated" as const,
+            threadId,
+            runId,
+            occurredAt: at(),
+            payload: base.runs[0]!,
+          }).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              events.push(`dispatch:${command.commandId}`);
+              return { sequence: 1, storedEvents: [] };
+            }),
+        }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThread: () => Effect.succeed(data.thread),
+          getThreadRecords: () => Effect.succeed(data),
+        }),
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Effect.succeed({
+            ...DEFAULT_SERVER_SETTINGS,
+            idleCompaction: "beforeCacheExpires",
+          }),
+        }),
+        Layer.mock(ProjectMemoryService.ProjectMemoryService)({
+          recordPreCompactionSnapshot: (input) =>
+            Effect.sync(() => {
+              events.push(`snapshot:${input.trigger}:${input.runId}`);
+              return Option.none();
+            }),
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* IdleCompactionService.make;
+        yield* service.start();
+        yield* Deferred.await(streamDone);
+        yield* TestClock.adjust(9 * MINUTE_MS);
+      }).pipe(Effect.provide(dependencies));
+      expect(events).toEqual([
+        "snapshot:idle_compaction:run-1",
+        "dispatch:server:idle-compact:idle-thread:run-1",
+      ]);
     }),
   );
 });

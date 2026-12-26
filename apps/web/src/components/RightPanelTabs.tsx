@@ -5,6 +5,7 @@ import {
   preloadRightPanelSurface,
   preloadThreadPullRequestsPanel,
 } from "./chat/rightPanelSurfacePreload";
+import { prewarmDiffWorkerPool } from "./DiffWorkerPoolProvider";
 import { m, type MessageResolver } from "../i18n/messages";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import {
@@ -105,6 +106,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import { useBrowserDefaults } from "~/browser/browserDefaults";
+import { useBrowserWebviewHoverWake } from "~/browser/browserWebviewSleepLru";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@stego-dev/shared/favicon";
@@ -421,6 +423,7 @@ function RightPanelEmptyState(props: {
       shortcut: "D",
       available: props.diffAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
+      onPreload: prewarmDiffWorkerPool,
       onClick: props.onAddDiff,
     },
     {
@@ -1084,6 +1087,9 @@ function RightPanelTab(
         ? sideChatShell.title
         : formatSubagentDisplayTitle(sideChatShell.title);
   const sideChatState = sideChatTabState(sideChatShell);
+  const previewHoverWake = useBrowserWebviewHoverWake(audioRuntimeTabId, {
+    enabled: !props.active && surface.kind === "preview",
+  });
   const content = (
     <>
       <PanelTabCloseButton label={gt`Close ${{ title }}`} onClick={() => onClose(surface)}>
@@ -1167,9 +1173,25 @@ function RightPanelTab(
                   : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]) }}`
               }
               onPointerEnter={
-                props.active ? undefined : () => preloadRightPanelSurface(surface.kind)
+                props.active
+                  ? undefined
+                  : () => {
+                      if (surface.kind === "diff") prewarmDiffWorkerPool();
+                      previewHoverWake.onPointerEnter();
+                      preloadRightPanelSurface(surface.kind);
+                    }
               }
-              onFocus={props.active ? undefined : () => preloadRightPanelSurface(surface.kind)}
+              onPointerLeave={props.active ? undefined : previewHoverWake.onPointerLeave}
+              onFocus={
+                props.active
+                  ? undefined
+                  : () => {
+                      if (surface.kind === "diff") prewarmDiffWorkerPool();
+                      previewHoverWake.onFocus();
+                      preloadRightPanelSurface(surface.kind);
+                    }
+              }
+              onBlur={props.active ? undefined : previewHoverWake.onBlur}
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span className={cn("truncate", isPreviewFileSurface(surface) && "italic")}>
@@ -1333,6 +1355,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       shortcut: "D",
       available: props.diffAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
+      onPreload: prewarmDiffWorkerPool,
       onClick: props.onAddDiff,
     },
     {

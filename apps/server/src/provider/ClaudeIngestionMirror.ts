@@ -15,6 +15,7 @@ import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as PooldClient from "../pool/PooldClient.ts";
 import * as ClaudeSpawnedProcessProxy from "./ClaudeSpawnedProcessProxy.ts";
+import { supportsProvcoreReducer } from "./provcoreCapabilities.ts";
 
 const BATCH_QUEUE_CAPACITY = 8;
 const PROV_IN_BYTES_CAP = 64 * 1024;
@@ -259,7 +260,7 @@ export const layer = Layer.effect(
         const daemonSessionId = `claude-mirror-${input.providerSessionId}-${nextDaemonSession++}`;
         const opened = yield* Effect.gen(function* () {
           const capabilities = yield* poold.capabilities;
-          if (!capabilities.includes("provcore")) return false;
+          if (!supportsProvcoreReducer(capabilities, "claude-stream-json")) return false;
           yield* poold.provOpen({
             sessionId: daemonSessionId,
             provider: "claude-stream-json",

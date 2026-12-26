@@ -90,6 +90,31 @@ const runtimeSpawnArguments = (paths: ReturnType<typeof runtimePaths>) => ({
   args: ["serve"],
 });
 
+const LAUNCHER_STRIP_EXPOSE_GC_ENV = "STEGO_LAUNCHER_STRIP_EXPOSE_GC";
+const HAS_EXPOSE_GC_NODE_OPTION = /(?:^|\s)--expose[-_]gc(?:\s|$)/u;
+
+/**
+ * Single-executable runtimes pass CLI flags to the app rather than Node, so `--expose-gc` must
+ * travel via `NODE_OPTIONS`. The marker tells the server to strip our injected token on startup
+ * before spawning child agents, MCP servers, or terminals.
+ */
+export function buildServiceChildEnvironment(
+  baseEnvironment: Readonly<NodeJS.ProcessEnv>,
+  context: ServiceLauncherContext,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...baseEnvironment,
+    [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context),
+  };
+  const existingNodeOptions = env.NODE_OPTIONS?.trim() ?? "";
+  if (!HAS_EXPOSE_GC_NODE_OPTION.test(existingNodeOptions)) {
+    env.NODE_OPTIONS =
+      existingNodeOptions.length > 0 ? `${existingNodeOptions} --expose-gc` : "--expose-gc";
+    env[LAUNCHER_STRIP_EXPOSE_GC_ENV] = "1";
+  }
+  return env;
+}
+
 function isRegularFile(fd: number): boolean {
   try {
     return NodeFS.fstatSync(fd).isFile();
@@ -1315,7 +1340,7 @@ export class Launcher {
     const appendStdout = this.#output === undefined && isRegularFile(1);
     const appendStderr = this.#output === undefined && isRegularFile(2);
     const child = NodeChildProcess.spawn(spawnArguments.command, spawnArguments.args, {
-      env: { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) },
+      env: buildServiceChildEnvironment(this.#environment, context),
       stdio:
         this.#output === undefined
           ? ["inherit", appendStdout ? "pipe" : "inherit", appendStderr ? "pipe" : "inherit", "ipc"]

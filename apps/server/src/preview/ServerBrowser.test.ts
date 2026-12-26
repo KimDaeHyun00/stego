@@ -78,6 +78,9 @@ vi.mock("./ServerBrowserContexts.ts", () => ({
       await desktopConnectionGate?.promise;
       return { browser, page: context.page as unknown as Page };
     }
+    async trimIdleContexts() {
+      trimIdleContextsCalls += 1;
+    }
     async close() {
       for (const context of contexts) await context.close();
     }
@@ -419,6 +422,7 @@ let contextFailure: Error | null = null;
 let pageSetupFailure: Error | null = null;
 let initialNavigation: (() => Promise<void>) | null = null;
 let initialAuthChallenge: typeof basicChallenge | null = null;
+let trimIdleContextsCalls = 0;
 let desktopRendersNext = false;
 let desktopPageUrl = "about:blank";
 let desktopConnectionGate: PromiseWithResolvers<void> | null = null;
@@ -629,6 +633,7 @@ beforeEach(() => {
   pageSetupFailure = null;
   initialNavigation = null;
   initialAuthChallenge = null;
+  trimIdleContextsCalls = 0;
   pageCopy = "";
   keyCopy = "";
   focusedFrame = null;
@@ -1824,8 +1829,8 @@ it.effect(
         yield* broker.invoke({ scope, tabId, operation: "snapshot", input: {} });
         expect(viewerCdp.send).not.toHaveBeenCalledWith("Page.startScreencast", expect.anything());
 
-        // Even well past the 30-minute idle cutoff, the paused viewer protects the headless tab.
-        now.mockReturnValue(31 * 60 * 1000 + 1_000);
+        // Even well past the 10-minute idle cutoff, the paused viewer protects the headless tab.
+        now.mockReturnValue(11 * 60 * 1000 + 1_000);
         yield* TestClock.adjust("2 minutes");
         const alive = yield* broker.invoke<PreviewAutomationStatus>({
           scope,
@@ -1860,7 +1865,7 @@ it.effect(
 
         // Once the viewer actually detaches, the next idle sweep drops the idle headless tab.
         yield* Scope.close(viewerScope, Exit.void);
-        now.mockReturnValue(62 * 60 * 1000 + 1_000);
+        now.mockReturnValue(22 * 60 * 1000 + 1_000);
         yield* TestClock.adjust("2 minutes");
         expect(
           yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Effect.flip),
@@ -3897,11 +3902,11 @@ it.effect("a full server takes back the slot of the longest idle agent tab nobod
       });
 
       // Inside the idle window every desktop tab keeps its slot.
-      now.mockReturnValue(29 * 60 * 1000);
+      now.mockReturnValue(9 * 60 * 1000);
       expect(yield* open("agent-new").pipe(Effect.flip)).toMatchObject({ reason: "tabLimit" });
       expect(releasedDesktopTabs).toEqual([]);
 
-      now.mockReturnValue(31 * 60 * 1000);
+      now.mockReturnValue(11 * 60 * 1000);
       // A session at its own limit couldn't use a freed slot, so nothing closes for it.
       expect(yield* open("agent-3").pipe(Effect.flip)).toMatchObject({ reason: "tabLimit" });
       expect(releasedDesktopTabs).toEqual([]);
@@ -4119,6 +4124,32 @@ it.effect("a popup opens in its opener's appearance", () =>
       let event = yield* PubSub.take(events);
       while (event.type !== "opened") event = yield* PubSub.take(events);
       expect(event.snapshot.colorScheme).toBe("dark");
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("trimIdle closes idle headless agent tabs and trims idle browser contexts", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000);
+      yield* Effect.addFinalizer(() => Effect.sync(() => now.mockRestore()));
+      const { browser, tabId } = yield* ready;
+
+      // Inside the 10-minute idle window, trimIdle keeps the agent tab open while still trimming empty contexts.
+      now.mockReturnValue(9 * 60 * 1000 + 1_000);
+      yield* browser.trimIdle!();
+      expect(trimIdleContextsCalls).toBe(1);
+      const viewerScope = yield* Scope.fork(yield* Effect.scope);
+      yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Scope.provide(viewerScope));
+      yield* Scope.close(viewerScope, Exit.void);
+
+      // Past the 10-minute idle window with no viewers, trimIdle closes the idle headless agent tab and trims contexts.
+      now.mockReturnValue(11 * 60 * 1000 + 1_000);
+      yield* browser.trimIdle!();
+      expect(trimIdleContextsCalls).toBe(2);
+      expect(
+        yield* browser.attachViewer(viewerInput(tabId, false)).pipe(Effect.flip),
+      ).toMatchObject({ _tag: "ServerBrowserTabNotFoundError" });
     }),
   ).pipe(Effect.provide(layer)),
 );

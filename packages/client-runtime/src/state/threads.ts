@@ -29,7 +29,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
-import { Atom } from "effect/reactivity";
+import { Atom, type AtomRegistry } from "effect/reactivity";
 
 import { observeServerTime } from "../clock.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -53,7 +53,12 @@ import {
   restoreCachedProjectionVisibility,
 } from "./orchestrationV2Projection.ts";
 import { THREAD_SNAPSHOT_IDLE_TTL_MS } from "./threadRetention.ts";
-import { followStreamInEnvironment } from "./runtime.ts";
+import {
+  type AtomCommand,
+  createAtomCommandScheduler,
+  createRuntimeCommand,
+  followStreamInEnvironment,
+} from "./runtime.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { fetchEnvironmentThreadHistoryPage } from "./threadHistoryHttp.ts";
 import {
@@ -1686,6 +1691,203 @@ function threadStateChanges(
   );
 }
 
+export const THREAD_RESUME_CACHE_MAX_ENTRIES = 12;
+export const THREAD_RESUME_VISITED_MAX_ENTRIES = 10;
+export const THREAD_RESUME_PREFETCH_MAX_ENTRIES = 2;
+
+export interface ThreadResumeCacheLimits {
+  readonly maxTotal?: number;
+  readonly maxVisited?: number;
+  readonly maxPrefetch?: number;
+}
+
+export interface ThreadResumeCacheStats {
+  readonly total: number;
+  readonly visited: number;
+  readonly prefetch: number;
+  readonly visitedKeys: ReadonlyArray<string>;
+  readonly prefetchKeys: ReadonlyArray<string>;
+}
+
+export type ThreadPrefetchResult =
+  | { readonly _tag: "prefetched" }
+  | {
+      readonly _tag: "noop";
+      readonly reason:
+        | "cached"
+        | "in-flight"
+        | "not-prepared"
+        | "missing"
+        | "unavailable"
+        | "invalid";
+    };
+
+export type PresentThreadSnapshotLoadResult = Extract<
+  ThreadSnapshotLoader.ThreadSnapshotLoadResult,
+  { readonly _tag: "present" }
+>;
+
+interface ThreadResumeLruEntry {
+  readonly cache: ThreadResumeCache;
+  activeMounts: number;
+}
+
+interface ThreadResumeLru {
+  readonly acquireVisited: (key: string, cache: ThreadResumeCache) => void;
+  readonly releaseVisited: (key: string, cache: ThreadResumeCache) => void;
+  readonly putPrefetch: (key: string, cache: ThreadResumeCache) => boolean;
+  readonly remove: (key: string, cache: ThreadResumeCache) => void;
+  readonly hasActiveOrCached: (key: string) => boolean;
+  readonly stats: () => ThreadResumeCacheStats;
+}
+
+function hasCachedThreadData(snapshot: ThreadResumeSnapshot | undefined): boolean {
+  return (
+    snapshot !== undefined &&
+    (Option.isSome(snapshot.state.data) || snapshot.state.status === "deleted")
+  );
+}
+
+function createThreadResumeLru(limits?: ThreadResumeCacheLimits): ThreadResumeLru {
+  const maxTotal = Math.max(1, limits?.maxTotal ?? THREAD_RESUME_CACHE_MAX_ENTRIES);
+  const maxVisited = Math.max(
+    1,
+    Math.min(maxTotal, limits?.maxVisited ?? THREAD_RESUME_VISITED_MAX_ENTRIES),
+  );
+  const maxPrefetch = Math.max(
+    0,
+    Math.min(maxTotal, limits?.maxPrefetch ?? THREAD_RESUME_PREFETCH_MAX_ENTRIES),
+  );
+  const visited = new Map<string, ThreadResumeLruEntry>();
+  const prefetch = new Map<string, ThreadResumeLruEntry>();
+
+  const clearEvictedCache = (entry: ThreadResumeLruEntry) => {
+    entry.cache.snapshot = undefined;
+    if (entry.activeMounts === 0) entry.cache.owner = undefined;
+  };
+
+  const evictOldestPrefetch = (excludeKey?: string): boolean => {
+    for (const [candidateKey, entry] of prefetch) {
+      if (candidateKey === excludeKey) continue;
+      prefetch.delete(candidateKey);
+      clearEvictedCache(entry);
+      return true;
+    }
+    return false;
+  };
+
+  const evictOldestInactiveVisited = (excludeKey?: string): boolean => {
+    for (const [candidateKey, entry] of visited) {
+      if (candidateKey === excludeKey || entry.activeMounts > 0) continue;
+      visited.delete(candidateKey);
+      clearEvictedCache(entry);
+      return true;
+    }
+    return false;
+  };
+
+  const enforceBounds = (excludeKey?: string) => {
+    while (prefetch.size > maxPrefetch) {
+      if (!evictOldestPrefetch(excludeKey)) break;
+    }
+    while (visited.size > maxVisited) {
+      if (!evictOldestInactiveVisited(excludeKey)) break;
+    }
+    while (visited.size + prefetch.size > maxTotal) {
+      if (evictOldestPrefetch(excludeKey)) continue;
+      if (evictOldestInactiveVisited(excludeKey)) continue;
+      break;
+    }
+  };
+
+  return {
+    acquireVisited: (key, cache) => {
+      prefetch.delete(key);
+      const existing = visited.get(key);
+      const entry: ThreadResumeLruEntry =
+        existing !== undefined && existing.cache === cache ? existing : { cache, activeMounts: 0 };
+      entry.activeMounts += 1;
+      visited.delete(key);
+      visited.set(key, entry);
+      enforceBounds(key);
+    },
+    releaseVisited: (key, cache) => {
+      const existing = visited.get(key);
+      if (existing === undefined || existing.cache !== cache) return;
+      existing.activeMounts = Math.max(0, existing.activeMounts - 1);
+      enforceBounds();
+    },
+    putPrefetch: (key, cache) => {
+      const existingVisited = visited.get(key);
+      if (
+        existingVisited !== undefined &&
+        (existingVisited.activeMounts > 0 || hasCachedThreadData(existingVisited.cache.snapshot))
+      ) {
+        return false;
+      }
+      if (maxPrefetch === 0) return false;
+      if (existingVisited !== undefined) visited.delete(key);
+      const existingPrefetch = prefetch.get(key);
+      const entry: ThreadResumeLruEntry =
+        existingPrefetch !== undefined && existingPrefetch.cache === cache
+          ? existingPrefetch
+          : { cache, activeMounts: 0 };
+      prefetch.delete(key);
+      prefetch.set(key, entry);
+      enforceBounds(key);
+      return prefetch.has(key);
+    },
+    remove: (key, cache) => {
+      const visitedEntry = visited.get(key);
+      if (visitedEntry !== undefined && visitedEntry.cache === cache) {
+        visited.delete(key);
+      }
+      const prefetchEntry = prefetch.get(key);
+      if (prefetchEntry !== undefined && prefetchEntry.cache === cache) {
+        prefetch.delete(key);
+      }
+    },
+    hasActiveOrCached: (key) => {
+      const visitedEntry = visited.get(key);
+      if (visitedEntry !== undefined) {
+        return visitedEntry.activeMounts > 0 || hasCachedThreadData(visitedEntry.cache.snapshot);
+      }
+      const prefetchEntry = prefetch.get(key);
+      return prefetchEntry !== undefined && hasCachedThreadData(prefetchEntry.cache.snapshot);
+    },
+    stats: () => ({
+      total: visited.size + prefetch.size,
+      visited: visited.size,
+      prefetch: prefetch.size,
+      visitedKeys: [...visited.keys()],
+      prefetchKeys: [...prefetch.keys()],
+    }),
+  };
+}
+
+function buildPrefetchedResumeSnapshot(
+  loaded: PresentThreadSnapshotLoadResult,
+): ThreadResumeSnapshot | undefined {
+  if (hasMissingPendingQuestionCard(loaded.snapshot.projection)) return undefined;
+  const history: ThreadHistoryMeta =
+    loaded.history !== undefined
+      ? historyMetaFromSnapshot({ ...loaded.snapshot, ...loaded.history })
+      : EMPTY_THREAD_HISTORY_META;
+  const projection = restoreCachedProjectionVisibility(loaded.snapshot.projection);
+  return {
+    state: {
+      data: Option.some(projection),
+      status: "cached",
+      error: Option.none(),
+      history,
+      sequence: loaded.snapshot.snapshotSequence,
+    },
+    sequence: loaded.snapshot.snapshotSequence,
+    persisted: false,
+    acceptsBoundedSnapshots: loaded.history !== undefined,
+  };
+}
+
 export function createEnvironmentThreadStateAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     | EnvironmentRegistry.EnvironmentRegistry
@@ -1694,14 +1896,33 @@ export function createEnvironmentThreadStateAtoms<R, E>(
     | R,
     E
   >,
+  options?: {
+    readonly resumeCacheLimits?: ThreadResumeCacheLimits;
+  },
 ) {
+  const lruByRegistry = new WeakMap<AtomRegistry.AtomRegistry, ThreadResumeLru>();
+  const lruFor = (registry: AtomRegistry.AtomRegistry): ThreadResumeLru => {
+    let lru = lruByRegistry.get(registry);
+    if (lru === undefined) {
+      lru = createThreadResumeLru(options?.resumeCacheLimits);
+      lruByRegistry.set(registry, lru);
+    }
+    return lru;
+  };
+
   // Cache definitions must outlive collectible live-atom definitions. The
   // registry retains these nodes without retaining environment or RPC scopes.
   const resumeFamily = Atom.family((key: string) =>
-    Atom.make((): ThreadResumeCache => ({
-      snapshot: undefined,
-      owner: undefined,
-    })).pipe(
+    Atom.make((get): ThreadResumeCache => {
+      const cache: ThreadResumeCache = {
+        snapshot: undefined,
+        owner: undefined,
+      };
+      get.addFinalizer(() => {
+        lruFor(get.registry).remove(key, cache);
+      });
+      return cache;
+    }).pipe(
       Atom.setIdleTTL(THREAD_SNAPSHOT_IDLE_TTL_MS),
       Atom.withLabel(`environment-thread-resume:${key}`),
     ),
@@ -1714,6 +1935,11 @@ export function createEnvironmentThreadStateAtoms<R, E>(
         (get) => {
           get.mount(resumeAtom);
           const resume = get.once(resumeAtom);
+          const lru = lruFor(get.registry);
+          lru.acquireVisited(key, resume);
+          get.addFinalizer(() => {
+            lru.releaseVisited(key, resume);
+          });
           const live = threadStateChanges(environmentId, threadId, resume);
           return resume.snapshot === undefined
             ? live
@@ -1726,9 +1952,122 @@ export function createEnvironmentThreadStateAtoms<R, E>(
       .pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-state:${key}`));
   });
 
+  const hasCachedSnapshot = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentIdType,
+    threadId: ThreadIdType,
+  ): boolean => lruFor(registry).hasActiveOrCached(threadKey({ environmentId, threadId }));
+
+  const recordPrefetchSnapshot = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentIdType,
+    threadId: ThreadIdType,
+    loaded: PresentThreadSnapshotLoadResult,
+  ): boolean => {
+    const key = threadKey({ environmentId, threadId });
+    const lru = lruFor(registry);
+    if (lru.hasActiveOrCached(key)) return false;
+    const resumeSnapshot = buildPrefetchedResumeSnapshot(loaded);
+    if (resumeSnapshot === undefined) return false;
+    const cache = registry.get(resumeFamily(key));
+    if (!lru.putPrefetch(key, cache)) return false;
+    cache.snapshot = resumeSnapshot;
+    return true;
+  };
+
+  const prefetchScheduler = createAtomCommandScheduler();
+  type ThreadPrefetchInput = {
+    readonly environmentId: EnvironmentIdType;
+    readonly threadId: ThreadIdType;
+  };
+  const rawPrefetchCommand = createRuntimeCommand(runtime, {
+    label: "environment-thread:prefetch-snapshot",
+    scheduler: prefetchScheduler,
+    concurrency: {
+      mode: "singleFlight",
+      key: ({ environmentId, threadId }: ThreadPrefetchInput) =>
+        threadKey({ environmentId, threadId }),
+    },
+    execute: Effect.fn("EnvironmentThreadState.prefetchSnapshotExecute")(function* (
+      input: ThreadPrefetchInput,
+      registry: AtomRegistry.AtomRegistry,
+    ) {
+      if (hasCachedSnapshot(registry, input.environmentId, input.threadId)) {
+        return { _tag: "noop", reason: "cached" } as const;
+      }
+      const environmentRegistry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      const snapshotLoader = yield* ThreadSnapshotLoader.ThreadSnapshotLoader;
+      const prepared = yield* environmentRegistry
+        .run(
+          input.environmentId,
+          Effect.flatMap(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+            SubscriptionRef.get(supervisor.prepared),
+          ),
+        )
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isNone(prepared)) {
+        return { _tag: "noop", reason: "not-prepared" } as const;
+      }
+      const loaded = yield* snapshotLoader.load(prepared.value, input.threadId);
+      switch (loaded._tag) {
+        case "missing":
+          return { _tag: "noop", reason: "missing" } as const;
+        case "unavailable":
+          return { _tag: "noop", reason: "unavailable" } as const;
+        case "present": {
+          if (hasCachedSnapshot(registry, input.environmentId, input.threadId)) {
+            return { _tag: "noop", reason: "cached" } as const;
+          }
+          const recorded = recordPrefetchSnapshot(
+            registry,
+            input.environmentId,
+            input.threadId,
+            loaded,
+          );
+          return recorded
+            ? ({ _tag: "prefetched" } as const)
+            : ({ _tag: "noop", reason: "invalid" } as const);
+        }
+      }
+    }),
+  });
+  const prefetchSnapshotCommand: AtomCommand<
+    { readonly environmentId: EnvironmentIdType; readonly threadId: ThreadIdType },
+    ThreadPrefetchResult,
+    never
+  > = {
+    label: rawPrefetchCommand.label,
+    run: (registry, input) =>
+      rawPrefetchCommand
+        .run(registry, input)
+        .pipe(
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.succeed({ _tag: "noop", reason: "unavailable" } as const),
+          ),
+        ),
+  };
+
+  const prefetchSnapshot = Effect.fn("EnvironmentThreadState.prefetchSnapshot")(function* (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentIdType,
+    threadId: ThreadIdType,
+  ): Effect.fn.Return<ThreadPrefetchResult> {
+    if (hasCachedSnapshot(registry, environmentId, threadId)) {
+      return { _tag: "noop", reason: "cached" } as const;
+    }
+    return yield* prefetchSnapshotCommand.run(registry, { environmentId, threadId });
+  });
+
   return {
     stateAtom: (environmentId: EnvironmentIdType, threadId: ThreadIdType) =>
       family(threadKey({ environmentId, threadId })),
+    prefetchSnapshot,
+    prefetchSnapshotCommand,
+    recordPrefetchSnapshot,
+    hasCachedSnapshot,
+    resumeCacheStats: (registry: AtomRegistry.AtomRegistry) => lruFor(registry).stats(),
   };
 }
 

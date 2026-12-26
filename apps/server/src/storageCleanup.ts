@@ -44,6 +44,12 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { parse as parseYaml } from "yaml";
 
 import * as ServerConfig from "./config.ts";
+import {
+  TOOL_OUTPUT_OFFLOAD_MAX_TOTAL_BYTES,
+  TOOL_OUTPUT_OFFLOAD_TTL_DAYS,
+  cleanupToolOutputOffloadDir,
+  toolOutputOffloadDir,
+} from "./memory/ToolOutputOffload.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -2299,6 +2305,26 @@ const make = Effect.gen(function* () {
     const entries: StorageCleanupReportEntry[] = [];
     yield* cleanCheckpointRefs().pipe(
       Effect.catch((cause) => Effect.logWarning("checkpoint ref cleanup failed", { cause })),
+    );
+    yield* cleanupToolOutputOffloadDir({
+      rootDir: toolOutputOffloadDir(path, config.stateDir),
+      nowMs: now,
+      ttlDays: TOOL_OUTPUT_OFFLOAD_TTL_DAYS,
+      maxTotalBytes: TOOL_OUTPUT_OFFLOAD_MAX_TOTAL_BYTES,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.tap((stats) =>
+        stats.removedFiles > 0
+          ? Effect.logInfo("storage cleanup removed tool output offload files", {
+              files: stats.removedFiles,
+              bytes: stats.removedBytes,
+            })
+          : Effect.void,
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("tool output offload cleanup failed", { cause }),
+      ),
     );
     yield* retryLeftovers(entries).pipe(
       Effect.catch((error) =>

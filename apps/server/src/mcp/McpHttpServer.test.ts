@@ -1766,6 +1766,145 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
 );
 
 it.effect(
+  "does not block non-tools/list MCP requests on forge lookup, warms in background, and caps tools/list wait at 250ms",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const lookupStarted = yield* Deferred.make<void>();
+        const releaseLookup = yield* Deferred.make<boolean>();
+        const toolsListEntered = yield* Deferred.make<void>();
+        let resolveCount = 0;
+        let lookupCount = 0;
+        const scope: McpInvocationContext.McpThreadInvocationScope = {
+          environmentId,
+          requestNamespace: "nonBlockingForgeToken",
+          thread: {
+            threadId: ThreadId.make("thread-nonBlockingForge"),
+            providerSessionId: "nonBlockingForgeToken",
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+            subagent: false,
+          },
+          client: undefined,
+          capabilities: new Set(["pull-requests"]),
+          issuedAt: 1,
+        };
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          McpHttpServer.layerPullRequestsToolkit,
+        ).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) =>
+                Effect.gen(function* () {
+                  if (token !== "nonBlockingForgeToken") return undefined;
+                  resolveCount += 1;
+                  if (resolveCount === 2) {
+                    yield* Deferred.succeed(toolsListEntered, undefined);
+                  }
+                  return scope;
+                }),
+            }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              McpToolAccessTestkit.liveThreadsLayer,
+              Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+              Layer.mock(PullRequestService.PullRequestService)({
+                servesProject: () =>
+                  Effect.sync(() => {
+                    lookupCount += 1;
+                  }).pipe(
+                    Effect.andThen(Deferred.succeed(lookupStarted, undefined)),
+                    Effect.andThen(Deferred.await(releaseLookup)),
+                  ),
+              }),
+              Layer.mock(GitManager.GitManager)({}),
+              Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
+              Layer.mock(Orchestrator.OrchestratorV2)({}),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getThreadShell: () =>
+                  Effect.succeed({ projectId: ProjectId.make("project-slow-forge") } as never),
+              }),
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const headers = {
+          accept: "application/json, text/event-stream",
+          authorization: "Bearer nonBlockingForgeToken",
+        };
+
+        // 1. initialize (non-tools/list) succeeds immediately without advancing TestClock,
+        // while kicking off background warming.
+        const initialize = yield* httpClient.post("/mcp", {
+          headers,
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+        expect(initialize.status).toBe(200);
+        yield* Deferred.await(lookupStarted);
+        expect(lookupCount).toBe(1);
+
+        // 2. tools/list waits at most 250ms (not 1s) while the lookup is still pending.
+        const sessionHeaders = {
+          ...headers,
+          "mcp-session-id": initialize.headers["mcp-session-id"]!,
+          "mcp-protocol-version": "2025-06-18",
+        };
+        const timedOutList = yield* httpClient
+          .post("/mcp", {
+            headers: {
+              ...sessionHeaders,
+              "mcp-method": "tools/list",
+            },
+            body: HttpBody.text(
+              `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`,
+              "application/json",
+            ),
+          })
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(toolsListEntered);
+        yield* TestClock.adjust("250 millis");
+        const firstListResponse = yield* Fiber.join(timedOutList);
+        expect(firstListResponse.status).toBe(200);
+        const firstListBody = (yield* firstListResponse.json) as {
+          readonly result: { readonly tools: ReadonlyArray<{ readonly name: string }> };
+        };
+        // Unanswered within 250ms -> forge tools stay listed.
+        expect(firstListBody.result.tools.map((tool) => tool.name)).toContain("pull_request_read");
+
+        // 3. Background warming finishes with false -> subsequent tools/list hits cache immediately (0ms)
+        // without re-running servesProject and hides forge tools.
+        yield* Deferred.succeed(releaseLookup, false);
+        yield* Effect.yieldNow;
+        const cachedListResponse = yield* httpClient.post("/mcp", {
+          headers: sessionHeaders,
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`,
+            "application/json",
+          ),
+        });
+        expect(cachedListResponse.status).toBe(200);
+        const cachedListBody = (yield* cachedListResponse.json) as {
+          readonly result: { readonly tools: ReadonlyArray<{ readonly name: string }> };
+        };
+        expect(cachedListBody.result.tools.map((tool) => tool.name)).not.toContain(
+          "pull_request_read",
+        );
+        expect(lookupCount).toBe(1);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
   "narrows an OAuth client's modes to the Stego-Mode-Limit it sends, and never widens them",
   () =>
     Effect.scoped(

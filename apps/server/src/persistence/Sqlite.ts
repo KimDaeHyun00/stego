@@ -6,6 +6,7 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
+import * as HostProcess from "@stego-dev/shared/HostProcess";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 
 import { hasPendingMigrations, runMigrations } from "./Migrations.ts";
@@ -14,6 +15,11 @@ import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
+const READER_WORKER_PRAGMAS: ReadonlyArray<string> = [
+  "PRAGMA temp_store = MEMORY;",
+  "PRAGMA cache_size = -8000;",
+  "PRAGMA mmap_size = 0;",
+];
 
 export class ServerOwnsDatabaseError extends Schema.TaggedError<ServerOwnsDatabaseError>()(
   "ServerOwnsDatabaseError",
@@ -85,6 +91,11 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
       // Keep statement journals and sort spills off the disk.
       // Large statements and open savepoints can increase peak memory use.
       yield* sql`PRAGMA temp_store = MEMORY;`;
+      yield* sql`PRAGMA cache_size = -16000;`;
+      // Windows locks memory-mapped database files against VACUUM/unlink; keep mmap disabled.
+      if (yield* HostProcess.isWindows) {
+        yield* sql`PRAGMA mmap_size = 0;`;
+      }
       // PASSIVE checkpoints retain peak WAL size until the last connection closes.
       yield* sql.unsafe(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES};`);
       yield* migrate;
@@ -113,6 +124,9 @@ const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<neve
         readerWorker: true,
         // A slow disk then delays writes instead of freezing every client.
         writerWorker: true,
+        readerPragmas: READER_WORKER_PRAGMAS,
+        minWarmReaders: 1,
+        journalSizeLimitBytes: WAL_SIZE_LIMIT_BYTES,
         spanAttributes: {
           "db.name": path.basename(dbPath),
           "service.name": "stego-server",

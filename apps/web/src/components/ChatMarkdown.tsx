@@ -536,9 +536,77 @@ function blockFileLinkSources(
 }
 
 // Links and code spans never cross blocks: a streamed reply rescans only its open last block.
-const MAX_CACHED_BLOCK_CHARS = 2_000_000;
+export const MAX_CACHED_BLOCK_CHARS = 500_000;
 const finishedBlockFileLinkSources = new Map<string, BlockFileLinkSources>();
 let cachedBlockChars = 0;
+
+/**
+ * Evicts the oldest half of cached entries in FIFO order when adding `incomingKeyLength` would
+ * exceed `maxChars`, preventing whole-cache thrashing while keeping total chars bounded.
+ */
+export function evictOldestHalfFifo<V>(
+  cache: Map<string, V>,
+  currentChars: number,
+  incomingKeyLength: number,
+  maxChars: number,
+): number {
+  if (currentChars + incomingKeyLength <= maxChars) return currentChars;
+  const targetChars = Math.min(Math.floor(maxChars / 2), Math.max(0, maxChars - incomingKeyLength));
+  const minEntriesToEvict = Math.max(1, Math.floor(cache.size / 2));
+  let remainingChars = currentChars;
+  let evicted = 0;
+  for (const oldestKey of cache.keys()) {
+    if (
+      remainingChars <= targetChars &&
+      remainingChars + incomingKeyLength <= maxChars &&
+      evicted >= minEntriesToEvict
+    ) {
+      break;
+    }
+    cache.delete(oldestKey);
+    remainingChars = Math.max(0, remainingChars - oldestKey.length);
+    evicted += 1;
+  }
+  return remainingChars;
+}
+
+function cacheFinishedBlockFileLinkSources(key: string, sources: BlockFileLinkSources): void {
+  if (key.length > MAX_CACHED_BLOCK_CHARS || finishedBlockFileLinkSources.has(key)) return;
+  cachedBlockChars = evictOldestHalfFifo(
+    finishedBlockFileLinkSources,
+    cachedBlockChars,
+    key.length,
+    MAX_CACHED_BLOCK_CHARS,
+  );
+  finishedBlockFileLinkSources.set(key, sources);
+  cachedBlockChars += key.length;
+}
+
+export function __resetFinishedBlockFileLinkSourcesCacheForTests(): void {
+  finishedBlockFileLinkSources.clear();
+  cachedBlockChars = 0;
+}
+
+export function __readFinishedBlockFileLinkSourcesCacheStatsForTests(): {
+  readonly size: number;
+  readonly chars: number;
+  readonly keys: ReadonlyArray<string>;
+} {
+  return {
+    size: finishedBlockFileLinkSources.size,
+    chars: cachedBlockChars,
+    keys: [...finishedBlockFileLinkSources.keys()],
+  };
+}
+
+export function __fileLinkSourcesKeyForTests(
+  text: string,
+  cwd: string | undefined,
+  imageBaseDir: string | undefined,
+  streamingBlocks: ReadonlyArray<string> | null,
+): string {
+  return fileLinkSourcesKey(text, cwd, imageBaseDir, streamingBlocks);
+}
 
 function fileLinkSourcesKey(
   text: string,
@@ -561,12 +629,7 @@ function fileLinkSourcesKey(
     if (!sources) {
       sources = blockFileLinkSources(block, cwd, imageBaseDir);
       if (index !== last) {
-        if (cachedBlockChars + key.length > MAX_CACHED_BLOCK_CHARS) {
-          finishedBlockFileLinkSources.clear();
-          cachedBlockChars = 0;
-        }
-        finishedBlockFileLinkSources.set(key, sources);
-        cachedBlockChars += key.length;
+        cacheFinishedBlockFileLinkSources(key, sources);
       }
     }
     for (const href of sources.hrefs) hrefs.add(href);

@@ -257,7 +257,14 @@ function startWithMissingWorktree(
           tryHandlePromptCommand: () => Effect.succeed(false),
         }),
         Layer.mock(RunExecutionService.RunExecutionServiceV2)({ startRootRun }),
-        Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
+        Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+          resolve: () =>
+            Effect.succeed({
+              cwd: "/tmp/provider-turn-start-project",
+              runtimeMode: "full-access",
+              interactionMode: "default",
+            } as never),
+        }),
       ),
     ),
   );
@@ -561,6 +568,9 @@ function makeLocalCommandHarness(input: {
   readonly failReadsAfterRunning?: boolean;
   readonly missingProviderSession?: boolean;
   readonly recoveryReadFailure?: string;
+  readonly resolveRuntimePolicyOverride?: RuntimePolicy.RuntimePolicyV2Shape["resolve"];
+  readonly getInheritedBackgroundTurnItemsOverride?: ProjectionStore.ProjectionStoreV2Shape["getInheritedBackgroundTurnItems"];
+  readonly botTaskInputStoreOverride?: BotTaskInputs.BotTaskInputStore["Service"];
   readonly previousTurn?: {
     readonly runStatus: "failed" | "completed" | "interrupted";
     readonly turnStatus: "running" | "completed" | "interrupted";
@@ -1347,11 +1357,12 @@ function makeLocalCommandHarness(input: {
           }),
   );
   const resolveRuntimePolicy = vi.fn(
-    ({ thread }: Parameters<RuntimePolicy.RuntimePolicyV2Shape["resolve"]>[0]) =>
-      Effect.succeed({
-        cwd: thread.worktreePath ?? "/tmp/native-account-command",
-        runtimeMode: thread.runtimeMode,
-      } as never),
+    input.resolveRuntimePolicyOverride ??
+      (({ thread }: Parameters<RuntimePolicy.RuntimePolicyV2Shape["resolve"]>[0]) =>
+        Effect.succeed({
+          cwd: thread.worktreePath ?? "/tmp/native-account-command",
+          runtimeMode: thread.runtimeMode,
+        } as never)),
   );
   const updateWorktreeSubmodules = vi.fn<
     GitWorkflow.GitWorkflowService["Service"]["updateWorktreeSubmodules"]
@@ -1397,24 +1408,26 @@ function makeLocalCommandHarness(input: {
   );
   const getInheritedBackgroundTurnItems = vi.fn<
     ProjectionStore.ProjectionStoreV2Shape["getInheritedBackgroundTurnItems"]
-  >((params) =>
-    input.recoveryReadFailure !== undefined
-      ? Effect.fail(
-          new ProjectionStore.ProjectionStoreReadError({
-            threadId,
-            cause: input.recoveryReadFailure,
-          }),
-        )
-      : Effect.as(
-          failReadIfRunning,
-          RunExecutionService.selectInheritedBackgroundTurnItems({
-            threadId: params.threadId,
-            currentProviderThreadId: params.currentProviderThreadId,
-            currentRunOrdinal: params.currentRunOrdinal,
-            runs: projection.runs,
-            turnItems: projection.turnItems,
-          }),
-        ),
+  >(
+    input.getInheritedBackgroundTurnItemsOverride ??
+      ((params) =>
+        input.recoveryReadFailure !== undefined
+          ? Effect.fail(
+              new ProjectionStore.ProjectionStoreReadError({
+                threadId,
+                cause: input.recoveryReadFailure,
+              }),
+            )
+          : Effect.as(
+              failReadIfRunning,
+              RunExecutionService.selectInheritedBackgroundTurnItems({
+                threadId: params.threadId,
+                currentProviderThreadId: params.currentProviderThreadId,
+                currentRunOrdinal: params.currentRunOrdinal,
+                runs: projection.runs,
+                turnItems: projection.turnItems,
+              }),
+            )),
   );
   const getThread = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThread"]>(() =>
     Effect.as(failReadIfRunning, projection.thread),
@@ -1429,13 +1442,15 @@ function makeLocalCommandHarness(input: {
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
   const layerBotTaskInputs =
-    input.botInput === undefined
-      ? Layer.empty
-      : Layer.succeed(BotTaskInputs.BotTaskInputStore, {
-          put: () => Effect.void,
-          forMessage: (id) => Effect.succeed(id === messageId ? input.botInput : undefined),
-          ownedMessageIds: () => Effect.succeed(new Set<string>([messageId])),
-        });
+    input.botTaskInputStoreOverride !== undefined
+      ? Layer.succeed(BotTaskInputs.BotTaskInputStore, input.botTaskInputStoreOverride)
+      : input.botInput === undefined
+        ? Layer.empty
+        : Layer.succeed(BotTaskInputs.BotTaskInputStore, {
+            put: () => Effect.void,
+            forMessage: (id) => Effect.succeed(id === messageId ? input.botInput : undefined),
+            ownedMessageIds: () => Effect.succeed(new Set<string>([messageId])),
+          });
   const layer = ProviderTurnStart.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -2952,4 +2967,106 @@ effectIt.effect.each([
       expect.objectContaining({ sentByPerson: false }),
     );
   }),
+);
+
+effectIt.effect(
+  "reads inherited background items and runtime policy concurrently via Effect.all while preserving error order",
+  () =>
+    Effect.gen(function* () {
+      const inheritedEntered = yield* Deferred.make<void>();
+      const policyEntered = yield* Deferred.make<void>();
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        failReadsAfterRunning: true,
+        getInheritedBackgroundTurnItemsOverride: () =>
+          Deferred.succeed(inheritedEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(policyEntered)),
+            Effect.as([]),
+          ),
+        resolveRuntimePolicyOverride: ({ thread }) =>
+          Deferred.succeed(policyEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(inheritedEntered)),
+            Effect.as({
+              cwd: thread.worktreePath ?? "/tmp/native-account-command",
+              runtimeMode: thread.runtimeMode,
+              interactionMode: "default",
+            } as never),
+          ),
+      });
+
+      yield* harness.start;
+
+      expect(harness.getInheritedBackgroundTurnItems).toHaveBeenCalledOnce();
+      expect(harness.resolveRuntimePolicy).toHaveBeenCalledOnce();
+      expect(harness.startRootRun).toHaveBeenCalledOnce();
+    }),
+);
+
+effectIt.effect("reads bot ownedMessageIds and forMessage concurrently via Effect.all", () =>
+  Effect.gen(function* () {
+    const ownedEntered = yield* Deferred.make<void>();
+    const messageEntered = yield* Deferred.make<void>();
+    const harness = makeLocalCommandHarness({
+      text: "Owner words",
+      failReadsAfterRunning: true,
+      botTaskInputStoreOverride: {
+        put: () => Effect.void,
+        ownedMessageIds: () =>
+          Deferred.succeed(ownedEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(messageEntered)),
+            Effect.as(new Set<string>(["message-1"])),
+          ),
+        forMessage: () =>
+          Deferred.succeed(messageEntered, undefined).pipe(
+            Effect.andThen(Deferred.await(ownedEntered)),
+            Effect.as("CONCURRENT_BOT_INPUT"),
+          ),
+      },
+    });
+
+    yield* harness.start;
+
+    expect(harness.startRootRun).toHaveBeenCalledOnce();
+    expect(harness.startRootRun.mock.calls[0]?.[0]).toMatchObject({
+      message: { text: "CONCURRENT_BOT_INPUT" },
+    });
+  }),
+);
+
+effectIt.effect(
+  "preserves inherited background read error precedence when both concurrent reads fail",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        getInheritedBackgroundTurnItemsOverride: (params) =>
+          Effect.fail(
+            new ProjectionStore.ProjectionStoreReadError({
+              threadId: params.threadId,
+              cause: "inherited background read failed",
+            }),
+          ),
+        resolveRuntimePolicyOverride: ({ thread }) =>
+          Effect.fail(
+            new RuntimePolicy.RuntimePolicyAboveCeilingError({
+              threadId: thread.id,
+              runtimeMode: "full-access",
+              maxRuntimeMode: "approval-required",
+              organization: "Acme",
+            }),
+          ),
+      });
+
+      yield* harness.start;
+
+      const projection = harness.projection();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(projection.runs.at(-1)?.status).toBe("failed");
+      expect(projection.turnItems).toMatchObject([
+        {
+          type: "error",
+          title: "Couldn't read thread state",
+        },
+      ]);
+    }),
 );

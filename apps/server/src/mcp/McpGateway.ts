@@ -3,6 +3,7 @@
 // the upstream's token on the last hop (McpGatewayHttp).
 import {
   type McpHttpTransport,
+  type McpStdioTransport,
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ThreadId,
@@ -13,12 +14,14 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import type { McpThreadInvocationScope } from "./McpInvocationContext.ts";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 import { agentTools } from "./resolveAgentTools.ts";
+import * as SharedStdioMcpPool from "./SharedStdioMcpPool.ts";
 
 export const MCP_GATEWAY_PATH_PREFIX = "/mcp/up/";
 
@@ -29,12 +32,21 @@ export interface McpGatewayUpstream {
   readonly botRestricted?: boolean;
 }
 
+export interface McpGatewaySharedStdioUpstream {
+  readonly name: ResolvedMcpServer["name"];
+  readonly transport: McpStdioTransport;
+  readonly cwd: string;
+  readonly botRestricted?: boolean;
+}
+
 interface ThreadBinding {
   /** The provider session credential the routed URLs were issued with. */
   readonly credentialId: string;
   readonly providerInstanceId: ProviderInstanceId;
   /** HTTP servers the gateway may sign in to, as configured, secrets materialized. */
   readonly candidates: ReadonlyMap<string, McpGatewayUpstream>;
+  /** Opt-in stateless stdio servers routed through the shared stdio pool. */
+  readonly sharedStdioCandidates: ReadonlyMap<string, McpGatewaySharedStdioUpstream>;
   /** The subset the session was pointed at the gateway for. */
   readonly routed: ReadonlySet<string>;
   /** Upstream MCP session ids each routed server issued to this credential. */
@@ -54,9 +66,12 @@ export interface McpGatewayRouteInput {
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly tools: McpProviderSessionTools;
+  /** Optional workspace cwd for opt-in shared stdio MCP pooling. */
+  readonly cwd?: string | undefined;
 }
 
-export interface McpGatewayRoute {
+export interface McpGatewayHttpRoute {
+  readonly kind: "http";
   readonly upstream: McpGatewayUpstream;
   /** Completes when the route stops being authorized: revoked, replaced, or settings changed. */
   readonly ended: Effect.Effect<void>;
@@ -68,6 +83,17 @@ export interface McpGatewayRoute {
   readonly setSignInRequired: (required: boolean) => void;
   readonly dropSession: (sessionId: string) => void;
 }
+
+export interface McpGatewaySharedStdioRoute {
+  readonly kind: "shared-stdio";
+  readonly upstream: McpGatewaySharedStdioUpstream;
+  /** Completes when the route stops being authorized: revoked, replaced, or settings changed. */
+  readonly ended: Effect.Effect<void>;
+  /** False once `ended` has completed. */
+  readonly active: Effect.Effect<boolean>;
+}
+
+export type McpGatewayRoute = McpGatewayHttpRoute | McpGatewaySharedStdioRoute;
 
 export class McpGateway extends Context.Service<
   McpGateway,
@@ -129,6 +155,7 @@ const withoutConfiguredSecret = (server: ResolvedMcpServer): ResolvedMcpServer =
 
 const make = Effect.gen(function* () {
   const oauth = yield* McpClientOAuth.McpClientOAuth;
+  const sharedStdioPool = yield* Effect.serviceOption(SharedStdioMcpPool.SharedStdioMcpPool);
   const bindings = yield* Ref.make(new Map<ThreadId, ThreadBinding>());
   const policyEpoch = yield* Ref.make(yield* Deferred.make<void>());
   const serverEpochs = yield* Ref.make(new Map<string, Deferred.Deferred<void>>());
@@ -163,14 +190,41 @@ const make = Effect.gen(function* () {
 
   const route = Effect.fn("McpGateway.route")(function* (input: McpGatewayRouteInput) {
     const enforcementRequired = input.tools.servers.some(isAssignedHttp);
-    if (!input.enabled && !enforcementRequired) {
+    const sharedStdioEnabled = Option.isSome(sharedStdioPool) && !!input.cwd;
+    const hasEligibleSharedStdio =
+      sharedStdioEnabled &&
+      input.tools.servers.some((server) => SharedStdioMcpPool.isEligibleForSharedStdioPool(server));
+    if (!input.enabled && !enforcementRequired && !hasEligibleSharedStdio) {
       yield* removeWhere((threadId) => threadId === input.threadId);
       return input.tools;
     }
     const candidates = new Map<string, McpGatewayUpstream>();
+    const sharedStdioCandidates = new Map<string, McpGatewaySharedStdioUpstream>();
     const routed = new Set<string>();
     const servers: Array<ResolvedMcpServer> = [];
     for (const server of input.tools.servers) {
+      if (
+        sharedStdioEnabled &&
+        server.transport.type === "stdio" &&
+        SharedStdioMcpPool.isEligibleForSharedStdioPool(server)
+      ) {
+        sharedStdioCandidates.set(server.name, {
+          name: server.name,
+          transport: server.transport,
+          cwd: input.cwd!,
+          ...(isMcpServerBotRestricted(server.allowedBots) ? { botRestricted: true } : {}),
+        });
+        routed.add(server.name);
+        servers.push({
+          name: server.name,
+          transport: {
+            type: "http",
+            url: `${input.endpoint}/up/${server.name}`,
+            headers: [{ name: "Authorization", value: input.authorizationHeader, sensitive: true }],
+          },
+        });
+        continue;
+      }
       const upstream = asUpstream(server);
       // An assigned HTTP connection may never hand its upstream address or credential config to
       // the agent: without a T3-held sign-in it still waits behind the gateway, and an address T3
@@ -218,7 +272,7 @@ const make = Effect.gen(function* () {
       previous !== undefined &&
       previous.credentialId === input.credentialId &&
       previous.providerInstanceId === input.providerInstanceId &&
-      sameUpstreams(previous, candidates, routed);
+      sameUpstreams(previous, candidates, sharedStdioCandidates, routed);
     if (!same) {
       // A changed route ends the old one's relays and its upstream sessions.
       yield* removeWhere((threadId) => threadId === input.threadId);
@@ -226,6 +280,7 @@ const make = Effect.gen(function* () {
         credentialId: input.credentialId,
         providerInstanceId: input.providerInstanceId,
         candidates,
+        sharedStdioCandidates,
         routed,
         sessions: new Map(),
         signInRequired: new Set(),
@@ -250,36 +305,52 @@ const make = Effect.gen(function* () {
   const upstream = Effect.fn("McpGateway.upstream")(function* (
     scope: McpThreadInvocationScope,
     name: string,
-  ) {
+  ): Effect.fn.Return<McpGatewayRoute | undefined> {
     const binding = (yield* Ref.get(bindings)).get(scope.thread.threadId);
     if (binding === undefined) return undefined;
     // A credential the thread has since replaced reaches nothing, even while it still resolves.
     if (binding.credentialId !== scope.thread.providerSessionId) return undefined;
     if (!binding.routed.has(name)) return undefined;
-    const target = binding.candidates.get(name);
-    if (target === undefined) return undefined;
     const epoch = yield* Ref.get(policyEpoch);
     const serverEnded = yield* serverEpoch(name);
-    const sessions = binding.sessions.get(name) ?? new Set<string>();
-    binding.sessions.set(name, sessions);
-    return {
-      upstream: target,
-      ended: Effect.raceAll([
-        Deferred.await(binding.revoked),
-        Deferred.await(epoch),
-        Deferred.await(serverEnded),
-      ]),
-      active: Effect.all([
-        Deferred.isDone(binding.revoked),
-        Deferred.isDone(epoch),
-        Deferred.isDone(serverEnded),
-      ]).pipe(Effect.map((done) => !done.some(Boolean))),
-      ownsSession: (sessionId: string) => sessions.has(sessionId),
-      claimSession: (sessionId: string) => void sessions.add(sessionId),
-      setSignInRequired: (required: boolean) =>
-        void (required ? binding.signInRequired.add(name) : binding.signInRequired.delete(name)),
-      dropSession: (sessionId: string) => void sessions.delete(sessionId),
-    } satisfies McpGatewayRoute;
+    const ended = Effect.raceAll([
+      Deferred.await(binding.revoked),
+      Deferred.await(epoch),
+      Deferred.await(serverEnded),
+    ]);
+    const active = Effect.all([
+      Deferred.isDone(binding.revoked),
+      Deferred.isDone(epoch),
+      Deferred.isDone(serverEnded),
+    ]).pipe(Effect.map((done) => !done.some(Boolean)));
+
+    const target = binding.candidates.get(name);
+    if (target !== undefined) {
+      const sessions = binding.sessions.get(name) ?? new Set<string>();
+      binding.sessions.set(name, sessions);
+      return {
+        kind: "http",
+        upstream: target,
+        ended,
+        active,
+        ownsSession: (sessionId: string) => sessions.has(sessionId),
+        claimSession: (sessionId: string) => void sessions.add(sessionId),
+        setSignInRequired: (required: boolean) =>
+          void (required ? binding.signInRequired.add(name) : binding.signInRequired.delete(name)),
+        dropSession: (sessionId: string) => void sessions.delete(sessionId),
+      } satisfies McpGatewayHttpRoute;
+    }
+
+    const sharedStdioTarget = binding.sharedStdioCandidates.get(name);
+    if (sharedStdioTarget !== undefined) {
+      return {
+        kind: "shared-stdio",
+        upstream: sharedStdioTarget,
+        ended,
+        active,
+      } satisfies McpGatewaySharedStdioRoute;
+    }
+    return undefined;
   });
 
   const policyChanged = Effect.gen(function* () {
@@ -316,6 +387,9 @@ const make = Effect.gen(function* () {
         return [current.get(name), next] as const;
       });
       if (ended !== undefined) yield* Deferred.succeed(ended, undefined);
+      if (Option.isSome(sharedStdioPool)) {
+        yield* sharedStdioPool.value.invalidateServer(name);
+      }
     }),
     threadsOffering: Effect.fn("McpGateway.threadsOffering")(function* (name: string) {
       return [...(yield* Ref.get(bindings))]
@@ -328,14 +402,23 @@ const make = Effect.gen(function* () {
 function sameUpstreams(
   binding: ThreadBinding,
   candidates: ReadonlyMap<string, McpGatewayUpstream>,
+  sharedStdioCandidates: ReadonlyMap<string, McpGatewaySharedStdioUpstream>,
   routed: ReadonlySet<string>,
 ) {
-  if (binding.routed.size !== routed.size || binding.candidates.size !== candidates.size) {
+  if (
+    binding.routed.size !== routed.size ||
+    binding.candidates.size !== candidates.size ||
+    binding.sharedStdioCandidates.size !== sharedStdioCandidates.size
+  ) {
     return false;
   }
   for (const name of routed) if (!binding.routed.has(name)) return false;
   for (const [name, upstream] of candidates) {
     const known = binding.candidates.get(name);
+    if (known === undefined || JSON.stringify(known) !== JSON.stringify(upstream)) return false;
+  }
+  for (const [name, upstream] of sharedStdioCandidates) {
+    const known = binding.sharedStdioCandidates.get(name);
     if (known === undefined || JSON.stringify(known) !== JSON.stringify(upstream)) return false;
   }
   return true;

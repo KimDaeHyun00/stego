@@ -27,6 +27,8 @@ import type { Borrower, Connection } from "effect/sql/SqlConnection";
 import { SqlError, classifySqliteError } from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
 
+import * as HostProcess from "./HostProcess.ts";
+
 const ATTR_DB_SYSTEM_NAME = "db.system.name";
 
 export interface SqliteClientConfig {
@@ -37,7 +39,43 @@ export interface SqliteClientConfig {
   readonly readerWorker?: boolean | undefined;
   /** Runs the writer and WAL checkpoints off the event loop. Ignored for in-memory databases. */
   readonly writerWorker?: boolean | undefined;
+  /** PRAGMA statements applied when each reader worker opens the database. */
+  readonly readerPragmas?: ReadonlyArray<string> | undefined;
+  /** PRAGMA statements applied when the writer worker opens the database. */
+  readonly writerPragmas?: ReadonlyArray<string> | undefined;
+  /** Minimum reader workers kept warm during idle scale-down (default: 1). */
+  readonly minWarmReaders?: number | undefined;
+  /** Idle duration before excess reader workers are closed (default: 60s). */
+  readonly readerIdleTimeout?: Duration.Input | undefined;
+  /** Idle duration before active workers run PRAGMA shrink_memory once (default: 30s). */
+  readonly shrinkMemoryIdleTimeout?: Duration.Input | undefined;
+  /** WAL size limit in bytes applied to the checkpoint worker (default: 128 MiB). */
+  readonly journalSizeLimitBytes?: number | undefined;
+  /** Idle WAL size threshold in bytes above which the checkpoint worker attempts a non-blocking TRUNCATE (default: 32 MiB). */
+  readonly truncateWalThresholdBytes?: number | undefined;
 }
+
+export interface ShrinkMemoryOptions {
+  /** When true (e.g. under active memory pressure), also closes idle warm readers. */
+  readonly aggressive?: boolean | undefined;
+}
+
+const shrinkMemoryHandlers = new WeakMap<
+  Client.SqlClient,
+  (options?: ShrinkMemoryOptions) => Effect.Effect<void>
+>();
+
+/**
+ * Releases cached SQLite pages across active workers (`PRAGMA shrink_memory`) and immediately
+ * retires idle excess reader workers (or all idle readers when `aggressive: true`).
+ */
+export const shrinkMemory = (
+  options?: ShrinkMemoryOptions,
+): Effect.Effect<void, never, Client.SqlClient> =>
+  Effect.flatMap(Client.SqlClient, (sql) => {
+    const handler = shrinkMemoryHandlers.get(sql);
+    return handler !== undefined ? handler(options) : Effect.void;
+  });
 
 // SqlClient masks transaction acquisition, so readOnly carries the caller's interruption policy.
 const ReadOnly = Context.Reference<typeof Effect.interruptible | undefined>(
@@ -196,10 +234,40 @@ const hasLargeBinding = (params: ReadonlyArray<unknown>): boolean => {
 // A reader refuses a database outside WAL mode with this code; retrying cannot change that.
 const NOT_WAL = "ERR_SQLITE_NOT_WAL";
 
+// PRAGMA incremental_vacuum(N) reports zero result columns yet yields one SQLITE_ROW per freed page.
+// Calling statement.run() only steps once (freeing 1 page), so it must run through all()/iterate().
+const INCREMENTAL_VACUUM_RE = /^\s*PRAGMA\s+(?:[A-Za-z0-9_]+\.)?incremental_vacuum\b/i;
+
+const DEFAULT_READER_PRAGMAS: ReadonlyArray<string> = [
+  "PRAGMA temp_store = MEMORY;",
+  "PRAGMA cache_size = -8000;",
+  "PRAGMA mmap_size = 0;",
+];
+const WINDOWS_MMAP_ZERO_PRAGMA = "PRAGMA mmap_size = 0;";
+const MMAP_PRAGMA_RE = /^\s*PRAGMA\s+(?:[A-Za-z0-9_]+\.)?mmap_size\b/i;
+
+const resolveWorkerPragmas = (
+  role: "reader" | "writer",
+  configured: ReadonlyArray<string> | undefined,
+  platform: NodeJS.Platform,
+): ReadonlyArray<string> => {
+  const base = configured ?? (role === "reader" ? DEFAULT_READER_PRAGMAS : []);
+  if (platform !== "win32") {
+    return base;
+  }
+  // Windows locks memory-mapped database files against VACUUM/unlink; force mmap_size = 0.
+  const withoutMmap = base.filter((pragma) => !MMAP_PRAGMA_RE.test(pragma));
+  return role === "reader" || configured !== undefined
+    ? [...withoutMmap, WINDOWS_MMAP_ZERO_PRAGMA]
+    : withoutMmap;
+};
+
 // Inline worker source also runs in bundles and single-executable builds without module files.
 const workerSource = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
+const received = workerData.received;
+const isIncrementalVacuum = /^\\s*PRAGMA\\s+(?:[A-Za-z0-9_]+\\.)?incremental_vacuum\\b/i;
 const describe = (error) => ({
   message: String(error && error.message ? error.message : error),
   code: error && error.code,
@@ -219,6 +287,11 @@ try {
   // Without WAL a reader's shared lock blocks the writer's commits, so refuse.
   if (workerData.requireWal && mode !== "wal") {
     throw Object.assign(new Error("database uses journal_mode " + mode + ", not wal"), { code: ${JSON.stringify(NOT_WAL)} });
+  }
+  if (Array.isArray(workerData.pragmas)) {
+    for (const pragma of workerData.pragmas) {
+      next.exec(pragma);
+    }
   }
   db = next;
   parentPort.postMessage({ type: "ready" });
@@ -247,7 +320,16 @@ parentPort.on("message", (request) => {
     parentPort.close();
     return;
   }
-  const { id, sql, params, cached, values, raw, safeIntegers, received, savepoints } = request;
+  if (request.type === "shrink_memory") {
+    try {
+      if (db !== undefined) db.exec("PRAGMA shrink_memory;");
+      parentPort.postMessage({ id: request.id, rows: [] });
+    } catch (error) {
+      parentPort.postMessage({ id: request.id, error: { operation: "execute", ...describe(error) } });
+    }
+    return;
+  }
+  const { id, sql, params, cached, values, raw, safeIntegers, savepoints } = request;
   let operation = "open";
   let iterator;
   try {
@@ -258,7 +340,7 @@ parentPort.on("message", (request) => {
     const statement = prepare(sql, cached);
     operation = "execute";
     statement.setReadBigInts(safeIntegers);
-    if (statement.columns().length > 0) {
+    if (statement.columns().length > 0 || (!raw && isIncrementalVacuum.test(sql))) {
       statement.setReturnArrays(values);
       let rows = [];
       let bytes = 0;
@@ -353,24 +435,42 @@ const endsReadTransaction = (sql: string) => /^\s*ROLLBACK\b|^\s*COMMIT\b/i.test
 
 // WAL readers run concurrently; one worker serialized every read behind the slowest transaction.
 const READER_POOL_SIZE = 4;
+const DEFAULT_MIN_WARM_READERS = 1;
+const DEFAULT_READER_IDLE_TIMEOUT = Duration.seconds(60);
+const DEFAULT_SHRINK_MEMORY_IDLE_TIMEOUT = Duration.seconds(30);
 const READER_STARTUP_TIMEOUT = Duration.seconds(10);
 const READER_RETRY_DELAY = Duration.seconds(1);
 const READER_RETRY_MAX_DELAY = Duration.minutes(1);
+const WORKER_GRACEFUL_CLOSE_TIMEOUT_MS = 2_000;
+
+interface WorkerConnectionHandle {
+  readonly acquire: Effect.Effect<Connection, SqlError>;
+  readonly isOpen: () => boolean;
+  readonly shrinkMemory: Effect.Effect<void>;
+  readonly closeIdle: Effect.Effect<void>;
+}
 
 // Bind transactions to one worker; fail after its exit instead of resuming outside the transaction on a replacement.
 const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   readonly filename: string;
   readonly role: "reader" | "writer";
   readonly readOnly: boolean;
+  readonly pragmas?: ReadonlyArray<string> | undefined;
   readonly onReply?: () => void;
-}) {
+}): Effect.fn.Return<WorkerConnectionHandle, never, Scope.Scope> {
   const label = options.role === "reader" ? "Database reader" : "Database writer";
   const readOnly = options.readOnly;
+  const pragmas = options.pragmas ?? [];
+  // Reuse one 4-byte SharedArrayBuffer per serialized Semaphore(1) slot instead of allocating per query.
+  const received = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   let current:
     | {
         readonly worker: NodeWorkerThreads.Worker;
         readonly connection: Connection;
         readonly started: Promise<WorkerStartup>;
+        ready: boolean;
+        readonly pendingCount: () => number;
+        readonly shrinkMemory: Effect.Effect<void>;
       }
     | undefined;
   let nextRequestId = 0;
@@ -380,6 +480,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
   let writerStopped: string | undefined;
 
   const start = () => {
+    Atomics.store(received, 0, 0);
     const worker = new NodeWorkerThreads.Worker(workerSource, {
       eval: true,
       workerData: {
@@ -388,6 +489,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         requireWal: options.role === "reader",
         allowExtension: false,
         prepareCacheSize: 200,
+        ...(pragmas.length > 0 ? { pragmas } : {}),
+        received,
       },
     });
     let announce: (startup: WorkerStartup) => void = () => {};
@@ -399,7 +502,8 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
       number,
       {
         readonly endsTransaction: boolean;
-        readonly received: Int32Array;
+        readonly notifyReply: boolean;
+        cancelled: boolean;
         readonly rows: Array<unknown>;
         readonly resume: (reply: WorkerReply) => void;
       }
@@ -420,6 +524,9 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
     };
     worker.on("message", (reply: WorkerReply | WorkerStartup) => {
       if ("type" in reply) {
+        if (reply.type === "ready" && current?.worker === worker) {
+          current.ready = true;
+        }
         announce(reply);
         if (pending.size === 0) worker.unref();
         return;
@@ -427,14 +534,17 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
       const request = pending.get(reply.id);
       if (request === undefined) return;
       if ("rows" in reply && reply.more) {
-        for (const row of reply.rows) request.rows.push(row);
-        Atomics.store(request.received, 0, 1);
-        Atomics.notify(request.received, 0);
+        if (!request.cancelled) {
+          for (const row of reply.rows) request.rows.push(row);
+        }
+        Atomics.store(received, 0, 1);
+        Atomics.notify(received, 0);
         return;
       }
       pending.delete(reply.id);
       if (pending.size === 0) worker.unref();
-      options.onReply?.();
+      if (request.notifyReply) options.onReply?.();
+      if (request.cancelled) return;
       if ("rows" in reply && request.rows.length > 0) {
         for (const row of reply.rows) request.rows.push(row);
         request.resume({ id: reply.id, rows: request.rows });
@@ -459,18 +569,19 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         const safeIntegers = Boolean(Context.get(fiber.context, Client.SafeIntegers));
         const reply = Effect.callback<ReadonlyArray<any>, SqlError>((resume) => {
           const id = nextRequestId++;
-          const received = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-          pending.set(id, {
+          const pendingRequest = {
             endsTransaction,
-            received,
-            rows: [],
-            resume: (reply) =>
+            notifyReply: true,
+            cancelled: false,
+            rows: [] as Array<unknown>,
+            resume: (reply: WorkerReply) =>
               resume(
                 "rows" in reply
                   ? Effect.succeed(reply.rows)
                   : Effect.fail(failedWith(reply.error, reply.error.operation)),
               ),
-          });
+          };
+          pending.set(id, pendingRequest);
           if (pending.size === 1) worker.ref();
           const cached = input.cached && !hasLargeBinding(input.params);
           const message = {
@@ -478,18 +589,44 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
             safeIntegers,
             ...input,
             cached,
-            received,
             savepoints: [...pendingSavepoints],
           };
           // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
           worker.postMessage(message);
           // An unsent savepoint must stay queued, or its rollback would target an older sibling's.
           pendingSavepoints.length = 0;
+          return Effect.sync(() => {
+            // Keep the pending entry so batched replies still wake Atomics.wait without accumulating rows.
+            pendingRequest.cancelled = true;
+            pendingRequest.rows.length = 0;
+          });
         });
         // A posted write runs to the end, as it did on the event loop; the caller and its lock
         // must not move on while the worker is still applying it. Reads stay cancellable.
         return options.role === "writer" ? Effect.uninterruptible(reply) : reply;
       });
+
+    const shrinkWorker = Effect.callback<void>((resume) => {
+      if (stoppedMessage !== undefined) {
+        resume(Effect.void);
+        return;
+      }
+      const id = nextRequestId++;
+      const pendingRequest = {
+        endsTransaction: true,
+        notifyReply: false,
+        cancelled: false,
+        rows: [] as Array<unknown>,
+        resume: () => resume(Effect.void),
+      };
+      pending.set(id, pendingRequest);
+      if (pending.size === 1) worker.ref();
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
+      worker.postMessage({ type: "shrink_memory", id });
+      return Effect.sync(() => {
+        pendingRequest.cancelled = true;
+      });
+    });
 
     const connection = identity<Connection>({
       execute(sql, params, rowTransform) {
@@ -536,14 +673,41 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
         return Stream.die(new UnsupportedNodeSqliteOperationError());
       },
     });
-    current = { worker, connection, started };
+    current = {
+      worker,
+      connection,
+      started,
+      ready: false,
+      pendingCount: () => pending.size,
+      shrinkMemory: shrinkWorker,
+    };
     return current;
   };
+
+  const closeWorkerGracefully = (worker: NodeWorkerThreads.Worker) =>
+    Effect.callback<void>((resume) => {
+      const finish = () => resume(Effect.void);
+      worker.once("exit", finish);
+      worker.ref();
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
+      worker.postMessage({ type: "close" });
+      return Effect.sync(() => {
+        worker.off("exit", finish);
+      });
+    }).pipe(
+      Effect.timeoutOption(Duration.millis(WORKER_GRACEFUL_CLOSE_TIMEOUT_MS)),
+      Effect.flatMap((closed) =>
+        Option.isSome(closed)
+          ? Effect.void
+          : Effect.promise(() => worker.terminate()).pipe(Effect.asVoid),
+      ),
+    );
 
   yield* Effect.addFinalizer(() =>
     Effect.promise(async () => {
       const open = current;
       if (open === undefined) return;
+      current = undefined;
       if (options.role === "writer") {
         await new Promise<void>((resolve) => {
           open.worker.once("exit", () => resolve());
@@ -561,7 +725,7 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
     void worker.terminate();
   };
 
-  return Effect.suspend((): Effect.Effect<Connection, SqlError> => {
+  const acquire = Effect.suspend((): Effect.Effect<Connection, SqlError> => {
     if (current === undefined && writerStopped !== undefined) {
       return Effect.fail(failedWith({ message: writerStopped }, "execute"));
     }
@@ -602,6 +766,30 @@ const makeWorkerConnection = Effect.fnUntraced(function* (options: {
       },
     );
   });
+
+  const shrinkMemory = Effect.suspend(() => {
+    const open = current;
+    if (open === undefined || !open.ready || open.pendingCount() > 0) {
+      return Effect.void;
+    }
+    return open.shrinkMemory;
+  });
+
+  const closeIdle = Effect.suspend(() => {
+    const open = current;
+    if (open === undefined || !open.ready || open.pendingCount() > 0) {
+      return Effect.void;
+    }
+    current = undefined;
+    return closeWorkerGracefully(open.worker);
+  });
+
+  return {
+    acquire,
+    isOpen: () => current !== undefined && current.ready,
+    shrinkMemory,
+    closeIdle,
+  };
 });
 
 const startFailure = (error: SqlError) => {
@@ -614,14 +802,23 @@ const startFailure = (error: SqlError) => {
 
 // A reader that cannot start turns off the whole pool, so routing never picks a dead slot, until
 // one background retry starts it again.
-const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavailable: boolean }) {
-  const acquire = yield* makeWorkerConnection({ filename, role: "reader", readOnly: true });
+const makeReader = Effect.fnUntraced(function* (
+  filename: string,
+  pool: { unavailable: boolean },
+  pragmas: ReadonlyArray<string>,
+) {
+  const handle = yield* makeWorkerConnection({
+    filename,
+    role: "reader",
+    readOnly: true,
+    pragmas,
+  });
   const scope = yield* Effect.scope;
   const context = yield* Effect.context<never>();
 
   const recover = (delay: Duration.Duration): Effect.Effect<void> =>
     Effect.sleep(delay).pipe(
-      Effect.andThen(acquire),
+      Effect.andThen(handle.acquire),
       Effect.matchEffect({
         onSuccess: () =>
           Effect.suspend(() => {
@@ -642,10 +839,10 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
       }),
     );
 
-  return Effect.suspend((): Effect.Effect<Connection | undefined> =>
+  const acquire = Effect.suspend((): Effect.Effect<Connection | undefined> =>
     pool.unavailable
       ? Effect.undefined
-      : acquire.pipe(
+      : handle.acquire.pipe(
           Effect.map((connection) => (pool.unavailable ? undefined : connection)),
           Effect.catch((error) => {
             if (pool.unavailable) return Effect.undefined;
@@ -664,6 +861,13 @@ const makeReader = Effect.fnUntraced(function* (filename: string, pool: { unavai
           }),
         ),
   );
+
+  return {
+    acquire,
+    isOpen: handle.isOpen,
+    shrinkMemory: handle.shrinkMemory,
+    closeIdle: handle.closeIdle,
+  };
 });
 
 // A checkpoint copies WAL pages into the database and syncs it. On the writer's thread every
@@ -672,13 +876,25 @@ const CHECKPOINT_FRAMES = 1000;
 const CHECKPOINT_IDLE_MS = 100;
 // If checkpoints fall behind constant writes, the writer checkpoints itself, delaying writes only.
 const WRITER_BACKSTOP_FRAMES = 10_000;
+const DEFAULT_JOURNAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
+const DEFAULT_TRUNCATE_WAL_THRESHOLD_BYTES = 32 * 1024 * 1024;
 
 const checkpointWorkerSource = `
 const { parentPort, workerData } = require("node:worker_threads");
+const fs = require("node:fs");
 const { DatabaseSync } = require("node:sqlite");
+const walPath = workerData.filename + "-wal";
+const readWalSize = () => {
+  try {
+    return fs.statSync(walPath).size;
+  } catch {
+    return 0;
+  }
+};
 let db;
 let frames;
 let passive;
+let truncate;
 let idle;
 const check = (force) => {
   if (db === undefined) {
@@ -686,8 +902,10 @@ const check = (force) => {
     db.exec("PRAGMA busy_timeout = 5000;");
     // macOS requires F_FULLFSYNC to flush the drive cache.
     db.exec("PRAGMA checkpoint_fullfsync = ON;");
+    db.exec("PRAGMA journal_size_limit = " + workerData.journalSizeLimitBytes + ";");
     frames = db.prepare("PRAGMA wal_checkpoint(NOOP)");
     passive = db.prepare("PRAGMA wal_checkpoint(PASSIVE)");
+    truncate = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)");
   }
   const before = frames.get();
   let state = before;
@@ -695,13 +913,37 @@ const check = (force) => {
     passive.get();
     state = frames.get();
   }
+  let truncated = false;
+  const walSize = workerData.truncateWalThresholdBytes > 0 ? readWalSize() : 0;
+  if (
+    force &&
+    state.log === state.checkpointed &&
+    workerData.truncateWalThresholdBytes > 0 &&
+    walSize > workerData.truncateWalThresholdBytes
+  ) {
+    // Non-blocking best-effort TRUNCATE: avoid contending up to 5s against active writers/readers.
+    db.exec("PRAGMA busy_timeout = 0;");
+    try {
+      const outcome = truncate.get();
+      truncated = outcome !== undefined && outcome.busy === 0;
+    } finally {
+      db.exec("PRAGMA busy_timeout = 5000;");
+    }
+    state = frames.get();
+  }
   // The WAL restarts only once every frame is checkpointed, so catch up when writes pause.
   // A reader pinning the WAL stops progress; the next write retries instead of a timer loop.
   const progressed = !force || state.checkpointed > before.checkpointed;
-  if (state.log > state.checkpointed && progressed) {
+  const needsIdleCatchup = state.log > state.checkpointed && progressed;
+  const needsIdleTruncate =
+    !force &&
+    state.log === state.checkpointed &&
+    workerData.truncateWalThresholdBytes > 0 &&
+    walSize > workerData.truncateWalThresholdBytes;
+  if (needsIdleCatchup || needsIdleTruncate) {
     idle = setTimeout(() => run(true), workerData.idleMs);
   }
-  parentPort.postMessage({ type: "checked", log: state.log, checkpointed: state.checkpointed });
+  parentPort.postMessage({ type: "checked", log: state.log, checkpointed: state.checkpointed, truncated });
 };
 const run = (force) => {
   clearTimeout(idle);
@@ -711,7 +953,16 @@ const run = (force) => {
     parentPort.postMessage({ type: "failed", message: String(error && error.message ? error.message : error) });
   }
 };
-parentPort.on("message", () => run(false));
+parentPort.on("message", (message) => {
+  if (message && typeof message === "object" && message.type === "shrink_memory") {
+    try {
+      if (db !== undefined) db.exec("PRAGMA shrink_memory;");
+    } catch {}
+    parentPort.postMessage({ type: "shrunk", id: message.id });
+    return;
+  }
+  run(false);
+});
 `;
 
 const sqliteVersion = () => {
@@ -723,8 +974,17 @@ const sqliteVersion = () => {
   }
 };
 
-// Returns the writer's per-statement notification, or undefined when the writer checkpoints alone.
-const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
+interface CheckpointWorkerHandle {
+  readonly notifyWrite: () => void;
+  readonly shrinkMemory: Effect.Effect<void>;
+}
+
+// Returns the writer's per-statement notification and shrink handle, or undefined when the writer checkpoints alone.
+const startCheckpointWorker = Effect.fnUntraced(function* (options: {
+  readonly filename: string;
+  readonly journalSizeLimitBytes: number;
+  readonly truncateWalThresholdBytes: number;
+}): Effect.fn.Return<CheckpointWorkerHandle | undefined, never, Scope.Scope> {
   const warn = (reason: string) =>
     Effect.logWarning("SQLite checkpoint worker unavailable; the writer checkpoints its own WAL", {
       reason,
@@ -740,7 +1000,13 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
     () =>
       new NodeWorkerThreads.Worker(checkpointWorkerSource, {
         eval: true,
-        workerData: { filename, frames: CHECKPOINT_FRAMES, idleMs: CHECKPOINT_IDLE_MS },
+        workerData: {
+          filename: options.filename,
+          frames: CHECKPOINT_FRAMES,
+          idleMs: CHECKPOINT_IDLE_MS,
+          journalSizeLimitBytes: options.journalSizeLimitBytes,
+          truncateWalThresholdBytes: options.truncateWalThresholdBytes,
+        },
       }),
   );
   if (Result.isFailure(started)) {
@@ -751,25 +1017,47 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
   worker.unref();
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   let stopped = false;
+  let nextShrinkId = 0;
+  const pendingShrinks = new Map<number, () => void>();
+  const resolvePendingShrinks = () => {
+    for (const resume of pendingShrinks.values()) resume();
+    pendingShrinks.clear();
+  };
   const stop = (reason: string) => {
     if (stopped) return;
     stopped = true;
+    resolvePendingShrinks();
     void worker.terminate();
     runFork(warn(reason));
   };
-  worker.on("message", (message: { readonly type?: unknown; readonly message?: unknown }) => {
-    if (message?.type === "failed") stop(String(message.message));
-  });
+  worker.on(
+    "message",
+    (message: { readonly type?: unknown; readonly message?: unknown; readonly id?: unknown }) => {
+      if (message?.type === "failed") {
+        stop(String(message.message));
+        return;
+      }
+      if (message?.type === "shrunk" && typeof message.id === "number") {
+        const resume = pendingShrinks.get(message.id);
+        if (resume !== undefined) {
+          pendingShrinks.delete(message.id);
+          if (pendingShrinks.size === 0) worker.unref();
+          resume();
+        }
+      }
+    },
+  );
   worker.on("error", (cause) => stop(cause.message));
   worker.on("exit", (code) => stop(`exited with code ${code}`));
   yield* Effect.addFinalizer(() =>
     Effect.promise(() => {
       stopped = true;
+      resolvePendingShrinks();
       return worker.terminate();
     }),
   );
   let scheduled = false;
-  return () => {
+  const notifyWrite = () => {
     if (stopped || scheduled) return;
     scheduled = true;
     // One check per event-loop turn is enough, however many statements finished in it.
@@ -779,6 +1067,22 @@ const startCheckpointWorker = Effect.fnUntraced(function* (filename: string) {
       if (!stopped) worker.postMessage(0);
     });
   };
+  const shrinkMemory = Effect.callback<void>((resume) => {
+    if (stopped) {
+      resume(Effect.void);
+      return;
+    }
+    const id = nextShrinkId++;
+    pendingShrinks.set(id, () => resume(Effect.void));
+    if (pendingShrinks.size === 1) worker.ref();
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node workers do not accept a target origin.
+    worker.postMessage({ type: "shrink_memory", id });
+    return Effect.sync(() => {
+      pendingShrinks.delete(id);
+      if (pendingShrinks.size === 0) worker.unref();
+    });
+  });
+  return { notifyWrite, shrinkMemory };
 });
 
 const make = Effect.fn("makeWithDatabase")(function* (
@@ -843,6 +1147,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
 
     const runStatement = (
       statement: NodeSqlite.StatementSync,
+      sql: string,
       params: ReadonlyArray<unknown>,
       mode: "rows" | "raw" | "values" = "rows",
     ) =>
@@ -851,7 +1156,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
         let result: Exit.Exit<ReadonlyArray<unknown>, SqlError>;
         try {
           statement.setReadBigInts(Boolean(Context.get(fiber.context, Client.SafeIntegers)));
-          if (hasRows(statement)) {
+          if (hasRows(statement) || (mode !== "raw" && INCREMENTAL_VACUUM_RE.test(sql))) {
             arrays = mode === "values";
             if (arrays) statement.setReturnArrays(true);
             result = Exit.succeed(statement.all(...(params as any)));
@@ -892,14 +1197,14 @@ const make = Effect.fn("makeWithDatabase")(function* (
 
     const run = (sql: string, params: ReadonlyArray<unknown>, raw = false) =>
       Effect.flatMap(statementFor(sql, params), (statement) =>
-        runStatement(statement, params, raw ? "raw" : "rows"),
+        runStatement(statement, sql, params, raw ? "raw" : "rows"),
       );
     const runValues = (sql: string, params: ReadonlyArray<unknown>) =>
       Effect.flatMap(statementFor(sql, params), (statement) =>
-        runStatement(statement, params, "values"),
+        runStatement(statement, sql, params, "values"),
       );
 
-    return identity<Connection>({
+    const connection = identity<Connection>({
       execute(sql, params, rowTransform) {
         return rowTransform ? Effect.map(run(sql, params), rowTransform) : run(sql, params);
       },
@@ -911,12 +1216,12 @@ const make = Effect.fn("makeWithDatabase")(function* (
       },
       executeValuesUnprepared(sql, params) {
         return Effect.flatMap(prepare(sql), (statement) =>
-          runStatement(statement, params ?? [], "values"),
+          runStatement(statement, sql, params ?? [], "values"),
         );
       },
       executeUnprepared(sql, params, rowTransform) {
         const effect = prepare(sql).pipe(
-          Effect.flatMap((statement) => runStatement(statement, params ?? [])),
+          Effect.flatMap((statement) => runStatement(statement, sql, params ?? [])),
         );
         return rowTransform ? Effect.map(effect, rowTransform) : effect;
       },
@@ -924,25 +1229,216 @@ const make = Effect.fn("makeWithDatabase")(function* (
         return Stream.die(new UnsupportedNodeSqliteOperationError());
       },
     });
+    const shrinkInProcessMemory = Effect.sync(() => {
+      try {
+        db.exec("PRAGMA shrink_memory;");
+      } catch {}
+    });
+    return { connection, shrinkMemory: shrinkInProcessMemory };
   });
+
+  const clientScope = yield* Effect.scope;
+  const clientClock = yield* Clock.Clock;
+  const platform = yield* HostProcess.Platform;
+  const clientContext = Context.omit(Tracer.ParentSpan)(yield* Effect.context<never>());
+  const minWarmReaders = Math.max(
+    0,
+    Math.min(READER_POOL_SIZE, Math.floor(options.minWarmReaders ?? DEFAULT_MIN_WARM_READERS)),
+  );
+  const shrinkIdleNanos = Duration.toNanosUnsafe(
+    options.shrinkMemoryIdleTimeout !== undefined
+      ? Duration.fromInputUnsafe(options.shrinkMemoryIdleTimeout)
+      : DEFAULT_SHRINK_MEMORY_IDLE_TIMEOUT,
+  );
+  const readerIdleNanos = Duration.toNanosUnsafe(
+    options.readerIdleTimeout !== undefined
+      ? Duration.fromInputUnsafe(options.readerIdleTimeout)
+      : DEFAULT_READER_IDLE_TIMEOUT,
+  );
+  const journalSizeLimitBytes = Math.max(
+    0,
+    Math.floor(options.journalSizeLimitBytes ?? DEFAULT_JOURNAL_SIZE_LIMIT_BYTES),
+  );
+  const truncateWalThresholdBytes = Math.max(
+    0,
+    Math.floor(options.truncateWalThresholdBytes ?? DEFAULT_TRUNCATE_WAL_THRESHOLD_BYTES),
+  );
+  const readerPragmas = resolveWorkerPragmas("reader", options.readerPragmas, platform);
+  const writerPragmas = resolveWorkerPragmas("writer", options.writerPragmas, platform);
+
+  interface IdleSlotTracker {
+    dirtyForShrink: boolean;
+    lastActivityNanos: bigint;
+    timerActive: boolean;
+    inUse: boolean;
+    generation: number;
+  }
+
+  interface IdleSlot {
+    readonly canScaleDown: boolean;
+    readonly isOpen: () => boolean;
+    readonly shrinkMemory: Effect.Effect<void>;
+    readonly closeIdle: Effect.Effect<void>;
+    readonly tryRunIdle: (action: Effect.Effect<void>) => Effect.Effect<boolean>;
+    readonly tracker: IdleSlotTracker;
+  }
+
+  const makeIdleTracker = (): IdleSlotTracker => ({
+    dirtyForShrink: false,
+    lastActivityNanos: 0n,
+    timerActive: false,
+    inUse: false,
+    generation: 0,
+  });
+
+  // Background maintenance fiber; omitting parent span avoids extending caller traces across idle windows.
+  const runIdleMaintenance = Effect.fnUntraced(
+    function* (slot: IdleSlot): Effect.fn.Return<void> {
+      while (true) {
+        const { tracker } = slot;
+        const seenGeneration = tracker.generation;
+        if (!slot.isOpen()) {
+          if (tracker.generation === seenGeneration) {
+            tracker.timerActive = false;
+            return;
+          }
+          continue;
+        }
+        const wantShrink = tracker.dirtyForShrink && shrinkIdleNanos > 0n;
+        const wantScaleDown = slot.canScaleDown && readerIdleNanos > 0n;
+        if (!wantShrink && !wantScaleDown) {
+          if (tracker.generation === seenGeneration) {
+            tracker.timerActive = false;
+            return;
+          }
+          continue;
+        }
+        const now = yield* Clock.monotonicTimeNanos;
+        const elapsed = now - tracker.lastActivityNanos;
+
+        if (wantScaleDown && elapsed >= readerIdleNanos) {
+          if (tracker.inUse) {
+            if (tracker.generation === seenGeneration) {
+              tracker.timerActive = false;
+              return;
+            }
+            continue;
+          }
+          const ran = yield* slot.tryRunIdle(
+            Effect.suspend(() => {
+              if (!slot.isOpen()) return Effect.void;
+              const recheckNow = clientClock.monotonicTimeNanosUnsafe();
+              if (recheckNow - tracker.lastActivityNanos < readerIdleNanos) return Effect.void;
+              tracker.dirtyForShrink = false;
+              return slot.closeIdle;
+            }),
+          );
+          if (!ran) {
+            if (tracker.generation === seenGeneration) {
+              tracker.timerActive = false;
+              return;
+            }
+            continue;
+          }
+          if (!slot.isOpen()) {
+            if (tracker.generation === seenGeneration) {
+              tracker.timerActive = false;
+              return;
+            }
+          }
+          continue;
+        }
+
+        if (wantShrink && elapsed >= shrinkIdleNanos) {
+          if (tracker.inUse) {
+            if (tracker.generation === seenGeneration) {
+              tracker.timerActive = false;
+              return;
+            }
+            continue;
+          }
+          const ran = yield* slot.tryRunIdle(
+            Effect.suspend(() => {
+              if (!slot.isOpen() || !tracker.dirtyForShrink) return Effect.void;
+              const recheckNow = clientClock.monotonicTimeNanosUnsafe();
+              if (recheckNow - tracker.lastActivityNanos < shrinkIdleNanos) return Effect.void;
+              tracker.dirtyForShrink = false;
+              return slot.shrinkMemory;
+            }),
+          );
+          if (!ran) {
+            if (tracker.generation === seenGeneration) {
+              tracker.timerActive = false;
+              return;
+            }
+          }
+          continue;
+        }
+
+        const nextDelayNanos =
+          wantShrink && wantScaleDown
+            ? shrinkIdleNanos < readerIdleNanos
+              ? shrinkIdleNanos - elapsed
+              : readerIdleNanos - elapsed
+            : wantShrink
+              ? shrinkIdleNanos - elapsed
+              : readerIdleNanos - elapsed;
+        if (nextDelayNanos > 0n) {
+          yield* Effect.sleep(Duration.nanos(nextDelayNanos));
+        }
+      }
+    },
+    (effect, slot) =>
+      effect.pipe(
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            slot.tracker.timerActive = false;
+          }),
+        ),
+        Effect.updateContext((_: Context.Context<never>) => clientContext),
+      ),
+  );
+
+  const scheduleIdleMaintenance = (slot: IdleSlot): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const { tracker } = slot;
+      if (tracker.timerActive || !slot.isOpen()) return Effect.void;
+      const wantShrink = tracker.dirtyForShrink && shrinkIdleNanos > 0n;
+      const wantScaleDown = slot.canScaleDown && readerIdleNanos > 0n;
+      if (!wantShrink && !wantScaleDown) return Effect.void;
+      tracker.timerActive = true;
+      return Effect.forkIn(runIdleMaintenance(slot), clientScope, { startImmediately: true }).pipe(
+        Effect.asVoid,
+      );
+    });
 
   const semaphore = yield* Semaphore.make(1);
   const writerWorker = options.writerWorker === true && isFileDatabase;
-  let checkpointAfterWrite: (() => void) | undefined;
-  const writerConnection: Effect.Effect<Connection, SqlError> = writerWorker
+  let checkpointHandle: CheckpointWorkerHandle | undefined;
+  const writerWorkerHandle = writerWorker
     ? yield* makeWorkerConnection({
         filename: options.filename,
         role: "writer",
         readOnly: options.readonly ?? false,
-        onReply: () => checkpointAfterWrite?.(),
+        pragmas: writerPragmas,
+        onReply: () => checkpointHandle?.notifyWrite(),
       })
-    : Effect.succeed(yield* makeConnection);
+    : undefined;
+  const inProcessWriter = writerWorkerHandle === undefined ? yield* makeConnection : undefined;
+  const writerConnection: Effect.Effect<Connection, SqlError> =
+    writerWorkerHandle !== undefined
+      ? writerWorkerHandle.acquire
+      : Effect.succeed(inProcessWriter!.connection);
   // Opening now fails the layer for a file that is not a database, not its first query.
   const opened = yield* writerConnection;
   // Started after the writer, so it stops first and the writer's close can checkpoint.
   if (writerWorker && options.readonly !== true) {
-    checkpointAfterWrite = yield* startCheckpointWorker(options.filename);
-    if (checkpointAfterWrite !== undefined) {
+    checkpointHandle = yield* startCheckpointWorker({
+      filename: options.filename,
+      journalSizeLimitBytes,
+      truncateWalThresholdBytes,
+    });
+    if (checkpointHandle !== undefined) {
       yield* opened.executeUnprepared(
         `PRAGMA wal_autocheckpoint = ${WRITER_BACKSTOP_FRAMES}`,
         [],
@@ -950,16 +1446,48 @@ const make = Effect.fn("makeWithDatabase")(function* (
       );
     }
   }
+  const writerIdleSlot: IdleSlot | undefined =
+    writerWorkerHandle !== undefined
+      ? {
+          canScaleDown: false,
+          isOpen: writerWorkerHandle.isOpen,
+          shrinkMemory: writerWorkerHandle.shrinkMemory,
+          closeIdle: Effect.void,
+          tryRunIdle: (action) =>
+            semaphore.withPermitsIfAvailable(1)(action).pipe(Effect.map(Option.isSome)),
+          tracker: makeIdleTracker(),
+        }
+      : undefined;
   const readerPool = { unavailable: false };
-  const readers =
+  interface ReaderSlot {
+    readonly index: number;
+    readonly acquire: Effect.Effect<Connection | undefined>;
+    readonly isOpen: () => boolean;
+    readonly shrinkMemory: Effect.Effect<void>;
+    readonly closeIdle: Effect.Effect<void>;
+    readonly lock: Semaphore.Semaphore;
+    claimed: boolean;
+    readonly tracker: IdleSlotTracker;
+    idleSlot?: IdleSlot;
+  }
+
+  const readers: Array<ReaderSlot> =
     options.readerWorker && isFileDatabase
-      ? yield* Effect.forEach(Array.from({ length: READER_POOL_SIZE }), () =>
+      ? yield* Effect.forEach(Array.from({ length: READER_POOL_SIZE }), (_unused, index) =>
           Effect.map(
-            Effect.all([makeReader(options.filename, readerPool), Semaphore.make(1)]),
-            ([acquire, lock]) => ({
-              acquire,
+            Effect.all([
+              makeReader(options.filename, readerPool, readerPragmas),
+              Semaphore.make(1),
+            ]),
+            ([reader, lock]): ReaderSlot => ({
+              index,
+              acquire: reader.acquire,
+              isOpen: reader.isOpen,
+              shrinkMemory: reader.shrinkMemory,
+              closeIdle: reader.closeIdle,
               lock,
               claimed: false,
+              tracker: makeIdleTracker(),
             }),
           ),
         )
@@ -967,15 +1495,53 @@ const make = Effect.fn("makeWithDatabase")(function* (
   // One permit per slot, so a queued read waits for any reader, not one it picked while all were busy.
   const readerAdmission = yield* Semaphore.make(readers.length);
 
+  const tryWithIdleReaderSlot = (
+    slot: ReaderSlot,
+    action: Effect.Effect<void>,
+  ): Effect.Effect<boolean> =>
+    Effect.uninterruptible(
+      readerAdmission
+        .withPermitsIfAvailable(1)(
+          Effect.suspend(() => {
+            if (slot.claimed) return Effect.succeed(false);
+            slot.claimed = true;
+            return slot.lock
+              .withPermitsIfAvailable(1)(action)
+              .pipe(
+                Effect.map(Option.isSome),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    slot.claimed = false;
+                  }),
+                ),
+              );
+          }),
+        )
+        .pipe(Effect.map(Option.getOrElse(() => false))),
+    );
+
+  for (const slot of readers) {
+    slot.idleSlot = {
+      canScaleDown: slot.index >= minWarmReaders,
+      isOpen: slot.isOpen,
+      shrinkMemory: slot.shrinkMemory,
+      closeIdle: slot.closeIdle,
+      tryRunIdle: (action) => tryWithIdleReaderSlot(slot, action),
+      tracker: slot.tracker,
+    };
+  }
+
   interface Target {
     readonly name: Acquired["connection"];
     readonly lock: Semaphore.Semaphore;
     readonly connection: Connection;
+    readonly idleSlot: IdleSlot | undefined;
   }
   const writer = Effect.map(writerConnection, (connection): Target => ({
     name: "writer",
     lock: semaphore,
     connection,
+    idleSlot: writerIdleSlot,
   }));
   let activeWriter: ConnectionOwner | undefined;
   // Callers must run route uninterruptibly and pass `claimed` a finalizer that runs `release` once.
@@ -1016,10 +1582,19 @@ const make = Effect.fn("makeWithDatabase")(function* (
                     name: "reader",
                     lock: reader.lock,
                     connection: readerConnection,
+                    idleSlot: reader.idleSlot,
                   }),
           ),
       );
     });
+
+  const markIdle = (slot: IdleSlot | undefined, clock: Clock.Clock) => {
+    if (slot === undefined) return;
+    slot.tracker.inUse = false;
+    slot.tracker.dirtyForShrink = true;
+    slot.tracker.lastActivityNanos = clock.monotonicTimeNanosUnsafe();
+    slot.tracker.generation++;
+  };
 
   const acquired = (
     target: { readonly name: Acquired["connection"] },
@@ -1055,6 +1630,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
       const ownerAtWaitStart = target.name === "writer" ? activeWriter : undefined;
       const owner = target.name === "writer" ? connectionOwner(fiber) : undefined;
       const useConnection = Effect.suspend(() => {
+        if (target.idleSlot !== undefined) target.idleSlot.tracker.inUse = true;
         if (target.name === "writer") activeWriter = owner;
         if (
           fiber.getRef(References.TracerEnabled) &&
@@ -1064,15 +1640,19 @@ const make = Effect.fn("makeWithDatabase")(function* (
         }
         return use(target.connection);
       });
-      const useOwnedConnection =
-        target.name === "writer"
-          ? Effect.onExit(useConnection, () =>
-              Effect.sync(() => {
-                if (activeWriter === owner) activeWriter = undefined;
-              }),
-            )
-          : useConnection;
-      return target.lock.withPermits(1)(useOwnedConnection);
+      const useOwnedConnection = Effect.onExit(useConnection, () =>
+        Effect.sync(() => {
+          if (target.name === "writer" && activeWriter === owner) activeWriter = undefined;
+          markIdle(target.idleSlot, clock);
+        }),
+      );
+      return target.lock
+        .withPermits(1)(useOwnedConnection)
+        .pipe(
+          Effect.ensuring(
+            target.idleSlot !== undefined ? scheduleIdleMaintenance(target.idleSlot) : Effect.void,
+          ),
+        );
     });
   const claimedUntilScopeCloses = (release: Effect.Effect<void>) =>
     Effect.withFiber((fiber) =>
@@ -1090,6 +1670,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
         const ownerAtWaitStart = target.name === "writer" ? activeWriter : undefined;
         const owner = target.name === "writer" ? connectionOwner(fiber) : undefined;
         const acquire = Effect.tap(restore(target.lock.take(1)), () => {
+          if (target.idleSlot !== undefined) target.idleSlot.tracker.inUse = true;
           if (target.name === "writer") activeWriter = owner;
           if (pending !== undefined) {
             pending.acquired = acquired(target, clock, start);
@@ -1099,7 +1680,15 @@ const make = Effect.fn("makeWithDatabase")(function* (
             scope,
             Effect.sync(() => {
               if (target.name === "writer" && activeWriter === owner) activeWriter = undefined;
-            }).pipe(Effect.andThen(target.lock.release(1))),
+              markIdle(target.idleSlot, clock);
+            }).pipe(
+              Effect.andThen(target.lock.release(1)),
+              Effect.andThen(
+                target.idleSlot !== undefined
+                  ? scheduleIdleMaintenance(target.idleSlot)
+                  : Effect.void,
+              ),
+            ),
           );
         });
         return Effect.as(
@@ -1109,6 +1698,46 @@ const make = Effect.fn("makeWithDatabase")(function* (
         );
       });
     }),
+  );
+
+  // Called inside MemoryPressureTrimmer and compaction hooks; keep untraced to avoid noisy sub-spans.
+  const shrinkClientMemory = Effect.fnUntraced(
+    function* (shrinkOptions?: ShrinkMemoryOptions): Effect.fn.Return<void> {
+      const keepWarmReaders = shrinkOptions?.aggressive === true ? 0 : minWarmReaders;
+      // 1. Writer: shrink cached pages without contending with active transactions.
+      if (writerIdleSlot !== undefined) {
+        yield* writerIdleSlot.tryRunIdle(
+          Effect.suspend(() => {
+            if (!writerIdleSlot.isOpen()) return Effect.void;
+            writerIdleSlot.tracker.dirtyForShrink = false;
+            return writerIdleSlot.shrinkMemory;
+          }),
+        );
+      } else if (inProcessWriter !== undefined) {
+        yield* semaphore.withPermitsIfAvailable(1)(inProcessWriter.shrinkMemory);
+      }
+      // 2. Readers: immediately retire excess idle readers; shrink remaining warm readers.
+      yield* Effect.forEach(
+        readers,
+        (reader) => {
+          const idleSlot = reader.idleSlot;
+          if (idleSlot === undefined) return Effect.void;
+          return idleSlot.tryRunIdle(
+            Effect.suspend(() => {
+              if (!idleSlot.isOpen()) return Effect.void;
+              reader.tracker.dirtyForShrink = false;
+              return reader.index >= keepWarmReaders ? idleSlot.closeIdle : idleSlot.shrinkMemory;
+            }),
+          );
+        },
+        { concurrency: "unbounded", discard: true },
+      );
+      // 3. Checkpoint worker: shrink cached pages as well.
+      if (checkpointHandle !== undefined) {
+        yield* checkpointHandle.shrinkMemory;
+      }
+    },
+    (effect) => effect.pipe(Effect.ignore),
   );
 
   const client = yield* Client.make({
@@ -1125,7 +1754,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
     ],
   });
   const withTransaction = client.withTransaction;
-  return Object.assign(client, {
+  const wrappedClient = Object.assign(client, {
     withTransaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.uninterruptibleMask((restore) => {
         // SqlClient masks setup; acquisition must preserve the caller's interruptibility.
@@ -1147,6 +1776,8 @@ const make = Effect.fn("makeWithDatabase")(function* (
         );
       }),
   });
+  shrinkMemoryHandlers.set(wrappedClient, shrinkClientMemory);
+  return wrappedClient;
 });
 
 export const layer = (config: SqliteClientConfig): Layer.Layer<Client.SqlClient, SqlError> =>

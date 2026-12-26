@@ -22,6 +22,7 @@ import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 import * as PooldClient from "../pool/PooldClient.ts";
 import * as Metrics from "../observability/Metrics.ts";
+import { probeProvcoreProcessPlane } from "./provcoreCapabilities.ts";
 
 const OUTPUT_CREDIT_INITIAL_BYTES = 2 * 1024 * 1024;
 const TEXT_STREAMS = new Set(["agent", "plan", "reasoningSummary", "reasoningContent"]);
@@ -30,6 +31,107 @@ const TEXT_STREAMS = new Set(["agent", "plan", "reasoningSummary", "reasoningCon
  * rollout escape hatches; `shadow` and `mirror` remain exclusive experimental modes. */
 export const codexDaemonFrontModeEnabled = (mode: string | undefined): boolean =>
   mode === undefined || mode === "daemon-front";
+
+const shouldCaptureRawProtocolLines = (
+  environment: Readonly<Record<string, string | undefined>>,
+): boolean => {
+  const flag = environment.STEGO_PROVCORE_CAPTURE_RAW_LINES ?? environment.STEGO_PROVCORE_RAW_LOG;
+  return flag === "1" || flag === "true";
+};
+
+const jsonStringByteLength = (text: string): number => {
+  let bytes = 2;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      if (
+        code === 0x22 ||
+        code === 0x5c ||
+        code === 0x08 ||
+        code === 0x0c ||
+        code === 0x0a ||
+        code === 0x0d ||
+        code === 0x09
+      ) {
+        bytes += 2;
+      } else if (code < 0x20) {
+        bytes += 6;
+      } else {
+        bytes += 1;
+      }
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+};
+
+const estimateJsonByteLength = (value: unknown, depth = 0): number => {
+  if (value === null) return 4;
+  switch (typeof value) {
+    case "string":
+      return jsonStringByteLength(value);
+    case "number": {
+      if (!Number.isFinite(value)) return 4;
+      if (value === 0) return Object.is(value, -0) ? 2 : 1;
+      if (Number.isInteger(value) && value > 0 && value < 1_000_000_000) {
+        if (value < 10) return 1;
+        if (value < 100) return 2;
+        if (value < 1_000) return 3;
+        if (value < 10_000) return 4;
+        if (value < 100_000) return 5;
+        if (value < 1_000_000) return 6;
+        if (value < 10_000_000) return 7;
+        if (value < 100_000_000) return 8;
+        return 9;
+      }
+      return String(value).length;
+    }
+    case "boolean":
+      return value ? 4 : 5;
+    case "object": {
+      if (depth > 64) return 2;
+      if (Array.isArray(value)) {
+        let bytes = 2;
+        for (let index = 0; index < value.length; index += 1) {
+          if (index > 0) bytes += 1;
+          const entry = value[index];
+          bytes +=
+            entry === undefined || typeof entry === "function" || typeof entry === "symbol"
+              ? 4
+              : estimateJsonByteLength(entry, depth + 1);
+        }
+        return bytes;
+      }
+      const record = value as Record<string, unknown>;
+      let bytes = 2;
+      let first = true;
+      for (const key in record) {
+        if (!Object.prototype.hasOwnProperty.call(record, key)) continue;
+        const entry = record[key];
+        if (entry === undefined || typeof entry === "function" || typeof entry === "symbol") {
+          continue;
+        }
+        if (!first) bytes += 1;
+        first = false;
+        bytes += jsonStringByteLength(key) + 1 + estimateJsonByteLength(entry, depth + 1);
+      }
+      return bytes;
+    }
+    default:
+      return 0;
+  }
+};
 
 type TextIncrementHandler =
   NonNullable<CodexClient.CodexAppServerClient["Service"]["provcoreMirror"]> extends infer Mirror
@@ -358,6 +460,7 @@ export const layer = Layer.effect(
       });
     }
 
+    const captureRawLines = shouldCaptureRawProtocolLines(environment);
     const sessions = new Map<string, SessionState>();
     let nextDaemonSession = 1;
     let daemonDegraded = false;
@@ -428,7 +531,7 @@ export const layer = Layer.effect(
       batch: BatchMessage,
       event: unknown,
       eventIndex: number,
-      rawSplices: ReadonlyArray<string>,
+      rawSplices: ReadonlyArray<string> | undefined,
       rawCursor: { value: number },
     ) {
       const malformed = (detail: string) =>
@@ -437,14 +540,23 @@ export const layer = Layer.effect(
         return yield* malformed("malformed daemon event");
       const kind = Reflect.get(event, "kind");
       if (kind === "raw") {
-        const splice = rawSplices[rawCursor.value++];
-        if (splice === undefined) return yield* malformed("missing raw splice");
-        const parsed = parseJsonUnsafe(splice);
-        if (!parsed.ok) return yield* malformed("unparseable raw splice");
+        if (rawSplices !== undefined) {
+          const splice = rawSplices[rawCursor.value++];
+          if (splice === undefined) return yield* malformed("missing raw splice");
+          const parsed = parseJsonUnsafe(splice);
+          if (!parsed.ok) return yield* malformed("unparseable raw splice");
+          if (state.ingress === undefined)
+            return yield* failSession(state, "daemon output arrived before client attachment");
+          yield* state.ingress.inject(parsed.value, splice);
+          return byteLength(splice);
+        }
+        if (!("json" in event)) return yield* malformed("missing raw json payload");
+        const payload = Reflect.get(event, "json");
+        if (payload === undefined) return yield* malformed("missing raw json payload");
         if (state.ingress === undefined)
           return yield* failSession(state, "daemon output arrived before client attachment");
-        yield* state.ingress.inject(parsed.value, splice);
-        return byteLength(splice);
+        yield* state.ingress.inject(payload);
+        return estimateJsonByteLength(payload);
       }
       if (kind === "textInc") {
         const stream = Reflect.get(event, "stream");
@@ -530,7 +642,7 @@ export const layer = Layer.effect(
       }
       state.expectedBatchSeq += 1;
       state.outputBatchesObserved += 1;
-      const rawSplices = extractRawSplices(batch.rawLine);
+      const rawSplices = captureRawLines ? extractRawSplices(batch.rawLine) : undefined;
       const rawCursor = { value: 0 };
       let creditBytes = 0;
       for (const [eventIndex, event] of batch.events.entries()) {
@@ -542,7 +654,7 @@ export const layer = Layer.effect(
         }
         if (state.failed || state.terminated) break;
       }
-      if (!state.failed && rawCursor.value !== rawSplices.length) {
+      if (!state.failed && rawSplices !== undefined && rawCursor.value !== rawSplices.length) {
         return yield* failSession(state, `raw splice count mismatch at batch ${batch.batchSeq}`);
       }
       yield* replenishCredit(state, creditBytes);
@@ -567,7 +679,7 @@ export const layer = Layer.effect(
     };
 
     const poold: PooldClient.PooldClientService = yield* PooldClient.make({
-      captureProvEventRawLines: true,
+      captureProvEventRawLines: captureRawLines,
       onProvEvents: (sessionId, batchSeq, events, rawLine) => {
         const state = sessions.get(sessionId);
         if (state === undefined || state.failed || state.terminating) return Effect.void;
@@ -638,18 +750,10 @@ export const layer = Layer.effect(
     });
 
     const processPlaneAvailable = yield* Effect.cached(
-      poold.capabilities.pipe(
-        Effect.map(
-          (capabilities) =>
-            capabilities.includes("prov-process") &&
-            capabilities.includes("prov-process-stats") &&
-            capabilities.includes("prov-process-codex"),
-        ),
-        Effect.catch((error) =>
-          Effect.logWarning("Provcore codex daemon-front process plane unavailable", {
-            cause: error,
-          }).pipe(Effect.as(false)),
-        ),
+      probeProvcoreProcessPlane(
+        poold.capabilities,
+        "codex-app-server",
+        "Provcore codex daemon-front process plane unavailable",
       ),
     );
 

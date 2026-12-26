@@ -238,11 +238,13 @@ describe("DesktopBackendConfiguration", () => {
         const second = yield* configuration.resolvePrimary;
 
         assert.equal(first.executablePath, process.execPath);
-        assert.deepEqual(first.args.slice(0, 3), [
+        assert.deepEqual(first.args.slice(0, 4), [
+          "--expose-gc",
           "--require",
           environment.compileCachePath,
           environment.backendEntryPath,
         ]);
+        assert.isUndefined(first.env.NODE_OPTIONS);
         assert.equal(first.entryPath, environment.backendEntryPath);
         assert.equal(first.cwd, environment.backendCwd);
         assert.equal(first.captureOutput, true);
@@ -339,6 +341,8 @@ describe("DesktopBackendConfiguration", () => {
 
       assert.equal(config.runningDistro, "Ubuntu");
       assert.deepEqual(config.args.slice(0, 5), ["-d", "Ubuntu", "--cd", "~", "--exec"]);
+      assert.include(config.args, "/usr/bin/node");
+      assert.equal(config.args[config.args.indexOf("/usr/bin/node") + 1], "--expose-gc");
       assert.deepEqual(observedDistros, ["Ubuntu", "Ubuntu", "Ubuntu"]);
       assert.isTrue(Option.isNone(config.preflightFailure));
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -416,6 +420,7 @@ describe("DesktopBackendConfiguration", () => {
             "0",
           ]);
           assert.notInclude(config.args, "/usr/bin/node");
+          assert.notInclude(config.args, "--expose-gc");
           assert.equal(config.wslRuntimeId, `sha256-${archiveHash}`);
           assert.equal(config.wslStegoHome, stegoHome);
           assert.equal(legacyCleanupCount, 1);
@@ -492,6 +497,7 @@ describe("DesktopBackendConfiguration", () => {
           assert.deepEqual(observedNodePtyRoots, [mountedAppRoot]);
           assert.equal(config.entryPath, mountedEntryPath);
           assert.include(config.args, "/usr/bin/node");
+          assert.equal(config.args[config.args.indexOf("/usr/bin/node") + 1], "--expose-gc");
           assert.include(config.args, `${mountedAppRoot}/apps/server/dist/bin.mjs`);
           assert.isUndefined(config.wslRuntimeId);
           assert.isTrue(Option.isNone(config.preflightFailure));
