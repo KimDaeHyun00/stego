@@ -451,16 +451,19 @@ describe("derived thread state through a streamed message", () => {
     const registry = AtomRegistry.make();
     registry.mount(queue);
     registry.mount(checkpoints);
+    const publish = (next: OrchestrationV2ThreadProjection) => {
+      projection = next;
+      registry.set(
+        stateAtom,
+        AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) }),
+      );
+    };
     return {
       queue: () => registry.get(queue),
       checkpoints: () => registry.get(checkpoints),
-      apply: (event: Parameters<typeof applyOrchestrationV2ProjectionEvent>[1]) => {
-        projection = applyOrchestrationV2ProjectionEvent(projection, event)!;
-        registry.set(
-          stateAtom,
-          AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) }),
-        );
-      },
+      apply: (event: Parameters<typeof applyOrchestrationV2ProjectionEvent>[1]) =>
+        publish(applyOrchestrationV2ProjectionEvent(projection, event)!),
+      publish,
       [Symbol.dispose]: () => registry.dispose(),
     };
   }
@@ -495,11 +498,49 @@ describe("derived thread state through a streamed message", () => {
   });
 
   it("keeps checkpoint summaries through streamed text and follows new assistant messages and checkpoints", () => {
-    using thread = setup();
+    let reads = 0;
+    const entry = checkpoint(1);
+    const before = {
+      ...initial,
+      checkpoints: [
+        {
+          ...entry,
+          get capturedAt() {
+            reads++;
+            return entry.capturedAt;
+          },
+        },
+      ],
+    };
+    using thread = setup(before);
     const first = thread.checkpoints();
-    thread.apply(messageUpdated({ ...streamed, text: "Hello", updatedAt: later }));
-    thread.apply(messageUpdated({ ...streamed, text: "Hello there", updatedAt: later }));
+    expect(first[0]?.assistantMessageId).toBe(streamed.id);
+    reads = 0;
+    const delta = {
+      kind: "text-delta",
+      sequence: 2,
+      target: "message",
+      id: streamed.id,
+      offset: 3,
+      chunk: "lo",
+      occurredAt: later,
+    } as const;
+    const mid = applyOrchestrationV2ThreadTextDelta(before, delta)!;
+    thread.publish(mid);
     expect(thread.checkpoints()).toBe(first);
+    thread.publish(
+      applyOrchestrationV2ThreadTextDelta(mid, {
+        ...delta,
+        sequence: 3,
+        offset: 5,
+        chunk: " there",
+        done: true,
+      })!,
+    );
+    expect(thread.checkpoints()).toBe(first);
+    expect(reads).toBe(0);
+    thread.apply(messageUpdated({ ...streamed, runId: queuedRun.id, updatedAt: later }));
+    expect(thread.checkpoints()[0]?.assistantMessageId).toBeNull();
 
     const followUp = { ...streamed, id: MessageId.make("message-follow-up"), text: "Done" };
     thread.apply(messageUpdated(followUp));
