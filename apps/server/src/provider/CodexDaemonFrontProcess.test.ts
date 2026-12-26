@@ -330,7 +330,10 @@ const runFakePooldSession = (options: {
               .map(Number)
           : [];
         return {
-          parseCalls: parseSpy.mock.calls.length,
+          // The daemon can parse unrelated control envelopes while the spy is installed.
+          rawFrameParses: parseSpy.mock.calls
+            .map(([line]) => line)
+            .filter((line) => line.startsWith('{"method":"custom/')),
           protocolLogs,
           notifications,
           textEvents,
@@ -363,7 +366,11 @@ describe("CodexDaemonFrontProcess raw JSON fast-path", () => {
 
         // With raw logger off, PooldClient parses NDJSON once and CodexDaemonFrontProcess skips
         // the 2 secondary JSON.parse calls for the 2 raw frames.
-        assert.equal(raw.parseCalls - fast.parseCalls, 2);
+        assert.deepEqual(fast.rawFrameParses, []);
+        assert.deepEqual(
+          raw.rawFrameParses,
+          raw.notifications.map((event) => JSON.stringify(event)),
+        );
 
         // Decoded protocol logs stay identical; raw stage logs are emitted only when enabled.
         const fastDecodedLogs = fast.protocolLogs.filter((entry) => entry.stage === "decoded");
