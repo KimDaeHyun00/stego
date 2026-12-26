@@ -441,9 +441,9 @@ describe("derived thread state through a streamed message", () => {
     checkpoints: [checkpoint(1)],
   };
 
-  function setup() {
+  function setup(projection = initial) {
     const stateAtom = Atom.make(
-      AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(initial) }),
+      AsyncResult.success({ ...EMPTY_ENVIRONMENT_THREAD_STATE, data: Option.some(projection) }),
     );
     const details = createEnvironmentThreadDetailAtoms(() => stateAtom);
     const queue = details.queueWorkflowAtom(ref);
@@ -451,7 +451,6 @@ describe("derived thread state through a streamed message", () => {
     const registry = AtomRegistry.make();
     registry.mount(queue);
     registry.mount(checkpoints);
-    let projection = initial;
     return {
       queue: () => registry.get(queue),
       checkpoints: () => registry.get(checkpoints),
@@ -475,11 +474,21 @@ describe("derived thread state through a streamed message", () => {
   });
 
   it("keeps the queue workflow through streamed text and follows a queued message edit", () => {
-    using thread = setup();
+    let statusReads = 0;
+    const run = {
+      ...queuedRun,
+      get status() {
+        statusReads++;
+        return queuedRun.status;
+      },
+    };
+    using thread = setup({ ...initial, runs: [run] });
     const first = thread.queue();
+    statusReads = 0;
     thread.apply(messageUpdated({ ...streamed, text: "Hello", updatedAt: later }));
     thread.apply(messageUpdated({ ...streamed, text: "Hello there", updatedAt: later }));
     expect(thread.queue()).toBe(first);
+    expect(statusReads).toBe(0);
 
     thread.apply(messageUpdated({ ...queuedMessage, text: "Then run lint", updatedAt: later }));
     expect(thread.queue()?.queuedRuns.map((queued) => queued.text)).toEqual(["Then run lint"]);

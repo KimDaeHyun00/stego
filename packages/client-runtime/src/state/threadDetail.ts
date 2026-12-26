@@ -200,7 +200,14 @@ function sameMessageStructure(
   next: OrchestrationV2ConversationMessage,
 ): boolean {
   if (previous === next) return true;
-  if (!previous.streaming || !next.streaming || previous.id !== next.id) return false;
+  if (
+    previous.role !== "assistant" ||
+    !previous.streaming ||
+    !next.streaming ||
+    previous.id !== next.id
+  ) {
+    return false;
+  }
   const { text: _text, updatedAt: _updatedAt, ...structure } = previous;
   return sameApartFromStripped(sameData, previous, structure, next);
 }
@@ -424,31 +431,26 @@ export function createEnvironmentThreadDetailAtoms<E>(
   });
 
   const queueWorkflowAtomFamily = Atom.family((key: string) => {
-    let previous: Pick<
-      OrchestrationV2ThreadProjection,
-      "thread" | "runs" | "messages" | "providerThreads" | "providerSessions" | "providerTurns"
-    > | null = null;
+    let previous: ThreadStructure | null = null;
     let previousStopRequested = false;
-    let previousStructure: EnvironmentThreadStructure | null = null;
-    let stopRequested = false;
     let value: ThreadQueueWorkflowState | null = null;
     return Atom.make((get) => {
-      const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
-      // The structure holds through streamed text, so Stop is checked without a scan per chunk.
-      const structure = get(quietThreadAtomFamily(key));
-      if (structure !== previousStructure) {
-        previousStructure = structure;
-        stopRequested =
-          structure !== null &&
-          runStopRequested(structure.projection, resolveActiveThreadRun(structure.projection)?.id);
-      }
+      // Only user messages affect the queue. Assistant text can stream without rescanning history.
+      const projection = get(quietThreadAtomFamily(key))?.projection ?? null;
+      if (projection === previous) return value;
       if (projection === null) {
         previous = null;
         value = null;
-      } else if (
+        return null;
+      }
+      const stopRequested = runStopRequested(projection, resolveActiveThreadRun(projection)?.id);
+      if (
         previous === null ||
         stopRequested !== previousStopRequested ||
-        projection.thread !== previous.thread ||
+        projection.thread.id !== previous.thread.id ||
+        projection.thread.activeProviderThreadId !== previous.thread.activeProviderThreadId ||
+        projection.thread.archivedAt !== previous.thread.archivedAt ||
+        projection.thread.deletedAt !== previous.thread.deletedAt ||
         projection.runs !== previous.runs ||
         projection.messages !== previous.messages ||
         projection.providerThreads !== previous.providerThreads ||
@@ -457,11 +459,9 @@ export function createEnvironmentThreadDetailAtoms<E>(
       ) {
         const next = deriveThreadQueueWorkflowState(projection);
         if (value === null || !queueWorkflowStatesEqual(value, next)) value = next;
-        const { thread, runs, messages, providerThreads, providerSessions, providerTurns } =
-          projection;
-        previous = { thread, runs, messages, providerThreads, providerSessions, providerTurns };
-        previousStopRequested = stopRequested;
       }
+      previous = projection;
+      previousStopRequested = stopRequested;
       return value;
     }).pipe(Atom.setIdleTTL(0), Atom.withLabel(`environment-thread-queue:${key}`));
   });
