@@ -45,13 +45,14 @@ const emptyBot = (botId: BotId): Mutable<BotUsageBoardBot> => ({
   turnCount: 0,
   wallMs: 0,
   taskCount: 0,
+  days: [],
 });
 
 /**
  * Folds every bot's turns and task windows into the trailing-day timeline plus a per-bot ranking.
- * Empty days stay in the series so the chart reads as a timeline; cost honesty follows the per-task
- * rule — unrated turns never enter costUsd, they only raise the count the UI discloses. A running
- * task's wall clock measures up to now: that is elapsed time, not a guess.
+ * Empty days stay in the timeline; a bot lists only the days it worked. Cost honesty follows the
+ * per-task rule — unrated turns never enter costUsd, they only raise the count the UI discloses. A
+ * running task's wall clock measures up to now: that is elapsed time, not a guess.
  */
 export function summarizeBotUsageBoard(
   turns: readonly BoardTurnRow[],
@@ -63,10 +64,10 @@ export function summarizeBotUsageBoard(
   windowDays: number,
 ): { readonly days: readonly BotUsageBoardDay[]; readonly bots: readonly BotUsageBoardBot[] } {
   const dayString = makeDayString(timeZone);
-  // 12-hour steps cannot skip a calendar day, matching the per-bot buckets in botUsage.ts.
-  // windowDays counts today: a 14-day board starts 13 midnights back, not 14.
-  const windowStartMs = nowMs - (windowDays - 1) * 24 * 3_600_000;
-  const orderedDays: string[] = [];
+  // 12-hour steps cannot skip a calendar day, matching the per-bot buckets in botUsage.ts. They start
+  // more than a day early, so the oldest day counts from its midnight; the day map drops the surplus.
+  const windowStartMs = nowMs - (windowDays + 1) * 24 * 3_600_000;
+  let orderedDays: string[] = [];
   {
     const seen = new Set<string>();
     for (let ms = windowStartMs; ms <= nowMs; ms += 12 * 3_600_000) {
@@ -78,45 +79,52 @@ export function summarizeBotUsageBoard(
     }
     const today = dayString(nowMs);
     if (!seen.has(today)) orderedDays.push(today);
+    orderedDays = orderedDays.slice(-windowDays);
   }
 
   const days = new Map<string, ReturnType<typeof emptyDay>>();
   for (const day of orderedDays) days.set(day, emptyDay(day));
   const bots = new Map<string, ReturnType<typeof emptyBot>>();
-  const botFor = (botId: BotId) => {
-    const existing = bots.get(botId);
-    if (existing !== undefined) return existing;
-    const created = emptyBot(botId);
-    bots.set(botId, created);
-    return created;
+  const botDays = new Map<string, Map<string, ReturnType<typeof emptyDay>>>();
+  /** What a figure counts toward: its day, its bot and the bot's own day. */
+  const cellsFor = (botId: BotId, ms: number) => {
+    const day = days.get(dayString(ms));
+    if (day === undefined) return undefined;
+    const bot = bots.get(botId) ?? emptyBot(botId);
+    bots.set(botId, bot);
+    const ownDays = botDays.get(botId) ?? new Map<string, ReturnType<typeof emptyDay>>();
+    botDays.set(botId, ownDays);
+    const ownDay = ownDays.get(day.day) ?? emptyDay(day.day);
+    ownDays.set(day.day, ownDay);
+    return [day, bot, ownDay] as const;
   };
 
   for (const turn of turns) {
     if (turn.happenedAt === null) continue;
     const ms = Date.parse(turn.happenedAt);
     if (!Number.isFinite(ms) || ms < windowStartMs) continue;
-    const day = days.get(dayString(ms));
-    if (day === undefined) continue;
-    const bot = botFor(turn.botId);
+    const cells = cellsFor(turn.botId, ms);
+    if (cells === undefined) continue;
+    cells[1].turnCount += 1;
 
     const input = turn.inputTokens ?? 0;
     const output = turn.outputTokens ?? 0;
-    day.inputTokens += input;
-    day.outputTokens += output;
-    bot.inputTokens += input;
-    bot.outputTokens += output;
-    bot.turnCount += 1;
+    for (const cell of cells) {
+      cell.inputTokens += input;
+      cell.outputTokens += output;
+    }
 
     const reportedNothing = turn.inputTokens === null && turn.outputTokens === null;
     if (reportedNothing) {
-      day.unreportedTurnCount += 1;
-      bot.unreportedTurnCount += 1;
+      for (const cell of cells) cell.unreportedTurnCount += 1;
       continue;
     }
-    if (turn.model === null) continue;
-    if (lookupRate(overrides, turn.model) === null && lookupRate(rates, turn.model) === null) {
-      day.unratedTurnCount += 1;
-      bot.unratedTurnCount += 1;
+    // A turn that does not name its model has no known price either.
+    if (
+      turn.model === null ||
+      (lookupRate(overrides, turn.model) === null && lookupRate(rates, turn.model) === null)
+    ) {
+      for (const cell of cells) cell.unratedTurnCount += 1;
       continue;
     }
     const cached = turn.cachedInputTokens ?? 0;
@@ -138,8 +146,7 @@ export function summarizeBotUsageBoard(
       },
       overrides,
     );
-    day.costUsd += priced.costUsd;
-    bot.costUsd += priced.costUsd;
+    for (const cell of cells) cell.costUsd += priced.costUsd;
   }
 
   for (const task of tasks) {
@@ -148,16 +155,15 @@ export function summarizeBotUsageBoard(
     const endMs = task.completedAt === null ? nowMs : Date.parse(task.completedAt);
     if (!Number.isFinite(endMs) || endMs <= startMs) continue;
     // Tasks rarely cross midnight; the started day owns the whole window rather than splitting it.
-    const day = days.get(dayString(startMs));
-    if (day === undefined) continue;
-    const wallMs = endMs - startMs;
-    day.wallMs += wallMs;
-    day.taskCount += 1;
-    const bot = botFor(task.botId);
-    bot.wallMs += wallMs;
-    bot.taskCount += 1;
+    for (const cell of cellsFor(task.botId, startMs) ?? []) {
+      cell.wallMs += endMs - startMs;
+      cell.taskCount += 1;
+    }
   }
 
+  for (const bot of bots.values()) {
+    bot.days = orderedDays.flatMap((day) => botDays.get(bot.botId)?.get(day) ?? []);
+  }
   const rankedBots = [...bots.values()].sort((a, b) => b.costUsd - a.costUsd);
   return { days: orderedDays.map((day) => days.get(day)!), bots: rankedBots };
 }

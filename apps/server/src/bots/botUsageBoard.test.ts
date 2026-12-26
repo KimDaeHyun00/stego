@@ -66,6 +66,54 @@ describe("summarizeBotUsageBoard", () => {
     expect(bots.length).toBe(0);
   });
 
+  it("counts the oldest day from midnight, whatever the time is now", () => {
+    const { days } = summarize(
+      [
+        turn({ happenedAt: "2026-01-01T23:59:00.000Z" }),
+        turn({ happenedAt: "2026-01-02T00:01:00.000Z" }),
+      ],
+      [task({ startedAt: "2026-01-02T00:01:00.000Z", completedAt: "2026-01-02T00:11:00.000Z" })],
+    );
+    expect(days.length).toBe(14);
+    expect(days[0]).toMatchObject({ day: "2026-01-02", inputTokens: 1000, wallMs: 10 * 60_000 });
+  });
+
+  it("splits every day between the bots without losing or inventing anything", () => {
+    const beta = BotId.make("bot:beta");
+    const { days, bots } = summarize(
+      [
+        turn({}),
+        turn({ happenedAt: "2026-01-12T10:00:00.000Z" }),
+        turn({ botId: beta, outputTokens: 900 }),
+        turn({ botId: beta, model: "never-heard-of-it" }),
+        turn({ botId: beta, inputTokens: null, outputTokens: null }),
+      ],
+      [task({}), task({ botId: beta, startedAt: "2026-01-12T09:00:00.000Z", completedAt: null })],
+    );
+    const figures = [
+      "costUsd",
+      "unratedTurnCount",
+      "inputTokens",
+      "outputTokens",
+      "unreportedTurnCount",
+      "wallMs",
+      "taskCount",
+    ] as const;
+    const add = (parts: readonly Record<(typeof figures)[number], number>[]) =>
+      figures.map((figure) => parts.reduce((sum, part) => sum + part[figure], 0));
+    for (const day of days) {
+      const parts = bots.flatMap((bot) => bot.days.filter((own) => own.day === day.day));
+      add(parts).forEach((sum, index) => expect(sum).toBeCloseTo(day[figures[index]!], 9));
+    }
+    for (const bot of bots) {
+      add(bot.days).forEach((sum, index) => expect(sum).toBeCloseTo(bot[figures[index]!], 9));
+    }
+    expect(bots.map((bot) => bot.days.map((day) => day.day))).toEqual([
+      ["2026-01-12", "2026-01-15"],
+      ["2026-01-12", "2026-01-15"],
+    ]);
+  });
+
   it("counts unreported turns without inventing tokens", () => {
     const { days, bots } = summarize([turn({ inputTokens: null, outputTokens: null })], []);
     const today = days[days.length - 1]!;
@@ -75,19 +123,15 @@ describe("summarizeBotUsageBoard", () => {
   });
 
   it("keeps unrated cost out of the total and discloses the count", () => {
-    const { days, bots } = summarizeBotUsageBoard(
-      [turn({ model: "never-heard-of-it" })],
+    const { days, bots } = summarize(
+      // Cursor and ACP agents do not always say which model answered.
+      [turn({ model: "never-heard-of-it" }), turn({ model: null })],
       [],
-      rates,
-      noRates,
-      "UTC",
-      NOW,
-      14,
     );
     const today = days[days.length - 1]!;
     expect(today.costUsd).toBe(0);
-    expect(today.unratedTurnCount).toBe(1);
-    expect(bots[0]!.unratedTurnCount).toBe(1);
+    expect(today.unratedTurnCount).toBe(2);
+    expect(bots[0]!.unratedTurnCount).toBe(2);
     expect(bots[0]!.costUsd).toBe(0);
   });
 
