@@ -310,12 +310,11 @@ export const make = Effect.gen(function* () {
         }
       }
 
-      return {
-        parentPath,
-        entries: entries.toSorted((left, right) =>
-          left.name.localeCompare(right.name, undefined, { numeric: true }),
-        ),
-      };
+      if (entries.length > 1) {
+        const collator = new Intl.Collator(undefined, { numeric: true });
+        entries.sort((left, right) => collator.compare(left.name, right.name));
+      }
+      return { parentPath, entries };
     },
   );
 
