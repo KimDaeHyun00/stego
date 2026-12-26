@@ -55,6 +55,9 @@ them, so a feature names one only for a frame of its own.
   these replaces its fill.
 - `html[data-stego-frosted]` is the workspace glass a user can turn off. Every look must also hold
   without it, without `backdrop-filter`, with reduced transparency and in forced colors.
+- In that workspace two lights lie on the window's ground, and the sidebar is a translucent pane over
+  them, so a row on it takes a translucent tint; only what has to cover something takes the opaque
+  `bg-sidebar`.
 
 ## Start pages
 
