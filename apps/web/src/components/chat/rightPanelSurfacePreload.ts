@@ -28,8 +28,17 @@ export function preloadThreadPullRequestsPanel(): void {
   preloadChunk(loadThreadPullRequestsPanel);
 }
 
+export function preloadDiffWorkerPool(): void {
+  preloadChunk(() =>
+    import("../DiffWorkerPoolProvider").then((module) => module.prewarmDiffWorkerPool()),
+  );
+}
+
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
   switch (kind) {
+    case "diff":
+      preloadDiffWorkerPool();
+      return;
     case "pull-request":
       preloadPullRequestDetailPanel();
       return;

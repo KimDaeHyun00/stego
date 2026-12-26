@@ -1,11 +1,11 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
+  preloadDiffWorkerPool,
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
   preloadThreadPullRequestsPanel,
 } from "./chat/rightPanelSurfacePreload";
-import { prewarmDiffWorkerPool } from "./DiffWorkerPoolProvider";
 import { m, type MessageResolver } from "../i18n/messages";
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import {
@@ -423,7 +423,7 @@ function RightPanelEmptyState(props: {
       shortcut: "D",
       available: props.diffAvailable,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
-      onPreload: prewarmDiffWorkerPool,
+      onPreload: preloadDiffWorkerPool,
       onClick: props.onAddDiff,
     },
     {
@@ -1176,7 +1176,6 @@ function RightPanelTab(
                 props.active
                   ? undefined
                   : () => {
-                      if (surface.kind === "diff") prewarmDiffWorkerPool();
                       previewHoverWake.onPointerEnter();
                       preloadRightPanelSurface(surface.kind);
                     }
@@ -1186,7 +1185,6 @@ function RightPanelTab(
                 props.active
                   ? undefined
                   : () => {
-                      if (surface.kind === "diff") prewarmDiffWorkerPool();
                       previewHoverWake.onFocus();
                       preloadRightPanelSurface(surface.kind);
                     }
@@ -1355,7 +1353,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       shortcut: "D",
       available: props.diffAvailable,
       disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
-      onPreload: prewarmDiffWorkerPool,
+      onPreload: preloadDiffWorkerPool,
       onClick: props.onAddDiff,
     },
     {
