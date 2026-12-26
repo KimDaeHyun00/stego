@@ -585,13 +585,14 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
   });
 
   describe("browse", () => {
-    it.effect("shows dot directories in directory mode and hidden-prefix mode", () =>
+    it.effect("sorts numbered folders naturally and matches hidden prefixes", () =>
       Effect.gen(function* () {
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const path = yield* Path.Path;
         const cwd = yield* makeTempDir({ prefix: "stego-workspace-browse-hidden-" });
         yield* writeTextFile(cwd, ".config/settings.json", "{}");
-        yield* writeTextFile(cwd, "config/settings.json", "{}");
+        yield* writeTextFile(cwd, "config10/settings.json", "{}");
+        yield* writeTextFile(cwd, "config2/settings.json", "{}");
         const cwdWithSeparator = yield* appendSeparator(cwd);
 
         const directoryResult = yield* workspaceEntries.browse({
@@ -601,7 +602,11 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
           partialPath: `${cwdWithSeparator}.c`,
         });
 
-        expect(directoryResult.entries.map((entry) => entry.name)).toEqual([".config", "config"]);
+        expect(directoryResult.entries.map((entry) => entry.name)).toEqual([
+          ".config",
+          "config2",
+          "config10",
+        ]);
         expect(hiddenPrefixResult).toEqual({
           parentPath: cwd,
           entries: [{ name: ".config", fullPath: path.join(cwd, ".config") }],
