@@ -95,34 +95,41 @@ function resolveRelative(fromPath: string, specifier: string): string | null {
   return segments.join("/");
 }
 
-const IMPORT_SPECIFIER = /(?:\bfrom|\bimport|\brequire\s*\()\s*\(?\s*["']([^"']+)["']/g;
-
 function importedPaths(
   path: string,
-  lines: ReadonlyArray<string>,
+  files: ReadonlyArray<OrderableDiffFile>,
   exactPaths: ReadonlySet<string>,
   byModulePath: ReadonlyMap<string, string>,
   byModuleName: ReadonlyMap<string, string>,
 ): ReadonlySet<string> {
   const imported = new Set<string>();
-  for (const line of lines) {
-    for (const match of line.matchAll(IMPORT_SPECIFIER)) {
-      // Bundler queries such as `?worker` or `?url` name the same file.
-      const specifier = (match[1] ?? "").replace(/\?.*$/, "");
-      const isRelative = specifier.startsWith(".");
-      const resolvedPath = isRelative ? resolveRelative(path, specifier) : specifier;
-      if (specifier === "" || resolvedPath === null) continue;
-      const resolved = stripModuleExtension(resolvedPath);
-      // `.` or `..` that lands on the repository root can only mean its index file.
-      const target =
-        resolvedPath === ""
-          ? byModulePath.get("index")
-          : ((exactPaths.has(resolvedPath) ? resolvedPath : undefined) ??
-            byModulePath.get(resolved) ??
-            byModulePath.get(`${resolved}/index`) ??
-            (isRelative ? undefined : byModuleName.get(moduleName(resolved))));
-      if (target !== undefined && target !== path) imported.add(target);
+  const pattern = /(?:\bfrom|\bimport|\brequire\s*\()\s*\(?\s*["']([^"']+)["']/g;
+  function scan(lines: ReadonlyArray<string>) {
+    for (const line of lines) {
+      pattern.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = pattern.exec(line)) !== null) {
+        // Bundler queries such as `?worker` or `?url` name the same file.
+        const specifier = (match[1] ?? "").replace(/\?.*$/, "");
+        const isRelative = specifier.startsWith(".");
+        const resolvedPath = isRelative ? resolveRelative(path, specifier) : specifier;
+        if (specifier === "" || resolvedPath === null) continue;
+        const resolved = stripModuleExtension(resolvedPath);
+        // `.` or `..` that lands on the repository root can only mean its index file.
+        const target =
+          resolvedPath === ""
+            ? byModulePath.get("index")
+            : ((exactPaths.has(resolvedPath) ? resolvedPath : undefined) ??
+              byModulePath.get(resolved) ??
+              byModulePath.get(`${resolved}/index`) ??
+              (isRelative ? undefined : byModuleName.get(moduleName(resolved))));
+        if (target !== undefined && target !== path) imported.add(target);
+      }
     }
+  }
+  for (const file of files) {
+    scan(file.additionLines);
+    scan(file.deletionLines);
   }
   return imported;
 }
@@ -273,10 +280,10 @@ function orderByImportsAndTier<F extends OrderableDiffFile>(
 
   const imports = new Map<string, ReadonlySet<string>>();
   for (const path of sourcePaths) {
-    const lines = byPath
-      .get(path)!
-      .flatMap((file) => [...file.additionLines, ...file.deletionLines]);
-    imports.set(path, importedPaths(path, lines, exactPaths, byModulePath, byModuleName));
+    imports.set(
+      path,
+      importedPaths(path, byPath.get(path)!, exactPaths, byModulePath, byModuleName),
+    );
   }
   const orderedSource = orderByImports(sourcePaths, imports);
 
