@@ -454,7 +454,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     measure();
     return observeResize(label, measure);
   }, [labelOnly, expanded, previewText]);
-  const wrapLabel = expanded && labelOnly;
+  // This label has a line per reason, and the panel only adds what the provider reported.
+  const explainsInLabel = item?.type === "system_notice" && item.mcpUnavailable !== undefined;
+  const wrapLabel = expanded && (labelOnly || explainsInLabel);
   const pendingApproval =
     item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;

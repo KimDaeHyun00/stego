@@ -6,6 +6,7 @@ import {
   CheckpointScopeId,
   NodeId,
   PlanId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
@@ -1152,6 +1153,55 @@ describe("native provider presentation in the v2 timeline", () => {
       expect(workEntryIndicatesToolSuccess(entry.entry)).toBe(false);
     },
   );
+
+  it("explains missing MCP servers quietly unless a thread loses one it needs", () => {
+    const row = (
+      notice: Partial<Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }>>,
+    ) => {
+      const [entry] = deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          visible({ ...base, type: "system_notice", message: "From the provider", ...notice }),
+        ],
+        optimisticMessages: [],
+      });
+      if (entry?.kind !== "work") throw new Error("Expected a notice work entry");
+      return { label: entry.entry.label, warns: entry.entry.sourceActivityKind !== undefined };
+    };
+    const browser = {
+      server: "browser",
+      reason: "not_running",
+      detail: "127.0.0.1:9010",
+    } as const;
+    expect(
+      row({
+        level: "info",
+        mcpUnavailable: [
+          { server: "node_repl", reason: "codex_app_moved", error: "C:\\gone\\node_repl.exe" },
+          browser,
+          { server: "cua_repl", reason: "codex_app_moved", error: "(os error 3)" },
+          { server: "docs", reason: "failed", detail: "Timed out", error: "error: Timed out" },
+        ],
+      }),
+    ).toEqual({
+      label: [
+        "Continuing without 4 MCP servers.",
+        "node_repl, cua_repl: the program is no longer there. Open the Codex app once to repair this.",
+        "browser: nothing answers at 127.0.0.1:9010. Start the app and it is used again from the next message.",
+        "docs: Timed out",
+      ].join("\n"),
+      warns: false,
+    });
+    expect(row({ level: "warning", mcpUnavailable: [browser] }).warns).toBe(true);
+
+    // Stored before these notices had a level.
+    const nativeItemRef = {
+      driver: ProviderDriverKind.make("codex"),
+      nativeId: "mcp-startup-failed:turn:browser",
+      strength: "weak",
+    } as const;
+    expect(row({ nativeItemRef })).toEqual({ label: "From the provider", warns: false });
+    expect(row({ nativeItemRef, mcpSignIn: { server: "browser" } }).warns).toBe(true);
+  });
 });
 
 describe("HTML renders in the timeline", () => {
