@@ -1,5 +1,6 @@
 import type {
   OrchestrationV2FileChangeDetail,
+  OrchestrationV2McpUnavailable,
   OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
 import { turnItemHasDetail } from "@stego-dev/client-runtime/work-log/item-detail";
@@ -76,12 +77,23 @@ export function fileChangeInspectorPaths(
   };
 }
 
+/** What Codex itself reported, or the path that is gone; the label only explains it. */
+export function mcpUnavailableErrors(
+  servers: ReadonlyArray<OrchestrationV2McpUnavailable>,
+): string {
+  return servers
+    .flatMap(({ server, error }) => (error === undefined ? [] : [`${server}: ${error}`]))
+    .join("\n");
+}
+
 export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: string): boolean {
   const text = label.trim();
   if (!text) return false;
   switch (item.type) {
     case "system_notice":
-      return item.message.trim() === text;
+      return item.mcpUnavailable === undefined
+        ? item.message.trim() === text
+        : mcpUnavailableErrors(item.mcpUnavailable) === "";
     case "notification":
       return (
         item.detail?.trim() === text ||

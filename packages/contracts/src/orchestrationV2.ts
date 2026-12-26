@@ -1875,6 +1875,18 @@ const OrchestrationV2McpSignIn = Schema.Struct({
   requested: Schema.optionalKey(Schema.Literal(true)),
 });
 
+/** An MCP server a thread goes without, for clients to explain in the reader's language. */
+const OrchestrationV2McpUnavailable = Schema.Struct({
+  server: Schema.String,
+  /** `codex_app_moved`: an update of the Codex app moved the program its settings point to. */
+  reason: Schema.Literals(["codex_app_moved", "program_missing", "not_running", "failed"]),
+  /** The `host:port` where nothing answers, or the failure in short. */
+  detail: Schema.optionalKey(Schema.String),
+  /** The provider's own error, or the path of the missing program. */
+  error: Schema.optionalKey(Schema.String),
+});
+export type OrchestrationV2McpUnavailable = typeof OrchestrationV2McpUnavailable.Type;
+
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
   from: ModelSelection,
@@ -2185,6 +2197,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    mcpUnavailable: Schema.optional(Schema.Array(OrchestrationV2McpUnavailable)),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3242,6 +3255,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    mcpUnavailable: Schema.optional(Schema.Array(OrchestrationV2McpUnavailable)),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
