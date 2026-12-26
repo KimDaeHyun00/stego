@@ -78,6 +78,15 @@ describe("delimited file previews", () => {
       rows: [['a"b', "tail"]],
       truncated: true,
     });
+    expect(parseDelimitedPreview('ab\u{1F600}"x,ok\r\n2"z,end', ",", { maxCellLength: 3 })).toEqual(
+      {
+        rows: [
+          ["ab", "ok"],
+          ['2"z', "end"],
+        ],
+        truncated: true,
+      },
+    );
     expect(parseDelimitedPreview('a,"unfinished', ",").truncated).toBe(true);
   });
   it("reads worker pages beyond the old row, column and cell limits", () => {

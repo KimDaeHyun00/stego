@@ -33,6 +33,7 @@ export function parseDelimitedPreview(
     const detector = createCsvPreviewDetector({ stripBom });
     delimiter = detector.push(text) ?? detector.finish(inputComplete);
   }
+  const delimiterCode = delimiter.charCodeAt(0);
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -42,6 +43,11 @@ export function parseDelimitedPreview(
   // At the start of a file, skip blank lines so the first nonempty record is the header.
   // Worker pages pass stripBom: false and can start on an interior blank record.
   while (stripBom && (text[rowStart] === "\r" || text[rowStart] === "\n")) rowStart++;
+  const appendSpan = (start: number, end: number) => {
+    // Keep one extra code unit for endCell's truncation and surrogate-pair check.
+    const remaining = maxCellLength + 1 - cell.length;
+    if (remaining > 0) cell += text.slice(start, Math.min(end, start + remaining));
+  };
   const endCell = () => {
     if (cell.length > maxCellLength) {
       let end = maxCellLength;
@@ -70,12 +76,9 @@ export function parseDelimitedPreview(
       }
     }
     if (quoted && text[index + 1] !== '"') {
-      // Only a quote can end this span. Keep one extra code unit for endCell's
-      // truncation and surrogate-pair check, even when the closing quote is missing.
       const nextQuote = text.indexOf('"', index + 1);
       const end = nextQuote === -1 ? text.length : nextQuote;
-      const remaining = maxCellLength + 1 - cell.length;
-      if (remaining > 0) cell += text.slice(index, Math.min(end, index + remaining));
+      appendSpan(index, end);
       index = end - 1;
     } else if (!quoted && (char === delimiter || char === "\n" || char === "\r")) {
       endCell();
@@ -87,6 +90,16 @@ export function parseDelimitedPreview(
         if (rows.length === maxRows)
           return { rows, truncated: truncated || index < text.length - 1 };
       }
+    } else if (!quoted && cell.length > 0) {
+      // After the first character, quotes inside an unquoted field are literal.
+      let end = index + 1;
+      while (end < text.length) {
+        const code = text.charCodeAt(end);
+        if (code === delimiterCode || code === 10 || code === 13) break;
+        end++;
+      }
+      appendSpan(index, end);
+      index = end - 1;
     } else if (cell.length <= maxCellLength) cell += char;
     else truncated = true;
   }
