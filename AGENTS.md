@@ -19,7 +19,9 @@ Stego is a minimal GUI for coding agents: a Node WebSocket server serving web, d
 ## Workflow boundaries
 
 - Start dev servers, Metro, and builds in your own shell. Never detach with `systemd-run`, `nohup`, `setsid`, or `tmux`.
-- Wait while `.stego/setup-running` names a live PID. Put `git worktree add` next to this worktree, not in `/tmp`, and remove it when done.
+- Wait while `.stego/setup-running` names a live PID. For ordinary work, check the branch and working tree, then switch branches in the existing checkout. Leave another worker's changes alone.
+- Add a sibling worktree only for concurrent work that needs isolation. Reuse an idle checkout when possible. Keep one writer per checkout.
+- After merging, verify ancestry, local changes, untracked and ignored data, running processes and links between folders. Preserve development data before removing a finished temporary checkout with `git worktree remove`. Use `git branch -d` for merged local task branches. Retain experiment and backup branches.
 - With `--share`, hand the printed `pairingUrl:` to the user. Never consume it or wire `tailscale serve` by hand.
 - Never open a PR unless explicitly asked. Check `git remote get-url origin` before forge commands, use conventional commit titles, and keep one request to one PR.
 - Do not commit plans, scratch files, or PR-only assets.
