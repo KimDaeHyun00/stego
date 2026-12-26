@@ -9,8 +9,7 @@ interface Entry {
   newPath: string | null;
   deleted: boolean;
   revision: string | null;
-  /** After the first hunk, content can resemble file headers. */
-  inBody: boolean;
+  readonly section: string;
 }
 
 function quotedEnd(rest: string): number {
@@ -69,28 +68,15 @@ function headRevision(rest: string): string | null {
   return head.length === 0 ? null : head;
 }
 
-function parseEntries(patch: string): ReadonlyArray<Omit<Entry, "inBody">> {
-  const entries: Array<Omit<Entry, "inBody">> = [];
-  let entry: Entry | null = null;
-
-  const close = () => {
-    if (entry === null) return;
-    const { inBody: _inBody, ...closed } = entry;
-    entries.push(closed);
-    entry = null;
-  };
-
-  for (const line of patch.split("\n")) {
-    if (line.startsWith(ENTRY)) {
-      close();
-      const [oldPath, newPath] = headerPaths(line.slice(ENTRY.length));
-      entry = { oldPath, newPath, deleted: false, revision: null, inBody: false };
-      continue;
-    }
-    if (entry === null || entry.inBody) continue;
-    if (line.startsWith("@@")) {
-      entry.inBody = true;
-    } else if (line.startsWith("index ")) {
+function parseEntry(section: string): Entry {
+  // Hunks can be megabytes long and their content can resemble file headers.
+  const hunk = section.indexOf("\n@@");
+  const lines = (hunk === -1 ? section : section.slice(0, hunk)).split("\n");
+  const [oldPath, newPath] = headerPaths(lines[0]!.slice(ENTRY.length));
+  const entry: Entry = { oldPath, newPath, deleted: false, revision: null, section };
+  for (let index = 1; index < lines.length; index++) {
+    const line = lines[index]!;
+    if (line.startsWith("index ")) {
       entry.revision = headRevision(line.slice("index ".length));
     } else if (line.startsWith("deleted file mode")) {
       entry.deleted = true;
@@ -110,8 +96,16 @@ function parseEntries(patch: string): ReadonlyArray<Omit<Entry, "inBody">> {
       if (side === null) entry.deleted = true;
     }
   }
-  close();
-  return entries;
+  return entry;
+}
+
+function* parseEntries(patch: string): Generator<Entry> {
+  let start = patch.startsWith(ENTRY) ? 0 : nextEntry(patch, 0);
+  while (start !== -1) {
+    const end = nextEntry(patch, start);
+    yield parseEntry(end === -1 ? patch.slice(start) : patch.slice(start, end));
+    start = end;
+  }
 }
 
 /** Head blob IDs by head path (old path for deletions); omit files without index lines. */
@@ -129,9 +123,11 @@ export function parseDiffFileRevisions(patch: string): ReadonlyMap<string, strin
 export function parseDiffFilePaths(
   patch: string,
 ): ReadonlyArray<{ readonly oldPath: string | null; readonly newPath: string | null }> {
-  return parseEntries(patch).flatMap(({ oldPath, newPath }) =>
-    (oldPath ?? newPath) === null ? [] : [{ oldPath, newPath }],
-  );
+  const paths = [];
+  for (const { oldPath, newPath } of parseEntries(patch)) {
+    if (oldPath !== null || newPath !== null) paths.push({ oldPath, newPath });
+  }
+  return paths;
 }
 
 function nextEntry(patch: string, from: number): number {
@@ -141,15 +137,8 @@ function nextEntry(patch: string, from: number): number {
 
 /** The one file's section of a multi-file patch, or null when no section names `path`. */
 export function diffFileSection(patch: string, path: string): string | null {
-  let start = patch.startsWith(ENTRY) ? 0 : nextEntry(patch, 0);
-  while (start !== -1) {
-    const end = nextEntry(patch, start);
-    const section = end === -1 ? patch.slice(start) : patch.slice(start, end);
-    // Only the header names the file; hunks can be megabytes.
-    const hunk = section.indexOf("\n@@");
-    const [entry] = parseEntries(hunk === -1 ? section : section.slice(0, hunk));
-    if (entry !== undefined && (entry.newPath ?? entry.oldPath) === path) return section;
-    start = end;
+  for (const entry of parseEntries(patch)) {
+    if ((entry.newPath ?? entry.oldPath) === path) return entry.section;
   }
   return null;
 }
