@@ -27,7 +27,7 @@ export function formatElapsedSeconds(totalSeconds: number, resolve: MessageResol
   );
 }
 
-function formatCompactElapsedSeconds(
+export function formatCompactElapsedSeconds(
   totalSeconds: number,
   resolve: MessageResolver,
   decimal: Intl.NumberFormat,
