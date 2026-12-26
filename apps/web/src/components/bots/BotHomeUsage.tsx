@@ -325,7 +325,10 @@ function UsageCard({
           <p
             className={cn(
               "mt-1 mb-2 text-2xs leading-4",
-              !usagePartial(chart.total, "cost") && "invisible",
+              !usagePartial(
+                chart.total,
+                metric === "cost" || chart.total.costUsd > 0 ? "cost" : "tokens",
+              ) && "invisible",
             )}
           >
             <T>
