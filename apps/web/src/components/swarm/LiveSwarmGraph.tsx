@@ -329,7 +329,7 @@ export function LiveSwarmGraph({
             onOpenPost={onOpenPost}
           >
             {members.length > 1 ? null : (
-              <p className="absolute inset-x-6 top-1/2 mt-14 text-center text-sm leading-6 text-balance text-muted-foreground">
+              <p className="absolute inset-x-6 top-1/2 mt-14 text-center text-sm leading-6 text-balance text-foreground/80">
                 {phase === "planning" ? (
                   gt`${{ bot: people.nameOf(LIVE_SWARM_LEAD) }} is choosing the team. Everyone takes their seat here as they join.`
                 ) : (
