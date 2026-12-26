@@ -104,10 +104,7 @@ export function scoreQueryMatch(input: {
   ignorePosition?: boolean;
 }): number | null {
   const { value, query } = input;
-  const ignorePosition = input.ignorePosition === true;
-  const penalty = ignorePosition ? 0 : lengthPenalty(value, query);
-
-  if (!value || !query) {
+  if (!query || query.length > value.length) {
     return null;
   }
 
@@ -115,11 +112,18 @@ export function scoreQueryMatch(input: {
     return input.exactBase;
   }
 
+  const ignorePosition = input.ignorePosition === true;
+  const penalty = ignorePosition ? 0 : lengthPenalty(value, query);
   if (input.prefixBase !== undefined && value.startsWith(query)) {
     return input.prefixBase + penalty;
   }
 
-  if (input.boundaryBase !== undefined) {
+  // A substring miss rules out every boundary marker, but a subsequence can still match.
+  const includesIndex =
+    input.boundaryBase !== undefined || input.includesBase !== undefined
+      ? value.indexOf(query)
+      : -1;
+  if (includesIndex !== -1 && input.boundaryBase !== undefined) {
     const boundaryIndex = findBoundaryMatchIndex(
       value,
       query,
@@ -130,11 +134,8 @@ export function scoreQueryMatch(input: {
     }
   }
 
-  if (input.includesBase !== undefined) {
-    const includesIndex = value.indexOf(query);
-    if (includesIndex !== -1) {
-      return input.includesBase + (ignorePosition ? 0 : includesIndex * 2) + penalty;
-    }
+  if (includesIndex !== -1 && input.includesBase !== undefined) {
+    return input.includesBase + (ignorePosition ? 0 : includesIndex * 2) + penalty;
   }
 
   if (input.fuzzyBase !== undefined) {
