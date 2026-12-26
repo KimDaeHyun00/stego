@@ -212,6 +212,19 @@ function sameMessageStructure(
   return sameApartFromStripped(sameData, previous, structure, next);
 }
 
+// A checkpoint only needs the last assistant message ID for each run. Without an exact
+// replacement hint (for example after a reconnect), let the normal reverse scan decide.
+function keepsCheckpointMessageIds(
+  previous: OrchestrationV2ThreadProjection["messages"],
+  next: OrchestrationV2ThreadProjection["messages"],
+): boolean {
+  const index = getProjectionArrayReplacementIndex(previous, next);
+  if (index === undefined) return false;
+  const before = previous[index]!;
+  const after = next[index]!;
+  return before.id === after.id && before.role === after.role && before.runId === after.runId;
+}
+
 function sameProjectionArray<T>(
   previous: ReadonlyArray<T>,
   next: ReadonlyArray<T>,
@@ -536,25 +549,27 @@ export function createEnvironmentThreadDetailAtoms<E>(
     let value = EMPTY_CHECKPOINT_SUMMARIES;
     return Atom.make((get) => {
       const projection = Option.getOrNull(get(threadStateValueAtomFamily(key)).data);
-      if (projection === null) {
+      if (projection === null || projection.checkpoints.length === 0) {
         previous = null;
         value = EMPTY_CHECKPOINT_SUMMARIES;
-      } else if (
-        projection.checkpoints !== previous?.checkpoints ||
-        projection.checkpointScopes !== previous?.checkpointScopes ||
-        projection.messages !== previous?.messages
-      ) {
+      } else {
         const { checkpoints, checkpointScopes, messages } = projection;
-        const next = deriveThreadCheckpointSummaries({ checkpoints, checkpointScopes, messages });
-        // The same checkpoints give the same summaries; messages only pick each assistant message.
-        if (
-          checkpoints !== previous?.checkpoints ||
-          checkpointScopes !== previous?.checkpointScopes ||
-          next.some(
-            (summary, index) => summary.assistantMessageId !== value[index]?.assistantMessageId,
+        const prior = previous;
+        const sameCheckpoints =
+          prior !== null &&
+          checkpoints === prior.checkpoints &&
+          checkpointScopes === prior.checkpointScopes;
+        if (sameCheckpoints && messages === prior.messages) return value;
+        if (!sameCheckpoints || !keepsCheckpointMessageIds(prior.messages, messages)) {
+          const next = deriveThreadCheckpointSummaries({ checkpoints, checkpointScopes, messages });
+          if (
+            !sameCheckpoints ||
+            next.some(
+              (summary, index) => summary.assistantMessageId !== value[index]?.assistantMessageId,
+            )
           )
-        )
-          value = next;
+            value = next;
+        }
         previous = { checkpoints, checkpointScopes, messages };
       }
       return value;
