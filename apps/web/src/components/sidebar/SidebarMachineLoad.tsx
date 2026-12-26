@@ -72,6 +72,7 @@ function MachineLoadRow({ environmentId }: { readonly environmentId: Environment
                 render={
                   <SidebarMenuButton
                     size="sm"
+                    className="@max-[14rem]:h-auto"
                     onContextMenu={(event) =>
                       openContextMenu(event, [{ label: gt`Hide from the sidebar`, run: hide }])
                     }
@@ -82,15 +83,15 @@ function MachineLoadRow({ environmentId }: { readonly environmentId: Environment
             label={gt`Machine load`}
             align="start"
           >
-            <span className="flex flex-1 gap-x-3 @max-[13rem]:gap-x-1.5">
+            <span className="flex flex-1 gap-x-3">
               {gauges.map(({ label, percent, tone }) => (
                 <span key={label} className="flex min-w-0 flex-auto flex-col gap-0.5">
-                  <span className="flex items-baseline justify-between gap-0.5 text-2xs">
+                  <span className="flex items-baseline justify-between gap-0.5 text-2xs @max-[14rem]:flex-col @max-[14rem]:gap-0">
                     <span className="truncate">{label}</span>
                     <span
                       className={cn(
                         // As wide as two digits, so the line holds still while they change.
-                        "min-w-6 text-end tabular-nums",
+                        "min-w-6 text-end tabular-nums @max-[14rem]:text-start",
                         tone === "error"
                           ? "text-error-foreground"
                           : tone === "warning"
