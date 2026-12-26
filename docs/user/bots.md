@@ -118,7 +118,7 @@ A bot can leave its project once it has finished its work there. In the new one 
 
 ## Rename, copy, archive, or delete a bot
 
-A right click on a bot also opens its settings, renames it, copies it to another project, archives it, or deletes it. The menu at the top of its page does all of this too.
+A right click on a bot also opens its settings, renames it, copies it to another project, archives it, or deletes it. On the bot's own page, click its name to open the settings, where you change its picture, name, purpose, and model. The menu at the top of the page has the rest.
 
 - **Copy to another project** makes a second bot with the same character, memory, skills, and permission mode. The conversations stay with the first one.
 - **Archive bot** keeps everything. The bot finishes the turn it is in and starts no other until you choose **Unarchive bot**.

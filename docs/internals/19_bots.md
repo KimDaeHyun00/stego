@@ -305,7 +305,9 @@ that hides it, so a project closed around the open bot stays closed, also after 
 listed or drawn. It asks the bot's page to start something with `action=rename` or `action=copy` in the
 address. The page takes that out as soon as it has started, so Back does not start it again. It also has
 nothing left to change in the address when the rename ends, which matters because a modal over the page
-owns the address by then.
+owns the address by then. A bot is renamed in its settings, so `action=rename` comes with `settings=true`;
+the panel remembers that it was opened for the name, because the address has dropped it by the time the
+field is there.
 
 ## The org chart
 
