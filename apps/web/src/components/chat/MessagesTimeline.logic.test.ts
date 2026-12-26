@@ -148,6 +148,60 @@ describe("deriveMessagesTimelineRows", () => {
     },
   );
 
+  it("replaces thinking only while a Claude limit notice is the current run's last item", () => {
+    const fixture = makeStreamingTimelineFixture();
+    const providerTurnId = ProviderTurnId.make("limited");
+    const now = DateTime.makeUnsafe(fixture.time(1));
+    const source: OrchestrationV2ProjectedTurnItem = {
+      ...fixture.visibleTurnItems[0]!,
+      item: {
+        id: TurnItemId.make("pause"),
+        threadId: fixture.threadId,
+        runId: fixture.runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId,
+        nativeItemRef: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          nativeId: "usage-limit:limited:five_hour:123",
+          strength: "weak",
+        },
+        parentItemId: null,
+        ordinal: 1,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+        type: "system_notice",
+        message: "Paused until reset",
+        title: null,
+        status: "completed",
+      },
+    };
+    const rows = (items: OrchestrationV2ProjectedTurnItem[]) =>
+      deriveMessagesTimelineRows({
+        timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: items,
+          optimisticMessages: [],
+        }),
+        isWorking: true,
+        runningRunId: fixture.runId,
+        activeTurnStartedAt: fixture.time(0),
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+    expect(rows([source]).some((row) => row.kind === "thinking")).toBe(false);
+    expect(
+      rows([
+        source,
+        {
+          ...source,
+          sourceItemId: TurnItemId.make("next"),
+          item: { ...source.item, id: TurnItemId.make("next"), ordinal: 2, nativeItemRef: null },
+        },
+      ]).some((row) => row.kind === "thinking"),
+    ).toBe(true);
+  });
+
   it.each(["running", "completed", "superseded"] as const)(
     "keeps system notices visible as non-failing warnings through %s work",
     (state) => {

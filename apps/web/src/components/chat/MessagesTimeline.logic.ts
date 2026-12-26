@@ -1,4 +1,5 @@
 import * as DateTime from "effect/DateTime";
+import { claudeLimitNotice } from "./claudeLimitNotice";
 import { msg, plural, part } from "gt-react";
 import {
   selectRetainedTurnFoldAssistantIds,
@@ -2617,6 +2618,12 @@ export function deriveMessagesTimelineRows(
   }
 
   const latestTimelineEntry = timelineEntries.at(-1);
+  // The notice already explains the pause. New work or a new run restores the indicator.
+  const pausedAtLimit =
+    latestTimelineEntry?.kind === "work" &&
+    latestTimelineEntry.attempt?.status !== "superseded" &&
+    latestTimelineEntry.entry.runId === unsettledRunId &&
+    claudeLimitNotice(latestTimelineEntry.entry.projectedItem?.item) !== null;
   const replyIsStreaming =
     latestTimelineEntry?.kind === "message" &&
     latestTimelineEntry.message.role === "assistant" &&
@@ -2629,6 +2636,7 @@ export function deriveMessagesTimelineRows(
     input.isWorking &&
     input.latestRun?.turnEnded !== true &&
     !replyIsStreaming &&
+    !pausedAtLimit &&
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&
     !compactionOnlyRunFinished &&

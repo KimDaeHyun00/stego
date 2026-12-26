@@ -14,6 +14,7 @@ import { isActiveRunStatus } from "~/state/bots";
 import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { DotMatrix } from "../DotMatrix";
+import { claudeLimitNotice } from "../chat/claudeLimitNotice";
 import type { DotMatrixMark } from "../dotMatrix.logic";
 import type { WorkEntryIconName } from "../chat/TimelineToolActivityIcon";
 import { workEntryIconName } from "../chat/TimelineWorkEntryRow.logic";
@@ -128,6 +129,11 @@ export function useBotLiveTurn(
       ? { textItemId: lastText.id, rowText: lastText.text }
       : { textItemId: undefined, rowText: "" };
   if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
+  const current = runs.at(-1);
+  if (current?.status === "running" && last?.item.runId === current.id) {
+    const label = claudeLimitNotice(last.item);
+    if (label) return { phase: "waiting", step: { label, mark: "paused" }, ...reply };
+  }
   const helping =
     task === null || structure === null || isActiveRunStatus(runs.at(-1)?.status)
       ? 0
