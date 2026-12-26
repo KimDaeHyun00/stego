@@ -524,7 +524,15 @@ describe("going on with any other account", () => {
                 }),
             }),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
-              getLimitRecoveryCandidates: () => Effect.sync(() => [thread]),
+              // As the store does, without a known reset only a failure since then.
+              getLimitRecoveryCandidates: ({ fallbackSince }) =>
+                Effect.sync(() =>
+                  thread.usageLimitResetAt !== null ||
+                  (fallbackSince !== undefined &&
+                    DateTime.isGreaterThan(thread.latestRunCompletedAt!, fallbackSince))
+                    ? [thread]
+                    : [],
+                ),
               getLimitRecoveryWakeAt: () => Effect.succeed(null),
               getMessagesById: () =>
                 Effect.succeed(
@@ -673,14 +681,17 @@ describe("going on with any other account", () => {
     ),
   );
 
-  it.effect("moves a bot's task when its dispatcher asks, however late or near the reset", () =>
+  it.effect.each([
+    ["just before the reset", DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000))],
+    ["with no reset known", null],
+  ] as const)("moves a bot's task an hour later when its dispatcher asks, %s", ([, resetAt]) =>
     run(
       {
         thread: limited({
           continuedBy: "bot",
-          // Its helpers worked for an hour since.
+          // Its helpers worked since.
           latestRunCompletedAt: DateTime.makeUnsafe(nowMs - HOUR_MS),
-          usageLimitResetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000)),
+          usageLimitResetAt: resetAt,
         }),
         accounts: [account("codex", 100), account("claudeAgent", 0)],
       },

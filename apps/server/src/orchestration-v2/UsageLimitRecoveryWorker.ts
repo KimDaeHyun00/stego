@@ -590,7 +590,13 @@ const make = Effect.gen(function* () {
       autoResume: preferences.autoResumeLimitedThreads,
       snooze: preferences.snoozeLimitedThreads,
       ...(preferences.fallbackToAvailableAccounts
-        ? { fallbackSince: DateTime.subtract(now, { milliseconds: FALLBACK_WINDOW_MS }) }
+        ? {
+            // As in goesOnByItself: a bot's dispatcher still waits for its task.
+            fallbackSince:
+              threadId === undefined
+                ? DateTime.subtract(now, { milliseconds: FALLBACK_WINDOW_MS })
+                : DateTime.makeUnsafe(0),
+          }
         : {}),
       ...(threadId === undefined ? {} : { threadId }),
     });
