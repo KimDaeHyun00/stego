@@ -3106,6 +3106,8 @@
   "cc274ca68179cb42": "Browserzugriff für Agenten",
   "f10b70ce3d236ea6": "Agenten den In-App-Vorschau-Browser nutzen lassen.",
   "053874d81eaeaa89": "Nutzungslimits",
+  "b8f55256ecc44428": "Mit einem anderen Konto weitermachen",
+  "f9d7949d8566654d": "Wenn ein Konto sein Nutzungslimit erreicht, geht es mit einem anderen Konto weiter, das noch Spielraum hat – falls nötig bei einem anderen Anbieter, der dann die Unterhaltung erhält. Sind alle Konten ausgeschöpft, geht es beim ersten Zurücksetzen weiter. Konten mit nutzungsabhängiger Abrechnung werden nie automatisch gewählt.",
   "0b9bf3c26e587da8": "Nach Nutzungslimits fortsetzen",
   "537b13fd9a0e132a": "Threads automatisch fortsetzen, wenn ihre Nutzungslimits zurückgesetzt werden. Du kannst das automatische Fortsetzen in jedem Thread abbrechen.",
   "f969738f6417c716": "Bis zum Zurücksetzen der Limits zurückstellen",

@@ -3270,6 +3270,8 @@
   "cc274ca68179cb42": "Dostęp agenta do przeglądarki",
   "f10b70ce3d236ea6": "Pozwalaj agentom używać przeglądarki podglądu w aplikacji.",
   "053874d81eaeaa89": "Limity użycia",
+  "b8f55256ecc44428": "Kontynuuj na innym koncie",
+  "f9d7949d8566654d": "Gdy konto osiągnie limit użycia, praca toczy się dalej na innym koncie, które ma jeszcze zapas, w razie potrzeby u innego dostawcy, który otrzymuje wtedy rozmowę. Gdy wszystkie konta są wyczerpane, praca rusza dalej przy pierwszym odnowieniu. Konta rozliczane za użycie nigdy nie są wybierane automatycznie.",
   "0b9bf3c26e587da8": "Wznawiaj po limitach użycia",
   "537b13fd9a0e132a": "Automatycznie wznawiaj wątki, gdy ich limity użycia się resetują. Możesz anulować automatyczne wznawianie w każdym wątku.",
   "f969738f6417c716": "Uśpij do resetu limitów",

@@ -3100,6 +3100,8 @@
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
   "f10b70ce3d236ea6": "Låt agenter använda förhandsvisningswebbläsaren i appen.",
   "053874d81eaeaa89": "Användningsgränser",
+  "b8f55256ecc44428": "Fortsätt med ett annat konto",
+  "f9d7949d8566654d": "När ett konto når sin användningsgräns fortsätter arbetet med ett annat konto som har utrymme kvar, vid behov hos en annan leverantör, som då får konversationen. Om alla konton är slut fortsätter det vid den första återställningen. Konton som debiteras per användning väljs aldrig automatiskt.",
   "0b9bf3c26e587da8": "Återuppta efter användningsgränser",
   "537b13fd9a0e132a": "Återuppta trådar automatiskt när deras användningsgränser återställs. Du kan avbryta automatisk återupptagning i varje tråd.",
   "f969738f6417c716": "Snooza tills gränserna återställs",
