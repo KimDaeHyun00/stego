@@ -79,6 +79,15 @@ describe("findUnstartableCodexMcpServers", () => {
         }),
         [{ server: "closed", reason: "not_running", detail: `127.0.0.1:${closed}` }],
       );
+      // While this process is busy the time runs out, though the answer is there already.
+      const [whileBusy] = yield* Effect.all(
+        [
+          findUnstartableCodexMcpServers({ open: { url: `http://127.0.0.1:${open}/mcp` } }),
+          Effect.sync(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300)),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.deepEqual(whileBusy, []);
     }).pipe(Effect.provide(FileSystem.layerNoop({}))),
   );
 });

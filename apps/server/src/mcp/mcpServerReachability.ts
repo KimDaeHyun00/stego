@@ -38,9 +38,10 @@ export function parseLoopbackHttpTarget(server: {
   return { host, port, key: `${host}:${port}` };
 }
 
-export const probeLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<boolean> =>
+const tryLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<boolean> =>
   Effect.callback<boolean>((resume) => {
     let settled = false;
+    let lookedUp = NodeNet.isIP(target.host) !== 0;
     const socket = NodeNet.createConnection({
       host: target.host,
       port: target.port,
@@ -55,7 +56,11 @@ export const probeLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<
       socket.destroy();
       resume(Effect.succeed(reachable));
     };
-    socket.setTimeout(PROBE_TIMEOUT_MS, () => finish(false));
+    socket.once("lookup", () => {
+      lookedUp = true;
+    });
+    // Without an address nothing was tried yet, which tells nothing about the server.
+    socket.setTimeout(PROBE_TIMEOUT_MS, () => finish(!lookedUp));
     socket.once("connect", () => finish(true));
     socket.once("error", () => finish(false));
     return Effect.sync(() => {
@@ -66,6 +71,13 @@ export const probeLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<
       socket.destroy();
     });
   });
+
+/**
+ * Whether something listens there. A "no" is asked again: after a moment in which this process was
+ * busy, the timer goes off before the answer that is already there is read.
+ */
+export const probeLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<boolean> =>
+  tryLoopbackTcpPort(target).pipe(Effect.repeat({ times: 1, until: (reachable) => reachable }));
 
 const isMissingProgram = Effect.fnUntraced(function* (command: string) {
   const fileSystem = yield* FileSystem.FileSystem;

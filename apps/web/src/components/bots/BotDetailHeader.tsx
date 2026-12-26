@@ -331,7 +331,7 @@ export function BotDetailHeader({
         {canUpdate ? (
           <button
             type="button"
-            aria-label={gt`Bot settings`}
+            aria-haspopup="dialog"
             onClick={onOpenSettings}
             className="group/bot-name -mx-1 flex max-w-full cursor-pointer items-center gap-1.5 self-start rounded-sm px-1 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[36rem]/bot-header:max-w-1/2 @min-[36rem]/bot-header:shrink-0 @min-[36rem]/bot-header:self-auto"
           >

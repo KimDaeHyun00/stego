@@ -59,6 +59,7 @@ import {
   type ServerProviderCompatibilityAdvisory,
   type ServerProviderModel,
   isDelegatedAppThread,
+  isListedThreadLineage,
   ThreadId,
   type TurnItemId,
 } from "@stego-dev/contracts";
@@ -2581,8 +2582,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const shownMcpStartupFailures = new Map<string, Map<string, string>>();
   /** By conversation, the servers that have worked in it: losing one of those is a warning. */
   const workedMcpServers = new Map<string, Set<string>>();
-  /** Why each server is out, once a conversation has said so; the others need not repeat it. */
-  const toldMcpUnavailable = new Map<string, OrchestrationV2McpUnavailable["reason"]>();
+  /** What a conversation has said about each server that is out; the others need not repeat it. */
+  const toldMcpUnavailable = new Map<string, string>();
   // Codex acceptForSession covers only the exact command or patch, not future commands.
   // Adapter-wide so that an idle release does not end what the user allowed for the session.
   const sessionApprovals = new Map<
@@ -3527,6 +3528,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             if (out.size === 0) return;
             const shown = shownMcpStartupFailures.get(nativeThreadId) ?? new Map<string, string>();
             shownMcpStartupFailures.set(nativeThreadId, shown);
+            // Nobody reads the work of a bot or a helper the way they read a conversation.
+            const { botId, lineage } = context.projectionAppThread;
+            const isConversation = botId === undefined && isListedThreadLineage(lineage);
             const noticeId = `mcp-startup-failed:${context.providerTurnId}`;
             const quiet: Array<OrchestrationV2McpUnavailable> = [];
             for (const [name, server] of out) {
@@ -3549,7 +3553,9 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const message = failure?.message ?? mcpUnavailableMessage([server]);
               if (shown.get(name) === message) continue;
               shown.set(name, message);
-              if (!signIn) toldMcpUnavailable.set(name, server.reason);
+              if (!signIn && isConversation) {
+                toldMcpUnavailable.set(name, mcpUnavailableMessage([server]));
+              }
               yield* emitMcpNotice(context, `${noticeId}:${name}`, {
                 title: `MCP server ${name} failed to start`,
                 message,
@@ -3557,11 +3563,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ...(failure === undefined ? { mcpUnavailable: [server] } : {}),
               });
             }
-            const isNews = quiet.some(
-              ({ server, reason }) =>
-                toldMcpUnavailable.get(server) !== reason && shown.get(server) !== reason,
+            const lines = quiet.map(
+              (server) => [server.server, mcpUnavailableMessage([server])] as const,
             );
-            for (const { server, reason } of quiet) shown.set(server, reason);
+            const isNews = lines.some(
+              ([name, line]) => toldMcpUnavailable.get(name) !== line && shown.get(name) !== line,
+            );
+            for (const [name, line] of lines) shown.set(name, line);
             const message = mcpUnavailableMessage(quiet);
             if (
               quiet.length === 0 ||
@@ -3570,7 +3578,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             )
               return;
             context.mcpUnavailableMessage = message;
-            for (const { server, reason } of quiet) toldMcpUnavailable.set(server, reason);
+            if (isConversation)
+              for (const [name, line] of lines) toldMcpUnavailable.set(name, line);
             yield* emitMcpNotice(context, noticeId, {
               title: message.slice(0, message.indexOf("\n")),
               message,

@@ -6,6 +6,7 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -4060,7 +4061,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       return {
         /** The servers each load of a thread switched off. */
         loads,
-        turn: Effect.fnUntraced(function* (text: string, conversation = "first") {
+        turn: Effect.fnUntraced(function* (text: string, conversation = "first", botId?: BotId) {
           const threadId = ThreadId.make(`${scenario}-${conversation}`);
           const providerThread =
             conversations.get(conversation) ??
@@ -4068,15 +4069,14 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           conversations.set(conversation, providerThread);
           const ended = () => events.filter((event) => event.type === "turn.terminal").length;
           const before = ended();
-          yield* runtime.startTurn(
-            makeCodexTestTurnInput({
-              threadId,
-              providerThread,
-              now: yield* DateTime.now,
-              attemptId: RunAttemptId.make(`${conversation}-${text}`),
-              text,
-            }),
-          );
+          const turn = makeCodexTestTurnInput({
+            threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`${conversation}-${text}`),
+            text,
+          });
+          yield* runtime.startTurn({ ...turn, appThread: { ...turn.appThread, botId } });
           yield* changes.until(() => ended() > before);
         }),
         /** What an idle conversation goes through before its next message. */
@@ -4193,20 +4193,29 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           "docs: Error sending request for url (https://mcp.invalid/mcp)",
         ].join("\n"),
       };
-      yield* codex.turn("hello");
+      // Nobody reads a bot's work the way they read a conversation, so that is not where it is said.
+      yield* codex.turn("work", "task", BotId.make("bot"));
       assert.deepEqual(codex.notices(), [line]);
+      yield* codex.turn("hello");
+      assert.deepEqual(codex.notices().slice(1), [line]);
       yield* codex.turn("hello again");
       yield* codex.loadAgain();
       yield* codex.turn("hello after a break");
       yield* codex.turn("hello", "second");
-      assert.deepEqual(codex.notices(), [line]);
+      assert.deepEqual(codex.notices().slice(2), []);
+
+      state.failing.docs = failed("docs", "unexpected end of input");
+      yield* codex.turn("hello", "third");
+      assert.deepEqual(codex.notices().slice(2), [
+        { ...line, message: line.message.replace(/docs: .*/, "docs: Unexpected end of input") },
+      ]);
 
       delete state.failing.docs;
-      yield* codex.turn("hello", "third");
-      assert.deepEqual(codex.notices(), [line]);
+      yield* codex.turn("hello", "fourth");
+      assert.deepEqual(codex.notices().slice(3), []);
       state.failing.docs = docs;
-      yield* codex.turn("lost again", "fourth");
-      assert.deepEqual(codex.notices(), [line, line]);
+      yield* codex.turn("lost again", "fifth");
+      assert.deepEqual(codex.notices().slice(3), [line]);
     }).pipe(
       Effect.scoped,
       Effect.provide(
