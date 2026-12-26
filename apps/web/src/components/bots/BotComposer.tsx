@@ -44,6 +44,7 @@ import {
   isPathSuggestionCurrent,
   type ComposerTrigger,
 } from "~/composer-logic";
+import { useMeasuredWidth } from "~/hooks/useMeasuredWidth";
 import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -108,6 +109,9 @@ import { useBotProviders } from "./useBotProviders";
 import { useBotRuntimeMode } from "./useBotRuntimeMode";
 
 /** Stego has its own clear and model, a bot may not sign out, and it has no screen for the rest. */
+/** Below this width the model takes the text's place in one row, so the controls go under it. */
+const ONE_ROW_WITH_MODEL_PX = 640;
+
 const NOT_OFFERED_TO_BOTS = new Set([
   "clear",
   "model",
@@ -198,6 +202,7 @@ export function BotComposer({
   const { resolvedTheme } = useTheme();
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [surfaceRef, surfaceWidth] = useMeasuredWidth();
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
 
@@ -792,10 +797,12 @@ export function BotComposer({
         >
           <div data-chat-composer-main-surface="true">
             <div
+              ref={surfaceRef}
               data-chat-composer-surface="true"
               className="rounded-2xl"
               data-inline-prompt={
-                (replyTo === null &&
+                ((!canSetModel || (surfaceWidth ?? 0) >= ONE_ROW_WITH_MODEL_PX) &&
+                  replyTo === null &&
                   !draft.text.includes("\n") &&
                   draft.attachments.length === 0 &&
                   !draft.preparing &&
@@ -953,7 +960,7 @@ export function BotComposer({
                   onResetContext={onResetContext}
                 />
                 {canSetModel ? (
-                  <span className="flex min-w-0 shrink items-center @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker-icon]]:hidden">
+                  <span className="flex min-w-0 shrink items-center @max-[30rem]:[&_[data-composer-control-label]]:hidden in-data-[inline-prompt]:@max-[45rem]:[&_[data-composer-control-label]]:hidden @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker-icon]]:hidden">
                     <BotModelPicker
                       environmentId={environmentId}
                       projectId={bot.projectId}

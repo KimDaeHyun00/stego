@@ -16,7 +16,7 @@ import {
   type ServerSettings,
 } from "@stego-dev/contracts";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -291,7 +291,10 @@ function reset() {
   state.roster = [];
 }
 
-async function mountSheet(bot: Bot): Promise<Screen> {
+async function mountSheet(
+  bot: Bot,
+  props: { readonly startsOnName?: boolean } = {},
+): Promise<Screen> {
   await page.viewport(500, 900);
   const registry = AtomRegistry.make();
   const screen = await render(
@@ -299,6 +302,7 @@ async function mountSheet(bot: Bot): Promise<Screen> {
       <BotSettingsSheet
         environmentId={environmentId}
         bot={bot}
+        {...props}
         open
         onClose={vi.fn()}
         animationDurationMs={0}
@@ -403,6 +407,31 @@ describe("BotSettingsSheet project", () => {
     await using screen = await mountSheet(makeBot({ role: "chief" }));
     await expect.element(screen.getByText("All projects")).toBeVisible();
     expect(screen.getByRole("button", { name: /^Project/ }).query()).toBeNull();
+  });
+});
+
+describe("BotSettingsSheet name", () => {
+  it("opens on the name, takes a half-typed one back on Escape and saves it on Enter", async () => {
+    reset();
+    await using screen = await mountSheet(makeBot(), { startsOnName: true });
+    const name = screen.getByRole("textbox", { name: "Name", exact: true });
+    await expect.element(name).toHaveFocus();
+    // The panel closes, and saves, on an Escape that gets this far.
+    const closes = vi.fn();
+    document.addEventListener("keydown", closes);
+    onTestFinished(() => document.removeEventListener("keydown", closes));
+    await userEvent.keyboard("새");
+    await expect.element(name).toHaveValue("새");
+    closes.mockClear();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(name).toHaveValue("마스터");
+    expect(closes).not.toHaveBeenCalled();
+    expect(state.updateCalls).toEqual([]);
+
+    await userEvent.fill(name, "새 이름");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(name).not.toHaveFocus();
+    expect(state.updateCalls).toEqual([{ id: botId, name: "새 이름" }]);
   });
 });
 

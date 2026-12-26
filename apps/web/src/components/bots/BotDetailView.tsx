@@ -1177,7 +1177,6 @@ ${starter}`,
           }}
           onOpenSettings={openSettings}
           onCopyBot={() => setCopyDialogOpen(true)}
-          renameRequested={search.action === "rename"}
           reserveWindowControls={isElectron && !inlinePanelOpen && !filesInline}
         />
         {swarmSurface ? (
@@ -1467,6 +1466,7 @@ ${starter}`,
           bot={bot}
           initialRoutineId={selectedRoutineId ?? undefined}
           initialFile={selectedFile ?? undefined}
+          startsOnName={search.action === "rename"}
           open
           onClose={closePanel}
           animationDurationMs={workPanelAnimationMs}

@@ -69,6 +69,13 @@
   }
 }
 
+/* Room to write comes first: the controls beside the text shrink before it does. */
+@container composer-surface (min-width: 40rem) {
+  [data-inline-prompt] > [data-chat-composer-body] {
+    min-width: 14rem;
+  }
+}
+
 /* Too narrow for both: the effort makes way before the model's name is cut. */
 @container composer-surface (min-width: 27rem) and (max-width: 33rem) {
   [data-inline-prompt] [data-chat-provider-model-picker] [data-composer-control-label] {

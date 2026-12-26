@@ -16,6 +16,8 @@ export function BotSettingsHero({
   bot,
   name,
   purpose,
+  savedPurpose,
+  focusName,
   editable,
   savingAvatar,
   onNameChange,
@@ -26,6 +28,8 @@ export function BotSettingsHero({
   readonly bot: Bot;
   readonly name: string;
   readonly purpose: string;
+  readonly savedPurpose: string;
+  readonly focusName: boolean;
   readonly editable: boolean;
   readonly savingAvatar: boolean;
   readonly onNameChange: (name: string) => void;
@@ -35,10 +39,21 @@ export function BotSettingsHero({
 }) {
   const gt = useGT();
   const [pickerOpen, setPickerOpen] = useState(false);
-  const finishOnEnter = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    event.currentTarget.blur();
+  const onFieldKeyDown = (
+    event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>,
+    saved: string,
+    restore: (value: string) => void,
+  ) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.currentTarget.blur();
+    } else if (event.key === "Escape" && event.currentTarget.value !== saved) {
+      // Closing the panel saves, so the first Escape takes back what was typed.
+      event.preventDefault();
+      event.stopPropagation();
+      restore(saved);
+    }
   };
   return (
     <div className="flex shrink-0 flex-col items-center px-4 pt-1 pb-4">
@@ -68,9 +83,13 @@ export function BotSettingsHero({
           autoComplete="off"
           value={name}
           disabled={!editable}
+          autoFocus={focusName}
+          onFocus={(event) => {
+            if (focusName) event.currentTarget.select();
+          }}
           onChange={(event) => onNameChange(event.currentTarget.value)}
           onBlur={() => onCommit("name")}
-          onKeyDown={finishOnEnter}
+          onKeyDown={(event) => onFieldKeyDown(event, bot.name, onNameChange)}
           className={cn(inlineFieldClassName, "h-8 text-base font-semibold text-foreground")}
         />
         <BotRoleTag role={bot.role} name={bot.name} className="mb-0.5" />
@@ -83,7 +102,7 @@ export function BotSettingsHero({
           placeholder={gt`What this bot is for`}
           onChange={(event) => onPurposeChange(event.currentTarget.value)}
           onBlur={() => onCommit("purpose")}
-          onKeyDown={finishOnEnter}
+          onKeyDown={(event) => onFieldKeyDown(event, savedPurpose, onPurposeChange)}
           className={cn(
             inlineFieldClassName,
             "field-sizing-content max-h-32 resize-none py-1 text-sm leading-5 text-pretty text-muted-foreground",

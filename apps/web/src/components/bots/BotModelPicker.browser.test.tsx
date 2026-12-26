@@ -246,7 +246,9 @@ describe("BotModelPicker", () => {
     expect(trigger).not.toBeNull();
     expect(trigger?.textContent).toContain("Opus 4.6");
     expect(trigger?.textContent).toContain("Medium");
-    expect(trigger?.textContent).toContain("Claude Team Pool");
+    // The pool shows as the badge on the icon; its name would take the room to write.
+    expect(trigger?.textContent).not.toContain("Claude Team Pool");
+    expect(trigger?.ariaLabel).toContain("Claude Team Pool");
 
     // Open the docked picker and verify both the effort column and integrated footer.
     await user.click(trigger!);
@@ -298,7 +300,7 @@ describe("BotModelPicker", () => {
       chainId: failoverChainId,
       chainHopIndex: 0,
     });
-    expect(trigger?.textContent).toContain("Primary Fallback");
+    expect(trigger?.ariaLabel).toContain("Primary Fallback");
 
     // Codex effort levels ("Extra High") are editable right inside the same docked picker.
     await expect.element(page.getByRole("radiogroup", { name: "Reasoning effort" })).toBeVisible();

@@ -24,7 +24,7 @@ import {
 } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -196,7 +196,11 @@ vi.mock("../chat/ChildThreadApprovals", () => ({
 }));
 vi.mock("./BotRoutineSummary", () => ({ BotRoutineSummary: () => null }));
 vi.mock("./BotSettingsSheet", () => ({
-  BotSettingsSheet: () => <div data-testid="settings-sheet-stub" />,
+  BotSettingsSheet: ({ startsOnName }: { readonly startsOnName?: boolean }) => {
+    // The sheet, too, keeps what it was opened with.
+    const [onName] = useState(startsOnName === true);
+    return <div data-testid="settings-sheet-stub">{onName ? "on the name" : "from the top"}</div>;
+  },
 }));
 vi.mock("./BotSwarmPanel", () => ({
   BotSwarmPanel: ({ canOperate }: { readonly canOperate: boolean }) => {
@@ -348,7 +352,7 @@ async function mountDetail({
   search = {},
 }: {
   readonly width?: number;
-  readonly search?: Pick<BotsSearch, "task" | "panel" | "action">;
+  readonly search?: Pick<BotsSearch, "task" | "panel" | "settings" | "action">;
 } = {}): Promise<Screen> {
   await page.viewport(width, 800);
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
@@ -398,6 +402,7 @@ async function mountDetail({
           bot: botId,
           ...(search.task === undefined ? {} : { task: search.task }),
           ...(search.panel === undefined ? {} : { panel: search.panel }),
+          ...(search.settings === undefined ? {} : { settings: "true" }),
           ...(search.action === undefined ? {} : { action: search.action }),
         }).toString()}`,
       ],
@@ -420,20 +425,24 @@ async function mountDetail({
 const addressOf = (screen: Screen) => screen.router!.state.location.search as BotsSearch;
 
 describe("BotDetailView actions of a menu", () => {
-  it("opens on the name when a menu elsewhere asked to rename the bot", async () => {
+  it("opens the settings on the name when a menu elsewhere asked to rename the bot", async () => {
     reset();
-    await using screen = await mountDetail({ search: { action: "rename" } });
-    const name = screen.getByRole("textbox", { name: "Bot name" });
-    await expect.element(name).toHaveFocus();
+    await using screen = await mountDetail({ search: { settings: true, action: "rename" } });
     // Taken out only at the end, it would close a modal that has opened over the page since.
     await expect.poll(() => addressOf(screen).action).toBeUndefined();
-    await userEvent.fill(name, "새 이름");
-    await userEvent.keyboard("{Enter}");
-    await expect.element(name).not.toBeInTheDocument();
-    expect(state.updateBot).toHaveBeenCalledExactlyOnceWith({
-      environmentId,
-      input: { id: botId, name: "새 이름" },
-    });
+    await expect
+      .element(screen.getByTestId("settings-sheet-stub"))
+      .toHaveTextContent("on the name");
+  });
+
+  it("opens the bot's settings from its name in the header", async () => {
+    reset();
+    await using screen = await mountDetail();
+    await userEvent.click(screen.getByRole("heading", { name: "마스터" }));
+    await expect
+      .element(screen.getByTestId("settings-sheet-stub"))
+      .toHaveTextContent("from the top");
+    expect(addressOf(screen).settings).toBe(true);
   });
 
   it("opens the copy dialog a menu elsewhere asked for, and drops it from the address", async () => {

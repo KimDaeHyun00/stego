@@ -66,7 +66,7 @@ export function useBotMenu(environmentId: EnvironmentId | null) {
               label: gt`Rename bot`,
               icon: "pencil",
               disabled: !canUpdateBot,
-              run: () => open(bot, { action: "rename" }),
+              run: () => open(bot, { settings: true, action: "rename" }),
             },
           ]),
       ...(bot.role === "chief"
