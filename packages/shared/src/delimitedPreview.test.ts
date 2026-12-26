@@ -74,6 +74,10 @@ describe("delimited file previews", () => {
     expect(table.rows).toHaveLength(100);
     expect(table.rows[0]).toHaveLength(30);
     expect(table.rows[0]?.[0]).toHaveLength(2000);
+    expect(parseDelimitedPreview('"a""b\u{1F600}c",tail', ",", { maxCellLength: 4 })).toEqual({
+      rows: [['a"b', "tail"]],
+      truncated: true,
+    });
     expect(parseDelimitedPreview('a,"unfinished', ",").truncated).toBe(true);
   });
   it("reads worker pages beyond the old row, column and cell limits", () => {
