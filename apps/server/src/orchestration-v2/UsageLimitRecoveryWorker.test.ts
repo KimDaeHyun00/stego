@@ -477,7 +477,7 @@ describe("going on with any other account", () => {
       modelSelection,
       latestRunProviderInstanceId: codex,
       latestRunModelSelection: modelSelection,
-      latestRunUserMessageId: messageId,
+      workMessageId: messageId,
       ...overrides,
     };
   };

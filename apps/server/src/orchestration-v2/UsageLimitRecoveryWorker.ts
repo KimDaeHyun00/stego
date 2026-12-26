@@ -325,7 +325,7 @@ const make = Effect.gen(function* () {
       thread.snoozedUntil == null ? 0 : DateTime.toEpochMillis(thread.snoozedUntil);
     if (snoozedUntilMs > nowMs) return waitsUntil(snoozedUntilMs);
 
-    const messageId = thread.latestRunUserMessageId;
+    const messageId = thread.workMessageId;
     const work: LimitedWork = {
       runId: thread.latestRunId,
       message:

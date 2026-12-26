@@ -1203,7 +1203,7 @@ function limitSwitchQueuedRunSelection(input: {
     const { options } = run.modelSelection;
     return options === undefined ? account : { ...account, options };
   }
-  return modelSelectionsEqual(run.modelSelection, limited) ? switchedTo : undefined;
+  return run.modelSelection.model === limited.model ? switchedTo : undefined;
 }
 
 /** The selection the thread will be on once every queued run has started. */
@@ -8167,7 +8167,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         recovery.resetAt === failure?.resetAt &&
         Date.parse(recovery.resetAt) <= DateTime.toEpochMillis(now) &&
         projection.thread.providerInstanceId === run?.providerInstanceId;
+      // Stop, or a cancelled resume, can commit after the worker read its candidate.
+      const stoppedByUser =
+        run != null &&
+        !armedRecoveryDue &&
+        ((recovery?.runId === run.id && !recovery.autoResume) ||
+          (yield* stopReachedRun(command, command.threadId, run.id)));
       if (
+        stoppedByUser ||
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||

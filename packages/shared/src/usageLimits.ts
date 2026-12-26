@@ -177,8 +177,9 @@ export function resolveNewThreadModelSelection(
 
 /** The share of the plan that meters this model still left, or 0 when no plan is known to. */
 function planRemainingPercent(provider: ServerProvider, model: string, now: number): number {
+  // OpenCode Console budgets ("budget_") cap money spent, as credit caps do.
   const windows = modelUsageWindows(provider, model).filter(
-    (window) => !CREDIT_CAP_IDS.has(window.id),
+    (window) => !CREDIT_CAP_IDS.has(window.id) && !window.id.startsWith("budget_"),
   );
   if (provider.usageLimits?.unavailable || windows.length === 0) return 0;
   return Math.min(
@@ -193,7 +194,7 @@ const NEARLY_FULL_PERCENT = 5;
 
 /**
  * Where work goes on after a usage limit, or null when no account has room. Only plans with a known
- * rest count: an unknown balance could be pay-per-use.
+ * rest count: an unknown balance could be pay-per-use. The fallback model is the user's own choice.
  * Adapted from `availableAccountSelection` in the T3 Code fork MikaMcFlurry/t3code (MIT).
  */
 export function availableAccountSelection(
@@ -225,11 +226,12 @@ export function availableAccountSelection(
       .map(loginOf),
   );
   const isOpen = (entry: ServerProvider) =>
+    entry.status !== "error" &&
     isUsableAccount(entry, input) &&
     (entry === limited ? onlyModelLimited : !triedLogins.has(loginOf(entry)));
   const candidates = providers.flatMap((entry) => {
     // Whoever runs a custom endpoint sends the bill.
-    if (!isOpen(entry) || entry.status === "error" || entry.auth.endpoint !== undefined) return [];
+    if (!isOpen(entry) || entry.auth.endpoint !== undefined) return [];
     const sameDriver = entry.driver === limited.driver;
     const same = sameDriver ? entry.models.find((item) => isModel(item, limitedModel)) : undefined;
     const model = [

@@ -239,7 +239,8 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   readonly modelSelection?: OrchestrationV2ThreadShell["modelSelection"];
   readonly latestRunProviderInstanceId?: OrchestrationV2Run["providerInstanceId"];
   readonly latestRunModelSelection?: OrchestrationV2Run["modelSelection"];
-  readonly latestRunUserMessageId?: OrchestrationV2Run["userMessageId"];
+  /** The message the stopped work began with: a continuation only says to go on. */
+  readonly workMessageId?: OrchestrationV2Run["userMessageId"];
   readonly projectId?: OrchestrationV2ThreadShell["projectId"];
   /** Accounts this work already stopped on, but for those whose limit has reset since. */
   readonly previousFailoverInstances?: ReadonlyArray<OrchestrationV2Run["providerInstanceId"]>;
@@ -6259,6 +6260,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               resetMs - Date.parse(parent.completed_at ?? "") > RPM_RATE_LIMIT_WINDOW_MS;
             if (!isBack) previousFailoverInstances.push(cursor.providerInstanceId);
           }
+          const [origin] =
+            latestRun.usageLimitContinuationOfRunId === undefined
+              ? []
+              : yield* sql<{ readonly message_id: string }>`
+                  WITH RECURSIVE work(message_id, continues, steps) AS (
+                    SELECT json_extract(payload_json, '$.userMessageId'),
+                      json_extract(payload_json, '$.usageLimitContinuationOfRunId'), 0
+                    FROM orchestration_v2_projection_runs
+                    WHERE thread_id = ${thread.id} AND run_id = ${latestRun.id}
+                    UNION ALL
+                    SELECT json_extract(run.payload_json, '$.userMessageId'),
+                      json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'), steps + 1
+                    FROM work INNER JOIN orchestration_v2_projection_runs run
+                      ON run.thread_id = ${thread.id} AND run.run_id = work.continues
+                  )
+                  SELECT message_id FROM work ORDER BY steps DESC LIMIT 1
+                `;
           candidates.push({
             ...(previousFailoverInstances.length > 0 ? { previousFailoverInstances } : {}),
             ...(row.unsent_continuations > 0
@@ -6279,7 +6297,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             modelSelection: thread.modelSelection,
             latestRunProviderInstanceId: latestRun.providerInstanceId,
             latestRunModelSelection: latestRun.modelSelection,
-            latestRunUserMessageId: latestRun.userMessageId,
+            workMessageId: MessageId.make(origin?.message_id ?? latestRun.userMessageId),
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,

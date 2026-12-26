@@ -262,6 +262,12 @@ describe("the account that work goes on with after a usage limit", () => {
     expect(next([...accounts, gpt("codex_b", 50)], { fallbackSelection })).toBe(
       "codex_b:gpt-6+options",
     );
+    // Their own choice may bill per use, but it has to work.
+    const billed = { ...gemini("ag", 0), usageLimits: undefined };
+    expect(next([gpt("codex", 100), billed], { fallbackSelection })).toBe("ag:gemini-neon");
+    expect(next([gpt("codex", 100), { ...billed, status: "error" }], { fallbackSelection })).toBe(
+      null,
+    );
   });
 
   it("stays on the account when only the allowance of one model is used up", () => {
@@ -279,6 +285,7 @@ describe("the account that work goes on with after a usage limit", () => {
   it.each([
     ["pays per use", { usageLimits: undefined }],
     ["has only a credit cap", { usageLimits: plan({ monthly_spend: 10 }) }],
+    ["has only a spending budget", { usageLimits: plan({ budget_team: 10 }) }],
     ["could not be read", { usageLimits: { ...plan({}), unavailable: { reason: "probeFailed" } } }],
     ["is used up", { usageLimits: plan({ five_hour: 100 }) }],
     ["is signed out", { auth: { status: "unauthenticated" } }],

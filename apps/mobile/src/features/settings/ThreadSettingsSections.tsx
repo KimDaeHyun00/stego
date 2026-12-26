@@ -156,7 +156,7 @@ export function AutoSettleSettingsRows(props: {
           <SettingsSwitchRow
             icon="arrow.triangle.branch"
             label={gt`Continue with another account`}
-            subtitle={gt`When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. Accounts that bill per use are never picked.`}
+            subtitle={gt`When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. An account that bills per use is only picked if it is your fallback model.`}
             value={uniformMobileSetting(displayTargets, "fallbackToAvailableAccounts")}
             disabled={disabledFor("fallbackToAvailableAccounts")}
             onValueChange={(value) => writeToAll({ fallbackToAvailableAccounts: value })}

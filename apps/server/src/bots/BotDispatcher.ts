@@ -67,7 +67,9 @@ import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { masterSwarmNote } from "../swarm/liveSwarmWords.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 
-const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
+// A helper's result queued behind a turn that stopped at a usage limit never arrives by itself, so
+// each slice ends with a look at whether the turn can go on elsewhere.
+const WATCH_SLICE_MS = 60_000;
 // A reviewer and its writer disagree at most this many times before the task closes as it is:
 // beyond that the loop burns tokens on taste, and the owner reads the open question instead.
 const MAX_REVIEW_ROUNDS = 2;
@@ -1190,7 +1192,10 @@ const make = Effect.gen(function* () {
           taskId: task.id,
         });
       }
-      if (waited.timedOut) continue;
+      if (waited.timedOut) {
+        yield* usageLimitRecovery.moveOn({ threadId, taskId: task.id });
+        continue;
+      }
       // If this turn never began or was taken back, the thread's newest answer is an older one.
       const run =
         waited.resultRun !== undefined && waited.resultRun.ordinal > waited.run.ordinal

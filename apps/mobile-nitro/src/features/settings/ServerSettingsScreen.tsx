@@ -722,7 +722,7 @@ export function ServerSettingsScreen() {
                   m(msg("Continue with another account")),
                   m(
                     msg(
-                      "When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. Accounts that bill per use are never picked.",
+                      "When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. An account that bills per use is only picked if it is your fallback model.",
                     ),
                   ),
                 )}

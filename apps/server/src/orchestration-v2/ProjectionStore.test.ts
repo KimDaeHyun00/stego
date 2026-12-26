@@ -8530,7 +8530,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             modelSelection,
             latestRunProviderInstanceId: providerInstanceId,
             latestRunModelSelection: modelSelection,
-            latestRunUserMessageId: original.userMessageId,
+            workMessageId: original.userMessageId,
             latestRunCompletedAt: sqlShell.latestRunCompletedAt,
             updatedAt: sqlShell.updatedAt,
             archivedAt: sqlShell.archivedAt,
@@ -8696,9 +8696,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         autoResume: true,
         snooze: false,
       });
-      assert.deepEqual(afterSwitch.find((row) => row.id === threadId)?.previousFailoverInstances, [
-        providerInstanceId,
-      ]);
+      const moved = afterSwitch.find((row) => row.id === threadId);
+      assert.deepEqual(moved?.previousFailoverInstances, [providerInstanceId]);
+      // The files and the command it began with are in that message.
+      assert.equal(moved?.workMessageId, original.userMessageId);
       // After its reset the first account can take the work again.
       const afterReset = yield* store.getLimitRecoveryCandidates({
         now: DateTime.makeUnsafe(limitItem.failure.resetAt),

@@ -1671,7 +1671,11 @@ it.effect("a failed turn keeps the provider's structured failure and what the bo
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect.each(["is asked for", "already runs after a restart"] as const)(
+it.effect.each([
+  "is asked for",
+  "is asked for while a helper's answer waits behind it",
+  "already runs after a restart",
+] as const)(
   "a task stopped at a usage limit ends with the turn that goes on for it, which %s",
   (origin) =>
     Effect.gen(function* () {
@@ -1689,7 +1693,7 @@ it.effect.each(["is asked for", "already runs after a restart"] as const)(
       };
       const next = { ...unsent, id: RunId.make("run:other-account"), status: "running" };
       const runs = yield* Ref.make<ReadonlyArray<object>>(
-        origin === "is asked for" ? [unsent] : [unsent, next],
+        origin === "already runs after a restart" ? [unsent, next] : [unsent],
       );
       const asked = yield* Ref.make<ReadonlyArray<object>>([]);
       const layer = makeTestLayer({
@@ -1702,6 +1706,10 @@ it.effect.each(["is asked for", "already runs after a restart"] as const)(
         replyTextForRun: (runId) =>
           runId === next.id ? "Finished on the other account." : "You've hit your limit.",
         runs: Ref.get(runs),
+        // The wait does not end while that answer is queued.
+        ...(origin === "is asked for while a helper's answer waits behind it"
+          ? { newestRun: { id: next.id, ordinal: 3 } }
+          : {}),
         moveOn: (request) =>
           Ref.update(asked, (current) => [...current, request]).pipe(
             Effect.andThen(Ref.update(runs, (current) => [...current, next])),
@@ -1721,7 +1729,7 @@ it.effect.each(["is asked for", "already runs after a restart"] as const)(
         assert.strictEqual(ended?.replyExcerpt, "Finished on the other account.");
         assert.deepStrictEqual(
           yield* Ref.get(asked),
-          origin === "is asked for" ? [{ threadId, taskId: task.id }] : [],
+          origin === "already runs after a restart" ? [] : [{ threadId, taskId: task.id }],
         );
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),

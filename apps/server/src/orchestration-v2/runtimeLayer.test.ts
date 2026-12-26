@@ -9839,7 +9839,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           branch: null,
           worktreePath: process.cwd(),
         });
-        const send = (name: string, type: "start_immediately" | "queue_after_active") =>
+        const send = (
+          name: string,
+          type: "start_immediately" | "queue_after_active",
+          selection: ModelSelection = modelSelection,
+        ) =>
           orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(`${threadId}:${name}`),
@@ -9849,7 +9853,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             attachments: [],
             createdBy: "user",
             creationSource: "web",
-            modelSelection,
+            modelSelection: selection,
             dispatchMode: { type },
           });
         yield* send("limited", "start_immediately");
@@ -9869,10 +9873,15 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           creationSource: "provider",
           dispatchMode: { type: "queue_after_active" },
         });
-        yield* send("queued", "queue_after_active");
+        // An effort picked for that one message must not hold it back.
+        const options = [{ id: "reasoningEffort", value: "low" }];
+        const queuedSelection =
+          target === "the same model" ? { ...switchedSelection, options } : switchedSelection;
+        yield* send("queued", "queue_after_active", { ...modelSelection, options });
         const [limited, wake, queued] = (yield* orchestrator.getThreadProjection(threadId)).runs;
         assert(limited !== undefined && wake !== undefined && queued !== undefined);
         const now = yield* DateTime.now;
+        const resetAt = DateTime.formatIso(DateTime.add(now, { hours: 1 }));
         const ends = (run: OrchestrationV2Run, status: "failed" | "completed") => ({
           id: EventId.make(`${run.id}:${status}`),
           type: "run.updated" as const,
@@ -9913,7 +9922,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
                   message: "Usage limit reached",
                   code: "usage_limit",
                   retryable: null,
-                  resetAt: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
+                  resetAt,
                 },
               },
             },
@@ -9938,6 +9947,52 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           });
         // A refusal starts nothing and leaves the command free for the next try.
         assert.equal((yield* move({ modelSelection }).pipe(Effect.exit))._tag, "Failure");
+        // Neither does a stop that reached the run just before its limit, nor a cancelled resume.
+        const stop = (status: "completed" | "cancelled") =>
+          eventSink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}:stop:${status}`),
+                type: "turn-item.updated",
+                threadId,
+                runId: limited.id,
+                nodeId: limited.rootNodeId!,
+                providerInstanceId: limited.providerInstanceId,
+                occurredAt: now,
+                payload: {
+                  id: TurnItemId.make(`${threadId}:stop`),
+                  type: "run_interrupt_request",
+                  threadId,
+                  runId: limited.id,
+                  nodeId: limited.rootNodeId!,
+                  providerThreadId: limited.providerThreadId,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 3,
+                  status,
+                  title: "Interrupt requested",
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                  message: "Stopped by the user.",
+                },
+              },
+            ],
+          });
+        yield* stop("completed");
+        assert.equal((yield* move().pipe(Effect.exit))._tag, "Failure");
+        yield* stop("cancelled");
+        const resume = (autoResume: boolean) =>
+          orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make(`${threadId}:resume:${autoResume}`),
+            threadId,
+            limitRecovery: { runId: limited.id, resetAt, autoResume, snooze: false },
+          });
+        yield* resume(false);
+        assert.equal((yield* move().pipe(Effect.exit))._tag, "Failure");
+        yield* resume(true);
         yield* move();
         const switched = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
           (run) => run.usageLimitContinuationOfRunId === limited.id,
@@ -9949,7 +10004,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           (run) => run.id === queued.id,
         );
         assert.equal(moved?.status, "queued");
-        assert.deepEqual(moved?.modelSelection, switchedSelection);
+        assert.deepEqual(moved?.modelSelection, queuedSelection);
         // Sent after the move, the limited account is the user's own pick for this message.
         yield* send("picked", "queue_after_active");
         yield* eventSink.write({ events: [ends(switched!, "completed")] });
@@ -9959,8 +10014,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.equal(after.runs.find((run) => run.id === wake.id)?.status, "queued");
         const followed = after.runs.find((run) => run.id === queued.id);
         assert.equal(followed?.status, "starting");
-        assert.deepEqual(followed?.modelSelection, switchedSelection);
-        assert.deepEqual(after.thread.modelSelection, switchedSelection);
+        assert.deepEqual(followed?.modelSelection, queuedSelection);
+        assert.deepEqual(after.thread.modelSelection, queuedSelection);
         const picked = after.runs.find(
           (run) => run.userMessageId === MessageId.make(`${threadId}:picked`),
         );
