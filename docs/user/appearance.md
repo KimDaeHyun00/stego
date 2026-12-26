@@ -10,6 +10,10 @@ Customize Stego's theme, light/dark appearance, math rendering, motion, and cust
 - **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
   - On Android 12+, **Material You** pulls colors from your wallpaper (configurable separately for light and dark), and **Material You Layout** controls Material You shapes and spacing independently of the theme.
 
+## Frosted workspace
+
+The sidebar and the panes are glass over two soft lights in the theme's colors. Turn that off with **Settings → Appearance → Frosted workspace**, or set how much shines through with **Glass opacity** (web and desktop).
+
 ## Home background
 
 The start screens for code and bots stand on a horizon that takes the accent of a custom theme. Pick **Horizon**, **Landscape**, or **None** under **Settings → Appearance → Home background** (web and desktop).

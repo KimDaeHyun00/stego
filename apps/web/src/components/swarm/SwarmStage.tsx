@@ -5,7 +5,6 @@ import {
   type LiveSwarmGroup,
 } from "@stego-dev/contracts";
 import {
-  Background,
   EdgeLabelRenderer,
   ReactFlow,
   ViewportPortal,
@@ -24,15 +23,19 @@ import { DotMatrix } from "../DotMatrix";
 import { memberMark, type ShownMember, type ShownState, type Talk } from "./liveSwarm.logic";
 import { MemberFace, MemberStanding, OwnerFace } from "./LiveSwarmPeople";
 import {
+  glowBehind,
   hidden,
-  Light,
   lightAround,
+  lightTypes,
   placed,
   Ports,
+  ringsAround,
+  StageBackdrop,
   StageControls,
   StageFrame,
   StageLine,
   useStageView,
+  type GlowNode,
   type LightNode,
 } from "./Stage";
 import { swarmLayout, type Way } from "./swarmLayout";
@@ -231,7 +234,7 @@ function GroupFrame({ data: { begun, count, name, ports } }: NodeProps<GroupNode
             : "border-dashed border-foreground/12 bg-transparent",
         )}
       >
-        <span className="flex h-8.5 shrink-0 items-center gap-2 px-3.5 text-xs text-muted-foreground">
+        <span className="flex h-8.5 shrink-0 items-center gap-2 px-3.5 text-xs text-foreground/80">
           <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
           <span className="tabular-nums">{count}</span>
         </span>
@@ -270,7 +273,7 @@ function Line({ data }: EdgeProps<LineEdge>) {
   );
 }
 
-const nodeTypes = { person: PersonCard, owner: OwnerCard, team: GroupFrame, light: Light };
+const nodeTypes = { person: PersonCard, owner: OwnerCard, team: GroupFrame, ...lightTypes };
 const edgeTypes = { line: Line };
 /** What is said, or who somebody is, under the team. */
 function Caption({
@@ -503,8 +506,25 @@ function Canvas({
       ];
     });
   const none: ReadonlySet<string> = new Set();
-  const nodes: Array<PersonNode | OwnerNode | GroupNode | LightNode> = [
-    lightAround(layout.cards.get(LIVE_SWARM_LEAD)!),
+  const lead = layout.cards.get(LIVE_SWARM_LEAD)!;
+  // A picture in a page has no room for more than the light.
+  const glows = picture
+    ? []
+    : people.flatMap(({ avatarHue, handle, state }) => {
+        const card = layout.cards.get(handle);
+        if (card === undefined) return [];
+        return [
+          glowBehind(handle, card, {
+            tone: botToneStyle(avatarHue),
+            works: state === "working" && !dimmed(handle),
+            lit: handle === focus,
+          }),
+        ];
+      });
+  const nodes: Array<PersonNode | OwnerNode | GroupNode | LightNode | GlowNode> = [
+    lightAround(lead),
+    ...(picture ? [] : [ringsAround(lead)]),
+    ...glows,
     {
       id: LIVE_SWARM_OWNER,
       type: "owner",
@@ -607,7 +627,7 @@ function Canvas({
         if (talk) onOpenPost?.(talk.latest.seq);
       }}
     >
-      {picture ? null : <Background gap={22} size={1.5} />}
+      {picture ? null : <StageBackdrop />}
       <ViewportPortal>
         <svg aria-hidden data-slot="swarm-words">
           {trips.map(({ key, tone, way }) => (

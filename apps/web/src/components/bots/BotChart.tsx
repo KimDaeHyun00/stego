@@ -1,7 +1,6 @@
 import type { Bot, BotSuggestion, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import {
-  Background,
   NodeToolbar,
   Position,
   ReactFlow,
@@ -22,11 +21,14 @@ import { cn } from "~/lib/utils";
 import { useCanAddChief, type BotActivity } from "~/state/bots";
 import { OwnerFace } from "../swarm/LiveSwarmPeople";
 import {
+  glowBehind,
   hidden,
-  Light,
   lightAround,
+  lightTypes,
   placed,
   Ports,
+  ringsAround,
+  StageBackdrop,
   StageControls,
   StageFrame,
   StageLine,
@@ -209,7 +211,7 @@ function SeatCard({ data: { drop, onAdd, onMenu, ports } }: NodeProps<SeatNode>)
           <span className="truncate text-sm leading-5 font-medium text-foreground">
             <T>Add a master</T>
           </span>
-          <span className="line-clamp-2 text-xs leading-4 text-muted-foreground">
+          <span className="line-clamp-2 text-xs leading-4 text-foreground/80">
             <T>Leads all your projects, so you only talk to one bot.</T>
           </span>
         </span>
@@ -247,7 +249,7 @@ function OwnerCard({ data: { drop, ports } }: NodeProps<OwnerNode>) {
 
 const Line = ({ data }: EdgeProps<LineEdge>) => <StageLine {...data!} />;
 
-const nodeTypes = { bot: BotCard, seat: SeatCard, owner: OwnerCard, gap: Gap, light: Light };
+const nodeTypes = { bot: BotCard, seat: SeatCard, owner: OwnerCard, gap: Gap, ...lightTypes };
 const edgeTypes = { line: Line };
 
 /** A card and everyone above it. */
@@ -488,7 +490,19 @@ function Canvas({
     };
   });
   const seat = layout.cards.get(chief?.id ?? CHART_CHIEF);
-  const light: ReadonlyArray<LightNode> = seat === undefined ? [] : [lightAround(seat)];
+  const light: ReadonlyArray<LightNode> =
+    seat === undefined ? [] : [lightAround(seat), ringsAround(seat)];
+  const glows = team.flatMap((bot) => {
+    const card = layout.cards.get(bot.id);
+    if (card === undefined || bot.id === draggedId) return [];
+    return [
+      glowBehind(bot.id, card, {
+        tone: botToneStyle(bot.avatarHue),
+        works: classifyBotStatus(activities.get(bot.id)) === "working",
+        lit: bot.id === pointed,
+      }),
+    ];
+  });
   const home = draggedId === undefined ? undefined : layout.cards.get(draggedId);
   const gap: ReadonlyArray<GapNode> =
     home === undefined ? [] : [{ id: "gap", type: "gap", ...placed(home), zIndex: 2, data: {} }];
@@ -500,6 +514,7 @@ function Canvas({
       aria-label={gt({ context: "who leads whom among the bots" })`Org chart`}
       nodes={[
         ...light,
+        ...glows,
         ...gap,
         ...nodes.map((node) =>
           held !== undefined && node.id === draggedId
@@ -533,7 +548,7 @@ function Canvas({
         showDrag(null);
       }}
     >
-      <Background gap={22} size={1.5} />
+      <StageBackdrop />
       <StageControls {...controls} />
     </ReactFlow>
   );
