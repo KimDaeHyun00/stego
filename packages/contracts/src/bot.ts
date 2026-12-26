@@ -731,6 +731,8 @@ export type BotUsageResult = typeof BotUsageResult.Type;
 
 export const BotUsageBoardInput = Schema.Struct({
   timeZone: Schema.optional(Schema.String),
+  /** How far back to count, 14 when absent. Servers predating it know only 14. */
+  days: Schema.optional(Schema.Literals([14, 30])),
 });
 export type BotUsageBoardInput = typeof BotUsageBoardInput.Type;
 
@@ -762,6 +764,8 @@ export const BotUsageBoardBot = Schema.Struct({
   turnCount: NonNegativeInt,
   wallMs: Schema.Number,
   taskCount: NonNegativeInt,
+  /** Only the days the bot worked, oldest first. Empty on servers that do not split them. */
+  days: Schema.Array(BotUsageBoardDay).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type BotUsageBoardBot = typeof BotUsageBoardBot.Type;
 

@@ -2248,7 +2248,7 @@ const make = Effect.gen(function* () {
         pricing.overrides,
         timeZone,
         DateTime.toEpochMillis(now),
-        14,
+        input.days ?? 14,
       );
       return { timeZone, ...board };
     },
