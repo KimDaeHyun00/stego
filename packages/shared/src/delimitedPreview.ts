@@ -69,7 +69,15 @@ export function parseDelimitedPreview(
         continue;
       }
     }
-    if (!quoted && (char === delimiter || char === "\n" || char === "\r")) {
+    if (quoted && text[index + 1] !== '"') {
+      // Only a quote can end this span. Keep one extra code unit for endCell's
+      // truncation and surrogate-pair check, even when the closing quote is missing.
+      const nextQuote = text.indexOf('"', index + 1);
+      const end = nextQuote === -1 ? text.length : nextQuote;
+      const remaining = maxCellLength + 1 - cell.length;
+      if (remaining > 0) cell += text.slice(index, Math.min(end, index + remaining));
+      index = end - 1;
+    } else if (!quoted && (char === delimiter || char === "\n" || char === "\r")) {
       endCell();
       if (char !== delimiter) {
         rows.push(row);
