@@ -673,11 +673,13 @@ describe("going on with any other account", () => {
     ),
   );
 
-  it.effect("moves a bot's task when its dispatcher asks, even just before the reset", () =>
+  it.effect("moves a bot's task when its dispatcher asks, however late or near the reset", () =>
     run(
       {
         thread: limited({
           continuedBy: "bot",
+          // Its helpers worked for an hour since.
+          latestRunCompletedAt: DateTime.makeUnsafe(nowMs - HOUR_MS),
           usageLimitResetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000)),
         }),
         accounts: [account("codex", 100), account("claudeAgent", 0)],

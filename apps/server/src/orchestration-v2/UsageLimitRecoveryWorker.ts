@@ -243,7 +243,9 @@ const make = Effect.gen(function* () {
     nowMs: number,
   ) =>
     preferences.fallbackToAvailableAccounts &&
-    (thread.limitRecovery?.runId === thread.latestRunId ||
+    // A bot's dispatcher asks only while it waits for the task, so that one is never old work.
+    (thread.continuedBy === "bot" ||
+      thread.limitRecovery?.runId === thread.latestRunId ||
       nowMs - failedAtMs(thread) < FALLBACK_WINDOW_MS);
 
   /** Where no pool of the user's has room, any other account of theirs may. */

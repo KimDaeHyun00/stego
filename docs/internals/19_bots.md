@@ -50,7 +50,8 @@ the task's own turn, which it gets when that turn never began or was rolled back
 - At a usage limit the bot's own thread moves within its task. The sweep of `UsageLimitRecoveryWorker`
   leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.moveOn` and then waits for the run
   that carries `usageLimitContinuationOfRunId`. With no account that has room the task ends as failed,
-  once no helper is at work: their results queue behind that turn and cannot start it again.
+  once no helper is at work: their results queue behind that turn and cannot start it again. Until then
+  every slice asks again, however long ago the turn stopped.
 - A helper's thread carries the `botId` of the bot that started it, but moves in the sweep like any other
   delegate. A helper that goes on hours later wakes the bot outside any task, and what the bot answers
   then does not show in its chat.
