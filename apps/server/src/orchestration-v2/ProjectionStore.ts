@@ -11164,6 +11164,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(t.payload_json, '$.settledOverride') IS NULL
               AND json_extract(t.payload_json, '$.pinnedAt') IS NULL
               AND json_extract(t.payload_json, '$.autoSettleDisabledAt') IS NULL
+              -- A merged PR can finish one run while the next still needs this thread.
+              AND t.thread_id NOT IN (
+                SELECT thread_id FROM scheduled_tasks
+                WHERE enabled = 1 AND thread_id IS NOT NULL
+              )
               AND (
                 json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
                 OR NOT EXISTS (
