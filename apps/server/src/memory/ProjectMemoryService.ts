@@ -838,10 +838,15 @@ function extractTurnOutcomeEntries(
           ? ` Remaining risk: ${normalizeText(receipt.remainingRisks)}`
           : "";
         if (receipt.outcome === "verified") {
+          const check = receipt.verification ? normalizeText(receipt.verification) : "";
+          const evidence =
+            check && !summary.includes(check)
+              ? ` Reported check: ${truncateSummary(check, 160)}`
+              : "";
           entries.push({
             kind: "decision",
             title: "Verified turn outcome",
-            content: truncateSummary(`${summary}${riskSuffix}`, 500),
+            content: truncateSummary(`${summary}${riskSuffix}${evidence}`, 500),
             confidence: 0.9,
             ttlDays: DEFAULT_RECALL_TTL_DAYS,
           });

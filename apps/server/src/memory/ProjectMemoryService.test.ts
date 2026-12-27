@@ -404,6 +404,10 @@ describe("ProjectMemoryService", () => {
           "failure",
           "plan",
         ]);
+        assert.include(
+          items.find((item) => item.kind === "decision")?.content ?? "",
+          "Ran ProjectMemoryService tests.",
+        );
         const failureItem = items.find((item) => item.kind === "failure");
         assert.include(
           failureItem?.content ?? "",
