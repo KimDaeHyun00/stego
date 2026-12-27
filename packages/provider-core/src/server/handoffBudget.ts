@@ -538,7 +538,28 @@ export function selectHistory(input: {
   for (let index = messages.length - 1; index >= 0; index--) {
     if (isTurn(messages[index]!)) tryAdd(index);
   }
-  for (let index = messages.length - 1; index >= 0; index--) tryAdd(index);
+  // Collapse only consecutive identical completed command evidence. Older IDs stay recoverable.
+  let newest: OrchestrationV2HistoricalMessage | undefined;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const current = messages[index]!;
+    if (
+      newest !== undefined &&
+      current.kind === "command_execution" &&
+      current.status === "completed" &&
+      current.runId !== null &&
+      current.runId === newest.runId &&
+      current.threadId === newest.threadId &&
+      current.providerThreadId === newest.providerThreadId &&
+      current.runStatus === newest.runStatus &&
+      current.text === newest.text
+    )
+      continue;
+    tryAdd(index);
+    newest =
+      current.kind === "command_execution" && current.status === "completed" && selected.has(index)
+        ? current
+        : undefined;
+  }
   const omittedItemIds = messages
     .filter((_, index) => !selected.has(index))
     .map((message) => message.itemId);
