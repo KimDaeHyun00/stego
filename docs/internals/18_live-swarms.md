@@ -54,7 +54,8 @@ A word from the owner opens a finished swarm again. `ended` keeps how it had end
 led to no new work puts it back there instead of asking the lead for a second ending.
 
 A usage limit is the server's own recovery first: another account with room, or a restart at the
-reset. Others hear of it only when neither helped.
+reset. Others hear of it only when neither helped. Each restart is a new message, so the swarm counts
+the refusals in a row itself, in `retries`.
 
 ## The page
 

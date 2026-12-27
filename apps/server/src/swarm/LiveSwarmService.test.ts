@@ -174,7 +174,8 @@ const makeEngine = Effect.gen(function* () {
             rootNodeId: "root",
             activeAttemptId: null,
             requestedAt: DateTime.makeUnsafe(0),
-            startedAt: DateTime.makeUnsafe(0),
+            // No turn takes any time here.
+            startedAt: run.completedAt ?? DateTime.makeUnsafe(0),
           })),
           messages: [],
           providerTurns: [],
@@ -411,6 +412,24 @@ it.effect("rests a member at its usage limit until the limit ends or the owner s
     yield* TestClock.adjust("1 second");
     assert.equal(engine.told("page").length, 1);
     assert.equal((yield* look).state("page"), "working");
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect("lets a member rest for good once it was refused over and over", () =>
+  Effect.gen(function* () {
+    const { engine, id, look, swarms, team } = yield* withSwarm();
+    yield* team("api");
+    let refusals = 0;
+    for (; refusals < 30 && (yield* look).state("api") === "working"; refusals += 1) {
+      const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 }));
+      yield* engine.fails("api", { class: "usage_limit", resetAt });
+      yield* TestClock.adjust("2 minutes");
+    }
+    assert.equal(refusals, 20);
+    assert.equal((yield* look).state("api"), "paused");
+    yield* swarms.controlMember({ swarmId: id, handle: "api", action: "retry" }, "owner");
+    yield* TestClock.adjust("1 second");
+    assert.equal((yield* look).state("api"), "working");
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 

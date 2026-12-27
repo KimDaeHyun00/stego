@@ -70,6 +70,7 @@ import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as ServerConfig from "../config.ts";
 import { readHostPressure, waitForHostPressureClear } from "../harness/HostPressure.ts";
 import * as AttachmentClaims from "../orchestration-v2/AttachmentClaims.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -802,12 +803,16 @@ const make = Effect.gen(function* () {
       const words = failure?.message ?? "The turn ended with an error.";
       const until = failure?.resetAt ?? null;
       if (failure?.class === "usage_limit") {
-        // Without a known end it goes on once someone writes to it or lets it try again.
+        const retries = workedMs < ProjectionStore.REFUSED_WITHIN_MS ? member.retries + 1 : 0;
+        // Without a known end, or refused over and over, it goes on once someone writes to it or
+        // lets it try again.
+        const resumesAt = retries < ProjectionStore.MAX_REFUSALS_IN_A_ROW ? until : null;
         draft.setMember(handle, {
           state: "paused",
           failure: words,
-          cutOff: until !== null,
-          resumesAt: until,
+          cutOff: resumesAt !== null,
+          retries,
+          resumesAt,
           limitNoticeAt: laterThan(draft.now, MOVE_ACCOUNT_MS),
         });
         return;

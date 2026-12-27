@@ -274,7 +274,9 @@ const make = Effect.gen(function* () {
         thread.continuedBy !== "bot" &&
         resetAtMs !== undefined &&
         resetAtMs > failedAtMs(thread) &&
-        resetAtMs - nowMs <= ProjectionStore.RPM_RATE_LIMIT_WINDOW_MS
+        resetAtMs - nowMs <= ProjectionStore.RPM_RATE_LIMIT_WINDOW_MS &&
+        // Refused once more after such a wait, it asks another account.
+        thread.previousFailoverInstances?.includes(selection.instanceId) !== true
       )
         return waitsUntil(resetAtMs);
       const to = availableAccountSelection({
