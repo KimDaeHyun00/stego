@@ -146,16 +146,25 @@ export function diffFileSection(patch: string, path: string): string | null {
 /** Cuts hunk lines past `maxLength` and says how much was cut; headers stay whole. */
 export function truncateLongDiffLines(patch: string, maxLength: number): string {
   let inBody = false;
-  return patch
-    .split("\n")
-    .map((line) => {
-      if (line.startsWith(ENTRY)) inBody = false;
-      else if (line.startsWith("@@")) inBody = true;
-      const contentEnd = line.endsWith("\r") ? line.length - 1 : line.length;
-      if (!inBody || contentEnd <= maxLength + 1) return line;
-      let end = maxLength + 1;
-      if ((line.codePointAt(end - 1) ?? 0) > 0xffff) end -= 1;
-      return `${line.slice(0, end)}${cutLineNote(contentEnd - end)}${line.slice(contentEnd)}`;
-    })
-    .join("\n");
+  let copied = 0;
+  const parts: string[] = [];
+  for (let start = 0, end = 0; start < patch.length; start = end + 1) {
+    const newline = patch.indexOf("\n", start);
+    end = newline === -1 ? patch.length : newline;
+    if (patch.startsWith(ENTRY, start)) inBody = false;
+    else if (patch.startsWith("@@", start)) inBody = true;
+    if (!inBody || end - start <= maxLength + 1) continue;
+
+    const line = patch.slice(start, end);
+    const contentEnd = line.endsWith("\r") ? line.length - 1 : line.length;
+    if (contentEnd <= maxLength + 1) continue;
+    let cut = maxLength + 1;
+    if ((line.codePointAt(cut - 1) ?? 0) > 0xffff) cut -= 1;
+    // Copy unchanged spans only at cuts, leaving the original line ending in the next span.
+    parts.push(patch.slice(copied, start), line.slice(0, cut), cutLineNote(contentEnd - cut));
+    copied = start + contentEnd;
+  }
+  if (copied === 0) return patch;
+  parts.push(patch.slice(copied));
+  return parts.join("");
 }
