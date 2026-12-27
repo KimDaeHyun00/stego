@@ -22,7 +22,7 @@ import {
   toolGroupAction,
   workEntryViewedImagePath,
 } from "@stego-dev/client-runtime/work-log/presentation";
-import { t3ToolResultIndicatesFailure } from "@stego-dev/client-runtime/t3ToolSummary";
+import { t3ToolResultIndicatesFailure } from "@stego-dev/client-runtime/stegoToolSummary";
 import {
   threadReadTarget,
   turnItemDetailRevision,

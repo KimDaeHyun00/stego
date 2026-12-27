@@ -8,7 +8,7 @@ import {
   type LiveSwarmPost,
   type OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import * as Predicate from "effect/Predicate";
 
 import type { StoredMember, StoredSwarm, SwarmState } from "./LiveSwarmStore.ts";

@@ -30,7 +30,7 @@ export interface ComposerEditorState {
 }
 
 /**
- * apps/mobile's T3ComposerEditor: owns its text and draws `ComposerChip`s as atomic attachments.
+ * apps/mobile's StegoComposerEditor: owns its text and draws `ComposerChip`s as atomic attachments.
  * Pasted images go to `onPasteImages`; text of `textPasteThresholdBytes` or more (or past
  * `maxInputChars` with the draft) goes to `onPasteText`, unless pasted with Cmd-Shift-V.
  */

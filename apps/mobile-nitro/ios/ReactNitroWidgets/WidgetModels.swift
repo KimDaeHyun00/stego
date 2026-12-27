@@ -236,12 +236,12 @@ extension Color {
   }
 }
 
-struct T3MarkLogo: View {
+struct StegoMarkLogo: View {
   let height: CGFloat
   let color: Color
 
   var body: some View {
-    Image("T3Mark")
+    Image("StegoMark")
       .renderingMode(.template)
       .resizable()
       .aspectRatio(contentMode: .fit)

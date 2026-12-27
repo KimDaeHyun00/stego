@@ -347,7 +347,7 @@ private constructor(
       gravity = Gravity.CENTER_VERTICAL
       contentDescription = "Stego"
     }
-    val wordmarkId = context.resources.getIdentifier("ic_t3_wordmark", "drawable", context.packageName)
+    val wordmarkId = context.resources.getIdentifier("ic_stego_wordmark", "drawable", context.packageName)
     if (wordmarkId != 0) {
       val mark = ImageView(context).apply {
         setImageResource(wordmarkId)
@@ -468,7 +468,7 @@ private constructor(
       ellipsize = TextUtils.TruncateAt.END
     }
     row.addView(text)
-    val chevronId = context.resources.getIdentifier("ic_t3_chevron_down", "drawable", context.packageName)
+    val chevronId = context.resources.getIdentifier("ic_stego_chevron_down", "drawable", context.packageName)
     if (chevronId != 0) {
       val chevron = ImageView(context).apply {
         setImageResource(chevronId)
@@ -656,7 +656,7 @@ private constructor(
     if (searchText != null) {
       val searchItem = menu.add(Menu.NONE, ID_SEARCH, 0, searchText)
       searchItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
-      tintedIcon(toolbar.context, "ic_t3_search", iconTint)?.let { searchItem.icon = it }
+      tintedIcon(toolbar.context, "ic_stego_search", iconTint)?.let { searchItem.icon = it }
       val searchView = SearchView(toolbar.context).apply {
         queryHint = searchText
         maxWidth = Integer.MAX_VALUE
@@ -686,25 +686,25 @@ private constructor(
       val order = if (action.id == "inspector-close" || action.id == "__inspector_close__") 60 else 10 + index
       val item = menu.add(Menu.NONE, ID_ACTION_BASE + index, order, action.title)
       val iconName = when (action.systemImage) {
-        "plus" -> "ic_t3_plus"
-        "checkmark" -> "ic_t3_check"
-        "arrow.clockwise" -> "ic_t3_refresh"
-        "folder" -> "ic_t3_folder"
-        "globe" -> "ic_t3_globe"
-        "xmark" -> "ic_t3_close"
-        "sidebar.right" -> "ic_t3_sidebar_right"
-        "sidebar.left" -> "ic_t3_sidebar_left"
-        "list.bullet" -> "ic_t3_list"
-        "arrow.up.left.and.arrow.down.right" -> "ic_t3_expand"
-        "iphone" -> "ic_t3_iphone"
-        "terminal" -> "ic_t3_terminal"
-        "keyboard" -> "ic_t3_keyboard"
-        "info.circle" -> "ic_t3_info"
-        "chevron.left" -> "ic_t3_chevron_left"
-        "doc.text" -> "ic_t3_doc_text"
-        "arrow.triangle.branch" -> "ic_t3_git_branch"
-        "point.topleft.down.curvedto.point.bottomright.up" -> "ic_t3_git_merge"
-        "exclamationmark.triangle" -> "ic_t3_warning"
+        "plus" -> "ic_stego_plus"
+        "checkmark" -> "ic_stego_check"
+        "arrow.clockwise" -> "ic_stego_refresh"
+        "folder" -> "ic_stego_folder"
+        "globe" -> "ic_stego_globe"
+        "xmark" -> "ic_stego_close"
+        "sidebar.right" -> "ic_stego_sidebar_right"
+        "sidebar.left" -> "ic_stego_sidebar_left"
+        "list.bullet" -> "ic_stego_list"
+        "arrow.up.left.and.arrow.down.right" -> "ic_stego_expand"
+        "iphone" -> "ic_stego_iphone"
+        "terminal" -> "ic_stego_terminal"
+        "keyboard" -> "ic_stego_keyboard"
+        "info.circle" -> "ic_stego_info"
+        "chevron.left" -> "ic_stego_chevron_left"
+        "doc.text" -> "ic_stego_doc_text"
+        "arrow.triangle.branch" -> "ic_stego_git_branch"
+        "point.topleft.down.curvedto.point.bottomright.up" -> "ic_stego_git_merge"
+        "exclamationmark.triangle" -> "ic_stego_warning"
         else -> null
       }
       val icon = iconName?.let { tintedIcon(toolbar.context, it, iconTint) }
@@ -718,7 +718,7 @@ private constructor(
 
     if (filters.isNotEmpty()) {
       val filterItem = menu.add(Menu.NONE, ID_FILTER, 50, "Filter")
-      val filterIconName = if (filterCustomized) "ic_t3_filter_filled" else "ic_t3_filter"
+      val filterIconName = if (filterCustomized) "ic_stego_filter_filled" else "ic_stego_filter"
       tintedIcon(toolbar.context, filterIconName, iconTint)?.let { filterItem.icon = it }
       filterItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
     }

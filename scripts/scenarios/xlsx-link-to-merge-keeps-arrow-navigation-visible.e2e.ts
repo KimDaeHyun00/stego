@@ -2,7 +2,7 @@
 import { expect } from "e2e";
 import JSZip from "jszip";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 function workbook() {
   const ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";

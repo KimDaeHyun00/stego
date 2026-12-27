@@ -395,7 +395,7 @@ class HybridStegoPlatform : HybridStegoPlatformSpec() {
 
   override fun setForegroundSuppressedDeepLink(deepLink: String?) {
     AndroidAppEvents.setForegroundSuppressedDeepLink(deepLink)
-    T3AgentNotifications.setThreadOnScreen(deepLink)
+    StegoAgentNotifications.setThreadOnScreen(deepLink)
   }
 
   private fun currentNotificationPermission(): String {
@@ -521,15 +521,15 @@ class HybridStegoPlatform : HybridStegoPlatformSpec() {
     scheme: String,
     ongoingEnabled: Boolean,
   ) {
-    T3AgentNotifications.configure(AndroidHost.context, deviceId, userId, scheme, ongoingEnabled)
+    StegoAgentNotifications.configure(AndroidHost.context, deviceId, userId, scheme, ongoingEnabled)
   }
 
   override fun clearAndroidAgentNotifications() {
-    T3AgentNotifications.clear(AndroidHost.context)
+    StegoAgentNotifications.clear(AndroidHost.context)
   }
 
   override fun openAndroidLiveUpdateSettings(): Boolean =
-    T3AgentNotifications.openLiveUpdateSettings(AndroidHost.context)
+    StegoAgentNotifications.openLiveUpdateSettings(AndroidHost.context)
 
   override fun getIncomingSharePayloads(): Array<IncomingSharePayload> =
     T3AndroidIncomingShareStore.getPayloads(AndroidHost.context)

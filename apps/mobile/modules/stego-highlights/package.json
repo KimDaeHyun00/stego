@@ -1,0 +1,9 @@
+{
+  "name": "@stego-dev/mobile-highlights-native",
+  "version": "0.0.0",
+  "private": true,
+  "types": "./src/StegoHighlights.nitro.ts",
+  "peerDependencies": {
+    "react-native-nitro-modules": "*"
+  }
+}

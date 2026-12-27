@@ -452,7 +452,7 @@ patchedDependencies:
   micromark@4.0.2: cb79edde7eca83bbcaaafb6ceb7b044b81b987314cde4910823b15257ecada67
   nitro-ui-bundler@0.3.0: 911dc698218884529744dde81fd24b21b50091ae921654ef2ebbacb76badb77a
   nitro-ui-cli@0.3.0: c05b7b545decee3b76b64b8659dbad370f362f30eeba1a59323ccf6a872ba6a2
-  nitro-ui-navigation@0.3.0: b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b
+  nitro-ui-navigation@0.3.0: 7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564
   nitro-ui-renderer@0.3.0: ac2356a87e39494a5995eaaa2d0f4cd74a266ae04eb2bb2db770094aceb17eeb
   node-pty@1.2.0-beta.15: ff8117509663fe1d5a07ef2648c324e80a9349b7d90401a00a591702615b8b30
   react-native-gesture-handler@3.5.0: 171379dd378f8f11e9187876dec2116e5cbf5f21cef6576cdde6956518324f98
@@ -674,17 +674,17 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       '@stego-dev/mobile-highlights-native':
-        specifier: file:./modules/t3-highlights
-        version: file:apps/mobile/modules/t3-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))
+        specifier: file:./modules/stego-highlights
+        version: file:apps/mobile/modules/stego-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))
       '@stego-dev/mobile-review-diff-native':
-        specifier: file:./modules/t3-review-diff
-        version: file:apps/mobile/modules/t3-review-diff
+        specifier: file:./modules/stego-review-diff
+        version: file:apps/mobile/modules/stego-review-diff
       '@stego-dev/mobile-source-text':
-        specifier: file:./modules/t3-source-text
-        version: file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
+        specifier: file:./modules/stego-source-text
+        version: file:apps/mobile/modules/stego-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
       '@stego-dev/mobile-terminal-native':
-        specifier: file:./modules/t3-terminal
-        version: file:apps/mobile/modules/t3-terminal
+        specifier: file:./modules/stego-terminal
+        version: file:apps/mobile/modules/stego-terminal
       '@stego-dev/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1000,7 +1000,7 @@ importers:
         version: 0.3.0(@types/react@19.3.0)
       nitro-ui-navigation:
         specifier: 0.3.0
-        version: 0.3.0(patch_hash=b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b)(@types/react@19.3.0)
+        version: 0.3.0(patch_hash=7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564)(@types/react@19.3.0)
       nitro-ui-renderer:
         specifier: 0.3.0
         version: 0.3.0(patch_hash=ac2356a87e39494a5995eaaa2d0f4cd74a266ae04eb2bb2db770094aceb17eeb)(@types/react@19.3.0)
@@ -7959,22 +7959,22 @@ packages:
   '@statsig/js-client@3.31.0':
     resolution: {integrity: sha512-LFa5E0LjT6sTfZv3sNGoyRLSZ1078+agdgOA+Vm1ecjG+KbSOfBLTW7hMwimrJ29slRwbYDzbtKaPJo/R37N2g==}
 
-  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/t3-highlights':
-    resolution: {directory: apps/mobile/modules/t3-highlights, type: directory}
+  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/stego-highlights':
+    resolution: {directory: apps/mobile/modules/stego-highlights, type: directory}
     peerDependencies:
       react-native-nitro-modules: '*'
 
-  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff':
-    resolution: {directory: apps/mobile/modules/t3-review-diff, type: directory}
+  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/stego-review-diff':
+    resolution: {directory: apps/mobile/modules/stego-review-diff, type: directory}
 
-  '@stego-dev/mobile-source-text@file:apps/mobile/modules/t3-source-text':
-    resolution: {directory: apps/mobile/modules/t3-source-text, type: directory}
+  '@stego-dev/mobile-source-text@file:apps/mobile/modules/stego-source-text':
+    resolution: {directory: apps/mobile/modules/stego-source-text, type: directory}
     peerDependencies:
       react: '*'
       react-native: '*'
 
-  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/t3-terminal':
-    resolution: {directory: apps/mobile/modules/t3-terminal, type: directory}
+  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/stego-terminal':
+    resolution: {directory: apps/mobile/modules/stego-terminal, type: directory}
 
   '@stripe/stripe-js@5.6.0':
     resolution: {integrity: sha512-w8CEY73X/7tw2KKlL3iOk679V9bWseE4GzNz3zlaYxcTjmcmWOathRb0emgo/QQ3eoNzmq68+2Y2gxluAv3xGw==}
@@ -19780,18 +19780,18 @@ snapshots:
     dependencies:
       '@statsig/client-core': 3.31.0
 
-  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/t3-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))':
+  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/stego-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))':
     dependencies:
       react-native-nitro-modules: 0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
 
-  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff': {}
+  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/stego-review-diff': {}
 
-  '@stego-dev/mobile-source-text@file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)':
+  '@stego-dev/mobile-source-text@file:apps/mobile/modules/stego-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6)
 
-  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/t3-terminal': {}
+  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/stego-terminal': {}
 
   '@stripe/stripe-js@5.6.0': {}
 
@@ -25606,7 +25606,7 @@ snapshots:
       nitro-ui-harness: 0.3.0(@oxc-project/types@0.160.0)(@types/node@24.12.4)(@types/react@19.3.0)(@volar/typescript@2.4.28(typescript@6.0.3))(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.159.0)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(yaml@2.9.0)
       nitro-ui-layout: 0.3.0
       nitro-ui-layout-starlight: 0.3.0
-      nitro-ui-navigation: 0.3.0(patch_hash=b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b)(@types/react@19.3.0)
+      nitro-ui-navigation: 0.3.0(patch_hash=7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564)(@types/react@19.3.0)
       nitro-ui-renderer: 0.3.0(patch_hash=ac2356a87e39494a5995eaaa2d0f4cd74a266ae04eb2bb2db770094aceb17eeb)(@types/react@19.3.0)
       nitro-ui-runtime: 0.3.0
       nitrogen: 1.0.0-alpha.nightly.137.gd4793c40b8b8
@@ -25700,7 +25700,7 @@ snapshots:
 
   nitro-ui-layout@0.3.0: {}
 
-  nitro-ui-navigation@0.3.0(patch_hash=b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b)(@types/react@19.3.0):
+  nitro-ui-navigation@0.3.0(patch_hash=7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564)(@types/react@19.3.0):
     dependencies:
       '@react-navigation/core': 7.24.0(react@19.3.0)
       '@react-navigation/routers': 7.6.5

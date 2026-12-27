@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["stegohighlights"],
+  "ios": {
+    "iosModuleName": "StegoHighlightsNative"
+  },
+  "android": {
+    "androidNamespace": ["stegohighlights"],
+    "androidCxxLibName": "stegohighlights"
+  },
+  "autolinking": {
+    "StegoHighlights": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridStegoHighlights"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "Vendor"]
+}

@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["StegoTerminalModule"],
+    "podspecPath": "StegoTerminalNative.podspec"
+  },
+  "android": {
+    "modules": ["expo.modules.stegoterminal.StegoTerminalModule"]
+  }
+}

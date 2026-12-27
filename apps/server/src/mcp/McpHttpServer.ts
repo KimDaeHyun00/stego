@@ -70,7 +70,7 @@ import {
   MAX_TOOL_OUTPUT_IMAGES,
 } from "@stego-dev/shared/toolOutput";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import {
   CODEX_DIRECT_ONLY_T3_TOOL_SET,

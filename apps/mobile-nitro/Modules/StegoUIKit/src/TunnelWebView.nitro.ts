@@ -27,7 +27,7 @@ export interface TunnelLoadError {
 }
 
 /**
- * apps/mobile's T3PreviewTunnel view: `localhost` is the environment's loopback, via its tunnel.
+ * apps/mobile's StegoPreviewTunnel view: `localhost` is the environment's loopback, via its tunnel.
  * Each connection asks JS for a ticketed tunnel URL through `onAccessRequest`; answer with
  * `resolveAccess`. `environmentId` is read once: remount for another environment.
  */

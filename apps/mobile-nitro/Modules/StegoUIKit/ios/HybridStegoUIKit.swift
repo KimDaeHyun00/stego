@@ -836,7 +836,7 @@ private final class WorkspaceTabBar: UITabBar {
   }
 }
 
-/// apps/mobile's T3SidebarTabBarView / WorkspaceTabDock: a real native UITabBar (genuine iOS 26
+/// apps/mobile's StegoSidebarTabBarView / WorkspaceTabDock: a real native UITabBar (genuine iOS 26
 /// Liquid Glass chrome, lensing, and sizing) with a separate .glass() compose circle beside it
 /// on compact phone tabs, and full-sidebar width without compose on iPad Split View.
 @MainActor
@@ -1354,7 +1354,7 @@ final class ComposeTab: UIView, UITabBarDelegate {
   private static var renderedTabIcons: [ObjectIdentifier: UIImage] = [:]
 
   /// Give symbols and bitmap assets the exact same 28x28 image box (24x24 content), matching
-  /// apps/mobile's T3SidebarTabBarView.tabIcon.
+  /// apps/mobile's StegoSidebarTabBarView.tabIcon.
   private static func tabIcon(_ image: UIImage?) -> UIImage? {
     guard let image, image.size.width > 0, image.size.height > 0 else { return nil }
     let key = ObjectIdentifier(image)

@@ -34,7 +34,7 @@ import {
   snoozeWakeLabel,
 } from "@stego-dev/client-runtime/state/thread-settled";
 import type { WorktreeSetupCardProps } from "./worktree-setup-card";
-import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
+import type { ComposerTextPaste } from "../../native/StegoComposerEditor.types";
 import { type EnvironmentConnectionPhase } from "@stego-dev/client-runtime/connection";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import type { HandoffEndpoints } from "@stego-dev/client-runtime/handoff";

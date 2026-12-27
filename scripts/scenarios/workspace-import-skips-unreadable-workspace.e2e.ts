@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "Workspace import finds a valid workspace file after a broken one",
