@@ -35,6 +35,7 @@ API keys are stored outside `settings.json`, and ambient `GEMINI_API_KEY` / Goog
 - `/plan`, `/swarm`, `/compact`, and the other commands your runtime reports are Antigravity's own, and Stego sends them as you typed them. Use `/stgclear` for a fresh session.
 - **Edit from here** starts a fresh Antigravity session with the kept conversation history.
 - **Native goals**: Send `/goal <objective>` when supported by your runtime. Use **Stop** to interrupt, then tell Antigravity to stop pursuing it before starting new work (`pause`/`resume`/`clear` are not supported).
+- **Pictures**: Other agents can [draw with Nano Banana](./html-renders.md#drawn-pictures) on this Google account.
 - **Subagents**: Batched subagent activity is inspectable read-only via **Subagent work** (**Work** on mobile).
 - Antigravity creates empty `.gemini/skills` and `.agents/skills` directories in workspaces on start (untracked by Git).
 

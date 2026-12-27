@@ -177,7 +177,7 @@ export interface McpInvocationScope {
   readonly runtimeModeCeiling?: RuntimeMode | undefined;
   /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
   readonly workflows?: boolean;
-  /** True while a ChatGPT login can draw for the calling thread; `/mcp` reads it per request. */
+  /** True while a login of the user's can draw for the calling thread; `/mcp` reads it per request. */
   readonly pictures?: boolean;
   /**
    * The origin this `/mcp` request reached, e.g. a Stego Connect tunnel. Hosted clients cannot

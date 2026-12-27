@@ -14,10 +14,11 @@ Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of the
 
 Any agent can draw a photo, illustration, texture or cover, not only Codex. Ask for one, or let an agent that builds a page add the pictures the page needs. For charts, diagrams and icons it writes HTML or SVG instead.
 
-- **Account**: The ChatGPT account signed in to [Codex](./providers-codex.md#connect-a-chatgpt-account) draws. A picture takes about a minute and uses that account's allowance, with no extra bill: accounts that charge per use are never picked. With several accounts, the one with the most allowance left goes first.
+- **Account**: The ChatGPT account signed in to [Codex](./providers-codex.md#connect-a-chatgpt-account) draws. If none is connected or it has no usage left, Nano Banana draws with the Google account signed in to [Antigravity](./providers-antigravity.md#set-up-antigravity). A picture takes about a minute and uses that account's allowance, with no extra bill: accounts that charge per use are never picked. With several accounts, the one with the most allowance left goes first.
+- **Choosing**: Say "draw it with Nano Banana" or "draw it with ChatGPT". Only ChatGPT makes transparent backgrounds.
 - **Files**: The picture appears in the thread, and at the end of the answer if the agent showed none there. Stego keeps the original with the thread and deletes both together, so agents copy what a project needs into the project.
 - **Editing**: Ask for a change and the agent sends the picture along. Only threads with Full access can send any other picture on your machine.
-- **Turning it off**: **Settings → Threads → Pictures**. Codex threads keep Codex's own [image generation](./providers-codex.md#features-and-options).
+- **Turning it off**: **Settings → Threads → Pictures**. Codex threads keep Codex's own [image generation](./providers-codex.md#features-and-options), and Antigravity threads keep Antigravity's.
 
 ## MCP apps
 

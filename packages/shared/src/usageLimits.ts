@@ -192,23 +192,44 @@ function planRemainingPercent(provider: ServerProvider, model: string, now: numb
 // Every move costs a read of the whole conversation, so an account about to stop comes last.
 const NEARLY_FULL_PERCENT = 5;
 
+// The model only says which of the account's allowances a picture uses.
+const PAINTERS = [
+  { painter: "chatgpt", driver: "codex", login: "chatgpt", model: "gpt-image" },
+  { painter: "nano-banana", driver: "antigravity", login: "oauth-personal", model: "gemini-image" },
+] as const;
+export type Painter = (typeof PAINTERS)[number]["painter"];
+
+/** An answer that blames the account's allowance, so that another account can help. */
+export const USED_UP_TEXT = /\bquotas?\b|\b(?:usage|rate) limit|exhausted|too many requests/i;
+
 /**
- * The accounts that can draw a picture, the one with the most room first. Only ChatGPT logins do:
- * an API key or a custom endpoint is billed for each picture.
+ * Who can draw a picture: ChatGPT logins, then Google logins with Nano Banana, each with the most
+ * room first. An API key, a cloud project or a custom endpoint is billed for each picture.
  */
-export function pictureAccounts(input: AccountChoiceInput): ReadonlyArray<ServerProvider> {
-  const left = (entry: ServerProvider) =>
-    Math.min(100, ...accountUsageWindows(entry, input.now).map(remainingPercent));
-  return input.providers
-    .filter(
-      (entry) =>
-        entry.driver === "codex" &&
-        entry.auth.type === "chatgpt" &&
-        entry.auth.endpoint === undefined &&
-        entry.status !== "error" &&
-        isUsableAccount(entry, input),
-    )
-    .sort((a, b) => left(b) - left(a));
+export function pictureAccounts(input: AccountChoiceInput) {
+  return PAINTERS.flatMap(({ painter, driver, login, model }) =>
+    input.providers
+      .filter(
+        (entry) =>
+          entry.driver === driver &&
+          entry.auth.status === "authenticated" &&
+          entry.auth.type === login &&
+          entry.auth.endpoint === undefined &&
+          entry.status !== "error" &&
+          isUsableAccount(entry, input),
+      )
+      .map((account) => ({
+        account,
+        painter,
+        remainingPercent: Math.min(
+          100,
+          ...modelUsageWindows(account, model)
+            .filter((window) => !(Date.parse(window.resetsAt ?? "") <= input.now))
+            .map(remainingPercent),
+        ),
+      }))
+      .sort((a, b) => b.remainingPercent - a.remainingPercent),
+  );
 }
 
 /**

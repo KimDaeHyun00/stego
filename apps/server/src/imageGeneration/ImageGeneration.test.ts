@@ -8,11 +8,13 @@ import {
   ThreadId,
 } from "@stego-dev/contracts";
 import type { ProviderInstance } from "@stego-dev/provider-core/server/driver";
+import type { Painter } from "@stego-dev/shared/usageLimits";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 
 import { createAttachmentId } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -23,6 +25,8 @@ import * as ImageGeneration from "./ImageGeneration.ts";
 
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+// The start of a JPEG of 3 by 2 pixels: enough to tell its type and its size.
+const JPEG = Uint8Array.from([255, 216, 255, 192, 0, 17, 8, 0, 2, 0, 3, 3, 1, 34, 0, 2, 17, 1, 3]);
 const threadId = ThreadId.make("thread-pictures");
 
 const account = (id: string, usedPercent: number): ServerProvider => ({
@@ -68,7 +72,17 @@ const layerPictures = (
     Layer.provideMerge(NodeServices.layer),
   );
 
-const draw = (referencePaths: ReadonlyArray<string> = [], anyReference = false) =>
+const googleAccount = (id: string, usedPercent: number): ServerProvider => ({
+  ...account(id, usedPercent),
+  driver: ProviderDriverKind.make("antigravity"),
+  auth: { status: "authenticated", type: "oauth-personal" },
+});
+
+const draw = (
+  referencePaths: ReadonlyArray<string> = [],
+  anyReference = false,
+  painter?: Painter,
+) =>
   Effect.gen(function* () {
     const images = yield* ImageGeneration.ImageGeneration;
     return yield* images.draw({
@@ -77,6 +91,7 @@ const draw = (referencePaths: ReadonlyArray<string> = [], anyReference = false) 
       prompt: "A red kite over a wheat field",
       referencePaths,
       anyReference,
+      painter,
     });
   });
 
@@ -96,6 +111,49 @@ describe("ImageGeneration", () => {
           return id === "roomy"
             ? Effect.fail(new TextGenerationError({ operation: "drawImage", detail: "Broke off." }))
             : Effect.succeed({ bytes: Buffer.from(PNG, "base64") });
+        }),
+      ),
+    );
+  });
+
+  it.effect("goes on with Nano Banana while ChatGPT is full, unless the user named ChatGPT", () => {
+    const asked: Array<string> = [];
+    const providers = [googleAccount("google", 0), account("full", 100)];
+    return Effect.gen(function* () {
+      const picture = yield* draw();
+      expect(picture).toMatchObject({ mimeType: "image/jpeg", drawnBy: "Nano Banana", width: 3 });
+      expect(picture.path).toMatch(/\.jpg$/);
+      const named = yield* draw([], false, "chatgpt").pipe(Effect.flip);
+      expect(named.message).toContain("every ChatGPT account is at its usage limit");
+      expect(asked).toEqual(["google"]);
+    }).pipe(
+      Effect.provide(
+        layerPictures(providers, (id) => {
+          asked.push(id);
+          return Effect.succeed({ bytes: JPEG });
+        }),
+      ),
+    );
+  });
+
+  it.effect("leaves an account alone for five minutes from its refusal", () => {
+    const asked: Array<string> = [];
+    return Effect.gen(function* () {
+      yield* draw().pipe(Effect.flip);
+      const second = yield* draw().pipe(Effect.flip);
+      expect(asked).toEqual(["slow", "used_up", "slow"]);
+      expect(second.message).toContain("Your usage limit has been reached.");
+      yield* draw().pipe(Effect.flip);
+      expect(asked.slice(3)).toEqual(["slow", "used_up"]);
+    }).pipe(
+      Effect.provide(
+        layerPictures([googleAccount("slow", 0), googleAccount("used_up", 10)], (id) => {
+          asked.push(id);
+          const fail = (detail: string) =>
+            Effect.fail(new TextGenerationError({ operation: "drawImage", detail }));
+          return id === "slow"
+            ? TestClock.adjust("5 minutes").pipe(Effect.andThen(fail("Broke off.")))
+            : fail("Your usage limit has been reached.");
         }),
       ),
     );

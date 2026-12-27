@@ -25,6 +25,7 @@ import {
   pictureAccounts,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
+  USED_UP_TEXT,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -315,11 +316,29 @@ describe("the account that work goes on with after a usage limit", () => {
     expect(next([gpt("codex", 100), claude("cl", 0)], { settings, projectId })).toBe(null);
   });
 
-  it("draws pictures only on ChatGPT logins, never on one billed for each picture", () => {
+  it.each([
+    ["Your image generation quota has been exceeded.", true],
+    ["You have exhausted your capacity on this model.", true],
+    ["I cannot put that quotation on the sign.", false],
+  ])("tells a used-up allowance from a refusal: %s", (text, usedUp) => {
+    expect(USED_UP_TEXT.test(text)).toBe(usedUp);
+  });
+
+  it("draws pictures on ChatGPT, then on Google logins, never on one billed for each", () => {
     const auth = (type: string, endpoint?: string) => ({
       auth: { status: "authenticated" as const, type, ...(endpoint ? { endpoint } : {}) },
     });
+    // Its Claude and GPT models are used up, which says nothing about Gemini.
+    const google = (id: string, used: number, type: string) =>
+      account(id, "antigravity", {
+        ...auth(type),
+        usageLimits: plan({ "gemini-weekly": used, "3p-weekly": 100 }),
+      });
     const providers = [
+      google("google_full", 100, "oauth-personal"),
+      google("google", 40, "oauth-personal"),
+      google("cloud_project", 0, "oauth-business"),
+      google("gemini_key", 0, "gemini-api-key"),
       gpt("tight", 90, auth("chatgpt")),
       gpt("roomy", 10, auth("chatgpt")),
       gpt("api_key", 0, auth("apiKey")),
@@ -327,9 +346,17 @@ describe("the account that work goes on with after a usage limit", () => {
       gpt("signed_out", 0, { auth: { status: "unauthenticated", type: "chatgpt" } }),
       claude("cl", 0, auth("chatgpt")),
     ];
-    expect(pictureAccounts({ providers, now }).map((entry) => entry.instanceId)).toEqual([
-      "roomy",
-      "tight",
+    expect(
+      pictureAccounts({ providers, now }).map((entry) => [
+        entry.account.instanceId,
+        entry.painter,
+        entry.remainingPercent,
+      ]),
+    ).toEqual([
+      ["roomy", "chatgpt", 90],
+      ["tight", "chatgpt", 10],
+      ["google", "nano-banana", 60],
+      ["google_full", "nano-banana", 0],
     ]);
   });
 });

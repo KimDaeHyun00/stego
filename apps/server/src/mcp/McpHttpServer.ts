@@ -375,13 +375,13 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     })),
   );
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
-  // Codex draws with a tool of its own, whose pictures its threads already show.
+  // Codex and Antigravity have a picture tool of their own, so they get this one for the other painter.
   const canDraw = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
     if (Option.isNone(providerRegistry)) return false;
     const providers = yield* providerRegistry.value.getProviders;
-    return (
-      providers.find((entry) => entry.instanceId === instanceId)?.driver !== "codex" &&
-      pictureAccounts({ providers, now: yield* Clock.currentTimeMillis }).length > 0
+    const own = providers.find((entry) => entry.instanceId === instanceId)?.driver;
+    return pictureAccounts({ providers, now: yield* Clock.currentTimeMillis }).some(
+      ({ account }) => account.driver !== own,
     );
   });
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -983,7 +983,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
 
 interface ImageToolResult {
   readonly screenshot: {
-    readonly mimeType: "image/png";
+    readonly mimeType: string;
     readonly data: string;
     readonly width: number;
     readonly height: number;

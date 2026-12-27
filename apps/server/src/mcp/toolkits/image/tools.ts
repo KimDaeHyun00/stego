@@ -11,7 +11,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 // loses it. Hand back an id to ask again with once that happens in practice.
 export const ImageGenerateTool = Tool.make("image_generate", {
   description:
-    "Draw or edit one picture on the user's ChatGPT account: photo, illustration, character, texture, background, cover, mockup. Takes about a minute and uses the account's allowance. More pictures: one call each, up to 4 at once. Write icons, diagrams, charts and UI as SVG or HTML instead.",
+    "Draw or edit one picture on the user's ChatGPT or Google (Nano Banana) account: photo, illustration, character, texture, background, cover, mockup. Takes about a minute and uses the account's allowance. More pictures: one call each, up to 4 at once. With an image tool of your own, call this only for a painter the user names. Write icons, diagrams, charts and UI as SVG or HTML instead.",
   parameters: Schema.Struct({
     prompt: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(8_000)).annotate({
       description:
@@ -22,13 +22,19 @@ export const ImageGenerateTool = Tool.make("image_generate", {
         description: "Absolute paths of pictures to edit, or to match in style or character.",
       }),
     ),
+    painter: Schema.optional(
+      Schema.Literals(["chatgpt", "nano-banana"]).annotate({
+        description:
+          "Only when the user names one. Otherwise ChatGPT draws, or Nano Banana (Gemini) while ChatGPT has no room. Nano Banana makes no transparent background.",
+      }),
+    ),
   }),
   success: Schema.Struct({
     id: Schema.String,
     path: Schema.String,
     message: Schema.String,
     screenshot: Schema.Struct({
-      mimeType: Schema.Literal("image/png"),
+      mimeType: Schema.Literals(["image/png", "image/jpeg"]),
       data: Schema.String,
       width: Schema.Int,
       height: Schema.Int,

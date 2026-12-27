@@ -1618,7 +1618,7 @@ export const ServerSettings = Schema.Struct({
   fallbackToAvailableAccounts: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
-  /** Agents may draw pictures on the user's ChatGPT login (`image_generate`). */
+  /** Agents may draw pictures on the user's ChatGPT and Google logins (`image_generate`). */
   imageGenerationEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),

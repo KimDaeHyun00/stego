@@ -1654,6 +1654,25 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
   },
 );
 
+/** What the session's helpers told it, the latest first; without the runtime's own notices. */
+export const readAntigravityHelperReports = Effect.fn("readAntigravityHelperReports")(
+  function* (input: { readonly profileDirectory: string; readonly sessionId: string }) {
+    if (!NATIVE_ID.test(input.sessionId)) return [];
+    const read = async () => {
+      const profileRoot = await antigravityProfileRoot(input.profileDirectory);
+      if (profileRoot === undefined) return [];
+      return (await readInbox(profileRoot, input.sessionId))
+        .filter((message) => message.sender !== "system")
+        .toSorted((a, b) => messageTime(b, 0) - messageTime(a, 0))
+        .flatMap((message) => message.content ?? []);
+    };
+    return yield* Effect.tryPromise({
+      try: read,
+      catch: (cause) => new AntigravityChildWorkReadError({ cause }),
+    }).pipe(Effect.orElseSucceed(() => []));
+  },
+);
+
 /**
  * agy 1.5 children outlive their `invoke_subagent` call and the agent reports no end for them:
  * a child is done, or waits for guidance, once its message or idle notice is in the parent's

@@ -41,6 +41,7 @@ import {
 } from "@stego-dev/shared/model";
 import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { USED_UP_TEXT } from "@stego-dev/shared/usageLimits";
 
 const CODEX_TIMEOUT_MS = 180_000;
 const CODEX_IMAGE_TIMEOUT_MS = 5 * 60_000;
@@ -573,7 +574,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       }
     }
     // Another account can help with a used-up limit or a broken run, not with a refusal.
-    if (exitCode !== 0 || /\b(usage|rate) limit/i.test(lastWords ?? "")) {
+    if (exitCode !== 0 || USED_UP_TEXT.test(lastWords ?? "")) {
       return yield* failed(
         lastWords || stderr.trim() || `Codex CLI command failed with code ${exitCode}.`,
       )();

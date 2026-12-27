@@ -2264,11 +2264,11 @@ export function ThreadsSettingsPanel() {
         <SettingsRow
           serverScoped
           {...setting("image-generation")}
-          description={gt`When a page, slide, or document needs a picture, agents draw it with your ChatGPT account. This counts toward its Codex usage limit, and OpenAI gets the description and any reference pictures. Codex has a picture tool of its own, which stays on.`}
+          description={gt`When a page, slide, or document needs a picture, agents draw it with your ChatGPT account. If none is connected or it has no usage left, Nano Banana draws it with your Google account. This counts toward the usage limit of Codex or Antigravity, and OpenAI or Google gets the description and any reference pictures. Codex and Antigravity have picture tools of their own, which stay on.`}
           settingKeys={["imageGenerationEnabled"]}
           status={
             hasServerTargets && pictureAccounts({ providers: serverProviders, now: 0 }).length === 0
-              ? gt`Needs a ChatGPT account that is signed in to Codex under Providers.`
+              ? gt`Needs a ChatGPT account signed in to Codex or a Google account signed in to Antigravity under Providers.`
               : undefined
           }
           control={

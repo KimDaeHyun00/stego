@@ -1,4 +1,8 @@
-import { ProviderSetupError, TextGenerationError } from "@stego-dev/contracts";
+import {
+  ANTIGRAVITY_DEFAULT_MODEL,
+  ProviderSetupError,
+  TextGenerationError,
+} from "@stego-dev/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,20 +19,34 @@ import {
   antigravityThinkingConfig,
   applyAntigravityAcpModelSelection,
 } from "../provider/acp/AntigravityAcpSupport.ts";
+import {
+  readAntigravityDetachedChildrenAtWork,
+  readAntigravityHelperReports,
+  readAntigravityPendingReply,
+} from "../provider/acp/AntigravityChildWork.ts";
 import { removeAntigravitySessionFiles } from "../provider/acp/AntigravitySessionFiles.ts";
+import { watchAntigravityPromptOutcome } from "../provider/acp/AntigravityTurnOutcome.ts";
 import {
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   isAntigravitySignInRequiredError,
 } from "../provider/antigravityAuthSupport.ts";
 import type * as AcpSessionRuntime from "@stego-dev/provider-acp/server/AcpSessionRuntime";
+import { unknownRecord } from "@stego-dev/provider-acp/server/clientPolicy";
 import { collectSessionConfigOptionValues } from "@stego-dev/provider-acp/server/runtimeModel";
+import type { ProviderInstance } from "@stego-dev/provider-core/server/driver";
+import { USED_UP_TEXT } from "@stego-dev/shared/usageLimits";
 import * as TextGenerationOperations from "@stego-dev/provider-core/server/textGenerationOperations";
 
 const ANTIGRAVITY_TIMEOUT_MS = 180_000;
+const ANTIGRAVITY_IMAGE_TIMEOUT_MS = 5 * 60_000;
 const MAX_OUTPUT_CHARS = 128_000;
 const isTextGenerationError = Schema.is(TextGenerationError);
 const isProviderSetupError = Schema.is(ProviderSetupError);
 const isNativeSessionId = Schema.is(Schema.String.check(Schema.isUUID(4)));
+// The agent hands a picture to a helper of its own. The whole title, because an MCP server's tool
+// can have the same name: those read "Run mcp_<server>_<tool>?" or "MCP Tool <tool>?".
+const DRAWING_TOOL = /^Run (?:invoke_subagent|generate_image)\??$/;
+const PICTURE_FILE = /\.(?:png|jpe?g)$/i;
 const Configuration = Schema.Record(Schema.String, Schema.Unknown);
 const decodeConfiguration = Schema.decodeEffect(Schema.fromJsonString(Configuration));
 const decodeConfigurationObject = Schema.decodeUnknownEffect(Configuration);
@@ -142,20 +160,25 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
     Effect.provideService(Path.Path, path),
   );
 
-  const runAntigravityJson = Effect.fn("AntigravityTextGeneration.runJson")(
-    function* <S extends Schema.Top>(input: TextGenerationOperations.Request<S>) {
-      const { operation } = input;
+  interface Job {
+    readonly operation: string;
+    readonly name: string;
+    readonly timeoutMs: number;
+  }
+
+  /** Runs one job in a folder and a session of its own. Both are gone afterwards. */
+  const runJob = Effect.fn("AntigravityTextGeneration.runJob")(
+    function* <A, E, R>(
+      { name, operation, timeoutMs }: Job,
+      job: (
+        cwd: string,
+        /** Names the session as soon as there is one, so that its files go too. */
+        onSession: (sessionId: string) => void,
+      ) => Effect.Effect<A, E, R>,
+    ) {
       const scope = yield* Scope.make();
       yield* Effect.addFinalizer((exit) => Scope.close(scope, exit));
       const helper = Effect.gen(function* () {
-        if (!(yield* available)) {
-          return yield* new TextGenerationError({
-            operation,
-            detail:
-              "Antigravity text generation is unavailable for profiles with global hooks or MCP configuration. Select another system model.",
-          });
-        }
-
         const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-antigravity-text-" });
         let sessionId: string | undefined;
         yield* Effect.addFinalizer(() =>
@@ -168,17 +191,111 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
             Effect.provideService(Path.Path, path),
           ),
         );
+        return yield* job(cwd, (id) => {
+          sessionId = id;
+        });
+      }).pipe(
+        Effect.scoped,
+        Effect.timeoutOption(timeoutMs),
+        Effect.flatMap(
+          Option.match({
+            onNone: () =>
+              Effect.fail(new TextGenerationError({ operation, detail: `${name} timed out.` })),
+            onSome: Effect.succeed,
+          }),
+        ),
+      );
+
+      return yield* options
+        .withProcess(Scope.close(scope, Exit.void), helper)
+        .pipe(Effect.provideService(Scope.Scope, scope));
+    },
+    (effect, { name, operation }) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          isTextGenerationError(cause)
+            ? cause
+            : new TextGenerationError({
+                operation,
+                detail: isProviderSetupError(cause)
+                  ? cause.detail
+                  : isAntigravitySignInRequiredError(cause)
+                    ? ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE
+                    : `${name} failed.`,
+                cause,
+              }),
+        ),
+        Effect.scoped,
+      ),
+  );
+
+  const makeJobRuntime = Effect.fn("AntigravityTextGeneration.makeJobRuntime")(function* (
+    cwd: string,
+  ) {
+    const runtime = yield* options.makeRuntime(cwd);
+    yield* runtime.getEvents().pipe(
+      Stream.runForEach((event) =>
+        event._tag === "EventStreamBarrier"
+          ? Deferred.succeed(event.acknowledge, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      ),
+      Effect.forkScoped,
+    );
+    return runtime;
+  });
+
+  const openSession = Effect.fn("AntigravityTextGeneration.openSession")(function* (
+    runtime: AntigravityTextRuntime,
+    { name, operation }: Job,
+    model: string,
+    onSession: (sessionId: string) => void,
+  ) {
+    const { sessionId } = yield* runtime.start();
+    onSession(sessionId);
+    if (!isNativeSessionId(sessionId)) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "Antigravity returned an invalid text helper session ID.",
+      });
+    }
+    yield* runtime.setMode("default");
+    yield* applyAntigravityAcpModelSelection({
+      runtime,
+      model,
+      defaultModel: yield* options.defaultModel ?? Effect.undefined,
+      mapError: (cause) =>
+        new TextGenerationError({
+          operation,
+          detail: `Could not select the Antigravity model. ${name} failed.`,
+          cause,
+        }),
+    });
+    return sessionId;
+  });
+
+  const runAntigravityJson = Effect.fn("AntigravityTextGeneration.runJson")(function* <
+    S extends Schema.Top,
+  >(input: TextGenerationOperations.Request<S>) {
+    const { operation } = input;
+    const job: Job = {
+      operation,
+      name: "Antigravity text generation",
+      timeoutMs: ANTIGRAVITY_TIMEOUT_MS,
+    };
+    return yield* runJob(
+      job,
+      Effect.fnUntraced(function* (cwd, onSession) {
+        if (!(yield* available)) {
+          return yield* new TextGenerationError({
+            operation,
+            detail:
+              "Antigravity text generation is unavailable for profiles with global hooks or MCP configuration. Select another system model.",
+          });
+        }
+        let sessionId: string | undefined;
 
         const rawResult = yield* Effect.gen(function* () {
-          const runtime = yield* options.makeRuntime(cwd);
-          yield* runtime.getEvents().pipe(
-            Stream.runForEach((event) =>
-              event._tag === "EventStreamBarrier"
-                ? Deferred.succeed(event.acknowledge, undefined).pipe(Effect.asVoid)
-                : Effect.void,
-            ),
-            Effect.forkScoped,
-          );
+          const runtime = yield* makeJobRuntime(cwd);
           const output = yield* Ref.make("");
           const rejected = yield* Deferred.make<never, TextGenerationError>();
           const reject = (detail: string) =>
@@ -244,25 +361,9 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
           );
 
           return yield* Effect.gen(function* () {
-            const started = yield* runtime.start();
-            sessionId = started.sessionId;
-            if (!isNativeSessionId(sessionId)) {
-              return yield* new TextGenerationError({
-                operation,
-                detail: "Antigravity returned an invalid text helper session ID.",
-              });
-            }
-            yield* runtime.setMode("default");
-            yield* applyAntigravityAcpModelSelection({
-              runtime,
-              model: input.modelSelection.model,
-              defaultModel: yield* options.defaultModel ?? Effect.undefined,
-              mapError: (cause) =>
-                new TextGenerationError({
-                  operation,
-                  detail: "Could not select the Antigravity model for text generation.",
-                  cause,
-                }),
+            yield* openSession(runtime, job, input.modelSelection.model, (id) => {
+              sessionId = id;
+              onSession(id);
             });
             const savedOptions = input.modelSelection.options;
             if (savedOptions?.length) {
@@ -332,48 +433,136 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
           });
         }
         return yield* TextGenerationOperations.decodeJsonReply(input, "Antigravity", rawResult);
-      }).pipe(
-        Effect.scoped,
-        Effect.timeoutOption(ANTIGRAVITY_TIMEOUT_MS),
-        Effect.flatMap(
-          Option.match({
-            onNone: () =>
-              Effect.fail(
-                new TextGenerationError({
-                  operation,
-                  detail: "Antigravity text generation timed out.",
-                }),
-              ),
-            onSome: Effect.succeed,
+      }),
+    );
+  });
+
+  const drawImage: NonNullable<ProviderInstance["drawImage"]> = Effect.fn(
+    "AntigravityTextGeneration.drawImage",
+  )(function* ({ prompt, referencePaths }) {
+    const job: Job = {
+      operation: "drawImage",
+      name: "Drawing with Antigravity",
+      timeoutMs: ANTIGRAVITY_IMAGE_TIMEOUT_MS,
+    };
+    const failed = (detail: string) =>
+      new TextGenerationError({ operation: job.operation, detail });
+    return yield* runJob(job, (cwd, onSession) =>
+      Effect.gen(function* () {
+        const runtime = yield* makeJobRuntime(cwd);
+        // Copies, because the program asks before it reads outside its own folder.
+        const references = yield* Effect.forEach(referencePaths, (file, index) => {
+          const copy = path.join(cwd, `reference-${index + 1}${path.extname(file)}`);
+          return fs.copyFile(file, copy).pipe(Effect.as(copy));
+        });
+        let sessionId = "";
+        let lastWords = "";
+        yield* runtime.handleRequestPermission(({ options: answers, toolCall }) => {
+          // Its other helpers research or browse for minutes.
+          const helper = unknownRecord(toolCall.rawInput)?.TypeName ?? "image-generator";
+          const kind =
+            DRAWING_TOOL.test(toolCall.title ?? "") && helper === "image-generator"
+              ? "allow_once"
+              : "reject_once";
+          const answer = answers.find((option) => option.kind === kind);
+          return Effect.succeed({
+            outcome:
+              answer === undefined
+                ? { outcome: "cancelled" as const }
+                : { outcome: "selected" as const, optionId: answer.optionId },
+          });
+        });
+        yield* runtime.handleElicitation(() => Effect.succeed({ action: "decline" as const }));
+        yield* runtime.handleSessionUpdate(({ sessionId: from, update }) =>
+          Effect.sync(() => {
+            if (from !== sessionId) return;
+            if (update.sessionUpdate === "tool_call") lastWords = "";
+            else if (
+              update.sessionUpdate === "agent_message_chunk" &&
+              update.content.type === "text"
+            ) {
+              lastWords = `${lastWords}${update.content.text}`.slice(-2_000);
+            }
           }),
-        ),
-      );
+        );
+        sessionId = yield* openSession(runtime, job, ANTIGRAVITY_DEFAULT_MODEL, onSession);
 
-      return yield* options
-        .withProcess(Scope.close(scope, Exit.void), helper)
-        .pipe(Effect.provideService(Scope.Scope, scope));
-    },
-    (effect, input) =>
-      effect.pipe(
-        Effect.mapError((cause) =>
-          isTextGenerationError(cause)
-            ? cause
-            : new TextGenerationError({
-                operation: input.operation,
-                detail: isProviderSetupError(cause)
-                  ? cause.detail
-                  : isAntigravitySignInRequiredError(cause)
-                    ? ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE
-                    : "Antigravity text generation failed.",
-                cause,
-              }),
-        ),
-        Effect.scoped,
-      ),
-  );
+        const session = { profileDirectory: options.profileDirectory, sessionId };
+        const checkOutcome = yield* watchAntigravityPromptOutcome(
+          session.profileDirectory,
+          sessionId,
+        );
+        const result = yield* runtime.prompt({
+          prompt: [
+            {
+              type: "text",
+              text: [
+                "Have your image generator make exactly one picture, then answer with the single word done. Run no commands and write no files yourself. If there is no picture, answer with the reason in one sentence.",
+                ...(references.length === 0
+                  ? []
+                  : [
+                      `Pass these pictures on as references: ${references.map((file) => `"${file}"`).join(", ")}`,
+                    ]),
+                `Pass this description on unchanged:\n${prompt}`,
+              ].join("\n\n"),
+            },
+          ],
+        });
+        const outcome = yield* checkOutcome(result);
+        if (outcome !== undefined && outcome !== "completed") {
+          return yield* failed(outcome.failure.message);
+        }
 
-  return TextGenerationOperations.fromRunner(
-    "AntigravityTextGeneration",
-    TextGenerationOperations.withoutInvestigation("Antigravity", runAntigravityJson),
-  );
+        // The answer can come before the picture: a helper goes on by itself until it reports back.
+        const pictures = path.join(session.profileDirectory, "antigravity-acp", "brain", sessionId);
+        let reports: ReadonlyArray<string>;
+        for (;;) {
+          const drawing = yield* readAntigravityDetachedChildrenAtWork({
+            profileDirectory: session.profileDirectory,
+            rootSessionId: sessionId,
+          });
+          if (drawing.length > 0) {
+            // Said before the helper was done, so no reason for a missing picture.
+            lastWords = "";
+          } else {
+            reports = yield* readAntigravityHelperReports(session);
+            // Up to three tries lie there. The report names the chosen one first, and that is not
+            // always the newest.
+            const names = yield* fs.readDirectory(pictures).pipe(Effect.orElseSucceed(() => []));
+            const files = yield* Effect.forEach(
+              names.filter((name) => PICTURE_FILE.test(name)),
+              (name) => {
+                const file = path.join(pictures, name);
+                const named = reports.join("\n").indexOf(name);
+                return fs.stat(file).pipe(
+                  Effect.map((info) => ({
+                    file,
+                    named: named === -1 ? Number.MAX_SAFE_INTEGER : named,
+                    at: Option.match(info.mtime, { onNone: () => 0, onSome: Number }),
+                  })),
+                );
+              },
+            );
+            const chosen = files.toSorted((a, b) => a.named - b.named || b.at - a.at)[0];
+            if (chosen !== undefined) return { bytes: yield* fs.readFile(chosen.file) };
+            if (!(yield* readAntigravityPendingReply(session))) break;
+          }
+          yield* Effect.sleep("1 second");
+        }
+        const reason =
+          (reports[0] ?? lastWords).trim().slice(0, 2_000) ||
+          "Antigravity ended without a picture.";
+        // Another account can help with a used-up allowance, not with a refusal.
+        return USED_UP_TEXT.test(reason) ? yield* failed(reason) : { declined: reason };
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  return {
+    ...TextGenerationOperations.fromRunner(
+      "AntigravityTextGeneration",
+      TextGenerationOperations.withoutInvestigation("Antigravity", runAntigravityJson),
+    ),
+    drawImage,
+  };
 });

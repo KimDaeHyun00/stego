@@ -74,7 +74,7 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
-  /** Draws one PNG on the account's own plan, or says why the AI made none. */
+  /** Draws one picture on the account's own plan, or says why the AI made none. */
   readonly drawImage?: (input: {
     readonly prompt: string;
     /** Absolute paths. */

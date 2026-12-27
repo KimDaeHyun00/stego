@@ -19,14 +19,15 @@ export const layer = McpToolAccess.toLayer(ImageToolkit, {
         projectId: caller?.projectId ?? null,
         prompt: input.prompt,
         referencePaths: input.referencePaths ?? [],
+        painter: input.painter,
         anyReference: limits.runtimeMode === "full-access",
       });
       return {
         id: picture.id,
         path: picture.path,
-        message: `Look at it first: subject, style, composition, spelling. If something is off, call again and change only that. For a page or project, copy the file there under a clear name and overwrite nothing. A picture made for the user goes into your reply with this line: ${imageEmbed(picture.path)}`,
+        message: `${picture.drawnBy} drew it. Look at it first: subject, style, composition, spelling. If something is off, call again and change only that. For a page or project, copy the file there under a clear name and overwrite nothing. A picture made for the user goes into your reply with this line: ${imageEmbed(picture.path)}`,
         screenshot: {
-          mimeType: "image/png" as const,
+          mimeType: picture.mimeType,
           data: Buffer.from(picture.bytes).toString("base64"),
           width: picture.width,
           height: picture.height,

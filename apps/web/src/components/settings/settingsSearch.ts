@@ -1054,7 +1054,11 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "image-generation",
     title: msg("Draw pictures"),
     to: "/settings/threads",
-    searchTerms: [msg("image generation picture photo illustration draw chatgpt codex")],
+    searchTerms: [
+      msg(
+        "image generation picture photo illustration draw chatgpt codex nano banana gemini google antigravity",
+      ),
+    ],
   },
   {
     id: "text-generation-model",
