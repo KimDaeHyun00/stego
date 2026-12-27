@@ -561,6 +561,39 @@ it.layer(NodeServices.layer)("readAntigravityChildWork", (it) => {
       }),
   );
 
+  it("keeps the last 8,000 normalized characters of a long CRLF tool output", () => {
+    const outputOf = (body: string) => {
+      const [entry] = transcriptToSubagentEntries(
+        [
+          {
+            step_index: 1,
+            source: "MODEL",
+            type: "PLANNER_RESPONSE",
+            status: "DONE",
+            tool_calls: [{ name: "run_command", args: { CommandLine: '"npm test"' } }],
+          },
+          {
+            step_index: 2,
+            source: "MODEL",
+            type: "GENERIC",
+            status: "DONE",
+            content: `Created At: now\r\nCompleted At: now\r\n${body}\r\n`,
+          },
+        ]
+          .map((step) => JSON.stringify(step))
+          .join("\n"),
+        { prompt: "", finalize: true },
+      );
+      return entry?.kind === "tool" ? entry.toolCall.data.rawOutput : undefined;
+    };
+
+    expect(outputOf(`${"\r\n".repeat(7_999)}x`)).toBe("x");
+    expect(outputOf(`x${"\r\n".repeat(7_998)}y`)).toBe(`x${"\n".repeat(7_998)}y`);
+    expect(outputOf(`x${"\r\n".repeat(7_999)}y`)).toBe(
+      `[Earlier output truncated]\n\n${"\n".repeat(7_999)}y`,
+    );
+  });
+
   it("maps Antigravity child transcript steps into standard thinking, tool, user, assistant, and error entries", () => {
     const transcript = [
       // Step 0 launch envelope is skipped (already projected as the child thread prompt).
