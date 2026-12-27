@@ -111,10 +111,8 @@ impl From<std::io::Error> for ScanError {
     }
 }
 
-// Stateful variants are intentionally inline: they are cloned once per file for speculative tail
-// parsing, and avoiding a permanent extra allocation matters more than unused bytes in stateless scans.
+// Keep state inline to avoid a permanent allocation for stateful scans.
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone)]
 enum ScannerState {
     Claude,
     Codex(CodexScanState),
@@ -134,16 +132,6 @@ impl ScannerState {
         }
     }
 
-    fn provider(&self) -> Provider {
-        match self {
-            Self::Claude => Provider::Claude,
-            Self::Codex(_) => Provider::Codex,
-            Self::Grok => Provider::Grok,
-            Self::Pi(_) => Provider::Pi,
-            Self::Muse => Provider::Muse,
-        }
-    }
-
     fn encoded(&self) -> serde_json::Value {
         match self {
             Self::Claude | Self::Grok | Self::Muse => serde_json::Value::Null,
@@ -157,17 +145,6 @@ impl ScannerState {
             Self::Claude | Self::Grok | Self::Pi(_) | Self::Muse => Vec::new(),
             Self::Codex(state) => state.malformed_timestamps(),
         }
-    }
-
-    /// TypeScript serializes committed state, then decodes that serialization into the tail copy.
-    /// Perform the same round trip instead of sharing mutable parser state with speculative tail rows.
-    fn serialized_copy(&self) -> Self {
-        let provider = self.provider();
-        if !provider_is_stateful(provider) {
-            return self.clone();
-        }
-        let encoded = self.encoded();
-        decode_scanner_state(provider, &encoded).unwrap_or_else(|| self.clone())
     }
 }
 
@@ -338,13 +315,14 @@ fn scan_window_bytes(
     // Parse unfinished tails against a serialized-then-decoded state copy so the next scan can
     // replay from resumeOffset and tail-only mutations cannot leak into committed state.
     let encoded_state = state.encoded();
-    let mut tail_state = state.serialized_copy();
     let mut tail_records = Vec::new();
     let tail = &data[committed_len..];
     if !tail.is_empty() {
-        parse_line_bytes(provider, tail, &mut tail_state, &mut tail_records);
+        // The committed snapshot is already independent. Decode it only for a speculative row.
+        state = decode_scanner_state(provider, &encoded_state).unwrap_or(state);
+        parse_line_bytes(provider, tail, &mut state, &mut tail_records);
     }
-    let malformed_records = tail_state.malformed_records();
+    let malformed_records = state.malformed_records();
 
     ScanCore {
         records,
