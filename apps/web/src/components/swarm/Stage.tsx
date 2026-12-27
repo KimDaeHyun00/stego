@@ -19,12 +19,12 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { HomeHorizon } from "../HomeBackdrop";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { Box, Shown, Side } from "./swarmLayout";
 
 import "@xyflow/react/dist/base.css";
-import "../Horizon.css";
 import "./SwarmStage.css";
 
 export type LightNode = Node<Record<string, never>, "light" | "rings">;
@@ -100,7 +100,6 @@ export function StageLine({
       style={{ ...tone, strokeWidth: width ?? 1.5 }}
       data-slot="swarm-line"
       data-light={light}
-      data-chart={width === undefined || undefined}
       className={cn(
         "transition-[stroke,stroke-width] duration-200 motion-reduce:transition-none",
         tone !== undefined && "bot-tone",
@@ -167,10 +166,10 @@ const Glow = ({ data: { lit, tone, works } }: NodeProps<GlowNode>) => (
 
 export const lightTypes = { light: Light, rings: Rings, glow: Glow };
 
-/** What the picture hangs in front of: colored air, and a grid that moves with the cards. */
+/** What the picture hangs in front of: the start page's light, and a grid that moves with the cards. */
 export const StageBackdrop = () => (
   <>
-    <div aria-hidden data-slot="swarm-air" />
+    <HomeHorizon y="92%" />
     <Background id="dots" gap={22} size={1.5} />
     {/* A cross on every fifth dot: half a gap less half a dot moves it there. */}
     <Background id="crosses" variant={BackgroundVariant.Cross} gap={110} offset={10.25} size={8} />

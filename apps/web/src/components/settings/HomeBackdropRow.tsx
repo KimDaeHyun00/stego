@@ -55,7 +55,7 @@ export function HomeBackdropRow() {
   return (
     <SettingsRow
       {...searchableSetting("home-background")}
-      details={gt`Behind the start screens of code and bots.`}
+      details={gt`Behind the start screens of code and bots, the org chart, and swarms.`}
       resetAction={
         backdrop === DEFAULT_HOME_BACKDROP ? null : (
           <SettingResetButton

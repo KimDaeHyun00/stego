@@ -25,6 +25,8 @@ export function pierreTreeStyle(colorScheme: "light" | "dark"): CSSProperties {
     ["--trees-fg-override" as string]: "var(--contrast-foreground)",
     ["--trees-fg-muted-override" as string]: "var(--contrast-muted-foreground)",
     ["--trees-status-ignored-override" as string]: "var(--contrast-muted-foreground)",
+    // The tree draws its own scrollbar, so all of it keeps clear of the window's resize edge.
+    marginInlineEnd: "var(--app-scrollbar-edge)",
   };
 }
 

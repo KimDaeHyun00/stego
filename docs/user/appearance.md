@@ -16,7 +16,7 @@ The sidebar and the panes are glass over two soft lights in the theme's colors. 
 
 ## Home background
 
-The start screens for code and bots stand on a horizon that takes the accent of a custom theme. Pick **Horizon**, **Landscape**, or **None** under **Settings → Appearance → Home background** (web and desktop).
+The start screens for code and bots stand on a horizon that takes the accent of a custom theme, and the org chart and live swarms have it behind them too. Pick **Horizon**, **Landscape** (start screens only), or **None** under **Settings → Appearance → Home background** (web and desktop).
 
 ## Composer context
 
