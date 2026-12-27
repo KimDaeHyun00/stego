@@ -25,7 +25,7 @@ export const layer = McpToolAccess.toLayer(ImageToolkit, {
       return {
         id: picture.id,
         path: picture.path,
-        message: `${picture.drawnBy} drew it. Look at it first: subject, style, composition, spelling. If something is off, call again and change only that. For a page or project, copy the file there under a clear name and overwrite nothing. A picture made for the user goes into your reply with this line: ${imageEmbed(picture.path)}`,
+        message: `${picture.drawnBy} drew it. Compare it with the wish before you show it: every word spelled right and none too many; numbers, colors, facts; hands, faces, edges, things that float or melt together; the calm area a page needs; and whether it is worth a second look or only correct. Fine: use it. One thing off: call again with this file in referencePaths and change only that. Wrong idea or layout: write a new brief. After two more tries take the best one and say what is still off. For a page or project, copy the file there under a clear name and overwrite nothing. A picture made for the user goes into your reply with this line: ${imageEmbed(picture.path)}`,
         screenshot: {
           mimeType: picture.mimeType,
           data: Buffer.from(picture.bytes).toString("base64"),
