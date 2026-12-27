@@ -435,22 +435,30 @@ function renderHistoricalMessage(message: OrchestrationV2HistoricalMessage): str
   return `[Historical ${message.role}; ${message.kind}; thread=${message.threadId}; run=${message.runId ?? "imported"}; item=${message.itemId}; provider-thread=${message.providerThreadId ?? "none"}; status=${message.status}${message.runStatus === undefined ? "" : `; run-status=${message.runStatus}`}]\n${message.text}`;
 }
 
+function historyResponseItem(role: OrchestrationV2HistoricalMessage["role"], text: string) {
+  return {
+    type: "message",
+    role,
+    content: [{ type: role === "user" ? "input_text" : "output_text", text }],
+  };
+}
+
+// JSON encodes the same text in both transports. The item envelope plus a comma
+// always costs more than the two escaped newlines in the plain history.
+const envelopeBytes = {
+  user: Buffer.byteLength(JSON.stringify(historyResponseItem("user", ""))) + 1,
+  assistant: Buffer.byteLength(JSON.stringify(historyResponseItem("assistant", ""))) + 1,
+};
+
 export function historyResponseItems(
   messages: ReadonlyArray<OrchestrationV2HistoricalMessage>,
   context: string,
 ) {
   return [
     { type: "message", role: "user", content: [{ type: "input_text", text: context }] },
-    ...messages.map((message) => ({
-      type: "message",
-      role: message.role,
-      content: [
-        {
-          type: message.role === "user" ? "input_text" : "output_text",
-          text: renderHistoricalMessage(message),
-        },
-      ],
-    })),
+    ...messages.map((message) =>
+      historyResponseItem(message.role, renderHistoricalMessage(message)),
+    ),
   ];
 }
 
@@ -518,11 +526,12 @@ export function selectHistory(input: {
     historyCost([], contextFor(messages.length, maxOmitted, widestIds, true));
   const tryAdd = (index: number) => {
     const message = messages[index];
-    if (message === undefined || selected.has(index) || message.text.length > remaining) return;
-    const cost = Math.max(
-      Buffer.byteLength(JSON.stringify(historyResponseItems([message], "")[1])) + 1,
-      Buffer.byteLength(JSON.stringify(renderHistoricalMessage(message))) + 4,
-    );
+    if (message === undefined || selected.has(index)) return;
+    const envelope = envelopeBytes[message.role];
+    if (message.text.length + envelope > remaining) return;
+    const rendered = renderHistoricalMessage(message);
+    if (rendered.length + envelope > remaining) return;
+    const cost = envelope + jsonByteLength(rendered) - 2;
     if (cost > remaining) return;
     selected.add(index);
     remaining -= cost;
@@ -538,11 +547,18 @@ export function selectHistory(input: {
   for (let index = messages.length - 1; index >= 0; index--) {
     if (isTurn(messages[index]!)) tryAdd(index);
   }
-  // Collapse only consecutive identical completed command evidence. Older IDs stay recoverable.
+  // Within an uninterrupted sequence of successful Git inspections retain the latest
+  // identical observation per command. A change of output always preserves both states.
+  const observations = new Map<string, string>();
   let newest: OrchestrationV2HistoricalMessage | undefined;
   for (let index = messages.length - 1; index >= 0; index--) {
     const current = messages[index]!;
-    if (
+    if (current.text.length > remaining && !selected.has(index)) {
+      newest = undefined;
+      if (observations.size) observations.clear();
+      continue;
+    }
+    const sameRun =
       newest !== undefined &&
       current.kind === "command_execution" &&
       current.status === "completed" &&
@@ -550,11 +566,22 @@ export function selectHistory(input: {
       current.runId === newest.runId &&
       current.threadId === newest.threadId &&
       current.providerThreadId === newest.providerThreadId &&
-      current.runStatus === newest.runStatus &&
-      current.text === newest.text
-    )
+      current.runStatus === newest.runStatus;
+    if (sameRun && current.text === newest?.text) continue;
+    const inspection =
+      current.kind === "command_execution" &&
+      current.status === "completed" &&
+      current.runId !== null &&
+      current.text.match(
+        /^Command: (git (?:status(?: --short)?|diff --stat|branch --show-current))\nExit code: 0\n/u,
+      )?.[1];
+    if (observations.size && (!sameRun || !inspection)) observations.clear();
+    if (inspection && observations.get(inspection) === current.text) {
+      newest = current;
       continue;
+    }
     tryAdd(index);
+    if (inspection && selected.has(index)) observations.set(inspection, current.text);
     newest =
       current.kind === "command_execution" && current.status === "completed" && selected.has(index)
         ? current

@@ -254,6 +254,25 @@ describe("handoff budget", () => {
       assert.include(selected.context, first.itemId);
     });
 
+    it("folds repeated inspections but preserves changes, writes and earlier states", () => {
+      const inspect = (n: number, cmd: string, output: string) => ({
+        ...command(1, n, output),
+        text: `Command: ${cmd}\nExit code: 0\n${output}`,
+      });
+      const candidates = [
+        inspect(1, "git status", "clean"),
+        inspect(2, "git diff --stat", ""),
+        inspect(3, "git status", "clean"),
+        inspect(4, "git status", "dirty"),
+        inspect(5, "git status", "clean"),
+        inspect(6, "build", "ok"),
+        inspect(7, "git status", "clean"),
+      ];
+      const selected = selectHistory({ messages: candidates, coverage: "1", budget });
+      assert.deepEqual(selected.messages, candidates.slice(1));
+      assert.deepEqual(selected.omittedItemIds, [candidates[0]!.itemId]);
+    });
+
     it("keeps every plan ahead of capped command output, and the latest command outcome", () => {
       const candidates = [1, 2, 3, 4, 5, 6].flatMap((run) => [
         user(run, `Write plan ${run}, run the command, then reply DONE_${run}.`),
