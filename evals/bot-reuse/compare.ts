@@ -7,6 +7,7 @@ const Attempt = Schema.Struct({
   id: Schema.String,
   sample: count,
   model: Schema.String,
+  surface: Schema.optionalKey(Schema.Literals(["bot", "chat", "plain"])),
   maxSteps: count,
   passed: Schema.Boolean,
   steps: count,
@@ -58,8 +59,8 @@ export function compare(before: readonly Row[], after: readonly Row[]) {
       next.length !== rows.length ||
       rows.some((r) => !next.some((n) => n.sample === r.sample)) ||
       [...rows, ...next].some((r) => r.maxSteps !== rows[0]!.maxSteps) ||
-      rows.some((r) => r.model !== rows[0]!.model) ||
-      next.some((r) => r.model !== next[0]!.model)
+      rows.some((r) => r.model !== rows[0]!.model || r.surface !== rows[0]!.surface) ||
+      next.some((r) => r.model !== next[0]!.model || r.surface !== next[0]!.surface)
     )
       throw new Error("Incompatible samples for " + id);
     const old = summarize(rows),
@@ -80,12 +81,14 @@ export function compare(before: readonly Row[], after: readonly Row[]) {
     return {
       id,
       samples: rows.length,
+      baselineSurface: rows[0]!.surface,
+      candidateSurface: next[0]!.surface,
       baseline: rows[0]!.model,
       candidate: next[0]!.model,
       old,
       current,
       regression,
-      recommend: recommend ? next[0]!.model : null,
+      recommend: recommend && rows[0]!.surface === next[0]!.surface ? next[0]!.model : null,
     };
   });
 }

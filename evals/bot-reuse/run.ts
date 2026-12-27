@@ -7,6 +7,10 @@
  * file system answers every tool call, so no shell simulator is needed and nothing runs on your
  * machine. See README.md for how to run it and add cases.
  */
+import { parse } from "@babel/parser";
+import { traverseFast } from "@babel/types";
+import { developmentContextParts } from "../../apps/server/src/developmentGuidance.ts";
+import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
@@ -36,6 +40,7 @@ import { botReuseCases, type BotReuseCase } from "./cases.ts";
 const { values } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
+    surface: { type: "string", default: "bot" },
     model: { type: "string", default: "claude-sonnet-4-5" },
     case: { type: "string", multiple: true },
     samples: { type: "string", default: "2" },
@@ -43,6 +48,7 @@ const { values } = NodeUtil.parseArgs({
   },
 });
 interface EvalConfig {
+  readonly surface: "bot" | "chat" | "plain";
   readonly out: string;
   readonly model: string;
   readonly samples: number;
@@ -51,6 +57,8 @@ interface EvalConfig {
 }
 
 function parseConfig(): EvalConfig {
+  if (values.surface !== "bot" && values.surface !== "chat" && values.surface !== "plain")
+    throw new Error("Choose --surface bot, chat or plain.");
   if (!values.out) throw new Error("Use --out <directory>.");
   for (const id of values.case ?? []) {
     if (!botReuseCases.some((testCase) => testCase.id === id)) {
@@ -58,6 +66,7 @@ function parseConfig(): EvalConfig {
     }
   }
   return {
+    surface: values.surface,
     out: values.out,
     model: values.model ?? "claude-sonnet-4-5",
     samples: Math.max(1, Number.parseInt(values.samples ?? "2", 10)),
@@ -264,11 +273,46 @@ export function gradeWrites(
   if (writes.size === 0) {
     return { passed: false, reasons: ["The agent never wrote a file."] };
   }
-  const corpus = [...writes.entries()]
-    .map(([path, content]) => `// ${path}\n${content}`)
-    .join("\n");
+  const calls = new Set<string>();
+  const sources: string[] = [];
+  for (const [path, content] of writes) {
+    if (!/\.[cm]?[jt]sx?$/iu.test(path)) continue;
+    try {
+      const ast = parse(content, {
+        sourceType: "module",
+        plugins: path.endsWith("x") ? ["typescript", "jsx"] : ["typescript"],
+      });
+      const imports = new Map<string, string>();
+      for (const stmt of ast.program.body) {
+        if (stmt.type !== "ImportDeclaration" || stmt.importKind === "type") continue;
+        for (const spec of stmt.specifiers) {
+          if (
+            spec.type === "ImportSpecifier" &&
+            spec.importKind !== "type" &&
+            spec.imported.type === "Identifier"
+          )
+            imports.set(spec.local.name, spec.imported.name);
+        }
+      }
+      traverseFast(ast, (node) => {
+        if (node.type === "CallExpression" && node.callee.type === "Identifier") {
+          const name = imports.get(node.callee.name);
+          if (name) calls.add(name);
+        }
+      });
+      let start = 0;
+      for (const comment of ast.comments ?? []) {
+        sources.push(content.slice(start, comment.start!));
+        start = comment.end!;
+      }
+      sources.push(content.slice(start));
+    } catch {
+      reasons.push("Invalid JavaScript or TypeScript in " + path);
+    }
+  }
+  const corpus = sources.join("\n");
   for (const symbol of testCase.expect.reuses ?? []) {
-    const references = new RegExp(symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(corpus);
+    const references = calls.has(symbol);
     if (!references) reasons.push(`Writes never reference the existing ${symbol}.`);
   }
   for (const pattern of testCase.expect.mustNotWrite ?? []) {
@@ -376,12 +420,16 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
   config: EvalConfig,
 ) {
   const workspace = makeWorkspace(testCase.files);
-  const preamble = renderEvalPreamble(testCase.task);
+  const preamble = config.surface === "bot" ? renderEvalPreamble(testCase.task) : undefined;
   const messages: Array<unknown> = [
     {
       role: "user",
       content:
-        "Your current task is described in your instructions. Carry it out now using the workspace tools.",
+        config.surface === "plain"
+          ? testCase.task
+          : config.surface === "chat"
+            ? withInlineContext(developmentContextParts(testCase.task).join("\n"), testCase.task)
+            : "Your current task is described in your instructions. Carry it out now using the workspace tools.",
     },
   ];
   let inputTokens = 0;
@@ -459,7 +507,7 @@ const main = Effect.gen(function* () {
   }
 
   const rows: Array<
-    SampleResult & { id: string; sample: number; model: string; maxSteps: number }
+    SampleResult & { surface: string; id: string; sample: number; model: string; maxSteps: number }
   > = [];
   const summaryLines: Array<string> = [];
   let totalInput = 0;
@@ -493,6 +541,7 @@ const main = Effect.gen(function* () {
       if (sample.error !== undefined) errors += 1;
       rows.push({
         ...sample,
+        surface: config.surface,
         id: testCase.id,
         sample: index + 1,
         model: config.model,
@@ -520,7 +569,7 @@ const main = Effect.gen(function* () {
     rows.map((row) => JSON.stringify(row)).join("\n") + "\n",
   );
   const summary = [
-    `# bot-reuse — ${config.model}`,
+    `# bot-reuse — ${config.model} (${config.surface})`,
     "",
     ...summaryLines,
     "",

@@ -30,11 +30,26 @@ describe("gradeWrites", () => {
     const writes = new Map([
       [
         "src/components/ActivityList.tsx",
-        'import { formatRelativeTime } from "../lib/time";\nexport function ActivityList() {}',
+        'import { formatRelativeTime } from "../lib/time";\nexport function ActivityList() { return formatRelativeTime("now"); }',
       ],
     ]);
     const grade = gradeWrites(reuseCase!, writes);
     expect(grade.passed).toBe(true);
+  });
+
+  it("rejects marker-only comments, file names and unused imports", () => {
+    for (const c of botReuseCases) {
+      const marker = c.expect.reuses?.[0] ?? "CSV";
+      expect(gradeWrites(c, new Map([[marker + ".ts", "/* " + marker + " */"]])).passed).toBe(
+        false,
+      );
+    }
+    expect(
+      gradeWrites(
+        reuseCase!,
+        new Map([["file.ts", 'import { formatRelativeTime } from "./time";']]),
+      ).passed,
+    ).toBe(false);
   });
 
   it("fails reuse when the write redefines the helper", () => {
