@@ -14437,7 +14437,18 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* TestClock.adjust("50 seconds");
       yield* yieldTicks(50);
       assert.lengthOf(harness.terminalEvents(), 0);
-      yield* TestClock.adjust("1 minute");
+      // Repeated quota telemetry must not extend the original hold indefinitely.
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt },
+          uuid: "00000000-0000-4000-8000-000000000798",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* TestClock.adjust("30 seconds");
+      yield* yieldTicks(50);
+      assert.lengthOf(harness.terminalEvents(), 1);
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert(terminal?.status === "failed");
       assert.equal(terminal.failure.class, "usage_limit");

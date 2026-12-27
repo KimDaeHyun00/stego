@@ -6088,6 +6088,7 @@ interface ActiveClaudeTurnContext {
   // Set when the prompt starts or a request goes out; cleared by the turn's next frame.
   unansweredRequestSince?: DateTime.Utc | undefined;
   // Interrupted once the silence clears, so the session scope stops holding this context.
+  holdingUsageLimit?: boolean;
   unansweredRequestWatch?: Fiber.Fiber<unknown> | undefined;
   readonly queryPolicy: ClaudeRuntimeQueryPolicy;
   input: ProviderAdapter.ProviderAdapterV2TurnInput;
@@ -7965,13 +7966,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const clearUnansweredRequestWatch = (context: ActiveClaudeTurnContext) => {
           const watch = context.unansweredRequestWatch;
           context.unansweredRequestWatch = undefined;
+          context.holdingUsageLimit = false;
           return watch === undefined ? Effect.void : Fiber.interrupt(watch);
         };
 
         const watchUnansweredRequest = Effect.fnUntraced(function* (
           context: ActiveClaudeTurnContext,
-          silenceMs: number,
         ) {
+          const blocked = context.rejectedRateLimitTypes.size > 0;
+          // Duplicate quota and requesting frames must not restart a blocked request's deadline.
+          if (blocked && context.holdingUsageLimit) return;
+          context.holdingUsageLimit = blocked;
+          const silenceMs = blocked ? CLAUDE_USAGE_LIMIT_HOLD_MS : PROVIDER_RETRY_BUDGET_MS;
           const since = yield* DateTime.now;
           context.unansweredRequestSince = since;
           const previousWatch = context.unansweredRequestWatch;
@@ -12497,10 +12503,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               context.rejectedRateLimitTypes.delete(limitType);
               context.rateLimitResetTimes.delete(limitType);
             }
+            if (
+              context.unansweredRequestSince !== undefined &&
+              (blocked || (context.holdingUsageLimit && context.rejectedRateLimitTypes.size === 0))
+            ) {
+              yield* watchUnansweredRequest(context);
+            }
             if (blocked) {
-              if (context.unansweredRequestSince !== undefined) {
-                yield* watchUnansweredRequest(context, CLAUDE_USAGE_LIMIT_HOLD_MS);
-              }
               const limitKey = `${limitType}:${rateLimitInfo.resetsAt ?? "unknown"}`;
               if (!context.announcedUsageLimits.has(limitKey)) {
                 context.announcedUsageLimits.add(limitKey);
@@ -12633,7 +12642,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 requestedQueries.add(input.query);
                 yield* reportStartupPhase("connecting");
               }
-              yield* watchUnansweredRequest(context, PROVIDER_RETRY_BUDGET_MS);
+              yield* watchUnansweredRequest(context);
             } else if (
               // Background tasks from earlier turns keep streaming while the root request hangs.
               // Only the root starts depth-1 tasks, so such a start (a forked skill) is this turn's.
