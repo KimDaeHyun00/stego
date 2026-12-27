@@ -599,6 +599,26 @@ const halveToFloor = (chars: number) =>
     ? Math.max(SNAPSHOT_TEXT_FLOOR_CHARS, Math.floor(chars / 2))
     : Math.floor(chars / 2);
 
+// Keep the most recent example of each failure alongside newer routine events, in time order.
+function failureIndexes(entries: ReadonlyArray<unknown>) {
+  const latest = new Map<string, number>();
+  entries.forEach((entry, index) => {
+    if (!Predicate.isReadonlyObject(entry)) return;
+    if (entry.level === "error") latest.set("console", index);
+    if (entry.failed === true) latest.set("transport", index);
+    if (typeof entry.status === "number" && entry.status >= 400) latest.set("http", index);
+  });
+  return new Set(latest.values());
+}
+
+function logTail(entries: ReadonlyArray<unknown>, count: number) {
+  if (count === 0) return [];
+  if (entries.length <= count) return entries;
+  const keep = failureIndexes(entries);
+  for (let i = entries.length - 1; i >= 0 && keep.size < count; i--) keep.add(i);
+  return entries.filter((_, index) => keep.has(index)).slice(-count);
+}
+
 const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   const omitted: Array<string> = [];
   const { accessibilityTree, ...withoutTree } = metadata;
@@ -606,11 +626,12 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   if (accessibilityTree !== undefined && ariaTree === undefined) {
     omitted.push("accessibilityTree (use preview_evaluate)");
   }
-  const tail = <A>(entries: ReadonlyArray<A>, label: string) => {
-    if (entries.length > MAX_SNAPSHOT_LOG_ENTRIES) {
-      omitted.push(`${entries.length - MAX_SNAPSHOT_LOG_ENTRIES} older ${label}`);
+  const tail = (entries: ReadonlyArray<unknown>, label: string) => {
+    const kept = logTail(entries, MAX_SNAPSHOT_LOG_ENTRIES);
+    if (entries.length > kept.length) {
+      const older = kept[0] === entries[entries.length - kept.length] ? "older " : "";
+      omitted.push(`${entries.length - kept.length} ${older}${label}`);
     }
-    const kept = entries.slice(-MAX_SNAPSHOT_LOG_ENTRIES);
     if (kept.some((entry) => hasLongString(entry, MAX_SNAPSHOT_LOG_TEXT_CHARS))) {
       omitted.push(`${label} text after ${MAX_SNAPSHOT_LOG_TEXT_CHARS} characters`);
     }
@@ -653,27 +674,34 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   });
   let text = encodeJsonText(value());
   while (utf8Length(text) > MAX_SNAPSHOT_TEXT_BYTES) {
-    // Logs shed first, oldest first. Below the floors, the locator-bearing tree goes last.
+    // Shed routine logs first. Keep failure evidence until both text fields reach their floors.
+    const routine = shedOrder.find(
+      (candidate) => lists[candidate].length > failureIndexes(lists[candidate]).size,
+    );
     const key =
-      shedOrder.find((candidate) => lists[candidate].length > 0) ??
+      routine ??
       (visibleTextChars > SNAPSHOT_TEXT_FLOOR_CHARS
         ? "visibleText"
         : ariaTreeChars > SNAPSHOT_TEXT_FLOOR_CHARS
           ? "accessibilityTree"
-          : visibleTextChars > 0
-            ? "visibleText"
-            : ariaTreeChars > 0
-              ? "accessibilityTree"
-              : undefined);
+          : (shedOrder.find((candidate) => lists[candidate].length > 0) ??
+            (visibleTextChars > 0
+              ? "visibleText"
+              : ariaTreeChars > 0
+                ? "accessibilityTree"
+                : undefined)));
     if (key === undefined) break;
     if (key === "visibleText") {
       visibleTextChars = halveToFloor(visibleTextChars);
     } else if (key === "accessibilityTree") {
       ariaTreeChars = halveToFloor(ariaTreeChars);
     } else {
-      const keep = Math.floor(lists[key].length / 2);
+      const keep = Math.max(
+        routine ? failureIndexes(lists[key]).size : 0,
+        Math.floor(lists[key].length / 2),
+      );
       dropped[key] += lists[key].length - keep;
-      lists[key] = keep === 0 ? [] : lists[key].slice(-keep);
+      lists[key] = logTail(lists[key], keep);
     }
     text = encodeJsonText(value());
   }

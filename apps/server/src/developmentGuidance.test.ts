@@ -58,6 +58,16 @@ describe("developmentContextParts", () => {
     );
   });
 
+  it.each([
+    "Fix the Android login button",
+    "브라우저 열지 말고 화면 수정해줘",
+    "Fix the sidebar without a browser",
+  ])("skips automatic preview for %s", (prompt) => {
+    expect(developmentContextParts(prompt, { visualChecks: true }).join("\n")).not.toContain(
+      "preview_open",
+    );
+  });
+
   it("asks for the browser only when the user turned visual checks on", () => {
     expect(codingGuidance("Build a dashboard")).toContain("Do not open a browser unasked");
     const checked = codingGuidance("Build a dashboard", { visualChecks: true });
@@ -68,6 +78,22 @@ describe("developmentContextParts", () => {
 });
 
 describe("makeGuidanceLedger", () => {
+  it("keeps visual checks scoped to each UI edit and honors setting changes", () => {
+    const ledger = makeGuidanceLedger();
+    const session = { threadId: "a", nativeId: "n" };
+    const turn = (ordinal: number, visualChecks: boolean) => {
+      const parts = developmentContextParts("웹페이지 수정해줘", { visualChecks });
+      const next = ledger.unsent(session, ordinal, parts);
+      ledger.sent(session, ordinal, next);
+      return next.join("\n");
+    };
+    expect(turn(1, false)).toContain("Do not open");
+    expect(turn(2, true)).toContain("preview_snapshot");
+    expect(turn(3, true)).toContain("networkEntries");
+    expect(turn(4, false)).toContain("Do not open");
+    expect(turn(5, false)).toBe("");
+  });
+
   it("sends each part once per native session and again after many runs", () => {
     const ledger = makeGuidanceLedger();
     const first = { threadId: "a", nativeId: undefined };

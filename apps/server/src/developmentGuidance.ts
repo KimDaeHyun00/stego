@@ -13,7 +13,7 @@ Write the least new code that fully works. Take the first option that holds:
 const VISUAL_UNSEEN =
   "Use the existing design system. Handle narrow and wide layouts, keyboard control, and loading, empty and error states. Run the project's own UI tests. Do not open a browser unasked. Say what you did not see rendered.";
 const VISUAL_CHECKED =
-  "Use the existing design system. The user turned on visual checks in Stego's settings, so this counts as a request for browser work. After the change, open the affected page of this project's local dev server with `preview_open` and `open=false`. Check it at a narrow and a wide width, use the changed controls with sample data, fix what is wrong, look once more and close the tab. Stay on local pages and never send, buy or delete anything there. Without a preview tool or a dev server, say what you did not see rendered.";
+  "For this turn only, visual checks are enabled and count as requested browser work unless the user opts out. Use the existing design system and run relevant UI tests. After a web UI edit, use preview_status then preview_open (open=false) in a new background tab on the project's running local dev server only. Use preview_resize and preview_snapshot (includeImage=true) at narrow and wide widths. Check clipping, spacing, focus and contrast. Use preview_act with fresh refs and sample data to exercise the changed flow. Compare pre/post-interaction screenshots, consoleEntries and networkEntries for new exceptions, failed requests and HTTP errors. Fix regressions in scope and repeat the failed step. Never submit, send, buy or delete. Close only your own tab. Report widths, actions, results and remaining errors. If tools or server are missing or checks incomplete, say what you could not verify.";
 
 const CLOSING =
   "Keep to the requested scope and your tool permissions. Before you finish, check the diff against the request, run the relevant checks you are allowed to run, fix what fails, and report what you verified and what you did not.";
@@ -48,7 +48,7 @@ const specialties: readonly Specialty[] = [
   },
   {
     match:
-      /\b(?:ui|ux|frontend|front-end|css|layout|dashboard|website|landing page|sidebar|activity list|component|button|modal|responsive)\b|화면|디자인|대시보드|웹사이트|홈페이지|사이드바|버튼|레이아웃|반응형|컴포넌트/u,
+      /\b(?:ui|ux|frontend|front-end|css|layout|dashboard|website|web page|dark mode|landing page|sidebar|activity list|component|button|modal|responsive)\b|화면|디자인|대시보드|다크\s*모드|웹사이트|웹\s*페이지|홈페이지|사이드바|버튼|레이아웃|반응형|컴포넌트/u,
     skills: ["frontend-design", "ui-ux-pro-max", "responsive-design"],
     advice: VISUAL_UNSEEN,
     checkedAdvice: VISUAL_CHECKED,
@@ -86,6 +86,14 @@ const PLATFORM_SKILLS: Readonly<Record<string, RegExp>> = {
 function codingGuidanceParts(task: string, options: GuidanceOptions = {}): string[] {
   const text = task.toLowerCase();
   const matches = specialties.filter((entry) => entry.match.test(text)).slice(0, 2);
+  const checkWeb =
+    options.visualChecks &&
+    !/\b(?:android|ios|react native|mobile app)\b|모바일 앱|리액트 네이티브|안드로이드|아이폰/u.test(
+      text,
+    ) &&
+    !/\b(?:no browser|without (?:a |the )?browser|(?:don't|do not) (?:open|use|launch) (?:a |the )?browser)\b|브라우저[^\n.]{0,20}(?:없이|지\s*마|지\s*말|금지)/u.test(
+      text,
+    );
   const names = new Set<string>();
   for (const entry of matches) {
     for (const wanted of entry.skills) {
@@ -99,9 +107,7 @@ function codingGuidanceParts(task: string, options: GuidanceOptions = {}): strin
   return [
     CODING_RULES,
     CLOSING,
-    ...matches.map((entry) =>
-      options.visualChecks ? (entry.checkedAdvice ?? entry.advice) : entry.advice,
-    ),
+    ...matches.map((entry) => (checkWeb ? (entry.checkedAdvice ?? entry.advice) : entry.advice)),
     ...(names.size === 0
       ? []
       : [
@@ -164,6 +170,8 @@ export function makeGuidanceLedger() {
     unsent: (session: GuidanceSession, runOrdinal: number, parts: readonly string[]): string[] => {
       const sent = current(session)?.parts;
       return parts.filter((part) => {
+        // Permission to check a page belongs to the current edit, even in a reused session.
+        if (part === VISUAL_CHECKED) return true;
         const at = sent?.get(part);
         return at === undefined || runOrdinal < at || runOrdinal - at >= RESEND_AFTER_RUNS;
       });
@@ -171,6 +179,7 @@ export function makeGuidanceLedger() {
     sent: (session: GuidanceSession, runOrdinal: number, parts: readonly string[]): void => {
       const known = current(session);
       const sent = known?.parts ?? new Map<string, number>();
+      if (parts.includes(VISUAL_CHECKED)) sent.delete(VISUAL_UNSEEN);
       for (const part of parts) sent.set(part, runOrdinal);
       threads.delete(session.threadId);
       threads.set(session.threadId, {
