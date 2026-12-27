@@ -65,6 +65,11 @@ const master = bot({
   role: "master",
   swarmRoutes: [
     {
+      id: "auto:review:multi",
+      label: "Multi",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "multi-model" },
+    },
+    {
       id: "auto:review",
       label: "Review",
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "review-model" },
@@ -395,6 +400,17 @@ it.effect("hands a post over once, also when the server stops on the way", () =>
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
+it.effect("honors a transport failure that explicitly forbids retry", () =>
+  Effect.gen(function* () {
+    const { engine, team, look } = yield* withSwarm();
+    yield* team("api");
+    yield* engine.fails("api", { class: "transport_error", retryable: false });
+    yield* TestClock.adjust("1 minute");
+    assert.equal((yield* look).state("api"), "failed");
+    assert.isEmpty(engine.told("api"));
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
 it.effect("rests a member at its usage limit until the limit ends or the owner says so", () =>
   Effect.gen(function* () {
     const { engine, id, look, swarms, team } = yield* withSwarm();
@@ -520,7 +536,7 @@ it.effect(
   "uses a configured role route only for unnamed models and warns on equivalent paths",
   () =>
     Effect.gen(function* () {
-      const { id, look, swarms } = yield* withSwarm();
+      const { engine, id, look, swarms } = yield* withSwarm();
       const { warnings } = yield* swarms.addMembers(id, [
         { name: "alpha", role: "Review", brief: "Review", paths: ["src/lib"] },
         {
@@ -531,6 +547,7 @@ it.effect(
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "explicit" },
         },
         { name: "gamma", role: "design", brief: "Design", paths: ["src/library"] },
+        { name: "delta", role: "Review", brief: "Two", paths: ["test", "docs"] },
       ]);
       const state = yield* look;
       assert.equal(state.member("alpha")?.modelSelection.model, "review-model");
@@ -538,6 +555,12 @@ it.effect(
       assert.equal(state.member("gamma")?.modelSelection.model, "gpt-6");
       assert.lengthOf(warnings, 1);
       assert.include(warnings[0]!, "@alpha");
+      assert.equal(state.member("delta")?.modelSelection.model, "multi-model");
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* look).member("beta")?.heldBy, "slot");
+      assert.equal((yield* look).state("gamma"), "working");
+      yield* engine.says("alpha", "Reviewed");
+      assert.equal(engine.launches.at(-1)?.swarm?.handle, "beta");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 

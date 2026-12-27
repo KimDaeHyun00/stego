@@ -818,7 +818,7 @@ const make = Effect.gen(function* () {
         return;
       }
       const pause = RETRY_PAUSES_MS[member.retries];
-      const mayPass = failure?.retryable === true || failure?.class === "transport_error";
+      const mayPass = failure?.retryable ?? failure?.class === "transport_error";
       if (mayPass && pause !== undefined) {
         draft.setMember(handle, {
           state: "failed",
@@ -1693,14 +1693,24 @@ const make = Effect.gen(function* () {
             request.bot === undefined
               ? undefined
               : yield* teammateFor(draft.swarm, team, request.bot);
+          const paths = (request.paths ?? []).map((owned) => owned.trim()).filter(Boolean);
+          const roleRoute = `auto:${request.role.trim().toLowerCase()}`;
+          const scope = Math.max(new Set(paths).size, new Set(request.tasks).size);
+          const scopedRoute =
+            scope === 0
+              ? undefined
+              : routes?.find(
+                  (route) => route.id === `${roleRoute}:${scope > 1 ? "multi" : "single"}`,
+                );
           const modelSelection =
             request.modelSelection ??
             (mate !== undefined
               ? yield* resolveBotModelSelection(mate, projects, settings).pipe(
                   Effect.mapError((cause) => fail(cause.message, swarmId, cause)),
                 )
-              : (routes?.find((route) => route.id === `auto:${request.role.trim().toLowerCase()}`)
-                  ?.modelSelection ?? lead.modelSelection));
+              : (scopedRoute?.modelSelection ??
+                routes?.find((route) => route.id === roleRoute)?.modelSelection ??
+                lead.modelSelection));
           const count = mate === undefined ? (request.count ?? 1) : 1;
           const handles =
             count === 1
@@ -1710,7 +1720,6 @@ const make = Effect.gen(function* () {
                   base,
                   count,
                 );
-          const paths = (request.paths ?? []).map((owned) => owned.trim()).filter(Boolean);
           const groupId =
             request.group === undefined || request.group.trim() === ""
               ? null

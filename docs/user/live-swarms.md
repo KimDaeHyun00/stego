@@ -8,6 +8,10 @@ It works with any provider a bot can use and with several of them in one team. I
 
 To opt in, give a captain's model route an ID such as `auto:review`. A new temporary member whose role is `Review` uses that route when the captain leaves the model unspecified. Stego trims the role and lowercases it for an exact match. Other roles inherit the captain's model. Explicit choices, existing bots and returning members keep their own model choices. Remove the prefix to stop matching new members.
 
+For narrower routing, add `auto:review:single` or `auto:review:multi`. The first applies when a member has one path or task. The second takes priority when it has multiple distinct paths or multiple task IDs. Without a scope match, the role default still applies. Scope estimates the size of the assignment. It cannot predict actual cost.
+
+Workers with overlapping declared paths wait their turn, including on resume. Other workers can still start. This coordinates declared paths only. Use isolated worktrees for changes that need filesystem isolation.
+
 ## Start a swarm
 
 - **In a chat**: type `/stgswarm` and the goal in the chat of a captain, or in the composer on the bots' home. Attached pictures and files go along. `/swarm` without `stg` is a provider's own command, for example Antigravity's, and starts that provider's swarm instead.
