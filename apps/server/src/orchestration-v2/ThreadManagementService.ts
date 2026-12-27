@@ -1109,6 +1109,67 @@ const make = Effect.gen(function* () {
     return { runId: run.id };
   });
 
+  const readDelegatedWorkRecords = (
+    input: Pick<ThreadManagementWaitInput, "projectId" | "threadId">,
+  ) =>
+    getProjectThreadRecords(input, ["runs", "messages", "subagents", "providerThreads"], {
+      messageRoles: ["user"],
+      monitorNotificationsOnly: true,
+    });
+  // Several waits can be open on one thread, and an update rechecks them all. Checks that queue
+  // behind a read share the next one. It starts after each of them asked, so it is as fresh as a
+  // read of their own.
+  const delegatedWorkReads = new Map<
+    ThreadId,
+    {
+      readonly lock: Semaphore.Semaphore;
+      checks: number;
+      started: number;
+      latest?: {
+        readonly read: number;
+        readonly projectId: ProjectId;
+        readonly records: Effect.Success<ReturnType<typeof readDelegatedWorkRecords>>;
+      };
+    }
+  >();
+  const readDelegatedWork = (input: Pick<ThreadManagementWaitInput, "projectId" | "threadId">) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const shared = delegatedWorkReads.get(input.threadId) ?? {
+          lock: Semaphore.makeUnsafe(1),
+          checks: 0,
+          started: 0,
+        };
+        shared.checks++;
+        delegatedWorkReads.set(input.threadId, shared);
+        return { shared, startedBefore: shared.started };
+      }),
+      ({ shared, startedBefore }) =>
+        shared.lock.withPermit(
+          Effect.gen(function* () {
+            const latest = shared.latest;
+            if (
+              latest !== undefined &&
+              latest.read > startedBefore &&
+              latest.projectId === input.projectId
+            ) {
+              return latest.records;
+            }
+            // Lets the other checks that the same update woke queue behind this one.
+            yield* Effect.yieldNow;
+            const read = ++shared.started;
+            const records = yield* readDelegatedWorkRecords(input);
+            shared.latest = { read, projectId: input.projectId, records };
+            return records;
+          }),
+        ),
+      // The records are dropped once no check needs them.
+      ({ shared }) =>
+        Effect.sync(() => {
+          if (--shared.checks === 0) delegatedWorkReads.delete(input.threadId);
+        }),
+    );
+
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
     "ThreadManagementService.waitForThread",
   )(function* (input) {
@@ -1174,11 +1235,7 @@ const make = Effect.gen(function* () {
     });
     const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
     const delegatedWorkResult = Effect.gen(function* () {
-      const all = yield* getProjectThreadRecords(
-        input,
-        ["runs", "messages", "subagents", "providerThreads"],
-        { messageRoles: ["user"], monitorNotificationsOnly: true },
-      );
+      const all = yield* readDelegatedWork(input);
       // A run's work is its own tasks and the wakes they lead to, not what a message sent to the
       // thread after it started: that would hold it until the whole queue drains. A later run
       // counts when it continues a counted run or received a counted run's task results; one a
