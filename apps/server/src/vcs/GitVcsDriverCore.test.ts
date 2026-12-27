@@ -4848,6 +4848,47 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("looks up the repository root only when expansion reads the working tree", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(cwd, "README.md", "# second\n");
+        yield* git(cwd, ["commit", "-am", "second"]);
+        const [headRef, baseRef] = yield* Effect.all([
+          git(cwd, ["rev-parse", "HEAD"]),
+          git(cwd, ["rev-parse", "HEAD^"]),
+        ]);
+        const rootLookups: string[] = [];
+        const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              if (
+                ChildProcess.isStandardCommand(command) &&
+                command.args.includes("--show-toplevel")
+              )
+                rootLookups.push(command.command);
+              return realSpawner.spawn(command);
+            }),
+          ),
+          Effect.provide(layerServerConfig),
+        );
+
+        const commit = yield* driver.getReviewDiffFileContents(
+          makeReviewDiffFileContentsInput(cwd, { sourceKind: "commit", baseRef, headRef }),
+        );
+        assert.deepStrictEqual(commit, { oldContents: "# test\n", newContents: "# second\n" });
+        yield* driver.getReviewDiffFileContents(
+          makeReviewDiffFileContentsInput(cwd, { changeType: "deleted" }),
+        );
+        assert.lengthOf(rootLookups, 0);
+
+        yield* driver.getReviewDiffFileContents(makeReviewDiffFileContentsInput(cwd));
+        assert.lengthOf(rootLookups, 1);
+      }),
+    );
+
     it.effect("loads merge-base and disk contents for Changes expansion", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
