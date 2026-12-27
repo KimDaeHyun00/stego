@@ -413,6 +413,29 @@ describe("copying a table as HTML", () => {
       ].join("\n"),
     );
   });
+
+  it("keeps every break in a cell and drops the spaces around breaks and blocks", () => {
+    const block = (text: string) => new FakeElement("P").append(new FakeText(text));
+    const table = new FakeElement("TABLE").append(
+      row(
+        new FakeElement("TD").append(
+          new FakeText(" one "),
+          new FakeElement("BR"),
+          new FakeText("  "),
+          new FakeElement("BR"),
+          new FakeText(" two\u00a0 "),
+          block(" three "),
+          new FakeText(" "),
+          block(" four "),
+          new FakeElement("BR"),
+        ),
+      ),
+    );
+
+    expect(/<td>.*<\/td>/.exec(structure(table))?.[0]).toBe(
+      "<td>one<br><br>two&nbsp;<br>three<br>four<br></td>",
+    );
+  });
 });
 
 describe("copying a table as CSV", () => {
