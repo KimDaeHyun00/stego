@@ -1,3 +1,5 @@
+import { codingPlugins } from "./codingPlugins.ts";
+
 export const CODING_RULES = `## Writing code
 Write the least new code that fully works. Take the first option that holds:
 1. The repo already has it: a helper, component, service, or pattern. Use it the way the surrounding code does.
@@ -70,6 +72,7 @@ const specialties: readonly Specialty[] = [
 export interface GuidanceOptions {
   /** The skills this agent can really load. None are named without it. */
   readonly skills?: readonly { readonly name: string }[] | undefined;
+  readonly ponytail?: boolean | undefined;
   readonly visualChecks?: boolean | undefined;
 }
 
@@ -105,7 +108,7 @@ function codingGuidanceParts(task: string, options: GuidanceOptions = {}): strin
     }
   }
   return [
-    CODING_RULES,
+    options.ponytail === false ? CODING_RULES : codingPlugins.ponytail,
     CLOSING,
     ...matches.map((entry) => (checkWeb ? (entry.checkedAdvice ?? entry.advice) : entry.advice)),
     ...(names.size === 0
@@ -127,7 +130,7 @@ const NO_EDITS =
 const KOREAN_ORDER =
   /(?:개발|구현|변경|수정|추가|개선|최적화|적용|제거|리팩[터토]링)\s*(?:해|하고|부탁)|진행해|만들|고쳐|고치고|바꿔|바꾸고|넣어|없애/u;
 const ACTION =
-  /\b(?:fix|show|make|build|implement|create|add|update|improve|change|redesign|debug|optimi[sz]e|refactor|write|repair|develop|remove)\b|개발|구현|변경|수정|추가|개선|최적화|리팩[터토]링/u;
+  /\b(?:fix|show|make|build|implement|create|add|update|improve|change|redesign|debug|optimi[sz]e|refactor|write|repair|develop|remove)\b|코딩|코드\s*작성|개발|구현|변경|수정|추가|개선|최적화|리팩[터토]링/u;
 // Requests for prose; one that also names something technical still counts as development.
 const PROSE =
   /\b(?:poem|story|essay|email|letter|speech|tweet|summary|translation|recipe|sandwich)\b|문구|이메일|메일|편지|번역|요약|회의록|보고서|에세이|대본/u;
@@ -179,6 +182,8 @@ export function makeGuidanceLedger() {
     sent: (session: GuidanceSession, runOrdinal: number, parts: readonly string[]): void => {
       const known = current(session);
       const sent = known?.parts ?? new Map<string, number>();
+      if (parts.includes(CODING_RULES)) sent.delete(codingPlugins.ponytail);
+      if (parts.includes(codingPlugins.ponytail)) sent.delete(CODING_RULES);
       if (parts.includes(VISUAL_CHECKED)) sent.delete(VISUAL_UNSEEN);
       for (const part of parts) sent.set(part, runOrdinal);
       threads.delete(session.threadId);

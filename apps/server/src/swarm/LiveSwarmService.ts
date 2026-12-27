@@ -1107,6 +1107,10 @@ const make = Effect.gen(function* () {
             platform,
           })
         : memberInstructions({
+            ponytail: yield* settings.getSettings.pipe(
+              Effect.map((s) => s.ponytail),
+              Effect.orElseSucceed(() => false),
+            ),
             state,
             member,
             home: own === undefined ? null : yield* homeOf(own),

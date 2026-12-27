@@ -26,10 +26,11 @@ describe("developmentContextParts", () => {
     ["Android 앱 만들어줘", "mobile-android-design"],
     ["Build an iOS app", "ios-hig-design"],
     ["Implement the backend endpoint", "error propagation"],
-    ["결제 기능 구현해줘", "## Writing code"],
-    ["이 부분 수정해줘야 할 것 같은데", "## Writing code"],
-    ["이메일 발송 서버 코드를 수정해줘", "## Writing code"],
-    ["Add dark mode", "## Writing code"],
+    ["결제 기능 구현해줘", "PONYTAIL MODE ACTIVE"],
+    ["이 부분 수정해줘야 할 것 같은데", "PONYTAIL MODE ACTIVE"],
+    ["이메일 발송 서버 코드를 수정해줘", "PONYTAIL MODE ACTIVE"],
+    ["검색 기능 코드 작성해줘", "PONYTAIL MODE ACTIVE"],
+    ["Add dark mode", "PONYTAIL MODE ACTIVE"],
   ])("guides %s", (prompt, expected) => {
     expect(context(prompt)).toContain(expected);
   });
@@ -66,6 +67,26 @@ describe("developmentContextParts", () => {
     expect(developmentContextParts(prompt, { visualChecks: true }).join("\n")).not.toContain(
       "preview_open",
     );
+  });
+
+  it("uses the official Full rules once per session and honors both setting changes", () => {
+    const ledger = makeGuidanceLedger();
+    const session = { threadId: "plugin", nativeId: "s" };
+    const turn = (ordinal: number, ponytail?: boolean) => {
+      const parts = developmentContextParts("Fix the sidebar", { ponytail, visualChecks: true });
+      const sent = ledger.unsent(session, ordinal, parts);
+      ledger.sent(session, ordinal, sent);
+      return sent.join("\n");
+    };
+    const first = turn(1);
+    expect(first).toContain("level: full");
+    expect(first).toContain("## Before you write");
+    expect(first).toContain("preview_snapshot");
+    expect(first).not.toContain("Active for the whole session");
+    expect(first).not.toContain("## Writing code");
+    expect(turn(2)).not.toContain("PONYTAIL MODE ACTIVE");
+    expect(turn(3, false)).toContain("## Writing code");
+    expect(turn(4, true)).toContain("PONYTAIL MODE ACTIVE");
   });
 
   it("asks for the browser only when the user turned visual checks on", () => {

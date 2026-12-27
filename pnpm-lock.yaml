@@ -1237,6 +1237,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.7
     devDependencies:
+      '@dietrichgebert/ponytail':
+        specifier: 5.4.0
+        version: 5.4.0
       '@effect/graphql-generator':
         specifier: 'catalog:'
         version: 4.2.0(@effect/platform-node@4.2.0(bufferutil@4.1.0)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)(utf-8-validate@6.0.6))(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))
@@ -4162,6 +4165,9 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  '@dietrichgebert/ponytail@5.4.0':
+    resolution: {integrity: sha512-OF8l9fZ2/Dk01nxqDhS3C2qZOILIoSBdj261tP/og7P/UnJ1+AvaDedG9swL3KoNE//C6RqOqpXfr5gYJuqfig==}
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
@@ -16646,6 +16652,8 @@ snapshots:
       react-day-picker: 10.0.1(@types/react@19.3.0)(react@19.3.0)
     optionalDependencies:
       '@types/react': 19.3.0
+
+  '@dietrichgebert/ponytail@5.4.0': {}
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 

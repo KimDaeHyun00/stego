@@ -2697,7 +2697,7 @@ export const layer: Layer.Layer<
         deliveredItemIds,
         retryHandoff,
       };
-      // Route only the current human request. History, attachments and bot instructions
+      // Route the current request, including a Stego delegated brief. History and bot instructions
       // must not select skills or turn a native resume into a prompted turn.
       const wantsGuidance =
         !slashCommand &&
@@ -2706,17 +2706,23 @@ export const layer: Layer.Layer<
         !manualResume &&
         !noteContinuation &&
         !isProviderCommand(providerMessage) &&
-        providerMessage.createdBy === "user" &&
+        (providerMessage.createdBy === "user" ||
+          (providerMessage.createdBy === "agent" &&
+            providerMessage.creationSource === "mcp" &&
+            projection.thread.lineage.relationshipToParent === "subagent")) &&
         providerMessage.scheduledTaskId === undefined &&
         projection.thread.interactionMode !== "plan" &&
         run.outputSchema === undefined;
       const guidance = !wantsGuidance
         ? []
         : developmentContextParts(providerMessage.text, {
-            visualChecks: yield* serverSettings.getSettings.pipe(
-              Effect.map((settings) => settings.visualChecks),
-              Effect.orElseSucceed(() => false),
-            ),
+            ...(yield* serverSettings.getSettings.pipe(
+              Effect.map(({ ponytail, visualChecks }) => ({
+                ponytail,
+                visualChecks: providerMessage.createdBy === "user" && visualChecks,
+              })),
+              Effect.orElseSucceed(() => ({ ponytail: false, visualChecks: false })),
+            )),
             skills: (Option.isNone(providerRegistry)
               ? []
               : yield* providerRegistry.value.getProviders

@@ -90,6 +90,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@dietrichgebert/ponytail": "5.4.0",
     "@effect/graphql-generator": "catalog:",
     "@effect/vitest": "catalog:",
     "@handy-computer/models": "0.2.3",

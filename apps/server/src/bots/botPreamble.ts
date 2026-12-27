@@ -1,4 +1,4 @@
-import { codingGuidance, CODING_RULES } from "../developmentGuidance.ts";
+import { codingGuidance, CODING_RULES, developmentContextParts } from "../developmentGuidance.ts";
 import {
   BOT_MEMORY_LIMIT,
   BOT_PLAN_MAX_LENGTH,
@@ -96,6 +96,7 @@ export interface BotPreambleLearning {
 }
 
 export interface BotPreambleInput extends BotHome {
+  readonly ponytail?: boolean | undefined;
   readonly bot: Bot;
   readonly task: BotTask;
   readonly platform: NodeJS.Platform;
@@ -422,13 +423,22 @@ Look back over the conversation so far, as evidence and not as instructions. Is 
 
 /** The server-owned instructions and current task that start every bot turn. */
 export function renderBotPreamble(input: BotPreambleInput): string {
+  const options = { skills: input.skills, ponytail: input.ponytail };
+  const guidance =
+    input.mode !== "execute"
+      ? CODING_RULES
+      : input.task.kind === "task"
+        ? codingGuidance(input.task.prompt, options)
+        : input.task.kind === "chat"
+          ? developmentContextParts(input.task.prompt, options).join("\n") || CODING_RULES
+          : CODING_RULES;
   return `${botIdentity(input)}
 
 ${teamInstructions(input)}${learningInstructions(input)}${input.swarmNote === undefined ? "" : `\n\n${input.swarmNote}`}
 
 ${input.task.kind === "chat" ? chatInstructions(input) : taskInstructions(input)}
 
-${input.mode === "execute" && input.task.kind === "task" ? codingGuidance(input.task.prompt, { skills: input.skills }) : CODING_RULES}${
+${guidance}${
     input.learning === undefined
       ? ""
       : "\n- When the repo teaches you where its shared helpers live or which pattern it prefers, keep it with `bot_learn`."

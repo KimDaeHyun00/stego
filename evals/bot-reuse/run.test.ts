@@ -100,7 +100,12 @@ describe("renderEvalPreamble", () => {
   });
 
   it("carries the reuse rules the cases are written against", () => {
-    const preamble = renderEvalPreamble("Anything.");
+    const active = renderEvalPreamble("Anything.");
+    expect(active).toContain("PONYTAIL MODE ACTIVE");
+    expect(active).toContain("Already in this codebase");
+    expect(active).toContain("where its shared helpers live");
+    const preamble = renderEvalPreamble("Anything.", false);
+    expect(preamble).not.toContain("PONYTAIL MODE ACTIVE");
     expect(preamble).toContain("least new code");
     expect(preamble).toContain("The repo already has it");
     expect(preamble).toContain("where its shared helpers live");

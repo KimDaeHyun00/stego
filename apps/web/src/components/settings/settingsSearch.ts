@@ -77,6 +77,7 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  readonly ponytailOnly?: boolean;
   readonly visualChecksOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -95,6 +96,7 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasPonytailEnvironment?: boolean;
   readonly hasVisualChecksEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -1127,6 +1129,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "ponytail",
+    title: msg("Ponytail"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    ponytailOnly: true,
+    searchTerms: [msg("coding plugin development rules")],
+  },
+  {
     id: "visual-checks",
     title: msg("Check pages after changes"),
     to: "/settings/labs",
@@ -1901,6 +1911,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.ponytailOnly || availability.hasPonytailEnvironment === true) &&
       (!item.visualChecksOnly || availability.hasVisualChecksEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&

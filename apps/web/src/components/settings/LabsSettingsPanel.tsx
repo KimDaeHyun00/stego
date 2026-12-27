@@ -46,6 +46,7 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <PonytailRow />
         <VisualChecksRow />
         <AgentFeedbackRow />
       </SettingsSection>
@@ -354,6 +355,39 @@ function FastWorktreeCheckoutRow() {
 }
 
 /** Shows only when every machine in scope honors it; older servers drop the setting. */
+function PonytailRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.ponytail !== true,
+    )
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("ponytail")}
+      settingKeys={["ponytail"]}
+      description={gt`Use the official Ponytail coding rules in Stego chats, bot tasks and swarm work. Other apps keep their own settings.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["ponytail"]}
+          checked={settings.ponytail}
+          onCheckedChange={(checked) => updateSettings({ ponytail: Boolean(checked) })}
+          aria-label={gt`Ponytail`}
+        />
+      }
+    />
+  );
+}
+
 function VisualChecksRow() {
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments } = useSettingsScope();

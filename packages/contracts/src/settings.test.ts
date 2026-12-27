@@ -516,6 +516,13 @@ describe("provider profileMode and account switch running sessions policy", () =
 });
 
 describe("ServerSettings workflowsEnabled default", () => {
+  it("enables Stego Ponytail by default and preserves an explicit opt-out", () => {
+    expect(decodeServerSettings({}).ponytail).toBe(true);
+    const disabled = decodeServerSettings({ ponytail: false });
+    expect(decodeServerSettings(encodeServerSettings(disabled)).ponytail).toBe(false);
+    expect(decodeServerSettingsPatch({ ponytail: false })).toEqual({ ponytail: false });
+  });
+
   it("defaults workflowsEnabled to true and preserves explicit false overrides", () => {
     expect(DEFAULT_SERVER_SETTINGS.workflowsEnabled).toBe(true);
     expect(decodeServerSettings({}).workflowsEnabled).toBe(true);

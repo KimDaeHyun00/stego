@@ -12,6 +12,7 @@ import {
   type LiveSwarmThreadMember,
   type OrchestrationV2DomainEvent,
 } from "@stego-dev/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@stego-dev/contracts/settings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -234,7 +235,9 @@ const makeEngine = Effect.gen(function* () {
     Layer.mock(ProjectService.ProjectService)({
       getById: () => Effect.succeedSome({ workspaceRoot: "/repo" } as never),
     }),
-    Layer.mock(ServerSettings.ServerSettingsService)({}),
+    Layer.mock(ServerSettings.ServerSettingsService)({
+      getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+    }),
     Layer.mock(ServerConfig.ServerConfig)({
       baseDir: "/stego",
       attachmentsDir: "/stego/attachments",

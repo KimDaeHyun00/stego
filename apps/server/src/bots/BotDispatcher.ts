@@ -996,6 +996,10 @@ const make = Effect.gen(function* () {
           };
     const renderedInput = renderBotPreamble({
       ...home,
+      ponytail: yield* settingsService.getSettings.pipe(
+        Effect.map((s) => s.ponytail),
+        Effect.orElseSucceed(() => false),
+      ),
       bot,
       task: inputTask,
       memory: compactBotMemoryIndex(home.memory),

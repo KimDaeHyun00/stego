@@ -370,9 +370,10 @@ function makeBotFixture(taskText: string): { readonly bot: Bot; readonly task: B
   return { bot, task };
 }
 
-export function renderEvalPreamble(taskText: string): string {
+export function renderEvalPreamble(taskText: string, ponytail = true): string {
   const { bot, task } = makeBotFixture(taskText);
   return renderBotPreamble({
+    ponytail,
     bot,
     task,
     homeDir: "/home/user/.stego/bots/evalbot",
