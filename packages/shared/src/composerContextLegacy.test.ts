@@ -4,6 +4,18 @@ import { upgradeLegacyContextMessage } from "./composerContextLegacy.ts";
 import { isUserAuthoredReviewComment } from "./reviewCommentFormat.ts";
 
 describe("upgradeLegacyContextMessage", () => {
+  it("keeps padded terminal output and trailing reviews across blank separators", () => {
+    const output = `error:${" ".repeat(4096)}boom`;
+    const terminal = `<terminal_context>\n- Build line 7:\n  7 | ${output}\n</terminal_context>`;
+    const review =
+      '<review_comment sectionId="s" filePath="f.ts" startIndex="1" endIndex="1">\nnote\n</review_comment>';
+    const parts = ["Check ￼", terminal, review, review];
+    const compact = upgradeLegacyContextMessage(parts.join("\n"));
+    expect(compact.records).toHaveLength(3);
+    expect(compact.records[0]).toMatchObject({ text: output });
+    expect(upgradeLegacyContextMessage(parts.join("\n".repeat(2048)))).toEqual(compact);
+  });
+
   it("binds U+FFFC placeholders to trailing terminal entries in order", () => {
     const text = [
       "Look at ￼ and ￼ please",
