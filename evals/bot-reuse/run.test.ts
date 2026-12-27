@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { compare } from "./compare.ts";
 import { botReuseCases, type BotReuseCase } from "./cases.ts";
 import { gradeAttempt, passesCase, gradeWrites, renderEvalPreamble } from "./run.ts";
 
@@ -97,4 +98,37 @@ it("requires a finished turn and a strict majority of successful attempts", () =
   expect(gradeAttempt(correct, true).passed).toBe(true);
   expect(passesCase(1, 2)).toBe(false);
   expect(passesCase(2, 3)).toBe(true);
+});
+
+it("rejects incomparable or regressing runs and recommends only repeated improvements", () => {
+  const rows = [1, 2, 3].map((sample) => ({
+    id: "review",
+    sample,
+    model: "first",
+    maxSteps: 8,
+    passed: true,
+    steps: 3,
+    inputTokens: 200,
+    outputTokens: 10,
+    cacheRead: 0,
+    cacheWrite: 0,
+    repeatedCalls: 1,
+  }));
+  const better = rows.map((r) => ({ ...r, model: "second", inputTokens: 100, repeatedCalls: 0 }));
+  expect(compare(rows, better)[0]?.recommend).toBe("second");
+  expect(compare(rows.slice(1), better.slice(1))[0]?.recommend).toBeNull();
+  expect(
+    compare(
+      rows,
+      better.map((r) => ({ ...r, passed: r.sample !== 1 })),
+    )[0]?.regression,
+  ).toBe(true);
+  expect(
+    compare(
+      rows,
+      better.map((r) => ({ ...r, cacheRead: 101 })),
+    )[0]?.regression,
+  ).toBe(true);
+  expect(() => compare(rows, better.slice(1))).toThrow();
+  expect(() => compare(rows, [...better, better[0]!])).toThrow();
 });

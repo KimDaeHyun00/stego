@@ -21,7 +21,8 @@ pnpm bot-reuse --model claude-opus-4-5 --out runs/opus
 - `STEGO_EVAL_ANTHROPIC_URL` (optional) sends the calls to another Messages API endpoint instead
   of `https://api.anthropic.com/v1`; `ANTHROPIC_API_KEY` is then that endpoint's key.
 - Flags: `--case <ids>`, `--samples <n>` (default 2), `--max-steps <n>` (default 16).
-- `--baseline` is not yet implemented; compare two `summary.md` files by hand for now.
+- Compare two new runs offline with `node bot-reuse/compare.ts runs/base/results.jsonl runs/candidate/results.jsonl` from the evals directory. Use the same cases, fixtures, step limit and sample numbers. Older results lack the cache fields and must be regenerated.
+- The comparison exits nonzero on incompatible data, a failed majority, any candidate error, fewer passes or increased steps, total tokens or repeated calls on any case. Tokens include cache reads and writes. They do not measure price. Recommendations require at least three attempts per case and a measurable improvement. They never change live routing.
 - Cost: one case at 2 samples cost about $0.10–0.20 on Sonnet in December 2026, depending on how
   many read/write steps the agent takes. Results record exact token counts per sample.
 

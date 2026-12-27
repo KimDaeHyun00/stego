@@ -82,6 +82,8 @@ const decodeResponse = Schema.decodeUnknownSync(
       usage: Schema.Struct({
         input_tokens: Schema.Number,
         output_tokens: Schema.Number,
+        cache_read_input_tokens: Schema.optionalKey(Schema.Number),
+        cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
       }),
     }),
   ),
@@ -346,15 +348,22 @@ interface SampleResult {
   readonly passed: boolean;
   readonly reasons: ReadonlyArray<string>;
   readonly steps: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly toolCalls: number;
+  readonly repeatedCalls: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly writes: ReadonlyArray<string>;
   readonly error?: string;
 }
 
-export function gradeAttempt(grade: ReturnType<typeof gradeWrites>, ended: boolean) {
+export function gradeAttempt(
+  grade: ReturnType<typeof gradeWrites>,
+  ended: boolean,
+  error = "Ran out of steps before ending the turn.",
+) {
   if (ended) return grade;
-  const error = "Ran out of steps before ending the turn.";
   return { passed: false, reasons: [...grade.reasons, error], error };
 }
 
@@ -377,8 +386,14 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
   ];
   let inputTokens = 0;
   let outputTokens = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  let toolCalls = 0;
+  let repeatedCalls = 0;
+  const seen = new Set<string>();
   let steps = 0;
   let ended = false;
+  let failure: string | undefined;
 
   while (steps < config.maxSteps && !ended) {
     steps += 1;
@@ -392,16 +407,23 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
     const response = yield* callModel(config.model, body);
     inputTokens += response.usage.input_tokens;
     outputTokens += response.usage.output_tokens;
+    cacheRead += response.usage.cache_read_input_tokens ?? 0;
+    cacheWrite += response.usage.cache_creation_input_tokens ?? 0;
 
     const blocks = response.content;
     messages.push({ role: "assistant", content: blocks });
     const toolUses = blocks.filter((block) => block.type === "tool_use");
     if (toolUses.length === 0) {
-      ended = true;
+      ended = response.stop_reason === "end_turn" || response.stop_reason === "stop_sequence";
+      if (!ended) failure = "Incomplete model turn: " + response.stop_reason;
       break;
     }
     const results = toolUses.map((use) => {
       const result = runTool(workspace, String(use.name), use.input);
+      toolCalls += 1;
+      const fingerprint = JSON.stringify([use.name, use.input, result.ok, result.output]);
+      if (seen.has(fingerprint)) repeatedCalls += 1;
+      seen.add(fingerprint);
       return {
         type: "tool_result",
         tool_use_id: String(use.id),
@@ -413,8 +435,12 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
   }
 
   return {
-    ...gradeAttempt(gradeWrites(testCase, workspace.writes), ended),
+    ...gradeAttempt(gradeWrites(testCase, workspace.writes), ended, failure),
     steps,
+    cacheRead,
+    cacheWrite,
+    toolCalls,
+    repeatedCalls,
     inputTokens,
     outputTokens,
     writes: [...workspace.writes.keys()],
@@ -432,7 +458,9 @@ const main = Effect.gen(function* () {
     );
   }
 
-  const rows: Array<Record<string, unknown>> = [];
+  const rows: Array<
+    SampleResult & { id: string; sample: number; model: string; maxSteps: number }
+  > = [];
   const summaryLines: Array<string> = [];
   let totalInput = 0;
   let totalOutput = 0;
@@ -451,6 +479,10 @@ const main = Effect.gen(function* () {
             passed: false,
             reasons: [`error: ${Cause.pretty(exit.cause).slice(0, 300)}`],
             steps: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            toolCalls: 0,
+            repeatedCalls: 0,
             inputTokens: 0,
             outputTokens: 0,
             writes: [],
@@ -460,15 +492,11 @@ const main = Effect.gen(function* () {
       totalSteps += sample.steps;
       if (sample.error !== undefined) errors += 1;
       rows.push({
+        ...sample,
         id: testCase.id,
         sample: index + 1,
-        passed: sample.passed,
-        reasons: sample.reasons,
-        steps: sample.steps,
-        inputTokens: sample.inputTokens,
-        outputTokens: sample.outputTokens,
-        writes: sample.writes,
-        ...(sample.error !== undefined ? { error: sample.error } : {}),
+        model: config.model,
+        maxSteps: config.maxSteps,
       });
       totalInput += sample.inputTokens;
       totalOutput += sample.outputTokens;
@@ -500,6 +528,8 @@ const main = Effect.gen(function* () {
     `successful attempts: ${successes}/${rows.length} (errors: ${errors})`,
     `recorded model steps: ${totalSteps}`,
     `tokens: ${totalInput} in / ${totalOutput} out`,
+    `cache tokens: ${rows.reduce((n, r) => n + r.cacheRead, 0)} read / ${rows.reduce((n, r) => n + r.cacheWrite, 0)} written`,
+    `repeat tool calls with identical results: ${rows.reduce((n, r) => n + r.repeatedCalls, 0)}/${rows.reduce((n, r) => n + r.toolCalls, 0)}`,
   ].join("\n");
   NodeFS.writeFileSync(NodePath.join(config.out, "summary.md"), summary);
   yield* Effect.log(`Wrote ${rows.length} samples to ${config.out}.\n${summary}`);
