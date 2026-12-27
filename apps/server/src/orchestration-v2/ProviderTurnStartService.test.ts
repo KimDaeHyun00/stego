@@ -27,6 +27,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
+  type ServerProvider,
 } from "@stego-dev/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -57,6 +58,7 @@ import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { withInlineContext } from "./ContextHandoffDelivery.ts";
@@ -1586,6 +1588,8 @@ function makeLocalCommandHarness(input: {
     events,
     oldInstanceId,
     newInstanceId,
+    threadId,
+    runId,
     attemptId,
     projection: () => projection,
     start: Effect.gen(function* () {
@@ -2242,6 +2246,38 @@ effectIt.effect.each([
       },
     );
     expect(source).toBe(input.source);
+  }),
+);
+
+effectIt.effect("sends development guidance once, with skills the agent can load", () =>
+  Effect.gen(function* () {
+    const text = "대시보드 화면을 만들어줘";
+    const harness = makeLocalCommandHarness({ text, sideChat: { contextRun: "delivered" } });
+    const skill = { path: "/skills/x", enabled: true };
+    const registry = ProviderRegistryMock.layer([
+      {
+        instanceId: ProviderInstanceId.make("codex-personal"),
+        skills: [
+          { ...skill, name: "frontend-design", enabled: false },
+          { ...skill, name: "ui-ux-pro-max", userInvocationOnly: true },
+          { ...skill, name: "web:responsive-design" },
+        ],
+      } as unknown as ServerProvider,
+    ]);
+    yield* Effect.gen(function* () {
+      const service = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+      const beforeStart = harness.projection();
+      yield* service.start({ threadId: harness.threadId, runId: harness.runId });
+      harness.setProjection(beforeStart);
+      yield* service.start({ threadId: harness.threadId, runId: harness.runId });
+    }).pipe(Effect.provide(harness.layer.pipe(Layer.provide(registry))));
+    const [first, second] = harness.startTurn.mock.calls.map(([turn]) => turn);
+    const guidance = first!.message.text.slice(0, first!.inlineContextLength);
+    expect(guidance).toContain("Use the existing design system.");
+    expect(guidance).toContain("web:responsive-design");
+    expect(guidance).not.toMatch(/frontend-design|ui-ux-pro-max/);
+    expect(first!.message.text.slice(first!.inlineContextLength)).toBe(text);
+    expect(second!.message.text).toBe(text);
   }),
 );
 

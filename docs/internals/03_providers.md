@@ -115,3 +115,15 @@ Traps that have broken multiple adapters:
   price: an account without any could bill per use, so only the user's own fallback model may be one.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.
+
+## Development guidance
+
+`apps/server/src/developmentGuidance.ts` holds the coding rules that chats, bots and swarm workers share.
+
+- A chat gets them only for a message a person wrote that asks for development work: never for plan
+  mode, slash commands, scheduled runs, or questions. Only the current message chooses the advice.
+- They travel as inline context, not `appContext`, which adapters label as untrusted app text.
+- Skills are named only when the provider snapshot lists them as enabled and agent-invocable.
+- Each part goes once per native session and again after ten runs, in case compaction dropped it.
+- `visualChecks` is the only thing that lets this text ask for browser work. The
+  `br-guard-unasked-edit-cli-world` eval guards the default.

@@ -2496,6 +2496,7 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
       assert.strictEqual(review.modelSelection?.model, "gpt-5");
       const reviewText = launchInputs[1]?.initialMessage?.text ?? "";
       assert.include(reviewText, "Review finished work you did not write");
+      assert.include(reviewText, "a check the next revision must pass");
       assert.include(reviewText, "ship the feature");
       assert.include(reviewText, "Shipped the feature.");
       // Only the writer hears how to keep something: a review has nobody to propose it to.

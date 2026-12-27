@@ -1574,6 +1574,7 @@ const make = Effect.gen(function* () {
       "",
       "Verify the claims against reality rather than taking the summary at its word:",
       "- If the assignment asks for code or file changes, read the changed code, run the checks the task implies, and look for what the report does not mention.",
+      "- For code changes, try an independent counterexample. For visible UI changes, check the affected flow in an allowed test client if available. Distinguish observed behavior from claims. For each defect, give the triggering input, expected and observed results, and a check the next revision must pass. Do not edit the writer's files.",
       "- If the assignment is a response-only, read-only, lookup, or analysis task (or forbids file edits or running commands), judge whether the requested output and constraints were satisfied and no unintended repository changes were introduced; do not reject it just because no commands were run.",
       "",
       "Write your summary and verification in the language of the assignment above, in short plain sentences.",

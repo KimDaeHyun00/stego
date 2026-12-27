@@ -46,6 +46,7 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <VisualChecksRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -346,6 +347,40 @@ function FastWorktreeCheckoutRow() {
           checked={settings.fastWorktreeCheckout}
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
           aria-label={gt`Fast worktree checkout`}
+        />
+      }
+    />
+  );
+}
+
+/** Shows only when every machine in scope honors it; older servers drop the setting. */
+function VisualChecksRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.visualChecks !== true,
+    )
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("visual-checks")}
+      settingKeys={["visualChecks"]}
+      description={gt`After an agent changes a page, it opens your local dev server in a background preview tab, checks the page and fixes what looks wrong. Uses more time and tokens.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["visualChecks"]}
+          checked={settings.visualChecks}
+          onCheckedChange={(checked) => updateSettings({ visualChecks: Boolean(checked) })}
+          aria-label={gt`Check pages after changes`}
         />
       }
     />

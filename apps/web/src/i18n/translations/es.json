@@ -19300,6 +19300,8 @@
   "a9a30551ce8c448f": "Hosts de dispositivos Simlock",
   "7f0af10f6f085276": "On a Mac, clone new worktrees from a checkout cached in the Stego home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "Checkout rápido de worktrees",
+  "87b4faf142d256dd": "Cuando un agente cambia una página, abre tu servidor de desarrollo local en una pestaña de vista previa en segundo plano, revisa la página y corrige lo que se ve mal. Consume más tiempo y tokens.",
+  "a9700c775a123957": "Revisar las páginas tras los cambios",
   "c883c4e2a030429c": "Las máquinas seleccionadas usan distintos modos de comentarios de agentes.",
   "81db114dcfa23e26": "Comentarios de agentes",
   "c68c6fcf90b26074": [
@@ -22005,6 +22007,7 @@
   "ae8232a856c7a755": "Exportación de OpenTelemetry",
   "4a235d1b7925d25e": "OTel OTLP telemetría exportar endpoints registros trazas métricas Grafana",
   "ed563ada609c0b4a": "registros trazas procesos historial de recursos fallos spans cpu memoria",
+  "74401d7f564d9d84": "revisión visual captura vista previa navegador agentes verificar diseño frontend ui",
   "f19241096290c2b4": "report bug problem stego team send feedback agents tools automatic when i ask",
   "5201b8c26ff58c79": "atajos de teclado teclas rápidas comandos combinaciones json",
   "fd99201d73f2bd1d": "ventana captura captura de pantalla",
