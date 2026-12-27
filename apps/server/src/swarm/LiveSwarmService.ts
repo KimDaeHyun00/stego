@@ -1681,6 +1681,7 @@ const make = Effect.gen(function* () {
         const lead = draft.member(LIVE_SWARM_LEAD);
         if (lead === undefined) return yield* fail("This swarm has no lead.", swarmId);
         const planned = draft.swarm.approvePlan;
+        const routes = team.find((bot) => bot.id === draft.swarm.botId)?.swarmRoutes;
         const added: Array<string> = [];
         const moved: Array<{ threadId: ThreadId; modelSelection: ModelSelection }> = [];
         const warnings: Array<string> = [];
@@ -1698,7 +1699,8 @@ const make = Effect.gen(function* () {
               ? yield* resolveBotModelSelection(mate, projects, settings).pipe(
                   Effect.mapError((cause) => fail(cause.message, swarmId, cause)),
                 )
-              : lead.modelSelection);
+              : (routes?.find((route) => route.id === `auto:${request.role.trim().toLowerCase()}`)
+                  ?.modelSelection ?? lead.modelSelection));
           const count = mate === undefined ? (request.count ?? 1) : 1;
           const handles =
             count === 1

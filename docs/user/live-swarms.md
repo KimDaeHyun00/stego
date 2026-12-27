@@ -4,6 +4,10 @@ A live swarm is a team of agents that the [captain](./bots.md) of a project puts
 
 It works with any provider a bot can use and with several of them in one team. It needs no Git repository, and it does not use a provider's own swarm or team feature.
 
+## Choose a default model by role
+
+To opt in, give a captain's model route an ID such as `auto:review`. A new temporary member whose role is `Review` uses that route when the captain leaves the model unspecified. Stego trims the role and lowercases it for an exact match. Other roles inherit the captain's model. Explicit choices, existing bots and returning members keep their own model choices. Remove the prefix to stop matching new members.
+
 ## Start a swarm
 
 - **In a chat**: type `/stgswarm` and the goal in the chat of a captain, or in the composer on the bots' home. Attached pictures and files go along. `/swarm` without `stg` is a provider's own command, for example Antigravity's, and starts that provider's swarm instead.

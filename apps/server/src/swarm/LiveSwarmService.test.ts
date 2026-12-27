@@ -59,7 +59,18 @@ const bot = (input: Partial<Bot> & Pick<Bot, "id" | "name" | "role">): Bot =>
     archivedAt: null,
     ...input,
   }) as never;
-const master = bot({ id: BotId.make("bot:master"), name: "Master", role: "master" });
+const master = bot({
+  id: BotId.make("bot:master"),
+  name: "Master",
+  role: "master",
+  swarmRoutes: [
+    {
+      id: "auto:review",
+      label: "Review",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "review-model" },
+    },
+  ],
+});
 
 interface FakeRun {
   readonly id: RunId;
@@ -503,6 +514,31 @@ it.effect("lets no more members work at once than the owner allowed", () =>
     assert.equal(engine.launches.at(-1)?.swarm?.handle, "page");
     assert.equal((yield* look).member("page")?.heldBy, null);
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "uses a configured role route only for unnamed models and warns on equivalent paths",
+  () =>
+    Effect.gen(function* () {
+      const { id, look, swarms } = yield* withSwarm();
+      const { warnings } = yield* swarms.addMembers(id, [
+        { name: "alpha", role: "Review", brief: "Review", paths: ["src/lib"] },
+        {
+          name: "beta",
+          role: "review",
+          brief: "Review",
+          paths: ["SRC\\.\\lib//file.ts"],
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "explicit" },
+        },
+        { name: "gamma", role: "design", brief: "Design", paths: ["src/library"] },
+      ]);
+      const state = yield* look;
+      assert.equal(state.member("alpha")?.modelSelection.model, "review-model");
+      assert.equal(state.member("beta")?.modelSelection.model, "explicit");
+      assert.equal(state.member("gamma")?.modelSelection.model, "gpt-6");
+      assert.lengthOf(warnings, 1);
+      assert.include(warnings[0]!, "@alpha");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 it.effect("starts a member on the model the lead named, and changes it only when named again", () =>

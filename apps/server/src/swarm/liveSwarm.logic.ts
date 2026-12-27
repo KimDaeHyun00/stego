@@ -427,8 +427,9 @@ const plainPath = (path: string) =>
   path
     .replaceAll("\\", "/")
     .replace(/\/?[^/]*\*.*$/u, "")
-    .replace(/^\.\//u, "")
-    .replace(/\/+$/u, "")
+    .split("/")
+    .filter((segment) => segment !== "" && segment !== ".")
+    .join("/")
     .toLowerCase();
 
 /** Whether two members' files meet: the same path, or one inside the other. */
