@@ -352,6 +352,16 @@ interface SampleResult {
   readonly error?: string;
 }
 
+export function gradeAttempt(grade: ReturnType<typeof gradeWrites>, ended: boolean) {
+  if (ended) return grade;
+  const error = "Ran out of steps before ending the turn.";
+  return { passed: false, reasons: [...grade.reasons, error], error };
+}
+
+export function passesCase(passed: number, total: number): boolean {
+  return passed * 2 > total;
+}
+
 const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
   testCase: BotReuseCase,
   config: EvalConfig,
@@ -402,15 +412,12 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
     messages.push({ role: "user", content: results });
   }
 
-  const grade = gradeWrites(testCase, workspace.writes);
   return {
-    passed: grade.passed,
-    reasons: grade.reasons,
+    ...gradeAttempt(gradeWrites(testCase, workspace.writes), ended),
     steps,
     inputTokens,
     outputTokens,
     writes: [...workspace.writes.keys()],
-    ...(!ended ? { error: "Ran out of steps before ending the turn." } : {}),
   } satisfies SampleResult;
 });
 
@@ -430,6 +437,9 @@ const main = Effect.gen(function* () {
   let totalInput = 0;
   let totalOutput = 0;
   let casesPassed = 0;
+  let successes = 0;
+  let totalSteps = 0;
+  let errors = 0;
 
   for (const testCase of config.cases) {
     const samples: Array<SampleResult> = [];
@@ -447,6 +457,8 @@ const main = Effect.gen(function* () {
             error: Cause.pretty(exit.cause).slice(0, 300),
           };
       samples.push(sample);
+      totalSteps += sample.steps;
+      if (sample.error !== undefined) errors += 1;
       rows.push({
         id: testCase.id,
         sample: index + 1,
@@ -463,7 +475,8 @@ const main = Effect.gen(function* () {
     }
     const passedSamples = samples.filter((sample) => sample.passed).length;
     // Model output varies: a case fails when half or more of its samples fail.
-    const casePassed = passedSamples * 2 >= samples.length;
+    successes += passedSamples;
+    const casePassed = passesCase(passedSamples, samples.length);
     casesPassed += casePassed ? 1 : 0;
     summaryLines.push(
       `${casePassed ? "PASS" : "FAIL"} ${testCase.id} (${passedSamples}/${samples.length} samples)`,
@@ -484,6 +497,8 @@ const main = Effect.gen(function* () {
     ...summaryLines,
     "",
     `cases passed: ${casesPassed}/${config.cases.length}`,
+    `successful attempts: ${successes}/${rows.length} (errors: ${errors})`,
+    `recorded model steps: ${totalSteps}`,
     `tokens: ${totalInput} in / ${totalOutput} out`,
   ].join("\n");
   NodeFS.writeFileSync(NodePath.join(config.out, "summary.md"), summary);

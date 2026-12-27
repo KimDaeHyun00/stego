@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import { botReuseCases, type BotReuseCase } from "./cases.ts";
-import { gradeWrites, renderEvalPreamble } from "./run.ts";
+import { gradeAttempt, passesCase, gradeWrites, renderEvalPreamble } from "./run.ts";
 
 const reuseCase = botReuseCases.find((testCase) => testCase.id === "reuse-relative-time-helper");
 const controlCase = botReuseCases.find((testCase) => testCase.id === "control-new-export-csv");
@@ -89,4 +89,12 @@ describe("renderEvalPreamble", () => {
     expect(preamble).toContain("The repo already has it");
     expect(preamble).toContain("where its shared helpers live");
   });
+});
+
+it("requires a finished turn and a strict majority of successful attempts", () => {
+  const correct = { passed: true, reasons: [] };
+  expect(gradeAttempt(correct, false).passed).toBe(false);
+  expect(gradeAttempt(correct, true).passed).toBe(true);
+  expect(passesCase(1, 2)).toBe(false);
+  expect(passesCase(2, 3)).toBe(true);
 });
