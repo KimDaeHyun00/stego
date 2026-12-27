@@ -598,6 +598,7 @@ function selectCoreLines(
 }
 
 function selectRecallLines(input: {
+  readonly coreLines: ReadonlyArray<string>;
   readonly items: ReadonlyArray<ProjectMemoryItem>;
   readonly prompt: string;
   readonly targetPaths?: ReadonlyArray<string>;
@@ -705,6 +706,7 @@ function selectRecallLines(input: {
       continue;
     }
     const bullet = formatMemoryBullet(candidate.item);
+    if (input.coreLines.includes(bullet)) continue;
     const sep = lines.length === 0 ? 0 : 1;
     const remaining = input.maxRecallBytes - usedBytes - sep;
     if (remaining < 24 && lines.length > 0) break;
@@ -1432,6 +1434,7 @@ const makeProjectMemoryService = Effect.fn("ProjectMemoryService.make")(function
 
     const core = selectCoreLines(items, maxCoreBytes, nowMs);
     const recall = selectRecallLines({
+      coreLines: core.lines,
       items,
       prompt: input.prompt,
       ...(input.targetPaths === undefined ? {} : { targetPaths: input.targetPaths }),
