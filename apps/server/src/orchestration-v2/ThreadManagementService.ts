@@ -1253,13 +1253,22 @@ const make = Effect.gen(function* () {
               messageRoles: ["user"],
               messageRunIds: askedRunIds,
             })).messages;
+      // Avoid rescanning the entire message history for every later run. For short
+      // waits a direct scan costs less than allocating a map and its buckets.
+      const messagesByRun =
+        laterRuns.length >= 32 && askedMessages.length >= 16
+          ? Map.groupBy(askedMessages, (message) => message.runId)
+          : undefined;
       const dropped = new Set<RunId>();
       for (const run of laterRuns) {
         if (run.restartContinuationOfRunId !== undefined) {
           if (dropped.has(run.restartContinuationOfRunId)) dropped.add(run.id);
           continue;
         }
-        const own = askedMessages.filter((message) => message.runId === run.id);
+        const own =
+          messagesByRun === undefined
+            ? askedMessages.filter((message) => message.runId === run.id)
+            : (messagesByRun.get(run.id) ?? []);
         const wakes = own.flatMap((message) =>
           message.delegatedCompletion === undefined
             ? []

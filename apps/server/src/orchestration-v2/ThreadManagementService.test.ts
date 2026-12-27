@@ -843,6 +843,17 @@ it.effect("a run's delegated work follows its task results into later runs, not 
       resultRun: { id: sendRunId, status: "completed" },
     });
 
+    // Later unrelated sends must not hide the wake sharing a run with the first send.
+    for (let ordinal = 3; ordinal <= 66; ordinal++) {
+      const id = RunId.make("run:unrelated:" + ordinal);
+      runs.push(run(id, ordinal, "completed", ordinal));
+      messages.push(send(id));
+    }
+    expect(yield* service.waitForThread(wait)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: sendRunId },
+    });
+
     // A task the send delegated, and the wake its result starts, are the send's work.
     runs = [
       run(runId, 1, "completed", 1),
