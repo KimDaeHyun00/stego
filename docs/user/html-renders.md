@@ -10,6 +10,15 @@ Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of the
 - **Preview browser**: Before publishing, agents verify their visual with Stego's bundled headless Chromium (~120 MB one-time download, shared with [remote browser tabs](./remote-access.md#browser-host-setup)).
 - **Network restrictions**: Previews can load public CDN assets but block private/local-network IPs. If Clash/Mihomo fake-IP DNS causes CDN loads to fail, inline the resource, add the host to `fake-ip-filter`, or switch proxy DNS to `redir-host`.
 
+## Drawn pictures
+
+Any agent can draw a photo, illustration, texture or cover, not only Codex. Ask for one, or let an agent that builds a page add the pictures the page needs. For charts, diagrams and icons it writes HTML or SVG instead.
+
+- **Account**: The ChatGPT account signed in to [Codex](./providers-codex.md#connect-a-chatgpt-account) draws. A picture takes about a minute and uses that account's allowance, with no extra bill: accounts that charge per use are never picked. With several accounts, the one with the most allowance left goes first.
+- **Files**: The picture appears in the thread, and at the end of the answer if the agent showed none there. Stego keeps the original with the thread and deletes both together, so agents copy what a project needs into the project.
+- **Editing**: Ask for a change and the agent sends the picture along. Only threads with Full access can send any other picture on your machine.
+- **Turning it off**: **Settings → Threads → Pictures**. Codex threads keep Codex's own [image generation](./providers-codex.md#features-and-options).
+
 ## MCP apps
 
 MCP servers supporting the [MCP Apps](https://github.com/modelcontextprotocol/ext-apps) standard render interactive UIs directly below their tool calls (supported on Codex and Claude Code 2.1.301+ on up-to-date Stego servers).

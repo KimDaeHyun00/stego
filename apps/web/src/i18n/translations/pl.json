@@ -1515,6 +1515,30 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Narysowano ", ["count"], " obrazy"],
+        "many": ["Narysowano ", ["count"], " obrazów"],
+        "one": ["Narysowano ", ["count"], " obraz"],
+        "other": ["Narysowano ", ["count"], " obrazu"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano narysować ", ["count"], " obrazy"],
+        "many": ["Próbowano narysować ", ["count"], " obrazów"],
+        "one": ["Próbowano narysować ", ["count"], " obraz"],
+        "other": ["Próbowano narysować ", ["count"], " obrazu"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -6399,6 +6423,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Narysowano obraz",
+        "declined": "Odrzucono rysowanie obrazu",
+        "failed": "Nie udało się narysować obrazu",
+        "inProgress": "Rysowanie obrazu",
+        "other": "Rysowanie obrazu",
+        "stopped": "Zatrzymano rysowanie obrazu"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -6872,6 +6910,7 @@
   "3b27f87b265de32a": "Odrzuć oczekujący załącznik",
   "465f0a0a3fb6f95c": "Wyślij załączniki",
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
+  "8fb296dd82d099c5": "Narysuj obraz",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",
@@ -22969,6 +23008,7 @@
   "388f38e8ab00ab3f": "Zostawiaj wątki z pull requestem",
   "b30df6c651944a20": "Automatyczne dokańczanie scalonych wątków",
   "b8f55256ecc44428": "Kontynuuj na innym koncie",
+  "4eee7ce82f8bfafb": "Rysowanie obrazów",
   "0b9bf3c26e587da8": "Wznawianie po limitach użycia",
   "f969738f6417c716": "Uśpij do resetu limitów",
   "d5110e041bd41b25": "Opcje uśpienia",
@@ -23110,6 +23150,9 @@
   "f04a742044ab187f": "Zresetuj automatyczne dokańczanie do domyślnego",
   "35529621835469c0": "Każda nowa aktywność automatycznie przywraca wątek.",
   "a615ef88ebb1a9d0": "Bezczynność nie dokańcza wątków z pull requestem. Scalanie i zamykanie nadal to robią.",
+  "1a1203287957a5a8": "Obrazy",
+  "54d911a512d8a00b": "Gdy strona, slajd lub dokument potrzebuje obrazu, agenci rysują go na Twoim koncie ChatGPT. Wlicza się to do jego limitu użycia Codex, a OpenAI otrzymuje opis i ewentualne obrazy referencyjne. Codex ma własne narzędzie do obrazów, które pozostaje włączone.",
+  "bf7ae6d47dcc9036": "Wymaga konta ChatGPT zalogowanego w Codex w sekcji Dostawcy.",
   "2817cd8f9d90912d": "Generowanie tekstu",
   "2853fd05d87932f7": "Do tytułów wątków i innego generowanego tekstu. Kontrola wersji ma własne ustawienie. Generatory tekstu z sekcji Dostawcy też się tu pojawiają.",
   "539e8eba01e1978b": "Zresetuj model generowania tekstu do domyślnego",
@@ -23503,6 +23546,7 @@
   "0c4d2d7a98d21e38": "pytaj przed wątkiem drugie kliknięcie akcja w wierszu",
   "897996e9c77ad677": "pytaj przed wątkiem historia czatu",
   "d5a157cc8a5c372f": "potwierdzenie aplikacja desktopowa wyjście bezpośrednie przytrzymaj podwójne kliknięcie naciśnij dwukrotnie",
+  "0ad7150cb8cc0d08": "generowanie obrazów obraz zdjęcie ilustracja rysuj chatgpt codex",
   "2446344cc0192553": "generowane tytuły wątków kontrola wersji treść domyślny dostawca",
   "d503b7b5c884e329": "generowane tytuły wątków prompt własny styl nazewnictwo zmień nazwę wygeneruj ponownie",
   "4a586e2689f2d497": "o programie sprawdź aktualizacje pobierz zainstaluj uaktualnij wydanie",

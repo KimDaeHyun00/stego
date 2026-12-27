@@ -177,6 +177,8 @@ export interface McpInvocationScope {
   readonly runtimeModeCeiling?: RuntimeMode | undefined;
   /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
   readonly workflows?: boolean;
+  /** True while a ChatGPT login can draw for the calling thread; `/mcp` reads it per request. */
+  readonly pictures?: boolean;
   /**
    * The origin this `/mcp` request reached, e.g. a Stego Connect tunnel. Hosted clients cannot
    * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
@@ -257,6 +259,12 @@ export const onlySwarmVoices = (): boolean => onlySwarmMembers() || onlySwarmMas
 /** `McpSchema.EnabledWhen` for tools only the lead of a swarm uses. The handler checks again. */
 export const onlySwarmLeads = (): boolean =>
   callingScope()?.thread?.swarm?.handle === LIVE_SWARM_LEAD;
+
+/** `McpSchema.EnabledWhen` for drawing. The handler checks the switch and the accounts again. */
+export const onlyWithPictures = (): boolean => {
+  const scope = callingScope();
+  return scope?.thread !== undefined && scope.pictures === true;
+};
 
 /**
  * `McpSchema.EnabledWhen` for tools that act as the calling thread: a client

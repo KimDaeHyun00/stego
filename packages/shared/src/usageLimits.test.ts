@@ -22,6 +22,7 @@ import {
   exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
+  pictureAccounts,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
@@ -312,6 +313,24 @@ describe("the account that work goes on with after a usage limit", () => {
       },
     } as never;
     expect(next([gpt("codex", 100), claude("cl", 0)], { settings, projectId })).toBe(null);
+  });
+
+  it("draws pictures only on ChatGPT logins, never on one billed for each picture", () => {
+    const auth = (type: string, endpoint?: string) => ({
+      auth: { status: "authenticated" as const, type, ...(endpoint ? { endpoint } : {}) },
+    });
+    const providers = [
+      gpt("tight", 90, auth("chatgpt")),
+      gpt("roomy", 10, auth("chatgpt")),
+      gpt("api_key", 0, auth("apiKey")),
+      gpt("gateway", 0, auth("chatgpt", "https://gateway.example")),
+      gpt("signed_out", 0, { auth: { status: "unauthenticated", type: "chatgpt" } }),
+      claude("cl", 0, auth("chatgpt")),
+    ];
+    expect(pictureAccounts({ providers, now }).map((entry) => entry.instanceId)).toEqual([
+      "roomy",
+      "tight",
+    ]);
   });
 });
 

@@ -5942,6 +5942,26 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ritade ", ["count"], " bild"],
+        "other": ["Ritade ", ["count"], " bilder"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte rita ", ["count"], " bild"],
+        "other": ["Försökte rita ", ["count"], " bilder"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10220,6 +10240,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ritade en bild",
+        "declined": "Avböjde att rita en bild",
+        "failed": "Kunde inte rita en bild",
+        "inProgress": "Ritar en bild",
+        "other": "Ritar en bild",
+        "stopped": "Slutade rita en bild"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10671,6 +10705,7 @@
   "3b27f87b265de32a": "Kasta en väntande bilaga",
   "465f0a0a3fb6f95c": "Skicka bilagor",
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
+  "8fb296dd82d099c5": "Rita en bild",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "97c920e64027b2bd": "Lista teamets bottar",

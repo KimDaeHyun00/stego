@@ -37,6 +37,7 @@ import {
 import { desktopUpdateChannelOf } from "@stego-dev/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@stego-dev/shared/model";
 import { resolvePastedPath } from "@stego-dev/shared/path";
+import { pictureAccounts } from "@stego-dev/shared/usageLimits";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
@@ -581,6 +582,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.fallbackToAvailableAccounts
       ? [gt`Continue with another account`]
       : []),
+    ...(settings.imageGenerationEnabled !== DEFAULT_UNIFIED_SETTINGS.imageGenerationEnabled
+      ? [gt`Draw pictures`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -775,6 +779,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       fallbackToAvailableAccounts: DEFAULT_UNIFIED_SETTINGS.fallbackToAvailableAccounts,
+      imageGenerationEnabled: DEFAULT_UNIFIED_SETTINGS.imageGenerationEnabled,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2254,6 +2259,30 @@ export function ThreadsSettingsPanel() {
           ) : null}
         </SettingsSection>
       ) : null}
+
+      <SettingsSection id="pictures" title={gt`Pictures`}>
+        <SettingsRow
+          serverScoped
+          {...setting("image-generation")}
+          description={gt`When a page, slide, or document needs a picture, agents draw it with your ChatGPT account. This counts toward its Codex usage limit, and OpenAI gets the description and any reference pictures. Codex has a picture tool of its own, which stays on.`}
+          settingKeys={["imageGenerationEnabled"]}
+          status={
+            hasServerTargets && pictureAccounts({ providers: serverProviders, now: 0 }).length === 0
+              ? gt`Needs a ChatGPT account that is signed in to Codex under Providers.`
+              : undefined
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["imageGenerationEnabled"]}
+              checked={settings.imageGenerationEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ imageGenerationEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Draw pictures`}
+            />
+          }
+        />
+      </SettingsSection>
 
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow

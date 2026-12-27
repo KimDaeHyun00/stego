@@ -1051,6 +1051,12 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "image-generation",
+    title: msg("Draw pictures"),
+    to: "/settings/threads",
+    searchTerms: [msg("image generation picture photo illustration draw chatgpt codex")],
+  },
+  {
     id: "text-generation-model",
     title: msg("Text generation model"),
     to: "/settings/threads",

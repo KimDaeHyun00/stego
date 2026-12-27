@@ -26,6 +26,7 @@ import {
   DeviceToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
+  type ProviderInstanceId,
   ProviderInteractionMode,
   type RunId,
   RuntimeMode,
@@ -41,6 +42,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
+import * as ImageGeneration from "../imageGeneration/ImageGeneration.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -71,6 +73,7 @@ import {
 } from "@stego-dev/shared/toolOutput";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { pictureAccounts } from "@stego-dev/shared/usageLimits";
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import {
   CODEX_DIRECT_ONLY_T3_TOOL_SET,
@@ -124,6 +127,8 @@ import {
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
+import * as ImageHandlers from "./toolkits/image/handlers.ts";
+import { ImageGenerateTool, ImageToolkit } from "./toolkits/image/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
@@ -360,13 +365,25 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments: settings.linkedEnvironmentsEnabled,
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
+      imageGeneration: settings.imageGenerationEnabled,
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
       agentFeedback: "off" as const,
       workflows: false,
+      imageGeneration: false,
     })),
   );
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  // Codex draws with a tool of its own, whose pictures its threads already show.
+  const canDraw = Effect.fnUntraced(function* (instanceId: ProviderInstanceId) {
+    if (Option.isNone(providerRegistry)) return false;
+    const providers = yield* providerRegistry.value.getProviders;
+    return (
+      providers.find((entry) => entry.instanceId === instanceId)?.driver !== "codex" &&
+      pictureAccounts({ providers, now: yield* Clock.currentTimeMillis }).length > 0
+    );
+  });
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
@@ -500,7 +517,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { linkedEnvironments, agentFeedback, workflows } = yield* settingsFlags;
+    const { linkedEnvironments, agentFeedback, workflows, imageGeneration } = yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     const forge =
@@ -515,6 +532,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       linkedEnvironments,
       agentFeedback,
       workflows,
+      pictures:
+        imageGeneration &&
+        limited.thread !== undefined &&
+        (yield* canDraw(limited.thread.providerInstanceId)),
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(botRole === undefined ? {} : { botRole }),
@@ -1151,6 +1172,29 @@ const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(funct
   );
 });
 
+const registerImageGenerate = Effect.fn("McpHttpServer.registerImageGenerate")(function* () {
+  const images = yield* ImageGeneration.ImageGeneration;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const built = yield* decodeAsAdvertised(ImageToolkit);
+  yield* registerImageTool(
+    ImageGenerateTool,
+    (payload) =>
+      built
+        .handle("image_generate", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(ImageGeneration.ImageGeneration, images),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      ),
+    "draw",
+    (error) =>
+      isOrchestratorMcpFailure(error) || AiError.isAiError(error)
+        ? error.message
+        : "The picture could not be drawn.",
+  );
+});
+
 /**
  * Tools that hand work to another thread's agent: they create it, message it,
  * steer it, or move context into it. Their events name the receiving agent too.
@@ -1387,6 +1431,7 @@ const SCREENSHOT_TOOLS: ReadonlySet<string> = new Set([
   "preview_snapshot",
   "device_screenshot",
   "html_preview",
+  "image_generate",
 ]);
 
 /** A screenshot tool's images and details, in the shape an MCP result takes on a tool item. */
@@ -1688,6 +1733,10 @@ export const layerHtmlToolkit = Layer.mergeAll(
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
 ).pipe(Layer.provide(HtmlRender.layer));
 
+const layerImageToolkit = imageToolRegistration(registerImageGenerate(), ImageHandlers.layer).pipe(
+  Layer.provide(ImageGeneration.layer),
+);
+
 const layerPreviewStandardToolkitRegistration = toolkitRegistration(
   PreviewStandardToolkit,
   PreviewHandlers.layerStandard,
@@ -1822,6 +1871,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
+  layerImageToolkit,
   layerMessageToolkit,
   layerSwarmToolkit,
 );

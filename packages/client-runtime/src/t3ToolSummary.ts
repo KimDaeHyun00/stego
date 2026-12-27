@@ -1136,6 +1136,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "image-generate": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Drew ${{ count }} picture`,
+                other: part`Drew ${{ count }} pictures`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to draw ${{ count }} picture`,
+                other: part`Tried to draw ${{ count }} pictures`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "send-to-user": {
       const count = selected.length;
       label = done

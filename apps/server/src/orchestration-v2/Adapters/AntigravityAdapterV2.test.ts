@@ -21,7 +21,7 @@ import { resolveSelfInvocation } from "@stego-dev/shared/nodeRuntime";
 import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
-  previewRecordingIdFromToolItem,
+  storedFileIdFromToolItem,
   sentMessageFromToolItem,
   toolOutputImages,
 } from "@stego-dev/shared/toolOutput";
@@ -1847,10 +1847,7 @@ describe("AntigravityAdapterV2 html_render pages", () => {
           sentMessageFromToolItem(toolIn(turn2Events, "turn2-leaked-check")!),
           undefined,
         );
-        assert.strictEqual(
-          previewRecordingIdFromToolItem(tool("recording-stop")!),
-          `${threadId}-rec-1`,
-        );
+        assert.strictEqual(storedFileIdFromToolItem(tool("recording-stop")!), `${threadId}-rec-1`);
         assert.deepEqual(toolOutputImages(tool("snapshot")?.output), [
           { mimeType: "image/png", data: "AAAA" },
         ]);

@@ -446,7 +446,12 @@ function computeToolGroupAction(entry: WorkLogPresentationEntry): ToolGroupActio
   if (presentation?.action !== undefined) return presentation.action;
   if (presentation?.icon === "browser") return "browser";
   if (presentation?.icon === "device") return "device";
-  if (entry.requestKind === "file-read" || entry.viewedImagePath !== undefined) return "read";
+  // A picture one of Stego's own tools made was not read.
+  if (
+    entry.requestKind === "file-read" ||
+    (entry.viewedImagePath !== undefined && presentation === null)
+  )
+    return "read";
   if (entry.itemType === "approval_request" || entry.itemType === "user_input_request") {
     return workLogEntryIsToolLike(entry) ? "other" : "update";
   }

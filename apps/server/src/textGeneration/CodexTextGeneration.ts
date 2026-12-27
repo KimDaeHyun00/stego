@@ -9,7 +9,10 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   type CodexSettings,
+  DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+  type ModelSelection,
+  ProviderInstanceId,
   type ServerProvider,
   TextGenerationError,
 } from "@stego-dev/contracts";
@@ -25,6 +28,7 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment } from "../provider/CodexProvider.ts";
+import type { ProviderInstance } from "@stego-dev/provider-core/server/driver";
 import * as TextGenerationOperations from "@stego-dev/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -39,6 +43,7 @@ import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 
 const CODEX_TIMEOUT_MS = 180_000;
+const CODEX_IMAGE_TIMEOUT_MS = 5 * 60_000;
 const CODEX_MCP_LIST_TIMEOUT_MS = 10_000;
 // Plugins/apps add MCP servers; use trailing config overrides because --disable loses to user -c flags.
 // Codex also reads the legacy connectors key for apps.
@@ -75,11 +80,13 @@ const CODEX_THREAD_SOURCE = {
   generateBranchName: "branch_name",
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
-} as const satisfies Record<TextGenerationOperations.Operation, string>;
+  drawImage: "image_generation",
+} as const satisfies Record<TextGenerationOperations.Operation | "drawImage", string>;
+type CodexOperation = keyof typeof CODEX_THREAD_SOURCE;
 // Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
 const codexThreadSourceArgs = (
   snapshot: CodexTextGenerationSnapshot,
-  operation: TextGenerationOperations.Operation,
+  operation: CodexOperation,
 ) => {
   const version =
     snapshot.installedVersion !== undefined ? snapshot.installedVersion : snapshot.version;
@@ -88,6 +95,33 @@ const codexThreadSourceArgs = (
     compareSemverVersions(version, "0.150.0") >= 0
     ? ["--thread-source", CODEX_THREAD_SOURCE[operation]]
     : [];
+};
+// The lines of `codex exec --json` that name its thread or say why it stopped.
+const decodeCodexExecEvent = Schema.decodeOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      thread_id: Schema.optional(Schema.String),
+      message: Schema.optional(Schema.String),
+      error: Schema.optional(Schema.Struct({ message: Schema.String })),
+      item: Schema.optional(
+        Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
+      ),
+    }),
+  ),
+);
+const readCodexExecEvents = (stdout: string) => {
+  let threadId: string | undefined;
+  let lastWords: string | undefined;
+  for (const line of stdout.split("\n")) {
+    const event = Option.getOrUndefined(decodeCodexExecEvent(line));
+    threadId ??= event?.thread_id;
+    lastWords =
+      (event?.item?.type === "agent_message" ? event.item.text : undefined) ??
+      event?.error?.message ??
+      event?.message ??
+      lastWords;
+  }
+  return { threadId, lastWords: lastWords?.trim() };
 };
 export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
   codexConfig: CodexSettings,
@@ -199,7 +233,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   // No override turns every MCP server off, so a run whose servers cannot be listed would leave
   // them able to act on the prompt; it fails instead.
   const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(function* (input: {
-    readonly operation: TextGenerationOperations.Operation;
+    readonly operation: CodexOperation;
     readonly binary: string;
     readonly cwd: string;
     readonly env: NodeJS.ProcessEnv;
@@ -253,30 +287,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return servers.filter((server) => server.enabled).map((server) => server.name);
   });
 
-  const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
-    operation,
-    cwd,
-    prompt,
-    outputSchema: outputSchemaJson,
-    modelSelection,
-    attachments,
-    investigate,
-  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
-    S["Type"],
-    TextGenerationError,
-    S["DecodingServices"]
-  > {
-    const imagePaths = yield* materializeImageAttachments(attachments);
-    const schemaJson = yield* encodeJsonForOperation(
+  /** One `codex exec` that reads but never writes, with MCP servers, plugins, apps and hooks off. */
+  const runCodexExec = Effect.fn("runCodexExec")(
+    function* ({
       operation,
-      toJsonSchemaObject(outputSchemaJson),
-    );
-    const schemaPath = yield* writeTempFile(operation, "codex-schema", schemaJson);
-    const outputPath = yield* writeTempFile(operation, "codex-output", "").pipe(
-      Effect.onError(() => removeTempFileDir(schemaPath)),
-    );
-
-    const runCodexCommand = Effect.fn("runCodexJson.runCodexCommand")(function* () {
+      cwd,
+      prompt,
+      modelSelection,
+      args,
+    }: {
+      readonly operation: CodexOperation;
+      readonly cwd: string;
+      readonly prompt: string;
+      readonly modelSelection: ModelSelection;
+      readonly timeoutMs: number;
+      readonly args: ReadonlyArray<string>;
+    }) {
       const resolved = resolveRuntime
         ? yield* resolveRuntime.pipe(
             Effect.mapError(
@@ -365,11 +391,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "--config",
           "features.hooks=false",
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
-          "--output-schema",
-          schemaPath,
-          "--output-last-message",
-          outputPath,
-          ...imagePaths.flatMap((imagePath) => ["--image", imagePath]),
+          ...args,
           "-",
         ],
         { env: effectiveEnvironment },
@@ -405,38 +427,76 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         { concurrency: "unbounded" },
       );
 
-      if (exitCode !== 0) {
-        const stderrDetail = stderr.trim();
-        const stdoutDetail = stdout.trim();
-        const detail = stderrDetail.length > 0 ? stderrDetail : stdoutDetail;
-        return yield* new TextGenerationError({
-          operation,
-          detail:
-            detail.length > 0
-              ? `Codex CLI command failed: ${detail}`
-              : `Codex CLI command failed with code ${exitCode}.`,
-        });
-      }
-    });
-
-    const cleanup = Effect.all([removeTempFileDir(schemaPath), removeTempFileDir(outputPath)], {
-      concurrency: "unbounded",
-    }).pipe(Effect.asVoid);
-
-    return yield* Effect.gen(function* () {
-      yield* runCodexCommand().pipe(
+      const codexHome = env.CODEX_HOME || path.join(yield* HostProcess.HomeDirectory, ".codex");
+      return { stdout, stderr, exitCode, codexHome };
+    },
+    (effect, { operation, timeoutMs }) =>
+      effect.pipe(
         Effect.scoped,
-        Effect.timeoutOption(investigate?.timeoutMs ?? CODEX_TIMEOUT_MS),
+        Effect.timeoutOption(timeoutMs),
         Effect.flatMap(
           Option.match({
             onNone: () =>
               Effect.fail(
                 new TextGenerationError({ operation, detail: "Codex CLI request timed out." }),
               ),
-            onSome: () => Effect.void,
+            onSome: Effect.succeed,
           }),
         ),
-      );
+      ),
+  );
+
+  const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
+    operation,
+    cwd,
+    prompt,
+    outputSchema: outputSchemaJson,
+    modelSelection,
+    attachments,
+    investigate,
+  }: TextGenerationOperations.Request<S>): Effect.fn.Return<
+    S["Type"],
+    TextGenerationError,
+    S["DecodingServices"]
+  > {
+    const imagePaths = yield* materializeImageAttachments(attachments);
+    const schemaJson = yield* encodeJsonForOperation(
+      operation,
+      toJsonSchemaObject(outputSchemaJson),
+    );
+    const schemaPath = yield* writeTempFile(operation, "codex-schema", schemaJson);
+    const outputPath = yield* writeTempFile(operation, "codex-output", "").pipe(
+      Effect.onError(() => removeTempFileDir(schemaPath)),
+    );
+
+    const cleanup = Effect.all([removeTempFileDir(schemaPath), removeTempFileDir(outputPath)], {
+      concurrency: "unbounded",
+    }).pipe(Effect.asVoid);
+
+    return yield* Effect.gen(function* () {
+      const { stdout, stderr, exitCode } = yield* runCodexExec({
+        operation,
+        cwd,
+        prompt,
+        modelSelection,
+        timeoutMs: investigate?.timeoutMs ?? CODEX_TIMEOUT_MS,
+        args: [
+          "--output-schema",
+          schemaPath,
+          "--output-last-message",
+          outputPath,
+          ...imagePaths.flatMap((imagePath) => ["--image", imagePath]),
+        ],
+      });
+      if (exitCode !== 0) {
+        const detail = stderr.trim() || stdout.trim();
+        return yield* new TextGenerationError({
+          operation,
+          detail: detail
+            ? `Codex CLI command failed: ${detail}`
+            : `Codex CLI command failed with code ${exitCode}.`,
+        });
+      }
 
       const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(outputSchemaJson));
 
@@ -464,5 +524,65 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson);
+  const drawImage: NonNullable<ProviderInstance["drawImage"]> = Effect.fn(
+    "CodexTextGeneration.drawImage",
+  )(function* ({ prompt, referencePaths }) {
+    const operation = "drawImage";
+    const failed = (detail: string) => (cause?: unknown) =>
+      new TextGenerationError({ operation, detail, ...(cause === undefined ? {} : { cause }) });
+    // Empty, so that no project's files or AGENTS.md change the picture.
+    const cwd = yield* Effect.acquireRelease(
+      fileSystem.makeTempDirectory({ prefix: `stego-codex-image-${process.pid}-` }),
+      (directory) => fileSystem.remove(directory, { recursive: true }).pipe(Effect.ignore),
+    ).pipe(Effect.mapError(failed("Failed to make a temp folder")));
+    const { stdout, stderr, exitCode, codexHome } = yield* runCodexExec({
+      operation,
+      cwd,
+      prompt: [
+        "Call your image generation tool exactly once, then answer with the single word done. Run no commands and write no files. If you cannot make the picture, answer with the reason in one sentence.",
+        ...(referencePaths.length === 0
+          ? []
+          : [
+              `Pass the attached pictures on as referenced_image_paths: ${referencePaths.map((file) => `"${file}"`).join(", ")}`,
+            ]),
+        `Pass this description on unchanged:\n${prompt}`,
+      ].join("\n\n"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: DEFAULT_TEXT_GENERATION_MODEL,
+      },
+      timeoutMs: CODEX_IMAGE_TIMEOUT_MS,
+      args: [...referencePaths.flatMap((file) => ["--image", file]), "--json"],
+    });
+    const { threadId, lastWords } = readCodexExecEvents(stdout);
+    // The id becomes a folder name that is read and deleted.
+    if (threadId !== undefined && /^[\da-f-]{36}$/i.test(threadId)) {
+      const folder = path.join(codexHome, "generated_images", threadId);
+      const names = yield* fileSystem
+        .readDirectory(folder)
+        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      const name = names.find((entry) => entry.endsWith(".png"));
+      if (name !== undefined) {
+        const bytes = yield* fileSystem
+          .readFile(path.join(folder, name))
+          .pipe(
+            Effect.mapError(failed("Failed to read the picture Codex made")),
+            Effect.ensuring(fileSystem.remove(folder, { recursive: true }).pipe(Effect.ignore)),
+          );
+        return { bytes };
+      }
+    }
+    // Another account can help with a used-up limit or a broken run, not with a refusal.
+    if (exitCode !== 0 || /\b(usage|rate) limit/i.test(lastWords ?? "")) {
+      return yield* failed(
+        lastWords || stderr.trim() || `Codex CLI command failed with code ${exitCode}.`,
+      )();
+    }
+    return { declined: lastWords || "Codex ended without a picture." };
+  }, Effect.scoped);
+
+  return {
+    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson),
+    drawImage,
+  };
 });

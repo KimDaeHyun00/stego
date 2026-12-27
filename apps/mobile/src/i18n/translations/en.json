@@ -5897,6 +5897,26 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drew ", ["count"], " picture"],
+        "other": ["Drew ", ["count"], " pictures"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to draw ", ["count"], " picture"],
+        "other": ["Tried to draw ", ["count"], " pictures"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10134,6 +10154,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Drew a picture",
+        "declined": "Declined to draw a picture",
+        "failed": "Failed to draw a picture",
+        "inProgress": "Drawing a picture",
+        "other": "Drawing a picture",
+        "stopped": "Stopped drawing a picture"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10585,6 +10619,7 @@
   "3b27f87b265de32a": "Discard a pending attachment",
   "465f0a0a3fb6f95c": "Send attachments",
   "80aef62df7099103": "Preview an HTML page",
+  "8fb296dd82d099c5": "Draw a picture",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
   "97c920e64027b2bd": "List the team's bots",

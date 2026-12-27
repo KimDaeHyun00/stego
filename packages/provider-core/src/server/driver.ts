@@ -11,6 +11,7 @@ import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
+  TextGenerationError,
 } from "@stego-dev/contracts";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
@@ -73,6 +74,15 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  /** Draws one PNG on the account's own plan, or says why the AI made none. */
+  readonly drawImage?: (input: {
+    readonly prompt: string;
+    /** Absolute paths. */
+    readonly referencePaths: ReadonlyArray<string>;
+  }) => Effect.Effect<
+    { readonly bytes: Uint8Array } | { readonly declined: string },
+    TextGenerationError
+  >;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

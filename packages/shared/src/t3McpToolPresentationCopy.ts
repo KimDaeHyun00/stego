@@ -121,6 +121,7 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Discard a pending attachment", msg("Discard a pending attachment")],
   ["Send attachments", msg("Send attachments")],
   ["Preview an HTML page", msg("Preview an HTML page")],
+  ["Draw a picture", msg("Draw a picture")],
   ["Render an HTML page", msg("Render an HTML page")],
   ["Send a message", msg("Send a message")],
   ["List the team's bots", msg("List the team's bots")],

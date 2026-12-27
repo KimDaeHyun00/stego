@@ -1335,6 +1335,26 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " image dessinée"],
+        "other": [["count"], " images dessinées"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de dessiner ", ["count"], " image"],
+        "other": ["Tentative de dessiner ", ["count"], " images"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -5703,6 +5723,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Image dessinée",
+        "declined": "Refus de dessiner une image",
+        "failed": "Impossible de dessiner une image",
+        "inProgress": "Dessin d’une image",
+        "other": "Dessin d’une image",
+        "stopped": "Arrêt du dessin d’une image"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -6174,6 +6208,7 @@
   "3b27f87b265de32a": "Abandonner une pièce jointe en attente",
   "465f0a0a3fb6f95c": "Envoyer des pièces jointes",
   "80aef62df7099103": "Prévisualiser une page HTML",
+  "8fb296dd82d099c5": "Dessiner une image",
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
   "97c920e64027b2bd": "Lister les bots de l’équipe",
@@ -21580,6 +21615,7 @@
   "388f38e8ab00ab3f": "Garder les fils avec une PR",
   "b30df6c651944a20": "Clore automatiquement les fils fusionnés",
   "b8f55256ecc44428": "Continuer avec un autre compte",
+  "4eee7ce82f8bfafb": "Dessiner des images",
   "0b9bf3c26e587da8": "Reprendre après les limites d’utilisation",
   "f969738f6417c716": "Reporter jusqu’à la réinitialisation des limites",
   "d5110e041bd41b25": "Options de report",
@@ -21721,6 +21757,9 @@
   "f04a742044ab187f": "Réinitialiser la clôture automatique à la valeur par défaut",
   "35529621835469c0": "Toute nouvelle activité rouvre automatiquement un fil clos.",
   "a615ef88ebb1a9d0": "L’inactivité ne clôt pas les fils qui ont une pull request. La fusion et la fermeture le font toujours.",
+  "1a1203287957a5a8": "Images",
+  "54d911a512d8a00b": "Quand une page, une diapositive ou un document a besoin d’une image, les agents la dessinent avec votre compte ChatGPT. Cela compte dans sa limite d’utilisation de Codex, et OpenAI reçoit la description et les éventuelles images de référence. Codex a son propre outil d’image, qui reste actif.",
+  "bf7ae6d47dcc9036": "Nécessite un compte ChatGPT connecté à Codex dans Fournisseurs.",
   "2817cd8f9d90912d": "Génération de texte",
   "2853fd05d87932f7": "Pour les titres des fils et les autres textes générés. La gestion de versions a son propre paramètre. Les générateurs de texte des Fournisseurs apparaissent aussi ici.",
   "539e8eba01e1978b": "Réinitialiser le modèle de génération de texte à la valeur par défaut",
@@ -22114,6 +22153,7 @@
   "0c4d2d7a98d21e38": "demander avant fil second clic action en ligne",
   "897996e9c77ad677": "demander avant fil historique de discussion",
   "d5a157cc8a5c372f": "confirmation app de bureau quitter direct maintenir double clic appuyer deux fois",
+  "0ad7150cb8cc0d08": "génération d’images image photo illustration dessiner chatgpt codex",
   "2446344cc0192553": "titres de fils générés gestion de versions contenu fournisseur par défaut",
   "d503b7b5c884e329": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "4a586e2689f2d497": "à propos rechercher des mises à jour télécharger installer mettre à niveau version",

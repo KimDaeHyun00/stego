@@ -3,7 +3,7 @@ import { toolOutputImages } from "@stego-dev/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
+import { stripUnservedToolOutputImageBytes, withDrawnPicturePath } from "./toolOutputImageBytes.ts";
 
 const PNG_BYTES = 3_000;
 const PNG_BASE64 = Buffer.alloc(PNG_BYTES, 7).toString("base64");
@@ -48,6 +48,20 @@ function outputOf(item: OrchestrationV2TurnItem): unknown {
 }
 
 describe("stripUnservedToolOutputImageBytes", () => {
+  it("shows a drawn picture from its file instead of keeping its bytes", () => {
+    const path = "C:\\stego\\attachments\\thread-1.png";
+    const structuredContent = { id: "thread-1", path };
+    const item = toolItem(
+      { content: [{ type: "image", mimeType: "image/png", data: PNG_BASE64 }], structuredContent },
+      "mcp__stego__image_generate",
+    );
+
+    const stored = stripUnservedToolOutputImageBytes(withDrawnPicturePath(item));
+
+    expect(stored).toMatchObject({ viewedImagePath: path, output: { structuredContent } });
+    expect(JSON.stringify(stored)).not.toContain(PNG_BASE64);
+  });
+
   it("replaces the base64 of Claude's structured Read result with its measured size", () => {
     const item = toolItem({
       type: "image",

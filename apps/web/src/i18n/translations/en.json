@@ -1300,6 +1300,26 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Drew ", ["count"], " picture"],
+        "other": ["Drew ", ["count"], " pictures"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tried to draw ", ["count"], " picture"],
+        "other": ["Tried to draw ", ["count"], " pictures"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -5579,6 +5599,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Drew a picture",
+        "declined": "Declined to draw a picture",
+        "failed": "Failed to draw a picture",
+        "inProgress": "Drawing a picture",
+        "other": "Drawing a picture",
+        "stopped": "Stopped drawing a picture"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -6050,6 +6084,7 @@
   "3b27f87b265de32a": "Discard a pending attachment",
   "465f0a0a3fb6f95c": "Send attachments",
   "80aef62df7099103": "Preview an HTML page",
+  "8fb296dd82d099c5": "Draw a picture",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
   "97c920e64027b2bd": "List the team's bots",
@@ -21197,6 +21232,7 @@
   "388f38e8ab00ab3f": "Keep threads with a PR",
   "b30df6c651944a20": "Auto-settle merged threads",
   "b8f55256ecc44428": "Continue with another account",
+  "4eee7ce82f8bfafb": "Draw pictures",
   "0b9bf3c26e587da8": "Resume after usage limits",
   "f969738f6417c716": "Snooze until limits reset",
   "d5110e041bd41b25": "Snooze options",
@@ -21338,6 +21374,9 @@
   "f04a742044ab187f": "Reset auto-settle to default",
   "35529621835469c0": "Any new activity un-settles a thread automatically.",
   "a615ef88ebb1a9d0": "Inactivity does not settle threads with a pull request. Merge and close still do.",
+  "1a1203287957a5a8": "Pictures",
+  "54d911a512d8a00b": "When a page, slide, or document needs a picture, agents draw it with your ChatGPT account. This counts toward its Codex usage limit, and OpenAI gets the description and any reference pictures. Codex has a picture tool of its own, which stays on.",
+  "bf7ae6d47dcc9036": "Needs a ChatGPT account that is signed in to Codex under Providers.",
   "2817cd8f9d90912d": "Text generation",
   "2853fd05d87932f7": "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
   "539e8eba01e1978b": "Reset text generation model to default",
@@ -21731,6 +21770,7 @@
   "0c4d2d7a98d21e38": "ask before thread second click inline action",
   "897996e9c77ad677": "ask before thread chat history",
   "d5a157cc8a5c372f": "confirmation desktop app exit direct hold double click press twice",
+  "0ad7150cb8cc0d08": "image generation picture photo illustration draw chatgpt codex",
   "2446344cc0192553": "generated thread titles source control content default provider",
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",

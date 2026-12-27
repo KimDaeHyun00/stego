@@ -193,6 +193,25 @@ function planRemainingPercent(provider: ServerProvider, model: string, now: numb
 const NEARLY_FULL_PERCENT = 5;
 
 /**
+ * The accounts that can draw a picture, the one with the most room first. Only ChatGPT logins do:
+ * an API key or a custom endpoint is billed for each picture.
+ */
+export function pictureAccounts(input: AccountChoiceInput): ReadonlyArray<ServerProvider> {
+  const left = (entry: ServerProvider) =>
+    Math.min(100, ...accountUsageWindows(entry, input.now).map(remainingPercent));
+  return input.providers
+    .filter(
+      (entry) =>
+        entry.driver === "codex" &&
+        entry.auth.type === "chatgpt" &&
+        entry.auth.endpoint === undefined &&
+        entry.status !== "error" &&
+        isUsableAccount(entry, input),
+    )
+    .sort((a, b) => left(b) - left(a));
+}
+
+/**
  * Where work goes on after a usage limit, or null when no account has room. Only plans with a known
  * rest count: an unknown balance could be pay-per-use. The fallback model is the user's own choice.
  * Adapted from `availableAccountSelection` in the T3 Code fork MikaMcFlurry/t3code (MIT).

@@ -5973,6 +5973,26 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Bild gezeichnet"],
+        "other": [["count"], " Bilder gezeichnet"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " Bild zu zeichnen"],
+        "other": ["Versucht, ", ["count"], " Bilder zu zeichnen"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10324,6 +10344,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Bild gezeichnet",
+        "declined": "Zeichnen eines Bildes abgelehnt",
+        "failed": "Bild konnte nicht gezeichnet werden",
+        "inProgress": "Bild wird gezeichnet",
+        "other": "Bild wird gezeichnet",
+        "stopped": "Zeichnen eines Bildes abgebrochen"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10775,6 +10809,7 @@
   "3b27f87b265de32a": "Ausstehenden Anhang verwerfen",
   "465f0a0a3fb6f95c": "Anhänge senden",
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
+  "8fb296dd82d099c5": "Bild zeichnen",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
   "97c920e64027b2bd": "Bots des Teams auflisten",

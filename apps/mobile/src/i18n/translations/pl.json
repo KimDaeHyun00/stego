@@ -6327,6 +6327,30 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Narysowano ", ["count"], " obrazy"],
+        "many": ["Narysowano ", ["count"], " obrazów"],
+        "one": ["Narysowano ", ["count"], " obraz"],
+        "other": ["Narysowano ", ["count"], " obrazu"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Próbowano narysować ", ["count"], " obrazy"],
+        "many": ["Próbowano narysować ", ["count"], " obrazów"],
+        "one": ["Próbowano narysować ", ["count"], " obraz"],
+        "other": ["Próbowano narysować ", ["count"], " obrazu"]
+      }
+    ]
+  ],
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -11107,6 +11131,20 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Narysowano obraz",
+        "declined": "Odrzucono rysowanie obrazu",
+        "failed": "Nie udało się narysować obrazu",
+        "inProgress": "Rysowanie obrazu",
+        "other": "Rysowanie obrazu",
+        "stopped": "Zatrzymano rysowanie obrazu"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -11558,6 +11596,7 @@
   "3b27f87b265de32a": "Odrzuć oczekujący załącznik",
   "465f0a0a3fb6f95c": "Wyślij załączniki",
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
+  "8fb296dd82d099c5": "Narysuj obraz",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",

@@ -1975,6 +1975,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Draw\nDrawing\nDrew\na picture",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Drawing a picture",
+            completed: "Drew a picture",
+            failed: "Failed to draw a picture",
+            declined: "Declined to draw a picture",
+            stopped: "Stopped drawing a picture",
+            other: "Drawing a picture",
+          },
+        )}`,
+    },
+  ],
+  [
     "Send\nSending\nSent\na message",
     {
       detail: ({ status }: { status: string }) =>
