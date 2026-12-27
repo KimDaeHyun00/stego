@@ -180,6 +180,40 @@ it.effect("a due fire enqueues the instruction into the bot's own queue", () =>
   }).pipe(Effect.provide(serviceLayer)),
 );
 
+it.effect(
+  "coalesces overlapping fires by routine through approval and resumes after cancellation",
+  () =>
+    Effect.gen(function* () {
+      yield* pinClock;
+      const bot = (yield* createBot).bot;
+      const service = yield* BotRoutineService.BotRoutineService;
+      const bots = yield* BotService.BotService;
+      const sql = yield* SqlClient.SqlClient;
+      const schedule = { type: "interval", everyMs: 60_000 } as const;
+      const { routine } = yield* createRoutine(service, bot.id, schedule);
+      const fire = service.runNow({ id: routine.id }).pipe(Effect.provide(fireCallerDependencies));
+      const exits = yield* Effect.all([Effect.exit(fire), Effect.exit(fire)], { concurrency: 2 });
+      assert.lengthOf(
+        exits.filter((exit) => exit._tag === "Success"),
+        1,
+      );
+      const [first] = (yield* bots.listTasks({})).tasks;
+      yield* sql`UPDATE bot_tasks SET status = 'awaiting_approval' WHERE task_id = ${first!.id}`;
+      yield* createRoutine(service, bot.id, schedule);
+      yield* TestClock.adjust("1 minute");
+      yield* runDue(service);
+      assert.lengthOf((yield* bots.listTasks({})).tasks, 2);
+      const [row] = yield* sql<{ run_count: number; next_run_at: string }>`
+      SELECT run_count, next_run_at FROM bot_routines WHERE routine_id = ${routine.id}`;
+      assert.strictEqual(row?.run_count, 0);
+      assert.strictEqual(row?.next_run_at, "2026-06-01T08:02:00.000Z");
+      yield* bots.rejectTask({ id: first!.id });
+      yield* TestClock.adjust("1 minute");
+      yield* runDue(service);
+      assert.lengthOf((yield* bots.listTasks({})).tasks, 3);
+    }).pipe(Effect.provide(serviceLayer)),
+);
+
 it.effect("an archived bot's due routine skips without failing or enqueueing", () =>
   Effect.gen(function* () {
     yield* pinClock;
