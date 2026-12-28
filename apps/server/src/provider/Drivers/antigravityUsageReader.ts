@@ -392,12 +392,14 @@ const readDatabase = Effect.fn("readDatabase")(function* (
               rememberModel(models, entry.modelId, entry.model);
           }
           return {
-            candidates: usageCandidates(
-              sessionId,
-              generations,
-              steps,
-              trajectoryTimestamp,
-              fallbackTimestamp,
+            candidates: foldCandidates(
+              usageCandidates(
+                sessionId,
+                generations,
+                steps,
+                trajectoryTimestamp,
+                fallbackTimestamp,
+              ),
             ),
             models,
           };
@@ -481,6 +483,67 @@ function usageCandidates(
     }
   }
   return records;
+}
+
+/** Merges two candidates for the same request; `first` is the one read earlier. */
+function mergeCandidates(first: UsageCandidate, second: UsageCandidate) {
+  const bestModel = second.modelQuality > first.modelQuality ? second : first;
+  const bestTime =
+    second.timestampQuality > first.timestampQuality ||
+    (second.timestampQuality === first.timestampQuality &&
+      second.record.timestampMs < first.record.timestampMs)
+      ? second
+      : first;
+  const x = first.record.totals;
+  const y = second.record.totals;
+  return {
+    record: {
+      ...first.record,
+      model: bestModel.record.model,
+      timestampMs: bestTime.record.timestampMs,
+      totals: {
+        uncachedInputTokens: Math.max(x.uncachedInputTokens, y.uncachedInputTokens),
+        cachedInputTokens: Math.max(x.cachedInputTokens, y.cachedInputTokens),
+        cacheCreationTokens: Math.max(x.cacheCreationTokens, y.cacheCreationTokens),
+        outputTokens: Math.max(x.outputTokens, y.outputTokens),
+        reasoningTokens: Math.max(x.reasoningTokens, y.reasoningTokens),
+      },
+    },
+    modelQuality: bestModel.modelQuality,
+    timestampQuality: bestTime.timestampQuality,
+  };
+}
+
+const sameKeys = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((key, index) => key === b[index]);
+
+/**
+ * One row per request in a database, which lists most requests as both a step and a generation.
+ * A row folds into an earlier one with the same keys only when it can never supply the model, so
+ * `resolveCandidates` returns what it would for the raw rows, whatever other databases add.
+ */
+function foldCandidates(candidates: readonly UsageCandidate[]): UsageCandidate[] {
+  const kept: UsageCandidate[] = [];
+  const latestByFirstKey = new Map<string, number>();
+  for (const candidate of candidates) {
+    const firstKey = candidate.keys[0];
+    const index = firstKey === undefined ? undefined : latestByFirstKey.get(firstKey);
+    const earlier = index === undefined ? undefined : kept[index];
+    if (
+      index !== undefined &&
+      earlier !== undefined &&
+      (earlier.modelQuality === 4 ||
+        (earlier.modelId === candidate.modelId &&
+          earlier.modelQuality >= candidate.modelQuality)) &&
+      sameKeys(earlier.keys, candidate.keys)
+    ) {
+      kept[index] = { ...earlier, ...mergeCandidates(earlier, candidate) };
+      continue;
+    }
+    if (firstKey !== undefined) latestByFirstKey.set(firstKey, kept.length);
+    kept.push(candidate);
+  }
+  return kept;
 }
 
 export type AntigravityDatabaseData = Effect.Success<ReturnType<typeof readDatabase>>;
@@ -706,7 +769,10 @@ export function decodeAntigravityUsageCache(document: unknown): Map<string, Cach
       });
     }
     if (!valid) continue;
-    databases.set(canonical, { fingerprint: entry.f, data: { candidates, models } });
+    databases.set(canonical, {
+      fingerprint: entry.f,
+      data: { candidates: foldCandidates(candidates), models },
+    });
   }
   return databases;
 }
@@ -746,37 +812,11 @@ const resolveCandidates = Effect.fn("readAntigravityUsage.resolveCandidates")(fu
     if (groups[a]!.size < groups[b]!.size) [a, b] = [b, a];
     const target = groups[a]!;
     const source = groups[b]!;
-    const first = target.owner < source.owner ? target : source;
-    const bestModel =
-      source.modelQuality === target.modelQuality
-        ? first
-        : source.modelQuality > target.modelQuality
-          ? source
-          : target;
-    const bestTime =
-      source.timestampQuality > target.timestampQuality ||
-      (source.timestampQuality === target.timestampQuality &&
-        source.record.timestampMs < target.record.timestampMs)
-        ? source
-        : target;
-    const x = target.record.totals;
-    const y = source.record.totals;
-    target.record = {
-      ...first.record,
-      model: bestModel.record.model,
-      timestampMs: bestTime.record.timestampMs,
-      totals: {
-        uncachedInputTokens: Math.max(x.uncachedInputTokens, y.uncachedInputTokens),
-        cachedInputTokens: Math.max(x.cachedInputTokens, y.cachedInputTokens),
-        cacheCreationTokens: Math.max(x.cacheCreationTokens, y.cacheCreationTokens),
-        outputTokens: Math.max(x.outputTokens, y.outputTokens),
-        reasoningTokens: Math.max(x.reasoningTokens, y.reasoningTokens),
-      },
-    };
-    target.timestampQuality = bestTime.timestampQuality;
-    target.modelQuality = bestModel.modelQuality;
-    target.owner = first.owner;
-    target.fileIndex = first.fileIndex;
+    const [first, second] = target.owner < source.owner ? [target, source] : [source, target];
+    Object.assign(target, mergeCandidates(first, second), {
+      owner: first.owner,
+      fileIndex: first.fileIndex,
+    });
     target.size += source.size;
     source.parent = a;
     return a;
