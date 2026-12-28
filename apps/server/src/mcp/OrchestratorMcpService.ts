@@ -3003,20 +3003,15 @@ const make = Effect.gen(function* () {
         bots.listTasks({}).pipe(Effect.mapError(botFailure)),
         bots.list().pipe(Effect.mapError(botFailure)),
       ]);
-      const mine = new Set(
-        allTasks.filter((task) => task.botId === callerBot.id).map((task) => task.id),
-      );
-      const reportedIds = new Set(
-        allTasks
-          .filter((task) => task.reportForTaskId !== undefined)
-          .map((task) => task.reportForTaskId),
-      );
-      // An assignment is where its last turn is, and a bot's own tasks come in order.
-      const latestTurn = new Map(
-        allTasks.flatMap((task) =>
-          task.continuesTaskId === undefined ? [] : [[task.continuesTaskId, task] as const],
-        ),
-      );
+      const mine = new Set<BotTask["id"]>();
+      const reportedIds = new Set<BotTask["id"]>();
+      const latestTurn = new Map<BotTask["id"], BotTask>();
+      for (const task of allTasks) {
+        if (task.botId === callerBot.id) mine.add(task.id);
+        if (task.reportForTaskId !== undefined) reportedIds.add(task.reportForTaskId);
+        // Tasks arrive in ordinal order per bot, so the last continuation wins.
+        if (task.continuesTaskId !== undefined) latestTurn.set(task.continuesTaskId, task);
+      }
       const nameOf = new Map(roster.map((bot) => [bot.id, bot.name]));
       const delegated = allTasks
         .filter((task) => task.delegatedByTaskId !== undefined && mine.has(task.delegatedByTaskId))
