@@ -317,10 +317,14 @@ it.effect("one buffered signal goes to one wait, and a claimed wait keeps what w
         expiresAt: "2999-01-01T00:00:00.000Z",
         sender,
       });
-      const oldest = yield* store.mailNext([
+      const addresses = [
         { runId: "r1", wait: "go" },
         { workflow: "gate", channel: "ready" },
-      ]);
+      ] as const;
+      // Skipping a channel signal for one wait leaves it available for another.
+      assert.equal((yield* store.mailNext(addresses, new Set(["s1"])))?.signalId, "later");
+      assert.isUndefined(yield* store.mailNext(addresses, new Set(["s1", "later"])));
+      const oldest = yield* store.mailNext(addresses);
       assert.deepStrictEqual(
         [oldest?.signalId, oldest?.address],
         ["s1", { workflow: "gate", channel: "ready" }],
@@ -418,6 +422,7 @@ it.effect.each([999, 1000])("buffered mail with a 1s TTL claimed after %i ms", (
       const selected = yield* store.mailNext([address]);
       assert.equal(selected?.signalId, "first");
       yield* TestClock.adjust(elapsed);
+      assert.equal((yield* store.mailNext([address], new Set(["first"])))?.signalId, "second");
       const live = elapsed < 1000;
       assert.deepStrictEqual(
         {
