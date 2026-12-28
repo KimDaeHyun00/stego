@@ -67,7 +67,10 @@ export function buildFileReviewComment(input: {
   const startLine = Math.max(1, Math.min(input.startLine, input.endLine));
   const endLine = Math.max(startLine, Math.max(input.startLine, input.endLine));
   // Lines break where the editor breaks them: at `\n`, `\r\n` and a lone `\r`.
-  const selectedLines = input.contents.split(/\r\n|\r|\n/).slice(startLine - 1, endLine);
+  // Edits rebuild each comment. Stop splitting at its last line, even in large files.
+  // Clamp oversized ranges because split converts its limit to an unsigned 32-bit integer.
+  const limit = Math.min(endLine, input.contents.length + 1);
+  const selectedLines = input.contents.split(/\r\n|\r|\n/, limit).slice(startLine - 1);
   return {
     id: input.id,
     sectionId: `file:${input.filePath}`,
