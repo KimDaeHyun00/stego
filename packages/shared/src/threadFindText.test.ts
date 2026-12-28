@@ -180,3 +180,23 @@ it("searches skill chip labels inside table cells as the chat renders them", () 
     ]),
   ).toEqual(["Design", "Use Design"]);
 });
+
+it("searches plain logs as written, and leaves everything Markdown can change to the parser", () => {
+  const find = (role: "user" | "assistant", text: string) =>
+    searchableMessageSegments({ role, text, streaming: false });
+  expect(find("user", "\nhost worker[3245]: `job` 1/2\r\n[ok] a_b done\n\n다음 줄\n")).toEqual([
+    "host worker[3245]: job 1/2",
+    " [ok] a_b done",
+    "다음 줄",
+  ]);
+  expect(find("assistant", "one\ntwo\n\nthree")).toEqual(["one two", "three"]);
+  expect(find("user", "\n\n")).toEqual([]);
+  // A definition is not shown, and a setext underline, a delimiter row and an entity are markup.
+  expect(find("user", "[job] ran\n\n[job]: docs")).toEqual(["job ran"]);
+  expect(find("user", "Title\n---\n\na | b\n--- | ---\n\nR&amp;D")).toEqual([
+    "Title",
+    "a",
+    "b",
+    "R&D",
+  ]);
+});

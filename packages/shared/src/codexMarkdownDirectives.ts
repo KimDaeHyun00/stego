@@ -334,6 +334,12 @@ function renderDirectiveMatches(
   return rendered;
 }
 
+/** Whether the text can hold a directive that renders as something else than its own words. */
+export const hasCodexDirectiveMarker = (markdown: string) =>
+  markdown.includes(`:${CODEX_FILE_CITATION_NAME}`) ||
+  markdown.includes(`:${CODEX_FOLLOW_UP_NAME}`) ||
+  markdown.includes(`::${CODEX_ARTIFACT_TEMPLATE_NAME}`);
+
 export function renderCodexInlineDirectivesAsMarkdown(markdown: string): string {
   if (
     !markdown.includes(`:${CODEX_FILE_CITATION_NAME}`) &&
@@ -353,13 +359,7 @@ export function renderCodexInlineDirectivesAsMarkdown(markdown: string): string 
 }
 
 export function renderCodexDirectivesForCopy(markdown: string): string {
-  if (
-    !markdown.includes(`:${CODEX_FILE_CITATION_NAME}`) &&
-    !markdown.includes(`:${CODEX_FOLLOW_UP_NAME}`) &&
-    !markdown.includes(`::${CODEX_ARTIFACT_TEMPLATE_NAME}`)
-  ) {
-    return markdown;
-  }
+  if (!hasCodexDirectiveMarker(markdown)) return markdown;
 
   return renderDirectiveMatches(markdown, (match) => {
     if (match.markdown !== undefined) return match.markdown;
