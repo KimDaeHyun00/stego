@@ -2,7 +2,8 @@ import type { Node, RootContent, Root } from "mdast";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
-import { markdownMathRanges, mayContainMath, parseMarkdownWithMath } from "./markdownMath.ts";
+import { markdownMathRanges, parseMarkdownWithMath } from "./markdownMath.ts";
+import { mayContainMath } from "./markdownMathSyntax.ts";
 import {
   inlineCodeFilePathCandidate,
   isMarkdownFileLinkLabel,

@@ -596,6 +596,10 @@
       "types": "./src/codexMarkdownDirectives.ts",
       "import": "./src/codexMarkdownDirectives.ts"
     },
+    "./markdownMathSyntax": {
+      "types": "./src/markdownMathSyntax.ts",
+      "import": "./src/markdownMathSyntax.ts"
+    },
     "./markdownGithubAlerts": {
       "types": "./src/markdownGithubAlerts.ts",
       "import": "./src/markdownGithubAlerts.ts"
