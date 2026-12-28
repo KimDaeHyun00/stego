@@ -191,6 +191,10 @@ it.effect("resolves only the requested active project page in creation order", (
       );
       assert.isNull(last.nextCursor);
       assert.isFalse((yield* Ref.get(inspected)).has("/work/page-1"));
+      // A malformed script before the cursor must not block a later page.
+      yield* sql`UPDATE projection_projects SET scripts_json = '{}' WHERE project_id = 'page:0'`;
+      assert.deepEqual(yield* service.listPage({ cursor: 4, limit: 1 }), last);
+      assert.isTrue(yield* Effect.isFailure(service.listPage({ cursor: 0, limit: 1 })));
       assert.deepEqual(yield* service.listPage({ cursor: 99, limit: 2 }), {
         projects: [],
         nextCursor: null,
