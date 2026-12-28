@@ -34,7 +34,7 @@ The first time an outside agent connects, approve its sign-in page (via your T3 
 
 ## Available tools and limits
 
-Tools that act as a running Stego thread (`delegate_task`, `create_threads`, `request_secret`, `html_render`, `preview_*`, `device_*`, `stego_worktree_handoff`) only work for agents running **inside** Stego.
+Tools that act as a running Stego thread (`delegate_task`, `create_threads`, `request_secret`, `html_render`, `video_render`, `preview_*`, `device_*`, `stego_worktree_handoff`) only work for agents running **inside** Stego.
 
 - Use `stego_thread_launch` + `stego_thread_wait` / `stego_thread_read` to run and follow work.
 - Pass `projectId` or `threadId` explicitly (or `allProjects: true` on `stego_thread_list`).

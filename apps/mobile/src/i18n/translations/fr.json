@@ -6038,6 +6038,8 @@
       }
     ]
   ],
+  "d87897f5b690aada": "Travail sur une vidéo effectué",
+  "93d65919912be8f8": "Tentative de travail sur une vidéo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10378,6 +10380,20 @@
       }
     ]
   ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Travail sur une vidéo effectué",
+        "declined": "Refus de travailler sur une vidéo",
+        "failed": "Impossible de travailler sur une vidéo",
+        "inProgress": "Travail sur une vidéo",
+        "other": "Travail sur une vidéo",
+        "stopped": "Arrêt du travail sur une vidéo"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10830,6 +10846,7 @@
   "465f0a0a3fb6f95c": "Envoyer des pièces jointes",
   "80aef62df7099103": "Prévisualiser une page HTML",
   "8fb296dd82d099c5": "Dessiner une image",
+  "215d56fb6f516ab3": "Travailler sur une vidéo",
   "adc1435d48c7bf60": "Rendre une page HTML",
   "badd5d18a9ce67c5": "Envoyer un message",
   "97c920e64027b2bd": "Lister les bots de l’équipe",

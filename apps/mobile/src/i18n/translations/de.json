@@ -5993,6 +5993,8 @@
       }
     ]
   ],
+  "d87897f5b690aada": "An einem Video gearbeitet",
+  "93d65919912be8f8": "Arbeit an einem Video versucht",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10358,6 +10360,20 @@
       }
     ]
   ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "An einem Video gearbeitet",
+        "declined": "Arbeit an einem Video abgelehnt",
+        "failed": "Arbeit an einem Video fehlgeschlagen",
+        "inProgress": "Arbeitet an einem Video",
+        "other": "Arbeitet an einem Video",
+        "stopped": "Arbeit an einem Video abgebrochen"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10810,6 +10826,7 @@
   "465f0a0a3fb6f95c": "Anhänge senden",
   "80aef62df7099103": "Vorschau einer HTML-Seite anzeigen",
   "8fb296dd82d099c5": "Bild zeichnen",
+  "215d56fb6f516ab3": "An einem Video arbeiten",
   "adc1435d48c7bf60": "HTML-Seite rendern",
   "badd5d18a9ce67c5": "Nachricht senden",
   "97c920e64027b2bd": "Bots des Teams auflisten",

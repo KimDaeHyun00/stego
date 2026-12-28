@@ -6351,6 +6351,8 @@
       }
     ]
   ],
+  "d87897f5b690aada": "Pracowano nad filmem",
+  "93d65919912be8f8": "Próbowano pracować nad filmem",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -11145,6 +11147,20 @@
       }
     ]
   ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Pracowano nad filmem",
+        "declined": "Odrzucono pracę nad filmem",
+        "failed": "Praca nad filmem nie powiodła się",
+        "inProgress": "Praca nad filmem",
+        "other": "Praca nad filmem",
+        "stopped": "Zatrzymano pracę nad filmem"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -11597,6 +11613,7 @@
   "465f0a0a3fb6f95c": "Wyślij załączniki",
   "80aef62df7099103": "Wyświetl podgląd strony HTML",
   "8fb296dd82d099c5": "Narysuj obraz",
+  "215d56fb6f516ab3": "Pracuj nad filmem",
   "adc1435d48c7bf60": "Wyrenderuj stronę HTML",
   "badd5d18a9ce67c5": "Wyślij wiadomość",
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",

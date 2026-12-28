@@ -56,7 +56,7 @@ const MEASURE_CONCURRENCY = 3;
 const textEncoder = new TextEncoder();
 
 // Pages reach 25 MiB; use Node's encoder.
-const pageBody = (html: string) =>
+export const pageBody = (html: string) =>
   Buffer.from(Buffer.from(html, "utf8").toString("base64"), "latin1");
 
 const CdpMessage = Schema.fromJsonString(
@@ -79,13 +79,12 @@ const RemoteObject = Schema.Struct({
 const decodeConsoleApiCalled = Schema.decodeUnknownOption(
   Schema.Struct({ type: Schema.String, args: Schema.Array(RemoteObject) }),
 );
+export const ExceptionDetails = Schema.Struct({
+  text: Schema.String,
+  exception: Schema.optional(RemoteObject),
+});
 const decodeExceptionThrown = Schema.decodeUnknownOption(
-  Schema.Struct({
-    exceptionDetails: Schema.Struct({
-      text: Schema.String,
-      exception: Schema.optional(RemoteObject),
-    }),
-  }),
+  Schema.Struct({ exceptionDetails: ExceptionDetails }),
 );
 const decodeRequestPaused = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -160,15 +159,21 @@ const SETTLE_EXPRESSION =
 const MEASURE_EXPRESSION =
   "(() => { const root = document.documentElement; return root.scrollHeight > root.clientHeight ? root.scrollHeight : root.getBoundingClientRect().height; })()";
 
-const Ignored = Schema.Unknown;
+export const Ignored = Schema.Unknown;
 const Navigation = Schema.Struct({ errorText: Schema.optional(Schema.String) });
 const Measured = Schema.Struct({ result: Schema.Struct({ value: Schema.Finite }) });
 
 // Effect's spawner names the signal that ended a child only in its error message.
 const EXIT_SIGNAL = /signal: '(SIG[A-Z0-9]+)'/;
 
+/** A file of the page's own folder, or nothing when the page may not have it. */
+export type PageFiles = (
+  relativePath: string,
+) => Effect.Effect<{ readonly type: string; readonly bytes: Uint8Array } | undefined>;
+
 interface PageEvents {
   readonly mainFrameId: string;
+  readonly files: PageFiles | undefined;
   body: Uint8Array | undefined;
   loaded: Deferred.Deferred<void, BrowserFailure> | undefined;
   readonly consoleMessages: Array<ConsoleMessage>;
@@ -176,7 +181,7 @@ interface PageEvents {
 }
 
 // CDP pipe uses fd 3 in, fd 4 out and NUL-delimited JSON.
-const launchBrowser = Effect.fnUntraced(function* (input: {
+export const launchBrowser = Effect.fnUntraced(function* (input: {
   readonly executable: string;
   readonly noSandbox: boolean;
   readonly profileDirectory: string;
@@ -198,6 +203,8 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
           "--no-first-run",
           "--no-default-browser-check",
           "--disable-gpu",
+          // Else a picture that is loaded but not decoded yet is missing from the screenshot.
+          "--disable-checker-imaging",
           "--hide-scrollbars",
           "--mute-audio",
           "--block-new-web-contents",
@@ -265,10 +272,10 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     ).pipe(Effect.asVoid);
 
   // Queue shared body bytes between JSON halves to avoid copies across capture widths.
-  const fulfillPage = (sessionId: string, requestId: string, body: Uint8Array) =>
+  const fulfill = (sessionId: string, requestId: string, type: string, body: Uint8Array) =>
     Queue.offerAll(outgoing, [
       textEncoder.encode(
-        `{"id":${++nextId},"sessionId":${JSON.stringify(sessionId)},"method":"Fetch.fulfillRequest","params":{"requestId":${JSON.stringify(requestId)},"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],"body":"`,
+        `{"id":${++nextId},"sessionId":${JSON.stringify(sessionId)},"method":"Fetch.fulfillRequest","params":{"requestId":${JSON.stringify(requestId)},"responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"${type}"}],"body":"`,
       ),
       body,
       textEncoder.encode('"}}\0'),
@@ -303,7 +310,15 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       const body = page.body;
       const url = paused.request.url.split("#", 1)[0]!;
       if (url === PAGE_URL && body !== undefined) {
-        return yield* fulfillPage(sessionId, paused.requestId, body);
+        return yield* fulfill(sessionId, paused.requestId, "text/html; charset=utf-8", body);
+      }
+      const file =
+        page.files === undefined || !url.startsWith(`${PAGE_ORIGIN}/`)
+          ? undefined
+          : yield* page.files(url.slice(PAGE_ORIGIN.length + 1).split("?", 1)[0]!);
+      if (file !== undefined) {
+        const encoded = Buffer.from(Buffer.from(file.bytes).toString("base64"), "latin1");
+        return yield* fulfill(sessionId, paused.requestId, file.type, encoded);
       }
       // Subframes may show other sites covered by Local Network Access; the main frame stays on T3's page.
       const otherSiteFrame =
@@ -425,7 +440,12 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     Schema.Struct({ browserContextId: Schema.String }),
   );
 
-  const openPage = Effect.fnUntraced(function* (width: number, appearance: ThemeAppearance) {
+  const openPage = Effect.fnUntraced(function* (
+    width: number,
+    appearance: ThemeAppearance,
+    viewportHeight = VIEWPORT_HEIGHT,
+    files?: PageFiles,
+  ) {
     const { targetId } = yield* send(
       "Target.createTarget",
       { url: "about:blank", browserContextId },
@@ -439,6 +459,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     const events: PageEvents = {
       // A page target's id is its main frame's id.
       mainFrameId: targetId,
+      files,
       body: undefined,
       loaded: undefined,
       consoleMessages: [],
@@ -479,7 +500,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
     );
     yield* send(
       "Emulation.setDeviceMetricsOverride",
-      { width, height: VIEWPORT_HEIGHT, deviceScaleFactor: 1, mobile: false },
+      { width, height: viewportHeight, deviceScaleFactor: 1, mobile: false },
       Ignored,
       sessionId,
     );
@@ -541,7 +562,13 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
       Effect.ignore,
     );
 
-    return { load, screenshot, consoleMessages, close };
+    const command = <A>(
+      method: string,
+      params: Record<string, unknown>,
+      result: Schema.Decoder<A>,
+    ) => send(method, params, result, sessionId);
+
+    return { load, screenshot, consoleMessages, close, command };
   });
 
   // Each capture opens one page per browser, so this note belongs to that page alone.
@@ -556,7 +583,7 @@ const launchBrowser = Effect.fnUntraced(function* (input: {
   return { openPage, fakeIpNote };
 });
 
-const scratchDirectory = Effect.gen(function* () {
+export const scratchDirectory = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* Effect.acquireRelease(
     fileSystem.makeTempDirectory({ prefix: "t3-html-preview-" }),

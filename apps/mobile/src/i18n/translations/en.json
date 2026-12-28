@@ -5917,6 +5917,8 @@
       }
     ]
   ],
+  "d87897f5b690aada": "Worked on a video",
+  "93d65919912be8f8": "Tried to work on a video",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10168,6 +10170,20 @@
       }
     ]
   ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Worked on a video",
+        "declined": "Declined to work on a video",
+        "failed": "Failed to work on a video",
+        "inProgress": "Working on a video",
+        "other": "Working on a video",
+        "stopped": "Stopped working on a video"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10620,6 +10636,7 @@
   "465f0a0a3fb6f95c": "Send attachments",
   "80aef62df7099103": "Preview an HTML page",
   "8fb296dd82d099c5": "Draw a picture",
+  "215d56fb6f516ab3": "Work on a video",
   "adc1435d48c7bf60": "Render an HTML page",
   "badd5d18a9ce67c5": "Send a message",
   "97c920e64027b2bd": "List the team's bots",

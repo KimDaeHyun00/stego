@@ -1159,6 +1159,11 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    // One film takes several calls: the guide, previews, the file. Their number says nothing.
+    case "video-render": {
+      label = done ? resolve(msg("Worked on a video")) : resolve(msg("Tried to work on a video"));
+      break;
+    }
     case "send-to-user": {
       const count = selected.length;
       label = done

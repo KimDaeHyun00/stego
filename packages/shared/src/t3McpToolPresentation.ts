@@ -93,6 +93,7 @@ export type T3McpToolSummaryAction =
   | "html-preview"
   | "html-render"
   | "image-generate"
+  | "video-render"
   | "send-to-user"
   | "bots"
   | "bot-send"
@@ -497,6 +498,7 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
   image_generate: tool(["Draw", "Drawing", "Drew", "a picture"], "image-generate"),
+  video_render: tool(["Work", "Working", "Worked", "on a video"], "video-render"),
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   bot_list: tool(["List", "Listing", "Listed", "the team's bots"], "bots"),
   bot_send: tool(["Hand", "Handing", "Handed", "work to a bot"], "bot-send"),

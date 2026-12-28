@@ -37,6 +37,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeHtmlAttribute } from "../project/ProjectFaviconResolver.ts";
+import * as Film from "./film.ts";
 import * as HeadlessChrome from "./headlessChrome.ts";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
@@ -197,6 +198,12 @@ export interface HtmlPreview {
   readonly missingImages?: ReadonlyArray<string>;
 }
 
+export interface HtmlFilm extends Omit<Film.Film, "mp4"> {
+  /** The film's file, which a preview does not make. */
+  readonly file: { readonly id: string; readonly path: string } | undefined;
+  readonly missingImages: ReadonlyArray<string>;
+}
+
 export class HtmlRender extends Context.Service<
   HtmlRender,
   {
@@ -237,6 +244,32 @@ export class HtmlRender extends Context.Service<
       | PreviewBrowserHost.PreviewBrowserHostError
       | HeadlessChrome.HtmlRenderBrowserError
     >;
+    /** Turns a page that can be set to any second into an mp4 of the thread, or previews that. */
+    readonly film: (
+      input: HtmlRenderSource & {
+        readonly threadId: ThreadId;
+        readonly width: number;
+        readonly height: number;
+        readonly seconds: number;
+        readonly shown: { readonly from: number; readonly to: number };
+        readonly preview: boolean;
+        readonly localImages: boolean;
+      },
+    ) => Effect.Effect<
+      HtmlFilm,
+      | HtmlRenderFileError
+      | HtmlRenderFileTooLargeError
+      | HtmlRenderLocalImagesDeniedError
+      | HtmlRenderImageTooLargeError
+      | HtmlRenderPageTooLargeError
+      | HtmlRenderStoreError
+      | Film.FilmPageError
+      | PreviewBrowser.PreviewBrowserInstallError
+      | PreviewBrowser.PreviewBrowserInstallingError
+      | PreviewBrowser.PreviewBrowserUnsupportedError
+      | PreviewBrowserHost.PreviewBrowserHostError
+      | HeadlessChrome.HtmlRenderBrowserError
+    >;
   }
 >()("stego/htmlRender/HtmlRender") {}
 
@@ -250,6 +283,12 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   svg: "image/svg+xml",
   bmp: "image/bmp",
   ico: "image/x-icon",
+};
+const FONT_MIME_TYPES: Record<string, string> = {
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
 };
 const IMAGE_EXTENSIONS = Object.keys(IMAGE_MIME_TYPES).join("|");
 const ABSOLUTE_PATH = String.raw`(?:/(?!/)|[a-z]:[\\/])`;
@@ -330,6 +369,9 @@ const isImageBytes = (bytes: Uint8Array) => {
   }
   return hasSvgRoot(new TextDecoder().decode(bytes.subarray(0, 4096)));
 };
+
+const isFontBytes = (bytes: Uint8Array) =>
+  /^(?:wOF2|wOFF|OTTO|true|ttcf|\0\x01\0\0)$/.test(latin1(bytes, 0, 4));
 
 const after = (text: string, token: string, from: number) => {
   const at = text.indexOf(token, from);
@@ -468,6 +510,7 @@ const inlineLocalImages = Effect.fn("HtmlRender.inlineLocalImages")(function* (
   };
 });
 
+const isBrowserError = Schema.is(HeadlessChrome.HtmlRenderBrowserError);
 const MIN_PREVIEW_WIDTH = 240;
 const MAX_PREVIEW_WIDTH = 1_600;
 const MAX_CONCURRENT_BROWSERS = 2;
@@ -489,6 +532,8 @@ const make = Effect.gen(function* () {
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
   const browsers = yield* Semaphore.make(MAX_CONCURRENT_BROWSERS);
+  // A film takes a browser for minutes; the other one stays free for pages.
+  const films = yield* Semaphore.make(1);
   // Keep Chrome sandboxed unless explicitly disabled; root must opt out to run.
   const noSandbox = PreviewBrowserHost.sandboxDisabled(yield* HostProcess.Environment);
   // sudo resets the environment, so the command has to name this server's home.
@@ -497,25 +542,24 @@ const make = Effect.gen(function* () {
     config.baseDir,
   ]);
 
-  const launching = <A>(
+  const launching = <A, E>(
     executable: string,
-    run: (noSandbox: boolean) => Effect.Effect<A, HeadlessChrome.HtmlRenderBrowserError>,
+    run: (noSandbox: boolean) => Effect.Effect<A, E | HeadlessChrome.HtmlRenderBrowserError>,
   ) =>
     browsers.withPermits(1)(
       run(noSandbox).pipe(
-        Effect.catchTags({
-          HtmlRenderBrowserError: (error) =>
-            error.output === undefined
-              ? Effect.fail(error)
-              : PreviewBrowserHost.diagnoseLaunchFailure({
-                  executable,
-                  setupCommand,
-                  output: error.output,
-                }).pipe(
-                  Effect.provideContext(services),
-                  Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
-                ),
-        }),
+        Effect.catchIf(isBrowserError, (error) =>
+          error.output === undefined
+            ? Effect.fail(error)
+            : PreviewBrowserHost.diagnoseLaunchFailure({
+                executable,
+                setupCommand,
+                output: error.output,
+              }).pipe(
+                Effect.provideContext(services),
+                Effect.flatMap((hostError) => Effect.fail(hostError ?? error)),
+              ),
+        ),
       ),
     );
 
@@ -730,7 +774,80 @@ const make = Effect.gen(function* () {
     } satisfies HtmlPreview;
   });
 
-  return HtmlRender.of({ prepare, publish, preview });
+  // Only pictures and fonts, judged by their bytes: scripts of other sites run in the page too.
+  const filesBeside =
+    (pagePath: string): HeadlessChrome.PageFiles =>
+    (relativePath) =>
+      Effect.gen(function* () {
+        const folder = yield* fileSystem.realPath(path.dirname(pagePath));
+        const file = yield* fileSystem.realPath(
+          path.join(folder, safeDecodeURIComponent(relativePath)),
+        );
+        const extension = path.extname(file).slice(1).toLowerCase();
+        const type = IMAGE_MIME_TYPES[extension] ?? FONT_MIME_TYPES[extension];
+        if (
+          type === undefined ||
+          !file.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep) ||
+          (yield* isServerInternalPath(file)) ||
+          (yield* fileSystem.stat(file)).size > MAX_PAGE_BYTES
+        ) {
+          return undefined;
+        }
+        const bytes = yield* fileSystem.readFile(file);
+        return isImageBytes(bytes) || isFontBytes(bytes) ? { type, bytes } : undefined;
+      }).pipe(Effect.orElseSucceed(() => undefined));
+
+  const film = Effect.fn("HtmlRender.film")(function* (
+    input: HtmlRenderSource & {
+      readonly threadId: ThreadId;
+      readonly width: number;
+      readonly height: number;
+      readonly seconds: number;
+      readonly shown: { readonly from: number; readonly to: number };
+      readonly preview: boolean;
+      readonly localImages: boolean;
+    },
+  ) {
+    const source = yield* readSource(input);
+    const page = yield* inlineLocalImages(source, input.localImages).pipe(
+      Effect.provideContext(services),
+    );
+    const executable = yield* previewBrowser.executable;
+    const { mp4, ...shown } = yield* films.withPermits(1)(
+      launching(executable, (noSandbox) =>
+        Film.filmPage({
+          executable,
+          noSandbox,
+          html: page.html,
+          files: "path" in input && input.localImages ? filesBeside(input.path) : undefined,
+          width: input.width,
+          height: input.height,
+          seconds: input.seconds,
+          shown: input.shown,
+          preview: input.preview,
+        }).pipe(Effect.provideContext(services)),
+      ),
+    );
+    if (mp4 === undefined) return { ...shown, file: undefined, missingImages: page.missing };
+    const id = createAttachmentId(input.threadId, "mp4");
+    const filePath =
+      id === null
+        ? null
+        : resolveAttachmentRelativePath({
+            attachmentsDir: config.attachmentsDir,
+            relativePath: `${id}.mp4`,
+          });
+    if (id === null || filePath === null) {
+      return yield* new HtmlRenderStoreError({ cause: new Error("Invalid thread id.") });
+    }
+    yield* fileSystem.writeFile(filePath, mp4).pipe(
+      Effect.mapError((cause) => new HtmlRenderStoreError({ cause })),
+      Effect.onError(() => fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore)),
+    );
+    return { ...shown, file: { id, path: filePath }, missingImages: page.missing };
+  });
+
+  return HtmlRender.of({ prepare, publish, preview, film });
 });
 
 export const layer = Layer.effect(HtmlRender, make);
