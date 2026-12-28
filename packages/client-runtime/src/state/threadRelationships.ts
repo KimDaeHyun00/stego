@@ -82,19 +82,17 @@ export function deriveThreadRelationshipGraph(input: {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly projection: ThreadStructure | null;
 }): ThreadRelationshipGraph {
-  const threadsById = new Map<ThreadId, OrchestrationV2ThreadShell>();
+  const nodes = new Map<ThreadId, ThreadRelationshipNode>();
+  const threads: OrchestrationV2ThreadShell[] = [];
   for (const thread of input.threads) {
     // Callers order shells from most to least authoritative. In particular,
     // live shells precede archived snapshots, which may still contain a stale
     // copy during archive refresh.
-    if (!threadsById.has(thread.id)) {
-      threadsById.set(thread.id, thread);
+    if (!nodes.has(thread.id)) {
+      nodes.set(thread.id, { threadId: thread.id, thread, missing: false });
+      threads.push(thread);
     }
   }
-  const threads = [...threadsById.values()];
-  const nodes = new Map<ThreadId, ThreadRelationshipNode>(
-    threads.map((thread) => [thread.id, { threadId: thread.id, thread, missing: false }]),
-  );
   const edgesByKey = new Map<string, ThreadRelationshipEdge>();
   const ensureNode = (threadId: ThreadId) => {
     if (!nodes.has(threadId)) {
@@ -114,7 +112,7 @@ export function deriveThreadRelationshipGraph(input: {
 
   const selectedThread = input.projection?.thread;
   const lineageThreads =
-    selectedThread !== undefined && !threadsById.has(selectedThread.id)
+    selectedThread !== undefined && !nodes.has(selectedThread.id)
       ? [...threads, { ...selectedThread, activityRunStatus: null, status: null }]
       : threads;
   for (const thread of lineageThreads) {
@@ -135,7 +133,7 @@ export function deriveThreadRelationshipGraph(input: {
     const ownerThreadId = input.projection.thread.id;
     const latestByChildId = selectLatestSubagentsByChildThread(input.projection.subagents);
     for (const [childThreadId, subagent] of latestByChildId) {
-      const child = threadsById.get(childThreadId);
+      const child = nodes.get(childThreadId)?.thread;
       addEdge({
         sourceThreadId: ownerThreadId,
         targetThreadId: childThreadId,
