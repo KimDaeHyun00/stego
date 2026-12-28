@@ -119,6 +119,30 @@ describe("getRenderablePatch", () => {
     expect(getDiffLineStat(filtered.files)).toEqual({ additions, deletions });
   });
 
+  it("shifts a full replacement after hiding an earlier whitespace change", () => {
+    const patch = [
+      "diff --git a/example.ts b/example.ts",
+      "--- a/example.ts",
+      "+++ b/example.ts",
+      "@@ -1 +1 @@",
+      "-a b",
+      "+ab",
+      "@@ -8,2 +8,2 @@",
+      "-old",
+      "-other",
+      "+new",
+      "+replacement",
+    ].join("\n");
+    const shown = getRenderablePatch(patch, "pr");
+    const hidden = getRenderablePatch(patch, "pr", { ignoreWhitespace: true });
+    if (shown?.kind !== "files" || hidden?.kind !== "files") throw new Error("expected files");
+    const second = shown.files[0]!.hunks[1]!;
+    expect(hidden.files[0]!.hunks[1]).toEqual({
+      ...second,
+      unifiedLineStart: second.unifiedLineStart - 1,
+    });
+  });
+
   it("keeps a pure insertion where git placed it when hiding whitespace", () => {
     const patch = [
       "diff --git a/example.ts b/example.ts",
