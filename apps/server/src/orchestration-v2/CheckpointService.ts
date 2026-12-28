@@ -143,15 +143,26 @@ export const nestedScopePaths = Effect.fn("CheckpointService.nestedScopePaths")(
   );
   const nested = new Map<CheckpointScopeId, ReadonlyArray<string>>();
   for (const outer of resolved) {
-    const inside = resolved.flatMap((inner) => {
+    const inside: string[] = [];
+    // POSIX real paths are absolute and normalized. Windows needs drive and case handling.
+    const prefix = outer.cwd.endsWith("/") ? outer.cwd : `${outer.cwd}/`;
+    for (const inner of resolved) {
+      if (path.sep === "/") {
+        if (inner.cwd.length > prefix.length && inner.cwd.startsWith(prefix)) {
+          inside.push(inner.cwd.slice(prefix.length));
+        }
+        continue;
+      }
       const relative = path.relative(outer.cwd, inner.cwd);
-      return relative === "" ||
+      if (
+        relative === "" ||
         relative === ".." ||
         relative.startsWith(`..${path.sep}`) ||
         path.isAbsolute(relative)
-        ? []
-        : [relative.split(path.sep).join("/")];
-    });
+      )
+        continue;
+      inside.push(relative.split(path.sep).join("/"));
+    }
     if (inside.length === 0) continue;
     const submodules = new Set(
       WorkspaceFolders.parseGitmodulesPaths(

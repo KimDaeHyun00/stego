@@ -18,6 +18,8 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -496,4 +498,23 @@ it.effect("copies the baseline of a repository whose uncommitted work a turn lef
       ]);
     }).pipe(Effect.provide(layerTest));
   }),
+);
+
+it.effect("keeps only nested paths across siblings with a common prefix", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "stego-scopes-" });
+    const scopes = ["app", "app-copy", "app/child", "app/..data", "app/sub"].map((name, index) => ({
+      id: CheckpointScopeId.make(`checkpoint-scope:${index}`),
+      cwd: path.join(root, name),
+    }));
+    for (const scope of scopes) yield* fs.makeDirectory(scope.cwd, { recursive: true });
+    yield* fs.writeFileString(
+      path.join(root, "app", ".gitmodules"),
+      '[submodule "sub"]\n path = sub\n',
+    );
+    const nested = yield* CheckpointService.nestedScopePaths(scopes);
+    assert.deepStrictEqual([...nested], [[scopes[0]!.id, ["child", "..data"]]]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
