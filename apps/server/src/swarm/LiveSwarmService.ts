@@ -77,6 +77,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import type * as DocumentText from "../provider/DocumentText.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import {
   activityOf,
   freeFace,
@@ -496,6 +497,7 @@ const make = Effect.gen(function* () {
   const inputs = yield* BotTaskInputs.BotTaskInputStore;
   const projects = yield* ProjectService.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const workRules = yield* AppliedWorkRules.AppliedWorkRules;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
@@ -1333,9 +1335,13 @@ const make = Effect.gen(function* () {
       const swarmId = LiveSwarmId.make(`swarm-${key.slice(0, 24)}`);
       const known = (yield* store.list).find((swarm) => swarm.id === swarmId);
       if (known !== undefined) return LiveSwarmStore.publicSwarm(known);
-      const modelSelection = yield* resolveBotModelSelection(bot, projects, settings).pipe(
-        Effect.mapError((cause) => fail(cause.message, undefined, cause)),
-      );
+      const modelSelection = yield* resolveBotModelSelection(
+        bot,
+        projects,
+        settings,
+        workRules,
+        input.goal,
+      ).pipe(Effect.mapError((cause) => fail(cause.message, undefined, cause)));
       const now = yield* isoNow;
       // The files are copied for the swarm and written down with it, or not taken at all.
       yield* Effect.gen(function* () {
@@ -1695,9 +1701,13 @@ const make = Effect.gen(function* () {
           const modelSelection =
             request.modelSelection ??
             (mate !== undefined
-              ? yield* resolveBotModelSelection(mate, projects, settings).pipe(
-                  Effect.mapError((cause) => fail(cause.message, swarmId, cause)),
-                )
+              ? yield* resolveBotModelSelection(
+                  mate,
+                  projects,
+                  settings,
+                  workRules,
+                  request.brief,
+                ).pipe(Effect.mapError((cause) => fail(cause.message, swarmId, cause)))
               : lead.modelSelection);
           const count = mate === undefined ? (request.count ?? 1) : 1;
           const handles =

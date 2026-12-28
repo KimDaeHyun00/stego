@@ -10,7 +10,10 @@ import {
   ProviderDriverKind,
   type ScopedThreadRef,
   type ServerProvider,
+  type WorkRule,
 } from "@stego-dev/contracts";
+import { createModelSelection } from "@stego-dev/shared/model";
+import { resolveWorkRuleModel } from "@stego-dev/shared/workRules";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
@@ -38,6 +41,8 @@ export function useComposerProviderModel(
     readonly projectModelSelection: ModelSelection | null | undefined;
     readonly promptInjectionState: ReturnType<typeof getComposerPromptInjectionState>;
     readonly threadStarted: boolean;
+    /** The rules that may choose the model of a draft nobody chose one for. */
+    readonly workRules: ReadonlyArray<WorkRule>;
   },
 ) {
   const {
@@ -52,8 +57,9 @@ export function useComposerProviderModel(
     lockedProvider,
     lockedInstanceId,
     threadStarted,
+    workRules,
   } = input;
-  const draftModelState = useComposerDraftModelState(threadRef);
+  const storedDraft = useComposerDraftModelState(threadRef);
   const providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry> = providerInstanceEntriesFor(
     providerStatuses,
     settings,
@@ -63,32 +69,60 @@ export function useComposerProviderModel(
     pools: settings.providerPools,
     instanceEntries: providerInstanceEntries,
   });
-  const selection = resolveComposerProviderSelection({
-    entries: providerInstanceEntries,
-    candidateInstanceIds: [
-      draftModelSelectionApplies(draftModelState, threadStarted)
-        ? draftModelState.activeProvider
-        : null,
-      ...candidateInstanceIds,
-    ],
-    lockedProvider,
-    lockedInstanceId,
-  });
-  const selectedInstanceId =
-    selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;
-  const selectedProvider: ProviderDriverKind =
-    selection.selectedProviderEntry?.driverKind ?? selection.requestedDriverKind;
-  const modelState = deriveEffectiveComposerModelState({
-    draft: draftModelState,
-    threadStarted,
-    providers: providerStatuses,
-    selectedProvider,
-    selectedInstanceId,
-    requestedInstanceId: selection.requestedInstanceId,
-    threadModelSelection,
-    projectModelSelection,
-    settings,
-  });
+  const resolve = (draft: typeof storedDraft) => {
+    const selection = resolveComposerProviderSelection({
+      entries: providerInstanceEntries,
+      candidateInstanceIds: [
+        draftModelSelectionApplies(draft, threadStarted) ? draft.activeProvider : null,
+        ...candidateInstanceIds,
+      ],
+      lockedProvider,
+      lockedInstanceId,
+    });
+    const selectedInstanceId =
+      selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;
+    const selectedProvider: ProviderDriverKind =
+      selection.selectedProviderEntry?.driverKind ?? selection.requestedDriverKind;
+    const modelState = deriveEffectiveComposerModelState({
+      draft,
+      threadStarted,
+      providers: providerStatuses,
+      selectedProvider,
+      selectedInstanceId,
+      requestedInstanceId: selection.requestedInstanceId,
+      threadModelSelection,
+      projectModelSelection,
+      settings,
+    });
+    return { selection, selectedInstanceId, selectedProvider, modelState };
+  };
+  const unruled = resolve(storedDraft);
+  const ruled =
+    threadStarted || storedDraft.modelSelectionExplicit
+      ? null
+      : resolveWorkRuleModel({
+          rules: workRules,
+          surface: "code",
+          projectId: activeProjectId,
+          providers: providerStatuses,
+          base: createModelSelection(
+            unruled.selectedInstanceId,
+            unruled.modelState.selectedModel,
+            unruled.modelState.modelOptions?.[unruled.selectedInstanceId],
+            unruled.modelState.selectedPoolId,
+          ),
+        });
+  const { selection, selectedInstanceId, selectedProvider, modelState } =
+    ruled?.type === "ready"
+      ? resolve({
+          activeProvider: ruled.selection.instanceId,
+          modelSelectionByProvider: {
+            ...storedDraft.modelSelectionByProvider,
+            [ruled.selection.instanceId]: ruled.selection,
+          },
+          modelSelectionExplicit: true,
+        })
+      : unruled;
   const selectedProviderModels = selection.selectedProviderEntry?.models ?? NO_PROVIDER_MODELS;
   const composerProviderState = getComposerProviderState({
     provider: selectedProvider,
@@ -115,5 +149,6 @@ export function useComposerProviderModel(
     selectedChainId: modelState.selectedChainId,
     selectedChainHopIndex: modelState.selectedChainHopIndex,
     composerProviderState,
+    unmetRule: ruled?.type === "unavailable" ? ruled : null,
   };
 }

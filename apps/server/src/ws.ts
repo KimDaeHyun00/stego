@@ -169,6 +169,9 @@ import * as BotRoutineService from "./bots/BotRoutineService.ts";
 import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
 import * as LiveSwarmService from "./swarm/LiveSwarmService.ts";
 import * as LiveSwarmStore from "./swarm/LiveSwarmStore.ts";
+import * as WorkLinks from "./workRecord/WorkLinks.ts";
+import * as WorkLog from "./workRecord/WorkLog.ts";
+import * as WorkRules from "./workRules/WorkRules.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -2055,6 +2058,9 @@ export const layerWsRpc = (
       const botLookAround = yield* BotLookAroundService.BotLookAroundService;
       const swarms = yield* LiveSwarmService.LiveSwarmService;
       const swarmStore = yield* LiveSwarmStore.LiveSwarmStore;
+      const workLog = yield* WorkLog.WorkLog;
+      const workLinks = yield* WorkLinks.WorkLinks;
+      const workRules = yield* WorkRules.WorkRules;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
       // The service's messages are built from its own attributes, so they are safe to send.
@@ -3317,6 +3323,15 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "swarm.id": input.swarmId }).pipe(
             Effect.andThen(swarms.controlMember(input, "owner")),
           ),
+        [WS_METHODS.workLogSubscribe]: (input) => workLog.subscribe(input),
+        [WS_METHODS.workLinksList]: (input) => workLinks.list(input),
+        [WS_METHODS.workLinksUpdate]: (input) => workLinks.update(input),
+        [WS_METHODS.workRulesSubscribe]: (_input) => workRules.subscribe(),
+        [WS_METHODS.workRulesDecide]: (input) => workRules.decide(input),
+        [WS_METHODS.workRulesCreate]: (input) => workRules.create(input),
+        [WS_METHODS.workRulesUpdate]: (input) => workRules.update(input),
+        [WS_METHODS.workRulesDelete]: (input) => workRules.delete(input),
+        [WS_METHODS.workRulesAskAgain]: (input) => workRules.askAgain(input),
         [WS_METHODS.serverProbe]: (_input) =>
           Effect.map(DateTime.now, (now) => ({ serverTime: DateTime.formatIso(now) })),
         [WS_METHODS.serverGetConfig]: (_input) =>

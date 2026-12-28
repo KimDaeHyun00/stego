@@ -254,6 +254,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   botDelete: Schema.optionalKey(Schema.Boolean),
   /** Bots propose what they keep, and owners decide, undo and edit skills; older servers do neither. */
   botLearning: Schema.optionalKey(Schema.Boolean),
+  /** Answers `workLog.*`, `workLinks.*` and `workRules.*`, and follows a message's `intentCheck`. */
+  workRecord: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */
   wsAckWindow: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });

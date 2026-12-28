@@ -9,8 +9,8 @@ import {
   getProviderOptionCurrentLabel,
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
+  REASONING_EFFORT_OPTION_IDS,
 } from "@stego-dev/shared/model";
-import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 

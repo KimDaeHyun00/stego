@@ -5,6 +5,7 @@ type SidebarNavigationArea =
   | "bots"
   | "tasks"
   | "routines"
+  | "workRecord"
   | "usage"
   | "marketplace"
   | "settings";
@@ -16,6 +17,7 @@ export function useSidebarNavigationLabels(): Readonly<Record<SidebarNavigationA
     bots: gt({ context: "sidebar mode" })`Bots`,
     tasks: gt`Tasks`,
     routines: gt`Routines`,
+    workRecord: gt`Work record`,
     usage: gt`Usage`,
     marketplace: gt`Marketplace`,
     settings: gt`Settings`,

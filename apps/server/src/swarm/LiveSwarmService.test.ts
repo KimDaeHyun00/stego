@@ -36,6 +36,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import * as LiveSwarmService from "./LiveSwarmService.ts";
 import * as LiveSwarmStore from "./LiveSwarmStore.ts";
 
@@ -219,6 +220,7 @@ const makeEngine = Effect.gen(function* () {
       getById: () => Effect.succeedSome({ workspaceRoot: "/repo" } as never),
     }),
     Layer.mock(ServerSettings.ServerSettingsService)({}),
+    Layer.mock(AppliedWorkRules.AppliedWorkRules)({}),
     Layer.mock(ServerConfig.ServerConfig)({
       baseDir: "/stego",
       attachmentsDir: "/stego/attachments",

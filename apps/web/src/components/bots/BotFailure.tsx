@@ -1,4 +1,5 @@
-import type { BotTask } from "@stego-dev/contracts";
+import type { BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
@@ -13,6 +14,10 @@ type BotFailure = {
   readonly detail: string | null;
 };
 
+/** Whether it never started because no account here has the model a work rule asks for. */
+export const isUnmetRule = (task: BotTask) =>
+  task.failureDetail?.code === "work_rule_model_missing";
+
 /** Why a turn failed, as the bot would say it. */
 export function useBotFailureText(task: BotTask): BotFailure | null {
   const gt = useGT();
@@ -24,6 +29,12 @@ export function useBotFailureText(task: BotTask): BotFailure | null {
     return { text: gt`I couldn't write a usable plan, so I haven't started.`, detail: null };
   }
   const detail = failure.message;
+  if (isUnmetRule(task)) {
+    return {
+      text: gt`One of your work rules asks for a model that isn't available, so I haven't started.`,
+      detail,
+    };
+  }
   switch (failure.class) {
     case "usage_limit": {
       if (failure.resetAt == null) {
@@ -64,6 +75,22 @@ export function BotFailureText({ failure }: { readonly failure: BotFailure }) {
         </span>
       )}
     </>
+  );
+}
+
+/** The way out where a work rule asks for a model that is not there. */
+export function OpenWorkRulesButton({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const navigate = useNavigate();
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      onClick={() =>
+        void navigate({ to: "/settings/work-rules", search: { machine: environmentId } })
+      }
+    >
+      <T>Open work rules</T>
+    </Button>
   );
 }
 

@@ -531,6 +531,26 @@ import {
   BotUpdateInput,
 } from "./bot.ts";
 import {
+  WorkLinksListInput,
+  WorkLinksListResult,
+  WorkLinksUpdateInput,
+  WorkLinksUpdateResult,
+  WorkLogSnapshot,
+  WorkLogSubscribeInput,
+  WorkRecordError,
+} from "./workRecord.ts";
+import {
+  WorkRulesAskAgainInput,
+  WorkRulesCreateInput,
+  WorkRulesDecideInput,
+  WorkRulesDeleteInput,
+  WorkRulesError,
+  WorkRulesMutationResult,
+  WorkRulesSnapshot,
+  WorkRulesSubscribeInput,
+  WorkRulesUpdateInput,
+} from "./workRules.ts";
+import {
   LiveSwarmControlInput,
   LiveSwarmError,
   LiveSwarmFrame,
@@ -784,6 +804,16 @@ export const WS_METHODS = {
   botsSuggestionsStart: "bots.suggestions.start",
   botsSuggestionsDismiss: "bots.suggestions.dismiss",
   botsLookAroundRunNow: "bots.lookAround.runNow",
+
+  workLogSubscribe: "workLog.subscribe",
+  workLinksList: "workLinks.list",
+  workLinksUpdate: "workLinks.update",
+  workRulesSubscribe: "workRules.subscribe",
+  workRulesDecide: "workRules.decide",
+  workRulesCreate: "workRules.create",
+  workRulesUpdate: "workRules.update",
+  workRulesDelete: "workRules.delete",
+  workRulesAskAgain: "workRules.askAgain",
 
   swarmsSubscribe: "swarms.subscribe",
   swarmsWatch: "swarms.watch",
@@ -2947,6 +2977,62 @@ const WsBotsLookAroundRunNowRpc = Rpc.make(WS_METHODS.botsLookAroundRunNow, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsWorkLogSubscribeRpc = Rpc.make(WS_METHODS.workLogSubscribe, {
+  payload: WorkLogSubscribeInput,
+  success: WorkLogSnapshot,
+  error: Schema.Union([WorkRecordError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsWorkLinksListRpc = Rpc.make(WS_METHODS.workLinksList, {
+  payload: WorkLinksListInput,
+  success: WorkLinksListResult,
+  error: Schema.Union([WorkRecordError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkLinksUpdateRpc = Rpc.make(WS_METHODS.workLinksUpdate, {
+  payload: WorkLinksUpdateInput,
+  success: WorkLinksUpdateResult,
+  error: Schema.Union([WorkRecordError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkRulesSubscribeRpc = Rpc.make(WS_METHODS.workRulesSubscribe, {
+  payload: WorkRulesSubscribeInput,
+  success: WorkRulesSnapshot,
+  error: Schema.Union([WorkRulesError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsWorkRulesDecideRpc = Rpc.make(WS_METHODS.workRulesDecide, {
+  payload: WorkRulesDecideInput,
+  success: WorkRulesMutationResult,
+  error: Schema.Union([WorkRulesError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkRulesCreateRpc = Rpc.make(WS_METHODS.workRulesCreate, {
+  payload: WorkRulesCreateInput,
+  success: WorkRulesMutationResult,
+  error: Schema.Union([WorkRulesError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkRulesUpdateRpc = Rpc.make(WS_METHODS.workRulesUpdate, {
+  payload: WorkRulesUpdateInput,
+  success: WorkRulesMutationResult,
+  error: Schema.Union([WorkRulesError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkRulesDeleteRpc = Rpc.make(WS_METHODS.workRulesDelete, {
+  payload: WorkRulesDeleteInput,
+  success: WorkRulesMutationResult,
+  error: Schema.Union([WorkRulesError, EnvironmentAuthorizationError]),
+});
+
+const WsWorkRulesAskAgainRpc = Rpc.make(WS_METHODS.workRulesAskAgain, {
+  payload: WorkRulesAskAgainInput,
+  success: WorkRulesMutationResult,
+  error: Schema.Union([WorkRulesError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -3098,6 +3184,15 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsSuggestionsStartRpc,
   WsBotsSuggestionsDismissRpc,
   WsBotsLookAroundRunNowRpc,
+  WsWorkLogSubscribeRpc,
+  WsWorkLinksListRpc,
+  WsWorkLinksUpdateRpc,
+  WsWorkRulesSubscribeRpc,
+  WsWorkRulesDecideRpc,
+  WsWorkRulesCreateRpc,
+  WsWorkRulesUpdateRpc,
+  WsWorkRulesDeleteRpc,
+  WsWorkRulesAskAgainRpc,
   WsSwarmsSubscribeRpc,
   WsSwarmsWatchRpc,
   WsSwarmsStartRpc,

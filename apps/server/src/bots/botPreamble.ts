@@ -109,6 +109,8 @@ export interface BotPreambleInput extends BotHome {
   readonly swarmNote?: string;
   readonly reviewFeedbacks?: ReadonlyArray<BotPreambleReviewFeedback>;
   readonly guardrailNotes?: ReadonlyArray<BotPreambleGuardrailNote>;
+  /** The owner's standing work rules, and how far to check what they mean. */
+  readonly workNote?: string;
   /** Absent where nothing can be proposed: in a review. */
   readonly learning?: BotPreambleLearning;
 }
@@ -436,7 +438,7 @@ export function renderBotPreamble(input: BotPreambleInput): string {
 
 ${teamInstructions(input)}${learningInstructions(input)}${input.swarmNote === undefined ? "" : `\n\n${input.swarmNote}`}
 
-${input.task.kind === "chat" ? chatInstructions(input) : taskInstructions(input)}
+${input.task.kind === "chat" ? chatInstructions(input) : taskInstructions(input)}${input.workNote === undefined ? "" : `\n\n${input.workNote}`}
 
 ${CODING_RULES}${
     input.learning === undefined

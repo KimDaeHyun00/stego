@@ -18,6 +18,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "./chatAttachment.ts";
 import { OrchestrationV2ProviderFailure } from "./providerFailure.ts";
+import { IntentCheck } from "./intentCheck.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import {
@@ -642,6 +643,8 @@ export const BotTaskEnqueueInput = Schema.Struct({
   sourceChatTaskId: Schema.optionalKey(BotTaskId),
   /** Answers the open question of this exact waiting task; the queue keeps it one FIFO row. */
   replyToTaskId: Schema.optionalKey(BotTaskId),
+  /** Absent means the environment's `intentCheckMode`. */
+  intentCheck: Schema.optionalKey(IntentCheck),
 });
 export type BotTaskEnqueueInput = typeof BotTaskEnqueueInput.Type;
 
