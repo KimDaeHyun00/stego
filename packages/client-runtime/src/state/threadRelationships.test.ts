@@ -276,3 +276,35 @@ describe("web thread lineage ordering", () => {
     ]);
   });
 });
+
+it("keeps live lineage and status when the archive repeats a child", () => {
+  const parent = ThreadId.make("parent");
+  const child = ThreadId.make("child");
+  const stale = ThreadId.make("stale");
+  const live = {
+    id: child,
+    lineage: { parentThreadId: parent, relationshipToParent: "subagent" },
+    activityRunStatus: "running",
+  };
+  const graph = deriveThreadRelationshipGraph({
+    threads: [
+      live,
+      {
+        ...live,
+        activityRunStatus: "completed",
+        lineage: { ...live.lineage, parentThreadId: stale },
+      },
+    ] as never,
+    projection: {
+      thread: { id: parent, lineage: { parentThreadId: null } },
+      subagents: [{ childThreadId: child, status: "pending" }],
+      contextTransfers: [],
+    } as never,
+  });
+  expect([...graph.nodes.keys()]).toEqual([child, parent]);
+  expect(graph.nodes.get(child)?.thread).toBe(live);
+  expect(graph.nodes.get(parent)?.missing).toBe(true);
+  expect(graph.edges).toEqual([
+    { sourceThreadId: parent, targetThreadId: child, kind: "subagent", status: "running" },
+  ]);
+});
