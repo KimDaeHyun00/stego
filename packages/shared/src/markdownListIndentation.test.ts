@@ -6,7 +6,10 @@ import { type PluggableList, unified } from "unified";
 import { describe, expect, it } from "vite-plus/test";
 
 import { remarkCodexDirectives } from "./codexMarkdownDirectives.ts";
-import { remarkNormalizeListItemIndentation } from "./markdownListIndentation.ts";
+import {
+  expandIndentedCodeTabs,
+  remarkNormalizeListItemIndentation,
+} from "./markdownListIndentation.ts";
 
 const processor = unified()
   .use(remarkParse)
@@ -63,4 +66,19 @@ describe("remarkNormalizeListItemIndentation", () => {
 
     expect(html).toContain('<pre><code class="language-ts">const value = 1;');
   });
+});
+
+it.each(["\n", "\r", "\r\n"])("measures tabs only from the current line after %j", (breakText) => {
+  const before = "older line" + breakText;
+  for (const [prefix, spaces] of [
+    ["", 2],
+    ["😀", 1],
+    ["\t", 2],
+    ["  ", 4],
+  ] as const) {
+    const source = before + prefix + "-     \titem";
+    expect(expandIndentedCodeTabs("\titem", source, before.length + prefix.length)).toBe(
+      " ".repeat(spaces) + "item",
+    );
+  }
 });
