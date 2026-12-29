@@ -2568,8 +2568,7 @@ const checkQueueAndStopReads = (type: "thread.stop" | "run.interrupt") =>
             (detail.includes("TEMP B-TREE FOR GROUP BY") && query.includes("json_each")) ||
             (/^SEARCH .*(node|turn_item).* \(thread_id=\?\)$/.test(detail) &&
               !detail.includes("USING COVERING INDEX") &&
-              // Partial index holding only failed errors, or the full message-ordering pass.
-              !detail.includes("failed_error_idx") &&
+              // The full message-ordering pass.
               !(detail.includes("message_ordinal_idx") && !query.includes("json_each"))) ||
             // Every active run in the environment, not only this thread's.
             /^SEARCH .*runs.* \(status=\?\)$/.test(detail) ||

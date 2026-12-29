@@ -1006,10 +1006,10 @@ it.effect("command reads narrow records and prompts without compaction", () =>
     for (const [ordinal, status, endedAt, fresh] of [
       [2, "queued", null],
       // A fresh-context run starts its own conversation, so its prompt is read for the schedule check.
-      [3, "completed", undefined, true],
+      [3, "failed", undefined, true],
       // A held queue ran this old run after the compactions.
       [4, "completed", at(11.5)],
-      [5, "completed"],
+      [5, "failed"],
       [6, "completed"],
       [7, "completed"],
       [8, "completed"],
@@ -1186,12 +1186,15 @@ it.effect("command reads narrow records and prompts without compaction", () =>
             providerTurns: ordinals(records.providerTurns.map((turn) => turn.runAttemptId)),
             messages: ordinals(records.messages.map((message) => message.runId)),
             turnItems: ordinals(records.turnItems.map((row) => row.runId)),
+            errors: ordinals(
+              records.turnItems.flatMap((row) => (row.type === "error" ? [row.runId] : [])),
+            ),
           })),
         );
     const all = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-    // Every run is read. Turn items are the failed errors of every run, and the prompts of the
-    // recent runs, of the fresh-context run 3 and of the run a model switch is measured from.
-    // Run 1, the helper's, holds only a command item.
+    // Every run is read. Turn items are the errors of the last failed run and of named ones, and
+    // the prompts of the recent runs, of the fresh-context run 3 and of the run a model switch is
+    // measured from. Run 1, the helper's, holds only a command item.
     const expected = (
       recent: ReadonlyArray<number>,
       prompts: ReadonlyArray<number> = [...recent, 3],
@@ -1202,30 +1205,33 @@ it.effect("command reads narrow records and prompts without compaction", () =>
       providerTurns: recent,
       messages: recent,
       turnItems: [...new Set([5, ...prompts])].toSorted((a, b) => a - b),
+      errors: recent.includes(3) ? [3, 5] : [5],
     });
 
-    // Run 5 failed, and nothing is compacted yet, so the whole history is current.
-    yield* store.apply({
-      id: EventId.make("event:compacted:error-5"),
-      type: "turn-item.updated",
-      threadId,
-      runId: runId(5),
-      nodeId: rootNodeId(5),
-      driver,
-      occurredAt: at(5),
-      payload: {
-        ...item(5, 52, "failed"),
-        id: TurnItemId.make("item:compacted:error-5"),
-        type: "error",
-        failure: {
-          class: "usage_limit",
-          message: "Plan limit reached.",
-          resetAt: "2099-01-01T00:00:00.000Z",
-          code: "usageLimitExceeded",
-          retryable: null,
+    // Runs 3 and 5 failed, and nothing is compacted yet, so the whole history is current.
+    for (const ordinal of [3, 5]) {
+      yield* store.apply({
+        id: EventId.make(`event:compacted:error-${ordinal}`),
+        type: "turn-item.updated",
+        threadId,
+        runId: runId(ordinal),
+        nodeId: rootNodeId(ordinal),
+        driver,
+        occurredAt: at(ordinal),
+        payload: {
+          ...item(ordinal, ordinal * 10 + 2, "failed"),
+          id: TurnItemId.make(`item:compacted:error-${ordinal}`),
+          type: "error",
+          failure: {
+            class: "usage_limit",
+            message: "Plan limit reached.",
+            resetAt: "2099-01-01T00:00:00.000Z",
+            code: "usageLimitExceeded",
+            retryable: null,
+          },
         },
-      },
-    });
+      });
+    }
     // With no compaction, only live, queued, latest, latest-executed and named runs are read for
     // attempts, nodes, provider turns, messages and prompts.
     const trace = traceSqlStatements();
@@ -1462,7 +1468,6 @@ it.effect("command reads narrow records and prompts without compaction", () =>
       movedQueue,
       endedRun,
       { ...storedRuns.find((run) => run.id === runId(4))!, completedAt: at(17) },
-      { ...storedRuns.find((run) => run.id === runId(5))!, status: "failed" as const },
       {
         ...storedRuns.find((run) => run.id === runId(8))!,
         startedAt: at(14.1),
@@ -1493,6 +1498,16 @@ it.effect("command reads narrow records and prompts without compaction", () =>
       storedRuns.filter((run) => changed.some((entry) => entry.id === run.id)),
       "restore",
     );
+
+    // Each provider instance's last failure can still hold that instance's queued messages.
+    const failedRun = storedRuns.find((run) => run.id === runId(3))!;
+    const otherInstanceId = ProviderInstanceId.make("codex-other");
+    yield* updatePlanningFixtures(
+      [{ ...failedRun, providerInstanceId: otherInstanceId }],
+      "other-instance",
+    );
+    assert.deepEqual((yield* read()).errors, [3, 5]);
+    yield* updatePlanningFixtures([failedRun], "same-instance");
 
     // A prompt that clients do not show cannot anchor a model switch. With the recent ones, and
     // run 4's, folded into async answers, the switch is measured from run 10, so its prompt is

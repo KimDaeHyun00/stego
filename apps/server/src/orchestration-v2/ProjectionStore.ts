@@ -555,7 +555,8 @@ export interface ProjectionRecordFilter {
   readonly omitSettledSubagentRecords?: boolean;
   /**
    * Narrows attempts, nodes, messages, provider turns and prompts to live, queued, latest,
-   * latest-executed, named and `keepMessageId` runs. Failed errors stay whole.
+   * latest-executed, named and `keepMessageId` runs. Failed errors are also kept for the thread's
+   * newest failed run and for the last one of each provider instance.
    * `turnItemTypes` does not apply unless another run/item filter is present or `runs` is omitted.
    */
   readonly recentCommandRuns?: {
@@ -4643,20 +4644,30 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     );
 
     /**
-     * What a command reads of prompts and errors: the failed errors of every run, and the prompts
-     * of the recent runs, of fresh-context runs, and of the newest runs back to the one
-     * `modelSwitchSince` measures from. That one can be older than the recent runs.
+     * What a command reads of prompts and errors: the failed errors of the runs whose failure it
+     * can judge, and the prompts of the recent runs, of fresh-context runs, and of the newest runs
+     * back to the one `modelSwitchSince` measures from. That one can be older than the recent runs.
      */
     const commandTurnItems = Effect.fn("ProjectionStore.commandTurnItems")(function* (
       threadId: ThreadId,
       runs: ReadonlyArray<OrchestrationV2Run>,
       recentRunIds: ReadonlyArray<RunId>,
     ) {
+      // `latestRootProviderFailure` asks only about a failed run: one the command names, the
+      // thread's newest, or the last on one provider instance. A thread that kept failing holds
+      // thousands of older errors.
+      const failedRuns = runs.filter((run) => run.status === "failed");
+      const judged = new Set<string>(recentRunIds);
+      for (const run of failedRuns.slice(-1)) judged.add(run.id);
+      for (const own of Map.groupBy(failedRuns, (run) => run.providerInstanceId).values()) {
+        judged.add(own.reduce((last, run) => (runRanAfter(run, last) ? run : last)).id);
+      }
       const errors = yield* sql<PayloadRow>`
         SELECT payload_json
         FROM orchestration_v2_projection_turn_items
           INDEXED BY orchestration_v2_projection_turn_items_failed_error_idx
         WHERE thread_id = ${threadId} AND type = 'error' AND status = 'failed'
+          AND run_id IN (SELECT value FROM json_each(${encodeIdList([...judged])}))
       `.pipe(Effect.flatMap(decodeRows(decodeTurnItemPayload, threadId)));
       const read = new Set<string>(recentRunIds);
       for (const run of runs) if (run.freshContext === true) read.add(run.id);
