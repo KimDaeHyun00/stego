@@ -44,6 +44,73 @@ function remember(key: string, entry: Rendered) {
   }
 }
 
+// The markdown each `[label](destination)` link was written as, for copying. Kept here so that a link
+// need not follow the message's text, which changes with every streamed update.
+const linkSources = new WeakMap<Element, string>();
+
+export function authoredMarkdownLinkSource(node: Element | undefined): string | undefined {
+  return node && linkSources.get(node);
+}
+
+// A slice keeps the string it was cut from alive. Reused nodes outlive their parse, so without a
+// copy a long reply would hold the HTML of every streamed update.
+const detached = (value: string) => ` ${value}`.slice(1);
+
+function recordLinkSource(node: Element, text: string) {
+  const start = node.position?.start.offset;
+  const end = node.position?.end.offset;
+  if (start === undefined || end === undefined) return;
+  const source = text.slice(start, end);
+  if (source.startsWith("[") && source.includes("](")) linkSources.set(node, detached(source));
+}
+
+function detachStrings(node: Nodes) {
+  if (node.type === "text") node.value = detached(node.value);
+  if (node.type !== "element") return;
+  const { properties } = node;
+  for (const key in properties) {
+    const value = properties[key];
+    if (typeof value === "string") properties[key] = detached(value);
+    else if (Array.isArray(value)) {
+      properties[key] = value.map((item) => (typeof item === "string" ? detached(item) : item));
+    }
+  }
+}
+
+/** Equality for hast's plain data, without the `children` of the two nodes themselves. */
+function sameNodeData(left: unknown, right: unknown, isNode = false): boolean {
+  if (left === right) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  for (const key in leftRecord) {
+    if (isNode && key === "children") continue;
+    if (!sameNodeData(leftRecord[key], rightRecord[key])) return false;
+  }
+  for (const key in rightRecord) {
+    if (rightRecord[key] !== undefined && !Object.hasOwn(leftRecord, key)) return false;
+  }
+  return Array.isArray(left) === Array.isArray(right);
+}
+
+/** Puts the nodes `next` shares with `previous` into `next`. Returns whether the two are equal. */
+function reuseNodes(previous: Nodes | undefined, next: Nodes): boolean {
+  let same = previous !== undefined && sameNodeData(previous, next, true);
+  if ("children" in next) {
+    const known: Nodes[] = previous && "children" in previous ? previous.children : [];
+    const children: Nodes[] = next.children;
+    same &&= known.length === children.length;
+    for (let index = 0; index < children.length; index += 1) {
+      if (reuseNodes(known[index], children[index]!)) children[index] = known[index]!;
+      else same = false;
+    }
+  }
+  if (!same) detachStrings(next);
+  return same;
+}
+
 /** Renders markdown with Words, keeping one parse cache per option set. */
 export function createMarkdownRenderer({
   markdown,
@@ -51,12 +118,16 @@ export function createMarkdownRenderer({
   urlTransform,
 }: MarkdownRendererOptions) {
   const keyPrefix = `${nextRendererId++}\u0000`;
+  // The streamed parses on screen, with their text. A list, or a reply whose syntax spans blocks, is
+  // parsed whole on each update; nodes that keep their identity let React skip what is drawn already.
+  const streamed = new Map<Rendered, string>();
 
   // URL attributes, as react-markdown transformed them.
-  const prepare = (node: Nodes) => {
+  const prepare = (node: Nodes, text: string) => {
     if (!("children" in node)) return;
     for (const child of node.children) {
       if (child.type !== "element") continue;
+      if (child.tagName === "a") recordLinkSource(child, text);
       const { properties } = child;
       for (const key in properties) {
         if (!Object.hasOwn(urlAttributes, key)) continue;
@@ -65,7 +136,7 @@ export function createMarkdownRenderer({
           properties[key] = urlTransform(String(properties[key] || ""), key, child);
         }
       }
-      prepare(child);
+      prepare(child, text);
     }
   };
 
@@ -78,9 +149,19 @@ export function createMarkdownRenderer({
       rendered.set(key, cached);
       return cached;
     }
+    let previous: Rendered | undefined;
+    let shared = 0;
+    for (const [entry, shown] of streamed) {
+      if (shown === text) return entry;
+      if (shown.length > shared && text.startsWith(shown)) {
+        previous = entry;
+        shared = shown.length;
+      }
+    }
     const tree = wordsHast(text, markdown);
     addSpeechOffsets(tree);
-    prepare(tree);
+    prepare(tree, text);
+    if (previous !== undefined) reuseNodes(previous.tree, tree);
     return { tree };
   };
 
@@ -100,6 +181,13 @@ export function createMarkdownRenderer({
     remember(text: string, entry: Rendered) {
       const key = keyPrefix + text;
       if (!rendered.has(key)) remember(key, entry);
+    },
+    /** Lets the parse of a longer `text` reuse the nodes of this one, until `release`. */
+    retain(text: string, entry: Rendered) {
+      streamed.set(entry, text);
+    },
+    release(entry: Rendered) {
+      streamed.delete(entry);
     },
   };
 }
