@@ -39,7 +39,7 @@ Add a second Claude instance in **Settings → Providers** (or **Add Claude acco
 
 - **Steering**: Steered messages wait until Claude finishes its active tool calls, then enter the same turn (or queue for the next turn if Claude exits or drops them).
 - **Usage limits**: Mid-turn limit hits display the window and reset time and end the turn. By default the work goes on with another account that has room, see [When an account is used up](./usage.md#when-an-account-is-used-up).
-- **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
+- **Task lists**: Claude's task list [stands beside the chat](./work-record.md#tasks-beside-the-chat) on web and desktop. Claude Code leaves the list out for newer models, so Stego asks for it. To leave it out again, set `CLAUDE_CODE_ENABLE_TODO_TOOLS=0` in the instance's **Environment → Variables**.
 - **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
 
 ## Skills and MCP sign-in
