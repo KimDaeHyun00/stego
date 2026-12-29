@@ -71,19 +71,24 @@ describe("VcsDriverRegistry", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const repoDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vcs-registry-" });
+      const cwd = path.join(repoDir, "packages", "app");
+      yield* fs.makeDirectory(cwd, { recursive: true });
       const calls: string[] = [];
 
       yield* Effect.gen(function* () {
         const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
-        assert.equal(yield* registry.detect({ cwd: repoDir }), null);
+        assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(yield* registry.detect({ cwd }), null);
+        // While the folder stays plain, the disk answers instead of Git.
+        assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 1);
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
 
         assert.equal(
-          (yield* registry.detect({ cwd: repoDir, requestedKind: "git" }))?.repository.rootPath,
+          (yield* registry.detect({ cwd, requestedKind: "git" }))?.repository.rootPath,
           repoDir,
         );
-        assert.equal((yield* registry.resolve({ cwd: repoDir })).repository.rootPath, repoDir);
+        assert.equal((yield* registry.resolve({ cwd })).repository.rootPath, repoDir);
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 2);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

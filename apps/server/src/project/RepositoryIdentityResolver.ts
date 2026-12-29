@@ -17,6 +17,7 @@ import * as Path from "effect/Path";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { hasNoGitDirectory } from "../vcs/gitDiscovery.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
 
@@ -288,30 +289,6 @@ const statStamp = (fileSystem: FileSystem.FileSystem, target: string) =>
     Effect.orElseSucceed(() => undefined),
   );
 
-// Git finds a worktree by its .git entry and, before 2.38, any Git directory by its HEAD, here or in
-// a parent. Reading a link fails with NotFound only when there is no entry at all, so a dangling
-// symlink counts as one. Every other outcome leaves the answer to Git.
-const hasNoGitDirectory = Effect.fn("RepositoryIdentityResolver.hasNoGitDirectory")(
-  function* (cwd: string) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    let folder = yield* fileSystem.realPath(cwd);
-    while (true) {
-      for (const entry of [".git", "HEAD"]) {
-        const isMissing = yield* fileSystem.readLink(path.join(folder, entry)).pipe(
-          Effect.as(false),
-          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(true)),
-        );
-        if (!isMissing) return false;
-      }
-      const parent = path.dirname(folder);
-      if (parent === folder) return true;
-      folder = parent;
-    }
-  },
-  Effect.orElseSucceed(() => false),
-);
-
 const resolveRepositoryIdentityCacheKey = Effect.fn("RepositoryIdentityResolver.resolveCacheKey")(
   function* (cwd: string, hadNoRepository: boolean) {
     const processRunner = yield* ProcessRunner.ProcessRunner;
@@ -328,7 +305,7 @@ const resolveRepositoryIdentityCacheKey = Effect.fn("RepositoryIdentityResolver.
     if (!isFolder) return null;
 
     // Only a folder Git already found nothing in pays for this walk instead of a Git process.
-    if (hadNoRepository && (yield* hasNoGitDirectory(cwd))) return null;
+    if (hadNoRepository && (yield* hasNoGitDirectory(fileSystem, path, cwd))) return null;
 
     // git is always a real executable; cmd shell mode would split spaced paths on re-tokenization.
     const topLevelResult = yield* processRunner
