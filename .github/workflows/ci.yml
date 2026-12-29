@@ -288,11 +288,21 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    name: Test
+    name: ${{ matrix.suite }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # One runner needs 10-12 minutes for every package, twice as long as any other job. A
+    # change to client-runtime, or to what it builds on, selects most of them, the mobile
+    # app included, so those runs get three runners. Smaller changes keep one.
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: >-
+          ${{ fromJSON((needs.changes.outputs.test_packages == '' ||
+            contains(format(' {0} ', needs.changes.outputs.test_packages), ' @stego-dev/client-runtime '))
+            && '["Test", "Test Packages", "Test Mobile"]' || '["Test"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -304,10 +314,12 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - uses: ./.github/actions/setup-apt-mirrors
+        if: matrix.suite == 'Test'
 
       # The desktop tests compile the browser secret helper. The install runs in
       # the background while Vite+ installs; the step before the tests waits for it.
       - name: Start installing browser secret helper build libraries
+        if: matrix.suite == 'Test'
         run: |
           # Fetch only the indexes these main and universe packages need. The full set is ~42 MB,
           # which a slow mirror can stretch past the wait below.
@@ -330,21 +342,26 @@ jobs:
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
       - name: Cache Electron download
+        if: matrix.suite == 'Test'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/electron
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
 
       - name: Ensure Electron runtime is installed
+        if: matrix.suite == 'Test'
         run: vp run --filter @stego-dev/desktop ensure:electron
 
       - name: Test preview artifact validation
+        if: matrix.suite == 'Test'
         run: python3 -B .github/scripts/stage-preview-bundle.test.py
 
       - name: Test release checks
+        if: matrix.suite == 'Test'
         run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
 
       - name: Finish installing browser secret helper build libraries
+        if: matrix.suite == 'Test'
         timeout-minutes: 5
         run: |
           # Give up before the step timeout so a stuck install still prints its log.
@@ -356,6 +373,7 @@ jobs:
       # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
         env:
+          SUITE: ${{ strategy.job-total > 1 && matrix.suite || 'all' }}
           TEST_PACKAGES: ${{ needs.changes.outputs.test_packages }}
           STEGO_CLIENT_WIRE_BENCHMARK_REPORT_PATH: ${{ runner.temp }}/stego-client-wire-benchmark.md
           STEGO_CLIENT_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/client-wire-benchmark.json
@@ -366,6 +384,16 @@ jobs:
             filters=()
             for package in $TEST_PACKAGES; do filters+=(--filter "$package"); done
           fi
+          # Each suite leaves out only what another one runs, so no package can fall between them.
+          case "$SUITE" in
+            'Test') filters+=(--filter '!./packages/**' --filter '!@stego-dev/mobile') ;;
+            'Test Packages')
+              for dir in './apps/**' './infra/**' ./evals ./oxlint-plugin-stego ./scripts; do
+                filters+=(--filter "!$dir")
+              done
+              ;;
+            'Test Mobile') filters=(--filter @stego-dev/mobile) ;;
+          esac
           # The runner's trace writer can crash on surrogate pairs in test output.
           vp run --parallel --concurrency-limit 4 "${filters[@]}" test 2>&1 | python3 -u -c '
           import sys
