@@ -7155,30 +7155,86 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
               consumedAt: null,
             },
           });
+        const providerThreadId = (id: string) =>
+          ProviderThreadId.make(`provider-thread:turn-start-commands:${id}`);
+        for (const [id, nativeId] of [
+          ["own", "native"],
+          ["same-session", "native"],
+          ["other", "other"],
+        ] as const) {
+          yield* projectionStore.apply({
+            id: EventId.make(`event:turn-start-commands:provider-thread:${id}`),
+            type: "provider-thread.updated",
+            threadId,
+            occurredAt: created,
+            payload: {
+              id: providerThreadId(id),
+              appThreadId: threadId,
+              driver,
+              providerInstanceId,
+              providerSessionId: null,
+              ownerNodeId: null,
+              nativeThreadRef: { driver, nativeId, strength: "strong" },
+              nativeConversationHeadRef: null,
+              lastRunOrdinal: null,
+              handoffIds: [],
+              forkedFrom: null,
+              status: "idle",
+              firstRunOrdinal: 1,
+              createdAt: created,
+              updatedAt: created,
+            },
+          });
+        }
+        const run = (yield* projectionStore.getRun(threadId, runId))!;
+        yield* projectionStore.apply({
+          id: EventId.make("event:turn-start-commands:run"),
+          type: "run.updated",
+          threadId,
+          runId,
+          occurredAt: created,
+          payload: { ...run, providerThreadId: providerThreadId("own") },
+        });
+        const earlierRunId = RunId.make("run:turn-start-commands:earlier");
+        for (const [id, to, targetRunId, strategy] of [
+          ["own", "own", earlierRunId, "delta_since_target_last_seen"],
+          ["same-session", "same-session", earlierRunId, "delta_since_target_last_seen"],
+          ["elsewhere", "other", earlierRunId, "delta_since_target_last_seen"],
+          ["side-chat", "other", earlierRunId, "manual_context"],
+          ["referenced", "other", runId, "full_thread_summary"],
+        ] as const) {
+          yield* projectionStore.apply({
+            id: EventId.make(`event:turn-start-commands:handoff:${id}`),
+            type: "context-handoff.updated",
+            threadId,
+            occurredAt: created,
+            payload: {
+              id: ContextHandoffId.make(id),
+              transferId: ContextTransferId.make(`transfer:turn-start-commands:${id}`),
+              threadId,
+              targetRunId,
+              fromProviderThreadIds: [],
+              toProviderThreadId: providerThreadId(to),
+              coveredRunOrdinals: { from: 1, to: 1 },
+              strategy,
+              status: "ready",
+              summaryMessageId: null,
+              summaryText: "Summary",
+              createdByProviderInstanceId: providerInstanceId,
+              createdAt: created,
+              updatedAt: created,
+            },
+          });
+        }
+        const readHandoffs = projectionStore
+          .getTurnStartContext(threadId, runId)
+          .pipe(Effect.map((context) => context.contextHandoffs.map((handoff) => handoff.id)));
+        // One delivered to another account is history the start never uses.
+        assert.deepEqual(yield* readHandoffs, ["own", "same-session", "side-chat", "referenced"]);
         yield* transfer("transfer:turn-start-commands:fork", "fork");
         yield* transfer("transfer:turn-start-commands:referenced", "merge_back");
-        yield* projectionStore.apply({
-          id: EventId.make("event:turn-start-commands:handoff"),
-          type: "context-handoff.updated",
-          threadId,
-          occurredAt: created,
-          payload: {
-            id: ContextHandoffId.make("handoff:turn-start-commands"),
-            transferId: ContextTransferId.make("transfer:turn-start-commands:referenced"),
-            threadId,
-            targetRunId: runId,
-            fromProviderThreadIds: [],
-            toProviderThreadId: ProviderThreadId.make("provider-thread:turn-start-commands"),
-            coveredRunOrdinals: { from: 1, to: 1 },
-            strategy: "full_thread_summary",
-            status: "ready",
-            summaryMessageId: null,
-            summaryText: "Summary",
-            createdByProviderInstanceId: providerInstanceId,
-            createdAt: created,
-            updatedAt: created,
-          },
-        });
+        // A fork can need its source's history again, whichever account took it.
+        assert.include(yield* readHandoffs, ContextHandoffId.make("elsewhere"));
         const nativeId = NodeId.make("subagent:turn-start-commands:native");
         yield* projectionStore.apply({
           id: EventId.make("event:turn-start-commands:native"),

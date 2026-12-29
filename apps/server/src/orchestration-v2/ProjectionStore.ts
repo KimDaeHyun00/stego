@@ -6782,18 +6782,39 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               SELECT payload_json FROM orchestration_v2_projection_checkpoint_scopes
               WHERE thread_id = ${threadId} AND scope_id IN ${sql.in(nodes.flatMap((node) => (node.checkpointScopeId === null ? [] : [node.checkpointScopeId])))} ORDER BY ordinal_within_parent ASC, scope_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeCheckpointScopePayload, threadId)));
+            const run = runs.find((source) => source.id === runId);
+            const nativeThreadId = providerThreads.find(
+              (source) => source.id === run?.providerThreadId,
+            )?.nativeThreadRef?.nativeId;
+            const runProviderThreadIds = providerThreads.flatMap((source) =>
+              source.id === run?.providerThreadId ||
+              (nativeThreadId != null && source.nativeThreadRef?.nativeId === nativeThreadId)
+                ? [source.id]
+                : [],
+            );
+            // A start uses the handoffs to its own provider thread, those made for this run and
+            // history from another thread (a side chat, an import, a fork's source). The rest went
+            // to other accounts: a thread that keeps changing them holds one full copy per change.
             const contextHandoffs = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_context_handoffs
-              WHERE thread_id = ${threadId} ORDER BY rowid ASC
+              WHERE thread_id = ${threadId}
+                AND (
+                  to_provider_thread_id IN (SELECT value FROM json_each(${encodeIdList(runProviderThreadIds)}))
+                  OR target_run_id = ${runId}
+                  OR strategy = 'manual_context'
+                  OR EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_context_transfers
+                    WHERE target_thread_id = ${threadId} AND type = 'fork'
+                  )
+                )
+              ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextHandoffPayload, threadId)));
-            // The fork into this thread and the transfers its handoffs came from, not the thousands of delegated results.
+            const transferIds = contextHandoffs.flatMap((handoff) => handoff.transferId ?? []);
+            // The fork into this thread and the transfers those handoffs came from, not the thousands of delegated results.
             const contextTransfers = yield* sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_context_transfers
               WHERE (target_thread_id = ${threadId} AND type = 'fork')
-                OR context_transfer_id IN (
-                  SELECT json_extract(payload_json, '$.transferId')
-                  FROM orchestration_v2_projection_context_handoffs WHERE thread_id = ${threadId}
-                )
+                OR context_transfer_id IN (SELECT value FROM json_each(${encodeIdList(transferIds)}))
               ORDER BY rowid ASC
             `.pipe(Effect.flatMap(decodeRows(decodeContextTransferPayload, threadId)));
             const turnItems = yield* sql<PayloadRow>`
@@ -6809,7 +6830,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               WHERE bindings.thread_id = ${threadId}
               ORDER BY sessions.updated_at ASC, sessions.provider_session_id ASC
             `.pipe(Effect.flatMap(decodeRows(decodeProviderSessionPayload, threadId)));
-            const run = runs.find((source) => source.id === runId);
             const unsentSource = unsentManualContinuationSource(run, {
               runs,
               attempts,
