@@ -20,6 +20,7 @@ interface MarkdownRendererOptions {
 // An element and the hast it keeps hold about 20 bytes per source character, so ~10 MB.
 const MAX_CACHED_CHARS = 500_000;
 interface Rendered {
+  readonly key: string;
   readonly tree: Root;
   element?: ReactElement;
 }
@@ -118,9 +119,9 @@ export function createMarkdownRenderer({
   urlTransform,
 }: MarkdownRendererOptions) {
   const keyPrefix = `${nextRendererId++}\u0000`;
-  // The streamed parses on screen, with their text. A list, or a reply whose syntax spans blocks, is
-  // parsed whole on each update; nodes that keep their identity let React skip what is drawn already.
-  const streamed = new Map<Rendered, string>();
+  // The streamed parses on screen. A list, or a reply whose syntax spans blocks, is parsed whole on
+  // each update; nodes that keep their identity let React skip what is drawn already.
+  const streamed = new Set<Rendered>();
 
   // URL attributes, as react-markdown transformed them.
   const prepare = (node: Nodes, text: string) => {
@@ -140,8 +141,9 @@ export function createMarkdownRenderer({
     }
   };
 
-  const parse = (text: string): Rendered => {
-    const key = keyPrefix + text;
+  const parse = (text: string, offset = 0): Rendered => {
+    // Read aloud addresses the whole reply, even when this tree covers just one of its blocks.
+    const key = `${keyPrefix}${offset}\u0000${text}`;
     const cached = rendered.get(key);
     if (cached !== undefined) {
       // Refresh its place in the eviction order.
@@ -150,19 +152,17 @@ export function createMarkdownRenderer({
       return cached;
     }
     let previous: Rendered | undefined;
-    let shared = 0;
-    for (const [entry, shown] of streamed) {
-      if (shown === text) return entry;
-      if (shown.length > shared && text.startsWith(shown)) {
+    for (const entry of streamed) {
+      if (entry.key === key) return entry;
+      if (key.startsWith(entry.key) && entry.key.length > (previous?.key.length ?? 0)) {
         previous = entry;
-        shared = shown.length;
       }
     }
     const tree = wordsHast(text, markdown);
-    addSpeechOffsets(tree);
+    addSpeechOffsets(tree, offset);
     prepare(tree, text);
     if (previous !== undefined) reuseNodes(previous.tree, tree);
-    return { tree };
+    return { key, tree };
   };
 
   return {
@@ -178,13 +178,12 @@ export function createMarkdownRenderer({
         passKeys: true,
         passNode: true,
       })),
-    remember(text: string, entry: Rendered) {
-      const key = keyPrefix + text;
-      if (!rendered.has(key)) remember(key, entry);
+    remember(entry: Rendered) {
+      if (!rendered.has(entry.key)) remember(entry.key, entry);
     },
-    /** Lets the parse of a longer `text` reuse the nodes of this one, until `release`. */
-    retain(text: string, entry: Rendered) {
-      streamed.set(entry, text);
+    /** Lets the parse of a longer text at the same offset reuse this one's nodes, until `release`. */
+    retain(entry: Rendered) {
+      streamed.add(entry);
     },
     release(entry: Rendered) {
       streamed.delete(entry);
