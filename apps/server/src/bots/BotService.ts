@@ -42,7 +42,6 @@ import {
   type BotTaskListResult,
   type BotTaskMutationResult,
   type BotTaskRejectInput,
-
   type BotUpdateInput,
   hireMembers,
   IntentCheck,
