@@ -1,7 +1,7 @@
 import * as NodeZlib from "node:zlib";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 // A GPT disk with a fresh HFS+ volume and demo.dmg's HFS+ volume, both checked with fsck.hfsplus.
 const disk =

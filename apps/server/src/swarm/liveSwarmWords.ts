@@ -1,3 +1,4 @@
+import { codingGuidance } from "../developmentGuidance.ts";
 // Every word a live swarm's agents read from the server.
 import {
   type Bot,
@@ -10,7 +11,7 @@ import {
 import { T3_NAMED_TARGET_RULES } from "@stego-dev/provider-core/server/orchestrationInstructions";
 
 import type { BotHome } from "../bots/botHome.ts";
-import { botIdentity, CODING_RULES, markdownFence, shellRules } from "../bots/botPreamble.ts";
+import { botIdentity, markdownFence, shellRules } from "../bots/botPreamble.ts";
 import { excerpt } from "./liveSwarm.logic.ts";
 import {
   isFinished,
@@ -124,6 +125,7 @@ const memberLine = (member: StoredMember, self: string) => {
 };
 
 export function memberInstructions(input: {
+  readonly ponytail?: boolean | undefined;
   readonly state: SwarmState;
   readonly member: StoredMember;
   /** Set when the member is one of the owner's bots. */
@@ -169,7 +171,7 @@ From @${LIVE_SWARM_LEAD}:
 
 ${markdownFence(member.brief, "text")}
 
-${CODING_RULES}
+${codingGuidance([member.brief, ...tasks.map((task) => task.title)].join("\n"), { skills: input.home?.skills, ponytail: input.ponytail })}
 
 ${sharedRules(input.platform)}`;
 }

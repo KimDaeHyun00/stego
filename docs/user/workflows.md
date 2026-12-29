@@ -12,7 +12,7 @@ Turn on **Settings → Labs → Workflows** on the server that will run them (or
 
 Place `.ts` files in `~/.stego/workflows/` (or the path in `STEGO_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.
 
-- **With an agent (recommended)**: Copy the [`t3-workflows` skill](../../skills/t3-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
+- **With an agent (recommended)**: Copy the [`stego-workflows` skill](../../skills/stego-workflows/SKILL.md) into your agent's skills folder (e.g. `~/.claude/skills/` or `~/.agents/skills/`) and describe what you want.
 - **Directly**: Edit files in `~/.stego/workflows/` or use **Definitions** on the Workflows page (**Open workflows** in the command palette; saving/deleting in the app requires terminal access).
 
 Example (`~/.stego/workflows/release.ts`):

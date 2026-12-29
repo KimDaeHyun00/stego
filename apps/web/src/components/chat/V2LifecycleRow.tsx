@@ -72,7 +72,7 @@ import { AgentStatusMark } from "./ThreadRelationshipIcon";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { subagentResumedSince } from "./V2LifecycleRow.logic";
 import { Button, InlineButton } from "../ui/button";
-import { T3Wordmark } from "../T3Wordmark";
+import { StegoWordmark } from "../StegoWordmark";
 
 export type { HandoffTimelineRun } from "@stego-dev/client-runtime/handoff";
 
@@ -158,7 +158,7 @@ export function V2LifecycleRow(props: {
     return (
       <WorkLogRow
         data-v2-item-type={item.type}
-        icon={<T3Wordmark className="size-4 text-icon-muted" aria-hidden />}
+        icon={<StegoWordmark className="size-4 text-icon-muted" aria-hidden />}
         label={
           item.title ? (
             <T>

@@ -74,7 +74,7 @@ import {
 import type { ThreadRunSummary } from "@stego-dev/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@stego-dev/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@stego-dev/contracts/settings";
-import { resolveT3McpToolDefinition } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolDefinition } from "@stego-dev/shared/stegoMcpToolPresentation";
 import { compactDynamicToolOutput } from "@stego-dev/shared/toolOutput";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@stego-dev/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@stego-dev/shared/mcpApp";

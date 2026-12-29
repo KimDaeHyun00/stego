@@ -10,7 +10,7 @@ import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { isElectron } from "../env";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 import { HomeBackdrop } from "./HomeBackdrop";
-import { InstallT3Commands } from "./InstallT3Commands";
+import { InstallStegoCommands } from "./InstallStegoCommands";
 import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
 import { useStegoConnectAuthPrompt } from "./clerk/useStegoConnectAuthPrompt";
 import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
@@ -171,7 +171,7 @@ function RunOnComputer({ command }: { readonly command: string }) {
       <p>
         <T>Run on your computer:</T>
       </p>
-      <InstallT3Commands command={command} className="mt-2" />
+      <InstallStegoCommands command={command} className="mt-2" />
       <a
         className="mt-2 inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
         href={DESKTOP_DOWNLOAD_URL}

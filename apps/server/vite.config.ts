@@ -1,8 +1,11 @@
 import "vite-plus/test/config";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- Include the upstream MIT notice with bundled rules.
+import * as NodeFS from "node:fs";
 import { defineConfig, mergeConfig } from "vite-plus";
 
+import { codingPlugins } from "./src/codingPlugins.ts";
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
@@ -155,9 +158,16 @@ export default mergeConfig(
         onlyBundle: false,
       },
       banner: {
-        js: "#!/usr/bin/env node\n",
+        js:
+          "#!/usr/bin/env node\n/*! " +
+          NodeFS.readFileSync(
+            NodePath.join(import.meta.dirname, "node_modules/@dietrichgebert/ponytail/LICENSE"),
+            "utf8",
+          ) +
+          " */\n",
       },
       define: {
+        __STEGO_CODING_PLUGINS__: JSON.stringify(codingPlugins),
         __STEGO_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __STEGO_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __STEGO_BUILD_RELAY_URL__: JSON.stringify(repoEnv.STEGO_RELAY_URL?.trim() ?? ""),

@@ -13,6 +13,7 @@ import * as TestClock from "effect/testing/TestClock";
 import {
   changedInputCategories,
   compactStepOutput,
+  harnessTests,
   runSteps,
   type InputCategoryDigests,
   type Step,
@@ -20,6 +21,22 @@ import {
 import { decide, readWorkspace } from "../.github/scripts/ci-changes.cjs";
 
 describe("check:changed", () => {
+  it("selects offline harness checks across package boundaries without broadening unrelated changes", () => {
+    expect(harnessTests(["apps/server/src/server.ts"])).toEqual([]);
+    expect(
+      harnessTests([
+        "apps/server/src/bots/botPreamble.ts",
+        "evals/bot-reuse/cases.ts",
+        "packages/provider-core/src/server/handoffBudget.ts",
+        "apps/server/src/swarm/liveSwarm.logic.ts",
+      ]),
+    ).toEqual([
+      "evals/bot-reuse/run.test.ts",
+      "apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts",
+      "apps/server/src/swarm/LiveSwarmService.test.ts",
+    ]);
+  });
+
   it.effect(
     "keeps weighted steps within the budget, in order, and serial steps one at a time",
     () =>

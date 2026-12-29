@@ -5,9 +5,9 @@ internal import NitroUIRenderer
 internal import UIKit
 internal import WebKit
 
-// apps/mobile/modules/t3-preview-tunnel/ios/T3TunnelWebView.swift behind a HybridView: the same
+// apps/mobile/modules/stego-preview-tunnel/ios/StegoTunnelWebView.swift behind a HybridView: the same
 // proxy, data store and loopback stand-in, with Nitro callbacks in place of Expo events.
-// T3SocksListener.swift is linked from that module unchanged.
+// StegoSocksListener.swift is linked from that module unchanged.
 
 final class HybridTunnelWebView: HybridTunnelWebViewSpec {
   typealias AllowedChildrenType = Never
@@ -357,7 +357,7 @@ private final class T3EnvironmentProxy {
   }
 
   private var views: [WeakTunnelView] = []
-  private var listener: T3SocksListener?
+  private var listener: StegoSocksListener?
   private var port: UInt16?
   private var waiting: [(UInt16) -> Void] = []
   private var dataStore: WKWebsiteDataStore?
@@ -391,7 +391,7 @@ private final class T3EnvironmentProxy {
 
   private func startListener(attempt: Int) {
     listener?.stop()
-    let listener = T3SocksListener { [weak self] completion in
+    let listener = StegoSocksListener { [weak self] completion in
       T3TunnelAccess.shared.request(
         ask: { requestId in
           DispatchQueue.main.async {

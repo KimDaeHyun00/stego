@@ -46,6 +46,8 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <PonytailRow />
+        <VisualChecksRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -346,6 +348,73 @@ function FastWorktreeCheckoutRow() {
           checked={settings.fastWorktreeCheckout}
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
           aria-label={gt`Fast worktree checkout`}
+        />
+      }
+    />
+  );
+}
+
+/** Shows only when every machine in scope honors it; older servers drop the setting. */
+function PonytailRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.ponytail !== true,
+    )
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("ponytail")}
+      settingKeys={["ponytail"]}
+      description={gt`Use the official Ponytail coding rules in Stego chats, bot tasks and swarm work. Other apps keep their own settings.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["ponytail"]}
+          checked={settings.ponytail}
+          onCheckedChange={(checked) => updateSettings({ ponytail: Boolean(checked) })}
+          aria-label={gt`Ponytail`}
+        />
+      }
+    />
+  );
+}
+
+function VisualChecksRow() {
+  const searchableSetting = useSearchableSetting();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  if (
+    scope.kind === "project" ||
+    scope.kind === "checkout" ||
+    connectedEnvironments.length === 0 ||
+    connectedEnvironments.some(
+      (environment) => environment.serverConfig?.environment.capabilities.visualChecks !== true,
+    )
+  )
+    return null;
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("visual-checks")}
+      settingKeys={["visualChecks"]}
+      description={gt`After an agent changes a page, it opens your local dev server in a background preview tab, checks the page and fixes what looks wrong. Uses more time and tokens.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["visualChecks"]}
+          checked={settings.visualChecks}
+          onCheckedChange={(checked) => updateSettings({ visualChecks: Boolean(checked) })}
+          aria-label={gt`Check pages after changes`}
         />
       }
     />

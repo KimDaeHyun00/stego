@@ -1,4 +1,4 @@
-// apps/mobile's modules/t3-highlights/cpp/HybridStegoHighlights.cpp, on nitro-core's value ArrayBuffer.
+// apps/mobile's modules/stego-highlights/cpp/HybridStegoHighlights.cpp, on nitro-core's value ArrayBuffer.
 #include "HybridStegoHighlights.hpp"
 
 #include <cstdint>

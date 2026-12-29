@@ -6,4 +6,4 @@ export {
   type NetworkPath,
   type PrefetchedHttpResponse,
 } from "./StegoPlatform.nitro";
-export { T3WebSocket } from "./T3WebSocket.nitro";
+export { StegoWebSocket } from "./StegoWebSocket.nitro";

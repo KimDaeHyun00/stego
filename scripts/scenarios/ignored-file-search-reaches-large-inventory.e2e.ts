@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { startSecondServer } from "./second-server.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./stego.ts";
 
 test(
   "Copy ignored files finds a matching file beyond a large ignored inventory",

@@ -207,7 +207,7 @@ export function isPendingNativeViewRegistration(error: unknown): boolean {
   return (
     error.message.includes(`Unable to find the '${NATIVE_REVIEW_DIFF_MODULE_NAME}' view`) ||
     (error.message.includes("Unable to find the class") &&
-      error.message.includes("T3ReviewDiffView view with tag"))
+      error.message.includes("StegoReviewDiffView view with tag"))
   );
 }
 

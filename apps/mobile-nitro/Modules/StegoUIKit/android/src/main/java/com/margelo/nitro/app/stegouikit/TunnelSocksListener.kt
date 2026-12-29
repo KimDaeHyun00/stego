@@ -96,7 +96,7 @@ internal class TunnelSocksListener(private val requestAccess: () -> String?) {
           !server.isClosed && sockets.size < MAX_CONNECTIONS && sockets.add(socket)
         }
         if (admitted) {
-          Thread({ serve(socket) }, "t3-preview-tunnel").apply { isDaemon = true }.start()
+          Thread({ serve(socket) }, "stego-preview-tunnel").apply { isDaemon = true }.start()
         } else {
           runCatching { socket.close() }
         }

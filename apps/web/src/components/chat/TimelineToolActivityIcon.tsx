@@ -3,7 +3,7 @@ import { type ToolActivityIcon } from "@stego-dev/contracts";
 import { toolActivityFaviconUrl } from "@stego-dev/shared/favicon";
 import { getProjectFaviconCacheKey } from "@stego-dev/shared/projectFavicon";
 import { use, useState } from "react";
-import { T3Wordmark } from "../T3Wordmark";
+import { StegoWordmark } from "../StegoWordmark";
 import {
   BotIcon,
   BrainIcon,
@@ -246,7 +246,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "device":
       return <SmartphoneIcon className={className} aria-hidden />;
     case "t3-code":
-      return <T3Wordmark className={className} aria-hidden />;
+      return <StegoWordmark className={className} aria-hidden />;
     case "check":
       return <CheckIcon className={className} aria-hidden />;
     case "list-todo":

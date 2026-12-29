@@ -1,6 +1,6 @@
 import * as NodeURL from "node:url";
 import { toolOutputImages } from "@stego-dev/shared/toolOutput";
-import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/t3McpToolPresentation";
+import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/stegoMcpToolPresentation";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";

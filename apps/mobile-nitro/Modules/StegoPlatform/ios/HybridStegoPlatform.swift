@@ -21,12 +21,12 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func takePrefetchedGetSync(url: String) throws -> PrefetchedHttpResponse? {
-    T3StartupPrefetch.shared.takeIfReady(url: url)
+    StegoStartupPrefetch.shared.takeIfReady(url: url)
   }
 
   func takePrefetchedGet(url: String) throws -> any Promise<PrefetchedHttpResponse?> {
     return .async {
-      await T3StartupPrefetch.shared.take(url: url)
+      await StegoStartupPrefetch.shared.take(url: url)
     }
   }
 
@@ -74,7 +74,7 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func getSecureItem(key: String) throws -> String? {
-    let cached = T3StartupPrefetch.shared.cachedSecureItem(for: key)
+    let cached = StegoStartupPrefetch.shared.cachedSecureItem(for: key)
     if cached.hit { return cached.value }
     var query = Self.query(key)
     query[kSecReturnData as String] = true
@@ -89,7 +89,7 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func setSecureItem(key: String, value: String) throws {
-    T3StartupPrefetch.shared.invalidateSecureItem(for: key)
+    StegoStartupPrefetch.shared.invalidateSecureItem(for: key)
     let data = Data(value.utf8)
     let update = [kSecValueData as String: data] as CFDictionary
     var status = SecItemUpdate(Self.query(key) as CFDictionary, update)
@@ -105,7 +105,7 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func removeSecureItem(key: String) throws {
-    T3StartupPrefetch.shared.invalidateSecureItem(for: key)
+    StegoStartupPrefetch.shared.invalidateSecureItem(for: key)
     let status = SecItemDelete(Self.query(key) as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
       throw RuntimeError("Keychain delete failed with status \(status)")
@@ -252,7 +252,7 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func setOpenURLListener(listener: (any Callback<(String), Void>)?) throws {
-    T3AppEvents.shared.setOpenURLListener(listener)
+    StegoAppEvents.shared.setOpenURLListener(listener)
   }
 
   func getNotificationPermission() throws -> any Promise<String> {
@@ -272,15 +272,15 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func registerForPushNotifications() throws -> any Promise<String> {
-    return .async { try await T3AppEvents.shared.registerForPushNotifications() }
+    return .async { try await StegoAppEvents.shared.registerForPushNotifications() }
   }
 
   func setNotificationResponseListener(listener: (any Callback<(String), Void>)?) throws {
-    T3AppEvents.shared.setNotificationResponseListener(listener)
+    StegoAppEvents.shared.setNotificationResponseListener(listener)
   }
 
   func setForegroundSuppressedDeepLink(deepLink: String?) throws {
-    T3AppEvents.shared.setForegroundSuppressedDeepLink(deepLink)
+    StegoAppEvents.shared.setForegroundSuppressedDeepLink(deepLink)
   }
 
   func setAccelerometerListener(
@@ -391,7 +391,7 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func setIncomingShareListener(listener: (any Callback<(), Void>)?) throws {
-    T3AppEvents.shared.setIncomingShareListener(listener)
+    StegoAppEvents.shared.setIncomingShareListener(listener)
   }
 
   func removeFileAtUri(uri: String) throws -> any Promise<Void> {
@@ -405,7 +405,7 @@ final class HybridStegoPlatform: HybridStegoPlatformSpec {
   }
 
   func setAppShortcutListener(listener: (any Callback<(String), Void>)?) throws {
-    T3AppEvents.shared.setAppShortcutListener(listener)
+    StegoAppEvents.shared.setAppShortcutListener(listener)
   }
 
   private static func describe(_ status: UNAuthorizationStatus) -> String {

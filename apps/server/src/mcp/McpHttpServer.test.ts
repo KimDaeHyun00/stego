@@ -606,6 +606,42 @@ it.effect("bounds large ARIA trees without dropping every server locator", () =>
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("keeps recent failures through log and byte limits", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const ok = {
+        url: "http://localhost/",
+        method: "GET",
+        timestamp: "t",
+        failed: false,
+        status: 200,
+      };
+      yield* serveSnapshots("mcp-noisy-client", {
+        ...snapshotResult,
+        accessibilityTree: "[ref=save]" + "화".repeat(20000),
+        visibleText: "x".repeat(8000),
+        consoleEntries: [
+          { level: "error", text: "render failed", timestamp: "t" },
+          ...Array.from({ length: 50 }, () => ({ level: "log", text: "ok", timestamp: "t" })),
+        ],
+        networkEntries: [
+          { ...ok, status: 503 },
+          { ...ok, failed: true, status: null },
+          ...Array.from({ length: 50 }, () => ok),
+        ],
+      });
+      const snapshot = yield* callSnapshot({ includeImage: false });
+      const content = snapshot.content[1];
+      const body = content?.type === "text" ? content.text : "";
+      expect(Buffer.byteLength(body)).toBeLessThanOrEqual(McpHttpServer.MAX_SNAPSHOT_TEXT_BYTES);
+      expect(body).toContain("[ref=save]");
+      expect(body).toContain("render failed");
+      expect(body).toContain('"status":503');
+      expect(body).toContain('"failed":true');
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps the snapshot text under the agent's output ceiling", () =>
   Effect.scoped(
     Effect.gen(function* () {

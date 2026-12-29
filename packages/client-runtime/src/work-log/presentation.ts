@@ -15,7 +15,7 @@ import {
   resolveT3McpToolDefinition,
   type T3McpToolDefinition,
   type T3McpToolSummaryAction,
-} from "@stego-dev/shared/t3McpToolPresentation";
+} from "@stego-dev/shared/stegoMcpToolPresentation";
 import { classifyMarkdownImageSource } from "@stego-dev/client-runtime/markdown-images";
 import { resolveMediaSource } from "@stego-dev/client-runtime/media-source";
 import { sourceControlClients } from "@stego-dev/client-runtime/source-control-clients";
@@ -33,9 +33,9 @@ import {
   t3ToolOutcomeLabel,
   t3ToolResultIndicatesFailure,
   type T3ToolSummaryCall,
-} from "@stego-dev/client-runtime/t3ToolSummary";
+} from "@stego-dev/client-runtime/stegoToolSummary";
 import { mFallback, msg, plural, part } from "gt-i18n";
-import { t3ToolSentence } from "./t3ToolSentences.ts";
+import { t3ToolSentence } from "./stegoToolSentences.ts";
 import type { M } from "gt-i18n";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
@@ -221,7 +221,7 @@ function resolveT3McpToolPresentation(
       : null;
   const sentence = t3ToolSentence(definition.labels);
   const statusKey = t3ToolStatusKey(status);
-  // A tool added to the shared table after `t3ToolSentences.ts` was generated.
+  // A tool added to the shared table after `stegoToolSentences.ts` was generated.
   const [action, running, completed] = definition.labels;
   const fallbackVerb =
     status === "inProgress"
@@ -776,7 +776,7 @@ function joinClauses(items: ReadonlyArray<string>, resolve: M): string {
   return resolve(msg`${{ items: items.slice(0, -1).join(", ") }}, and ${{ last: items.at(-1)! }}`);
 }
 
-function t3ToolSummaryCall(entry: WorkLogPresentationEntry): T3ToolSummaryCall {
+function stegoToolSummaryCall(entry: WorkLogPresentationEntry): T3ToolSummaryCall {
   return {
     input: workEntryToolInput(entry),
     output: workEntryToolOutput(entry),
@@ -879,7 +879,7 @@ export function summarizeToolGroup(
   for (const entry of entries) {
     const t3Action = resolveT3McpSummaryAction(
       workEntryToolName(entry),
-      t3ToolSummaryCall(entry).input,
+      stegoToolSummaryCall(entry).input,
     );
     if (entry.toolSource && t3Action === null) {
       sources.set(entry.toolSource.key, entry.toolSource);
@@ -896,7 +896,7 @@ export function summarizeToolGroup(
     count: group.entries.length,
     priority: summaryActionPriority(action),
     ...(group.t3Action
-      ? summarizeT3ToolCalls(group.t3Action, group.entries.map(t3ToolSummaryCall), resolve)
+      ? summarizeT3ToolCalls(group.t3Action, group.entries.map(stegoToolSummaryCall), resolve)
       : {
           label: toolGroupActionLabel(
             group.action,

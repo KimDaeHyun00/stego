@@ -45,6 +45,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import * as ServerConfig from "../config.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
+import { developmentContextParts, makeGuidanceLedger } from "../developmentGuidance.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -54,6 +55,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   makeRestoreMissingWorktree,
@@ -450,6 +452,9 @@ export const layer: Layer.Layer<
     const botTaskInputStore = yield* Effect.serviceOption(BotTaskInputs.BotTaskInputStore);
     const projectMemory = yield* Effect.serviceOption(ProjectMemoryService.ProjectMemoryService);
     const workRules = yield* AppliedWorkRules.AppliedWorkRules;
+    const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const guidanceLedger = makeGuidanceLedger();
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -2733,6 +2738,39 @@ export const layer: Layer.Layer<
         deliveredItemIds,
         retryHandoff,
       };
+      // Route the current request, including a Stego delegated brief. History and bot instructions
+      // must not select skills or turn a native resume into a prompted turn.
+      const wantsGuidance =
+        !slashCommand &&
+        !goalCommand &&
+        !hasBotTaskInput &&
+        !manualResume &&
+        !noteContinuation &&
+        !isProviderCommand(providerMessage) &&
+        (providerMessage.createdBy === "user" ||
+          (providerMessage.createdBy === "agent" &&
+            providerMessage.creationSource === "mcp" &&
+            projection.thread.lineage.relationshipToParent === "subagent")) &&
+        providerMessage.scheduledTaskId === undefined &&
+        projection.thread.interactionMode !== "plan" &&
+        run.outputSchema === undefined;
+      const guidance = !wantsGuidance
+        ? []
+        : developmentContextParts(providerMessage.text, {
+            ...(yield* serverSettings.getSettings.pipe(
+              Effect.map(({ ponytail, visualChecks }) => ({
+                ponytail,
+                visualChecks: providerMessage.createdBy === "user" && visualChecks,
+              })),
+              Effect.orElseSucceed(() => ({ ponytail: false, visualChecks: false })),
+            )),
+            skills: (Option.isNone(providerRegistry)
+              ? []
+              : yield* providerRegistry.value.getProviders
+            )
+              .find((provider) => provider.instanceId === run.providerInstanceId)
+              ?.skills.filter((skill) => skill.enabled && skill.userInvocationOnly !== true),
+          });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
@@ -2771,7 +2809,21 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const guidanceSession = {
+            threadId: targetThread.id,
+            nativeId: targetThread.nativeThreadRef?.nativeId ?? undefined,
+          };
+          const newGuidance = compact
+            ? []
+            : guidanceLedger.unsent(guidanceSession, run.ordinal, guidance);
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            newGuidance.length === 0
+              ? ""
+              : `<development_guidance>\n${newGuidance.join("\n")}\n</development_guidance>`,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2869,6 +2921,8 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
+              if (newGuidance.length > 0)
+                guidanceLedger.sent(guidanceSession, run.ordinal, newGuidance);
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
@@ -3030,9 +3084,10 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const deliverySession =
+        carriesPendingContext || guidance.length > 0
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

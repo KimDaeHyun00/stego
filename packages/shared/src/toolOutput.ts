@@ -16,7 +16,7 @@ import {
   type McpAppReference,
 } from "./mcpApp.ts";
 import { viewedImagePreviewPath } from "./mediaPreview.ts";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { resolveT3McpToolId } from "./stegoMcpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.

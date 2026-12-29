@@ -1,5 +1,5 @@
 set(T3_REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../..")
-set(T3_GHOSTTY_JNILIBS "${T3_REPO_ROOT}/apps/mobile/modules/t3-terminal/android/src/main/jniLibs")
+set(T3_GHOSTTY_JNILIBS "${T3_REPO_ROOT}/apps/mobile/modules/stego-terminal/android/src/main/jniLibs")
 
 add_library(t3-ghostty-vt SHARED IMPORTED)
 set_target_properties(

@@ -12,6 +12,7 @@ import {
   type LiveSwarmThreadMember,
   type OrchestrationV2DomainEvent,
 } from "@stego-dev/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@stego-dev/contracts/settings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -60,7 +61,23 @@ const bot = (input: Partial<Bot> & Pick<Bot, "id" | "name" | "role">): Bot =>
     archivedAt: null,
     ...input,
   }) as never;
-const master = bot({ id: BotId.make("bot:master"), name: "Master", role: "master" });
+const master = bot({
+  id: BotId.make("bot:master"),
+  name: "Master",
+  role: "master",
+  swarmRoutes: [
+    {
+      id: "auto:review:multi",
+      label: "Multi",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "multi-model" },
+    },
+    {
+      id: "auto:review",
+      label: "Review",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "review-model" },
+    },
+  ],
+});
 
 interface FakeRun {
   readonly id: RunId;
@@ -219,7 +236,9 @@ const makeEngine = Effect.gen(function* () {
     Layer.mock(ProjectService.ProjectService)({
       getById: () => Effect.succeedSome({ workspaceRoot: "/repo" } as never),
     }),
-    Layer.mock(ServerSettings.ServerSettingsService)({}),
+    Layer.mock(ServerSettings.ServerSettingsService)({
+      getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
+    }),
     Layer.mock(AppliedWorkRules.AppliedWorkRules)({}),
     Layer.mock(ServerConfig.ServerConfig)({
       baseDir: "/stego",
@@ -386,6 +405,17 @@ it.effect("hands a post over once, also when the server stops on the way", () =>
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
+it.effect("honors a transport failure that explicitly forbids retry", () =>
+  Effect.gen(function* () {
+    const { engine, team, look } = yield* withSwarm();
+    yield* team("api");
+    yield* engine.fails("api", { class: "transport_error", retryable: false });
+    yield* TestClock.adjust("1 minute");
+    assert.equal((yield* look).state("api"), "failed");
+    assert.isEmpty(engine.told("api"));
+  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
 it.effect("rests a member at its usage limit until the limit ends or the owner says so", () =>
   Effect.gen(function* () {
     const { engine, id, look, swarms, team } = yield* withSwarm();
@@ -505,6 +535,38 @@ it.effect("lets no more members work at once than the owner allowed", () =>
     assert.equal(engine.launches.at(-1)?.swarm?.handle, "page");
     assert.equal((yield* look).member("page")?.heldBy, null);
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
+);
+
+it.effect(
+  "uses a configured role route only for unnamed models and warns on equivalent paths",
+  () =>
+    Effect.gen(function* () {
+      const { engine, id, look, swarms } = yield* withSwarm();
+      const { warnings } = yield* swarms.addMembers(id, [
+        { name: "alpha", role: "Review", brief: "Review", paths: ["src/lib"] },
+        {
+          name: "beta",
+          role: "review",
+          brief: "Review",
+          paths: ["SRC\\.\\lib//file.ts"],
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "explicit" },
+        },
+        { name: "gamma", role: "design", brief: "Design", paths: ["src/library"] },
+        { name: "delta", role: "Review", brief: "Two", paths: ["test", "docs"] },
+      ]);
+      const state = yield* look;
+      assert.equal(state.member("alpha")?.modelSelection.model, "review-model");
+      assert.equal(state.member("beta")?.modelSelection.model, "explicit");
+      assert.equal(state.member("gamma")?.modelSelection.model, "gpt-6");
+      assert.lengthOf(warnings, 1);
+      assert.include(warnings[0]!, "@alpha");
+      assert.equal(state.member("delta")?.modelSelection.model, "multi-model");
+      yield* TestClock.adjust("1 second");
+      assert.equal((yield* look).member("beta")?.heldBy, "slot");
+      assert.equal((yield* look).state("gamma"), "working");
+      yield* engine.says("alpha", "Reviewed");
+      assert.equal(engine.launches.at(-1)?.swarm?.handle, "beta");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
 it.effect("starts a member on the model the lead named, and changes it only when named again", () =>

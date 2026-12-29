@@ -1,1 +1,1 @@
-../../../../mobile/modules/t3-highlights/cpp/t3_highlights.c
+../../../../mobile/modules/stego-highlights/cpp/stego_highlights.c

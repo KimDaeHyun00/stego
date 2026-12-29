@@ -7,6 +7,7 @@ import {
   BOT_CHARACTER_HUES,
   BOT_LOOK_AROUND_DEFAULT,
   BotId,
+  type BotRoutineId,
   type BotSwarmRoute,
   BotSwarmRoutes,
   BotTask,
@@ -41,7 +42,7 @@ import {
   type BotTaskListResult,
   type BotTaskMutationResult,
   type BotTaskRejectInput,
-  type BotRoutineId,
+
   type BotUpdateInput,
   hireMembers,
   IntentCheck,
@@ -356,6 +357,8 @@ const assignmentOf = (task: BotTask): BotTaskId | null =>
 /** Whether two turns of a bot share a thread and its work. The chief has one thread for all it says. */
 const sameConversation = (bot: Bot, one: BotTask, other: BotTask): boolean =>
   assignmentOf(one) === assignmentOf(other) && (bot.role === "chief" || one.kind === other.kind);
+
+export const routineTaskPrefix = (id: BotRoutineId) => `bot-task:${id}:`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -1439,7 +1442,9 @@ const make = Effect.gen(function* () {
         continuesTaskId = assignmentOf(parent);
       }
       const now = yield* isoNow;
-      const id = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
+      const prefix =
+        input.routineId === undefined ? "bot-task:" : routineTaskPrefix(input.routineId);
+      const id = BotTaskId.make(`${prefix}${yield* newUuid("Could not generate bot task id.")}`);
       // Promoting one of the bot's own chat messages reuses that task's already-durable
       // attachments; they are never claimed or released a second time. Validation runs before
       // the uninterruptible region so its failures stay cheap and interruptible.

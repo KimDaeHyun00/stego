@@ -19,10 +19,10 @@ final class AppDelegate: NitroUIAppDelegate {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     Self.markStartupPhase("App delegate entered")
-    T3StartupPrefetch.shared.start()
+    StegoStartupPrefetch.shared.start()
     nitroUIRegisterAppModules()
     registerDevLoader()
-    T3AppEvents.shared.install()
+    StegoAppEvents.shared.install()
     // apps/mobile's GLASS_HEADER_OPTIONS: transparent bar with no hairline shadow and 18 pt heavy title.
     let barAppearance = UINavigationBarAppearance()
     if #available(iOS 26.0, *) {
@@ -48,14 +48,14 @@ final class AppDelegate: NitroUIAppDelegate {
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
-    T3AppEvents.shared.didRegisterForRemoteNotifications(deviceToken: deviceToken)
+    StegoAppEvents.shared.didRegisterForRemoteNotifications(deviceToken: deviceToken)
   }
 
   func application(
     _ application: UIApplication,
     didFailToRegisterForRemoteNotificationsWithError error: Error
   ) {
-    T3AppEvents.shared.didFailToRegisterForRemoteNotifications(error: error)
+    StegoAppEvents.shared.didFailToRegisterForRemoteNotifications(error: error)
   }
 
   override var keyCommands: [UIKeyCommand]? {

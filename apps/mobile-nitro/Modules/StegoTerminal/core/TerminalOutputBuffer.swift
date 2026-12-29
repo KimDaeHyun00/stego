@@ -1,1 +1,1 @@
-../../../../mobile/modules/t3-terminal/ios/TerminalOutputBuffer.swift
+../../../../mobile/modules/stego-terminal/ios/TerminalOutputBuffer.swift
