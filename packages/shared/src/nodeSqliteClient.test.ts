@@ -624,6 +624,13 @@ it.effect("finishes masked database cleanup after its caller is interrupted", ()
 // oxlint-disable-next-line stego/no-real-time-wait-in-tests -- a zero-delay macrotask boundary that lets the worker's queued messages land, not a wait for time
 const eventLoopTurn = Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
 
+// An idle worker stays claimed until it answers its shrink, and a read then takes another worker.
+// Listen before the clock moves, on a worker with nothing else to answer.
+const nextReply = (worker: NodeWorkerThreads.Worker) => {
+  const replied = new Promise<void>((resolve) => worker.once("message", () => resolve()));
+  return Effect.promise(() => replied).pipe(Effect.andThen(eventLoopTurn));
+};
+
 it.effect.each([
   { reservation: false, masked: false },
   { reservation: false, masked: true },
@@ -850,8 +857,9 @@ it.effect(
         assert.equal(countShrinks(writerMessages), 0);
         assert.equal(countShrinks(readerMessages), 0);
 
+        const firstShrinks = [nextReply(writer), nextReply(reader)];
         yield* TestClock.adjust("1 second");
-        yield* eventLoopTurn;
+        yield* Effect.all(firstShrinks);
         assert.equal(countShrinks(writerMessages), 1);
         assert.equal(countShrinks(readerMessages), 1);
 
@@ -864,8 +872,9 @@ it.effect(
         // New activity re-arms the 30s idle shrink once.
         yield* sql`UPDATE counters SET value = 2 WHERE id = 1`;
         yield* sql`SELECT value FROM counters WHERE id = 1`.pipe(SqliteClient.readOnly);
+        const secondShrinks = [nextReply(writer), nextReply(reader)];
         yield* TestClock.adjust("30 seconds");
-        yield* eventLoopTurn;
+        yield* Effect.all(secondShrinks);
         assert.equal(countShrinks(writerMessages), 2);
         assert.equal(countShrinks(readerMessages), 2);
       }).pipe(
@@ -917,8 +926,10 @@ it.effect(
         yield* Fiber.join(holders[2]!.fiber);
 
         // After 60s: slot 2 closes, slot 0 stays warm, slot 1 stays alive because of its open transaction.
+        const warmShrink = nextReply(warmReader);
         yield* TestClock.adjust("60 seconds");
         yield* Effect.promise(() => workerExits.get(excessReader2)!);
+        yield* warmShrink;
         const startedAfterFirstScaleDown = startedWorkers.length;
 
         // Slot 1's open transaction still finishes cleanly and closes 60s after it ends.
@@ -942,8 +953,6 @@ it.effect(
           yield* Deferred.succeed(holder.release, undefined);
           yield* Fiber.join(holder.fiber);
         }
-        // Keep reference to warmReader to prove it never exited before scope teardown.
-        assert.isDefined(warmReader);
       }),
     ),
 );
