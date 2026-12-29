@@ -654,7 +654,9 @@ describe("DesktopBackendConfiguration", () => {
         Layer.provideMerge(layerServerExposure),
         Layer.provideMerge(DesktopAppSettings.layerTest()),
         Layer.provideMerge(DesktopWslServerTree.layerTest()),
-        Layer.provideMerge(DesktopWslEnvironment.layer),
+        Layer.provideMerge(
+          DesktopWslEnvironment.layer.pipe(Layer.provide(DesktopManagedPolicy.layerRegistry)),
+        ),
         Layer.provideMerge(DesktopManagedPolicy.layerTest()),
         Layer.provideMerge(
           Layer.succeed(

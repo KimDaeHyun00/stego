@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { WindowsRegistry } from "@stego-dev/shared/managedPolicyFile";
 import { buildRemoteNodeEnvScript } from "@stego-dev/ssh/tunnel";
 import { satisfiesSemverRange } from "@stego-dev/shared/semver";
 
@@ -1120,24 +1121,41 @@ const getUserHomeImpl = (
   );
 
 // Store/MSI WSL registers WSLService and inbox WSL registers LxssManager; either key means installed.
-const WSL_SERVICE_KEYS = [
-  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSLService",
-  "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LxssManager",
+const SERVICES_SUBKEY = "SYSTEM\\CurrentControlSet\\Services";
+const WSL_SERVICE_SUBKEYS = [
+  `${SERVICES_SUBKEY}\\WSLService`,
+  `${SERVICES_SUBKEY}\\LxssManager`,
 ] as const;
-// Always present; when reg.exe cannot read it (e.g. "Prevent access to registry editing tools"),
-// a failed service query says nothing about WSL, so fall back to trusting wsl.exe.
-const SERVICES_ROOT_KEY = "HKLM\\SYSTEM\\CurrentControlSet\\Services";
+const ERROR_ACCESS_DENIED = 5;
 const SERVICE_QUERY_TIMEOUT = Duration.seconds(5);
 
-const wslServiceRegistered = Effect.scoped(
+const wslServiceInRegistry = Effect.gen(function* () {
+  const registry = yield* WindowsRegistry;
+  for (const subkey of WSL_SERVICE_SUBKEYS) {
+    const found = yield* registry.readMachineKey(subkey).pipe(
+      Effect.map((key) => key !== undefined),
+      // An unreadable key says nothing about WSL, so trust wsl.exe.
+      Effect.catchIf(
+        (error) => error.code === ERROR_ACCESS_DENIED,
+        () => Effect.succeed(true),
+      ),
+    );
+    if (found) return true;
+  }
+  return false;
+});
+
+// The Services key is always present; when reg.exe cannot read it (e.g. "Prevent access to registry
+// editing tools"), a failed service query says nothing about WSL either.
+const wslServiceInRegExe = Effect.scoped(
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const [rootReadable, ...servicesFound] = yield* Effect.forEach(
-      [SERVICES_ROOT_KEY, ...WSL_SERVICE_KEYS],
-      (key) =>
+      [SERVICES_SUBKEY, ...WSL_SERVICE_SUBKEYS],
+      (subkey) =>
         spawner
           .spawn(
-            ChildProcess.make("reg.exe", ["query", key], {
+            ChildProcess.make("reg.exe", ["query", `HKLM\\${subkey}`], {
               stdin: "ignore",
               stdout: "ignore",
               stderr: "ignore",
@@ -1168,6 +1186,7 @@ export const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable"
   | FileSystem.FileSystem
   | Path.Path
   | DesktopManagedPolicy.DesktopManagedPolicy
+  | WindowsRegistry
   | ChildProcessSpawner.ChildProcessSpawner
 > {
   if (platform !== "win32") return false;
@@ -1178,7 +1197,12 @@ export const makeIsAvailable = Effect.fn("DesktopWslEnvironment.makeIsAvailable"
     return false;
   }
   // System32\wsl.exe is also an install stub on Windows without WSL, so check for its service.
-  if (!(yield* wslServiceRegistered)) return false;
+  // Starting reg.exe holds up the whole app start, so it only stands in for a registry API that
+  // does not load.
+  const serviceRegistered = yield* wslServiceInRegistry.pipe(
+    Effect.catchTags({ WindowsRegistryError: () => wslServiceInRegExe }),
+  );
+  if (!serviceRegistered) return false;
   // A server in WSL reads Linux's policy, never this machine's, so a managed machine runs none.
   return yield* (yield* DesktopManagedPolicy.DesktopManagedPolicy).read.pipe(
     Effect.map((found) => found === undefined),
@@ -1296,6 +1320,7 @@ export const layer = Layer.effect(
         DesktopManagedPolicy.DesktopManagedPolicy,
         yield* DesktopManagedPolicy.DesktopManagedPolicy,
       ),
+      Effect.provideService(WindowsRegistry, yield* WindowsRegistry),
       Effect.withSpan("desktop.wsl.isAvailable"),
     );
     const isAvailable = Effect.succeed(wslAvailable);
