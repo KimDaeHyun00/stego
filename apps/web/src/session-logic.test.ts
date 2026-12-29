@@ -31,6 +31,7 @@ import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   deriveRevertTurnCountByUserMessageId,
   derivePhase,
+  findCurrentTaskList,
   isLatestRunSettled,
   selectMessageImageResources,
   type TimelineEntry,
@@ -119,6 +120,46 @@ describe("V2 session presentation", () => {
     expect(deriveCanInterruptRunningThread(true, runtimeWithStatus("waiting"))).toBe(true);
 
     expect(deriveCanInterruptRunningThread(true, null)).toBe(false);
+  });
+
+  it("keeps the agent's task list in sight until the work has moved on", () => {
+    const at = "2026-12-29T07:00:00.000Z";
+    const listAfter = (
+      runs: ReadonlyArray<{ startedAt: string | null; completedAt: string | null }>,
+      steps: ReadonlyArray<"completed" | "running" | "pending">,
+    ) => {
+      const found = findCurrentTaskList({
+        runs: runs.map((run, index) => ({ ...run, id: `run-${index}`, ordinal: index })),
+        plans: [
+          {
+            id: "tasks",
+            kind: "todo_list",
+            runId: "run-0",
+            status: "active",
+            steps: steps.map((status, index) => ({ id: String(index), text: "Step", status })),
+          },
+        ],
+      } as never);
+      return found && { live: found.live, steps: found.plan.steps.map(({ status }) => status) };
+    };
+    const over = { startedAt: at, completedAt: at };
+    const working = { startedAt: at, completedAt: null };
+    const queued = { startedAt: null, completedAt: null };
+
+    // A follow-up that waits its turn takes nothing away from the run at work.
+    expect(listAfter([working, queued], ["completed", "running"])).toEqual({
+      live: true,
+      steps: ["completed", "running"],
+    });
+    // Open steps wait a few runs to be taken up again, and nothing goes on in a run that is over.
+    expect(listAfter([over, over, over, working], ["completed", "running"])).toEqual({
+      live: false,
+      steps: ["completed", "pending"],
+    });
+    expect(listAfter([over, over, over, over, working], ["completed", "running"])).toBeNull();
+    // What is done stays only until the next run.
+    expect(listAfter([over], ["completed", "completed"])?.live).toBe(false);
+    expect(listAfter([over, working], ["completed", "completed"])).toBeNull();
   });
 
   it("assigns run rollback to the turn-start message instead of a later steer", () => {

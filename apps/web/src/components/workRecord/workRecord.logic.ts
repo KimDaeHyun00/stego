@@ -4,10 +4,13 @@ import type {
   WorkLinkSource,
   WorkLogItem,
   WorkLogState,
+  WorkSource,
 } from "@stego-dev/contracts";
+import { groupBy } from "effect/Array";
 import { msg, type Msg } from "gt-react";
 
 import type { DotMatrixMark } from "../dotMatrix.logic";
+import type { TaskStep } from "../TaskSteps";
 import { compactBotPreviewText } from "../bots/BotStatus.logic";
 import { collapseHarnessPrompt } from "../chat/harnessSlashCommands";
 
@@ -17,13 +20,16 @@ export interface WorkRecordSearch {
   /** Absent for the checklist, so the plain address stays plain. */
   readonly tab?: "links" | undefined;
   readonly environment?: string | undefined;
+  /** The entry of the checklist that is open. */
+  readonly item?: string | undefined;
 }
 
 export function workRecordSearchFromUrl(raw: Record<string, unknown>): WorkRecordSearch {
+  const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : undefined);
   return {
     tab: raw.tab === "links" ? "links" : undefined,
-    environment:
-      typeof raw.environment === "string" && raw.environment !== "" ? raw.environment : undefined,
+    environment: text(raw.environment),
+    item: text(raw.item),
   };
 }
 
@@ -61,20 +67,59 @@ export const WORK_LINK_KIND_LABELS: Record<WorkLinkKind, string | Msg> = {
   page: msg({ context: "kind of a link the user shared" })`Web page`,
 };
 
-/** What was asked, on one line and as it was typed. Null when only files were sent. */
-export function instructionTitle(instruction: string): string | null {
-  return compactBotPreviewText(collapseHarnessPrompt(instruction));
+/** What an entry is called: in the note's words, or in the user's own until there is one. */
+export function workTitle({ instruction, note }: WorkLogItem): string | null {
+  if (note !== undefined) return note.title;
+  const text = collapseHarnessPrompt(instruction);
+  const first = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => /\p{L}/u.test(line) && !/^https?:\/\/\S+$/iu.test(line));
+  return compactBotPreviewText(first ?? text);
+}
+
+/** What came of it in a sentence. A failure and a question to the user keep their own words. */
+export function workOutcome({ note, state, summary }: WorkLogItem): string | null {
+  const noted = note?.summary || null;
+  return state === "failed" || state === "needs_you" ? (summary ?? noted) : (noted ?? summary);
+}
+
+/** The agent's own list, or else what the note says the work consisted of. */
+export function workSteps({ note, state, steps }: WorkLogItem): ReadonlyArray<TaskStep> {
+  if (steps?.length) {
+    return steps.map((step) =>
+      step.status === "running" && state !== "working" ? { ...step, status: "pending" } : step,
+    );
+  }
+  return (note?.steps ?? []).map(({ done, text }, index) => ({
+    id: String(index),
+    text,
+    status: done ? "completed" : "pending",
+  }));
 }
 
 export interface WorkDay {
   readonly heading: string;
-  readonly items: ReadonlyArray<WorkLogItem>;
-  /** How far the whole day is, or null when some of it has not been read. */
-  readonly progress: { readonly done: number; readonly total: number } | null;
+  /** By conversation, the one with the newest entry first. */
+  readonly groups: ReadonlyArray<{
+    readonly source: WorkSource;
+    readonly items: ReadonlyArray<WorkLogItem>;
+  }>;
+  /** What was only asked or talked over: nothing there can be done or left undone. */
+  readonly questions: ReadonlyArray<WorkLogItem>;
+  /** How much got done that day, or null when some of it has not been read. */
+  readonly done: number | null;
 }
 
-/** Cuts the list, newest first, at each new day and leaves out what the filter does. */
-export function workDays(
+const isOpen = (item: WorkLogItem) => FILTER_OF_STATE[item.state] === "open";
+// Whatever waits for somebody comes before what gets along by itself.
+const NOW_ORDER = ["needs_you", "working", "queued"];
+
+const conversationOf = (source: WorkSource): string =>
+  (source.surface === "bot" ? (source.swarmId ?? source.botId) : source.threadId) ?? source.title;
+
+/** What is going on now, and everything that is over, day by day. `items` come newest first. */
+export function workOverview(
   items: ReadonlyArray<WorkLogItem>,
   {
     filter,
@@ -85,33 +130,57 @@ export function workDays(
     readonly hasMore: boolean;
     readonly headingOf: (requestedAt: string) => string;
   },
-): ReadonlyArray<WorkDay> {
-  const days: Array<{ readonly heading: string; readonly items: Array<WorkLogItem> }> = [];
-  for (const item of items) {
-    const heading = headingOf(item.requestedAt);
-    const day = days.at(-1);
-    if (day?.heading === heading) day.items.push(item);
-    else days.push({ heading, items: [item] });
-  }
-  return days.flatMap((day, index) => {
-    const shown = day.items.filter(
-      (item) => filter === "all" || FILTER_OF_STATE[item.state] === filter,
-    );
-    if (shown.length === 0) return [];
-    return [
-      {
-        heading: day.heading,
-        items: shown,
-        progress:
+): { readonly now: ReadonlyArray<WorkLogItem>; readonly days: ReadonlyArray<WorkDay> } {
+  const shown = items.filter((item) => filter === "all" || FILTER_OF_STATE[item.state] === filter);
+  const days = Object.entries(
+    groupBy(
+      shown.filter((item) => !isOpen(item)),
+      (item) => headingOf(item.requestedAt),
+    ),
+  );
+  return {
+    now: shown
+      .filter(isOpen)
+      .toSorted((left, right) => NOW_ORDER.indexOf(left.state) - NOW_ORDER.indexOf(right.state)),
+    days: days.map(([heading, ofDay], index) => {
+      const work = ofDay.filter((item) => item.note?.question !== true);
+      return {
+        heading,
+        groups: Object.values(groupBy(work, ({ source }) => conversationOf(source))).map(
+          (ofGroup) => ({ source: ofGroup[0].source, items: ofGroup }),
+        ),
+        questions: ofDay.filter((item) => item.note?.question === true),
+        done:
           hasMore && index === days.length - 1
             ? null
-            : {
-                done: day.items.filter((item) => item.state === "done").length,
-                total: day.items.length,
-              },
-      },
-    ];
-  });
+            : work.filter(({ state }) => state === "done").length,
+      };
+    }),
+  };
+}
+
+export interface LinkDay {
+  readonly heading: string;
+  /** The links that came with one message, newest message first. */
+  readonly messages: ReadonlyArray<ReadonlyArray<WorkLink>>;
+}
+
+/** Links by the day and the message they were last given in, because that is why they belong together. */
+export function linkDays(
+  links: ReadonlyArray<WorkLink>,
+  headingOf: (givenAt: string) => string,
+): ReadonlyArray<LinkDay> {
+  const given = links.filter(({ sources }) => sources.length > 0);
+  return Object.entries(groupBy(given, ({ sources }) => headingOf(sources[0]!.givenAt))).map(
+    ([heading, ofDay]) => ({
+      heading,
+      messages: Object.values(
+        groupBy(ofDay, ({ id, sources: [latest] }) =>
+          String(latest?.messageId ?? latest?.botTaskId ?? latest?.swarmId ?? id),
+        ),
+      ),
+    }),
+  );
 }
 
 const FIND_WORDS_MAX = 40;

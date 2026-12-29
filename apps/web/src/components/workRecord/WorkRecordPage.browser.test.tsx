@@ -3,6 +3,8 @@ import {
   BotId,
   BotTaskId,
   MessageId,
+  NodeId,
+  PlanId,
   WorkLinkId,
   WS_METHODS,
   type WorkSource,
@@ -12,8 +14,9 @@ import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -51,7 +54,10 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 const AT = "2026-03-17T19:12:28.000Z";
 
 it("leads from work, and from every time a link was given, back to where it was said", async () => {
+  await page.viewport(430, 860);
   const thread = threadWithHistory("thread-with-work", 1);
+  const run = thread.runs[0]!;
+  const nodeId = NodeId.make("node:sidebar");
   const said: WorkSource = {
     surface: "code",
     title: "Sidebar",
@@ -68,7 +74,26 @@ it("leads from work, and from every time a link was given, back to where it was 
     botId: BotId.make("bot-ada"),
     botTaskId: BotTaskId.make("task-1"),
   };
-  using _environment = installFakeEnvironment([thread], { capabilities: { workRecord: true } });
+  using _environment = installFakeEnvironment(
+    [
+      {
+        ...thread,
+        runs: [{ ...run, rootNodeId: nodeId }],
+        plans: [
+          {
+            id: PlanId.make("plan:sidebar"),
+            kind: "todo_list",
+            runId: run.id,
+            threadId: thread.id,
+            nodeId,
+            status: "completed",
+            steps: [{ id: "1", text: "Check sidebar width", status: "completed" }],
+          },
+        ],
+      },
+    ],
+    { capabilities: { workRecord: true } },
+  );
   using _log = answerRpc(WS_METHODS.workLogSubscribe, () =>
     Stream.concat(
       Stream.succeed({
@@ -79,6 +104,10 @@ it("leads from work, and from every time a link was given, back to where it was 
             state: "failed",
             verified: false,
             instruction: "Fix the sidebar width",
+            steps: [
+              { id: "1", text: "Inspect the layout", status: "completed" },
+              { id: "2", text: "Check narrow screens", status: "pending" },
+            ],
             summary: "The build failed.",
             followUps: 0,
             source: said,
@@ -120,10 +149,26 @@ it("leads from work, and from every time a link was given, back to where it was 
     router: false,
   });
 
-  await page.getByRole("button", { name: /Fix the sidebar width.*Failed/ }).click();
+  // Where an entry covers the list, Escape goes back to the list and not out of the window.
+  const row = page.getByRole("button", { name: /Fix the sidebar width.*Failed.*The build failed/ });
+  await row.click();
+  await expect.element(page.getByText(/Inspect the layout/)).toBeVisible();
+  await expect.element(row).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(row).toBeVisible();
+
+  // Beside the list the newest entry is open without being asked for.
+  await page.viewport(1500, 900);
+  await expect.element(page.getByText(/Inspect the layout/)).toBeVisible();
+  await page.getByRole("button", { name: "Open conversation" }).click();
   await expect.element(page.getByText("Answer 0 for thread-with-work.")).toBeVisible();
 
+  await expect
+    .element(page.getByRole("progressbar", { name: "Tasks" }))
+    .toHaveAttribute("aria-valuenow", "1");
+  await expect.element(page.getByText(/Check sidebar width/)).toBeVisible();
   await router.navigate({ to: "/work-record", search: { tab: "links" } });
+  await expect.element(page.getByText("“Use this one”")).toBeVisible();
   await page.getByRole("button", { name: "Shared 2 times" }).click();
   await page.getByRole("button", { name: /Look at this/ }).click();
   await expect

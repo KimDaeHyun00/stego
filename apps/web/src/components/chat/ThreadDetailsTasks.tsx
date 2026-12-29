@@ -1,22 +1,43 @@
-import type { OrchestrationV2PlanStep } from "@stego-dev/contracts";
 import { ChevronDownIcon } from "lucide-react";
-import { msg, useGT, useMessages, type Msg } from "gt-react";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
-import { formatDuration } from "@stego-dev/shared/orchestrationTimingCopy";
 import { type TaskListPlan } from "../../session-logic";
-import { DotMatrix } from "../DotMatrix";
+import { currentTaskStep, doneTaskSteps, TaskProgress, TaskSteps } from "../TaskSteps";
 import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
-const STATUS_LABEL = {
-  pending: msg({ context: "task step that has not started" })`Pending`,
-  running: msg("Running"),
-  completed: msg("Completed"),
-} satisfies Record<OrchestrationV2PlanStep["status"], string | Msg>;
+export function TaskCount({ plan }: { readonly plan: TaskListPlan }) {
+  return (
+    <span className="shrink-0 text-2xs font-medium text-muted-foreground tabular-nums">
+      {doneTaskSteps(plan.steps)}/{plan.steps.length}
+    </span>
+  );
+}
 
-/** The agent's latest task list; collapsed, or in a short card, it keeps only the current step. */
+/** How far the agent's list is, and its steps. `className` gives the steps the room to scroll in. */
+export function TaskList({
+  plan,
+  className,
+}: {
+  readonly plan: TaskListPlan;
+  readonly className: string;
+}) {
+  return (
+    <>
+      <TaskProgress steps={plan.steps} className="mx-2.5 mb-2 shrink-0" />
+      {plan.explanation ? (
+        <p className="mx-2.5 mb-1.5 line-clamp-3 shrink-0 text-xs/4.5 wrap-anywhere text-muted-foreground">
+          {plan.explanation}
+        </p>
+      ) : null}
+      <TaskSteps steps={plan.steps} className={className} />
+    </>
+  );
+}
+
+/** The agent's task list in the details card; collapsed, or in a short card, only its current step. */
 export function ThreadDetailsTasks({
   plan,
   compact,
@@ -25,22 +46,8 @@ export function ThreadDetailsTasks({
   readonly compact: boolean;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const [expanded, setExpanded] = useState(false);
-  const done = plan.steps.filter((step) => step.status === "completed").length;
-  const current =
-    plan.steps.find((step) => step.status === "running") ??
-    plan.steps.find((step) => step.status === "pending");
-  const count = (
-    <span
-      className={cn(
-        "text-2xs font-medium tabular-nums",
-        done === plan.steps.length ? "text-foreground" : "text-muted-foreground",
-      )}
-    >
-      {done}/{plan.steps.length}
-    </span>
-  );
+  const [expanded, setExpanded] = useState(true);
+  const current = currentTaskStep(plan.steps)?.text ?? gt`All done`;
 
   if (compact) {
     return (
@@ -52,15 +59,14 @@ export function ThreadDetailsTasks({
       >
         <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-xs">
           <span className="shrink-0 text-muted-foreground">{gt`Tasks`}</span>
-          <span className="min-w-0 flex-1 truncate text-foreground/80">
-            {current?.text ?? gt`All done`}
-          </span>
-          {count}
+          <span className="min-w-0 flex-1 truncate text-foreground/80">{current}</span>
+          <TaskCount plan={plan} />
         </div>
       </ThreadDetailsSection>
     );
   }
 
+  const done = doneTaskSteps(plan.steps);
   return (
     <ThreadDetailsSection
       headingId="thread-details-tasks-heading"
@@ -77,7 +83,7 @@ export function ThreadDetailsTasks({
           }
           onClick={() => setExpanded((value) => !value)}
         >
-          {count}
+          <TaskCount plan={plan} />
           <ChevronDownIcon
             aria-hidden
             className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
@@ -85,43 +91,14 @@ export function ThreadDetailsTasks({
         </Button>
       }
     >
-      <ul data-thread-details-task-list className="flex max-h-48 flex-col overflow-y-auto text-xs">
-        {!expanded && !current ? (
-          <li className="px-2.5 py-1 text-muted-foreground/60">{gt`All done`}</li>
-        ) : null}
-        {(expanded ? plan.steps : current ? [current] : []).map((step) => (
-          <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1">
-            <DotMatrix
-              mark={
-                step.status === "completed"
-                  ? "done"
-                  : step.status === "running"
-                    ? "working"
-                    : "idle"
-              }
-              className={step.status === "completed" ? "text-muted-foreground" : undefined}
-            />
-            <span
-              className={cn(
-                "min-w-0 flex-1 wrap-anywhere",
-                step.status === "completed"
-                  ? "text-muted-foreground/60"
-                  : step.status === "running"
-                    ? "text-foreground/90"
-                    : "text-muted-foreground",
-              )}
-            >
-              <span className="sr-only">{m(STATUS_LABEL[step.status])}: </span>
-              {step.text}
-            </span>
-            {step.durationMs !== undefined ? (
-              <span className="shrink-0 text-3xs/4 text-muted-foreground/50 tabular-nums">
-                {formatDuration(step.durationMs, m)}
-              </span>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      {/* The card leaves this out when it measures how much it can show. */}
+      <div data-thread-details-task-list>
+        {expanded ? (
+          <TaskList plan={plan} className="max-h-72" />
+        ) : (
+          <p className="truncate px-2.5 text-xs text-foreground/80">{current}</p>
+        )}
+      </div>
     </ThreadDetailsSection>
   );
 }

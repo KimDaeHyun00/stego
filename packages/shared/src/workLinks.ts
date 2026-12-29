@@ -36,6 +36,7 @@ const FORGE_HOST = /^(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git
 const SKILL_HOST = /^(?:skills\.sh|clawhub\.ai|agentskills\.io|skillsmp\.com)$/;
 const DESIGN_HOST =
   /(?:^|\.)(?:figma\.com|dribbble\.com|mobbin\.com|behance\.net|framer\.com|canva\.com)$/;
+const POST_HOST = /^(?:x|twitter)\.com$/;
 const VIDEO_HOST = /(?:^|\.)(?:youtube\.com|youtu\.be|vimeo\.com|loom\.com|twitch\.tv)$/;
 const DOCS_HOST =
   /^(?:docs?|developers?|learn|help|support|wiki|guides?|reference|handbook)\.|(?:^|\.)(?:readthedocs\.io|gitbook\.io|notion\.site|notion\.so|mintlify\.app|deepwiki\.com)$/;
@@ -43,8 +44,9 @@ const DOCS_PATH =
   /\/(?:docs?|documentation|guides?|wiki|reference|manual|handbook|tutorials?)(?:\/|$)/i;
 const FILE_PATH =
   /\.(?:pdf|docx?|pptx?|xlsx?|hwpx?|csv|json|zip|tar|gz|dmg|exe|apk|png|jpe?g|gif|webp|svg|mp3|wav|epub)$/i;
+// The last ones are when a pasted post was written, which its link is shown as.
 const GENERIC_LABEL =
-  /^(?:here|link|this|url|page|website|site|여기|링크|주소|사이트|이거|이것|참고)$/i;
+  /^(?:here|link|this|url|page|website|site|여기|링크|주소|사이트|이거|이것|참고|\d+\s*(?:초|분|시간|일|주|개월|년|[smhdwy]|mins?|hours?|days?|weeks?|months?|years?)(?:\s*(?:전|ago))?)$/i;
 
 function decoded(value: string): string {
   try {
@@ -191,6 +193,7 @@ function nameOf(url: URL, host: string, kind: WorkLinkKind): string {
   if (kind === "file") return decoded(segments.at(-1) ?? host);
   const video = videoId(url, host);
   if (video !== null) return `YouTube · ${video}`;
+  if (POST_HOST.test(host) && segments[0] !== undefined) return `@${segments[0]} · X`;
   const page = segments.length === 0 ? null : readableSegment(segments.at(-1)!);
   return page === null ? host : `${page} · ${host}`;
 }
@@ -198,12 +201,13 @@ function nameOf(url: URL, host: string, kind: WorkLinkKind): string {
 const cut = (text: string, max: number) =>
   text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
 
-/** Prose only: list marks, emphasis, link syntax and the URLs themselves are gone. */
+/** Prose only: list marks, emphasis, link syntax, images and the URLs themselves are gone. */
 export function plainWords(line: string): string {
   return line
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(URL_PATTERN, " ")
-    .replace(/^[\s>#*•\-–—\d.)]+/, "")
+    .replace(/^(?:[\s>#*•\-–—]+|\d{1,3}[.)]\s+)+/, "")
     .replace(/[*_`]+/g, "")
     .replace(/[<([]\s*[>)\]]/g, "")
     .replace(/\s+/g, " ")
@@ -222,13 +226,16 @@ function labelFor(line: string, at: number): string | null {
   return cut(label, WORK_LINK_NAME_MAX_LENGTH);
 }
 
-/** The words that go with a link: its own line, else the closest line that has some. */
+/** The words that go with a link: its own line, else the closest one above or below with some. */
 function wordsNear(lines: ReadonlyArray<string>, index: number): string {
-  for (const near of [index, index + 1, index - 1]) {
-    const line = lines[near];
-    if (line === undefined || (near !== index && /https?:\/\//i.test(line))) continue;
-    const words = plainWords(line);
-    if (/\p{L}{2}/u.test(words)) return cut(words, EXCERPT_MAX_LENGTH);
+  const below = lines.findIndex((line, at) => at > index && line.trim() !== "");
+  const above = lines.findLastIndex((line, at) => at < index && line.trim() !== "");
+  const nearest = index - above < below - index ? [above, below] : [below, above];
+  const beside = nearest.filter((at) => at !== -1 && !/https?:\/\//i.test(lines[at]!));
+  for (const at of [index, ...beside]) {
+    const words = plainWords(lines[at]!);
+    if (/\p{L}{2}/u.test(words) && !GENERIC_LABEL.test(words))
+      return cut(words, EXCERPT_MAX_LENGTH);
   }
   return "";
 }

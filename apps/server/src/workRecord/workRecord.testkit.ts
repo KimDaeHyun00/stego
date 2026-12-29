@@ -1,5 +1,6 @@
 // Seeds conversations as the server writes them, so tests read the work record from real rows.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   BotId,
   EventId,
@@ -12,6 +13,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  TextGenerationError,
   ThreadId,
   TurnItemId,
   type OrchestrationV2AppThread,
@@ -22,6 +24,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -29,7 +32,10 @@ import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as WorkNotes from "./WorkNotes.ts";
 
 const providerInstanceId = ProviderInstanceId.make("codex");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
@@ -47,6 +53,26 @@ export const layer = Layer.mergeAll(
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provideMerge(NodeCrypto.layer),
 );
+
+/** Notes written by a text generation model that answers like this. Undefined is one that is down. */
+export const layerNotes = (answer: (prompt: string) => unknown = () => undefined) =>
+  WorkNotes.layer.pipe(
+    Layer.provide([
+      ServerSettings.layerTest(),
+      Layer.mock(TextGeneration.TextGeneration)({
+        generateWorkNotes: ({ outputSchema, prompt }) =>
+          Effect.suspend(() => {
+            const written = answer(prompt);
+            return written === undefined
+              ? Effect.fail(
+                  new TextGenerationError({ operation: "generateWorkNotes", detail: "Down." }),
+                )
+              : Effect.orDie(Schema.decodeEffect(outputSchema)(written));
+          }),
+      }),
+    ]),
+    Layer.provide(NodeServices.layer),
+  );
 
 const at = (minute: number) =>
   DateTime.add(DateTime.makeUnsafe("2026-12-20T09:00:00.000Z"), { minutes: minute });

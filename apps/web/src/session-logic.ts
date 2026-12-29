@@ -246,8 +246,7 @@ export function derivePendingUserInputs(
 export type TaskListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;
 
 // Snapshots do not load plans in run order, so the run ordinal decides which list is newest.
-export function findLatestTaskList(projection: ThreadStructure | null): TaskListPlan | null {
-  if (projection === null) return null;
+function findLatestTaskList(projection: ThreadStructure): TaskListPlan | null {
   const runOrdinals = new Map<RunId | null, number>(
     projection.runs.map((run) => [run.id, run.ordinal]),
   );
@@ -262,6 +261,39 @@ export function findLatestTaskList(projection: ThreadStructure | null): TaskList
     }
   }
   return latest === null || latest.steps.length === 0 ? null : latest;
+}
+
+/** How long a list with open steps waits for the agent to take it up again. */
+const RUNS_AFTER_OPEN_TASK_LIST = 3;
+
+/**
+ * The agent's task list while it is worth keeping in sight: until the next run once it is done, and
+ * a few runs longer while something on it is open, because "go on" and a finished background job
+ * start a run of their own. `live` says that the agent is on it.
+ */
+export function findCurrentTaskList(
+  projection: ThreadStructure | null,
+): { readonly plan: TaskListPlan; readonly live: boolean } | null {
+  const plan = projection === null ? null : findLatestTaskList(projection);
+  if (projection === null || plan === null) return null;
+  const run = projection.runs.find((candidate) => candidate.id === plan.runId);
+  const live = run === undefined ? plan.status === "active" : run.completedAt === null;
+  if (live) return { plan, live };
+  const runsSince = projection.runs.filter(
+    (candidate) => run !== undefined && candidate.ordinal > run.ordinal && candidate.startedAt,
+  ).length;
+  const open = plan.steps.some((step) => step.status !== "completed");
+  if (runsSince > (open ? RUNS_AFTER_OPEN_TASK_LIST : 0)) return null;
+  return {
+    live,
+    // Nothing goes on in a run that is over, whatever the agent last said.
+    plan: {
+      ...plan,
+      steps: plan.steps.map((step) =>
+        step.status === "running" ? { ...step, status: "pending" } : step,
+      ),
+    },
+  };
 }
 
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([

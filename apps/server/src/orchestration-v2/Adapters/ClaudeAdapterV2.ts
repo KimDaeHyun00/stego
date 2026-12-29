@@ -1947,6 +1947,8 @@ export const layerQueryRunner: Layer.Layer<
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
         env: {
+          // Newer models get no task tools unless asked, and the user follows the work by that list.
+          CLAUDE_CODE_ENABLE_TODO_TOOLS: "1",
           ...(sdkOptions.env ?? hostEnvironment),
           // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
           ...(input.resume && !endsOnFailedRequest

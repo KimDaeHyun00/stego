@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ScheduledTaskId } from "@stego-dev/contracts";
+import { ScheduledTaskId, type WorkLogSnapshot } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -11,10 +11,13 @@ import * as BotChangeEvents from "../bots/BotChangeEvents.ts";
 import * as WorkLog from "./WorkLog.ts";
 import * as WorkRecordTestkit from "./workRecord.testkit.ts";
 
-const layer = WorkLog.layer.pipe(
-  Layer.provideMerge(BotChangeEvents.layer),
-  Layer.provideMerge(WorkRecordTestkit.layer),
-);
+const layerWith = (answer?: (prompt: string) => unknown) =>
+  WorkLog.layer.pipe(
+    Layer.provide(WorkRecordTestkit.layerNotes(answer)),
+    Layer.provideMerge(BotChangeEvents.layer),
+    Layer.provideMerge(WorkRecordTestkit.layer),
+  );
+const layer = layerWith();
 
 const read = Effect.map(
   Effect.flatMap(WorkLog.WorkLog, (log) => log.read({ limit: 60 })),
@@ -66,6 +69,13 @@ it.effect("keeps one row for a request and the short replies that carried it on"
       text: "Write the release notes",
       status: "running",
     });
+    const sql = yield* SqlClient.SqlClient;
+    const steps = [{ id: "one", text: "Add search", status: "completed" as const }];
+    yield* sql`INSERT INTO orchestration_v2_projection_plans
+      (plan_id,thread_id,run_id,node_id,kind,status,payload_json)
+      VALUES ('plan:ask',${threadId},'run:ask','node:ask','todo_list','completed',${JSON.stringify({ steps })})`;
+    const snapshot = yield* (yield* WorkLog.WorkLog).read({ limit: 60 });
+    assert.deepEqual(snapshot.items.find((item) => item.id === "run:ask")?.steps, steps);
     assert.deepEqual(yield* read, [
       { instruction: "Write the release notes", state: "working", summary: null, followUps: 0 },
       {
@@ -245,4 +255,50 @@ it.effect("tells a subscriber when the work moves on", () =>
     yield* turn({ ...ask, status: "completed" });
     assert.deepEqual(yield* Queue.take(seen), ["done"]);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("names a request in few words, and says what came of it once it has ended", () =>
+  Effect.gen(function* () {
+    const { deleteSession, session, turn } = yield* WorkRecordTestkit.makeConversations;
+    const sql = yield* SqlClient.SqlClient;
+    const threadId = yield* session("noted");
+    const ask = { threadId, id: "ask", ordinal: 1, minute: 1, text: "Fix the login page please" };
+    yield* turn({ ...ask, status: "running" });
+    const seen = yield* Queue.unbounded<WorkLogSnapshot>();
+    yield* (yield* WorkLog.WorkLog).subscribe({ limit: 60 }).pipe(
+      Stream.runForEach((snapshot) => Queue.offer(seen, snapshot)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    // The user's own words stand there until the model has answered.
+    const first = yield* Queue.take(seen);
+    assert.isTrue(first.tidying);
+    assert.isUndefined(first.items[0]!.note);
+    yield* TestClock.adjust("1 second");
+    const named = yield* Queue.take(seen);
+    assert.isUndefined(named.tidying);
+    assert.deepInclude(named.items[0]!.note, { title: "Login page", summary: "" });
+
+    yield* turn({ ...ask, status: "completed", answer: "People can sign in again." });
+    yield* TestClock.adjust("1 second");
+    assert.deepInclude((yield* Queue.take(seen)).items[0], { state: "done" });
+    yield* TestClock.adjust("1 second");
+    assert.deepInclude((yield* Queue.take(seen)).items[0]!.note, { summary: "Sign-in works" });
+
+    yield* deleteSession(threadId);
+    assert.deepEqual(yield* sql`SELECT entry_id FROM work_notes`, []);
+  }).pipe(
+    Effect.provide(
+      layerWith((prompt) => ({
+        notes: [
+          {
+            entry: 1,
+            title: "Login page",
+            summary: prompt.includes("People can sign in again.") ? "Sign-in works" : "",
+            question: false,
+            steps: [],
+          },
+        ],
+      })),
+    ),
+  ),
 );

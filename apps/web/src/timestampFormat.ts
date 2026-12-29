@@ -478,11 +478,13 @@ export function formatElapsedDurationLabel(
 ): string {
   const date = parseTimestampDate(isoDate);
   if (!date) return "";
-  const diffMs = nowMs - date.getTime();
-  if (diffMs <= 0) return resolve(msg("just now"));
+  const elapsedMs = nowMs - date.getTime();
+  return elapsedMs < 5_000 ? resolve(msg("just now")) : formatCompactDuration(elapsedMs, resolve);
+}
 
-  const seconds = Math.floor(diffMs / 1000);
-  if (seconds < 5) return resolve(msg("just now"));
+/** The largest unit alone, for a column of times: "34s", "21m", "2h". */
+export function formatCompactDuration(durationMs: number, resolve: MessageResolver = m): string {
+  const seconds = Math.floor(durationMs / 1000);
   if (seconds < 60) return secondsLabel(seconds, resolve);
 
   const minutes = Math.floor(seconds / 60);

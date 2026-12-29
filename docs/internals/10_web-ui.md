@@ -133,6 +133,8 @@ Use these before drawing a form, a list or a status by hand.
 - [`Empty`](../../apps/web/src/components/ui/empty.tsx): nothing here yet, or nothing found
   (`size="inline"`). `Alert` for what went wrong or needs to be known first.
 - [`DotMatrix`](../../apps/web/src/components/DotMatrix.tsx): how something stands.
+- [`TaskSteps` and `TaskProgress`](../../apps/web/src/components/TaskSteps.tsx): the steps of a piece of
+  work, and how far it is with them.
 - [`SidebarFolderRow`](../../apps/web/src/components/sidebar/SidebarFolderRow.tsx): a project above
   its rows in a sidebar. Closed, it hides all of them, the open one too, and says how many there are
   and whether one needs somebody. Only a move to a row inside opens it again without a click.

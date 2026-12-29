@@ -12,7 +12,14 @@ export function carriesOn(text: string): boolean {
   const words = text.trim();
   // A declined proposal reaches a bot in these words.
   if (words === "Not now. Go on without it." || words === "/goal resume") return true;
-  return words.length <= CARRY_ON_LENGTH && (words === "" || CARRY_ON.test(words));
+  if (words.length > CARRY_ON_LENGTH) return false;
+  if (
+    /^(?:(?:일단|이쪽은|이건|그건|그럼|지금은)\s*)*그대로\s*두(?:자|세요|고|어|면 돼|죠)[.! ]*$|^이어서\s*진행해\s*줘(?:\s*그\s*전에\s*하던\s*거)?[.! ]*$/u.test(
+      words,
+    )
+  )
+    return true;
+  return words === "" || CARRY_ON.test(words);
 }
 
 const HOUSEKEEPING_COMMANDS = ["clear", "compact", "context", "cost", "logout"];
