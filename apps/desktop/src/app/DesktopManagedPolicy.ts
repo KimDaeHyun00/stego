@@ -31,6 +31,9 @@ export class DesktopManagedPolicy extends Context.Service<
   }
 >()("@stego-dev/desktop/app/DesktopManagedPolicy") {}
 
+/** One registry for every desktop check, so its native library loads once. */
+export const layerRegistry = layerWindowsRegistry(() => import("ffi-rs"));
+
 export const layer = Layer.effect(
   DesktopManagedPolicy,
   Effect.gen(function* () {
@@ -47,7 +50,7 @@ export const layer = Layer.effect(
     );
     return DesktopManagedPolicy.of({ read });
   }),
-).pipe(Layer.provide(layerWindowsRegistry(() => import("ffi-rs"))));
+).pipe(Layer.provide(layerRegistry));
 
 /** A machine with `policy` deployed, one whose policy cannot be used, or none. */
 export const layerTest = (policy?: ManagedPolicyDocument | ManagedPolicyFileError) =>

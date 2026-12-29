@@ -11,7 +11,11 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { afterAll, expect } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
 
-import { ManagedPolicyFileError } from "@stego-dev/shared/managedPolicyFile";
+import {
+  ManagedPolicyFileError,
+  WindowsRegistry,
+  WindowsRegistryError,
+} from "@stego-dev/shared/managedPolicyFile";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import {
   buildWslRuntimeInstallScript,
@@ -305,8 +309,11 @@ const registrySpawner = (keys: ReadonlyArray<string>) =>
 const isAvailable = (
   policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
   serviceKeys: ReadonlyArray<string> = [STORE_SERVICE],
+  registry: WindowsRegistry["Service"]["readMachineKey"] = () =>
+    Effect.fail(new WindowsRegistryError({})),
 ) =>
   makeIsAvailable("win32", "/windows").pipe(
+    Effect.provideService(WindowsRegistry, WindowsRegistry.of({ readMachineKey: registry })),
     Effect.provide(
       Layer.mergeAll(
         FileSystem.layerNoop({ exists: (path) => Effect.succeed(path === WSL_EXE) }),
@@ -322,6 +329,20 @@ describe("makeIsAvailable", () => {
     Effect.gen(function* () {
       assert.isFalse(yield* isAvailable(undefined, []));
       assert.isTrue(yield* isAvailable(undefined, [INBOX_SERVICE]));
+    }),
+  );
+
+  it.effect("asks reg.exe only when the registry API does not load", () =>
+    Effect.gen(function* () {
+      const answers = (keys: ReadonlyArray<string>) => (subkey: string) =>
+        Effect.succeed(keys.includes(`HKLM\\${subkey}`) ? { values: [], subkeys: [] } : undefined);
+      // reg.exe would answer the opposite each time.
+      assert.isTrue(yield* isAvailable(undefined, [], answers([STORE_SERVICE])));
+      assert.isTrue(yield* isAvailable(undefined, [], answers([INBOX_SERVICE])));
+      assert.isFalse(yield* isAvailable(undefined, [STORE_SERVICE], answers([])));
+      assert.isTrue(
+        yield* isAvailable(undefined, [], () => Effect.fail(new WindowsRegistryError({ code: 5 }))),
+      );
     }),
   );
 
