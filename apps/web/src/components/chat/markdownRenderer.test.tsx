@@ -19,7 +19,7 @@ describe("createMarkdownRenderer", () => {
   const render = (text: string) => renderer.element(renderer.parse(text));
   const renderAndRemember = (text: string) => {
     const entry = renderer.parse(text);
-    renderer.remember(text, entry);
+    renderer.remember(entry);
     return renderer.element(entry);
   };
 
@@ -55,7 +55,7 @@ describe("createMarkdownRenderer", () => {
       const entry = streamed.parse(text);
       expect(entry.tree).toEqual(fresh.parse(text).tree);
       streamed.release(shown);
-      streamed.retain(text, entry);
+      streamed.retain(entry);
       shown = entry;
     }
 

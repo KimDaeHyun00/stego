@@ -1,4 +1,5 @@
 import { useCopyMessageMenu } from "~/hooks/useCopyMessageMenu";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { openMessageMenu } from "~/contextMenuActions";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import { APP_BASE_NAME } from "../../branding";
@@ -45,6 +46,12 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const copyMenu = useCopyMessageMenu();
+  // A new row, as when the reply ends, must not draw every link that can call this again.
+  const agentDirectories = useStableCallback(() =>
+    ctx.threadRef && row.projectedItem
+      ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+      : [],
+  );
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -83,11 +90,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               renderInsights
               previewMarkdownFences
               cwd={ctx.markdownCwd}
-              agentDirectories={() =>
-                ctx.threadRef && row.projectedItem
-                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                  : []
-              }
+              agentDirectories={agentDirectories}
               threadRef={ctx.threadRef ?? undefined}
               isStreaming={Boolean(row.message.streaming)}
               streamingId={row.message.id}

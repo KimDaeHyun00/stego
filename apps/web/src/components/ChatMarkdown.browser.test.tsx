@@ -198,19 +198,26 @@ import {
 } from "../speech/readAloudHighlight";
 
 it("paints the block and the repeated word being read aloud, and clears them on stop", async () => {
-  const markdown = "Intro.\n\n- The cat saw the **cat** nap.\n  - nested cat";
-  await using _screen = await render(
+  // The same sentence twice, in two blocks: only its place in the reply tells the read one apart.
+  const markdown =
+    "- The cat saw the cat nap.\n\nThen:\n\n- The cat saw the **cat** nap.\n  - nested cat";
+  const reply = (isStreaming: boolean) => (
     <div ref={readAloudHighlightRoot("reply")}>
-      <ChatMarkdown cwd={undefined} text={markdown} />
-    </div>,
+      <ChatMarkdown cwd={undefined} text={markdown} streamingId="reply" isStreaming={isStreaming} />
+    </div>
   );
+  await using screen = await render(reply(true));
+  const bold = screen.container.querySelector("strong")!;
+  await screen.rerender(reply(false));
+  // Drawing a finished block again would clear the reader's selection in it.
+  expect(bold.isConnected).toBe(true);
   const reading = readAloudController.start("reply", markdown, {
     ...DEFAULT_READ_ALOUD_SETTINGS,
     provider: "system",
   });
   await vi.waitFor(() => expect(readAloudController.getSnapshot().status).toBe("playing"));
   const spoken = readAloudText(markdown, true);
-  const second = spoken.indexOf("cat nap");
+  const second = spoken.lastIndexOf("cat nap");
   await act(() => readAloudWords.emit({ start: second, end: second + 3 }));
   const painted = (name: string) => [...(CSS.highlights.get(name) ?? [])].map(String);
   expect(painted("t3-read-aloud-word")).toEqual(["cat"]);
