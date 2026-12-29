@@ -278,6 +278,9 @@ it("highlights the words of a block whose last word renders as a chip or with a 
     provider: "system",
   });
   await vi.waitFor(() => expect(readAloudController.getSnapshot().status).toBe("playing"));
+  // The read aloud ::highlight rules in index.css match only under this marker.
+  const marked = () => document.documentElement.hasAttribute("data-read-aloud-highlights");
+  expect(marked()).toBe(true);
   const spoken = readAloudText(markdown, true);
   const painted = async (word: string) => {
     const at = spoken.indexOf(word);
@@ -288,6 +291,7 @@ it("highlights the words of a block whose last word renders as a chip or with a 
   expect(await painted("This")).toEqual(["This"]);
   readAloudController.stop();
   await reading;
+  expect(marked()).toBe(false);
 });
 
 it.each([
