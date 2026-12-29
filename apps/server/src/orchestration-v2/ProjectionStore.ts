@@ -4099,35 +4099,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         string,
         NonNullable<OrchestrationV2TurnItem["deferredWork"]>
       >();
+      let foldsWorkInSql = deferWorkEnabled && boundary.latest !== null;
       if (deferTurnEnabled && !longTurn && boundary.latest !== null && window.rowLimit !== 0) {
-        const candidateRuns = yield* sql<{ readonly run_id: string }>`
-          ${eligible}, candidate_runs AS (
-            SELECT DISTINCT run_id
-            FROM eligible
-            WHERE ordinal >= ${workStart}
-              AND run_id IS NOT NULL
-              AND run_status = 'completed'
-          )
-          SELECT candidate.run_id
-          FROM candidate_runs AS candidate
-          WHERE EXISTS (
-            SELECT 1 FROM orchestration_v2_projection_turn_items AS anchor
-            WHERE anchor.thread_id = ${threadId}
-              AND anchor.run_id = candidate.run_id
-              AND anchor.status = 'completed'
-              AND anchor.inline_work_output = 0
-              AND anchor.type IN ${sql.in(DEFERRED_WORK_ITEM_TYPES)}
-          )
-          AND (
-            SELECT COUNT(*) FROM (
-              SELECT 1 FROM orchestration_v2_projection_turn_items AS member
-              WHERE member.thread_id = ${threadId}
-                AND member.run_id = candidate.run_id
-              LIMIT ${THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT + 1}
+        // Only a run with more rows than stay inline can fold. The per-run counts name those few,
+        // so the window's rows are not walked to find them.
+        const candidateRuns = yield* sql<{ readonly run_id: string; readonly completed: number }>`
+          ${eligible}
+          SELECT counts.run_key AS run_id, run.status = 'completed' AS completed
+          FROM orchestration_v2_projection_turn_item_counts AS counts
+          CROSS JOIN orchestration_v2_projection_runs AS run ON run.run_id = counts.run_key
+          WHERE counts.thread_id = ${threadId}
+            AND counts.item_count > ${THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT}
+            AND (run.status = 'completed' OR EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_run_attempts
+              WHERE run_id = counts.run_key AND status = 'superseded'
+            ))
+            AND EXISTS (
+              SELECT 1 FROM eligible
+              WHERE run_id = counts.run_key AND ordinal >= ${workStart}
             )
-          ) > ${THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT}
+            AND EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_turn_items AS anchor
+              WHERE anchor.thread_id = ${threadId}
+                AND anchor.run_id = counts.run_key
+                AND anchor.status = 'completed'
+                AND anchor.inline_work_output = 0
+                AND anchor.type IN ${sql.in(DEFERRED_WORK_ITEM_TYPES)}
+            )
         `;
-        const completedRunIds = candidateRuns.map((row) => row.run_id);
+        const completedRunIds = candidateRuns.flatMap((row) =>
+          row.completed === 1 ? [row.run_id] : [],
+        );
+        // The turn plan below covers completed runs. SQL still folds the superseded attempts of
+        // an unfinished one.
+        foldsWorkInSql = completedRunIds.length < candidateRuns.length;
         if (completedRunIds.length > 0) {
           const [latestStartedRunId, anchorCutoffRows, runMetaRows] = yield* Effect.all([
             readLatestStartedRunId(threadId),
@@ -4310,11 +4315,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           turnOmittedItemIds = omittedIds;
         }
       }
-      const query = sql`
+      const keepsRow = (turnItemId: Statement.Fragment) =>
+        turnOmittedItemIds.length === 0
+          ? sql``
+          : sql`AND ${turnItemId} NOT IN (SELECT value FROM json_each(${encodeIdList(turnOmittedItemIds)}))`;
+      const windowRows = foldsWorkInSql
+        ? sql`
                 ${eligible}, blocked_runs AS MATERIALIZED (
                   SELECT DISTINCT run_id FROM orchestration_v2_projection_turn_items
                   WHERE thread_id = ${threadId} AND run_id IS NOT NULL
-                    AND ${deferWorkEnabled ? 1 : 0} = 1
                     -- Only a run that can fold asks whether it is blocked. A live run cannot,
                     -- and this check would read every row it ever wrote.
                     AND run_id IN (
@@ -4334,30 +4343,32 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       AND run_id NOT IN (SELECT run_id FROM blocked_runs)
                       THEN 1 ELSE 0 END AS can_defer
                   FROM eligible AS item
-                  WHERE ${deferWorkEnabled ? 1 : 0} = 1
-                    AND ${boundary.latest === null ? 0 : 1} = 1
-                    AND ordinal >= ${workStart}
+                  WHERE ordinal >= ${workStart}
                 ), deferred_work AS (
                   SELECT run_id, segment, attempt_id, MIN(ordinal) AS first_ordinal,
                     MAX(ordinal) AS last_ordinal, COUNT(*) AS item_count
                   FROM work_segments WHERE can_defer = 1
                   GROUP BY run_id, segment, attempt_id HAVING COUNT(*) > ${THREAD_HISTORY_INLINE_WORK_ITEM_LIMIT}
                 ), window_items AS NOT MATERIALIZED (
-                  SELECT item_rowid, ordinal, turn_item_id, run_id, type
-                  FROM eligible WHERE ${deferWorkEnabled ? 1 : 0} = 0
-                    OR ${boundary.latest === null ? 1 : 0} = 1
-                  UNION ALL
                   SELECT item.item_rowid, item.ordinal, item.turn_item_id, item.run_id, item.type
                   FROM work_segments item LEFT JOIN deferred_work deferred
                     ON deferred.run_id = item.run_id AND deferred.segment = item.segment
                     AND deferred.attempt_id IS item.attempt_id
                   WHERE (item.can_defer = 0 OR deferred.run_id IS NULL OR item.ordinal = deferred.first_ordinal)
-                    ${
-                      turnOmittedItemIds.length === 0
-                        ? sql``
-                        : sql`AND item.turn_item_id NOT IN (SELECT value FROM json_each(${encodeIdList(turnOmittedItemIds)}))`
-                    }
-                ), latest_user_turn AS (
+                    ${keepsRow(sql`item.turn_item_id`)}
+                )`
+        : // Nothing is left to group, so the newest rows are read in index order and the limit
+          // ends the walk.
+          sql`
+                ${eligible}, deferred_work(run_id, first_ordinal, last_ordinal, item_count) AS (
+                  SELECT NULL, NULL, NULL, NULL WHERE 0
+                ), window_items AS NOT MATERIALIZED (
+                  SELECT item_rowid, ordinal, turn_item_id, run_id, type
+                  FROM eligible
+                  WHERE ordinal >= ${workStart} ${keepsRow(sql`turn_item_id`)}
+                )`;
+      const query = sql`
+                ${windowRows}, latest_user_turn AS (
                   -- Mirrors selectOlderTimelinePage: whole turns while the
                   -- newest user turn fits the turn row budget, otherwise the
                   -- window pages from inside that turn with the row limit.
