@@ -212,7 +212,7 @@ import { resolveLinkTarget } from "../browser/browserLinkTarget";
 import { PullRequestLinkPreview } from "./pullRequest/PullRequestLinkPreview";
 import { IssueLinkPreview, IssueLinkPreviewFallback } from "./issue/IssueLinkPreview";
 import { MarkdownCodeBlock, SuspenseShikiCodeBlock } from "./chat/MarkdownCodeBlock";
-import { createMarkdownRenderer } from "./chat/markdownRenderer";
+import { authoredMarkdownLinkSource, createMarkdownRenderer } from "./chat/markdownRenderer";
 import type { MarkdownExtensions, WordsHastOptions } from "../markdown/wordsHast";
 import {
   type MarkdownIslandOptions,
@@ -638,27 +638,23 @@ function fileLinkSourcesKey(
   return JSON.stringify([[...hrefs], [...spans]]);
 }
 
-function resolveFileLinkSources(
-  key: string,
+/** The folder suffixes that tell files with one name apart, as a string that compares by value. */
+function fileLinkParentSuffixesKey(
+  sourcesKey: string,
   cwd: string | undefined,
   imageBaseDir: string | undefined,
-) {
-  const [hrefs, spans] = JSON.parse(key) as [string[], string[]];
-  const markdownFileLinkMetaByHref = new Map<string, MarkdownFileLinkMeta>();
-  for (const href of hrefs) {
-    const meta = resolveMarkdownFileLinkMeta(href, cwd, imageBaseDir ?? cwd);
-    if (meta) markdownFileLinkMetaByHref.set(href, meta);
-  }
-  const inlineCodeFileLinkMetaByText = new Map<string, MarkdownFileLinkMeta>();
-  for (const span of spans) {
-    const meta = resolveInlineCodeFileLinkMeta(span, cwd, imageBaseDir ?? cwd);
-    if (meta) inlineCodeFileLinkMetaByText.set(span, meta);
-  }
-  const fileLinkParentSuffixByPath = buildFileLinkParentSuffixByPath([
-    ...[...markdownFileLinkMetaByHref.values()].map((meta) => meta.filePath),
-    ...[...inlineCodeFileLinkMetaByText.values()].map((meta) => meta.filePath),
-  ]);
-  return { markdownFileLinkMetaByHref, inlineCodeFileLinkMetaByText, fileLinkParentSuffixByPath };
+): string {
+  const [hrefs, spans] = JSON.parse(sourcesKey) as [string[], string[]];
+  const metas = [
+    ...hrefs.map((href) => resolveMarkdownFileLinkMeta(href, cwd, imageBaseDir ?? cwd)),
+    ...spans.map((span) => resolveInlineCodeFileLinkMeta(span, cwd, imageBaseDir ?? cwd)),
+  ];
+  const suffixes = buildFileLinkParentSuffixByPath(metas.flatMap((meta) => meta?.filePath ?? []));
+  return JSON.stringify([...suffixes]);
+}
+
+function parseFileLinkParentSuffixes(key: string): ReadonlyMap<string, string> {
+  return new Map(JSON.parse(key) as Array<[string, string]>);
 }
 
 function useChatMarkdownState(
@@ -902,12 +898,12 @@ function useChatMarkdownState(
   // Subscribe so hydrated settings apply before the anchor synchronously decides whether to intercept _blank.
   const linkTargetPreference = useClientSettings((settings) => settings.browserLinkTarget);
   const mathEnabled = useClientSettings((settings) => settings.mathRenderingEnabled);
-  // Keyed by the file links found, not the text, so streamed text that adds none keeps the
-  // renderer context, and every block reading it, unchanged.
-  // A template literal marks the key as a string, so the compiler memoizes the maps on its value.
+  // Keyed by the suffixes, not the text or its links, so streamed text keeps the renderer context,
+  // and every block reading it, unchanged until a second file with the same name appears.
+  // A template literal marks a key as a string, so the compiler memoizes on its value.
   const fileLinksKey = `${fileLinkSourcesKey(text, cwd, imageBaseDir, isStreaming ? (streamingBlocks ?? splitMarkdownBlocks(text) ?? [text]) : null)}`;
-  const { markdownFileLinkMetaByHref, inlineCodeFileLinkMetaByText, fileLinkParentSuffixByPath } =
-    resolveFileLinkSources(fileLinksKey, cwd, imageBaseDir);
+  const parentSuffixesKey = `${fileLinkParentSuffixesKey(fileLinksKey, cwd, imageBaseDir)}`;
+  const fileLinkParentSuffixByPath = parseFileLinkParentSuffixes(parentSuffixesKey);
   const resolveThreadPullRequest = (
     href: string,
   ): (ThreadPullRequestKey & { readonly url: string }) | null => {
@@ -1219,13 +1215,11 @@ function useChatMarkdownState(
     headingLevelOffset,
     imageBaseDir,
     workspaceMutationId,
-    inlineCodeFileLinkMetaByText,
     inline,
     mathEnabled,
     isStreaming,
     previewMarkdownFences,
     linkTargetPreference,
-    markdownFileLinkMetaByHref,
     onTaskListChange,
     onUseArtifactTemplate,
     onRunShellCommand,
@@ -1295,14 +1289,10 @@ function MarkdownCode({
   className,
   ...props
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
-  const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
-    ChatMarkdownRendererContext,
-  );
+  const { cwd, imageBaseDir, fileLinkChip } = use(ChatMarkdownRendererContext);
   if (node?.properties?.dataInlineCode != null) {
     const codeText = nodeToPlainText(children);
-    const fileLinkMeta =
-      inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
-      resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd);
+    const fileLinkMeta = resolveInlineCodeFileLinkMeta(codeText.trim(), cwd, imageBaseDir ?? cwd);
     if (fileLinkMeta) {
       return fileLinkChip(
         fileLinkMeta,
@@ -1446,7 +1436,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       cwd,
       environmentId,
       imageBaseDir,
-      markdownFileLinkMetaByHref,
       threadRef,
       openMarkdownMedia,
       openChangeRequestLink,
@@ -1467,12 +1456,17 @@ const CHAT_MARKDOWN_COMPONENTS = {
       fileLinkChip,
       renderContextReference,
     } = use(ChatMarkdownRendererContext);
-    const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
+    const contextReference = href ? parseComposerContextHref(href) : null;
+    // Only these embeds depend on the text around them. Reading it for every link would draw each
+    // one again, and scan the whole message for it, on every streamed update.
+    const text = citation || contextReference ? use(ChatMarkdownTextContext) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;
-    const leading = before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
-    const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
+    const leading =
+      text !== null && before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
+    const trailing =
+      text !== null && after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
     }
@@ -1492,7 +1486,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <span>{label ?? gt`Thread`}</span>
       );
     }
-    const contextReference = href ? parseComposerContextHref(href) : null;
     if (contextReference) {
       const label = hastPlainTextDeep(node) || contextReference.contextId;
       return renderContextReference ? (
@@ -1503,8 +1496,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     const normalizedHref = href ? normalizeMarkdownLinkHrefKey(href) : "";
     const fileLinkMeta = normalizedHref
-      ? (markdownFileLinkMetaByHref.get(normalizedHref) ??
-        resolveMarkdownFileLinkMeta(normalizedHref, cwd, imageBaseDir ?? cwd))
+      ? resolveMarkdownFileLinkMeta(normalizedHref, cwd, imageBaseDir ?? cwd)
       : null;
     if (!fileLinkMeta) {
       const faviconHost = resolveExternalWebLinkHost(href);
@@ -1797,13 +1789,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
 
     const label = nodeToPlainText(children);
-    const start = node?.position?.start.offset;
-    const end = node?.position?.end.offset;
-    const source = start !== undefined && end !== undefined ? text.slice(start, end) : "";
     const copyMarkdown =
-      source.startsWith("[") && source.includes("](")
-        ? source
-        : `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, "\\$&")}](${normalizedHref})`;
+      authoredMarkdownLinkSource(node) ??
+      `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, "\\$&")}](${normalizedHref})`;
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
     const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
     const chip = fileLinkChip(
@@ -2239,17 +2227,11 @@ const markdownIslandOptionsByState = new WeakMap<
 function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslandOptions {
   const cached = markdownIslandOptionsByState.get(state);
   if (cached) return cached;
-  const {
-    cwd,
-    headingLevelOffset,
-    imageBaseDir,
-    inlineCodeFileLinkMetaByText,
-    onTaskListChange,
-    skills,
-  } = state;
+  const { cwd, headingLevelOffset, imageBaseDir, onTaskListChange, skills } = state;
   const options: MarkdownIslandOptions = {
     components: CHAT_MARKDOWN_COMPONENTS,
     variant: String(headingLevelOffset),
+    islandInputs: [skills, cwd, imageBaseDir, onTaskListChange !== undefined],
     isIsland: (node) => {
       switch (node.tagName) {
         case "a":
@@ -2266,11 +2248,8 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           return node.properties.type === "checkbox" && onTaskListChange !== undefined;
         case "code": {
           if (node.properties.dataInlineCode == null) return false;
-          const codeText = hastPlainTextDeep(node);
-          return (
-            (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
-              resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd)) != null
-          );
+          const codeText = hastPlainTextDeep(node).trim();
+          return resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd) !== null;
         }
         case "p":
         case "li":
@@ -2329,7 +2308,12 @@ const MarkdownSource = memo(function MarkdownSource({
   const entry = render.parse(text);
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- Caching during render would make React Compiler rebuild the element when `cache` flips.
   useEffect(() => {
-    if (cache) render.remember(text, entry);
+    if (cache) {
+      render.remember(text, entry);
+      return;
+    }
+    render.retain(text, entry);
+    return () => render.release(entry);
   }, [render, text, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
   return (

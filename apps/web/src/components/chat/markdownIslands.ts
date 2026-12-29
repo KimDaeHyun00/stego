@@ -8,6 +8,8 @@ export interface MarkdownIslandOptions {
   readonly components: Partial<Components>;
   /** Elements that need their React component; everything else renders as static HTML. */
   readonly isIsland: (node: Element) => boolean;
+  /** Everything `isIsland` reads besides the node; equal values mean the same islands. */
+  readonly islandInputs: ReadonlyArray<unknown>;
   /** What a static element's component would have added, or the node itself when nothing. */
   readonly staticElement: (node: Element) => Element;
   /** Separates static HTML that `staticElement` renders differently, such as a heading offset. */
@@ -138,6 +140,33 @@ interface Plan {
   readonly ancestors: Set<Element>;
 }
 
+// A streamed reply's next tree shares the nodes that did not change, so their React elements and
+// island checks carry over instead of being rebuilt on each update.
+interface ForOptions {
+  readonly components: Partial<Components>;
+  readonly variant: string;
+  readonly islandInputs: ReadonlyArray<unknown>;
+}
+const elementCache = new WeakMap<Element, ForOptions & { key: number; node: ReactNode }>();
+const islandCache = new WeakMap<Element, { inputs: ReadonlyArray<unknown>; island: boolean }>();
+
+function sameInputs(a: ReadonlyArray<unknown>, b: ReadonlyArray<unknown>): boolean {
+  return a === b || (a.length === b.length && a.every((value, index) => value === b[index]));
+}
+
+const isFor = (cached: ForOptions, options: MarkdownIslandOptions) =>
+  cached.components === options.components &&
+  cached.variant === options.variant &&
+  sameInputs(cached.islandInputs, options.islandInputs);
+
+function isIsland(node: Element, options: MarkdownIslandOptions): boolean {
+  const cached = islandCache.get(node);
+  if (cached && sameInputs(cached.inputs, options.islandInputs)) return cached.island;
+  const island = options.isIsland(node);
+  islandCache.set(node, { inputs: options.islandInputs, island });
+  return island;
+}
+
 function renderContent(
   node: RootContent,
   key: number,
@@ -146,6 +175,20 @@ function renderContent(
 ): ReactNode {
   if (node.type === "text") return node.value;
   if (node.type !== "element") return null;
+  const cached = elementCache.get(node);
+  if (cached?.key === key && isFor(cached, options)) return cached.node;
+  const rendered = renderElement(node, key, options, plan);
+  const { components, variant, islandInputs } = options;
+  elementCache.set(node, { key, components, variant, islandInputs, node: rendered });
+  return rendered;
+}
+
+function renderElement(
+  node: Element,
+  key: number,
+  options: MarkdownIslandOptions,
+  plan: Plan,
+): ReactNode {
   if (plan.islands.has(node)) {
     return createElement(
       ReactFragment,
@@ -180,7 +223,7 @@ export function renderHastWithIslands(tree: Root, options: MarkdownIslandOptions
     let below = false;
     for (const child of node.children) {
       if (child.type !== "element") continue;
-      const island = options.isIsland(child);
+      const island = isIsland(child, options);
       signature += island ? "1" : "0";
       if (island) {
         plan.islands.add(child);
