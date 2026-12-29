@@ -803,6 +803,55 @@ describe("source control tools", () => {
     }),
   );
 
+  it.effect("finds a linked PR's host when the project has no remote of its own", () =>
+    Effect.gen(function* () {
+      const asked: Array<PullRequestRef> = [];
+      const reading = (options: Pick<HarnessOptions, "project" | "thread">) =>
+        makeHarness({
+          ...options,
+          pullRequests: {
+            detail: (ref) => Effect.sync(() => asked.push(ref)).pipe(Effect.as(detail)),
+            activity: () => Effect.succeed(activity),
+          },
+        });
+      const link = (repository: string, source: ThreadPullRequestLink["source"] = "agent") =>
+        makeLink(55, { repository, source, url: `https://github.com/${repository}/pull/55` });
+
+      const folders = yield* reading({
+        project: makeProject(null),
+        thread: makeThread([link("acme/old", "stack-dismissed"), link("acme/shop")]),
+      });
+      const shop = { host: "github.com", repository: "acme/shop", number: 55 };
+      expect(yield* folders.call("pull_request_read", { number: 55 })).toMatchObject(shop);
+      expect(
+        yield* folders.call("pull_request_read", { repository: "Acme/Shop", number: 55 }),
+      ).toMatchObject(shop);
+
+      const branch = yield* reading({ project: makeProject(null), thread: branchThread });
+      expect(yield* branch.call("pull_request_read", {})).toMatchObject({ number: 42 });
+
+      // With two of that number, only the caller knows which one is meant.
+      const both = yield* reading({
+        project: makeProject(null),
+        thread: makeThread([link("acme/api"), link("acme/shop")]),
+      });
+      const unclear = yield* both.call("pull_request_read", { number: 55 }).pipe(Effect.flip);
+      expect(unclear._tag).toBe("PullRequestTargetIncompleteError");
+
+      // A project with a remote means its own host, also when a link names another one.
+      const own = yield* reading({
+        thread: makeThread([
+          makeLink(55, {
+            host: "gitlab.com",
+            url: "https://gitlab.com/t3tools/t3code/-/merge_requests/55",
+          }),
+        ]),
+      });
+      yield* own.call("pull_request_read", { number: 55 });
+      expect(asked.at(-1)).toMatchObject({ host: "github.com", repository: "t3tools/t3code" });
+    }),
+  );
+
   it.effect("pages a long conversation and the PR list through the cursors they return", () =>
     Effect.gen(function* () {
       const comment = (body: string) =>
