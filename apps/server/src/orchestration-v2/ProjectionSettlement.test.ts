@@ -142,6 +142,33 @@ const createItem = Effect.fn(function* (
   });
 });
 
+it.effect("keeps a scheduled thread out of automatic settlement until its task is disabled", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const sql = yield* SqlClient.SqlClient;
+    const scheduled = yield* createThread("scheduled");
+    const other = yield* createThread("other");
+    yield* sql`
+      INSERT INTO scheduled_tasks (
+        task_id, title, prompt, enabled, schedule_json, project_id, thread_id, thread_mode,
+        workspace_strategy_json, model_selection_json, runtime_mode, interaction_mode,
+        created_by, creation_source, created_at, updated_at, last_run_status, run_count
+      ) VALUES (
+        'repeat', 'Repeat', 'Check', 1, '{}', 'project:settlement', ${scheduled}, 'continue',
+        '{}', '{}', 'full-access', 'default', 'user', 'web', ${DateTime.formatIso(old)},
+        ${DateTime.formatIso(old)}, 'succeeded', 1
+      )
+    `;
+    assert.deepStrictEqual(yield* store.getSettlementCandidates(scheduled), []);
+    assert.deepStrictEqual(
+      (yield* store.getSettlementCandidates()).map((row) => row.id),
+      [other],
+    );
+    yield* sql`UPDATE scheduled_tasks SET enabled = 0 WHERE task_id = 'repeat'`;
+    assert.lengthOf(yield* store.getSettlementCandidates(scheduled), 1);
+  }).pipe(Effect.provide(layerSql)),
+);
+
 it.effect(
   "sql: discovers settlement work with the same activity and background semantics as the shell",
   () =>
