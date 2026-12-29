@@ -672,9 +672,10 @@ const make = Effect.gen(function* () {
     }
     // Status sync sets branchPullRequest later, so a PR this thread just opened counts too,
     // unless it is another branch's.
+    const links = threadPullRequestsOf(thread);
     const opened =
       thread.branchPullRequest === null || thread.branchPullRequest === undefined
-        ? threadPullRequestsOf(thread).findLast(
+        ? links.findLast(
             (link) =>
               link.source === "created" &&
               (link.snapshot === null || link.snapshot.headBranch === thread.branch),
@@ -685,12 +686,32 @@ const make = Effect.gen(function* () {
       project.repositoryIdentity == null
         ? undefined
         : (sourceControlDefinitions.repositorySelector(project.repositoryIdentity) ?? undefined);
+    const targetRepository = input.repository ?? branchRepository;
+    const projectHost =
+      project.repositoryIdentity == null
+        ? null
+        : sourceControlDefinitions
+            .changeRequestHost(project.repositoryIdentity, project.repositoryIdentity.provider)
+            ?.toLowerCase();
+    // A number means a PR on the project's own host. A link says where it is when there is none.
+    const linked =
+      input.number === undefined
+        ? []
+        : visibleThreadPullRequests(links).filter(
+            (link) =>
+              link.number === input.number &&
+              (projectHost == null || link.host.toLowerCase() === projectHost) &&
+              (targetRepository === undefined ||
+                link.repository.toLowerCase() === targetRepository.toLowerCase()),
+          );
+    const known =
+      input.number === undefined ? branchPullRequest : linked.length === 1 ? linked[0] : undefined;
     const named =
-      input.number !== undefined
-        ? { number: input.number, repository: input.repository ?? branchRepository }
-        : branchPullRequest === null
-          ? null
-          : { number: branchPullRequest.number, repository: branchPullRequest.repository };
+      known != null
+        ? { url: known.url, repository: known.repository, number: known.number }
+        : input.number !== undefined
+          ? { number: input.number, repository: targetRepository }
+          : null;
     if (named === null) return yield* new PullRequestBranchHasNoneError();
     const target = yield* resolveTarget(named, project);
     const ref: PullRequestRef = {
