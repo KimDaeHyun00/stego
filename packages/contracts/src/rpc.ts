@@ -2851,7 +2851,7 @@ const WsSwarmsControlMemberRpc = Rpc.make(WS_METHODS.swarmsControlMember, {
 });
 
 const WsBotsSubscribeRpc = Rpc.make(WS_METHODS.botsSubscribe, {
-  payload: BotListInput,
+  payload: Schema.Struct({ taskChanges: Schema.optional(Schema.Boolean) }),
   success: BotSubscriptionSnapshot,
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
   stream: true,

@@ -23,6 +23,8 @@ import {
   ServerSelfUpdateError,
   type ServerSelfUpdateOutcome,
   applyWorkflowRunsUpdate,
+  applyBotTaskChanges,
+  type BotSubscriptionSnapshot,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   resolveProviderInstanceEnabled,
@@ -2687,11 +2689,18 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
-    // The roster and every task in one pushed frame: dispatcher progress (claims, approvals,
-    // completions) reaches the client without polling, unlike the mutation-revision queries below.
-    botsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    botsLive: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:bots:live",
-      tag: WS_METHODS.botsSubscribe,
+      subscribe: (_input: EnvironmentRpcInput<typeof WS_METHODS.botsSubscribe>) =>
+        subscribe(WS_METHODS.botsSubscribe, { taskChanges: true }).pipe(
+          Stream.mapAccum(
+            (): BotSubscriptionSnapshot | undefined => undefined,
+            (snapshot, frame) => {
+              const next = applyBotTaskChanges(snapshot, frame);
+              return [next, [next]] as const;
+            },
+          ),
+        ),
     }),
     // `scan` emits its seed first; leaving it out keeps a swarm "loading" until its first frame.
     liveSwarms: createEnvironmentRpcSubscriptionAtomFamily(runtime, {

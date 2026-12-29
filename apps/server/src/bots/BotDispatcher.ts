@@ -2143,7 +2143,7 @@ const make = Effect.gen(function* () {
         AND said.task_id = bot_tasks.task_id
       RETURNING bot_tasks.task_id
     `;
-    if (restored.length > 0) yield* changeEvents.notify;
+    if (restored.length > 0) yield* changeEvents.notifyHistory;
   });
 
   // Restart recovery is just another wake: deterministic command and message ids replay already

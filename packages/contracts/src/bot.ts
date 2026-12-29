@@ -614,6 +614,8 @@ export type BotTaskListResult = typeof BotTaskListResult.Type;
 export const BotSubscriptionSnapshot = Schema.Struct({
   bots: ForwardCompatibleArray(Bot),
   tasks: ForwardCompatibleArray(BotTask),
+  /** When requested, later frames upsert tasks by id. A full frame replaces history. */
+  taskChanges: Schema.optional(Schema.Boolean),
   /** Absent on servers predating routines; reads as empty there. */
   routines: Schema.optional(ForwardCompatibleArray(BotRoutine)).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -631,6 +633,28 @@ export const BotSubscriptionSnapshot = Schema.Struct({
   ),
 });
 export type BotSubscriptionSnapshot = typeof BotSubscriptionSnapshot.Type;
+
+export function applyBotTaskChanges(
+  previous: BotSubscriptionSnapshot | undefined,
+  frame: BotSubscriptionSnapshot,
+): BotSubscriptionSnapshot {
+  if (!frame.taskChanges || !previous) return frame;
+  const { taskChanges: _, ...snapshot } = frame;
+  if (frame.tasks.length === 0) return { ...snapshot, tasks: previous.tasks };
+  const updates = new Map(frame.tasks.map((task) => [task.id, task]));
+  const tasks = previous.tasks.map((task) => {
+    const next = updates.get(task.id);
+    updates.delete(task.id);
+    return next ?? task;
+  });
+  if (updates.size > 0) {
+    tasks.push(...updates.values());
+    tasks.sort((a, b) =>
+      a.botId === b.botId ? a.ordinal - b.ordinal : a.botId < b.botId ? -1 : 1,
+    );
+  }
+  return { ...snapshot, tasks };
+}
 
 export const BotTaskEnqueueInput = Schema.Struct({
   botId: BotId,

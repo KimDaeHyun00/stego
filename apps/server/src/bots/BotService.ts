@@ -108,8 +108,11 @@ export class BotService extends Context.Service<
   BotService,
   {
     readonly list: () => Effect.Effect<BotListResult, BotError>;
-    /** The roster and every task, re-read after each committed write to the bots tables. */
-    readonly subscribe: () => Stream.Stream<BotSubscriptionSnapshot, BotError>;
+    /**
+     * The roster and every task, re-read after each committed write to the bots tables. With
+     * `taskChanges`, later frames leave out what had ended before the last one.
+     */
+    readonly subscribe: (taskChanges?: boolean) => Stream.Stream<BotSubscriptionSnapshot, BotError>;
     readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
     /**
@@ -288,6 +291,9 @@ const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSel
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
 const encodeIntentCheckJson = Schema.encodeSync(Schema.fromJsonString(IntentCheck));
+const encodeTaskCursors = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number)),
+);
 const encodeOptionalModelSelectionJson = (selection: ModelSelection | null | undefined) =>
   selection === null || selection === undefined ? null : encodeModelSelectionJson(selection);
 const BotSwarmRoutesJson = Schema.fromJsonString(BotSwarmRoutes);
@@ -1032,13 +1038,22 @@ const make = Effect.gen(function* () {
     yield* clear(
       fileSystem.remove(botHomeDir(baseDir, id, path), { recursive: true, force: true }),
     );
-    yield* changeEvents.notify;
+    yield* changeEvents.notifyHistory;
     return { id, ...(alsoMoved === undefined ? {} : { alsoMoved }) } satisfies BotDeleteResult;
   });
 
-  const listTasks: BotService["Service"]["listTasks"] = Effect.fn("BotService.listTasks")(
-    function* (input) {
-      const rows = yield* sql<BotTaskRow>`
+  const listTasks = Effect.fn("BotService.listTasks")(function* (
+    input: BotTaskListInput,
+    after?: ReadonlyMap<BotId, number>,
+  ) {
+    const where =
+      after === undefined
+        ? sql`${input.botId ?? null} IS NULL OR bot_id = ${input.botId ?? null}`
+        : sql`rowid IN (
+            SELECT t.rowid FROM json_each(${encodeTaskCursors(Object.fromEntries(after))}) AS cursor
+            CROSS JOIN bot_tasks AS t ON t.bot_id = cursor.key AND t.ordinal > cursor.value
+          )`;
+    const rows = yield* sql<BotTaskRow>`
         SELECT
           task_id,
           bot_id,
@@ -1064,21 +1079,20 @@ const make = Effect.gen(function* () {
           started_at,
           completed_at
         FROM bot_tasks
-        WHERE ${input.botId ?? null} IS NULL OR bot_id = ${input.botId ?? null}
+        WHERE ${where}
         ORDER BY bot_id ASC, ordinal ASC
       `.pipe(
-        NodeSqliteClient.readOnly,
-        Effect.mapError((cause) =>
-          botError(
-            "Could not list bot tasks.",
-            input.botId === undefined ? { cause } : { botId: input.botId, cause },
-          ),
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) =>
+        botError(
+          "Could not list bot tasks.",
+          input.botId === undefined ? { cause } : { botId: input.botId, cause },
         ),
-      );
-      const tasks = yield* Effect.forEach(rows, decodeTaskRow, { concurrency: 1 });
-      return { tasks } satisfies BotTaskListResult;
-    },
-  );
+      ),
+    );
+    const tasks = yield* Effect.forEach(rows, decodeTaskRow, { concurrency: 1 });
+    return { tasks } satisfies BotTaskListResult;
+  });
 
   const loadTask = Effect.fn("BotService.loadTask")(function* (id: BotTaskId) {
     const rows = yield* sql<BotTaskRow>`
@@ -2046,22 +2060,45 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const subscribe: BotService["Service"]["subscribe"] = () =>
+  const subscribe: BotService["Service"]["subscribe"] = (taskChanges = false) =>
     Stream.unwrap(
       Effect.gen(function* () {
         // Subscribe before reading so a write landing mid-read is not missed.
         const changes = yield* changeEvents.subscribe;
-        const snapshot = Effect.map(
-          Effect.all({
-            bots: list(),
-            tasks: listTasks({}),
+        const after = new Map<BotId, number>();
+        let revision: number | undefined;
+        const snapshot = Effect.gen(function* () {
+          const current = yield* changeEvents.historyRevision;
+          const incremental = taskChanges && revision === current;
+          const { bots } = yield* list();
+          if (!incremental) after.clear();
+          for (const bot of bots) if (!after.has(bot.id)) after.set(bot.id, 0);
+          const { tasks } = yield* listTasks({}, incremental ? after : undefined);
+          // Ordinals never repeat. Only skip a contiguous, immutable prefix of each queue.
+          if (taskChanges) {
+            const blocked = new Set<BotId>();
+            for (const task of tasks) {
+              if (blocked.has(task.botId)) continue;
+              if (
+                task.status === "done" ||
+                task.status === "failed" ||
+                task.status === "cancelled"
+              ) {
+                after.set(task.botId, task.ordinal);
+              } else {
+                blocked.add(task.botId);
+              }
+            }
+          }
+          revision = current;
+          const rest = yield* Effect.all({
             routines: listRoutineRows(),
             suggestions: listSuggestionRows(),
             learned: listLearnedRows(),
             skills: listSkills(),
-          }),
-          ({ bots, tasks, ...rest }) => ({ bots: bots.bots, tasks: tasks.tasks, ...rest }),
-        );
+          });
+          return { bots, tasks, ...rest, ...(incremental ? { taskChanges: true } : {}) };
+        });
         return Stream.concat(
           Stream.fromEffect(snapshot),
           Stream.mapEffect(changes, () => snapshot),
