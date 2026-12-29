@@ -592,6 +592,7 @@ const make = Effect.gen(function* () {
                 yield* sql`DELETE FROM live_swarm_rows WHERE swarm_id = ${swarmId}`;
                 yield* sql`DELETE FROM live_swarms WHERE swarm_id = ${swarmId}`;
                 yield* sql`DELETE FROM work_link_sources WHERE swarm_id = ${swarmId}`;
+                yield* sql`DELETE FROM work_notes WHERE swarm_id = ${swarmId}`;
               }),
             )
             .pipe(

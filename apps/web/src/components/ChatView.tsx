@@ -190,7 +190,7 @@ import {
   derivePhase,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
-  findLatestTaskList,
+  findCurrentTaskList,
   isLatestRunSettled,
   type TimelineEntry,
 } from "../session-logic";
@@ -368,7 +368,9 @@ import {
   WorkspaceTitlebarControls,
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
+import { LiveTasksCard, LiveTasksChip } from "./chat/LiveTasks";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+import { resolveThreadDetailsVisibility } from "./chat/threadDetailsItems";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -2305,6 +2307,17 @@ export default function ChatView(props: ChatViewProps) {
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
+  const showsTasks = useClientSettings(
+    (clientSettings) => resolveThreadDetailsVisibility(clientSettings).tasks,
+  );
+  const taskList = embedded || !showsTasks ? null : findCurrentTaskList(serverProjection);
+  const [tasksFolded, setTasksFolded] = useLocalStorage(
+    "stego:live-tasks-folded",
+    false,
+    Schema.Boolean,
+  );
+  // The details card holds the tasks while it is open. Closed, they stand in its place.
+  const tasksCardOpen = taskList !== null && !tasksFolded && !threadPanelInlineOpen;
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const threadPanelPresentation = useStore(
@@ -2315,7 +2328,7 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: detailsCardThread,
         preview: canvasPreview,
-        detailsCardInlineOpen: threadPanelInlineOpen,
+        detailsCardInlineOpen: threadPanelInlineOpen || tasksCardOpen,
       }).detailsCardMode,
   );
   const threadPanelOpen = useRightPanelStore((state) =>
@@ -3861,7 +3874,6 @@ export default function ChatView(props: ChatViewProps) {
     projectId: detailsProjectId,
     worktreePath: detailsWorktreePath,
   } = activeThread;
-  const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
   const content = (
     <div
@@ -3933,6 +3945,21 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              status={
+                taskList !== null &&
+                (threadPanelPresentation === "popover" ||
+                  (tasksFolded && !threadPanelInlineOpen)) ? (
+                  <LiveTasksChip
+                    plan={taskList.plan}
+                    live={taskList.live}
+                    onUnfold={
+                      threadPanelPresentation === "popover"
+                        ? undefined
+                        : () => setTasksFolded(false)
+                    }
+                  />
+                ) : null
+              }
             />
           </header>
         )}
@@ -3951,6 +3978,7 @@ export default function ChatView(props: ChatViewProps) {
             rightPanelOpen={rightPanelOpen}
             threadRef={detailsCardThread}
             preview={canvasPreview}
+            tasksCardOpen={tasksCardOpen}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
             data-chat-workspace-drop-target="true"
@@ -4566,8 +4594,15 @@ export default function ChatView(props: ChatViewProps) {
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     contextWindow: activeContextWindow,
                   }}
-                  taskList={detailsTaskList}
+                  taskList={taskList?.plan ?? null}
                 />
+                {activeThreadRef && taskList !== null && tasksCardOpen ? (
+                  <LiveTasksCard
+                    threadRef={activeThreadRef}
+                    plan={taskList.plan}
+                    onFold={() => setTasksFolded(true)}
+                  />
+                ) : null}
 
                 <PullRequestThreadDialogHost
                   threadKey={activeThreadKey}

@@ -26,8 +26,8 @@ describe("thread details items", () => {
         threadDetailsOrder: ["relationships", "retired", "environment", "branch", "relationships"],
       }),
     ).toEqual([
-      "relationships",
       "tasks",
+      "relationships",
       "usage",
       "context",
       "machineLoad",
@@ -44,16 +44,16 @@ describe("thread details items", () => {
 
   it("saves an order equal to the default as empty", () => {
     const order = resolveThreadDetailsOrder({ threadDetailsOrder: [] });
-    const moved = moveThreadDetailsBlock(order, "usage", "environment");
+    const moved = moveThreadDetailsBlock(order, "usage", "tasks");
     expect(moved[0]).toBe("usage");
     expect(
       moveThreadDetailsBlock(
         resolveThreadDetailsOrder({ threadDetailsOrder: moved }),
         "usage",
-        "tasks",
+        "relationships",
       ),
     ).toEqual([]);
-    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(0, 2)).toEqual([
+    expect(moveThreadDetailsBlock(order, "environment", "openIn").slice(1, 3)).toEqual([
       "openIn",
       "environment",
     ]);

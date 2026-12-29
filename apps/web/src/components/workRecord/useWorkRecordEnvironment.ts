@@ -27,7 +27,7 @@ export function useWorkRecordEnvironments(): ReadonlyArray<EnvironmentPresentati
 
 /** What the window shows, held by its address so that Back finds it as it was left. */
 export function useWorkRecordAddress() {
-  const { tab: linksTab, environment } = useSearch({ from: "/_chat/work-record" });
+  const { tab: linksTab, environment, item } = useSearch({ from: "/_chat/work-record" });
   const tab: WorkRecordTab = linksTab ?? "checklist";
   const navigate = useNavigate();
   const environments = useWorkRecordEnvironments();
@@ -41,6 +41,8 @@ export function useWorkRecordAddress() {
   const show = (next: {
     readonly tab?: WorkRecordTab;
     readonly environment?: EnvironmentId;
+    /** Left out, no entry is open. */
+    readonly item?: string | undefined;
   }): void => {
     const nextTab = next.tab ?? tab;
     void navigate({
@@ -48,12 +50,14 @@ export function useWorkRecordAddress() {
       search: {
         tab: nextTab === "links" ? nextTab : undefined,
         environment: next.environment ?? environment,
+        item: next.item,
       },
       replace: true,
     });
   };
   return {
     tab,
+    item,
     environments,
     chosen:
       environments.find(({ environmentId }) => environmentId === wanted) ?? environments.at(0),

@@ -1,9 +1,23 @@
-import type { WorkLogItem, WorkLogState } from "@stego-dev/contracts";
+import type { WorkLink, WorkLogItem, WorkLogState } from "@stego-dev/contracts";
+import { MessageId, ThreadId, WorkLinkId } from "@stego-dev/contracts";
 import { expect, it } from "vite-plus/test";
 
-import { linkWordsToFind, wordsToFind, workDays } from "./workRecord.logic";
+import {
+  linkDays,
+  linkWordsToFind,
+  wordsToFind,
+  workOutcome,
+  workOverview,
+  workSteps,
+  workTitle,
+} from "./workRecord.logic";
 
-const item = (id: string, day: string, state: WorkLogState): WorkLogItem => ({
+const item = (
+  id: string,
+  day: string,
+  state: WorkLogState,
+  more: Partial<WorkLogItem> = {},
+): WorkLogItem => ({
   id,
   state,
   verified: false,
@@ -13,29 +27,102 @@ const item = (id: string, day: string, state: WorkLogState): WorkLogItem => ({
   source: { surface: "code", title: "", projectId: null, threadId: null, messageId: null },
   requestedAt: `${day}T09:00:00.000Z`,
   finishedAt: null,
+  ...more,
+});
+const note = (more: Partial<NonNullable<WorkLogItem["note"]>> = {}) => ({
+  title: "Sidebar width",
+  summary: "The sidebar can be resized again.",
+  question: false,
+  steps: [{ text: "Fix the handle", done: true }],
+  ...more,
+});
+const headingOf = (requestedAt: string) => requestedAt.slice(0, 10);
+
+it("reads an entry from its note, and from the conversation itself where that says more", () => {
+  const own = item("\n고쳐줘\n자세한 조건", "2026-03-02", "done", { summary: "Done." });
+  expect([workTitle(own), workOutcome(own), workSteps(own)]).toEqual(["고쳐줘", "Done.", []]);
+
+  const noted = { ...own, note: note() };
+  expect([workTitle(noted), workOutcome(noted)]).toEqual([
+    "Sidebar width",
+    "The sidebar can be resized again.",
+  ]);
+  expect(workSteps(noted)).toMatchObject([{ text: "Fix the handle", status: "completed" }]);
+
+  // Why it failed is the news, and a list of the agent's own beats one made up afterwards.
+  const failed = {
+    ...noted,
+    state: "failed" as const,
+    summary: "Out of memory.",
+    steps: [{ id: "1", text: "Build", status: "running" as const }],
+  };
+  expect(workOutcome(failed)).toBe("Out of memory.");
+  expect(workSteps(failed)).toMatchObject([{ text: "Build", status: "pending" }]);
 });
 
-it("counts a whole day whatever the filter hides, and never a day it has only part of", () => {
+it("puts what goes on first and the rest under its day and conversation", () => {
+  const inThread = (id: string) => ({
+    source: { ...item("", "", "done").source, threadId: ThreadId.make(id) },
+  });
   const items = [
     item("a", "2026-03-02", "working"),
-    item("b", "2026-03-02", "done"),
-    item("c", "2026-03-01", "done"),
-    item("d", "2026-02-28", "failed"),
-    item("e", "2026-02-28", "done"),
+    item("b", "2026-03-02", "done", inThread("one")),
+    item("c", "2026-03-02", "needs_you"),
+    item("d", "2026-03-02", "failed", inThread("two")),
+    item("e", "2026-03-02", "done", inThread("one")),
+    item("f", "2026-03-02", "done", { note: note({ question: true }) }),
+    item("g", "2026-03-01", "done"),
   ];
-  const headingOf = (requestedAt: string) => requestedAt.slice(0, 10);
-  const shown = (hasMore: boolean) =>
-    workDays(items, { filter: "done", hasMore, headingOf }).map(({ heading, items, progress }) => [
-      heading,
-      items.map(({ id }) => id),
-      progress,
-    ]);
-  expect(shown(true)).toEqual([
-    ["2026-03-02", ["b"], { done: 1, total: 2 }],
-    ["2026-03-01", ["c"], { done: 1, total: 1 }],
-    ["2026-02-28", ["e"], null],
+  const overview = (filter: "all" | "done" | "open", hasMore = false) => {
+    const { days, now } = workOverview(items, { filter, hasMore, headingOf });
+    return {
+      now: now.map(({ id }) => id),
+      days: days.map((day) => [
+        day.heading,
+        day.groups.map((group) => group.items.map(({ id }) => id)),
+        day.questions.map(({ id }) => id),
+        day.done,
+      ]),
+    };
+  };
+  expect(overview("all")).toEqual({
+    now: ["c", "a"],
+    days: [
+      ["2026-03-02", [["b", "e"], ["d"]], ["f"], 2],
+      ["2026-03-01", [["g"]], [], 1],
+    ],
+  });
+  expect(overview("open")).toEqual({ now: ["c", "a"], days: [] });
+  // The oldest day on screen may go on further back, so it is not counted.
+  expect(overview("done", true).days.map((day) => day[3])).toEqual([2, null]);
+});
+
+it("keeps the links of one message together", () => {
+  const link = (id: string, message: string, day: string): WorkLink => ({
+    id: WorkLinkId.make(id),
+    url: `https://example.com/${id}`,
+    name: id,
+    about: null,
+    kind: "page",
+    sources: [
+      {
+        ...item("", "", "done").source,
+        messageId: MessageId.make(message),
+        givenAt: `${day}T09:00:00.000Z`,
+        excerpt: "",
+      },
+    ],
+  });
+  const days = linkDays(
+    [link("a", "m2", "2026-03-02"), link("b", "m2", "2026-03-02"), link("c", "m1", "2026-03-01")],
+    headingOf,
+  );
+  expect(
+    days.map(({ heading, messages }) => [heading, messages.map((links) => links.map((l) => l.id))]),
+  ).toEqual([
+    ["2026-03-02", [["a", "b"]]],
+    ["2026-03-01", [["c"]]],
   ]);
-  expect(shown(false).at(-1)).toEqual(["2026-02-28", ["e"], { done: 1, total: 2 }]);
 });
 
 // Find reads a message as it is drawn, so words that markdown changes would find nothing.

@@ -7,6 +7,7 @@ import type {
   TextGenerationError,
 } from "@stego-dev/contracts";
 import type * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -118,6 +119,14 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+/** The work record brings its own prompt: what a note says is no matter of a provider. */
+export interface WorkNotesGenerationInput<A> {
+  cwd: string;
+  prompt: string;
+  outputSchema: Schema.Decoder<A>;
+  modelSelection: ModelSelection;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -142,4 +151,8 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly generateWorkNotes: <A>(
+    input: WorkNotesGenerationInput<A>,
+  ) => Effect.Effect<A, TextGenerationError>;
 }

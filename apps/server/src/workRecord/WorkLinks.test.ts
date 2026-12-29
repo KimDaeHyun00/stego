@@ -2,13 +2,20 @@ import { assert, it } from "@effect/vitest";
 import { GuestMessageId, type WorkLinksListInput } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as WorkLinks from "./WorkLinks.ts";
+import * as WorkNotes from "./WorkNotes.ts";
 import * as WorkRecordTestkit from "./workRecord.testkit.ts";
 
-const layer = WorkLinks.layer.pipe(Layer.provideMerge(WorkRecordTestkit.layer));
+const layerWith = (answer?: (prompt: string) => unknown) =>
+  WorkLinks.layer.pipe(
+    Layer.provideMerge(WorkRecordTestkit.layerNotes(answer)),
+    Layer.provideMerge(WorkRecordTestkit.layer),
+  );
+const layer = layerWith();
 
 const guest = {
   guestMessageId: GuestMessageId.make("guest-message"),
@@ -194,4 +201,52 @@ it.effect("leaves out what others wrote, secrets, and conversations that were de
     `;
     assert.strictEqual((yield* list()).total, 0);
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "says what a link is and why it was given, in the user's own words where they wrote any",
+  () =>
+    Effect.gen(function* () {
+      const { session, turn } = yield* WorkRecordTestkit.makeConversations;
+      const written = yield* (yield* WorkNotes.WorkNotes).subscribe;
+      yield* turn({
+        threadId: yield* session("design"),
+        id: "ask",
+        ordinal: 1,
+        minute: 1,
+        text: "참고해줘 [23시간](https://x.com/ada/status/2136193758953976207) 움직임은 세 단계면 충분하다",
+        status: "completed",
+        answer: "세 단계로 줄였습니다.",
+      });
+      const before = yield* list();
+      assert.isTrue(before.tidying);
+      assert.strictEqual(before.links[0]!.name, "@ada · X");
+      yield* Stream.runHead(written);
+
+      const { links, tidying } = yield* list();
+      assert.isUndefined(tidying);
+      assert.deepInclude(links[0], { name: "Ada의 모션 글", about: "움직임을 세 단계로" });
+      assert.strictEqual(links[0]!.sources[0]!.purpose, "모션 참고");
+      yield* (yield* WorkLinks.WorkLinks).update({ id: links[0]!.id, name: "모션 원칙" });
+      assert.strictEqual((yield* list()).links[0]!.name, "모션 원칙");
+    }).pipe(
+      Effect.provide(
+        layerWith((prompt) =>
+          // The words beside the link reach the model on the side they stood on.
+          /<before>\s*참고해줘[^<]*<\/before>\s*<after>[^<]*세 단계면 충분하다/.test(prompt)
+            ? {
+                notes: [
+                  {
+                    entry: 1,
+                    name: "Ada의 모션 글",
+                    about: "움직임을 세 단계로",
+                    purpose: "모션 참고",
+                  },
+                ],
+              }
+            : undefined,
+        ),
+      ),
+      Effect.scoped,
+    ),
 );

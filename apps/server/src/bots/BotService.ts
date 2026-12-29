@@ -987,6 +987,7 @@ const make = Effect.gen(function* () {
           yield* sql`DELETE FROM bot_suggestions WHERE bot_id = ${id}`;
           yield* sql`DELETE FROM bot_files WHERE bot_id = ${id}`;
           yield* sql`DELETE FROM work_link_sources WHERE bot_id = ${id}`;
+          yield* sql`DELETE FROM work_notes WHERE bot_id = ${id}`;
           yield* sql`DELETE FROM work_rule_suggestions WHERE bot_id = ${id} AND status <> 'never'`;
           const [next] =
             bot.role === "master" && bot.archivedAt === null

@@ -1,5 +1,5 @@
-// The links the user handed over themselves, read from their own messages on this machine. No page
-// is ever opened for it: names, kinds and what a link is for come from the conversation alone.
+// The links the user handed over themselves, read from their own messages. No page is ever opened
+// for it: names, kinds and what a link is for come from the conversation alone.
 import {
   LIVE_SWARM_OWNER,
   LiveSwarmId,
@@ -21,12 +21,17 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 
 import { OWNER_TASK_CONDITION } from "../bots/ownerTask.ts";
 import { redactMemorySecrets } from "../memory/ProjectMemoryService.ts";
 import { OWN_MESSAGE_CONDITION, OWN_THREAD_CONDITION } from "./ownMessage.ts";
+import * as WorkNotes from "./WorkNotes.ts";
+import { LinkNote, linkNoteAt, linkNotesPrompt } from "./workNoteText.ts";
 import {
   WORK_SOURCE_COLUMNS,
   WORK_SOURCE_JOINS,
@@ -71,7 +76,9 @@ interface AnsweredRow {
   readonly link_id: string;
   readonly source_id: string;
   readonly url_key: string;
+  readonly url: string;
   readonly name: string;
+  readonly text: string | null;
   readonly answer: string | null;
 }
 
@@ -87,6 +94,7 @@ interface LinkRow {
 /** What one conversation said about a link. */
 interface SourceRow extends WorkSourceRow {
   readonly link_id: string;
+  readonly source_id: string;
   readonly swarm_id: string | null;
   readonly url: string;
   readonly name: string;
@@ -94,7 +102,16 @@ interface SourceRow extends WorkSourceRow {
   readonly excerpt: string;
   readonly about: string | null;
   readonly given_at: string;
+  readonly answer_read: number;
+  readonly note_json: string | null;
 }
+
+const decodeNote = Schema.decodeUnknownOption(Schema.fromJsonString(LinkNote));
+/** `null` says that the model had nothing to say, so it is not asked again. */
+const encodeNote = Schema.encodeSync(Schema.fromJsonString(Schema.NullOr(LinkNote)));
+
+const noteOf = (row: SourceRow): LinkNote | undefined =>
+  Option.getOrUndefined(decodeNote(row.note_json));
 
 const failed = (message: string) => (cause: unknown) => new WorkRecordError({ message, cause });
 
@@ -102,6 +119,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const readingUp = yield* Semaphore.make(1);
+  const notes = yield* WorkNotes.WorkNotes;
 
   /** What the user wrote after a point, oldest first. */
   const writtenSince = {
@@ -248,14 +266,32 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Asks the finished answers what each link is for. An answer is read once, whatever it says. */
-  const describe = Effect.fn("WorkLinks.describe")(function* () {
-    const rows = yield* sql<AnsweredRow>`
+  /** The message each of these links was given in, and what was answered to it. */
+  const conversationsOf = (sources: Statement.Fragment) =>
+    sql<AnsweredRow>`
       SELECT
         source.link_id,
         source.source_id,
         link.url_key,
+        source.url,
         source.name,
+        CASE
+          WHEN source.swarm_id IS NOT NULL THEN (
+            SELECT json_extract(post.payload_json, '$.body')
+            FROM live_swarm_rows AS post
+            WHERE post.swarm_id = source.swarm_id
+              AND source.source_id = post.swarm_id || '#' || post.row_id
+              AND post.kind = 'post'
+          )
+          WHEN source.surface = 'bot' THEN (
+            SELECT task.prompt FROM bot_tasks AS task WHERE task.task_id = source.source_id
+          )
+          ELSE (
+            SELECT json_extract(message.payload_json, '$.text')
+            FROM orchestration_v2_projection_messages AS message
+            WHERE message.message_id = source.source_id
+          )
+        END AS text,
         CASE
           WHEN source.swarm_id IS NOT NULL THEN (
             SELECT COALESCE(
@@ -280,7 +316,14 @@ const make = Effect.gen(function* () {
         END AS answer
       FROM work_link_sources AS source
       JOIN work_links AS link ON link.link_id = source.link_id
-      WHERE source.answer_read = 0
+      WHERE ${sources}
+      ORDER BY source.given_at
+    `.pipe(NodeSqliteClient.readOnly);
+
+  /** Asks the finished answers what each link is for. An answer is read once, whatever it says. */
+  const describe = Effect.fn("WorkLinks.describe")(function* () {
+    const rows = yield* conversationsOf(sql`
+      source.answer_read = 0
         AND CASE
           WHEN source.swarm_id IS NOT NULL THEN EXISTS (
             SELECT 1 FROM live_swarms AS swarm
@@ -296,8 +339,7 @@ const make = Effect.gen(function* () {
               AND run.status IN ('completed', 'failed', 'interrupted', 'cancelled', 'rolled_back')
           )
         END
-      ORDER BY source.given_at
-    `.pipe(NodeSqliteClient.readOnly);
+    `);
     if (rows.length === 0) return;
     yield* Effect.forEach(
       rows,
@@ -310,6 +352,46 @@ const make = Effect.gen(function* () {
       `,
       { discard: true },
     ).pipe(sql.withTransaction);
+  });
+
+  /** Has a note written for each of these that was answered and has none. */
+  const note = Effect.fnUntraced(function* (sources: ReadonlyArray<SourceRow>) {
+    const unwritten = sources.filter((row) => row.answer_read === 1 && row.note_json === null);
+    if (unwritten.length === 0) return;
+    const wanted = new Set(unwritten.map((row) => `${row.link_id} ${row.source_id}`));
+    const rows = yield* conversationsOf(
+      sql.in("source.link_id", [...new Set(unwritten.map((row) => row.link_id))]),
+    );
+    yield* notes.write({
+      entries: rows
+        .map((row) => ({ ...row, id: `${row.link_id} ${row.source_id}` }))
+        .filter((row) => wanted.has(row.id)),
+      promptFor: (entries) =>
+        linkNotesPrompt(
+          entries.map(({ answer, text, url }) => {
+            // The address is cleaned, so it is looked for by the part that says which page it is.
+            const page = url.replace(/^https?:\/\//, "").replace(/[?#].*$|\/$/, "");
+            const words = text ?? "";
+            const at = Math.max(0, words.indexOf(page));
+            return {
+              url,
+              before: words.slice(0, at),
+              after: words.slice(at + page.length),
+              answer,
+            };
+          }),
+        ),
+      keep: (entries, written) =>
+        Effect.forEach(
+          entries,
+          ({ link_id, source_id }, index) => sql`
+            UPDATE work_link_sources
+            SET note_json = ${encodeNote(linkNoteAt(written.notes, index))}
+            WHERE link_id = ${link_id} AND source_id = ${source_id}
+          `,
+          { discard: true },
+        ).pipe(sql.withTransaction),
+    });
   });
 
   const list: WorkLinks["Service"]["list"] = Effect.fn("WorkLinks.list")(
@@ -326,12 +408,15 @@ const make = Effect.gen(function* () {
         sql<SourceRow>`
           SELECT
             row.link_id,
+            row.source_id,
             row.url,
             row.name,
             row.kind,
             row.excerpt,
             row.about,
             row.given_at,
+            row.answer_read,
+            row.note_json,
             row.swarm_id,
             ${sql.literal(WORK_SOURCE_COLUMNS)}
           FROM (
@@ -356,11 +441,13 @@ const make = Effect.gen(function* () {
         const given = givenOf.get(row.link_id) ?? { rows: [], sources: [] };
         givenOf.set(row.link_id, given);
         given.rows.push(row);
+        const purpose = noteOf(row)?.purpose;
         given.sources.push({
           ...source,
           ...(row.swarm_id === null ? {} : { swarmId: LiveSwarmId.make(row.swarm_id) }),
           givenAt: row.given_at,
           excerpt: row.excerpt,
+          ...(purpose ? { purpose } : {}),
         });
       }
       const words = (input.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -372,14 +459,16 @@ const make = Effect.gen(function* () {
         if (given === undefined || first === undefined) return [];
         if (link.hidden === 1) hiddenCount += 1;
         const { url } = first;
-        const name = link.own_name ?? first.name;
+        const written = given.rows.map(noteOf).findLast((note) => note !== undefined);
+        const name = link.own_name ?? written?.name ?? first.name;
         const kind = link.own_kind ?? first.kind;
-        const about = link.own_about ?? given.rows.findLast((row) => row.about !== null)?.about;
+        const about =
+          link.own_about ?? (written ?? given.rows.findLast((row) => row.about !== null))?.about;
         const text = [
           name,
           about,
           url,
-          ...given.sources.flatMap((source) => [source.title, source.excerpt]),
+          ...given.sources.flatMap((source) => [source.title, source.excerpt, source.purpose]),
         ]
           .join("\n")
           .toLowerCase();
@@ -395,14 +484,17 @@ const make = Effect.gen(function* () {
         const id = WorkLinkId.make(link.link_id);
         return [{ id, url, name, about: about || null, kind, sources: given.sources }];
       });
+      const shown = found
+        .toSorted((left, right) =>
+          right.sources[0]!.givenAt.localeCompare(left.sources[0]!.givenAt),
+        )
+        .slice(0, input.limit);
+      yield* note(shown.flatMap((link) => givenOf.get(link.id)?.rows ?? []));
       return {
-        links: found
-          .toSorted((left, right) =>
-            right.sources[0]!.givenAt.localeCompare(left.sources[0]!.givenAt),
-          )
-          .slice(0, input.limit),
+        links: shown,
         total: found.length,
         hiddenCount,
+        ...((yield* notes.isWriting) ? { tidying: true } : {}),
       };
     },
     Effect.mapError(failed("Could not read your links.")),

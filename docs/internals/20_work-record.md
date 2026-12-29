@@ -12,18 +12,35 @@ for a server with the `workRecord` capability. This page says what has to stay t
 the user's own. A new way to write into a conversation has to be told apart there. Otherwise a schedule
 fills the checklist, or the words of an agent or a guest are offered as a rule.
 
-## The checklist keeps no copy
+## The checklist copies nothing but its notes
 
 [`WorkLog`](../../apps/server/src/workRecord/WorkLog.ts) reads runs, bot tasks, and swarms each time, so
-what it shows cannot differ from the work. One entry is everything an instruction led to: its run or task,
+the state it shows cannot differ from the work. One entry is everything an instruction led to: its run or task,
 the restarts and wakes after it, and short replies such as "go on" (`carriesOn`). The state of the entry
 is that of the last one, and it is at work while any helper is. Commands such as `/compact`
 (`isHousekeeping`) are passed over, because Stego sends them too and a failed one is not failed work.
 
+## Notes are written for whoever looks
+
+[`WorkNotes`](../../apps/server/src/workRecord/WorkNotes.ts) has the text generation model put an entry into
+a title, an outcome, and steps, and a link into a name and a reason. Everything has to read well without
+a note too: the model may be missing, slow, or down.
+
+- `WorkLog.subscribe` and `WorkLinks.list` hand over what has no note yet, so nothing is written while
+  nobody looks. The list asks again whenever some work moves on, so a failure pauses the writing for ten
+  minutes.
+- `work_notes.basis` is when the work had ended as the note was written. Work that ended anew gets a new
+  note and keeps the old one until then.
+- A note holds what a conversation said, so it goes with it. `work_notes` is one of
+  `DELETED_THREAD_CONTENT_TABLES`, and `BotService` and `LiveSwarmStore` delete the notes of theirs.
+- Only a note says that an entry was just a question. Clients do not guess it from the words.
+- [`workNoteText.ts`](../../apps/server/src/workRecord/workNoteText.ts) is model-facing text. Run
+  [`evals/work-notes`](../../evals/work-notes/) after a change.
+
 ## A link belongs to the conversations it was given in
 
-- `work_link_sources` holds what one conversation said about a link: its words, and the name, kind, and
-  purpose read from them. `work_links` holds only what the user typed in the list. So deleting a
+- `work_link_sources` holds what one conversation said about a link: its words, the name, kind, and
+  purpose read from them, and the note. `work_links` holds only what the user typed in the list. So deleting a
   conversation (`DELETED_THREAD_CONTENT_TABLES`), a bot, or a swarm takes everything said there along, and a
   trigger drops the link when no place is left. Do not move conversation text to `work_links`.
 - Opening the list reads what was written since the last time. Nothing runs while nobody looks.

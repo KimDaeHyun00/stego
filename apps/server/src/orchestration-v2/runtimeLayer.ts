@@ -91,6 +91,7 @@ import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import * as WorkRules from "../workRules/WorkRules.ts";
 import * as WorkLinks from "../workRecord/WorkLinks.ts";
 import * as WorkLog from "../workRecord/WorkLog.ts";
+import * as WorkNotes from "../workRecord/WorkNotes.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { isCodexSharedAppServerPrewarmer } from "./Adapters/CodexAdapterV2.ts";
@@ -686,10 +687,12 @@ export const layerProduction = Layer.mergeAll(
   LiveSwarmStore.layer,
   layerLiveSwarmProvided,
   WorkRules.layer,
-  WorkLinks.layer,
-  WorkLog.layer.pipe(
-    Layer.provide(Layer.mergeAll(layerEventSink, BotChangeEvents.layer, LiveSwarmStore.layer)),
-  ),
+  Layer.merge(
+    WorkLinks.layer,
+    WorkLog.layer.pipe(
+      Layer.provide(Layer.mergeAll(layerEventSink, BotChangeEvents.layer, LiveSwarmStore.layer)),
+    ),
+  ).pipe(Layer.provide(WorkNotes.layer)),
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

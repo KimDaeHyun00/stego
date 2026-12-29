@@ -9,6 +9,13 @@ const only = (text: string) => {
 };
 
 describe("extractWorkLinks", () => {
+  it("keeps the design intent after a blank line without borrowing another link's words", () => {
+    const link = only("https://www.deployhq.com/guides/manus\n\n사이드 패널 체크리스트 참고");
+    expect(link.excerpt).toBe("사이드 패널 체크리스트 참고");
+    expect(extractWorkLinks("https://example.com\n\nhttps://example.org other")[0]?.excerpt).toBe(
+      "",
+    );
+  });
   it.each([
     ["https://github.com/acme/tool.git 이거 써봐", "repository", "acme/tool"],
     ["https://github.com/acme/grill-me 이 스킬 설치해줘", "skill", "acme/grill-me"],
@@ -23,6 +30,7 @@ describe("extractWorkLinks", () => {
     ["https://acme.dev", "page", "acme.dev"],
     ["소개 영상: https://youtu.be/dQw4w9WgXcQ", "video", "소개 영상"],
     ["[Design notes](https://acme.dev/p/8842117)", "page", "Design notes"],
+    ["[23시간](https://x.com/ada/status/2136193758953976207)", "page", "@ada · X"],
   ])("reads %s as a %s", (text, kind, name) => {
     expect(only(text)).toMatchObject({ kind, name });
   });
@@ -66,11 +74,21 @@ describe("extractWorkLinks", () => {
     expect(only("https://docs.acme.dev/en/webhooks/about").kind).toBe("docs");
   });
 
+  it("prefers the nearest note and never crosses another address", () => {
+    expect(only("설치 문서\nhttps://acme.dev/a\n\n디자인 참고").excerpt).toBe("설치 문서");
+    expect(
+      extractWorkLinks("https://acme.dev/a\nhttps://acme.dev/b\n다른 링크 설명")[0]?.excerpt,
+    ).toBe("");
+  });
+
   it("keeps the user's words next to the link", () => {
     expect(only("이 도구로 PDF를 바꿔줘 https://acme.dev/a").excerpt).toBe(
       "이 도구로 PDF를 바꿔줘",
     );
     expect(only("https://acme.dev/a\n문서 변환 도구야").excerpt).toBe("문서 변환 도구야");
+    expect(
+      only("1. 2차부터 참고 https://acme.dev/a ![image.png](t3-context://v1/image/a)").excerpt,
+    ).toBe("2차부터 참고");
   });
 });
 

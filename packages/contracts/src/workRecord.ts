@@ -7,6 +7,7 @@ import {
   ProjectId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { OrchestrationV2PlanStep } from "./orchestrationV2.ts";
 import { WorkSource, WorkSurface } from "./workRules.ts";
 
 /** What an instruction came to. `stopped` is work the user or a restart ended early. */
@@ -20,12 +21,28 @@ export const WorkLogState = Schema.Literals([
 ]);
 export type WorkLogState = typeof WorkLogState.Type;
 
+/** A few words on one entry, written by the text generation model from the conversation. */
+export const WorkNote = Schema.Struct({
+  title: Schema.String,
+  /** What came of it in one sentence. Empty while nothing has. */
+  summary: Schema.String,
+  /** The user only asked or talked something over, so there is nothing to tick off. */
+  question: Schema.Boolean,
+  /** What the work consisted of. Not a plan: for work that kept no task list of its own. */
+  steps: Schema.Array(Schema.Struct({ text: Schema.String, done: Schema.Boolean })),
+});
+export type WorkNote = typeof WorkNote.Type;
+
 export const WorkLogItem = Schema.Struct({
   id: TrimmedNonEmptyString,
   state: WorkLogState,
   /** Set when a bot's completion receipt shows checks that passed. */
   verified: Schema.Boolean,
   instruction: Schema.String,
+  /** The agent's own task list. */
+  steps: Schema.optionalKey(Schema.Array(OrchestrationV2PlanStep)),
+  /** Absent until it is written, so show the instruction and the summary without it. */
+  note: Schema.optionalKey(WorkNote),
   /** What came of it, in the agent's own closing words or the failure's. Null while unknown. */
   summary: Schema.NullOr(Schema.String),
   /** Short replies such as "go on" that carried this instruction further. */
@@ -51,6 +68,8 @@ export type WorkLogSubscribeInput = typeof WorkLogSubscribeInput.Type;
 export const WorkLogSnapshot = Schema.Struct({
   items: ForwardCompatibleArray(WorkLogItem),
   hasMore: Schema.Boolean,
+  /** Notes are being written, so some of these words are about to change. */
+  tidying: Schema.optionalKey(Schema.Boolean),
 });
 export type WorkLogSnapshot = typeof WorkLogSnapshot.Type;
 
@@ -76,6 +95,8 @@ export const WorkLinkSource = Schema.Struct({
   ...WorkSource.fields,
   givenAt: IsoDateTime,
   excerpt: Schema.String,
+  /** What the user wanted with it, in the text generation model's words. */
+  purpose: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type WorkLinkSource = typeof WorkLinkSource.Type;
 
@@ -112,6 +133,8 @@ export const WorkLinksListResult = Schema.Struct({
   /** Every link that matches, for "60 of 214". */
   total: NonNegativeInt,
   hiddenCount: NonNegativeInt,
+  /** Notes are being written, so ask again shortly. */
+  tidying: Schema.optionalKey(Schema.Boolean),
 });
 export type WorkLinksListResult = typeof WorkLinksListResult.Type;
 

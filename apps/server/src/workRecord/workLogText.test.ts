@@ -8,6 +8,8 @@ describe("carriesOn", () => {
     "네, 진행해줘",
     "ㅇㅇ 계속",
     "2번으로",
+    "일단 이쪽은 그대로 두자",
+    "이어서 진행해줘 그 전에 하던거",
     "Go on!",
     "ok, sounds good",
     "yes please",
