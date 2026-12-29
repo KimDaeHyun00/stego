@@ -3756,8 +3756,9 @@ html[data-stego-frosted="true"] [data-preview-panel-mode] [data-surface-subheade
   background-color: var(--pane-fill);
 }
 
-/* Fully opaque glass has nothing to blur. The slider writes --glass-blur only then. */
-html[style*="--glass-blur:"]
+/* Fully opaque glass has nothing to blur. This must not match on `style`: each inline style change, as
+   when a list moves its rows, would then restyle every element with a class below it. */
+html[data-stego-glass-opaque="true"]
   :is(
     .surface-glass,
     .alert-glass,
@@ -3769,7 +3770,7 @@ html[style*="--glass-blur:"]
     [data-slot="sheet-popup"],
     [data-slot="sidebar"][data-mobile="true"]
   ),
-html[style*="--glass-blur:"] [class*="backdrop-blur"]::before {
+html[data-stego-glass-opaque="true"] [class*="backdrop-blur"]::before {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }

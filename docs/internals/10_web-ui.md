@@ -22,6 +22,9 @@ Style with Tailwind classes in the component that renders the element.
 - No `style={{ ... }}` or inline `<style>` for static values a class covers. Values computed at
   runtime are fine.
 - Theme-only rules use `@variant dark` and `@variant light`, not `.dark` selectors.
+- No selector matches on `style` (`[style*="…"]`). The browser would restyle whatever that rule can
+  reach below every element whose inline style changes, and the message list changes some on each
+  scroll step and streamed update. Set a data attribute next to the style instead.
 
 ## Material
 
