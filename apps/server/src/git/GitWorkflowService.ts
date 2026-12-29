@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import {
   GitManagerError,
@@ -35,6 +36,7 @@ import { trimAsciiWhitespace } from "@stego-dev/contracts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import { hasNoGitDirectory } from "../vcs/gitDiscovery.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 
 export class GitWorkflowService extends Context.Service<
@@ -220,6 +222,7 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const gitManager = yield* GitManager.GitManager;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
   // Bounded negative TTL cache prevents deleted worktrees from repeatedly spawning git.
   const missingWorktrees = new Map<string, number>();
@@ -348,6 +351,14 @@ export const make = Effect.gen(function* () {
       return true;
     },
   );
+
+  // Clients watch folders that are no repository too. Where Git found none and nothing it could
+  // find has appeared since, reads that can only fail do not start it.
+  const isPlainFolder = Effect.fn("GitWorkflowService.isPlainFolder")(function* (cwd: string) {
+    if (!(yield* hasNoGitDirectory(fileSystem, path, cwd))) return false;
+    const detected = yield* registry.detect({ cwd }).pipe(Effect.orElseSucceed(() => undefined));
+    return detected === null;
+  });
 
   const detectGitRepositoryForCommand = Effect.fn(
     "GitWorkflowService.detectGitRepositoryForCommand",
@@ -503,16 +514,27 @@ export const make = Effect.gen(function* () {
       invalidateMissingWorktree(cwd);
       return yield* gitManager.invalidateRemoteStatus(cwd);
     }),
-    readStatusRefreshRefs: git.readStatusRefreshRefs,
-    readStatusPoll: git.readStatusPoll,
-    readRefSnapshot: git.readRefSnapshot,
+    readStatusRefreshRefs: Effect.fn("GitWorkflowService.readStatusRefreshRefs")(function* (cwd) {
+      if (yield* isPlainFolder(cwd)) return null;
+      return yield* git.readStatusRefreshRefs(cwd);
+    }),
+    readStatusPoll: Effect.fn("GitWorkflowService.readStatusPoll")(
+      function* (cwd, branch, refreshUpstream) {
+        if (yield* isPlainFolder(cwd)) return null;
+        return yield* git.readStatusPoll(cwd, branch, refreshUpstream);
+      },
+    ),
+    readRefSnapshot: Effect.fn("GitWorkflowService.readRefSnapshot")(function* (cwd, refs) {
+      if (yield* isPlainFolder(cwd)) return null;
+      return yield* git.readRefSnapshot(cwd, refs);
+    }),
     invalidateStatus: Effect.fn("GitWorkflowService.invalidateStatus")(function* (cwd) {
       invalidateMissingWorktree(cwd);
       return yield* gitManager.invalidateStatus(cwd);
     }),
     headPath: Effect.fn("GitWorkflowService.headPath")(function* (cwd) {
       // Clients keep watching threads whose worktree was removed; spawning there fails noisily.
-      if (yield* isMissingWorktree(cwd)) return null;
+      if ((yield* isMissingWorktree(cwd)) || (yield* isPlainFolder(cwd))) return null;
       return yield* git
         .execute({
           operation: "GitWorkflowService.headPath",

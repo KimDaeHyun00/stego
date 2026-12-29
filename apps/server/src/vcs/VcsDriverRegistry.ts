@@ -12,6 +12,7 @@ import { VcsUnsupportedOperationError } from "@stego-dev/contracts";
 import * as GitVcsDriver from "./GitVcsDriver.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriver from "./VcsDriver.ts";
+import { hasNoGitDirectory } from "./gitDiscovery.ts";
 
 const DETECTION_CACHE_CAPACITY = 2_048;
 // Cached hits still stat disk, so the TTL bounds only undetectable changes.
@@ -132,7 +133,9 @@ export const make = Effect.gen(function* () {
 
   const detectionCache = yield* Cache.makeWith<
     string,
-    { readonly handle: VcsDriverHandle; readonly gitEntries: ReadonlyArray<boolean> } | null,
+    | { readonly handle: VcsDriverHandle; readonly gitEntries: ReadonlyArray<boolean> }
+    | { readonly handle: null }
+    | null,
     VcsError
   >(
     (key) =>
@@ -140,7 +143,10 @@ export const make = Effect.gen(function* () {
         const { cwd, kind } = parseDetectionCacheKey(key);
         const driver = yield* get(kind);
         const handle = yield* detectWithDriver(kind, driver, cwd);
-        if (handle === null) return null;
+        // Kept only while a look at the disk can tell that Git would still find nothing.
+        if (handle === null) {
+          return (yield* hasNoGitDirectory(fileSystem, path, cwd)) ? { handle } : null;
+        }
         const disk = yield* readDiskState(cwd, handle.repository);
         return { handle, gitEntries: disk?.gitEntries ?? [] };
       }),
@@ -160,13 +166,17 @@ export const make = Effect.gen(function* () {
       const key = detectionCacheKey(input.cwd, normalizeDetectionKind(requestedKind));
       const cached = yield* Cache.get(detectionCache, key);
       if (cached === null) return null;
-      const disk = yield* readDiskState(input.cwd, cached.handle.repository);
-      if (
-        disk?.repositoryOnDisk &&
-        disk.gitEntries.length === cached.gitEntries.length &&
-        disk.gitEntries.every((exists, index) => exists === cached.gitEntries[index])
-      ) {
-        return cached.handle;
+      if (cached.handle === null) {
+        if (yield* hasNoGitDirectory(fileSystem, path, input.cwd)) return null;
+      } else {
+        const disk = yield* readDiskState(input.cwd, cached.handle.repository);
+        if (
+          disk?.repositoryOnDisk &&
+          disk.gitEntries.length === cached.gitEntries.length &&
+          disk.gitEntries.every((exists, index) => exists === cached.gitEntries[index])
+        ) {
+          return cached.handle;
+        }
       }
       yield* Cache.invalidate(detectionCache, key);
       return (yield* Cache.get(detectionCache, key))?.handle ?? null;

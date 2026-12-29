@@ -291,6 +291,58 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
     }).pipe(Effect.scoped),
   );
 
+  it.effect("starts no Git in a plain folder until something Git could find appears", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-plain-folder-" });
+      const gitReads: Array<string> = [];
+      const read = (name: string) => () =>
+        Effect.sync(() => {
+          gitReads.push(name);
+          return name;
+        });
+
+      const workflow = yield* GitWorkflowService.make.pipe(
+        Effect.provideService(
+          VcsDriverRegistry.VcsDriverRegistry,
+          VcsDriverRegistry.VcsDriverRegistry.of({
+            get: () => Effect.die("unexpected registry.get"),
+            resolve: () => Effect.die("unexpected registry.resolve"),
+            // Also the answer for a repository Git cannot use, such as one redirected elsewhere.
+            detect: () => Effect.succeed(null),
+          }),
+        ),
+        Effect.provideService(GitVcsDriver.GitVcsDriver, {
+          execute: () =>
+            read("headPath")().pipe(
+              Effect.as({ exitCode: 0, stdout: "/repo/.git/HEAD\n", stderr: "" }),
+            ),
+          readStatusRefreshRefs: read("refreshRefs"),
+          readStatusPoll: read("poll"),
+          readRefSnapshot: read("refSnapshot"),
+        } as unknown as GitVcsDriver.GitVcsDriver["Service"]),
+        Effect.provideService(
+          GitManager.GitManager,
+          {} as unknown as GitManager.GitManager["Service"],
+        ),
+      );
+      const readAll = Effect.all([
+        workflow.headPath(cwd),
+        workflow.readStatusRefreshRefs(cwd),
+        workflow.readStatusPoll(cwd, null, false),
+        workflow.readRefSnapshot(cwd),
+      ]);
+
+      assert.deepEqual(yield* readAll, [null, null, null, null]);
+      assert.deepEqual(gitReads, []);
+
+      yield* fileSystem.makeDirectory(path.join(cwd, ".git"));
+      assert.strictEqual((yield* readAll)[0], "/repo/.git/HEAD");
+      assert.deepEqual(gitReads, ["headPath", "refreshRefs", "poll", "refSnapshot"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("bounds the negative missing-worktree cache at 1024 entries", () =>
     Effect.gen(function* () {
       const existsCalls = new Map<string, number>();
