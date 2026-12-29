@@ -1281,7 +1281,9 @@ it.effect("a chat turn needs no receipt, keeps the reply, and launches its own s
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a bot's answer is what it made of its helpers' results, never an older turn", () =>
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+
+it.effect("a bot's answer is what it made of its helpers' results, with every text it sent", () =>
   Effect.gen(function* () {
     const newest = RunId.make("run:newest");
     const finishedChat = Effect.fnUntraced(function* (
@@ -1316,6 +1318,41 @@ it.effect("a bot's answer is what it made of its helpers' results, never an olde
           prompt: "The typos to Antigravity, the tests to Claude",
           kind: "chat",
         });
+        // Two texts sent on the way: one before the helpers started, one the last words repeat.
+        const sql = yield* SqlClient.SqlClient;
+        const now = "2026-01-01T00:00:00.000Z";
+        for (const [runId, place, text] of [
+          [firstRunId, 2, "| Typos | Tests |"],
+          [newest, 3, "Both parts are done."],
+        ] as const) {
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_runs ${sql.insert({
+              run_id: runId,
+              thread_id: threadId,
+              ordinal: place,
+              provider: "codex",
+              status: "completed",
+              requested_at: now,
+              payload_json: "{}",
+            })}
+          `;
+          yield* sql`
+            INSERT INTO orchestration_v2_projection_turn_items ${sql.insert({
+              turn_item_id: `sent:${place}`,
+              thread_id: threadId,
+              run_id: runId,
+              ordinal: place,
+              type: "dynamic_tool",
+              status: "completed",
+              inline_work_output: 1,
+              updated_at: now,
+              payload_json: encodeJson({
+                toolName: "mcp__stego__send_to_user",
+                output: { content: encodeJson({ sentMessage: text, message: "Shown." }) },
+              }),
+            })}
+          `;
+        }
         yield* Deferred.succeed(finishRuns, undefined);
         yield* dispatcher.drain;
         const [task] = (yield* bots.listTasks({ botId: bot.id })).tasks;
@@ -1323,8 +1360,14 @@ it.effect("a bot's answer is what it made of its helpers' results, never an olde
       }).pipe(Effect.provide(layer));
     });
 
-    assert.deepEqual(yield* finishedChat("completed", 3), ["done", "Both parts are done."]);
-    assert.deepEqual(yield* finishedChat("cancelled", 1), ["cancelled", "Two started."]);
+    assert.deepEqual(yield* finishedChat("completed", 3), [
+      "done",
+      "| Typos | Tests |\n\nBoth parts are done.",
+    ]);
+    assert.deepEqual(yield* finishedChat("cancelled", 1), [
+      "cancelled",
+      "| Typos | Tests |\n\nTwo started.",
+    ]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

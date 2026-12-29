@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive } from "@stego-dev/contracts";
+import { sentMessageFromToolItem } from "@stego-dev/shared/toolOutput";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
@@ -64,6 +65,8 @@ export type BotLiveTurn = {
   readonly textItemId: string | undefined;
   /** What the item held when its row was built; live text replaces it as it streams. */
   readonly rowText: string;
+  /** Texts the bot sent along the way, which stay part of its answer. */
+  readonly sent: ReadonlyArray<string>;
 };
 
 /** Records about the run itself, such as what woke the bot for it or that a restart cut it off. */
@@ -124,10 +127,13 @@ export function useBotLiveTurn(
   );
   const lastText = own.findLast(({ item }) => item.type === "assistant_message")?.item;
   const last = own.at(-1);
+  const sent = own.flatMap(
+    ({ item }) => (item.type === "dynamic_tool" ? sentMessageFromToolItem(item) : undefined) ?? [],
+  );
   const reply =
     lastText?.type === "assistant_message"
-      ? { textItemId: lastText.id, rowText: lastText.text }
-      : { textItemId: undefined, rowText: "" };
+      ? { textItemId: lastText.id, rowText: lastText.text, sent }
+      : { textItemId: undefined, rowText: "", sent };
   if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
   const current = runs.at(-1);
   if (current?.status === "running" && last?.item.runId === current.id) {

@@ -48,6 +48,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { isNativeBotCommand, opensWithCommand } from "@stego-dev/shared/stegoCommands";
+import { replyWithSentMessages, sentMessageFromToolItem } from "@stego-dev/shared/toolOutput";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -297,6 +298,14 @@ const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelect
 const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
 const encodeNullOrModelSelectionJson = Schema.encodeSync(NullOrModelSelectionJson);
 const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeToolItemJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      toolName: Schema.NullOr(Schema.String),
+      output: Schema.optional(Schema.Unknown),
+    }),
+  ),
+);
 const decodeIntentCheckJson = Schema.decodeUnknownOption(Schema.fromJsonString(IntentCheck));
 
 const make = Effect.gen(function* () {
@@ -1337,9 +1346,50 @@ const make = Effect.gen(function* () {
     return result.messageId === null && result.turnItemId === null ? "" : result.text;
   });
 
+  /**
+   * The bot's answer as its owner reads it. Texts sent with `send_to_user` belong to it, also from
+   * the runs before a restart, a usage limit or the helpers' results: the last words point at them.
+   */
+  const wholeReply = Effect.fn("BotDispatcher.wholeReply")(function* (
+    task: BotTask,
+    threadId: ThreadId,
+    firstRunId: RunId,
+    run: OrchestrationV2Run,
+    lastWords: string,
+  ) {
+    const rows = yield* sql<{ readonly payload_json: string }>`
+      SELECT item.payload_json
+      FROM orchestration_v2_projection_runs first
+      JOIN orchestration_v2_projection_runs run
+        ON run.thread_id = first.thread_id AND run.ordinal BETWEEN first.ordinal AND ${run.ordinal}
+      JOIN orchestration_v2_projection_turn_items item
+        ON item.run_id = run.run_id
+      WHERE first.run_id = ${firstRunId}
+        AND first.thread_id = ${threadId}
+        AND run.status <> 'rolled_back'
+        AND item.type = 'dynamic_tool'
+        AND item.inline_work_output = 1
+      ORDER BY run.ordinal, item.ordinal
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not read what the bot sent.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+    const sent = rows.flatMap(({ payload_json }) => {
+      const item = Option.getOrUndefined(decodeToolItemJson(payload_json));
+      return (item && sentMessageFromToolItem(item)) ?? [];
+    });
+    return botProse(replyWithSentMessages(sent, botProse(lastWords) ?? ""));
+  });
+
   const terminalArtifactForRun = Effect.fn("BotDispatcher.terminalArtifactForRun")(function* (
     task: BotTask,
     threadId: ThreadId,
+    firstRunId: RunId,
     run: OrchestrationV2Run,
   ) {
     // Stop while only the helpers still work leaves the turn completed. Its mark is on the
@@ -1382,11 +1432,18 @@ const make = Effect.gen(function* () {
       }
       // The owner was reading these words when the turn ended, so they stay in the conversation.
       // Undone work takes its words with it, and part of a plan is no answer.
-      const lastWords =
+      const lastWords = turnItems.findLast(
+        (item) => item.type === "assistant_message" && item.text.trim() !== "",
+      );
+      const replyExcerpt =
         run.status === "rolled_back" || task.status === "planning"
-          ? undefined
-          : turnItems.findLast(
-              (item) => item.type === "assistant_message" && item.text.trim() !== "",
+          ? null
+          : yield* wholeReply(
+              task,
+              threadId,
+              firstRunId,
+              run,
+              lastWords?.type === "assistant_message" ? lastWords.text : "",
             );
       return {
         type: "finish" as const,
@@ -1394,7 +1451,7 @@ const make = Effect.gen(function* () {
         completion: {
           outcome,
           outcomeDetail: null,
-          replyExcerpt: lastWords?.type === "assistant_message" ? botProse(lastWords.text) : null,
+          replyExcerpt,
           failureDetail,
         },
       };
@@ -1408,7 +1465,7 @@ const make = Effect.gen(function* () {
         completion: {
           outcome: null,
           outcomeDetail: null,
-          replyExcerpt: botProse(text),
+          replyExcerpt: yield* wholeReply(task, threadId, firstRunId, run, text),
           failureDetail: null,
         },
       };
@@ -1442,7 +1499,7 @@ const make = Effect.gen(function* () {
 
     const extraction = completionReceipts.extract(text);
     // The receipt grades the work; the words around it are the bot's actual answer to the owner.
-    const replyExcerpt = botProse(text);
+    const replyExcerpt = yield* wholeReply(task, threadId, firstRunId, run, text);
     const completion =
       extraction.type === "receipt"
         ? {
@@ -1470,7 +1527,7 @@ const make = Effect.gen(function* () {
     projectId: ProjectId,
   ) {
     const run = yield* waitForTerminalRun(task, threadId, runId, projectId);
-    const artifact = yield* terminalArtifactForRun(task, threadId, run);
+    const artifact = yield* terminalArtifactForRun(task, threadId, runId, run);
     return { run, artifact };
   });
 
