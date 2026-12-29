@@ -75,6 +75,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- the SDK takes a Node ChildProcess for the CLI.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeOS from "node:os";
 import * as NodeUtil from "node:util";
 import { parseCliArgs } from "@stego-dev/shared/cliArgs";
 import { fromLenientJson } from "@stego-dev/shared/schemaJson";
@@ -2744,6 +2745,7 @@ export function claudeQueryEnvironment(
   appThread: Pick<OrchestrationV2AppThread, "lineage">,
   subagentPromptCacheTtl: "5m" | "1h" | undefined,
   resume = false,
+  processors = NodeOS.availableParallelism(),
 ): NodeJS.ProcessEnv {
   const promptCacheTtl =
     appThread.lineage.relationshipToParent === "subagent" &&
@@ -2752,6 +2754,13 @@ export function claudeQueryEnvironment(
       ? subagentPromptCacheTtl
       : undefined;
   const blockingMcpConnect = resume && environment.MCP_CONNECTION_NONBLOCKING === undefined;
+  // Claude Code starts 3 local servers at a time, so with more of them that wait is spent in a queue.
+  // Two processors each: with less they slow each other down, and fewer are ready before it ends.
+  const mcpBatchSize = Math.floor(processors / 2);
+  const widerMcpBatch =
+    blockingMcpConnect &&
+    mcpBatchSize > 3 &&
+    environment.MCP_SERVER_CONNECTION_BATCH_SIZE === undefined;
   if (promptCacheTtl === undefined && !blockingMcpConnect) {
     return environment;
   }
@@ -2759,6 +2768,7 @@ export function claudeQueryEnvironment(
     ...environment,
     ...(promptCacheTtl === undefined ? {} : { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl }),
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
+    ...(widerMcpBatch ? { MCP_SERVER_CONNECTION_BATCH_SIZE: String(mcpBatchSize) } : {}),
   };
 }
 

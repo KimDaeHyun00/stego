@@ -372,6 +372,16 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.equal(nonblocking({}, true), "0");
     assert.isUndefined(nonblocking({}, false));
     assert.equal(nonblocking({ MCP_CONNECTION_NONBLOCKING: "1" }, true), "1");
+
+    // During that wait, a host with the processors for it starts more than 3 local servers at once.
+    const batchSize = (environment: NodeJS.ProcessEnv, resume: boolean, processors: number) =>
+      ClaudeAdapterV2.claudeQueryEnvironment(environment, appThread, undefined, resume, processors)
+        .MCP_SERVER_CONNECTION_BATCH_SIZE;
+    assert.equal(batchSize({}, true, 8), "4");
+    assert.isUndefined(batchSize({}, true, 7));
+    assert.isUndefined(batchSize({}, false, 8));
+    assert.isUndefined(batchSize({ MCP_CONNECTION_NONBLOCKING: "0" }, true, 8));
+    assert.equal(batchSize({ MCP_SERVER_CONNECTION_BATCH_SIZE: "1" }, true, 8), "1");
   });
 
   it("maps canonical read-only never policy to Claude dontAsk with read-only tools", () => {
