@@ -272,11 +272,20 @@ it.effect("task changes keep history and never skip an unfinished task before a 
       applyBotTaskChanges(settled, update).tasks,
       (yield* service.listTasks({})).tasks,
     );
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE bot_tasks SET reply_excerpt = 'Found it.' WHERE task_id = ${first.task.id}`;
+    yield* (yield* BotChangeEvents.BotChangeEvents).notifyHistory;
+    const whole = (yield* next)[0];
+    assert.isUndefined(whole.taskChanges);
+    assert.deepStrictEqual(
+      whole.tasks.map((task) => task.replyExcerpt),
+      ["Found it.", null, null],
+    );
     const legacy = yield* Stream.toPull(service.subscribe());
     assert.lengthOf((yield* legacy)[0].tasks, 3);
     yield* service.cancelTask({ id: third.task.id });
     assert.lengthOf((yield* legacy)[0].tasks, 3);
-  }).pipe(Effect.provide(serviceLayer)),
+  }).pipe(Effect.provide(Layer.merge(serviceLayer, BotChangeEvents.layer))),
 );
 
 it.effect("cancelling a queued task completes it, and repeating the cancel is a no-op", () =>

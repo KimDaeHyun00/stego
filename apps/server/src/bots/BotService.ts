@@ -108,6 +108,10 @@ export class BotService extends Context.Service<
   BotService,
   {
     readonly list: () => Effect.Effect<BotListResult, BotError>;
+    /**
+     * The roster and every task, re-read after each committed write to the bots tables. With
+     * `taskChanges`, later frames leave out what had ended before the last one.
+     */
     readonly subscribe: (taskChanges?: boolean) => Stream.Stream<BotSubscriptionSnapshot, BotError>;
     readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
     readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
@@ -362,7 +366,6 @@ const sameConversation = (bot: Bot, one: BotTask, other: BotTask): boolean =>
 export const routineTaskPrefix = (id: BotRoutineId) => `bot-task:${id}:`;
 
 const make = Effect.gen(function* () {
-  let taskHistoryRevision = 0;
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const digest = yield* Digest.Digest;
@@ -1034,8 +1037,7 @@ const make = Effect.gen(function* () {
     yield* clear(
       fileSystem.remove(botHomeDir(baseDir, id, path), { recursive: true, force: true }),
     );
-    taskHistoryRevision++;
-    yield* changeEvents.notify;
+    yield* changeEvents.notifyHistory;
     return { id, ...(alsoMoved === undefined ? {} : { alsoMoved }) } satisfies BotDeleteResult;
   });
 
@@ -2065,7 +2067,7 @@ const make = Effect.gen(function* () {
         const after = new Map<BotId, number>();
         let revision: number | undefined;
         const snapshot = Effect.gen(function* () {
-          const current = taskHistoryRevision;
+          const current = yield* changeEvents.historyRevision;
           const incremental = taskChanges && revision === current;
           const { bots } = yield* list();
           if (!incremental) after.clear();
