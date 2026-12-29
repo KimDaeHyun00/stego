@@ -129,6 +129,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import * as ImageHandlers from "./toolkits/image/handlers.ts";
 import { ImageGenerateTool, ImageToolkit } from "./toolkits/image/tools.ts";
+import * as VideoHandlers from "./toolkits/video/handlers.ts";
+import { VideoRenderTool, VideoToolkit } from "./toolkits/video/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
@@ -1010,7 +1012,8 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
 });
 
 interface ImageToolResult {
-  readonly screenshot: {
+  /** Missing when the tool answered in words, as `video_render` does with its guide. */
+  readonly screenshot?: {
     readonly mimeType: string;
     readonly data: string;
     readonly width: number;
@@ -1115,6 +1118,15 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
               const { screenshot, ...rest } = encodedResult as ImageToolResult;
+              if (screenshot === undefined) {
+                return Effect.succeed(
+                  new McpSchema.CallToolResult({
+                    isError: false,
+                    structuredContent: rest,
+                    content: [{ type: "text", text: JSON.stringify(rest) }],
+                  }),
+                );
+              }
               const metadata = {
                 ...rest,
                 screenshot: {
@@ -1220,6 +1232,29 @@ const registerImageGenerate = Effect.fn("McpHttpServer.registerImageGenerate")(f
       isOrchestratorMcpFailure(error) || AiError.isAiError(error)
         ? error.message
         : "The picture could not be drawn.",
+  );
+});
+
+const registerVideoRender = Effect.fn("McpHttpServer.registerVideoRender")(function* () {
+  const htmlRender = yield* HtmlRender.HtmlRender;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const built = yield* decodeAsAdvertised(VideoToolkit);
+  yield* registerImageTool(
+    VideoRenderTool,
+    (payload) =>
+      built
+        .handle("video_render", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(HtmlRender.HtmlRender, htmlRender),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      ),
+    "film",
+    (error) =>
+      isOrchestratorMcpFailure(error) || AiError.isAiError(error)
+        ? error.message
+        : "The film could not be made.",
   );
 });
 
@@ -1460,6 +1495,7 @@ const SCREENSHOT_TOOLS: ReadonlySet<string> = new Set([
   "device_screenshot",
   "html_preview",
   "image_generate",
+  "video_render",
 ]);
 
 /** A screenshot tool's images and details, in the shape an MCP result takes on a tool item. */
@@ -1759,6 +1795,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
+  imageToolRegistration(registerVideoRender(), VideoHandlers.layer),
 ).pipe(Layer.provide(HtmlRender.layer));
 
 const layerImageToolkit = imageToolRegistration(registerImageGenerate(), ImageHandlers.layer).pipe(

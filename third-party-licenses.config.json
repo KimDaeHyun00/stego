@@ -136,6 +136,30 @@
       ]
     },
     {
+      "name": "HyperFrames text checks",
+      "bundles": ["web"],
+      "license": "Apache-2.0",
+      "sourceUrl": "https://github.com/heygen-com/hyperframes",
+      "generatedNotices": [
+        {
+          "licenseId": "Apache-2.0",
+          "copyrights": ["Copyright 2026 HeyGen, Inc."]
+        }
+      ]
+    },
+    {
+      "name": "mp4-muxer file layout",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/Vanilagy/mp4-muxer",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2023 Vanilagy"]
+        }
+      ]
+    },
+    {
       "name": "CopilotKit OpenBot reply rules",
       "bundles": ["web"],
       "license": "MIT",

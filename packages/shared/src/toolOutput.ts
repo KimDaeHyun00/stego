@@ -294,6 +294,7 @@ export function sentMessageFromToolItem(item: {
 const STORED_FILE_TOOLS: ReadonlySet<string | null> = new Set([
   "preview_recording_stop",
   "image_generate",
+  "video_render",
 ]);
 
 function readStoredFile(item: {
@@ -310,7 +311,7 @@ function readStoredFile(item: {
   return result.failed || budget.exceeded ? undefined : result.data;
 }
 
-/** The thread-owned recording or picture a tool stored for the agent. */
+/** The thread-owned recording, picture or film a tool stored for the agent. */
 export function storedFileIdFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
@@ -328,6 +329,16 @@ export function drawnPicturePathFromToolItem(item: {
     : undefined;
 }
 
+/** The film `video_render` made. A preview makes none. */
+export function filmPathFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): string | undefined {
+  const path =
+    resolveT3McpToolId(item.toolName) === "video_render" ? readStoredFile(item)?.path : undefined;
+  return typeof path === "string" && path.endsWith(".mp4") ? path : undefined;
+}
+
 /**
  * Compact structured result a T3 MCP tool carries on its turn item.
  * Preserves every metadata field clients, summaries, and attachment retention read.
@@ -342,7 +353,7 @@ export function compactT3McpToolOutput(
   if (!compact?.isError) {
     const item = { toolName: resolved, output: value };
     const id = storedFileIdFromToolItem(item);
-    const path = drawnPicturePathFromToolItem(item);
+    const path = drawnPicturePathFromToolItem(item) ?? filmPathFromToolItem(item);
     if (id !== undefined) return { ...compact, id, ...(path === undefined ? {} : { path }) };
   }
   return compact === undefined ? undefined : { ...compact };
