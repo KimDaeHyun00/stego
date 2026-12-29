@@ -16,7 +16,7 @@ Rules for writing tests, and for asking for them in review.
 
 ## Waiting for work
 
-- The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`), take from a `Queue`, or await the specific persisted event or `Deferred` that marks the milestone; browser tests assert through `expect.element` or `vi.waitFor`.
+- The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`), take from a `Queue`, or await the specific persisted event or `Deferred` that marks the milestone; browser tests assert through `expect.element` or `vi.waitFor`. Begin an event wait with `watchDomainEvent` (`orchestration-v2/testkit`) before the step that causes the event: a forked `streamDomainEvents` can start after the event and hang.
 - `it.effect` runs on a `TestClock` (`Effect.sleep` only advances via `TestClock.adjust`); reserve `it.live` for subprocess or network fixtures. `vi.mock` factories must not spread a real module that pulls in Shiki or diff workers. Quarantine skipped tests with `// quarantine: #1234 <why>` on the line above.
 - Sleeps, polling loops, wall-clock deltas, per-test timeouts/unreasoned skips, and browser frame waits are banned by lint (`stego/no-real-time-wait-in-tests`, `stego/no-polling-loop-in-tests`, `stego/no-wall-clock-in-tests`, `stego/no-test-timeout-or-unreasoned-skip`, `stego/no-frame-waits-in-browser-tests`). Flaky tests are fixed, not retried.
 
