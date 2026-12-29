@@ -8,7 +8,6 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
 } from "@stego-dev/contracts";
 import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
@@ -26,6 +25,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "./testkit/watchDomainEvent.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
@@ -175,13 +175,6 @@ const runDelegation = (input: {
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(predicate),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create-parent"),
@@ -196,7 +189,7 @@ const runDelegation = (input: {
         createdBy: "user",
         creationSource: "web",
       });
-      const parentRunning = yield* watch(
+      const parentRunning = yield* watchDomainEvent(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
       yield* orchestrator.dispatch({
@@ -254,7 +247,7 @@ const runDelegation = (input: {
       });
 
       if (input.parentEndsFirst) {
-        const parentEnded = yield* watch(
+        const parentEnded = yield* watchDomainEvent(
           (event) =>
             event.type === "run.updated" &&
             event.payload.id === parentRun.id &&
@@ -265,7 +258,7 @@ const runDelegation = (input: {
       }
 
       armed = true;
-      const childFailed = yield* watch(
+      const childFailed = yield* watchDomainEvent(
         (event) =>
           event.type === "run.updated" &&
           event.payload.threadId === childThreadId &&
@@ -433,13 +426,6 @@ it.effect("stopping a delegated child with a queued message does not report the 
     return yield* Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(predicate),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
       const settle = Effect.gen(function* () {
         for (let attempt = 0; attempt < 5; attempt++) {
           yield* worker.drain();
@@ -460,7 +446,7 @@ it.effect("stopping a delegated child with a queued message does not report the 
         createdBy: "user",
         creationSource: "web",
       });
-      const parentRunning = yield* watch(
+      const parentRunning = yield* watchDomainEvent(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
       yield* orchestrator.dispatch({

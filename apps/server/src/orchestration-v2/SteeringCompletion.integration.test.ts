@@ -21,7 +21,6 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
 } from "@stego-dev/contracts";
 import {
   expandAssistantCitationsForProvider,
@@ -46,6 +45,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "./testkit/watchDomainEvent.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -185,13 +185,6 @@ it.effect.each(
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("thread:steering-completion");
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(predicate),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create"),
@@ -217,7 +210,7 @@ it.effect.each(
         createdBy: "user",
         creationSource: "web",
       });
-      const running = yield* watch(
+      const running = yield* watchDomainEvent(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
       yield* worker.drain();
@@ -340,7 +333,7 @@ it.effect.each(
       if (timing === "during continuation") {
         const projection = yield* orchestrator.getThreadProjection(threadId);
         const turn = projection.providerTurns[0]!;
-        const failed = yield* watch(
+        const failed = yield* watchDomainEvent(
           (event) => event.type === "provider-turn.updated" && event.payload.status === "failed",
         );
         yield* Queue.offer(events, {
@@ -364,7 +357,7 @@ it.effect.each(
       const delivery =
         timing === "during delivery" ? yield* worker.runOnce().pipe(Effect.forkScoped) : null;
       if (delivery !== null) yield* Deferred.await(steerEntered);
-      const completed = yield* watch(
+      const completed = yield* watchDomainEvent(
         (event) =>
           event.type === "run.updated" &&
           event.payload.id === first.runId &&
@@ -688,13 +681,8 @@ const nextTurnSelectionHarness = Effect.fn("nextTurnSelectionHarness")(function*
       createdBy: "user",
       creationSource: "web",
     });
-    const running = yield* orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkScoped,
+    const running = yield* watchDomainEvent(
+      (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
     );
     yield* orchestrator.dispatch({
       type: "message.dispatch",
@@ -1105,40 +1093,25 @@ it.effect.each(
           queuedRunId: secondQueuedId,
         });
       }
-      const secondReDeferred = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === secondQueuedId &&
-            event.payload.status === "queued",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const secondReDeferred = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === secondQueuedId &&
+          event.payload.status === "queued",
       );
-      const secondPromoted = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === secondQueuedId &&
-            event.payload.status === "cancelled",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const secondPromoted = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === secondQueuedId &&
+          event.payload.status === "cancelled",
       );
       yield* worker.drain();
       assert.deepEqual(steered, []);
-      const promoted = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === queued.id &&
-            event.payload.status === "cancelled",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const promoted = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === queued.id &&
+          event.payload.status === "cancelled",
       );
       yield* (yield* EventSink.EventSinkV2).write({
         events: [
@@ -1497,16 +1470,11 @@ it.effect.each(["complete", "stop-before-end"] as const)(
             holdQueue: true,
           });
         }
-        const settled = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === first.runId &&
-              event.payload.status === "completed",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        const settled = yield* watchDomainEvent(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === first.runId &&
+            event.payload.status === "completed",
         );
         const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
         yield* Queue.offer(events, {
@@ -1739,16 +1707,11 @@ it.effect.each(declinedSteerTimings)(
           assert.equal(started.length, 1);
           return;
         }
-        const settled = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === first.runId &&
-              event.payload.status === "completed",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        const settled = yield* watchDomainEvent(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === first.runId &&
+            event.payload.status === "completed",
         );
         const turn = pending.providerTurns[0]!;
         yield* Queue.offer(events, {
@@ -1885,16 +1848,11 @@ it.effect("queues a delegated completion wake whose steer the provider declined"
       assert.equal(queued?.status, "queued");
 
       const turn = pending.providerTurns[0]!;
-      const settled = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === first.runId &&
-            event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const settled = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === first.runId &&
+          event.payload.status === "completed",
       );
       yield* Queue.offer(events, {
         type: "provider_turn.updated",
@@ -1954,16 +1912,11 @@ it.effect("queues a steer until the turn ends when the provider cannot steer it"
       const queued = held.runs.find((run) => run.userMessageId === messageId);
       assert.equal(queued?.status, "queued");
 
-      const settled = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === first.runId &&
-            event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const settled = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === first.runId &&
+          event.payload.status === "completed",
       );
       const turn = held.providerTurns[0]!;
       yield* Queue.offer(events, {
@@ -2222,13 +2175,8 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = yield* startFirstTurn;
       const nextRunning = Effect.fn("nextRunning")(function* () {
-        return yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        return yield* watchDomainEvent(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
       });
       const lock = (yield* ThreadCommandExecutor.ThreadCommandExecutor).withLock(
@@ -2240,16 +2188,11 @@ it.effect("delivers agent messages queued behind /compact before a later one ste
         const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns.find(
           (candidate) => candidate.runAttemptId === turnInput.attemptId,
         )!;
-        const settled = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === turnInput.runId &&
-              event.payload.status === "completed",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        const settled = yield* watchDomainEvent(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === turnInput.runId &&
+            event.payload.status === "completed",
         );
         yield* Queue.offer(events, {
           type: "provider_turn.updated",
@@ -2349,28 +2292,18 @@ const restartCompletionWake = Effect.fn("restartCompletionWake")(function* (
   const sink = yield* EventSink.EventSinkV2;
   const threadId = yield* harness.startFirstTurn;
   const watchRun = (runId: string, status: string) =>
-    orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        (event) =>
-          event.type === "run.updated" &&
-          event.payload.id === runId &&
-          event.payload.status === status,
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkScoped,
+    watchDomainEvent(
+      (event) =>
+        event.type === "run.updated" &&
+        event.payload.id === runId &&
+        event.payload.status === status,
     );
   const watchTurnRunning = (ordinal: number) =>
-    orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        (event) =>
-          event.type === "provider-turn.updated" &&
-          event.payload.status === "running" &&
-          event.payload.ordinal === ordinal,
-      ),
-      Stream.take(1),
-      Stream.runDrain,
-      Effect.forkScoped,
+    watchDomainEvent(
+      (event) =>
+        event.type === "provider-turn.updated" &&
+        event.payload.status === "running" &&
+        event.payload.ordinal === ordinal,
     );
   const finishTurn = (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
     Effect.gen(function* () {
@@ -2840,16 +2773,11 @@ it.effect.each([
             },
       );
       yield* worker.drain();
-      const completed = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === started[0]!.runId &&
-            event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const completed = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === started[0]!.runId &&
+          event.payload.status === "completed",
       );
       const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
       yield* Queue.offer(events, {
@@ -2990,16 +2918,11 @@ it.effect.each([
         const threadId = yield* startFirstTurn;
         const first = started[0]!;
         const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
-        const turnEnded = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "provider-turn.updated" &&
-              event.payload.id === turn.id &&
-              event.payload.status === status,
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        const turnEnded = yield* watchDomainEvent(
+          (event) =>
+            event.type === "provider-turn.updated" &&
+            event.payload.id === turn.id &&
+            event.payload.status === status,
         );
         yield* Queue.offer(events, {
           type: "provider_turn.updated",
@@ -3008,16 +2931,11 @@ it.effect.each([
         });
         yield* Fiber.join(turnEnded);
         const settleRun = Effect.gen(function* () {
-          const settled = yield* orchestrator.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "run.updated" &&
-                event.payload.id === first.runId &&
-                event.payload.status !== "running",
-            ),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
+          const settled = yield* watchDomainEvent(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.id === first.runId &&
+              event.payload.status !== "running",
           );
           yield* Queue.offer(events, {
             type: "turn.terminal",
@@ -3048,16 +2966,11 @@ it.effect.each([
         });
         yield* worker.drain();
         if (!runSettled) {
-          const restartLeftQueue = yield* orchestrator.streamDomainEvents.pipe(
-            Stream.filter(
-              (event) =>
-                event.type === "run.updated" &&
-                event.payload.userMessageId === "message:restart" &&
-                event.payload.status !== "queued",
-            ),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
+          const restartLeftQueue = yield* watchDomainEvent(
+            (event) =>
+              event.type === "run.updated" &&
+              event.payload.userMessageId === "message:restart" &&
+              event.payload.status !== "queued",
           );
           yield* settleRun;
           yield* Fiber.join(restartLeftQueue);
@@ -3166,16 +3079,11 @@ it.effect(
         });
         const draining = yield* worker.drain().pipe(Effect.forkScoped);
         yield* Deferred.await(interruptReached);
-        const completed = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "run.updated" &&
-              event.payload.id === first.runId &&
-              event.payload.status === "completed",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        const completed = yield* watchDomainEvent(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === first.runId &&
+            event.payload.status === "completed",
         );
         const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
         yield* Queue.offer(events, {
@@ -3351,16 +3259,11 @@ it.effect("replays an accepted steer after its target turn completes", () =>
       assert.equal(accepted.delivery, "steered");
       yield* worker.drain();
 
-      const waiting = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === accepted.run.id &&
-            event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped({ startImmediately: true }),
+      const waiting = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === accepted.run.id &&
+          event.payload.status === "completed",
       );
       const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
       yield* Queue.offer(events, {
@@ -3503,27 +3406,17 @@ it.effect.each(["next"])("promoting %s into a compaction stops it and sends it n
       yield* send("compact", "/compact", "queue");
       yield* send("queued", "queued", "queue");
       yield* send("next", promoted, "queue", promoted.startsWith("fresh"));
-      const settled = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === started[0]!.runId &&
-            event.payload.status === "completed",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const settled = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === started[0]!.runId &&
+          event.payload.status === "completed",
       );
-      const compacting = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "provider-turn.updated" &&
-            event.payload.status === "running" &&
-            event.payload.runAttemptId !== started[0]!.attemptId,
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const compacting = yield* watchDomainEvent(
+        (event) =>
+          event.type === "provider-turn.updated" &&
+          event.payload.status === "running" &&
+          event.payload.runAttemptId !== started[0]!.attemptId,
       );
       const turn = (yield* orchestrator.getThreadProjection(threadId)).providerTurns[0]!;
       yield* Queue.offer(events, {
@@ -3587,14 +3480,9 @@ it.effect("stops the running turn when a goal clear ends the goal driving it", (
       const threadId = yield* startFirstTurn;
       const providerThread = (yield* orchestrator.getThreadProjection(threadId))
         .providerThreads[0]!;
-      const goalSeen = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "provider-thread.updated" && event.payload.goal?.status === "active",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped({ startImmediately: true }),
+      const goalSeen = yield* watchDomainEvent(
+        (event) =>
+          event.type === "provider-thread.updated" && event.payload.goal?.status === "active",
       );
       yield* Queue.offer(events, {
         type: "provider_thread.updated",
