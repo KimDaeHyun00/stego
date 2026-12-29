@@ -306,6 +306,17 @@ export function getProviderOptionStatedValue(
   );
 }
 
+/** What agents call their reasoning control, for one that does not mark it with a role. */
+export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+  "reasoning_effort",
+  "thinking_level",
+  "thought_level",
+];
+
 /** The variant choice that sends no variant; distinct from any variant name a provider defines. */
 export const DEFAULT_VARIANT_CHOICE_ID = "t3:default";
 

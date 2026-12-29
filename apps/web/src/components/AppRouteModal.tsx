@@ -24,8 +24,8 @@ import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { WorkspaceBreadcrumbBack } from "./WorkspaceBreadcrumb";
 
 /**
- * Large modal for the Settings, Usage and Marketplace routes. Esc, the close button, or a press on
- * the backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
+ * Large modal for the Settings, Usage, Marketplace and Work record routes. Esc, the close button,
+ * or a press on the backdrop returns to the page that opened it. Keyboard guards that skip dialogs exempt
  * `[data-app-modal]`, because these pages own their shortcuts.
  */
 export function AppRouteModal({
@@ -202,7 +202,9 @@ export function AppRouteModalBack() {
           ? gt`Marketplace`
           : back.modal === "/usage"
             ? gt`Usage`
-            : gt`Settings`}
+            : back.modal === "/work-record"
+              ? gt`Work record`
+              : gt`Settings`}
       </WorkspaceBreadcrumbBack>
       <span aria-hidden className="h-4 w-px shrink-0 bg-border" />
     </>

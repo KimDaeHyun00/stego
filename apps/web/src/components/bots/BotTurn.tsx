@@ -19,7 +19,13 @@ import {
   splitLegacyReviewFeedback,
   type BotExchange,
 } from "./BotConversation.logic";
-import { BotFailureText, useBotFailureText, VerifyAccountButton } from "./BotFailure";
+import {
+  BotFailureText,
+  isUnmetRule,
+  OpenWorkRulesButton,
+  useBotFailureText,
+  VerifyAccountButton,
+} from "./BotFailure";
 import { BotMarkdown } from "./BotFiles";
 import { BotHelpers } from "./BotHelpers";
 import { BotLiveText } from "./BotLiveText";
@@ -306,9 +312,11 @@ export function BotTurn({
           </span>
           {onRetry === undefined &&
           openWork === undefined &&
+          !isUnmetRule(task) &&
           verificationUrl === undefined ? null : (
             <span data-message-actions="" className="flex flex-wrap items-center gap-1.5 ps-6">
               {verificationUrl === undefined ? null : <VerifyAccountButton url={verificationUrl} />}
+              {isUnmetRule(task) ? <OpenWorkRulesButton environmentId={environmentId} /> : null}
               {onRetry === undefined ? null : (
                 <Button variant="outline" size="xs" onClick={() => onRetry(task)}>
                   <T>Try again</T>

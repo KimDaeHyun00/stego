@@ -82,3 +82,10 @@
     display: none;
   }
 }
+
+/* On a phone the icon of a changed mode takes the room the effort had. */
+@container composer-surface (max-width: 24rem) {
+  :has(> [data-intent-check]) [data-chat-provider-model-picker] [data-composer-control-label] {
+    display: none;
+  }
+}

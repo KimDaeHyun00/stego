@@ -17,6 +17,7 @@ import type {
   EnvironmentId,
   FileContextRecord,
   ImageContextRecord,
+  IntentCheck,
   KnownComposerContextRecord,
   MessageId,
   OrchestrationMessageContext,
@@ -606,6 +607,7 @@ export function buildMessageContext(input: {
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   replyTo?: ResponseContextRecord | null;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
+  intentCheck?: IntentCheck | undefined;
 }): OrchestrationMessageContext | undefined {
   const screenshotAttachmentIds = new Set(
     (input.attachments ?? []).flatMap(({ attachment }) =>
@@ -625,6 +627,7 @@ export function buildMessageContext(input: {
     ),
     ...(input.attachments ?? []).map(attachmentContextRecord),
   ];
+  if (input.intentCheck) return { version: 1, records, intentCheck: input.intentCheck };
   return records.length === 0 ? undefined : { version: 1, records };
 }
 

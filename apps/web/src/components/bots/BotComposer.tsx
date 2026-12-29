@@ -76,6 +76,7 @@ import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import { toastManager } from "../ui/toast";
 import { Button } from "../ui/button";
 import { ComposerAddMenu } from "../chat/ComposerAddMenu";
+import { ComposerBanner } from "../chat/ComposerBanner";
 import {
   ComposerCommandMenu,
   composerSuggestionOptionId,
@@ -96,6 +97,13 @@ import {
 } from "../chat/harnessSlashCommands";
 import { useLocalFolders } from "../chat/useLocalFolders";
 import { useProviderWorkspaceSnapshotRefresh } from "../chat/useProviderWorkspaceSnapshotRefresh";
+import { IntentCheckChip } from "../intentCheck/IntentCheckMenu";
+import { IntentQuestionCard } from "../intentCheck/SendCheckCard";
+import { useIntentCheck } from "../intentCheck/useIntentCheck";
+import { useSendCheck } from "../intentCheck/useSendCheck";
+import { rulesForRequest } from "@stego-dev/shared/workRules";
+import { NO_WORK_RULES, useWorkRules } from "../workRules/useWorkRules";
+import { ruledModel } from "../workRules/workRules.logic";
 import { BotAttachmentPreviews } from "./BotAttachments";
 import { BotAvatar } from "./BotAvatar";
 import { BotComposerModes, type BotComposerMode } from "./BotComposerModes";
@@ -125,6 +133,7 @@ export function BotComposer({
   bot,
   draftOwner,
   defaultKind = "chat",
+  opensWork = true,
   environmentId,
   cwd,
   disabled,
@@ -151,6 +160,8 @@ export function BotComposer({
   /** Whose draft this edits. The home keeps one of its own, so its words survive a new recipient. */
   readonly draftOwner?: string;
   readonly defaultKind?: "chat" | "task";
+  /** Whether the bot has nothing before this message that could say what it means. */
+  readonly opensWork?: boolean;
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
   readonly disabled: boolean;
@@ -227,11 +238,24 @@ export function BotComposer({
     reportFailure: false,
   });
   const [savingRuntimeMode, setSavingRuntimeMode] = useState(false);
+  const pickedIntentCheck = useIntentCheck(environmentId, bot.id);
+  // A swarm plans its goal by itself and has nobody to ask.
+  const intentCheck = isSwarmMode ? null : pickedIntentCheck;
+  const sendCheck = useSendCheck({ targetKey: draftKey, text: draft.text, intentCheck });
 
   const { entries: providerEntries } = useBotProviders(environmentId, bot.projectId);
   const providers = providerEntries.map((entry) => entry.snapshot);
-  const providerId = (bot.modelSelection ?? inheritedModelSelection(settings, bot.projectId))
-    ?.instanceId;
+  const { data: workRules } = useWorkRules(environmentId);
+  const workRulesPlace = { surface: "bot", projectId: bot.projectId } as const;
+  const providerId = (
+    bot.modelSelection ??
+    ruledModel(
+      rulesForRequest(workRules?.rules ?? NO_WORK_RULES, draft.text),
+      workRulesPlace,
+      providers,
+    ) ??
+    inheritedModelSelection(settings, bot.projectId)
+  )?.instanceId;
   const provider = providerEntries.find((entry) => entry.instanceId === providerId);
   const { refresh: refreshProviderCommands } = useProviderWorkspaceSnapshotRefresh({
     environmentId,
@@ -537,7 +561,8 @@ export function BotComposer({
   const performSend = useStableCallback(async (textOverride?: string) => {
     const key = draftKey;
     const snapshot = getBotDraft(key);
-    const rawPrompt = (textOverride ?? snapshot.text).trim();
+    const draftText = textOverride ?? snapshot.text;
+    const rawPrompt = draftText.trim();
     if (
       rawPrompt.length === 0 ||
       locked ||
@@ -642,6 +667,17 @@ export function BotComposer({
       toastManager.add({ type: "error", title: limitError });
       return;
     }
+    // Talking it over settles things by itself, and a file may say what the words leave open.
+    const check =
+      sentKind === "task" && replyTo === null && snapshot.attachments.length === 0
+        ? sendCheck.find(draftText, { modelSettled: true, opensWork })
+        : null;
+    if (check !== null) {
+      setTrigger(null);
+      sendCheck.hold({ check, text: draftText });
+      return;
+    }
+    const sentIntentCheck = sendCheck.readIntentCheck(draftText);
     onSend({
       text,
       prompt,
@@ -659,6 +695,7 @@ export function BotComposer({
           : sentKind,
       attachments: snapshot.attachments,
       replyToTaskId: replyTo?.id ?? null,
+      ...(sentIntentCheck ? { intentCheck: sentIntentCheck } : {}),
     });
     // The message now lives in the conversation, files included; the composer is free at once.
     patchBotDraft(key, { text: "", cursor: 0, attachments: [] });
@@ -666,6 +703,20 @@ export function BotComposer({
     if (asked !== null) switchMode(sentKind);
     if (replyTo !== null) onCancelReply?.();
   });
+
+  const sendHeld = (answer?: string) => {
+    if (sendCheck.held === null) return;
+    const { text: asked } = sendCheck.held;
+    const text = answer === undefined ? asked : `${asked}\n\n${answer}`;
+    patchBotDraft(draftKey, { text, cursor: collapseExpandedComposerCursor(text, text.length) });
+    sendCheck.settle(text);
+    sendCheck.release();
+    void performSend();
+  };
+  const leaveHeldSend = () => {
+    sendCheck.release();
+    editorRef.current?.focusAtEnd();
+  };
 
   const submit = useStableCallback(() => {
     if (speech.blocksSubmission) {
@@ -695,7 +746,11 @@ export function BotComposer({
     if (event.isComposing || event.keyCode === 229) return false;
     const menuIsActive = menuOpen && menuItems.length > 0;
     if (key === "Escape") {
-      if (!menuOpen) return false;
+      if (!menuOpen) {
+        if (sendCheck.held === null) return false;
+        sendCheck.release();
+        return true;
+      }
       setTrigger(null);
       setHighlightedItemId(null);
       return true;
@@ -774,6 +829,19 @@ export function BotComposer({
         {attachmentsEnabled ? (
           <ComposerAttachInput ref={fileInputRef} onPickFiles={(files) => void stageFiles(files)} />
         ) : null}
+        {sendCheck.held?.check.type === "intent" ? (
+          <ComposerBanner.Attachment>
+            <ComposerBanner.Root variant="info">
+              <IntentQuestionCard
+                key={sendCheck.held.id}
+                gap={sendCheck.held.check.gap}
+                onAnswer={sendHeld}
+                onSendAsWritten={() => sendHeld()}
+                onCancel={leaveHeldSend}
+              />
+            </ComposerBanner.Root>
+          </ComposerBanner.Attachment>
+        ) : null}
         <form
           ref={formRef}
           data-chat-composer-form="true"
@@ -803,6 +871,7 @@ export function BotComposer({
               data-inline-prompt={
                 ((!canSetModel || (surfaceWidth ?? 0) >= ONE_ROW_WITH_MODEL_PX) &&
                   replyTo === null &&
+                  sendCheck.held === null &&
                   !draft.text.includes("\n") &&
                   draft.attachments.length === 0 &&
                   !draft.preparing &&
@@ -938,6 +1007,8 @@ export function BotComposer({
                         : undefined
                     }
                     focusEditor={() => editorRef.current?.focusAtEnd()}
+                    intentCheck={intentCheck}
+                    workRulesPlace={workRulesPlace}
                   />
                 </div>
                 {replyTo === null ? (
@@ -946,6 +1017,13 @@ export function BotComposer({
                     swarmAvailable={canStartSwarm}
                     disabled={locked}
                     onChange={switchMode}
+                  />
+                ) : null}
+                {intentCheck?.picked ? (
+                  <IntentCheckChip
+                    check={intentCheck}
+                    disabled={locked}
+                    focusEditor={() => editorRef.current?.focusAtEnd()}
                   />
                 ) : null}
                 <span data-composer-spacer="" className="min-w-0 flex-1" />
@@ -960,7 +1038,15 @@ export function BotComposer({
                   onResetContext={onResetContext}
                 />
                 {canSetModel ? (
-                  <span className="flex min-w-0 shrink items-center @max-[30rem]:[&_[data-composer-control-label]]:hidden in-data-[inline-prompt]:@max-[45rem]:[&_[data-composer-control-label]]:hidden @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36 @max-[21rem]:[&_[data-chat-provider-model-picker-icon]]:hidden">
+                  <span
+                    className={cn(
+                      "flex min-w-0 shrink items-center @max-[30rem]:[&_[data-composer-control-label]]:hidden in-data-[inline-prompt]:@max-[45rem]:[&_[data-composer-control-label]]:hidden @max-[26rem]:[&_[data-chat-provider-model-picker]]:max-w-36",
+                      // Beside the mode's icon there is no room for a name, so the model keeps its icon.
+                      intentCheck?.picked
+                        ? "@max-[24rem]:[&_[data-chat-provider-model-picker-label]]:hidden"
+                        : "@max-[21rem]:[&_[data-chat-provider-model-picker-icon]]:hidden",
+                    )}
+                  >
                     <BotModelPicker
                       environmentId={environmentId}
                       projectId={bot.projectId}

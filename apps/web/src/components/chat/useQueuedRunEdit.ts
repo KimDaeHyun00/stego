@@ -17,6 +17,7 @@ import {
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type EnvironmentId,
+  type IntentCheck,
   type MessageId,
   type ModelSelection,
   type OrchestrationMessageContext,
@@ -111,6 +112,7 @@ interface QueuedRunEditContent {
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
   readonly replyTo?: ResponseContextRecord | null;
+  readonly intentCheck?: IntentCheck | undefined;
 }
 
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
@@ -181,6 +183,12 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
+    // What the user settled about a request holds for those words only.
+    const settledCheck =
+      editing.context?.intentCheck?.settled && editText === trimMessageText(editing.originalText)
+        ? editing.context.intentCheck
+        : undefined;
+    const intentCheck = settledCheck ?? content.intentCheck;
     const result = await input.editQueuedRun({
       environmentId,
       input: {
@@ -193,6 +201,7 @@ async function submitQueuedRunEdit(input: {
           attachments: uploads,
           context: {
             version: 1,
+            ...(intentCheck ? { intentCheck } : {}),
             records: [
               ...new Map(
                 [...keptRecords, ...newRecords].map(

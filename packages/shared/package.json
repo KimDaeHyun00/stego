@@ -763,6 +763,22 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./workLinks": {
+      "types": "./src/workLinks.ts",
+      "import": "./src/workLinks.ts"
+    },
+    "./workPreferences": {
+      "types": "./src/workPreferences.ts",
+      "import": "./src/workPreferences.ts"
+    },
+    "./workRules": {
+      "types": "./src/workRules.ts",
+      "import": "./src/workRules.ts"
+    },
+    "./intentCheck": {
+      "types": "./src/intentCheck.ts",
+      "import": "./src/intentCheck.ts"
     }
   },
   "scripts": {

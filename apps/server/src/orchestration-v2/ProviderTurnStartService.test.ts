@@ -81,6 +81,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
@@ -186,6 +187,7 @@ function startWithMissingWorktree(
         }),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
+        Layer.mock(AppliedWorkRules.AppliedWorkRules)({}),
         IdAllocator.layer,
         Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
         FileSystem.layerNoop({
@@ -539,6 +541,8 @@ function makeLocalCommandHarness(input: {
    * The provider must receive the input, never the bare visible text.
    */
   readonly botInput?: string;
+  /** What the user's work rules add to this turn. */
+  readonly workNote?: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -1441,6 +1445,9 @@ function makeLocalCommandHarness(input: {
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
+  const workNoteFor = vi.fn<AppliedWorkRules.AppliedWorkRules["Service"]["noteFor"]>(() =>
+    Effect.succeed(input.workNote),
+  );
   const layerBotTaskInputs =
     input.botTaskInputStoreOverride !== undefined
       ? Layer.succeed(BotTaskInputs.BotTaskInputStore, input.botTaskInputStoreOverride)
@@ -1554,6 +1561,7 @@ function makeLocalCommandHarness(input: {
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
         }),
+        Layer.mock(AppliedWorkRules.AppliedWorkRules)({ noteFor: workNoteFor }),
       ),
     ),
   );
@@ -1570,6 +1578,7 @@ function makeLocalCommandHarness(input: {
       projection = next;
     },
     resolveRuntimePolicy,
+    workNoteFor,
     createWorktree,
     updateWorktreeSubmodules,
     markSetupPending,
@@ -2272,6 +2281,25 @@ effectIt.effect("sends the stored bot input instead of the visible message text"
     });
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("RENDERED_BOT_OPERATING_INPUT");
+  }),
+);
+
+effectIt.effect.each([
+  { input: {}, sent: "Fix the login page\n\nRULES" },
+  // The dispatcher wrote the rules into this one already.
+  { input: { botInput: "RENDERED" }, sent: "RENDERED" },
+])("sends the user's work rules once, and never shows them: $sent", ({ input, sent }) =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Fix the login page",
+      workNote: "RULES",
+      steeringRestart: true,
+      sideChat: { contextRun: "delivered" },
+      ...input,
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(sent);
+    expect(harness.projection().messages.at(-1)?.text).toBe("Fix the login page");
   }),
 );
 

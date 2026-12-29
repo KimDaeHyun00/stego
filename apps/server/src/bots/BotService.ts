@@ -41,8 +41,10 @@ import {
   type BotTaskListResult,
   type BotTaskMutationResult,
   type BotTaskRejectInput,
+  type BotRoutineId,
   type BotUpdateInput,
   hireMembers,
+  IntentCheck,
   ModelSelection,
   type ProjectId,
 } from "@stego-dev/contracts";
@@ -166,8 +168,9 @@ export class BotService extends Context.Service<
       BotError
     >;
     readonly learn: BotKnowledge.BotKnowledge["Service"]["propose"];
+    /** `routineId` marks a routine's run, which is not something the owner just asked for. */
     readonly enqueueTask: (
-      input: BotTaskEnqueueInput,
+      input: BotTaskEnqueueInput & { readonly routineId?: BotRoutineId },
     ) => Effect.Effect<
       BotTaskMutationResult,
       BotError,
@@ -284,6 +287,7 @@ const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelect
 const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
+const encodeIntentCheckJson = Schema.encodeSync(Schema.fromJsonString(IntentCheck));
 const encodeOptionalModelSelectionJson = (selection: ModelSelection | null | undefined) =>
   selection === null || selection === undefined ? null : encodeModelSelectionJson(selection);
 const BotSwarmRoutesJson = Schema.fromJsonString(BotSwarmRoutes);
@@ -980,6 +984,8 @@ const make = Effect.gen(function* () {
           yield* sql`DELETE FROM bot_routines WHERE bot_id = ${id}`;
           yield* sql`DELETE FROM bot_suggestions WHERE bot_id = ${id}`;
           yield* sql`DELETE FROM bot_files WHERE bot_id = ${id}`;
+          yield* sql`DELETE FROM work_link_sources WHERE bot_id = ${id}`;
+          yield* sql`DELETE FROM work_rule_suggestions WHERE bot_id = ${id} AND status <> 'never'`;
           const [next] =
             bot.role === "master" && bot.archivedAt === null
               ? yield* handSeatOver(bot.projectId, now)
@@ -1121,6 +1127,8 @@ const make = Effect.gen(function* () {
     readonly reportForTaskId: BotTaskId | null;
     readonly continuesTaskId: BotTaskId | null;
     readonly modelSelectionJson: string | null;
+    readonly routineId?: BotRoutineId | undefined;
+    readonly intentCheck?: IntentCheck | undefined;
     readonly now: string;
   }) =>
     sql<BotTaskRow>`
@@ -1142,6 +1150,8 @@ const make = Effect.gen(function* () {
         report_for_task_id,
         continues_task_id,
         model_selection_json,
+        routine_id,
+        intent_check_json,
         created_at,
         completed_at
       )
@@ -1163,6 +1173,8 @@ const make = Effect.gen(function* () {
         ${params.reportForTaskId},
         ${params.continuesTaskId},
         ${params.modelSelectionJson},
+        ${params.routineId ?? null},
+        ${params.intentCheck === undefined ? null : encodeIntentCheckJson(params.intentCheck)},
         ${params.now},
         NULL
       FROM bot_tasks
@@ -1479,6 +1491,8 @@ const make = Effect.gen(function* () {
           reportForTaskId: null,
           continuesTaskId,
           modelSelectionJson: JSON.stringify(bot.modelSelection),
+          routineId: input.routineId,
+          intentCheck: input.intentCheck,
           now,
         }).pipe(
           Effect.mapError((cause) =>

@@ -14,6 +14,10 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { usePrimaryEnvironmentId } from "../../state/environments";
+import { IntentCheckChip } from "../intentCheck/IntentCheckMenu";
+import { IntentQuestionCard, MissingModelCard } from "../intentCheck/SendCheckCard";
+import { useIntentCheck } from "../intentCheck/useIntentCheck";
+import { useSendCheck } from "../intentCheck/useSendCheck";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
@@ -33,6 +37,7 @@ import type {
   ChatAttachment as ContractChatAttachment,
   ChatFileAttachment,
   EnvironmentId,
+  IntentCheck,
   ModelSelection,
   ProjectId,
   PreviewAnnotationPayload,
@@ -44,6 +49,7 @@ import type {
   ScopedThreadRef,
   ServerProvider,
   ThreadId,
+  WorkRule,
 } from "@stego-dev/contracts";
 import {
   EnvironmentRequestInvalidError,
@@ -422,6 +428,8 @@ export interface ChatComposerHandle {
     selectedProvider: ProviderDriverKind;
     selectedModel: string;
     selectedProviderModels: ReadonlyArray<ServerProvider["models"][number]>;
+    /** What the message says about checking its meaning. */
+    intentCheck?: IntentCheck | undefined;
     shownPendingApprovalIds: ReadonlyArray<RuntimeRequestId>;
   };
   validateProviderInput: (providerInput: string) => boolean;
@@ -491,6 +499,8 @@ export interface ChatComposerProps {
   activeThreadModelSelection: ModelSelection | null | undefined;
   reportedModelSelection?: ModelSelection | null;
   activeProjectId: ProjectId | null;
+  /** The rules that may choose this conversation's model. */
+  workRules: ReadonlyArray<WorkRule>;
   projectName?: string | undefined;
 
   compactThreadUnavailable: boolean;
@@ -657,6 +667,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadModelSelection,
     reportedModelSelection,
     activeProjectId,
+    workRules,
     projectName,
     compactThreadUnavailable,
     compactDisabled,
@@ -852,6 +863,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const messageHasPreparingImages =
     questionAttachmentTarget === null && allPreparingComposerImages.length > 0;
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
+  const intentCheck = useIntentCheck(environmentId, activeThreadId);
   const cancelHeldSend = () => cancelHeldComposerSend(composerDraftTargetKey);
   const handleMultipleModelSelectionsChangeStable = useStableCallback(
     (next: React.SetStateAction<ReadonlyArray<ModelSelection> | null>) => {
@@ -1073,6 +1085,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedChainId,
     selectedChainHopIndex,
     composerProviderState,
+    unmetRule,
   } = useComposerProviderModel({
     providerStatuses,
     settings,
@@ -1082,6 +1095,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectModelSelection: activeProjectDefaultModelSelection,
     promptInjectionState: getComposerPromptInjectionState(prompt),
     threadStarted: threadHasStarted(activeThread),
+    workRules,
     candidateInstanceIds: [
       activeThread?.runtime?.providerInstanceId,
       activeThreadModelSelection?.instanceId,
@@ -1380,6 +1394,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeComposerMenuItemRef.current = activeComposerMenuItem;
   });
 
+  const sendCheck = useSendCheck({
+    targetKey: composerDraftTargetKey,
+    text: prompt,
+    intentCheck,
+    unmetRule,
+  });
   const isComposerApprovalState = activePendingApproval !== null;
   // A send declines the approvals shown here to redirect the agent, so it steers the waiting
   // turn instead of queueing behind it. Approvals the typing guard holds stay unseen and pending.
@@ -1393,7 +1413,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const activePendingUserInput = pendingUserInputs[0] ?? null;
   const isChoiceOnlyPendingQuestion =
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
-  const showComposerTopDrawer = pendingUserInputs.length > 0;
+  const heldSend = pendingUserInputs.length > 0 ? null : sendCheck.held;
+  const showComposerTopDrawer = pendingUserInputs.length > 0 || heldSend !== null;
   const showCollapsedMobilePromptRow = isComposerCollapsedMobile;
   const showComposerAttachAction =
     fileStagingLimit !== null &&
@@ -2492,6 +2513,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return hasMessageToSend;
   };
 
+  const replyTo = composerDraft?.replyTo ?? null;
+  // A send waits for compressing images, so they count as attached.
+  const holdsNoAttachedContext =
+    composerImages.length + composerFiles.length + allPreparingComposerImages.length === 0 &&
+    composerSendState.sendableTerminalContexts.length === 0 &&
+    composerPreviewAnnotations.length === 0 &&
+    composerReviewComments.length === 0 &&
+    composerThreadContexts.length === 0 &&
+    composerEnvironmentContexts.length === 0;
+  const codexFeedbackOffered = selectedProvider === "codex" && multipleModelSelections === null;
+  const commandRunsLocally = composerRunsDraftLocally({
+    text: prompt,
+    commandText: composerSendState.trimmedPrompt,
+    holdsOnlyText: holdsNoAttachedContext && replyTo === null,
+    sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
+    usageLimits: props.onUsageLimitsCommand !== undefined,
+    codexFeedback: codexFeedbackOffered,
+    freshSession: props.onFreshSession !== undefined,
+  });
+  // `/feedback` runs with a pending reply too, which then stays in the bar.
+  const feedbackRunsLocally =
+    codexFeedbackOffered &&
+    holdsNoAttachedContext &&
+    parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
+  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
+
   const submitComposerRef = useRef<
     (
       dispatchMode?: ComposerDispatchMode,
@@ -2507,6 +2554,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly afterDictation?: boolean;
       readonly fromShortcut?: boolean;
       readonly ctrlEnter?: boolean;
+      readonly modelSettled?: boolean;
     },
   ) => {
     if (voiceInputActive && !options?.afterDictation) {
@@ -2643,6 +2691,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event?.preventDefault();
       return false;
     }
+    const check =
+      submissionTarget === "provider-turn" && hasMessageToSend && !draftRunsLocally
+        ? sendCheck.find(rawPrompt, {
+            modelSettled: options?.modelSettled === true,
+            // With something attached, the words are not all there is to go by.
+            opensWork:
+              !isEditingQueuedMessage &&
+              !messageHasPreparingImages &&
+              !threadHasStarted(activeThread) &&
+              !composerDraftHasUserContent({ ...composerDraft, prompt: "" }),
+          })
+        : null;
+    if (check !== null) {
+      event?.preventDefault();
+      sendCheck.hold({ check, text: rawPrompt, dispatchMode, submissionIntent });
+      return false;
+    }
     const expandedPrompt =
       submissionTarget === "provider-turn" ? expandHarnessSlashCommand(rawPrompt) : rawPrompt;
     const submission = submitComposerDraft({
@@ -2689,6 +2754,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return true;
   };
   const submitComposerStable = useStableCallback(submitComposer);
+  const sendHeld = (options?: { readonly answer?: string; readonly modelSettled?: boolean }) => {
+    if (heldSend === null) return;
+    const { text, dispatchMode, submissionIntent } = heldSend;
+    if (options?.answer !== undefined) {
+      applyPromptReplacement(text.length, text.length, `\n\n${options.answer}`);
+    }
+    if (heldSend.check.type === "intent") sendCheck.settle(promptRef.current);
+    sendCheck.release();
+    submitComposer(undefined, dispatchMode, submissionIntent, {
+      modelSettled: options?.modelSettled === true,
+    });
+  };
   // oxlint-disable-next-line stego/no-unreasoned-state-sync -- publishes the committed submission handler to the asynchronous dictation completion
   useLayoutEffect(() => {
     submitComposerRef.current = (mode, intent, options) =>
@@ -2851,6 +2928,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       cancelHeldSend();
       return true;
     }
+    if (key === "Escape" && heldSend !== null && !composerMenuOpen && !event.isComposing) {
+      sendCheck.release();
+      return true;
+    }
     return composerCommandKeyHandler({
       keybindings,
       getShortcutContext,
@@ -2943,7 +3024,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           }
         : null,
   });
-  const hasBlockingComposerTopDrawer = pendingUserInputs.length > 0;
+  const hasBlockingComposerTopDrawer = showComposerTopDrawer;
   const composerControlsCollapsed = isComposerCollapsedMobile;
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
@@ -3038,31 +3119,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   // An open question owns the space above the composer. Only a machine problem,
   // which is why an answer could not go through, stays beside it.
-  const replyTo = composerDraft?.replyTo ?? null;
-  // A send waits for compressing images, so they count as attached.
-  const holdsNoAttachedContext =
-    composerImages.length + composerFiles.length + allPreparingComposerImages.length === 0 &&
-    composerSendState.sendableTerminalContexts.length === 0 &&
-    composerPreviewAnnotations.length === 0 &&
-    composerReviewComments.length === 0 &&
-    composerThreadContexts.length === 0 &&
-    composerEnvironmentContexts.length === 0;
-  const codexFeedbackOffered = selectedProvider === "codex" && multipleModelSelections === null;
-  const commandRunsLocally = composerRunsDraftLocally({
-    text: prompt,
-    commandText: composerSendState.trimmedPrompt,
-    holdsOnlyText: holdsNoAttachedContext && replyTo === null,
-    sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
-    usageLimits: props.onUsageLimitsCommand !== undefined,
-    codexFeedback: codexFeedbackOffered,
-    freshSession: props.onFreshSession !== undefined,
-  });
-  // `/feedback` runs with a pending reply too, which then stays in the bar.
-  const feedbackRunsLocally =
-    codexFeedbackOffered &&
-    holdsNoAttachedContext &&
-    parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
-  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {
@@ -4058,6 +4114,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedProvider,
         selectedModel,
         selectedProviderModels,
+        intentCheck: sendCheck.readIntentCheck(promptRef.current),
       }),
       setMultipleModelSelections,
       validateProviderInput: (providerInput: string) => {
@@ -4142,6 +4199,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selectedPromptEffort,
       selectedProvider,
       selectedProviderModels,
+      sendCheck,
       compactThreadContextStable,
     ],
   );
@@ -4213,9 +4271,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             options: compatibleRuntimeModeOptions,
             onChange: handleRuntimeModeChange,
           }}
+          intentCheck={activePendingProgress ? null : intentCheck}
+          workRulesPlace={
+            activePendingProgress ? undefined : { surface: "code", projectId: activeProjectId }
+          }
         />
       </RuntimeModeLimitsTargetContext>
     );
+  const selectedModelName =
+    selectedProviderModels.find((model) => model.slug === selectedModel)?.name ?? selectedModel;
+  const leaveHeldSend = () => {
+    sendCheck.release();
+    scheduleComposerFocus();
+  };
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -4242,6 +4310,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         ) {
           event.preventDefault();
           cancelHeldSend();
+        } else if (
+          event.key === "Escape" &&
+          heldSend !== null &&
+          !event.defaultPrevented &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          leaveHeldSend();
         }
       }}
       onFocusCapture={(event) => {
@@ -4319,6 +4395,39 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onDismiss={onDismissActivePendingUserInput}
                   />
                 ) : null}
+                {heldSend === null ? null : heldSend.check.type === "intent" ? (
+                  <IntentQuestionCard
+                    key={heldSend.id}
+                    gap={heldSend.check.gap}
+                    onAnswer={(answer) => sendHeld({ answer })}
+                    onSendAsWritten={() => sendHeld()}
+                    onCancel={leaveHeldSend}
+                  />
+                ) : (
+                  <MissingModelCard
+                    key={heldSend.id}
+                    ruleText={heldSend.check.rule.text}
+                    wanted={heldSend.check.wanted}
+                    current={selectedModelName}
+                    onUseCurrent={() => {
+                      useComposerDraftStore
+                        .getState()
+                        .setModelSelection(composerDraftTarget, selectedModelSelection, {
+                          explicit: true,
+                          replaceOptions: true,
+                        });
+                      sendHeld({ modelSettled: true });
+                    }}
+                    onPickModel={() => setIsComposerModelPickerOpen(true)}
+                    onOpenRules={() =>
+                      void navigate({
+                        to: "/settings/work-rules",
+                        search: { machine: environmentId },
+                      })
+                    }
+                    onCancel={leaveHeldSend}
+                  />
+                )}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
           ) : null}
@@ -4663,6 +4772,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   <div data-composer-attach="" className="me-2">
                     {composerAddMenu}
                   </div>
+                ) : null}
+                {intentCheck?.picked && !activePendingProgress && !dictationTakesFooter ? (
+                  <IntentCheckChip check={intentCheck} />
                 ) : null}
                 <div
                   data-chat-composer-actions="right"

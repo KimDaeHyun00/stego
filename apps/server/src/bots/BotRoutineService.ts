@@ -297,6 +297,7 @@ const make = Effect.gen(function* () {
         botId: routine.botId,
         prompt: routine.instruction,
         kind: "task",
+        routineId: routine.id,
       });
       return { routine } satisfies BotRoutineMutationResult;
     },
@@ -324,7 +325,12 @@ const make = Effect.gen(function* () {
     }
     yield* Effect.gen(function* () {
       const enqueueExit = yield* Effect.exit(
-        bots.enqueueTask({ botId: routine.botId, prompt: routine.instruction, kind: "task" }),
+        bots.enqueueTask({
+          botId: routine.botId,
+          prompt: routine.instruction,
+          kind: "task",
+          routineId: routine.id,
+        }),
       );
       const failed = Exit.isFailure(enqueueExit);
       yield* sql`

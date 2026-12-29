@@ -26,6 +26,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 
 const persistenceLayer = SqlitePersistence.layerMemory;
 const makeServices = (input?: {
@@ -80,6 +81,7 @@ const makeServices = (input?: {
     Layer.mock(ThreadManagementService.ThreadManagementService)(input?.threadManagement ?? {}),
     Layer.mock(ProjectService.ProjectService)({}),
     Layer.mock(ServerSettings.ServerSettingsService)({}),
+    Layer.mock(AppliedWorkRules.AppliedWorkRules)({}),
     input?.changeEvents === undefined
       ? BotChangeEvents.layer
       : Layer.mock(BotChangeEvents.BotChangeEvents)(input.changeEvents),

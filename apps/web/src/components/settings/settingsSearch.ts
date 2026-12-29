@@ -34,6 +34,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/work-rules"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -116,6 +117,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/work-rules": msg("Work rules"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -167,6 +169,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/work-rules",
     ],
   },
   {
@@ -1313,6 +1316,28 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "work-rules",
+    title: msg("Your rules"),
+    to: "/settings/work-rules",
+    searchTerms: [
+      msg(
+        "work rules remember preference standing instruction always from now on skill model effort reasoning helper agents delegation swarm",
+      ),
+    ],
+  },
+  {
+    id: "intent-check",
+    title: msg("Questions before work"),
+    to: "/settings/work-rules",
+    searchTerms: [msg("grill me fast smart ask clarify intent unclear request interview")],
+  },
+  {
+    id: "work-rule-suggestions",
+    title: msg("Offer to remember what you say"),
+    to: "/settings/work-rules",
+    searchTerms: [msg("work rules suggestion card detect preference ask remember off")],
+  },
+  {
     id: "mcp-servers",
     title: msg("MCP servers"),
     to: "/settings/tools",
@@ -1759,6 +1784,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  "/settings/work-rules": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
