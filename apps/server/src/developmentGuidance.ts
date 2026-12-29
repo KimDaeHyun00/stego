@@ -18,7 +18,7 @@ const VISUAL_CHECKED =
   "For this turn only, visual checks are enabled and count as requested browser work unless the user opts out. Use the existing design system and run relevant UI tests. After a web UI edit, use preview_status then preview_open (open=false) in a new background tab on the project's running local dev server only. Use preview_resize and preview_snapshot (includeImage=true) at narrow and wide widths. Check clipping, spacing, focus and contrast. Use preview_act with fresh refs and sample data to exercise the changed flow. Compare pre/post-interaction screenshots, consoleEntries and networkEntries for new exceptions, failed requests and HTTP errors. Fix regressions in scope and repeat the failed step. Never submit, send, buy or delete. Close only your own tab. Report widths, actions, results and remaining errors. If tools or server are missing or checks incomplete, say what you could not verify.";
 
 const CLOSING =
-  "Keep to the requested scope and your tool permissions. Before you finish, check the diff against the request, run the relevant checks you are allowed to run, fix what fails, and report what you verified and what you did not.";
+  "Keep to the requested scope and your tool permissions. For multi-step work, use the native task list if available. Name the goal and concise steps in the user’s language, update them as you work, and check off only finished steps. Revise the plan for follow-ups. Before you finish, check the diff against the request, run the relevant checks you are allowed to run, fix what fails, and report what you verified and what you did not.";
 
 interface Specialty {
   readonly match: RegExp;

@@ -29,6 +29,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "./testkit/watchDomainEvent.ts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 
@@ -166,13 +167,6 @@ const stopEarlierBackgroundWork = ({
         yield* TestClock.adjust("2 seconds");
         yield* Fiber.join(drained);
       });
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(predicate),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create"),
@@ -187,7 +181,7 @@ const stopEarlierBackgroundWork = ({
         createdBy: "user",
         creationSource: "web",
       });
-      const running = yield* watch(
+      const running = yield* watchDomainEvent(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
       );
       yield* orchestrator.dispatch({
@@ -282,7 +276,7 @@ const stopEarlierBackgroundWork = ({
         const attempt = before.attempts[0]!;
         if (stalledRun === "missing-session-terminal") {
           const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
-          const failed = yield* watch(
+          const failed = yield* watchDomainEvent(
             (event) => event.type === "run.updated" && event.payload.status === "failed",
           );
           yield* sessions.release({
@@ -532,7 +526,7 @@ const stopEarlierBackgroundWork = ({
         }
         return;
       }
-      const settled = yield* watch(
+      const settled = yield* watchDomainEvent(
         (event) =>
           event.type === "run.updated" &&
           event.payload.id === first.runId &&

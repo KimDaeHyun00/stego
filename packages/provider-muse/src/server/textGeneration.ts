@@ -401,5 +401,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateWorkNotes: (input) => runMuseJson({ operation: "generateWorkNotes", ...input }),
   } satisfies ProviderTextGeneration;
 });

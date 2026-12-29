@@ -12,7 +12,6 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   ThreadId,
-  type OrchestrationV2DomainEvent,
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -36,6 +35,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "../orchestration-v2/testkit/watchDomainEvent.ts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -228,15 +228,8 @@ it.effect.each([
           worker.drain(),
         );
         const parentThreadId = ThreadId.make("thread:task-cancel-limit-parent");
-        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-          orchestrator.streamDomainEvents.pipe(
-            Stream.filter(predicate),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
         const turnRunning = () =>
-          watch(
+          watchDomainEvent(
             (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
           );
         yield* orchestrator.dispatch({
@@ -314,7 +307,7 @@ it.effect.each([
         });
 
         const now = yield* DateTime.now;
-        const childFailed = yield* watch(
+        const childFailed = yield* watchDomainEvent(
           (event) =>
             event.type === "run.updated" &&
             event.payload.id === child.turn.runId &&
@@ -394,13 +387,8 @@ it.effect("task_cancel cancels the follow-up its parent queued in the child", ()
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       const parentThreadId = ThreadId.make("thread:task-cancel-follow-up-parent");
       const turnRunning = () =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        watchDomainEvent(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -543,13 +531,8 @@ const withListedDelegate = <A, E>(
       const parentThreadId = ThreadId.make("thread:task-listed-delegate-parent");
       const otherThreadId = ThreadId.make("thread:task-listed-delegate-other");
       const turnRunning = () =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
+        watchDomainEvent(
+          (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
       yield* orchestrator.dispatch({
         type: "thread.create",
@@ -618,16 +601,11 @@ const withListedDelegate = <A, E>(
       const parent = turns.find((entry) => entry.turn.threadId === parentThreadId)!;
       const parentTurn = (yield* orchestrator.getThreadProjection(parentThreadId))
         .providerTurns[0]!;
-      const parentSettled = yield* orchestrator.streamDomainEvents.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === parentRun.id &&
-            event.payload.status !== "running",
-        ),
-        Stream.take(1),
-        Stream.runDrain,
-        Effect.forkScoped,
+      const parentSettled = yield* watchDomainEvent(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.id === parentRun.id &&
+          event.payload.status !== "running",
       );
       const now = yield* DateTime.now;
       yield* Effect.forEach(

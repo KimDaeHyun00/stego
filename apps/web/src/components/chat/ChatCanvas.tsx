@@ -54,6 +54,7 @@ export function ChatCanvas({
   preview,
   composerOverlayElement,
   detailsCardTopInset = 0,
+  tasksCardOpen,
   rightPanelOpen,
   children,
   ...props
@@ -67,6 +68,8 @@ export function ChatCanvas({
   preview: ChatCanvasPreview | null;
   composerOverlayElement: HTMLElement | null;
   detailsCardTopInset?: number;
+  /** The agent's tasks stand where the details card would, so the chat makes the same room. */
+  tasksCardOpen: boolean;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
   const widthProbeRef = useRef<HTMLDivElement | null>(null);
@@ -164,7 +167,7 @@ export function ChatCanvas({
     detailsCardMeasurement,
     threadRef,
     preview,
-    detailsCardInlineOpen,
+    detailsCardInlineOpen: detailsCardInlineOpen || tasksCardOpen,
   });
   const context = {
     container: model.container,

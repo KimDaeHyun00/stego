@@ -16,7 +16,6 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2DomainEvent,
   type ServerProvider,
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
@@ -40,6 +39,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "../orchestration-v2/testkit/watchDomainEvent.ts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -254,22 +254,8 @@ const cancelBackgroundOnlyTask = (
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const eventSink = yield* EventSink.EventSinkV2;
         const parentThreadId = ThreadId.make("thread:task-cancel-parent");
-        // Read the cursor before forking: provider events offered right after a watch can
-        // commit before a live-tail subscriber has read its starting sequence.
-        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-          eventSink.latestSequence().pipe(
-            Effect.flatMap((afterSequence) =>
-              eventSink.stream({ afterSequence }).pipe(
-                Stream.map((stored) => stored.event),
-                Stream.filter(predicate),
-                Stream.take(1),
-                Stream.runDrain,
-                Effect.forkScoped,
-              ),
-            ),
-          );
         const turnRunning = () =>
-          watch(
+          watchDomainEvent(
             (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
           );
         yield* orchestrator.dispatch({
@@ -377,7 +363,7 @@ const cancelBackgroundOnlyTask = (
           completedAt: null,
           updatedAt: now,
         } as const;
-        const waiting = yield* watch(
+        const waiting = yield* watchDomainEvent(
           (event) =>
             event.type === "run.updated" &&
             event.payload.id === child.turn.runId &&
@@ -447,7 +433,7 @@ const cancelBackgroundOnlyTask = (
             },
           },
         ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>;
-        const started = yield* watch((event) =>
+        const started = yield* watchDomainEvent((event) =>
           background === "subagent"
             ? event.type === "subagent.updated" && event.payload.id === subagentId
             : event.type === "provider-thread.updated" &&
@@ -611,7 +597,7 @@ const cancelBackgroundOnlyTask = (
           return undefined;
         }
         // Settling the task ends the async question it left, after its own row.
-        const settled = yield* watch(
+        const settled = yield* watchDomainEvent(
           (event) =>
             event.type === "runtime-request.updated" &&
             event.payload.id === "request:owned" &&

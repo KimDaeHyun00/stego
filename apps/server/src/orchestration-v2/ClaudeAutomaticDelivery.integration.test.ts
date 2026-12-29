@@ -49,6 +49,7 @@ import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "./testkit/watchDomainEvent.ts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 
 const sessionId = "automatic-delivery-session";
@@ -192,13 +193,6 @@ it.effect.each(deliveries)(
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make("thread:automatic-delivery");
         const projectId = ProjectId.make("project:automatic-delivery");
-        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-          orchestrator.streamDomainEvents.pipe(
-            Stream.filter(predicate),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
         yield* orchestrator.dispatch({
           type: "thread.create",
           commandId: CommandId.make("create"),
@@ -213,7 +207,7 @@ it.effect.each(deliveries)(
           createdBy: "user",
           creationSource: "web",
         });
-        const running = yield* watch(
+        const running = yield* watchDomainEvent(
           (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
         yield* orchestrator.dispatch({
@@ -229,7 +223,7 @@ it.effect.each(deliveries)(
         });
         yield* worker.drain();
         yield* Fiber.join(running);
-        const pending = yield* watch(
+        const pending = yield* watchDomainEvent(
           (event) =>
             event.type === "turn-item.updated" &&
             event.payload.nativeItemRef?.nativeId === "status-4",
@@ -407,7 +401,7 @@ it.effect.each(deliveries)(
         assert.equal(batchAbort.signal.aborted, false);
         assert.lengthOf(offers, queuesBehindActiveTurn ? 1 : 2);
         if (!queuesBehindActiveTurn) assert.equal(offers[1]?.priority, "next");
-        const finished = yield* watch(
+        const finished = yield* watchDomainEvent(
           (event) =>
             event.type === "run.updated" &&
             event.payload.id === parent.id &&
@@ -428,7 +422,7 @@ it.effect.each(deliveries)(
         yield* worker.drain();
         if (queuesBehindActiveTurn) {
           const queued = (yield* orchestrator.getThreadProjection(threadId)).runs[1]!;
-          const noticeFinished = yield* watch(
+          const noticeFinished = yield* watchDomainEvent(
             (event) =>
               event.type === "run.updated" &&
               event.payload.id === queued.id &&
@@ -624,15 +618,8 @@ it.effect("offers a continuation for a later wake after a queued continuation is
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("thread:cancelled-continuation");
-      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-        orchestrator.streamDomainEvents.pipe(
-          Stream.filter(predicate),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
       const runUpdated = (messageId: string, status: string) =>
-        watch(
+        watchDomainEvent(
           (event) =>
             event.type === "run.updated" &&
             event.payload.userMessageId === messageId &&
@@ -676,7 +663,7 @@ it.effect("offers a continuation for a later wake after a queued continuation is
 
       // The first run is still finalizing when its background task wakes Claude.
       yield* userTurnWithBackgroundTask("first", "build-1");
-      const queued = yield* watch(
+      const queued = yield* watchDomainEvent(
         (event) => event.type === "run.created" && event.payload.status === "queued",
       );
       yield* offerAndWait(backgroundTaskNotification("build-1"));
@@ -710,10 +697,10 @@ it.effect("offers a continuation for a later wake after a queued continuation is
         event.payload.status === status &&
         event.payload.userMessageId !== MessageId.make("first") &&
         event.payload.userMessageId !== MessageId.make("second");
-      const secondCreated = yield* watch((event) =>
+      const secondCreated = yield* watchDomainEvent((event) =>
         isContinuationRun(event, "run.created", "starting"),
       );
-      const secondRunning = yield* watch((event) =>
+      const secondRunning = yield* watchDomainEvent((event) =>
         isContinuationRun(event, "run.updated", "running"),
       );
       yield* offerAndWait(backgroundTaskNotification("build-2"));
@@ -730,7 +717,7 @@ it.effect("offers a continuation for a later wake after a queued continuation is
         (run) => run.status === "running",
       );
       assert.ok(secondContinuation !== undefined);
-      const secondWaiting = yield* watch(
+      const secondWaiting = yield* watchDomainEvent(
         (event) =>
           event.type === "run.updated" &&
           event.payload.id === secondContinuation.id &&
@@ -826,22 +813,15 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make("thread:unread-steer");
         const steerId = MessageId.make("steer");
-        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-          orchestrator.streamDomainEvents.pipe(
-            Stream.filter(predicate),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
         const settled = (runId: RunId, status: "completed") =>
-          watch(
+          watchDomainEvent(
             (event) =>
               event.type === "run.updated" &&
               event.payload.id === runId &&
               event.payload.status === status,
           );
         const pending = () =>
-          watch(
+          watchDomainEvent(
             (event) =>
               event.type === "turn-item.updated" &&
               event.payload.type === "user_message" &&
@@ -894,7 +874,7 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
           createdBy: "user",
           creationSource: "web",
         });
-        const running = yield* watch(
+        const running = yield* watchDomainEvent(
           (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
         const send = (
@@ -933,14 +913,14 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
 
         if (outcome === "Claude cancels it twice") {
           const ended = yield* settled(parent.id, "completed");
-          const nextRunning = yield* watch(
+          const nextRunning = yield* watchDomainEvent(
             (event) =>
               event.type === "provider-turn.updated" &&
               event.payload.status === "running" &&
               event.payload.runAttemptId !== parent.activeAttemptId,
           );
           // The next run starts from an async reaction to the parent's capture, which drain does not await.
-          const nextStarting = yield* watch(
+          const nextStarting = yield* watchDomainEvent(
             (event) =>
               event.type === "run.updated" &&
               event.payload.id !== parent.id &&
@@ -975,7 +955,7 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
           yield* worker.drain();
           assert.equal(offers[3]?.priority, "next");
           const beforeEnded = yield* settled(before.id, "completed");
-          const steerStarting = yield* watch(
+          const steerStarting = yield* watchDomainEvent(
             (event) =>
               event.type === "run.updated" &&
               event.payload.userMessageId === steerId &&
@@ -995,7 +975,7 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
         }
 
         if (outcome === "the Claude process exits") {
-          const requeued = yield* watch(
+          const requeued = yield* watchDomainEvent(
             (event) =>
               event.type === "run.updated" &&
               event.payload.userMessageId === steerId &&
@@ -1016,7 +996,7 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
 
         if (outcome === "Claude cancels it and the user stops") {
           yield* cancel(offers[1]!);
-          const dropped = yield* watch(
+          const dropped = yield* watchDomainEvent(
             (event) =>
               event.type === "turn-item.updated" &&
               event.payload.type === "user_message" &&
@@ -1165,13 +1145,6 @@ const exitWhileIdle = (options: {
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const threadId = ThreadId.make("thread:idle-exit-awaited-task");
-        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
-          orchestrator.streamDomainEvents.pipe(
-            Stream.filter(predicate),
-            Stream.take(1),
-            Stream.runDrain,
-            Effect.forkScoped,
-          );
         yield* orchestrator.dispatch({
           type: "thread.create",
           commandId: CommandId.make("create"),
@@ -1186,7 +1159,7 @@ const exitWhileIdle = (options: {
           createdBy: "user",
           creationSource: "web",
         });
-        const running = yield* watch(
+        const running = yield* watchDomainEvent(
           (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
         );
         yield* orchestrator.dispatch({
@@ -1203,7 +1176,7 @@ const exitWhileIdle = (options: {
         yield* worker.drain();
         yield* Fiber.join(running);
         const firstProcess = processes[0]!;
-        const rostered = yield* watch(
+        const rostered = yield* watchDomainEvent(
           (event) =>
             event.type === "provider-thread.updated" &&
             event.payload.pendingBackgroundTasks?.some((task) => task.taskId === taskId) === true,
@@ -1226,7 +1199,7 @@ const exitWhileIdle = (options: {
           if (Option.isNone(runtime) || runtime.value.awaitBackgroundTasks === undefined) {
             return yield* Effect.die("Claude runtime must accept background waits");
           }
-          const awaitedRoster = yield* watch(
+          const awaitedRoster = yield* watchDomainEvent(
             (event) =>
               event.type === "provider-thread.updated" &&
               event.payload.pendingBackgroundTasks?.some((task) => task.awaited === true) === true,
@@ -1238,7 +1211,7 @@ const exitWhileIdle = (options: {
           });
           yield* Fiber.join(awaitedRoster);
         }
-        const settled = yield* watch(
+        const settled = yield* watchDomainEvent(
           (event) => event.type === "run.updated" && event.payload.status === "completed",
         );
         yield* Queue.offer(firstProcess, result("waiting-on-sleep", false));
@@ -1254,8 +1227,10 @@ const exitWhileIdle = (options: {
           [[taskId, awaited ? true : undefined]],
         );
 
-        const recorded = yield* watch((event) => event.type === "run.background-work-cancelled");
-        const woken = yield* watch(
+        const recorded = yield* watchDomainEvent(
+          (event) => event.type === "run.background-work-cancelled",
+        );
+        const woken = yield* watchDomainEvent(
           (event) => event.type === "run.updated" && event.payload.id !== firstRun.id,
         );
         if (signal !== "SIGKILL") {

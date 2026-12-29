@@ -1,13 +1,15 @@
 // The checklist of what the user asked for, read from the runs, bot tasks and swarms that did it.
-// Nothing is stored of its own, so a state shown here is always the state of the work.
+// Only the few words on each entry are stored, so a state shown here is always the state of the work.
 import {
   BotId,
   BotTaskId,
   CompletionReceipt,
   MessageId,
+  OrchestrationV2PlanStep,
   OrchestrationV2ProviderFailure,
   ProjectId,
   ThreadId,
+  WorkNote,
   WorkRecordError,
   type OrchestrationV2Actor,
   type OrchestrationV2CreationSource,
@@ -36,6 +38,12 @@ import { messageSearchText } from "../orchestration-v2/messageSearchIndex.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { carriesOn, closingWords, isHousekeeping } from "./workLogText.ts";
 import { OWN_MESSAGE_CONDITION, OWN_THREAD_CONDITION } from "./ownMessage.ts";
+import * as WorkNotes from "./WorkNotes.ts";
+import { workNoteAt, workNotesPrompt } from "./workNoteText.ts";
+
+const readSteps = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(OrchestrationV2PlanStep)),
+);
 
 export class WorkLog extends Context.Service<
   WorkLog,
@@ -114,6 +122,18 @@ interface TaskChain {
   followUps: number;
 }
 
+/** An entry with what the agent said about it, which its note is written from. */
+interface Entry {
+  readonly item: WorkLogItem;
+  readonly answers: ReadonlyArray<string>;
+}
+
+interface NoteRow {
+  readonly entry_id: string;
+  readonly basis: string;
+  readonly note_json: string | null;
+}
+
 const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(CompletionReceipt));
 const decodeFailure = Schema.decodeUnknownOption(
   Schema.fromJsonString(OrchestrationV2ProviderFailure),
@@ -125,8 +145,14 @@ const encodeSpans = Schema.encodeEffect(
   ),
 );
 const encodeRunLists = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({ all: Schema.Array(Schema.String), own: Schema.Array(Schema.String) }),
+    ),
+  ),
 );
+const decodeNote = Schema.decodeUnknownOption(Schema.fromJsonString(WorkNote));
+const encodeNote = Schema.encodeSync(Schema.fromJsonString(WorkNote));
 
 const cut = (text: string) =>
   text.length <= INSTRUCTION_MAX_LENGTH ? text : text.slice(0, INSTRUCTION_MAX_LENGTH);
@@ -240,8 +266,17 @@ const summaryOfTask = (task: TaskRow): string | null => {
   return reply === null ? null : closingWords(reply);
 };
 
+const answersOfTask = (task: TaskRow): ReadonlyArray<string> =>
+  [
+    Option.getOrUndefined(decodeReceipt(task.outcome_detail_json))?.summary,
+    botProse(task.reply_excerpt),
+  ].filter((answer) => answer != null);
+
 const isOver = (state: WorkLogState) =>
   state === "done" || state === "failed" || state === "stopped";
+
+/** What a note of this entry was written from: it is written again once the work has ended anew. */
+const basisOf = (item: WorkLogItem) => item.finishedAt ?? "open";
 
 const failed = (message: string) => (cause: unknown) => new WorkRecordError({ message, cause });
 
@@ -250,6 +285,7 @@ const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const botChanges = yield* BotChangeEvents.BotChangeEvents;
   const swarms = yield* LiveSwarmStore.LiveSwarmStore;
+  const notes = yield* WorkNotes.WorkNotes;
 
   const matches = (needle: string | undefined, ...columns: ReadonlyArray<string>) =>
     needle === undefined
@@ -339,31 +375,48 @@ const make = Effect.gen(function* () {
     `;
     const wanted = new Set(shown.map((seed) => seed.run_id));
     const segments = segmentsOf(rows).filter((segment) => wanted.has(segment.first.run_id));
-    // Newest first, so the first run with an answer holds the closing one.
+    // Newest first, so the first run with an answer holds the closing one. A run that woke by itself
+    // may close with something else, so the answer to the user's own words is read as well.
     const runLists = yield* encodeRunLists(
-      segments.map(({ runs }) => runs.map((run) => run.run_id).toReversed()),
+      segments.map(({ runs }) => {
+        const ownLast = runs.findLastIndex((run) => run.is_own === 1 || run.continues === 1);
+        const all = runs.map((run) => run.run_id);
+        return { all: all.toReversed(), own: all.slice(0, ownLast + 1).toReversed() };
+      }),
     );
+    const answerFrom = (runs: string) => sql`
+      SELECT substr(json_extract(answer.payload_json, '$.text'), 1, ${ANSWER_READ_LENGTH})
+      FROM json_each(segment.value, ${sql.literal(`'$.${runs}'`)}) AS run
+      JOIN orchestration_v2_projection_messages AS answer ON answer.run_id = run.value
+      WHERE answer.role = 'assistant'
+        AND answer.streaming = 0
+        AND trim(json_extract(answer.payload_json, '$.text')) <> ''
+      ORDER BY run.key, answer.created_at DESC, answer.message_id DESC
+      LIMIT 1
+    `;
     const endings = yield* sql<{
       readonly position: number;
+      readonly steps: string | null;
       readonly answer: string | null;
+      readonly own_answer: string | null;
       readonly failure: string | null;
     }>`
       SELECT
         segment.key AS position,
         (
-          SELECT substr(json_extract(answer.payload_json, '$.text'), 1, ${ANSWER_READ_LENGTH})
-          FROM json_each(segment.value) AS run
-          JOIN orchestration_v2_projection_messages AS answer ON answer.run_id = run.value
-          WHERE answer.role = 'assistant'
-            AND answer.streaming = 0
-            AND trim(json_extract(answer.payload_json, '$.text')) <> ''
-          ORDER BY run.key, answer.created_at DESC, answer.message_id DESC
+          SELECT json_extract(plan.payload_json, '$.steps')
+          FROM json_each(segment.value, '$.all') AS run
+          JOIN orchestration_v2_projection_plans AS plan ON plan.run_id = run.value
+          WHERE plan.kind = 'todo_list' AND plan.status <> 'superseded'
+          ORDER BY run.key, plan.rowid DESC
           LIMIT 1
-        ) AS answer,
+        ) AS steps,
+        (${answerFrom("all")}) AS answer,
+        (${answerFrom("own")}) AS own_answer,
         (
           SELECT json_extract(item.payload_json, '$.failure.message')
           FROM orchestration_v2_projection_turn_items AS item
-          WHERE item.run_id = json_extract(segment.value, '$[0]')
+          WHERE item.run_id = json_extract(segment.value, '$.all[0]')
             AND item.type = 'error'
             AND item.status = 'failed'
           ORDER BY item.ordinal DESC
@@ -372,15 +425,17 @@ const make = Effect.gen(function* () {
       FROM json_each(${runLists}) AS segment
     `;
     const endingAt = new Map(endings.map((ending) => [ending.position, ending]));
-    const items = segments.map((segment, position): WorkLogItem => {
+    const entries = segments.map((segment, position): Entry => {
       const { first, followUps } = segment;
       const state = stateOfRuns(segment);
       const ending = endingAt.get(position);
-      return {
+      const steps = ending?.steps ? Option.getOrUndefined(readSteps(ending.steps)) : undefined;
+      const item: WorkLogItem = {
         id: first.run_id,
         state,
         verified: false,
         instruction: cut(first.instruction ?? ""),
+        ...(steps?.length ? { steps } : {}),
         summary:
           state === "failed"
             ? (ending?.failure ?? null)
@@ -398,8 +453,10 @@ const make = Effect.gen(function* () {
         requestedAt: first.requested_at,
         finishedAt: isOver(state) ? segment.runs.at(-1)!.completed_at : null,
       };
+      const answers = new Set([ending?.own_answer, ending?.answer].filter((text) => text != null));
+      return { item, answers: [...answers] };
     });
-    return { items, hasMore: seeds.length > input.limit };
+    return { entries, hasMore: seeds.length > input.limit };
   });
 
   const readBots = Effect.fn("WorkLog.readBots")(function* (input: {
@@ -470,33 +527,32 @@ const make = Effect.gen(function* () {
       .filter((row) => row.root_id === row.task_id)
       .toSorted((left, right) => right.created_at.localeCompare(left.created_at));
     const beyond = asked[input.limit]?.task_id;
-    const items = chainsOf(rows.filter((row) => row.root_id !== beyond)).map(
-      (chain): WorkLogItem => {
-        const { first, followUps, tasks } = chain;
-        const last = tasks.at(-1)!;
-        const state = stateOfTasks(chain);
-        return {
-          id: first.task_id,
-          state,
-          verified: state === "done" && last.outcome === "verified",
-          instruction: cut(first.prompt),
-          summary: isOver(state) || state === "needs_you" ? summaryOfTask(last) : null,
-          followUps,
-          source: {
-            surface: "bot",
-            title: first.title,
-            projectId: ProjectId.make(first.project_id),
-            threadId: first.thread_id === null ? null : ThreadId.make(first.thread_id),
-            messageId: null,
-            botId: BotId.make(first.bot_id),
-            botTaskId: BotTaskId.make(first.task_id),
-          },
-          requestedAt: first.created_at,
-          finishedAt: isOver(state) ? last.completed_at : null,
-        };
-      },
-    );
-    return { items, hasMore: beyond !== undefined };
+    const entries = chainsOf(rows.filter((row) => row.root_id !== beyond)).map((chain): Entry => {
+      const { first, followUps, tasks } = chain;
+      const last = tasks.at(-1)!;
+      const state = stateOfTasks(chain);
+      const item: WorkLogItem = {
+        id: first.task_id,
+        state,
+        verified: state === "done" && last.outcome === "verified",
+        instruction: cut(first.prompt),
+        summary: isOver(state) || state === "needs_you" ? summaryOfTask(last) : null,
+        followUps,
+        source: {
+          surface: "bot",
+          title: first.title,
+          projectId: ProjectId.make(first.project_id),
+          threadId: first.thread_id === null ? null : ThreadId.make(first.thread_id),
+          messageId: null,
+          botId: BotId.make(first.bot_id),
+          botTaskId: BotTaskId.make(first.task_id),
+        },
+        requestedAt: first.created_at,
+        finishedAt: isOver(state) ? last.completed_at : null,
+      };
+      return { item, answers: answersOfTask(last) };
+    });
+    return { entries, hasMore: beyond !== undefined };
   });
 
   /** Swarms the owner started themselves; one a bot began belongs to the task it came from. */
@@ -509,7 +565,7 @@ const make = Effect.gen(function* () {
         SELECT bot_id, name FROM bots WHERE deleted_at IS NULL
       `).map((bot) => [bot.bot_id, bot.name]),
     );
-    return (yield* swarms.list).flatMap((swarm): ReadonlyArray<WorkLogItem> => {
+    return (yield* swarms.list).flatMap((swarm): ReadonlyArray<Entry> => {
       const title = names.get(swarm.botId);
       if (
         swarm.byBot ||
@@ -529,33 +585,32 @@ const make = Effect.gen(function* () {
               ? "needs_you"
               : "working";
       const words = isOver(state) ? (swarm.report ?? swarm.summary) : swarm.question?.body;
-      return [
-        {
-          id: swarm.id,
-          state,
-          verified: false,
-          instruction: cut(swarm.goal),
-          summary: words == null ? null : closingWords(words),
-          followUps: 0,
-          source: {
-            surface: "bot",
-            title,
-            projectId: swarm.projectId,
-            threadId: null,
-            messageId: null,
-            botId: swarm.botId,
-            swarmId: swarm.id,
-          },
-          requestedAt: swarm.createdAt,
-          finishedAt: isOver(state) ? swarm.endedAt : null,
+      const item: WorkLogItem = {
+        id: swarm.id,
+        state,
+        verified: false,
+        instruction: cut(swarm.goal),
+        summary: words == null ? null : closingWords(words),
+        followUps: 0,
+        source: {
+          surface: "bot",
+          title,
+          projectId: swarm.projectId,
+          threadId: null,
+          messageId: null,
+          botId: swarm.botId,
+          swarmId: swarm.id,
         },
-      ];
+        requestedAt: swarm.createdAt,
+        finishedAt: isOver(state) ? swarm.endedAt : null,
+      };
+      return [{ item, answers: isOver(state) && words != null ? [words] : [] }];
     });
   });
 
-  const read: WorkLog["Service"]["read"] = Effect.fn("WorkLog.read")(
-    function* (input) {
-      const nothing = { items: [], hasMore: false };
+  const look = Effect.fn("WorkLog.look")(
+    function* (input: WorkLogSubscribeInput) {
+      const nothing = { entries: [], hasMore: false };
       const filter = {
         limit: input.limit,
         projectId: input.projectId,
@@ -566,18 +621,74 @@ const make = Effect.gen(function* () {
         input.surface === "code" ? Effect.succeed(nothing) : readBots(filter),
         input.surface === "code" ? Effect.succeed([]) : readSwarms(filter),
       ]);
-      const items = [...sessions.items, ...bots.items, ...led].toSorted(
-        (left, right) =>
+      const entries = [...sessions.entries, ...bots.entries, ...led].toSorted(
+        ({ item: left }, { item: right }) =>
           right.requestedAt.localeCompare(left.requestedAt) || right.id.localeCompare(left.id),
       );
+      const shown = entries.slice(0, input.limit);
+      const kept = new Map(
+        (yield* sql<NoteRow>`
+          SELECT entry_id, basis, note_json
+          FROM work_notes
+          WHERE ${sql.in(
+            "entry_id",
+            shown.map(({ item }) => item.id),
+          )}
+        `).map((row) => [row.entry_id, row]),
+      );
       return {
-        items: items.slice(0, input.limit),
-        hasMore: sessions.hasMore || bots.hasMore || items.length > input.limit,
+        snapshot: {
+          items: shown.map(({ item }): WorkLogItem => {
+            const note = Option.getOrUndefined(decodeNote(kept.get(item.id)?.note_json));
+            return note === undefined ? item : { ...item, note };
+          }),
+          hasMore: sessions.hasMore || bots.hasMore || entries.length > input.limit,
+        } satisfies WorkLogSnapshot,
+        unwritten: shown.filter(({ item }) => {
+          const note = kept.get(item.id);
+          return note === undefined || (item.finishedAt !== null && note.basis !== item.finishedAt);
+        }),
       };
     },
     NodeSqliteClient.readOnly,
     Effect.mapError(failed("Could not read what you asked for.")),
   );
+
+  const read: WorkLog["Service"]["read"] = (input) =>
+    Effect.map(look(input), ({ snapshot }) => snapshot);
+
+  /** Conversations may go while their notes are written, and nothing is kept of those. */
+  const keepNote = ({ item }: Entry, note: WorkNote | null) => sql`
+    INSERT INTO work_notes (entry_id, thread_id, bot_id, swarm_id, basis, note_json)
+    SELECT
+      ${item.id},
+      ${item.source.threadId},
+      ${item.source.botId ?? null},
+      ${item.source.swarmId ?? null},
+      ${basisOf(item)},
+      ${note === null ? null : encodeNote(note)}
+    WHERE ${item.source.botId === undefined ? sql`1` : sql`EXISTS (SELECT 1 FROM bots WHERE bot_id = ${item.source.botId} AND deleted_at IS NULL)`}
+      AND ${item.source.swarmId === undefined ? sql`1` : sql`EXISTS (SELECT 1 FROM live_swarms WHERE swarm_id = ${item.source.swarmId})`}
+    ON CONFLICT (entry_id) DO UPDATE SET
+      basis = excluded.basis,
+      note_json = COALESCE(excluded.note_json, note_json)
+  `;
+
+  const lookAndNote = Effect.fnUntraced(function* (input: WorkLogSubscribeInput) {
+    const { snapshot, unwritten } = yield* look(input);
+    yield* notes.write({
+      entries: unwritten.map((entry) => ({ ...entry, id: entry.item.id })),
+      promptFor: (entries) =>
+        workNotesPrompt(entries.map(({ answers, item }) => ({ asked: item.instruction, answers }))),
+      keep: (entries, written) =>
+        Effect.forEach(
+          entries,
+          (entry, index) => keepNote(entry, workNoteAt(written.notes, index)),
+          { discard: true },
+        ).pipe(sql.withTransaction),
+    });
+    return (yield* notes.isWriting) ? { ...snapshot, tidying: true } : snapshot;
+  });
 
   const subscribe: WorkLog["Service"]["subscribe"] = (input) =>
     Stream.unwrap(
@@ -585,17 +696,30 @@ const make = Effect.gen(function* () {
         // Taken before the first read, so nothing that moves on meanwhile is missed.
         const afterSequence = yield* eventSink.latestSequence();
         const bots = yield* botChanges.subscribe;
-        const moved = (eventType: "run.updated" | "runtime-request.updated" | "subagent.updated") =>
-          eventSink.stream({ afterSequence, eventType }).pipe(Stream.map(() => undefined));
+        const written = yield* notes.subscribe;
+        const moved = (
+          eventType:
+            | "plan.updated"
+            | "run.updated"
+            | "runtime-request.updated"
+            | "subagent.updated",
+        ) => eventSink.stream({ afterSequence, eventType }).pipe(Stream.map(() => undefined));
         return Stream.mergeAll(
-          [moved("run.updated"), moved("runtime-request.updated"), moved("subagent.updated"), bots],
+          [
+            moved("plan.updated"),
+            moved("run.updated"),
+            moved("runtime-request.updated"),
+            moved("subagent.updated"),
+            bots,
+            written,
+          ],
           { concurrency: "unbounded" },
         ).pipe(
           Stream.buffer({ capacity: 1, strategy: "sliding" }),
           (moves) => Stream.concat(Stream.succeed(undefined), moves),
           Stream.flatMap(() =>
             Stream.concat(
-              Stream.fromEffect(read(input)),
+              Stream.fromEffect(lookAndNote(input)),
               Stream.drain(Stream.fromEffect(Effect.sleep(REFRESH_INTERVAL))),
             ),
           ),

@@ -277,6 +277,57 @@ describe("BotWorkPanel", () => {
     await expect.element(screen.getByRole("heading", { name: "Routines" })).toBeVisible();
   });
 
+  it("shows the Claude pause instead of thinking when the bot reaches its limit", async () => {
+    const at = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
+    const threadId = ThreadId.make("limited-thread");
+    const message =
+      "Claude usage limit reached. This turn is paused until the 5-hour limit resets in 2h.";
+    const notice = {
+      id: "limit",
+      runId: "run-limited",
+      providerTurnId: "turn",
+      parentItemId: null,
+      nativeItemRef: { driver: "claudeAgent", nativeId: "usage-limit:turn:five_hour:123" },
+      type: "system_notice",
+      status: "completed",
+      message,
+      title: message,
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+    };
+    state.rows = [{ item: notice }];
+    state.structure = {
+      projection: {
+        thread: { id: threadId },
+        runs: [
+          {
+            id: notice.runId,
+            ordinal: 1,
+            userMessageId: "bot-task-message:task-long",
+            status: "running",
+            providerInstanceId: "claudeAgent",
+            requestedAt: at,
+            startedAt: at,
+            completedAt: null,
+          },
+        ],
+        messages: [],
+        providerTurns: [],
+        providerSessions: [],
+        turnItems: [notice],
+        subagents: [],
+      },
+    };
+    await using screen = await mountBotWorkPanel({
+      task: { ...makeTask("Hello"), threadId },
+      onOpenRoutine: noop,
+    });
+    await userEvent.click(screen.getByRole("tab", { name: "Activity" }));
+    await expect.element(screen.getByText(message).first()).toBeVisible();
+    await expect.element(screen.getByText("Thinking")).not.toBeInTheDocument();
+  });
+
   it("says that the engine is starting, not that it thinks, once Stego has readied the workspace", async () => {
     const at = DateTime.makeUnsafe("2026-01-02T00:00:00.000Z");
     const threadId = ThreadId.make("thread-first");
