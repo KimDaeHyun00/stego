@@ -104,8 +104,10 @@ export function startClientAppearance(): void {
       root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
       if (settings.glassOpacity === 100) {
         root.style.setProperty("--glass-blur", "0px");
+        root.dataset.stegoGlassOpaque = "true";
       } else {
         root.style.removeProperty("--glass-blur");
+        delete root.dataset.stegoGlassOpaque;
       }
     }
     if (previous?.glassWorkspace !== settings.glassWorkspace) {
