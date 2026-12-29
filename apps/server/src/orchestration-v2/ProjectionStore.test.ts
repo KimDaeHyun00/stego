@@ -3537,7 +3537,11 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
     });
     const providerThreadId = ProviderThreadId.make("provider-thread:handoff-window");
     const earlierItemId = TurnItemId.make("item:handoff-window:earlier");
-    const handoff = (id: string, status: "ready" | "superseded") => ({
+    const handoff = (
+      id: string,
+      status: "ready" | "superseded",
+      strategy: "full_thread_summary" | "delta_since_target_last_seen" = "full_thread_summary",
+    ) => ({
       id: ContextHandoffId.make(`handoff:handoff-window:${id}`),
       transferId: null,
       threadId,
@@ -3545,7 +3549,7 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
       fromProviderThreadIds: [providerThreadId],
       toProviderThreadId: providerThreadId,
       coveredRunOrdinals: { from: 1, to: 1 },
-      strategy: "full_thread_summary" as const,
+      strategy,
       status,
       summaryMessageId: null,
       summaryText: `Summary ${id}`,
@@ -3570,11 +3574,13 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
       createdAt: now,
       updatedAt: now,
     });
-    // The window keeps a ready handoff and one its rows show; the third is outside it.
+    // The window keeps a full handoff, for a rewind to before the provider thread it started, and
+    // one its rows show. The others are outside it: a delivered handoff stays ready.
     const handoffs = [
       handoff("ready", "ready"),
       handoff("shown", "superseded"),
       handoff("old", "superseded"),
+      handoff("delivered", "ready", "delta_since_target_last_seen"),
     ];
     for (const payload of handoffs) {
       yield* store.apply({
@@ -3623,6 +3629,7 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
     );
     for (const row of windowHandoffs) {
       assert.isUndefined(row.history);
+      assert.strictEqual(row.summaryText, "");
       assert.deepEqual(row.delivery, { nativeThreadId: "native", status: "injected", itemIds: [] });
     }
     const full = yield* store.getThreadSnapshot(threadId);
