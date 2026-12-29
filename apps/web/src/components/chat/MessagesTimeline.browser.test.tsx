@@ -820,6 +820,21 @@ describe("MessagesTimeline messages", () => {
     expect(screen.text()).toContain("B turn 118:");
     expect(screen.text()).not.toContain("A turn");
     expectItemOrder();
+
+    // A thread that still has to load opens in the same list, empty until its rows arrive.
+    const list = props.listRef.current!.getScrollableNode();
+    const cold = { ...props, routeThreadKey: `${props.routeThreadKey}-cold` };
+    await screen.rerender(
+      <MessagesTimeline {...cold} timelineEntries={[]} syncing hideEmptyPlaceholder />,
+    );
+    expect(screen.text()).not.toMatch(/turn \d+:|Send a message/);
+    await screen.rerender(<MessagesTimeline {...cold} timelineEntries={thread("C")} syncing />);
+    expect(screen.text()).toContain("C turn 118:");
+    expect(props.listRef.current!.getScrollableNode()).toBe(list);
+    expectItemOrder();
+
+    await screen.rerender(<MessagesTimeline {...cold} timelineEntries={[]} />);
+    expect(screen.text()).toContain("Send a message to start the conversation.");
   });
 
   it("opens a working parent thread at its end without landing short", async () => {
