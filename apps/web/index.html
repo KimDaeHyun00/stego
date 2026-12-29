@@ -878,11 +878,13 @@
       <p id="boot-shell-progress" data-loading="note" role="status" aria-live="polite"></p>
     </div>
     <script>
+      const bootShell = document.getElementById("boot-shell");
       const migrationLabel = document.getElementById("boot-shell-progress");
       const readMigrationProgress = window.desktopBridge?.getDatabaseMigrationProgress;
-      if (readMigrationProgress && migrationLabel) {
+      if (readMigrationProgress && bootShell && migrationLabel) {
         const updateMigrationProgress = async () => {
-          if (!migrationLabel.isConnected) return;
+          // The app hides the shell but leaves it in the page. An error replaces the label.
+          if (!migrationLabel.isConnected || !bootShell.checkVisibility()) return;
           try {
             const progress = await readMigrationProgress();
             migrationLabel.textContent = progress
@@ -891,7 +893,7 @@
           } catch {
             migrationLabel.textContent = "";
           }
-          if (migrationLabel.isConnected) setTimeout(updateMigrationProgress, 1000);
+          setTimeout(updateMigrationProgress, 1000);
         };
         void updateMigrationProgress();
       }
