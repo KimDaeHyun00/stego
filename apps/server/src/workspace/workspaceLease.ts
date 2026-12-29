@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -80,6 +81,8 @@ export interface WorkspaceLeaseHost {
   readonly ownerProcessStartedAt: string;
   /** False only when the recorded process is definitely dead or its PID was reused. */
   readonly ownerMightBeLive: (owner: WorkspaceLeaseOwnerIdentity) => Promise<boolean>;
+  /** Waits for another process. */
+  readonly sleep: (delay: Duration.Duration) => Effect.Effect<void>;
 }
 
 const processIsZombie = (pid: number) => {
@@ -153,6 +156,10 @@ const makeWorkspaceLeaseHost = (
   ownerPid: process.pid,
   ownerProcessStartedAt: DateTime.formatIso(DateTime.makeUnsafe(performance.timeOrigin)),
   ownerMightBeLive: makeOwnerMightBeLive(),
+  // Every server and test run on this machine shares the database, and those move on in real time.
+  // On a test clock that nobody advances, a busy database would hang the test and its cleanup.
+  sleep: (delay) =>
+    Effect.provideService(Effect.sleep(delay), Clock.Clock, Clock.Clock.defaultValue()),
 });
 
 const decodeStoredWorkspaceLeaseRow = Schema.decodeUnknownSync(
@@ -469,7 +476,7 @@ export const makeWorkspaceLease = (host: WorkspaceLeaseHost): WorkspaceLeaseCont
         }
         const delay = delays[0];
         if (delay !== undefined) {
-          return Effect.sleep(delay).pipe(Effect.andThen(attempt(delays.slice(1))));
+          return host.sleep(delay).pipe(Effect.andThen(attempt(delays.slice(1))));
         }
         rememberDeferredRelease(leaseKey, ownerToken);
         return Effect.logWarning(
@@ -493,7 +500,7 @@ export const makeWorkspaceLease = (host: WorkspaceLeaseHost): WorkspaceLeaseCont
           Effect.andThen(inspectVacancy(leaseKey)),
           Effect.flatMap((inspection) => {
             if (inspection.type !== "vacant") {
-              return Effect.sleep(Duration.millis(250)).pipe(Effect.andThen(loop()));
+              return host.sleep(Duration.millis(250)).pipe(Effect.andThen(loop()));
             }
             return commitVacancy(leaseKey, ownerToken, inspection, () => {
               tokenInserted = true;

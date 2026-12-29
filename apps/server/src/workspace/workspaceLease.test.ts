@@ -57,6 +57,7 @@ const makeFixture = (): LeaseFixture => {
           ? Promise.reject(new Error("process start time unavailable"))
           : Promise.resolve(live.get(owner.pid) ?? true);
       },
+      sleep: Effect.sleep,
     });
     controllers.push(made);
     return made;
