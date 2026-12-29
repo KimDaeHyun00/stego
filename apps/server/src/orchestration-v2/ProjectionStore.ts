@@ -5556,9 +5556,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : sql<PayloadRow>`
                 -- A delivered handoff stays ready, so a thread that keeps changing accounts holds
                 -- one per change, each up to megabytes. Read only those a client uses: the ones its
-                -- rows show, and the one that allows a rewind to before the active provider thread
-                -- (findProviderHandoffAtRewindBoundary). projectContextHandoffForWire drops the
-                -- texts, so they stay in SQLite.
+                -- rows show, and the full ones that start a provider thread, which allow a rewind
+                -- to before it (findProviderHandoffAtRewindBoundary). projectContextHandoffForWire
+                -- drops the texts, so they stay in SQLite.
                 SELECT json_replace(
                   json_remove(payload_json, '$.history', '$.delivery.omittedItemIds', '$.delivery.runId'),
                   '$.summaryText', '', '$.delivery.itemIds', json('[]')
@@ -5567,12 +5567,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE handoff.thread_id = ${threadId}
                   AND (
                     handoff.status = 'pending'
+                    OR (handoff.status = 'ready' AND handoff.strategy = 'full_thread_summary')
                     OR handoff.context_handoff_id IN (
                       SELECT value FROM json_each(${cohortHandoffIds})
-                    )
-                    OR (
-                      handoff.status = 'ready' AND handoff.strategy = 'full_thread_summary'
-                      AND handoff.to_provider_thread_id = ${thread.activeProviderThreadId}
                     )
                   )
                 ORDER BY rowid ASC

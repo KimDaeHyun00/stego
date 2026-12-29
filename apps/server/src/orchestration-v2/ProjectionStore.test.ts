@@ -3506,7 +3506,6 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
     const store = yield* ProjectionStore.ProjectionStoreV2;
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("thread:handoff-window");
-    const providerThreadId = ProviderThreadId.make("provider-thread:handoff-window");
     yield* store.apply({
       id: EventId.make("event:handoff-window:thread"),
       type: "thread.created",
@@ -3524,7 +3523,7 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
         interactionMode: "default",
         branch: null,
         worktreePath: null,
-        activeProviderThreadId: providerThreadId,
+        activeProviderThreadId: null,
         lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
         forkedFrom: null,
         createdAt: now,
@@ -3536,19 +3535,19 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
         deletedAt: null,
       },
     });
+    const providerThreadId = ProviderThreadId.make("provider-thread:handoff-window");
     const earlierItemId = TurnItemId.make("item:handoff-window:earlier");
     const handoff = (
       id: string,
       status: "ready" | "superseded",
       strategy: "full_thread_summary" | "delta_since_target_last_seen" = "full_thread_summary",
-      toProviderThreadId = providerThreadId,
     ) => ({
       id: ContextHandoffId.make(`handoff:handoff-window:${id}`),
       transferId: null,
       threadId,
       targetRunId: RunId.make("run:handoff-window"),
       fromProviderThreadIds: [providerThreadId],
-      toProviderThreadId,
+      toProviderThreadId: providerThreadId,
       coveredRunOrdinals: { from: 1, to: 1 },
       strategy,
       status,
@@ -3575,19 +3574,13 @@ it.effect("SQL snapshot windows leave handoff bodies in SQLite without changing 
       createdAt: now,
       updatedAt: now,
     });
-    // The window keeps the handoff that started the active provider thread, for a rewind past it,
-    // and one its rows show. A delivered handoff stays ready, so the others are only history.
+    // The window keeps a full handoff, for a rewind to before the provider thread it started, and
+    // one its rows show. The others are outside it: a delivered handoff stays ready.
     const handoffs = [
-      handoff("rewind", "ready"),
+      handoff("ready", "ready"),
       handoff("shown", "superseded"),
       handoff("old", "superseded"),
       handoff("delivered", "ready", "delta_since_target_last_seen"),
-      handoff(
-        "elsewhere",
-        "ready",
-        "full_thread_summary",
-        ProviderThreadId.make("provider-thread:handoff-window:other"),
-      ),
     ];
     for (const payload of handoffs) {
       yield* store.apply({
