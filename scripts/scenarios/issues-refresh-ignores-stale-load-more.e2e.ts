@@ -7,7 +7,7 @@ import type {
 } from "@stego-dev/contracts";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "A late Load more response does not restore rows removed by Refresh",

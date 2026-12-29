@@ -1,6 +1,6 @@
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "A saved notebook stream keeps a combining mark written at the start of a redraw",

@@ -598,6 +598,7 @@ function selectCoreLines(
 }
 
 function selectRecallLines(input: {
+  readonly coreLines: ReadonlyArray<string>;
   readonly items: ReadonlyArray<ProjectMemoryItem>;
   readonly prompt: string;
   readonly targetPaths?: ReadonlyArray<string>;
@@ -705,6 +706,7 @@ function selectRecallLines(input: {
       continue;
     }
     const bullet = formatMemoryBullet(candidate.item);
+    if (input.coreLines.includes(bullet)) continue;
     const sep = lines.length === 0 ? 0 : 1;
     const remaining = input.maxRecallBytes - usedBytes - sep;
     if (remaining < 24 && lines.length > 0) break;
@@ -836,10 +838,15 @@ function extractTurnOutcomeEntries(
           ? ` Remaining risk: ${normalizeText(receipt.remainingRisks)}`
           : "";
         if (receipt.outcome === "verified") {
+          const check = receipt.verification ? normalizeText(receipt.verification) : "";
+          const evidence =
+            check && !summary.includes(check)
+              ? ` Reported check: ${truncateSummary(check, 160)}`
+              : "";
           entries.push({
             kind: "decision",
             title: "Verified turn outcome",
-            content: truncateSummary(`${summary}${riskSuffix}`, 500),
+            content: truncateSummary(`${summary}${riskSuffix}${evidence}`, 500),
             confidence: 0.9,
             ttlDays: DEFAULT_RECALL_TTL_DAYS,
           });
@@ -1432,6 +1439,7 @@ const makeProjectMemoryService = Effect.fn("ProjectMemoryService.make")(function
 
     const core = selectCoreLines(items, maxCoreBytes, nowMs);
     const recall = selectRecallLines({
+      coreLines: core.lines,
       items,
       prompt: input.prompt,
       ...(input.targetPaths === undefined ? {} : { targetPaths: input.targetPaths }),

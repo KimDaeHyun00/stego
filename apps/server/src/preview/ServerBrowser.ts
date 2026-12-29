@@ -1637,6 +1637,13 @@ const make = Effect.gen(function* () {
         timestamp: new Date().toISOString(),
       });
     });
+    page.on("pageerror", (error) => {
+      pushBounded(tab.consoleEntries, {
+        level: "error",
+        text: error.message.slice(0, 2_000),
+        timestamp: new Date().toISOString(),
+      });
+    });
     page.on("console", (message) => {
       pushBounded(tab.consoleEntries, {
         level: message.type(),

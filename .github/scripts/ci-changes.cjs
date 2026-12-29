@@ -37,9 +37,9 @@ const EXTRA_OWNERS = [
     /^apps\/mobile\/src\/features\/(browser\/preview-stream|devices\/device-stream)\.browser\.ts$/,
     ["@stego-dev/mobile-nitro"],
   ],
-  [/^apps\/mobile\/modules\/(t3-highlights|t3-terminal)\//, ["@stego-dev/mobile-nitro"]],
+  [/^apps\/mobile\/modules\/(stego-highlights|stego-terminal)\//, ["@stego-dev/mobile-nitro"]],
   [
-    /^apps\/mobile\/modules\/t3-preview-tunnel\/ios\/T3SocksListener\.swift$/,
+    /^apps\/mobile\/modules\/stego-preview-tunnel\/ios\/StegoSocksListener\.swift$/,
     ["@stego-dev/mobile-nitro"],
   ],
 ];

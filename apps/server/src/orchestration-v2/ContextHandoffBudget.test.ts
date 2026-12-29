@@ -238,6 +238,41 @@ describe("handoff budget", () => {
       candidates
         .filter((m) => m.kind === "user_message" || m.kind === "assistant_message")
         .map((m) => m.itemId);
+    it("keeps the newest repeated command and preserves changed outcomes and run boundaries", () => {
+      const first = command(1, 1, "ready");
+      const repeat = { ...first, itemId: TurnItemId.make("repeat") };
+      const changed = { ...command(1, 1, "done"), itemId: TurnItemId.make("changed") };
+      const nextRun = command(2, 1, "done");
+      const retry = { ...nextRun, status: "failed" as const, itemId: TurnItemId.make("failed") };
+      const selected = selectHistory({
+        messages: [first, repeat, changed, nextRun, retry],
+        coverage: "runs 1-2",
+        budget,
+      });
+      assert.deepEqual(selected.messages, [repeat, changed, nextRun, retry]);
+      assert.deepEqual(selected.omittedItemIds, [first.itemId]);
+      assert.include(selected.context, first.itemId);
+    });
+
+    it("folds repeated inspections but preserves changes, writes and earlier states", () => {
+      const inspect = (n: number, cmd: string, output: string) => ({
+        ...command(1, n, output),
+        text: `Command: ${cmd}\nExit code: 0\n${output}`,
+      });
+      const candidates = [
+        inspect(1, "git status", "clean"),
+        inspect(2, "git diff --stat", ""),
+        inspect(3, "git status", "clean"),
+        inspect(4, "git status", "dirty"),
+        inspect(5, "git status", "clean"),
+        inspect(6, "build", "ok"),
+        inspect(7, "git status", "clean"),
+      ];
+      const selected = selectHistory({ messages: candidates, coverage: "1", budget });
+      assert.deepEqual(selected.messages, candidates.slice(1));
+      assert.deepEqual(selected.omittedItemIds, [candidates[0]!.itemId]);
+    });
+
     it("keeps every plan ahead of capped command output, and the latest command outcome", () => {
       const candidates = [1, 2, 3, 4, 5, 6].flatMap((run) => [
         user(run, `Write plan ${run}, run the command, then reply DONE_${run}.`),

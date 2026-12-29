@@ -10,7 +10,7 @@ import {
   deriveToolActivityPresentation,
   mergeToolActivityData,
 } from "@stego-dev/shared/toolActivity";
-import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/t3McpToolPresentation";
+import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/stegoMcpToolPresentation";
 import {
   acpChangedPathsOfToolCall,
   mergeAcpChangedPaths,

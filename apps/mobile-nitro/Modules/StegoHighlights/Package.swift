@@ -15,7 +15,7 @@ let cxxSettings: [CXXSetting] = [
 ]
 // The implementation is C++ (cpp/); Swift only carries the generated module file.
 let swiftSources = ["\(generated)/apple/swift"]
-// apps/mobile's lexer (modules/t3-highlights), linked rather than copied: @pierre/highlights
+// apps/mobile's lexer (modules/stego-highlights), linked rather than copied: @pierre/highlights
 // compiled from WebAssembly with wasm2c. The flags follow its podspec.
 let lexerSettings: [CSetting] = [
   .headerSearchPath("."), .headerSearchPath("Vendor"), .headerSearchPath("Vendor/highlights"),

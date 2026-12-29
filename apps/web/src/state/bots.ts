@@ -8,6 +8,7 @@ import type {
   BotTaskId,
   BotTaskKind,
   EnvironmentId,
+  IntentCheck,
 } from "@stego-dev/contracts";
 import type { EnvironmentThreadShell } from "@stego-dev/client-runtime/state/shell";
 import { useAtomValue } from "@effect/atom-react";
@@ -494,6 +495,8 @@ export type BotOutgoing = {
   readonly kind: "chat" | "task";
   readonly attachments: BotDraft["attachments"];
   readonly replyToTaskId: BotTaskId | null;
+  /** How to check what it means, where that is not left to the machine's setting. */
+  readonly intentCheck?: IntentCheck | undefined;
   readonly createdAt: string;
   /** Rows up to this ordinal existed before the send, so none of them can be this message. */
   readonly afterOrdinal: number;

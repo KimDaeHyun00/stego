@@ -6,7 +6,7 @@ import type {
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./stego.ts";
 
 test(
   "Finishing a checkout leaves another project's pull request dialog open",

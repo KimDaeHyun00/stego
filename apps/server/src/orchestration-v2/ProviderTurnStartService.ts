@@ -20,6 +20,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
+  isDelegatedAppThread,
   isDeliveredProviderTurn,
   parseGoalCommand,
   RunId,
@@ -43,6 +44,8 @@ import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerConfig from "../config.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
+import { developmentContextParts, makeGuidanceLedger } from "../developmentGuidance.ts";
 import {
   CLAUDE_PROVIDER,
   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
@@ -52,6 +55,7 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
   makeRestoreMissingWorktree,
@@ -401,9 +405,15 @@ export class ProviderTurnStartServiceV2 extends Context.Service<
   ProviderTurnStartServiceV2Shape
 >()("stego/orchestration-v2/ProviderTurnStartService/ProviderTurnStartServiceV2") {}
 
+export const DevelopmentGuidance = Context.Reference<typeof developmentContextParts>(
+  "stego/orchestration-v2/ProviderTurnStartService/DevelopmentGuidance",
+  { defaultValue: () => developmentContextParts },
+);
+
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
+  | AppliedWorkRules.AppliedWorkRules
   | EventSink.EventSinkV2
   | ContextHandoffService.ContextHandoffServiceV2
   | IdAllocator.IdAllocatorV2
@@ -446,6 +456,11 @@ export const layer: Layer.Layer<
     // inside `start` would read the caller's fiber environment, not this layer's dependencies.
     const botTaskInputStore = yield* Effect.serviceOption(BotTaskInputs.BotTaskInputStore);
     const projectMemory = yield* Effect.serviceOption(ProjectMemoryService.ProjectMemoryService);
+    const workRules = yield* AppliedWorkRules.AppliedWorkRules;
+    const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const guidanceFor = yield* DevelopmentGuidance;
+    const guidanceLedger = makeGuidanceLedger();
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1519,11 +1534,48 @@ export const layer: Layer.Layer<
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
       const goalCommand =
         goalDriver && !hasBotTaskInput && parseGoalCommand(providerMessage) !== null;
-      // Part of the user text, so every way a turn starts carries it, after the user's own words.
-      const userText =
+      const outputNote =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
-          ? messageText
-          : `${messageText}\n\n${outputInstructions(run.outputSchema)}`;
+          ? undefined
+          : outputInstructions(run.outputSchema);
+      const fromUser = providerMessage.createdBy === "user";
+      // A bot's stored input holds its rules already, a continued turn got them the first time, and
+      // a command would take them for its arguments. A delegating agent passes on what matters.
+      const takesWorkRules =
+        !hasBotTaskInput &&
+        !slashCommand &&
+        messageText !== "" &&
+        (unsentResumeMessage !== undefined ||
+          (run.restartContinuationOfRunId ??
+            run.usageLimitContinuationOfRunId ??
+            run.manualContinuationOfRunId) === undefined) &&
+        (fromUser ||
+          (providerMessage.creationSource === "mcp" && !isDelegatedAppThread(projection.thread)));
+      const workNote = takesWorkRules
+        ? yield* workRules.noteFor({
+            surface: projection.thread.botId === undefined ? "code" : "bot",
+            projectId: projection.thread.projectId,
+            instanceId: run.providerInstanceId,
+            cwd: resolvedRuntimePolicy.cwd,
+            leadsSwarms: false,
+            prompt: providerMessage.text,
+            // A schedule or a program has nobody there to answer a question.
+            ...(fromUser &&
+            providerMessage.scheduledTaskId === undefined &&
+            run.outputSchema === undefined
+              ? {
+                  request: {
+                    text: providerMessage.text,
+                    check: providerMessage.context?.intentCheck,
+                  },
+                }
+              : {}),
+          })
+        : undefined;
+      // Part of the user text, so every way a turn starts carries it, after the user's own words.
+      const userText = [messageText, workNote, outputNote]
+        .filter((part) => part !== undefined)
+        .join("\n\n");
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,
@@ -2692,6 +2744,39 @@ export const layer: Layer.Layer<
         deliveredItemIds,
         retryHandoff,
       };
+      // Route the current request, including a Stego delegated brief. History and bot instructions
+      // must not select skills or turn a native resume into a prompted turn.
+      const wantsGuidance =
+        !slashCommand &&
+        !goalCommand &&
+        !hasBotTaskInput &&
+        !manualResume &&
+        !noteContinuation &&
+        !isProviderCommand(providerMessage) &&
+        (providerMessage.createdBy === "user" ||
+          (providerMessage.createdBy === "agent" &&
+            providerMessage.creationSource === "mcp" &&
+            projection.thread.lineage.relationshipToParent === "subagent")) &&
+        providerMessage.scheduledTaskId === undefined &&
+        projection.thread.interactionMode !== "plan" &&
+        run.outputSchema === undefined;
+      const guidance = !wantsGuidance
+        ? []
+        : guidanceFor(providerMessage.text, {
+            ...(yield* serverSettings.getSettings.pipe(
+              Effect.map(({ ponytail, visualChecks }) => ({
+                ponytail,
+                visualChecks: providerMessage.createdBy === "user" && visualChecks,
+              })),
+              Effect.orElseSucceed(() => ({ ponytail: false, visualChecks: false })),
+            )),
+            skills: (Option.isNone(providerRegistry)
+              ? []
+              : yield* providerRegistry.value.getProviders
+            )
+              .find((provider) => provider.instanceId === run.providerInstanceId)
+              ?.skills.filter((skill) => skill.enabled && skill.userInvocationOnly !== true),
+          });
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
@@ -2730,7 +2815,21 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const guidanceSession = {
+            threadId: targetThread.id,
+            nativeId: targetThread.nativeThreadRef?.nativeId ?? undefined,
+          };
+          const newGuidance = compact
+            ? []
+            : guidanceLedger.unsent(guidanceSession, run.ordinal, guidance);
+          const context = [
+            delivery.context,
+            sideChatContext,
+            restartNote,
+            newGuidance.length === 0
+              ? ""
+              : `<development_guidance>\n${newGuidance.join("\n")}\n</development_guidance>`,
+          ]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2828,6 +2927,8 @@ export const layer: Layer.Layer<
           yield* inlineDeliveryLock.withPermits(1)(
             Effect.gen(function* () {
               if (promptDroppedOnTerminal) return;
+              if (newGuidance.length > 0)
+                guidanceLedger.sent(guidanceSession, run.ordinal, newGuidance);
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = targetThread.nativeThreadRef?.nativeId;
               yield* Effect.forEach(
@@ -2989,9 +3090,10 @@ export const layer: Layer.Layer<
               }),
         ),
       );
-      const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+      const deliverySession =
+        carriesPendingContext || guidance.length > 0
+          ? makeDeliverySession(session, startWithHandoffs)
+          : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

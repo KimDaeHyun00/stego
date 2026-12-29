@@ -1,15 +1,15 @@
 included:
   - ios/Stego
-  - modules/t3-composer-editor/ios
-  - modules/t3-native-controls/ios
-  - modules/t3-terminal/ios
-  - modules/t3-review-diff/ios
-  - modules/t3-voice-transcription/ios
+  - modules/stego-composer-editor/ios
+  - modules/stego-native-controls/ios
+  - modules/stego-terminal/ios
+  - modules/stego-review-diff/ios
+  - modules/stego-voice-transcription/ios
 
 excluded:
   - ios/Pods
   - ios/build
-  - modules/t3-terminal/Vendor
+  - modules/stego-terminal/Vendor
 
 reporter: xcode
 

@@ -77,6 +77,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import type * as DocumentText from "../provider/DocumentText.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import {
   activityOf,
   freeFace,
@@ -496,6 +497,7 @@ const make = Effect.gen(function* () {
   const inputs = yield* BotTaskInputs.BotTaskInputStore;
   const projects = yield* ProjectService.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const workRules = yield* AppliedWorkRules.AppliedWorkRules;
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const platform = yield* HostProcess.Platform;
@@ -818,7 +820,7 @@ const make = Effect.gen(function* () {
         return;
       }
       const pause = RETRY_PAUSES_MS[member.retries];
-      const mayPass = failure?.retryable === true || failure?.class === "transport_error";
+      const mayPass = failure?.retryable ?? failure?.class === "transport_error";
       if (mayPass && pause !== undefined) {
         draft.setMember(handle, {
           state: "failed",
@@ -1107,6 +1109,10 @@ const make = Effect.gen(function* () {
             platform,
           })
         : memberInstructions({
+            ponytail: yield* settings.getSettings.pipe(
+              Effect.map((s) => s.ponytail),
+              Effect.orElseSucceed(() => false),
+            ),
             state,
             member,
             home: own === undefined ? null : yield* homeOf(own),
@@ -1333,9 +1339,13 @@ const make = Effect.gen(function* () {
       const swarmId = LiveSwarmId.make(`swarm-${key.slice(0, 24)}`);
       const known = (yield* store.list).find((swarm) => swarm.id === swarmId);
       if (known !== undefined) return LiveSwarmStore.publicSwarm(known);
-      const modelSelection = yield* resolveBotModelSelection(bot, projects, settings).pipe(
-        Effect.mapError((cause) => fail(cause.message, undefined, cause)),
-      );
+      const modelSelection = yield* resolveBotModelSelection(
+        bot,
+        projects,
+        settings,
+        workRules,
+        input.goal,
+      ).pipe(Effect.mapError((cause) => fail(cause.message, undefined, cause)));
       const now = yield* isoNow;
       // The files are copied for the swarm and written down with it, or not taken at all.
       yield* Effect.gen(function* () {
@@ -1681,6 +1691,7 @@ const make = Effect.gen(function* () {
         const lead = draft.member(LIVE_SWARM_LEAD);
         if (lead === undefined) return yield* fail("This swarm has no lead.", swarmId);
         const planned = draft.swarm.approvePlan;
+        const routes = team.find((bot) => bot.id === draft.swarm.botId)?.swarmRoutes;
         const added: Array<string> = [];
         const moved: Array<{ threadId: ThreadId; modelSelection: ModelSelection }> = [];
         const warnings: Array<string> = [];
@@ -1692,13 +1703,28 @@ const make = Effect.gen(function* () {
             request.bot === undefined
               ? undefined
               : yield* teammateFor(draft.swarm, team, request.bot);
+          const paths = (request.paths ?? []).map((owned) => owned.trim()).filter(Boolean);
+          const roleRoute = `auto:${request.role.trim().toLowerCase()}`;
+          const scope = Math.max(new Set(paths).size, new Set(request.tasks).size);
+          const scopedRoute =
+            scope === 0
+              ? undefined
+              : routes?.find(
+                  (route) => route.id === `${roleRoute}:${scope > 1 ? "multi" : "single"}`,
+                );
           const modelSelection =
             request.modelSelection ??
             (mate !== undefined
-              ? yield* resolveBotModelSelection(mate, projects, settings).pipe(
-                  Effect.mapError((cause) => fail(cause.message, swarmId, cause)),
-                )
-              : lead.modelSelection);
+              ? yield* resolveBotModelSelection(
+                  mate,
+                  projects,
+                  settings,
+                  workRules,
+                  request.brief,
+                ).pipe(Effect.mapError((cause) => fail(cause.message, swarmId, cause)))
+              : (scopedRoute?.modelSelection ??
+                routes?.find((route) => route.id === roleRoute)?.modelSelection ??
+                lead.modelSelection));
           const count = mate === undefined ? (request.count ?? 1) : 1;
           const handles =
             count === 1
@@ -1708,7 +1734,6 @@ const make = Effect.gen(function* () {
                   base,
                   count,
                 );
-          const paths = (request.paths ?? []).map((owned) => owned.trim()).filter(Boolean);
           const groupId =
             request.group === undefined || request.group.trim() === ""
               ? null

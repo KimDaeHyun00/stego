@@ -2,6 +2,10 @@ import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@stego-dev/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
+import { rulesForRequest } from "@stego-dev/shared/workRules";
+import { NO_WORK_RULES, useWorkRules } from "./workRules/useWorkRules";
+import { WaitingWorkRule } from "./workRules/WorkRuleCard";
+import { ruledModel } from "./workRules/workRules.logic";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -755,6 +759,7 @@ export default function ChatView(props: ChatViewProps) {
   const composerRuntimeMode = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.runtimeMode ?? null,
   );
+  const { data: workRules } = useWorkRules(environmentId);
   const composerActiveProvider = useComposerDraftStore(
     (store) => store.getComposerDraft(composerDraftTarget)?.activeProvider ?? null,
   );
@@ -1500,7 +1505,28 @@ export default function ChatView(props: ChatViewProps) {
     { modelSelectionExplicit: composerModelSelectionExplicit },
     threadHasStarted(activeThread),
   );
-  const selectedProviderByThreadId = composerModelSelectionApplies ? composerActiveProvider : null;
+  // A rule chooses the model of a new conversation, and only until its user picks one.
+  const availableRules =
+    isServerThread || multipleModelSelections !== null
+      ? NO_WORK_RULES
+      : (workRules?.rules ?? NO_WORK_RULES);
+  const modelRules = useComposerDraftStore(
+    useShallow((store) =>
+      rulesForRequest(availableRules, store.getComposerDraft(composerDraftTarget)?.prompt ?? ""),
+    ),
+  );
+  const ruledModelSelection = composerModelSelectionExplicit
+    ? null
+    : ruledModel(
+        modelRules,
+        { surface: "code", projectId: activeProject?.id ?? null },
+        providerStatuses,
+      );
+  const draftModelSelection =
+    ruledModelSelection ?? (composerModelSelectionApplies ? composerSelectedModelSelection : null);
+  const selectedProviderByThreadId =
+    ruledModelSelection?.instanceId ??
+    (composerModelSelectionApplies ? composerActiveProvider : null);
   const threadProvider =
     activeThread?.modelSelection.instanceId ??
     activeProjectDefaultModelSelection?.instanceId ??
@@ -1589,10 +1615,9 @@ export default function ChatView(props: ChatViewProps) {
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
   const activeUsageModel =
-    [
-      composerModelSelectionApplies ? composerSelectedModelSelection : null,
-      activeThread?.modelSelection,
-    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+    [draftModelSelection, activeThread?.modelSelection].find(
+      (selection) => selection?.instanceId === activeProviderInstanceId,
+    )?.model ?? null;
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -2817,9 +2842,7 @@ export default function ChatView(props: ChatViewProps) {
     hasMoreHistory: serverThreadHistory.hasMoreHistory,
     latestUserMessageAt: serverThread?.latestUserMessageAt ?? null,
   });
-  const pendingHandoffSelection =
-    (composerModelSelectionApplies ? composerSelectedModelSelection : null) ??
-    activeThread?.modelSelection;
+  const pendingHandoffSelection = draftModelSelection ?? activeThread?.modelSelection;
   const pendingHandoffSelectionUsable = providerInstanceEntries.some(
     (entry) =>
       entry.instanceId === pendingHandoffSelection?.instanceId &&
@@ -2968,6 +2991,7 @@ export default function ChatView(props: ChatViewProps) {
       !isServerThread &&
       multipleModelSelections === null &&
       !composerModelSelectionExplicit &&
+      ruledModelSelection === null &&
       draftFallback?.fallback &&
       (!composerSelectedModelSelection ||
         (composerSelectedModelSelection.instanceId === fallbackSelection?.instanceId &&
@@ -3302,6 +3326,7 @@ export default function ChatView(props: ChatViewProps) {
     composerDraftTarget,
     draftThread,
     activeThread,
+    ruledModelSelection,
     activeRuntime,
     activeProjectSettings,
     settings,
@@ -4140,6 +4165,17 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {/* What the agent waits for comes first: no work waits for this one. */}
+                    {activeThreadRef === null ||
+                    pendingApprovals.length > 0 ||
+                    pendingUserInputs.length > 0 ? null : (
+                      <WaitingWorkRule
+                        floating
+                        environmentId={activeThreadRef.environmentId}
+                        saidIn={{ threadId: activeThreadRef.threadId }}
+                        className="mb-2"
+                      />
+                    )}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
@@ -4271,6 +4307,7 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 activeThreadModelSelection={activeThread?.modelSelection}
                                 activeProjectId={activeProject?.id ?? null}
+                                workRules={modelRules}
                                 projectName={activeProject?.title}
                                 compactThreadUnavailable={compactThreadUnavailable}
                                 compactDisabled={compactDisabled}

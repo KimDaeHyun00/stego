@@ -11,6 +11,7 @@ import {
   CompletionOutcome,
   CompletionReceipt,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  IntentCheck,
   MessageId,
   ModelSelection,
   ProjectId,
@@ -18,6 +19,7 @@ import {
   type OrchestrationV2Run,
   type RunId,
   ThreadId,
+  WorkRulesError,
   clampManagedRuntimeMode,
   isOrchestrationV2WorkActive,
 } from "@stego-dev/contracts";
@@ -51,6 +53,7 @@ import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import { quoteSlashCommands } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -68,6 +71,7 @@ import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { masterSwarmNote } from "../swarm/liveSwarmWords.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+import { OWNER_TASK_CONDITION } from "./ownerTask.ts";
 
 // A helper's result queued behind a turn that stopped at a usage limit never arrives by itself, so
 // each slice ends with a look at whether the turn can go on elsewhere.
@@ -207,6 +211,22 @@ function botError(message: string, input?: { botId?: BotId; taskId?: BotTaskId; 
   });
 }
 
+const isBotError = Schema.is(BotError);
+const isWorkRulesError = Schema.is(WorkRulesError);
+
+/** What the owner has to settle before a task can start: a work rule names a missing model. */
+function unmetRule(cause: Cause.Cause<unknown>): OrchestrationV2ProviderFailure | null {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return isBotError(error) && isWorkRulesError(error.cause)
+    ? {
+        class: "validation_error",
+        code: "work_rule_model_missing",
+        message: error.message,
+        retryable: true,
+      }
+    : null;
+}
+
 interface BotRow {
   readonly bot_id: string;
   readonly name: string;
@@ -277,6 +297,7 @@ const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelect
 const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
 const encodeNullOrModelSelectionJson = Schema.encodeSync(NullOrModelSelectionJson);
 const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeIntentCheckJson = Schema.decodeUnknownOption(Schema.fromJsonString(IntentCheck));
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -293,6 +314,7 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const knowledge = yield* BotKnowledge.BotKnowledge;
+  const workRules = yield* AppliedWorkRules.AppliedWorkRules;
   const platform = yield* HostProcess.Platform;
   const providedGuardrails = yield* Effect.serviceOption(BotGuardrailService);
   const guardrails = Option.getOrElse(providedGuardrails, () => makeBotGuardrailService(sql));
@@ -741,6 +763,35 @@ const make = Effect.gen(function* () {
     return shell;
   });
 
+  /** What the owner asked for, while they can still be asked what they mean by it. */
+  const ownRequestOf = Effect.fn("BotDispatcher.ownRequestOf")(function* (
+    task: BotTask,
+    mode: "plan" | "execute",
+  ) {
+    // An approved plan and a review's verdict have settled what the work is.
+    if ((mode === "execute" && task.plan !== null) || task.reviewRound > 0) return undefined;
+    const rows = yield* sql<{ readonly intent_check_json: string | null }>`
+      SELECT task.intent_check_json
+      FROM bot_tasks AS task
+      WHERE task.task_id = ${task.id} AND ${sql.literal(OWNER_TASK_CONDITION)}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) =>
+        botError("Could not read how to check a bot task.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+    if (rows[0] === undefined) return undefined;
+    return {
+      // An answer closes a question, so it leaves nothing open of its own.
+      text: task.replyToTaskId === undefined ? task.prompt : "",
+      check: Option.getOrUndefined(decodeIntentCheckJson(rows[0].intent_check_json)),
+    };
+  });
+
   const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
     const mode = task.status === "planning" ? ("plan" as const) : ("execute" as const);
     // The bot's configured mode governs every dispatch, conversation included, not just the first
@@ -761,7 +812,13 @@ const make = Effect.gen(function* () {
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
     const selectionBot =
       task.modelSelection === undefined ? bot : { ...bot, modelSelection: task.modelSelection };
-    const modelSelection = yield* resolveBotModelSelection(selectionBot, projects, settingsService);
+    const modelSelection = yield* resolveBotModelSelection(
+      selectionBot,
+      projects,
+      settingsService,
+      workRules,
+      task.prompt,
+    );
     const project = yield* projects.getById(bot.projectId).pipe(Effect.orElseSucceed(Option.none));
     // The owner's own provider command goes out bare: inside the operating input it is only text.
     const nativeCommand =
@@ -994,8 +1051,22 @@ const make = Effect.gen(function* () {
             // A reminder, not a gate: a failed count leaves it out.
             lookBack: yield* looksBack(task).pipe(Effect.orElseSucceed(() => false)),
           };
+    const ownRequest = yield* ownRequestOf(task, mode);
+    const workNote = yield* workRules.noteFor({
+      surface: "bot",
+      projectId: bot.projectId,
+      instanceId: modelSelection.instanceId,
+      cwd: Option.isNone(project) ? null : project.value.workspaceRoot,
+      leadsSwarms: bot.role === "master",
+      prompt: task.prompt,
+      ...(ownRequest === undefined ? {} : { request: ownRequest }),
+    });
     const renderedInput = renderBotPreamble({
       ...home,
+      ponytail: yield* settingsService.getSettings.pipe(
+        Effect.map((s) => s.ponytail),
+        Effect.orElseSucceed(() => false),
+      ),
       bot,
       task: inputTask,
       memory: compactBotMemoryIndex(home.memory),
@@ -1009,6 +1080,7 @@ const make = Effect.gen(function* () {
       ...(learning === undefined ? {} : { learning }),
       ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
       ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
+      ...(workNote === undefined ? {} : { workNote }),
     });
     if (!nativeCommand) {
       yield* botTaskInputs
@@ -1574,6 +1646,7 @@ const make = Effect.gen(function* () {
       "",
       "Verify the claims against reality rather than taking the summary at its word:",
       "- If the assignment asks for code or file changes, read the changed code, run the checks the task implies, and look for what the report does not mention.",
+      "- For code changes, try an independent counterexample. For visible UI changes, check the affected flow in an allowed test client if available. Distinguish observed behavior from claims. For each defect, give the triggering input, expected and observed results, and a check the next revision must pass. Do not edit the writer's files.",
       "- If the assignment is a response-only, read-only, lookup, or analysis task (or forbids file edits or running commands), judge whether the requested output and constraints were satisfied and no unintended repository changes were introduced; do not reject it just because no commands were run.",
       "",
       "Write your summary and verification in the language of the assignment above, in short plain sentences.",
@@ -1947,7 +2020,7 @@ const make = Effect.gen(function* () {
             outcome: "failed",
             outcomeDetail: null,
             replyExcerpt: null,
-            failureDetail: null,
+            failureDetail: unmetRule(dispatched.cause),
           },
           bot.projectId,
         );

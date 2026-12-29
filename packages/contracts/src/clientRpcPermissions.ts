@@ -106,6 +106,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botsSuggestionsStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsSuggestionsDismiss]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsLookAroundRunNow]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workLinksUpdate]: AuthOrchestrationOperateScope,
+  // A rule shapes what every later agent does, as a bot's instructions do for that bot.
+  [WS_METHODS.workRulesDecide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workRulesCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workRulesUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workRulesDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.workRulesAskAgain]: AuthOrchestrationOperateScope,
   // A swarm's agents act on every post, so writing one is work, as a bot's task is.
   [WS_METHODS.swarmsStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmsPost]: AuthOrchestrationOperateScope,

@@ -1,7 +1,7 @@
 name: PR Size
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
 
 permissions:
@@ -19,6 +19,7 @@ jobs:
     name: Prepare PR size config
     runs-on: ubuntu-24.04
     outputs:
+      can_write: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
       labels_json: ${{ steps.config.outputs.labels_json }}
     steps:
       - id: config
@@ -64,7 +65,7 @@ jobs:
   sync-label-definitions:
     name: Sync PR size label definitions
     needs: prepare-config
-    if: github.event_name != 'pull_request_target'
+    if: needs.prepare-config.outputs.can_write == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -120,20 +121,23 @@ jobs:
             }
   label:
     name: Label PR size
-    needs: prepare-config
-    if: github.event_name == 'pull_request_target'
+    needs: [prepare-config, sync-label-definitions]
+    if: >-
+      !cancelled() && needs.prepare-config.result == 'success' &&
+      (needs.sync-label-definitions.result == 'success' || needs.prepare-config.outputs.can_write != 'true')
+    env:
+      CAN_WRITE: ${{ needs.prepare-config.outputs.can_write }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       issues: read
       pull-requests: write
     steps:
-      # This pull_request_target job may fetch untrusted PR commits only as passive
-      # git data. Do not add dependency installs, build/test scripts, or cache
-      # actions here; use pull_request plus workflow_run for that pattern instead.
+      # Only run scripts from the trusted base. Fetch the PR head as diff data.
       - name: Checkout base repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
       - name: Sync PR size label
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -250,6 +254,10 @@ jobs:
             const changedLines = nonTestChangedLines === 0 ? testChangedLines : nonTestChangedLines;
             const nextLabelName = resolveSizeLabel(changedLines);
 
+            if (process.env.CAN_WRITE !== "true") {
+              core.info(`Read-only pull request. Would apply ${nextLabelName}.`);
+              return;
+            }
             const { data: currentLabels } = await github.rest.issues.listLabelsOnIssue({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -317,6 +325,10 @@ jobs:
             const body = render(delta);
             core.info(`PR #${issueNumber}: test cases ${JSON.stringify(delta.kinds)}, net ${delta.net}`);
 
+            if (process.env.CAN_WRITE !== "true") {
+              core.info("Read-only pull request. Skipping writes.");
+              return;
+            }
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,

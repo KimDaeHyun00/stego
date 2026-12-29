@@ -79,6 +79,7 @@ export const DELETED_THREAD_CONTENT_TABLES = [
   "orchestration_v2_projection_runtime_requests",
   "orchestration_v2_projection_plans",
   "mcp_app_model_context",
+  "work_link_sources",
   // A legacy thread's transcript source; deleting it means the importer has nothing to restore.
   "projection_thread_messages",
 ] as const;
@@ -398,6 +399,10 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
                   (table) =>
                     sql`EXISTS (SELECT 1 FROM ${sql(table)} WHERE thread_id = thread.thread_id)`,
                 ),
+                sql`EXISTS (
+                  SELECT 1 FROM work_rule_suggestions
+                  WHERE thread_id = thread.thread_id AND status <> 'never'
+                )`,
               ])
         }
     `.pipe(NodeSqliteClient.readOnly);
@@ -471,6 +476,11 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
             RETURNING 1 AS purged
           `);
         }
+        // "Don't ask again" is the user's own setting, so it outlives the conversation like a rule.
+        yield* sql`
+          DELETE FROM work_rule_suggestions
+          WHERE thread_id = ${threadId} AND status <> 'never' AND ${stillDeleted}
+        `;
         // Keep only what the pruner keeps for any stream: replay still delivers the deletion.
         yield* drain(sql`
           DELETE FROM orchestration_events

@@ -29,8 +29,10 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@stego-dev/shared/AgentScope";
 import { appendGeneratedImageEmbeds } from "@stego-dev/shared/generatedImageMarkdown";
+import { isWorkspaceVideoPreviewPath } from "@stego-dev/shared/filePreview";
 import { chatMarkdownImageSources } from "@stego-dev/shared/markdownPipeline";
 import { modelSelectionsEqual } from "@stego-dev/shared/model";
+import { filmPathFromToolItem } from "@stego-dev/shared/toolOutput";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -305,7 +307,7 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
-    /** Pictures drawn with `image_generate`, by run. A steer or a retry ends a run and starts it again. */
+    /** Pictures and films a run made, by run. A steer or a retry ends a run and starts it again. */
     const drawnPictures = new Map<RunId, Set<string>>();
 
     const makeDomainEvent =
@@ -418,14 +420,15 @@ export const layer: Layer.Layer<
         .toSorted((left, right) => right.ordinal - left.ordinal)
         .find((candidate) => candidate.text.trim() !== "");
       const message = messages.find((candidate) => candidate.id === item?.messageId);
-      if (
-        item === undefined ||
-        message === undefined ||
-        chatMarkdownImageSources(item.text).length > 0
-      )
-        return [];
+      if (item === undefined || message === undefined) return [];
+      const films = [...paths].filter(isWorkspaceVideoPreviewPath);
+      // Pictures of a run with a film were drawn for the film, so they neither replace nor join it.
+      const embedded = chatMarkdownImageSources(item.text).filter(
+        (source) => films.length === 0 || isWorkspaceVideoPreviewPath(source),
+      );
+      if (embedded.length > 0) return [];
       const shown = {
-        text: appendGeneratedImageEmbeds(item.text, paths),
+        text: appendGeneratedImageEmbeds(item.text, films.length > 0 ? films : paths),
         updatedAt: yield* DateTime.now,
       };
       return [
@@ -703,15 +706,17 @@ export const layer: Layer.Layer<
               ];
             case "turn_item.updated": {
               const turnItem = withDrawnPicturePath(input.event.turnItem);
-              if (
-                input.runId !== undefined &&
-                turnItem !== input.event.turnItem &&
-                turnItem.type === "dynamic_tool" &&
-                turnItem.viewedImagePath !== undefined
-              ) {
+              const picture =
+                turnItem !== input.event.turnItem && turnItem.type === "dynamic_tool"
+                  ? turnItem.viewedImagePath
+                  : undefined;
+              const film =
+                turnItem.type === "dynamic_tool" ? filmPathFromToolItem(turnItem) : undefined;
+              const made = picture ?? film;
+              if (input.runId !== undefined && made !== undefined) {
                 drawnPictures.set(
                   input.runId,
-                  (drawnPictures.get(input.runId) ?? new Set()).add(turnItem.viewedImagePath),
+                  (drawnPictures.get(input.runId) ?? new Set()).add(made),
                 );
                 if (drawnPictures.size > 256) {
                   const oldest = drawnPictures.keys().next().value;

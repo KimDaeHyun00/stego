@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  type ModelSelection,
   type ServerProvider,
 } from "@stego-dev/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@stego-dev/contracts/settings";
@@ -80,12 +81,14 @@ function Picker(props: {
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
+  ruled?: ModelSelection;
 }) {
   const { onProviderModelSelectStable } = useComposerSelection({
     environmentId,
     composerDraftTarget: props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id),
     draftThread: null,
     activeThread: props.thread,
+    ruledModelSelection: props.ruled ?? null,
     activeRuntime: props.runtime,
     activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
     settings: DEFAULT_UNIFIED_SETTINGS,
@@ -151,4 +154,16 @@ it("keeps a queued edit's model pick in its own draft", async () => {
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+it("takes the model under a work rule's model as the user's own pick", async () => {
+  setup();
+  const thread = cursorThread("thread-under-a-rule");
+  await using _screen = await render(
+    <Picker thread={thread} runtime={null} ruled={createModelSelection(cursor, "auto-smart")} />,
+  );
+  await page.getByRole("button", { name: "Pick the model" }).click();
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(environmentId, thread.id)),
+  ).toMatchObject({ modelSelectionExplicit: true, activeProvider: cursor });
 });

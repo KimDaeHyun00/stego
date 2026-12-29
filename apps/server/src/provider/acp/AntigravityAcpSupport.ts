@@ -34,7 +34,7 @@ import {
 } from "@stego-dev/provider-acp/server/clientPolicy";
 import type { AcpSessionModeState } from "@stego-dev/provider-acp/server/runtimeModel";
 import { imageMimeTypeFromBytes } from "@stego-dev/shared/image";
-import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/t3McpToolPresentation";
+import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/stegoMcpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { parseLoopbackHttpTarget, probeLoopbackTcpPort } from "../../mcp/mcpServerReachability.ts";

@@ -87,6 +87,10 @@ import * as BotLookAroundService from "../bots/BotLookAroundService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
+import * as WorkRules from "../workRules/WorkRules.ts";
+import * as WorkLinks from "../workRecord/WorkLinks.ts";
+import * as WorkLog from "../workRecord/WorkLog.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { isCodexSharedAppServerPrewarmer } from "./Adapters/CodexAdapterV2.ts";
@@ -214,6 +218,7 @@ const composeMemoryPressureBeforeTrimHooks = (
   });
 
 const layerProjectMemoryServiceProvided = ProjectMemoryService.layer;
+const layerAppliedWorkRulesProvided = AppliedWorkRules.layer.pipe(Layer.provide(WorkRules.layer));
 
 // Central memory-pressure trim hub: drains SQLite caches, project memory LRU, prewarmed Codex,
 // and inactive terminal histories before GC. Subsystems above runtime attach via registerBeforeTrimHook.
@@ -334,6 +339,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerEventSink,
       IdAllocator.layer,
       BotTaskInputs.layer,
+      layerAppliedWorkRulesProvided,
       layerProjectMemoryServiceProvided,
       ProjectionStore.layer,
       layerProviderSessionManagerProvided,
@@ -526,6 +532,7 @@ const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
       BotTaskInputs.layer,
       BotChangeEvents.layer,
       LiveSwarmStore.layer,
+      layerAppliedWorkRulesProvided,
     ),
   ),
 );
@@ -548,6 +555,7 @@ const layerBotLookAroundProvided = BotLookAroundService.layer.pipe(
       layerBotServiceProvided,
       layerBotKnowledgeProvided,
       BotChangeEvents.layer,
+      layerAppliedWorkRulesProvided,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
     ).pipe(Layer.provideMerge(layerProjectService)),
@@ -558,6 +566,7 @@ const layerLiveSwarmProvided = LiveSwarmService.layer.pipe(
     Layer.mergeAll(
       layerBotServiceProvided,
       layerBotKnowledgeProvided,
+      layerAppliedWorkRulesProvided,
       BotTaskInputs.layer,
       LiveSwarmStore.layer,
       layerThreadLaunchProvided,
@@ -676,6 +685,11 @@ export const layerProduction = Layer.mergeAll(
   layerBotLookAroundProvided,
   LiveSwarmStore.layer,
   layerLiveSwarmProvided,
+  WorkRules.layer,
+  WorkLinks.layer,
+  WorkLog.layer.pipe(
+    Layer.provide(Layer.mergeAll(layerEventSink, BotChangeEvents.layer, LiveSwarmStore.layer)),
+  ),
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

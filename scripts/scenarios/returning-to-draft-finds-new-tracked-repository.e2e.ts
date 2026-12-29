@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import { T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
-import { makeState, runPromise, test, WEB } from "./t3.ts";
+import { makeState, runPromise, test, WEB } from "./stego.ts";
 
 test(
   "Returning to a draft offers a new worktree after a tracked folder becomes a Git repository",

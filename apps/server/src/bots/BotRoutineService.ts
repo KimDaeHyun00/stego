@@ -22,6 +22,7 @@ import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
+import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as FileSystem from "effect/FileSystem";
@@ -289,17 +290,37 @@ const make = Effect.gen(function* () {
     return { id: input.id } satisfies BotRoutineDeleteResult;
   });
 
+  // The server owns one scheduler. Manual fires share its gate across the check and enqueue.
+  const fireGate = Semaphore.makeUnsafe(1);
+  const hasUnfinishedRun = (id: BotRoutineId) =>
+    sql`
+      SELECT 1 FROM bot_tasks
+      WHERE task_id GLOB ${BotService.routineTaskPrefix(id) + "*"}
+        AND status NOT IN ('done', 'failed', 'cancelled')
+      LIMIT 1
+    `.pipe(
+      Effect.map((rows) => rows.length > 0),
+      Effect.mapError((cause) =>
+        routineError("Could not check the previous routine run.", { cause }),
+      ),
+    );
+
   const runNow: BotRoutineService["Service"]["runNow"] = Effect.fn("BotRoutineService.runNow")(
     function* (input) {
       const routine = yield* loadRoutine(input.id);
       yield* requireActiveBot(routine.botId);
+      if (yield* hasUnfinishedRun(routine.id)) {
+        return yield* routineError("This routine already has an unfinished task.");
+      }
       yield* bots.enqueueTask({
+        routineId: routine.id,
         botId: routine.botId,
         prompt: routine.instruction,
         kind: "task",
       });
       return { routine } satisfies BotRoutineMutationResult;
     },
+    fireGate.withPermits(1),
   );
 
   /**
@@ -314,7 +335,7 @@ const make = Effect.gen(function* () {
     const nextRunAt = computeNextRunAt(routine.schedule, true, zoned);
     const { bots: roster } = yield* bots.list();
     const bot = roster.find((entry) => entry.id === routine.botId);
-    if (bot === undefined || bot.archivedAt !== null) {
+    if (bot === undefined || bot.archivedAt !== null || (yield* hasUnfinishedRun(routine.id))) {
       yield* sql`
         UPDATE bot_routines SET next_run_at = ${nextRunAt}, updated_at = ${now}
         WHERE routine_id = ${routine.id}
@@ -324,7 +345,12 @@ const make = Effect.gen(function* () {
     }
     yield* Effect.gen(function* () {
       const enqueueExit = yield* Effect.exit(
-        bots.enqueueTask({ botId: routine.botId, prompt: routine.instruction, kind: "task" }),
+        bots.enqueueTask({
+          botId: routine.botId,
+          prompt: routine.instruction,
+          kind: "task",
+          routineId: routine.id,
+        }),
       );
       const failed = Exit.isFailure(enqueueExit);
       yield* sql`
@@ -374,7 +400,7 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-  });
+  }, fireGate.withPermits(1));
 
   yield* scheduler.register("bot-routines", runDueRoutines());
 

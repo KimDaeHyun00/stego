@@ -7,6 +7,10 @@
  * file system answers every tool call, so no shell simulator is needed and nothing runs on your
  * machine. See README.md for how to run it and add cases.
  */
+import { parse } from "@babel/parser";
+import { traverseFast } from "@babel/types";
+import { developmentContextParts } from "../../apps/server/src/developmentGuidance.ts";
+import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
@@ -36,6 +40,7 @@ import { botReuseCases, type BotReuseCase } from "./cases.ts";
 const { values } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
+    surface: { type: "string", default: "bot" },
     model: { type: "string", default: "claude-sonnet-4-5" },
     case: { type: "string", multiple: true },
     samples: { type: "string", default: "2" },
@@ -43,6 +48,7 @@ const { values } = NodeUtil.parseArgs({
   },
 });
 interface EvalConfig {
+  readonly surface: "bot" | "chat" | "plain";
   readonly out: string;
   readonly model: string;
   readonly samples: number;
@@ -51,6 +57,8 @@ interface EvalConfig {
 }
 
 function parseConfig(): EvalConfig {
+  if (values.surface !== "bot" && values.surface !== "chat" && values.surface !== "plain")
+    throw new Error("Choose --surface bot, chat or plain.");
   if (!values.out) throw new Error("Use --out <directory>.");
   for (const id of values.case ?? []) {
     if (!botReuseCases.some((testCase) => testCase.id === id)) {
@@ -58,6 +66,7 @@ function parseConfig(): EvalConfig {
     }
   }
   return {
+    surface: values.surface,
     out: values.out,
     model: values.model ?? "claude-sonnet-4-5",
     samples: Math.max(1, Number.parseInt(values.samples ?? "2", 10)),
@@ -82,6 +91,8 @@ const decodeResponse = Schema.decodeUnknownSync(
       usage: Schema.Struct({
         input_tokens: Schema.Number,
         output_tokens: Schema.Number,
+        cache_read_input_tokens: Schema.optionalKey(Schema.Number),
+        cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
       }),
     }),
   ),
@@ -262,11 +273,46 @@ export function gradeWrites(
   if (writes.size === 0) {
     return { passed: false, reasons: ["The agent never wrote a file."] };
   }
-  const corpus = [...writes.entries()]
-    .map(([path, content]) => `// ${path}\n${content}`)
-    .join("\n");
+  const calls = new Set<string>();
+  const sources: string[] = [];
+  for (const [path, content] of writes) {
+    if (!/\.[cm]?[jt]sx?$/iu.test(path)) continue;
+    try {
+      const ast = parse(content, {
+        sourceType: "module",
+        plugins: path.endsWith("x") ? ["typescript", "jsx"] : ["typescript"],
+      });
+      const imports = new Map<string, string>();
+      for (const stmt of ast.program.body) {
+        if (stmt.type !== "ImportDeclaration" || stmt.importKind === "type") continue;
+        for (const spec of stmt.specifiers) {
+          if (
+            spec.type === "ImportSpecifier" &&
+            spec.importKind !== "type" &&
+            spec.imported.type === "Identifier"
+          )
+            imports.set(spec.local.name, spec.imported.name);
+        }
+      }
+      traverseFast(ast, (node) => {
+        if (node.type === "CallExpression" && node.callee.type === "Identifier") {
+          const name = imports.get(node.callee.name);
+          if (name) calls.add(name);
+        }
+      });
+      let start = 0;
+      for (const comment of ast.comments ?? []) {
+        sources.push(content.slice(start, comment.start!));
+        start = comment.end!;
+      }
+      sources.push(content.slice(start));
+    } catch {
+      reasons.push("Invalid JavaScript or TypeScript in " + path);
+    }
+  }
+  const corpus = sources.join("\n");
   for (const symbol of testCase.expect.reuses ?? []) {
-    const references = new RegExp(symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(corpus);
+    const references = calls.has(symbol);
     if (!references) reasons.push(`Writes never reference the existing ${symbol}.`);
   }
   for (const pattern of testCase.expect.mustNotWrite ?? []) {
@@ -324,9 +370,10 @@ function makeBotFixture(taskText: string): { readonly bot: Bot; readonly task: B
   return { bot, task };
 }
 
-export function renderEvalPreamble(taskText: string): string {
+export function renderEvalPreamble(taskText: string, ponytail = true): string {
   const { bot, task } = makeBotFixture(taskText);
   return renderBotPreamble({
+    ponytail,
     bot,
     task,
     homeDir: "/home/user/.stego/bots/evalbot",
@@ -346,10 +393,27 @@ interface SampleResult {
   readonly passed: boolean;
   readonly reasons: ReadonlyArray<string>;
   readonly steps: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly toolCalls: number;
+  readonly repeatedCalls: number;
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly writes: ReadonlyArray<string>;
   readonly error?: string;
+}
+
+export function gradeAttempt(
+  grade: ReturnType<typeof gradeWrites>,
+  ended: boolean,
+  error = "Ran out of steps before ending the turn.",
+) {
+  if (ended) return grade;
+  return { passed: false, reasons: [...grade.reasons, error], error };
+}
+
+export function passesCase(passed: number, total: number): boolean {
+  return passed * 2 > total;
 }
 
 const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
@@ -357,18 +421,28 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
   config: EvalConfig,
 ) {
   const workspace = makeWorkspace(testCase.files);
-  const preamble = renderEvalPreamble(testCase.task);
+  const preamble = config.surface === "bot" ? renderEvalPreamble(testCase.task) : undefined;
   const messages: Array<unknown> = [
     {
       role: "user",
       content:
-        "Your current task is described in your instructions. Carry it out now using the workspace tools.",
+        config.surface === "plain"
+          ? testCase.task
+          : config.surface === "chat"
+            ? withInlineContext(developmentContextParts(testCase.task).join("\n"), testCase.task)
+            : "Your current task is described in your instructions. Carry it out now using the workspace tools.",
     },
   ];
   let inputTokens = 0;
   let outputTokens = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  let toolCalls = 0;
+  let repeatedCalls = 0;
+  const seen = new Set<string>();
   let steps = 0;
   let ended = false;
+  let failure: string | undefined;
 
   while (steps < config.maxSteps && !ended) {
     steps += 1;
@@ -382,16 +456,23 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
     const response = yield* callModel(config.model, body);
     inputTokens += response.usage.input_tokens;
     outputTokens += response.usage.output_tokens;
+    cacheRead += response.usage.cache_read_input_tokens ?? 0;
+    cacheWrite += response.usage.cache_creation_input_tokens ?? 0;
 
     const blocks = response.content;
     messages.push({ role: "assistant", content: blocks });
     const toolUses = blocks.filter((block) => block.type === "tool_use");
     if (toolUses.length === 0) {
-      ended = true;
+      ended = response.stop_reason === "end_turn" || response.stop_reason === "stop_sequence";
+      if (!ended) failure = "Incomplete model turn: " + response.stop_reason;
       break;
     }
     const results = toolUses.map((use) => {
       const result = runTool(workspace, String(use.name), use.input);
+      toolCalls += 1;
+      const fingerprint = JSON.stringify([use.name, use.input, result.ok, result.output]);
+      if (seen.has(fingerprint)) repeatedCalls += 1;
+      seen.add(fingerprint);
       return {
         type: "tool_result",
         tool_use_id: String(use.id),
@@ -402,15 +483,16 @@ const runSample = Effect.fn("evaluateBotReuse.runSample")(function* (
     messages.push({ role: "user", content: results });
   }
 
-  const grade = gradeWrites(testCase, workspace.writes);
   return {
-    passed: grade.passed,
-    reasons: grade.reasons,
+    ...gradeAttempt(gradeWrites(testCase, workspace.writes), ended, failure),
     steps,
+    cacheRead,
+    cacheWrite,
+    toolCalls,
+    repeatedCalls,
     inputTokens,
     outputTokens,
     writes: [...workspace.writes.keys()],
-    ...(!ended ? { error: "Ran out of steps before ending the turn." } : {}),
   } satisfies SampleResult;
 });
 
@@ -425,11 +507,16 @@ const main = Effect.gen(function* () {
     );
   }
 
-  const rows: Array<Record<string, unknown>> = [];
+  const rows: Array<
+    SampleResult & { surface: string; id: string; sample: number; model: string; maxSteps: number }
+  > = [];
   const summaryLines: Array<string> = [];
   let totalInput = 0;
   let totalOutput = 0;
   let casesPassed = 0;
+  let successes = 0;
+  let totalSteps = 0;
+  let errors = 0;
 
   for (const testCase of config.cases) {
     const samples: Array<SampleResult> = [];
@@ -441,29 +528,33 @@ const main = Effect.gen(function* () {
             passed: false,
             reasons: [`error: ${Cause.pretty(exit.cause).slice(0, 300)}`],
             steps: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            toolCalls: 0,
+            repeatedCalls: 0,
             inputTokens: 0,
             outputTokens: 0,
             writes: [],
             error: Cause.pretty(exit.cause).slice(0, 300),
           };
       samples.push(sample);
+      totalSteps += sample.steps;
+      if (sample.error !== undefined) errors += 1;
       rows.push({
+        ...sample,
+        surface: config.surface,
         id: testCase.id,
         sample: index + 1,
-        passed: sample.passed,
-        reasons: sample.reasons,
-        steps: sample.steps,
-        inputTokens: sample.inputTokens,
-        outputTokens: sample.outputTokens,
-        writes: sample.writes,
-        ...(sample.error !== undefined ? { error: sample.error } : {}),
+        model: config.model,
+        maxSteps: config.maxSteps,
       });
       totalInput += sample.inputTokens;
       totalOutput += sample.outputTokens;
     }
     const passedSamples = samples.filter((sample) => sample.passed).length;
     // Model output varies: a case fails when half or more of its samples fail.
-    const casePassed = passedSamples * 2 >= samples.length;
+    successes += passedSamples;
+    const casePassed = passesCase(passedSamples, samples.length);
     casesPassed += casePassed ? 1 : 0;
     summaryLines.push(
       `${casePassed ? "PASS" : "FAIL"} ${testCase.id} (${passedSamples}/${samples.length} samples)`,
@@ -479,12 +570,16 @@ const main = Effect.gen(function* () {
     rows.map((row) => JSON.stringify(row)).join("\n") + "\n",
   );
   const summary = [
-    `# bot-reuse — ${config.model}`,
+    `# bot-reuse — ${config.model} (${config.surface})`,
     "",
     ...summaryLines,
     "",
     `cases passed: ${casesPassed}/${config.cases.length}`,
+    `successful attempts: ${successes}/${rows.length} (errors: ${errors})`,
+    `recorded model steps: ${totalSteps}`,
     `tokens: ${totalInput} in / ${totalOutput} out`,
+    `cache tokens: ${rows.reduce((n, r) => n + r.cacheRead, 0)} read / ${rows.reduce((n, r) => n + r.cacheWrite, 0)} written`,
+    `repeat tool calls with identical results: ${rows.reduce((n, r) => n + r.repeatedCalls, 0)}/${rows.reduce((n, r) => n + r.toolCalls, 0)}`,
   ].join("\n");
   NodeFS.writeFileSync(NodePath.join(config.out, "summary.md"), summary);
   yield* Effect.log(`Wrote ${rows.length} samples to ${config.out}.\n${summary}`);

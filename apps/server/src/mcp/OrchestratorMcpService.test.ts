@@ -4735,33 +4735,28 @@ describe("OrchestratorMcpService thread stop", () => {
           createdBy: "user",
           creationSource: "web",
         });
-        const running = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
+        // drain can publish the event before a live subscriber starts. Replay this
+        // test's stored events and match the exact thread, including the child.
+        const waitForRunning = (id: ThreadId) =>
+          orchestrator.streamStoredEvents.pipe(
+            Stream.filter(
+              ({ event }) =>
+                event.threadId === id &&
+                event.type === "provider-turn.updated" &&
+                event.payload.status === "running",
+            ),
+            Stream.runHead,
+            Effect.flatMap(Effect.fromOption),
+            Effect.orDie,
+          );
         yield* send("work", "start_immediately");
         yield* worker.drain();
-        yield* Fiber.join(running);
+        yield* waitForRunning(threadId);
         if (queued) yield* send("later", "queue_after_active");
         const before = yield* orchestrator.getThreadProjection(threadId);
         const runningRun = before.runs.find((run) => run.status === "running")!;
         assert.equal(before.runs.filter((run) => run.status === "queued").length, queued ? 1 : 0);
         // A task the thread delegated, running when the thread is stopped.
-        const childRunning = yield* orchestrator.streamDomainEvents.pipe(
-          Stream.filter(
-            (event) =>
-              event.type === "provider-turn.updated" &&
-              event.threadId !== threadId &&
-              event.payload.status === "running",
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-          Effect.forkScoped,
-        );
         yield* orchestrator.dispatch({
           type: "delegated_task.request",
           commandId: CommandId.make("delegate"),
@@ -4777,9 +4772,9 @@ describe("OrchestratorMcpService thread stop", () => {
           creationSource: "mcp",
         });
         yield* worker.drain();
-        yield* Fiber.join(childRunning);
         const childThreadId = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!
           .childThreadId!;
+        yield* waitForRunning(childThreadId);
 
         const stopped = yield* service.interruptThread(client, {
           threadId,

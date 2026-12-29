@@ -2,7 +2,7 @@
 import type { IssueDetail, IssueRef } from "@stego-dev/contracts";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "A failed issue refresh tells the reader what went wrong",

@@ -4928,6 +4928,7 @@
   "4d4fa2e9cff279f9": [["label"], " på"],
   "c3ebf54d06929c29": [["label"], " av"],
   "b1b6544a2908aef6": "Ärenden",
+  "12948b55ef592e2e": "Arbetslogg",
   "883cb1fd1467ce6f": "Användning",
   "6db1a671fe0d556c": "Datorns belastning",
   "a4656c0da1840e7b": [
@@ -5962,6 +5963,8 @@
       }
     ]
   ],
+  "d87897f5b690aada": "Arbetade med en video",
+  "93d65919912be8f8": "Försökte arbeta med en video",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10254,6 +10257,20 @@
       }
     ]
   ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Arbetade med en video",
+        "declined": "Avböjde att arbeta med en video",
+        "failed": "Kunde inte arbeta med en video",
+        "inProgress": "Arbetar med en video",
+        "other": "Arbetar med en video",
+        "stopped": "Slutade arbeta med en video"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10706,6 +10723,7 @@
   "465f0a0a3fb6f95c": "Skicka bilagor",
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
   "8fb296dd82d099c5": "Rita en bild",
+  "215d56fb6f516ab3": "Arbeta med en video",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "97c920e64027b2bd": "Lista teamets bottar",

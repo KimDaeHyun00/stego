@@ -25,6 +25,8 @@ On web and desktop, choose **+** at the left of the message box, in a thread or 
 - **Slash commands**: types `/` at the end of your message and opens the command list.
 - **Plugins**: the tools connected to this machine and which of them need attention. Opens the marketplace.
 - **Permission mode**: see [Permission modes](./permission-modes.md). For a bot it covers conversations and assigned work.
+- **Questions before work**: how much the agent asks in this conversation before it starts. See [Questions before work](./work-rules.md#questions-before-work).
+- **Work rules**: how many of your [rules](./work-rules.md) hold here. Opens them.
 
 ## Attach files
 

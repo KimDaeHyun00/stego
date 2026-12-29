@@ -20,6 +20,8 @@ import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { useMcpServerStatus } from "../marketplace/useMcpServerStatus";
 import { McpServerIcon } from "../McpServerIcon";
+import { IntentCheckSubmenu } from "../intentCheck/IntentCheckMenu";
+import type { ConversationIntentCheck } from "../intentCheck/useIntentCheck";
 import { configOf } from "../settings/toolsSettings.logic";
 import { Button } from "../ui/button";
 import {
@@ -36,6 +38,7 @@ import {
 } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
+import { WorkRulesMenuItem, type WorkRulesPlace } from "../workRules/WorkRulesMenuItem";
 import { HiddenThreadContext } from "./backgroundThread";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, useComposerMenuProps } from "./composerEventScope";
@@ -61,6 +64,8 @@ export function ComposerAddMenu({
   onAddFolder,
   onSlashCommands,
   permissions,
+  intentCheck = null,
+  workRulesPlace,
   focusEditor,
 }: {
   readonly environmentId: EnvironmentId;
@@ -69,6 +74,9 @@ export function ComposerAddMenu({
   readonly onAddFolder?: (() => void) | undefined;
   readonly onSlashCommands?: (() => void) | undefined;
   readonly permissions?: ComposerPermissions | undefined;
+  readonly intentCheck?: ConversationIntentCheck | null;
+  /** Where the message goes, which decides the rules it carries. */
+  readonly workRulesPlace?: WorkRulesPlace | undefined;
   /** For a composer that no thread's handle reaches: where the caret goes once the menu closes. */
   readonly focusEditor?: (() => void) | undefined;
 }) {
@@ -161,6 +169,10 @@ export function ComposerAddMenu({
           <PluginsMenu environmentId={environmentId} />
         ) : null}
         {permissions ? <PermissionModeMenu {...permissions} /> : null}
+        {intentCheck ? <IntentCheckSubmenu {...intentCheck} /> : null}
+        {workRulesPlace ? (
+          <WorkRulesMenuItem environmentId={environmentId} {...workRulesPlace} />
+        ) : null}
       </MenuPopup>
     </Menu>
   );

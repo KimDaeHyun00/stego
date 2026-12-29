@@ -1212,6 +1212,24 @@ it.effect("enforces provider ownership and explicit targets when a session has m
   ).pipe(Effect.provide(layer)),
 );
 
+it.effect("reports uncaught page exceptions in snapshots", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { broker, tabId } = yield* ready;
+      contexts[0]!.page.emit("pageerror", new Error("render failed"));
+      const snapshot = yield* broker.invoke<PreviewAutomationSnapshot>({
+        scope,
+        tabId,
+        operation: "snapshot",
+        input: {},
+      });
+      expect(snapshot.consoleEntries).toContainEqual(
+        expect.objectContaining({ level: "error", text: "render failed" }),
+      );
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect("drops duplicate screencast frames while still acking Chromium", () =>
   Effect.scoped(
     Effect.gen(function* () {

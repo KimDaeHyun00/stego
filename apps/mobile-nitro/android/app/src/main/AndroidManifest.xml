@@ -60,7 +60,7 @@
     </provider>
 
     <service
-      android:name="com.margelo.nitro.app.stegoplatform.T3FirebaseMessagingService"
+      android:name="com.margelo.nitro.app.stegoplatform.StegoFirebaseMessagingService"
       android:exported="false">
       <intent-filter>
         <action android:name="com.google.firebase.MESSAGING_EVENT" />
@@ -92,7 +92,7 @@
     </receiver>
 
     <receiver
-      android:name=".T3WidgetExpiryReceiver"
+      android:name=".StegoWidgetExpiryReceiver"
       android:exported="false">
       <intent-filter>
         <action android:name="android.intent.action.BOOT_COMPLETED" />

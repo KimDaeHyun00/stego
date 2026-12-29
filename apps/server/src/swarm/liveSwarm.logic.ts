@@ -8,7 +8,7 @@ import {
   type LiveSwarmPost,
   type OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import * as Predicate from "effect/Predicate";
 
 import type { StoredMember, StoredSwarm, SwarmState } from "./LiveSwarmStore.ts";
@@ -319,15 +319,30 @@ export function nextMoves(input: {
   const starting = members.filter(
     (member) => member.state === "starting" && member.heldBy === "slot",
   );
-  const busy = members.filter(
+  const occupied = members.filter(
     (member) =>
       member.handle !== LIVE_SWARM_LEAD &&
       (member.state === "working" || (member.state === "starting" && member.heldBy !== "slot")),
-  ).length;
-  let free = Math.max(0, swarm.maxWorking - busy);
+  );
+  let free = Math.max(0, swarm.maxWorking - occupied.length);
+  // A member waiting for the owner may resume without a new admission.
+  const reserved = [
+    ...occupied,
+    ...members.filter(
+      (member) => member.handle !== LIVE_SWARM_LEAD && member.state === "needs_owner",
+    ),
+  ];
+
   const take = (member: StoredMember) => {
     if (member.handle === LIVE_SWARM_LEAD) return true;
     if (free === 0) return false;
+    if (
+      reserved.some((peer) =>
+        peer.paths.some((path) => member.paths.some((owned) => pathsMeet(path, owned))),
+      )
+    )
+      return false;
+    reserved.push(member);
     free -= 1;
     return true;
   };
@@ -427,8 +442,9 @@ const plainPath = (path: string) =>
   path
     .replaceAll("\\", "/")
     .replace(/\/?[^/]*\*.*$/u, "")
-    .replace(/^\.\//u, "")
-    .replace(/\/+$/u, "")
+    .split("/")
+    .filter((segment) => segment !== "" && segment !== ".")
+    .join("/")
     .toLowerCase();
 
 /** Whether two members' files meet: the same path, or one inside the other. */

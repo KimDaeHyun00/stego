@@ -4,7 +4,7 @@ import type {
   UserInputQuestion,
 } from "@stego-dev/contracts";
 import { isWorkspaceImagePreviewPath } from "@stego-dev/shared/filePreview";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import {
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   MAX_TOOL_OUTPUT_IMAGES,

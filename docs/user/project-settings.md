@@ -2,6 +2,12 @@
 
 Stego separates **device preferences** (saved locally per browser/device, like Appearance and Confirmations) from **server settings** (stored on each environment, like Threads, Worktrees, and Source control).
 
+## Ponytail coding rules
+
+**Settings → Labs → Ponytail** is on by default for each supporting Stego environment. Stego supplies the [official Ponytail](https://github.com/DietrichGebert/ponytail) Full rules with recognized coding requests, including coding chats, bot execution and swarm member work. The rules replace Stego's basic coding advice. Task-specific guidance such as visual checks still applies.
+
+Stego builds the rules into its server. It does not install hooks, slash commands or files in your repository or other apps. Disabling the switch stops new injections. Start a new thread to discard earlier instructions. A plugin you installed separately in a provider keeps its own settings.
+
 ## Scope and inheritance
 
 Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **environment(s)** and **project** you are editing:

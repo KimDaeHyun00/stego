@@ -1035,7 +1035,7 @@ private final class BrandTitleView: UIView {
     stack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(stack)
 
-    let mark = UIImageView(image: UIImage(named: "T3Wordmark"))
+    let mark = UIImageView(image: UIImage(named: "StegoWordmark"))
     mark.tintColor = .label
     mark.contentMode = .scaleAspectFit
     mark.translatesAutoresizingMaskIntoConstraints = false

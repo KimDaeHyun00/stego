@@ -47,7 +47,7 @@ import { HTML_RENDER_TOOL_NAME } from "@stego-dev/shared/htmlRender";
 import { modelSelectionsEqual, trimMessageText } from "@stego-dev/shared/model";
 import { looksLikeInterimNarration } from "@stego-dev/shared/orchestrationV2Timeline";
 import { type SelfInvocation, selfInvocationArgs } from "@stego-dev/shared/nodeRuntime";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import {
   compactDynamicToolOutput,
   compactT3McpToolOutput,

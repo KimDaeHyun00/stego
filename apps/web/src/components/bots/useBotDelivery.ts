@@ -50,7 +50,7 @@ const LANDED_CHECK_GAP_MS = 750;
 
 export type BotMessageToSend = Pick<
   BotOutgoing,
-  "text" | "prompt" | "kind" | "attachments" | "replyToTaskId"
+  "text" | "prompt" | "kind" | "attachments" | "replyToTaskId" | "intentCheck"
 >;
 
 /** Null when a file did not make it to the server, so nothing goes out without its attachments. */
@@ -185,6 +185,7 @@ export function useBotDelivery({
         kind: message.kind,
         ...(message.replyToTaskId !== null ? { replyToTaskId: message.replyToTaskId } : {}),
         ...(uploads.value.length > 0 ? { attachments: uploads.value } : {}),
+        ...(message.intentCheck ? { intentCheck: message.intentCheck } : {}),
       },
     });
     if (result._tag === "Success") {

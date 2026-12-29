@@ -123,7 +123,7 @@ private class KeyboardInsetHostView(context: Context) : NitroViewGroup(context) 
       alpha = 0f
       visibility = View.GONE
       contentDescription = "Scroll to bottom"
-      val iconRes = context.resources.getIdentifier("ic_t3_arrow_down", "drawable", context.packageName)
+      val iconRes = context.resources.getIdentifier("ic_stego_arrow_down", "drawable", context.packageName)
       if (iconRes != 0) {
         val drawable = context.resources.getDrawable(iconRes, context.theme)?.mutate()
         drawable?.setTint(if (isDark) 0xFFFAFAFA.toInt() else 0xFF18181B.toInt())

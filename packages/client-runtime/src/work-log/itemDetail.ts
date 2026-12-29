@@ -18,7 +18,7 @@ import {
   toolOutputImageBlocks,
   toolOutputImages,
 } from "@stego-dev/shared/toolOutput";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import { replaceThreadLinks, threadLinkCandidates } from "@stego-dev/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 

@@ -159,8 +159,8 @@ is at work, everything else, what is done. No group docks at the bottom, apart f
 
 ## Windows over the page
 
-Settings, Usage and the marketplace have an address of their own but open over the page the user is
-on, with an X of their own. A screen that replaces everything leaves one X in sight, the app's.
+Settings, Usage, the work record and the marketplace have an address of their own but open over the page
+the user is on, with an X of their own. A screen that replaces everything leaves one X in sight, the app's.
 
 - [`AppRouteModal`](../../apps/web/src/components/AppRouteModal.tsx) draws the window;
   `size="medium"` is for one without its own navigation. Add its path to `appModalOf` in

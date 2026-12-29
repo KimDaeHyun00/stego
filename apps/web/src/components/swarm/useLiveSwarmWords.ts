@@ -7,7 +7,7 @@ import {
   type LiveSwarmPostKind,
   type LiveSwarmTaskState,
 } from "@stego-dev/contracts";
-import { resolveT3McpToolPresentation } from "@stego-dev/shared/t3McpToolPresentationCopy";
+import { resolveT3McpToolPresentation } from "@stego-dev/shared/stegoMcpToolPresentationCopy";
 import { part, plural, useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "~/hooks/useSettings";

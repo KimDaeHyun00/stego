@@ -528,13 +528,13 @@
       "types": "./src/orchestrationV2Timeline.ts",
       "import": "./src/orchestrationV2Timeline.ts"
     },
-    "./t3McpToolPresentation": {
-      "types": "./src/t3McpToolPresentation.ts",
-      "import": "./src/t3McpToolPresentation.ts"
+    "./stegoMcpToolPresentation": {
+      "types": "./src/stegoMcpToolPresentation.ts",
+      "import": "./src/stegoMcpToolPresentation.ts"
     },
-    "./t3McpToolPresentationCopy": {
-      "types": "./src/t3McpToolPresentationCopy.ts",
-      "import": "./src/t3McpToolPresentationCopy.ts"
+    "./stegoMcpToolPresentationCopy": {
+      "types": "./src/stegoMcpToolPresentationCopy.ts",
+      "import": "./src/stegoMcpToolPresentationCopy.ts"
     },
     "./Array": {
       "types": "./src/Array.ts",
@@ -763,6 +763,22 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./workLinks": {
+      "types": "./src/workLinks.ts",
+      "import": "./src/workLinks.ts"
+    },
+    "./workPreferences": {
+      "types": "./src/workPreferences.ts",
+      "import": "./src/workPreferences.ts"
+    },
+    "./workRules": {
+      "types": "./src/workRules.ts",
+      "import": "./src/workRules.ts"
+    },
+    "./intentCheck": {
+      "types": "./src/intentCheck.ts",
+      "import": "./src/intentCheck.ts"
     }
   },
   "scripts": {

@@ -1480,7 +1480,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +      composeFab.alpha = if (AndroidNavigationChrome.hasConnections) 1f else 0.4f
 +      composeFab.isEnabled = AndroidNavigationChrome.hasConnections
 +      composeFab.contentDescription = AndroidNavigationChrome.composeTitle
-+      val resId = context.resources.getIdentifier("ic_t3_compose", "drawable", context.packageName)
++      val resId = context.resources.getIdentifier("ic_stego_compose", "drawable", context.packageName)
 +      if (resId != 0) {
 +        composeFabIcon.setImageResource(resId)
 +        composeFabIcon.setColorFilter(palette.actionFg)
@@ -1646,7 +1646,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +      setOnClickListener { setRailExpanded(!railExpanded) }
 +    }
 +    val menuIcon = ImageView(context).apply {
-+      val resId = context.resources.getIdentifier("ic_t3_menu", "drawable", context.packageName)
++      val resId = context.resources.getIdentifier("ic_stego_menu", "drawable", context.packageName)
 +      if (resId != 0) setImageResource(resId)
 +      setColorFilter(palette.railUnselected)
 +    }
@@ -1680,7 +1680,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +        }
 +      }
 +      val icon = ImageView(context).apply {
-+        val resId = context.resources.getIdentifier("ic_t3_compose", "drawable", context.packageName)
++        val resId = context.resources.getIdentifier("ic_stego_compose", "drawable", context.packageName)
 +        if (resId != 0) setImageResource(resId)
 +        setColorFilter(palette.actionFg)
 +      }
@@ -2077,7 +2077,7 @@ index effd689d515c635b6acb4899d56199d7b12f768f..1429f07c50cb0e3f5358e4e1eefdc058
 +      }
 +      showToggle -> {
 +        val sidebarVisible = sidebarToggleState == true
-+        val iconName = if (sidebarVisible) "ic_t3_expand" else "ic_t3_sidebar_left"
++        val iconName = if (sidebarVisible) "ic_stego_expand" else "ic_stego_sidebar_left"
 +        val resId = context.resources.getIdentifier(iconName, "drawable", context.packageName)
 +        if (resId != 0) {
 +          toolbar.setNavigationIcon(resId)

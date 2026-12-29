@@ -72,7 +72,7 @@ import {
   MAX_TOOL_OUTPUT_IMAGES,
 } from "@stego-dev/shared/toolOutput";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import { pictureAccounts } from "@stego-dev/shared/usageLimits";
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import {
@@ -129,6 +129,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import * as ImageHandlers from "./toolkits/image/handlers.ts";
 import { ImageGenerateTool, ImageToolkit } from "./toolkits/image/tools.ts";
+import * as VideoHandlers from "./toolkits/video/handlers.ts";
+import { VideoRenderTool, VideoToolkit } from "./toolkits/video/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import * as SwarmHandlers from "./toolkits/swarm/handlers.ts";
@@ -620,6 +622,26 @@ const halveToFloor = (chars: number) =>
     ? Math.max(SNAPSHOT_TEXT_FLOOR_CHARS, Math.floor(chars / 2))
     : Math.floor(chars / 2);
 
+// Keep the most recent example of each failure alongside newer routine events, in time order.
+function failureIndexes(entries: ReadonlyArray<unknown>) {
+  const latest = new Map<string, number>();
+  entries.forEach((entry, index) => {
+    if (!Predicate.isReadonlyObject(entry)) return;
+    if (entry.level === "error") latest.set("console", index);
+    if (entry.failed === true) latest.set("transport", index);
+    if (typeof entry.status === "number" && entry.status >= 400) latest.set("http", index);
+  });
+  return new Set(latest.values());
+}
+
+function logTail(entries: ReadonlyArray<unknown>, count: number) {
+  if (count === 0) return [];
+  if (entries.length <= count) return entries;
+  const keep = failureIndexes(entries);
+  for (let i = entries.length - 1; i >= 0 && keep.size < count; i--) keep.add(i);
+  return entries.filter((_, index) => keep.has(index)).slice(-count);
+}
+
 const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   const omitted: Array<string> = [];
   const { accessibilityTree, ...withoutTree } = metadata;
@@ -627,11 +649,12 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   if (accessibilityTree !== undefined && ariaTree === undefined) {
     omitted.push("accessibilityTree (use preview_evaluate)");
   }
-  const tail = <A>(entries: ReadonlyArray<A>, label: string) => {
-    if (entries.length > MAX_SNAPSHOT_LOG_ENTRIES) {
-      omitted.push(`${entries.length - MAX_SNAPSHOT_LOG_ENTRIES} older ${label}`);
+  const tail = (entries: ReadonlyArray<unknown>, label: string) => {
+    const kept = logTail(entries, MAX_SNAPSHOT_LOG_ENTRIES);
+    if (entries.length > kept.length) {
+      const older = kept[0] === entries[entries.length - kept.length] ? "older " : "";
+      omitted.push(`${entries.length - kept.length} ${older}${label}`);
     }
-    const kept = entries.slice(-MAX_SNAPSHOT_LOG_ENTRIES);
     if (kept.some((entry) => hasLongString(entry, MAX_SNAPSHOT_LOG_TEXT_CHARS))) {
       omitted.push(`${label} text after ${MAX_SNAPSHOT_LOG_TEXT_CHARS} characters`);
     }
@@ -674,27 +697,34 @@ const boundSnapshotMetadata = (metadata: SnapshotMetadata) => {
   });
   let text = encodeJsonText(value());
   while (utf8Length(text) > MAX_SNAPSHOT_TEXT_BYTES) {
-    // Logs shed first, oldest first. Below the floors, the locator-bearing tree goes last.
+    // Shed routine logs first. Keep failure evidence until both text fields reach their floors.
+    const routine = shedOrder.find(
+      (candidate) => lists[candidate].length > failureIndexes(lists[candidate]).size,
+    );
     const key =
-      shedOrder.find((candidate) => lists[candidate].length > 0) ??
+      routine ??
       (visibleTextChars > SNAPSHOT_TEXT_FLOOR_CHARS
         ? "visibleText"
         : ariaTreeChars > SNAPSHOT_TEXT_FLOOR_CHARS
           ? "accessibilityTree"
-          : visibleTextChars > 0
-            ? "visibleText"
-            : ariaTreeChars > 0
-              ? "accessibilityTree"
-              : undefined);
+          : (shedOrder.find((candidate) => lists[candidate].length > 0) ??
+            (visibleTextChars > 0
+              ? "visibleText"
+              : ariaTreeChars > 0
+                ? "accessibilityTree"
+                : undefined)));
     if (key === undefined) break;
     if (key === "visibleText") {
       visibleTextChars = halveToFloor(visibleTextChars);
     } else if (key === "accessibilityTree") {
       ariaTreeChars = halveToFloor(ariaTreeChars);
     } else {
-      const keep = Math.floor(lists[key].length / 2);
+      const keep = Math.max(
+        routine ? failureIndexes(lists[key]).size : 0,
+        Math.floor(lists[key].length / 2),
+      );
       dropped[key] += lists[key].length - keep;
-      lists[key] = keep === 0 ? [] : lists[key].slice(-keep);
+      lists[key] = logTail(lists[key], keep);
     }
     text = encodeJsonText(value());
   }
@@ -982,7 +1012,8 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
 });
 
 interface ImageToolResult {
-  readonly screenshot: {
+  /** Missing when the tool answered in words, as `video_render` does with its guide. */
+  readonly screenshot?: {
     readonly mimeType: string;
     readonly data: string;
     readonly width: number;
@@ -1087,6 +1118,15 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
             onFailure: imageToolFailure(tool.name, operation, failureText),
             onSuccess: ({ encodedResult }) => {
               const { screenshot, ...rest } = encodedResult as ImageToolResult;
+              if (screenshot === undefined) {
+                return Effect.succeed(
+                  new McpSchema.CallToolResult({
+                    isError: false,
+                    structuredContent: rest,
+                    content: [{ type: "text", text: JSON.stringify(rest) }],
+                  }),
+                );
+              }
               const metadata = {
                 ...rest,
                 screenshot: {
@@ -1192,6 +1232,29 @@ const registerImageGenerate = Effect.fn("McpHttpServer.registerImageGenerate")(f
       isOrchestratorMcpFailure(error) || AiError.isAiError(error)
         ? error.message
         : "The picture could not be drawn.",
+  );
+});
+
+const registerVideoRender = Effect.fn("McpHttpServer.registerVideoRender")(function* () {
+  const htmlRender = yield* HtmlRender.HtmlRender;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const built = yield* decodeAsAdvertised(VideoToolkit);
+  yield* registerImageTool(
+    VideoRenderTool,
+    (payload) =>
+      built
+        .handle("video_render", payload)
+        .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+    (effect) =>
+      effect.pipe(
+        Effect.provideService(HtmlRender.HtmlRender, htmlRender),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      ),
+    "film",
+    (error) =>
+      isOrchestratorMcpFailure(error) || AiError.isAiError(error)
+        ? error.message
+        : "The film could not be made.",
   );
 });
 
@@ -1432,6 +1495,7 @@ const SCREENSHOT_TOOLS: ReadonlySet<string> = new Set([
   "device_screenshot",
   "html_preview",
   "image_generate",
+  "video_render",
 ]);
 
 /** A screenshot tool's images and details, in the shape an MCP result takes on a tool item. */
@@ -1731,6 +1795,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
+  imageToolRegistration(registerVideoRender(), VideoHandlers.layer),
 ).pipe(Layer.provide(HtmlRender.layer));
 
 const layerImageToolkit = imageToolRegistration(registerImageGenerate(), ImageHandlers.layer).pipe(

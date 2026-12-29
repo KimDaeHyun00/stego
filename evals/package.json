@@ -24,6 +24,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.8",
+    "@babel/types": "7.29.8",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
     "vite-plus": "catalog:"

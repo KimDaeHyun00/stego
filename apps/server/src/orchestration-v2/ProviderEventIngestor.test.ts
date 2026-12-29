@@ -1266,9 +1266,18 @@ layer("ProviderEventIngestorV2", (it) => {
 
   it.effect.each([
     // A steer ended the run after its first words and started it again.
-    { replies: ["First the picture.", "The page is ready."], shown: true },
-    { replies: ["Here it is.\n\n![](<C:/shop/hero.png>)"], shown: false },
-  ])("ends a run with the pictures it drew unless its answer shows one ($shown)", (given) =>
+    {
+      name: "picture",
+      films: [],
+      replies: ["First the picture.", "It is ready."],
+      added: ["b.png"],
+    },
+    { name: "own picture", films: [], replies: ["![](<C:/shop/hero.png>)"], added: [] },
+    // The picture was drawn for the films.
+    { name: "films", films: ["c.mp4", "d.mp4"], replies: ["Done."], added: ["c.mp4", "d.mp4"] },
+    { name: "poster", films: ["c.mp4"], replies: ["![](<C:/shop/hero.png>)"], added: ["c.mp4"] },
+    { name: "copied film", films: ["c.mp4"], replies: ["![](<C:/shop/film.mp4>)"], added: [] },
+  ])("ends a run with what it drew or filmed unless its answer shows it ($name)", (given) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
       const eventSink = yield* EventSink.EventSinkV2;
@@ -1281,9 +1290,9 @@ layer("ProviderEventIngestorV2", (it) => {
         providerInstanceId: modelSelection.instanceId,
         threadId,
       });
-      const runId = RunId.make(`run:pictures-${given.shown}`);
+      const runId = RunId.make(`run:pictures-${given.name}`);
       const item = (id: string, ordinal: number) => ({
-        id: TurnItemId.make(`turn-item:${id}-${given.shown}`),
+        id: TurnItemId.make(`turn-item:${id}-${given.name}`),
         threadId,
         runId,
         nodeId: null,
@@ -1308,11 +1317,27 @@ layer("ProviderEventIngestorV2", (it) => {
             type: "dynamic_tool",
             toolName: "mcp__stego__image_generate",
             input: {},
-            output: { structuredContent: { id: "mcp-a-b", path: "/data/attachments/mcp-a-b.png" } },
+            output: { structuredContent: { id: "b", path: "/data/attachments/b.png" } },
           },
         },
+        // A preview answers without a file.
+        ...["", ...given.films].map((film, index): ProviderAdapter.ProviderAdapterV2Event => ({
+          type: "turn_item.updated",
+          driver: CODEX_DRIVER,
+          turnItem: {
+            ...item(`filming-${index}`, 2 + index),
+            type: "dynamic_tool",
+            toolName: "mcp__stego__video_render",
+            input: {},
+            output: {
+              structuredContent: film
+                ? { id: film, path: `/data/attachments/${film}` }
+                : { message: "Fix the page." },
+            },
+          },
+        })),
         ...given.replies.flatMap((text, index): ProviderAdapter.ProviderAdapterV2Event[] => {
-          const messageId = MessageId.make(`message:pictures-${given.shown}-${index}`);
+          const messageId = MessageId.make(`message:pictures-${given.name}-${index}`);
           return [
             {
               type: "message.updated",
@@ -1336,7 +1361,7 @@ layer("ProviderEventIngestorV2", (it) => {
               type: "turn_item.updated",
               driver: CODEX_DRIVER,
               turnItem: {
-                ...item(`answer-${index}`, 2 + index),
+                ...item(`answer-${index}`, 5 + index),
                 type: "assistant_message",
                 messageId,
                 text,
@@ -1347,7 +1372,7 @@ layer("ProviderEventIngestorV2", (it) => {
               type: "turn.terminal",
               driver: CODEX_DRIVER,
               providerThreadId: ProviderThreadId.make("provider-thread:pictures"),
-              providerTurnId: ProviderTurnId.make(`provider-turn:pictures-${given.shown}-${index}`),
+              providerTurnId: ProviderTurnId.make(`provider-turn:pictures-${given.name}-${index}`),
               runOrdinal: 1,
               status: index < given.replies.length - 1 ? "interrupted" : "completed",
               failure: null,
@@ -1371,7 +1396,7 @@ layer("ProviderEventIngestorV2", (it) => {
         "turnItems",
       ]);
       const expected = given.replies.map((text) =>
-        given.shown ? `${text}\n\n![](</data/attachments/mcp-a-b.png>)` : text,
+        [text, ...given.added.map((file) => `![](</data/attachments/${file}>)`)].join("\n\n"),
       );
       for (const records of [messages, turnItems]) {
         assert.deepEqual(

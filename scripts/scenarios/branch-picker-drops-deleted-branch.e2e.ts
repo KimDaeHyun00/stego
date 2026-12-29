@@ -2,7 +2,7 @@
 import { expect } from "e2e";
 
 import { run } from "./shell.ts";
-import { runPromise, test, WEB } from "./t3.ts";
+import { runPromise, test, WEB } from "./stego.ts";
 
 test(
   "Reopening the branch picker drops a branch deleted outside Stego",

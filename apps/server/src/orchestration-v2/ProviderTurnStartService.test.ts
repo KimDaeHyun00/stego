@@ -27,6 +27,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   OrchestrationV2DomainEvent,
+  type ServerProvider,
 } from "@stego-dev/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -54,9 +55,11 @@ import {
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
+import { developmentContextParts } from "../developmentGuidance.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { withInlineContext } from "./ContextHandoffDelivery.ts";
@@ -81,6 +84,7 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
@@ -186,6 +190,7 @@ function startWithMissingWorktree(
         }),
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({}),
         Layer.mock(EventSink.EventSinkV2)({ writeIfRunCurrent }),
+        Layer.mock(AppliedWorkRules.AppliedWorkRules)({}),
         IdAllocator.layer,
         Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
         FileSystem.layerNoop({
@@ -539,6 +544,8 @@ function makeLocalCommandHarness(input: {
    * The provider must receive the input, never the bare visible text.
    */
   readonly botInput?: string;
+  /** What the user's work rules add to this turn. */
+  readonly workNote?: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -1441,6 +1448,9 @@ function makeLocalCommandHarness(input: {
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
+  const workNoteFor = vi.fn<AppliedWorkRules.AppliedWorkRules["Service"]["noteFor"]>(() =>
+    Effect.succeed(input.workNote),
+  );
   const layerBotTaskInputs =
     input.botTaskInputStoreOverride !== undefined
       ? Layer.succeed(BotTaskInputs.BotTaskInputStore, input.botTaskInputStoreOverride)
@@ -1554,6 +1564,7 @@ function makeLocalCommandHarness(input: {
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
         }),
+        Layer.mock(AppliedWorkRules.AppliedWorkRules)({ noteFor: workNoteFor }),
       ),
     ),
   );
@@ -1570,6 +1581,7 @@ function makeLocalCommandHarness(input: {
       projection = next;
     },
     resolveRuntimePolicy,
+    workNoteFor,
     createWorktree,
     updateWorktreeSubmodules,
     markSetupPending,
@@ -1586,6 +1598,8 @@ function makeLocalCommandHarness(input: {
     events,
     oldInstanceId,
     newInstanceId,
+    threadId,
+    runId,
     attemptId,
     projection: () => projection,
     start: Effect.gen(function* () {
@@ -2245,6 +2259,38 @@ effectIt.effect.each([
   }),
 );
 
+effectIt.effect("sends development guidance once, with skills the agent can load", () =>
+  Effect.gen(function* () {
+    const text = "대시보드 화면을 만들어줘";
+    const harness = makeLocalCommandHarness({ text, sideChat: { contextRun: "delivered" } });
+    const skill = { path: "/skills/x", enabled: true };
+    const registry = ProviderRegistryMock.layer([
+      {
+        instanceId: ProviderInstanceId.make("codex-personal"),
+        skills: [
+          { ...skill, name: "frontend-design", enabled: false },
+          { ...skill, name: "ui-ux-pro-max", userInvocationOnly: true },
+          { ...skill, name: "web:responsive-design" },
+        ],
+      } as unknown as ServerProvider,
+    ]);
+    yield* Effect.gen(function* () {
+      const service = yield* ProviderTurnStart.ProviderTurnStartServiceV2;
+      const beforeStart = harness.projection();
+      yield* service.start({ threadId: harness.threadId, runId: harness.runId });
+      harness.setProjection(beforeStart);
+      yield* service.start({ threadId: harness.threadId, runId: harness.runId });
+    }).pipe(Effect.provide(harness.layer.pipe(Layer.provide(registry))));
+    const [first, second] = harness.startTurn.mock.calls.map(([turn]) => turn);
+    const guidance = first!.message.text.slice(0, first!.inlineContextLength);
+    expect(guidance).toContain("Use the existing design system.");
+    expect(guidance).toContain("web:responsive-design");
+    expect(guidance).not.toMatch(/frontend-design|ui-ux-pro-max/);
+    expect(first!.message.text.slice(first!.inlineContextLength)).toBe(text);
+    expect(second!.message.text).toBe(text);
+  }),
+);
+
 effectIt.effect("sends new steering text when restarting a manual continuation", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
@@ -2272,6 +2318,29 @@ effectIt.effect("sends the stored bot input instead of the visible message text"
     });
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("RENDERED_BOT_OPERATING_INPUT");
+  }),
+);
+
+effectIt.effect.each([
+  { input: {}, sent: "Fix the login page\n\nRULES" },
+  // The dispatcher wrote the rules into this one already.
+  { input: { botInput: "RENDERED" }, sent: "RENDERED" },
+])("sends the user's work rules once, and never shows them: $sent", ({ input, sent }) =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Fix the login page",
+      workNote: "RULES",
+      steeringRestart: true,
+      sideChat: { contextRun: "delivered" },
+      ...input,
+    });
+    yield* harness.start;
+    const guidance = developmentContextParts("Fix the login page").join("\n");
+    const expected = input.botInput
+      ? sent
+      : withInlineContext(`<development_guidance>\n${guidance}\n</development_guidance>`, sent);
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(expected);
+    expect(harness.projection().messages.at(-1)?.text).toBe("Fix the login page");
   }),
 );
 

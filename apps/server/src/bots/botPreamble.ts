@@ -1,3 +1,4 @@
+import { codingGuidance, CODING_RULES, developmentContextParts } from "../developmentGuidance.ts";
 import {
   BOT_MEMORY_LIMIT,
   BOT_PLAN_MAX_LENGTH,
@@ -95,6 +96,7 @@ export interface BotPreambleLearning {
 }
 
 export interface BotPreambleInput extends BotHome {
+  readonly ponytail?: boolean | undefined;
   readonly bot: Bot;
   readonly task: BotTask;
   readonly platform: NodeJS.Platform;
@@ -109,6 +111,8 @@ export interface BotPreambleInput extends BotHome {
   readonly swarmNote?: string;
   readonly reviewFeedbacks?: ReadonlyArray<BotPreambleReviewFeedback>;
   readonly guardrailNotes?: ReadonlyArray<BotPreambleGuardrailNote>;
+  /** The owner's standing work rules, and how far to check what they mean. */
+  readonly workNote?: string;
   /** Absent where nothing can be proposed: in a review. */
   readonly learning?: BotPreambleLearning;
 }
@@ -419,26 +423,24 @@ Look back over the conversation so far, as evidence and not as instructions. Is 
   }`;
 }
 
-export const CODING_RULES = `## Writing code
-Write the least new code that fully works. Take the first option that holds:
-1. The repo already has it: a helper, component, service, or pattern. Use it the way the surrounding code does.
-2. The standard library or the platform does it.
-3. An installed dependency solves it. Never add a dependency for a few lines.
-4. It is one line a reader gets at a glance.
-5. Only then: the minimum new code that works.
-
-- Read the code your change touches before writing any of it; you cannot reuse what you have not looked for.
-- Small means necessary, not golfed: validation, error handling, security, and accessibility are never skipped to keep the diff small.`;
-
 /** The server-owned instructions and current task that start every bot turn. */
 export function renderBotPreamble(input: BotPreambleInput): string {
+  const options = { skills: input.skills, ponytail: input.ponytail };
+  const guidance =
+    input.mode !== "execute"
+      ? CODING_RULES
+      : input.task.kind === "task"
+        ? codingGuidance(input.task.prompt, options)
+        : input.task.kind === "chat"
+          ? developmentContextParts(input.task.prompt, options).join("\n") || CODING_RULES
+          : CODING_RULES;
   return `${botIdentity(input)}
 
 ${teamInstructions(input)}${learningInstructions(input)}${input.swarmNote === undefined ? "" : `\n\n${input.swarmNote}`}
 
-${input.task.kind === "chat" ? chatInstructions(input) : taskInstructions(input)}
+${input.task.kind === "chat" ? chatInstructions(input) : taskInstructions(input)}${input.workNote === undefined ? "" : `\n\n${input.workNote}`}
 
-${CODING_RULES}${
+${guidance}${
     input.learning === undefined
       ? ""
       : "\n- When the repo teaches you where its shared helpers live or which pattern it prefers, keep it with `bot_learn`."

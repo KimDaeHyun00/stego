@@ -87,6 +87,7 @@ import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@stego-dev/pr
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
+import { VideoToolkit } from "../../mcp/toolkits/video/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
 import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
@@ -646,6 +647,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ...Object.values(ThemeToolkit.tools),
       ...Object.values(PreviewControlsToolkit.tools),
       ...Object.values(HtmlToolkit.tools),
+      ...Object.values(VideoToolkit.tools),
       ...Object.values(MessageToolkit.tools),
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
@@ -14437,7 +14439,18 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       yield* TestClock.adjust("50 seconds");
       yield* yieldTicks(50);
       assert.lengthOf(harness.terminalEvents(), 0);
-      yield* TestClock.adjust("1 minute");
+      // Repeated quota telemetry must not extend the original hold indefinitely.
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt },
+          uuid: "00000000-0000-4000-8000-000000000798",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* TestClock.adjust("30 seconds");
+      yield* yieldTicks(50);
+      assert.lengthOf(harness.terminalEvents(), 1);
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert(terminal?.status === "failed");
       assert.equal(terminal.failure.class, "usage_limit");

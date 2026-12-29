@@ -46,6 +46,7 @@ import {
   parseAutoCompactWindowValue,
   ProviderOptionSelections,
 } from "./model.ts";
+import { DEFAULT_INTENT_CHECK_MODE, IntentCheckMode } from "./intentCheck.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
@@ -1526,6 +1527,9 @@ export const ServerSettings = Schema.Struct({
   responseStreamingMode: ResponseStreamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
   ),
+  /** Agents look at the pages they change in a background preview tab without being asked. */
+  ponytail: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  visualChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   agentFeedback: Schema.Struct({
     mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
@@ -1620,6 +1624,12 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Agents may draw pictures on the user's ChatGPT and Google logins (`image_generate`). */
   imageGenerationEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** What happens with an unclear request in a conversation that picks no check of its own. */
+  intentCheckMode: IntentCheckMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTENT_CHECK_MODE)),
+  ),
+  /** Offer to remember standing instructions the user writes in a conversation. */
+  workRuleSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2309,6 +2319,8 @@ export const ServerSettingsPatch = Schema.Struct({
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
+  ponytail: Schema.optionalKey(Schema.Boolean),
+  visualChecks: Schema.optionalKey(Schema.Boolean),
   agentFeedback: Schema.optionalKey(Schema.Struct({ mode: AgentFeedbackMode })),
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   continueThreadsAfterServerUpdate: Schema.optionalKey(Schema.Boolean),
@@ -2374,6 +2386,8 @@ export const ServerSettingsPatch = Schema.Struct({
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   fallbackToAvailableAccounts: Schema.optionalKey(Schema.Boolean),
   imageGenerationEnabled: Schema.optionalKey(Schema.Boolean),
+  intentCheckMode: Schema.optionalKey(IntentCheckMode),
+  workRuleSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),

@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["StegoPreviewTunnelModule"] },
+  "android": { "modules": ["expo.modules.stegopreviewtunnel.StegoPreviewTunnelModule"] }
+}

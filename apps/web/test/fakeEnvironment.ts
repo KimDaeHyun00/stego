@@ -33,6 +33,7 @@ import {
   type OrchestrationV2TurnItem,
   type TerminalMetadataStreamEvent,
   type ResolvedKeybindingsConfig,
+  type WorkRulesSnapshot,
 } from "@stego-dev/contracts";
 import type {
   ConnectionAttemptError,
@@ -113,11 +114,12 @@ const makeServerConfig = (
   supportsIssues = false,
   settings: Record<string, unknown> = {},
   scratchWorkspaceRoot?: string,
+  capabilities: Record<string, unknown> = {},
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: { ...descriptor.capabilities, issues: supportsIssues, ...capabilities },
     },
     auth,
     cwd: "/workspace/render",
@@ -450,6 +452,9 @@ const subscribeConfig = () =>
     };
   });
 let vcsStatusSubscriber: Queue.Queue<VcsStatusStreamEvent> | null = null;
+const NO_WORK_RULES: WorkRulesSnapshot = { rules: [], suggestions: [], declined: [] };
+let workRules = NO_WORK_RULES;
+const workRulesSubscribers = new Set<Queue.Queue<WorkRulesSnapshot>>();
 
 const subscribe = <A>(first: ReadonlyArray<A>, register?: (queue: Queue.Queue<A>) => () => void) =>
   Stream.unwrap(
@@ -546,6 +551,13 @@ const handlers: Record<string, (input: never) => unknown> = {
       };
     }),
   [WS_METHODS.subscribeServerConfig]: subscribeConfig,
+  [WS_METHODS.workRulesSubscribe]: () =>
+    subscribe([workRules], (queue) => {
+      workRulesSubscribers.add(queue);
+      return () => {
+        workRulesSubscribers.delete(queue);
+      };
+    }),
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
@@ -620,6 +632,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly capabilities?: Record<string, unknown>;
   },
 ): Disposable {
   threads = fixtures;
@@ -629,6 +642,7 @@ export function installFakeEnvironment(
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
       options?.scratchWorkspaceRoot,
+      options?.capabilities,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };
@@ -673,8 +687,15 @@ export function installFakeEnvironment(
       holdCommand = () => false;
       pendingDispatches = [];
       publishSnapshots();
+      showWorkRules({});
     },
   };
+}
+
+/** Shows the app these work rules and no others, also where an earlier test had it subscribe. */
+export function showWorkRules(shown: Partial<WorkRulesSnapshot>): void {
+  workRules = { ...NO_WORK_RULES, ...shown };
+  for (const subscriber of workRulesSubscribers) Queue.offerUnsafe(subscriber, workRules);
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */
