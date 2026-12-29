@@ -55,6 +55,7 @@ import {
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.testkit.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
+import { developmentContextParts } from "../developmentGuidance.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
@@ -2334,7 +2335,11 @@ effectIt.effect.each([
       ...input,
     });
     yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(sent);
+    const guidance = developmentContextParts("Fix the login page").join("\n");
+    const expected = input.botInput
+      ? sent
+      : withInlineContext(`<development_guidance>\n${guidance}\n</development_guidance>`, sent);
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(expected);
     expect(harness.projection().messages.at(-1)?.text).toBe("Fix the login page");
   }),
 );

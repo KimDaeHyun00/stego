@@ -483,6 +483,8 @@ export function layerWithRegistry<Error>(
     ),
   );
   const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
+    // Recorded provider frames require the original prompt without local coding plugins.
+    Layer.provide(Layer.succeed(ProviderTurnStartService.DevelopmentGuidance, () => [])),
     Layer.provide(
       Layer.mergeAll(
         layerContextHandoffServiceProvided,

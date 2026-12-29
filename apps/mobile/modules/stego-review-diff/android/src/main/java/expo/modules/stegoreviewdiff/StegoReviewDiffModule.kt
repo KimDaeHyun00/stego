@@ -34,8 +34,8 @@ class StegoReviewDiffModule : Module() {
       Prop("selectedRowIdsJson") { view: StegoReviewDiffView, selectedRowIdsJson: String ->
         view.setSelectedRowIdsJson(selectedRowIdsJson)
       }
-      Prop("collapsedCommentIdsJson") { view: StegoReviewDiffView, collapsedCommentIdsJson: String ->
-        view.setCollapsedCommentIdsJson(collapsedCommentIdsJson)
+      Prop("collapsedCommentIdsJson") { view: StegoReviewDiffView, idsJson: String ->
+        view.setCollapsedCommentIdsJson(idsJson)
       }
       Prop("appearanceScheme") { view: StegoReviewDiffView, appearanceScheme: String ->
         view.setAppearanceScheme(appearanceScheme)
@@ -66,15 +66,15 @@ class StegoReviewDiffModule : Module() {
 
       Events(REVIEW_DIFF_EVENTS)
 
-      AsyncFunction("scrollToFile") { view: StegoReviewDiffView, fileId: String, animated: Boolean ->
-        view.scrollToFile(fileId, animated)
+      AsyncFunction("scrollToFile") { view: StegoReviewDiffView, id: String, animated: Boolean ->
+        view.scrollToFile(id, animated)
       }
       AsyncFunction("scrollToTop") { view: StegoReviewDiffView, animated: Boolean ->
         view.scrollToTop(animated)
       }
-      AsyncFunction("setRowsJson") { view: StegoReviewDiffView, rowsJson: String, resetKey: String ->
+      AsyncFunction("setRowsJson") { view: StegoReviewDiffView, json: String, resetKey: String ->
         view.setContentResetKey(resetKey)
-        view.setRowsJson(rowsJson)
+        view.setRowsJson(json)
       }
       AsyncFunction("setTokensJson") { view: StegoReviewDiffView, tokensJson: String ->
         view.setTokensJson(tokensJson)

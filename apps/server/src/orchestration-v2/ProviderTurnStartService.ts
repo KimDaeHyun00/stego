@@ -405,6 +405,11 @@ export class ProviderTurnStartServiceV2 extends Context.Service<
   ProviderTurnStartServiceV2Shape
 >()("stego/orchestration-v2/ProviderTurnStartService/ProviderTurnStartServiceV2") {}
 
+export const DevelopmentGuidance = Context.Reference<typeof developmentContextParts>(
+  "stego/orchestration-v2/ProviderTurnStartService/DevelopmentGuidance",
+  { defaultValue: () => developmentContextParts },
+);
+
 export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   never,
@@ -454,6 +459,7 @@ export const layer: Layer.Layer<
     const workRules = yield* AppliedWorkRules.AppliedWorkRules;
     const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const guidanceFor = yield* DevelopmentGuidance;
     const guidanceLedger = makeGuidanceLedger();
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
@@ -2756,7 +2762,7 @@ export const layer: Layer.Layer<
         run.outputSchema === undefined;
       const guidance = !wantsGuidance
         ? []
-        : developmentContextParts(providerMessage.text, {
+        : guidanceFor(providerMessage.text, {
             ...(yield* serverSettings.getSettings.pipe(
               Effect.map(({ ponytail, visualChecks }) => ({
                 ponytail,
