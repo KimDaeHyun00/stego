@@ -129,6 +129,7 @@ export function BotSettingsSheet({
   initialRoutineId,
   initialRoutineIdea,
   initialFile,
+  startsOnName = false,
   open,
   onClose,
   animationDurationMs,
@@ -140,6 +141,8 @@ export function BotSettingsSheet({
   readonly initialRoutineIdea?: BotRoutineIdea | undefined;
   /** Opens on what the bot keeps in this file. */
   readonly initialFile?: BotFileKey | undefined;
+  /** Opens with the name ready to be typed over. */
+  readonly startsOnName?: boolean;
   readonly open: boolean;
   readonly onClose: () => void;
   readonly animationDurationMs: number;
@@ -185,6 +188,8 @@ export function BotSettingsSheet({
   );
   const [routineIdea, setRoutineIdea] = useState(initialRoutineIdea);
   const closePendingRef = useRef(false);
+  // The address drops the request before the sheet has mounted its fields.
+  const [nameFirst] = useState(startsOnName);
 
   const purpose = bot.purpose === DEFAULT_BOT_PURPOSE ? "" : bot.purpose;
   const [nameDraft, setNameDraft] = useSavedDraft(bot.name);
@@ -381,6 +386,8 @@ export function BotSettingsSheet({
           bot={bot}
           name={nameDraft}
           purpose={purposeDraft}
+          savedPurpose={purpose}
+          focusName={nameFirst && direction === undefined}
           editable={editable}
           savingAvatar={saving === "avatar"}
           onNameChange={setNameDraft}

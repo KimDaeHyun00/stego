@@ -4386,6 +4386,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(cwd, ["commit", "-m", "add source file"]);
         yield* git(cwd, ["config", "core.splitIndex", "true"]);
         yield* git(cwd, ["config", "splitIndex.sharedIndexExpire", "now"]);
+        // Zero makes every index write that may split write a new shared index.
+        yield* git(cwd, ["config", "splitIndex.maxPercentChange", "0"]);
         yield* git(cwd, ["update-index", "--split-index"]);
         const indexPath = yield* git(cwd, ["rev-parse", "--git-path", "index"]);
         const indexHashBefore = yield* git(cwd, ["hash-object", indexPath]);
@@ -4396,6 +4398,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const sharedIndexesBefore = (yield* fileSystem.readDirectory(gitDir))
           .filter((entry) => entry.startsWith("sharedindex."))
           .sort();
+        assert.isNotEmpty(sharedIndexesBefore);
         yield* fileSystem.rename(
           pathService.join(cwd, "before.ts"),
           pathService.join(cwd, "after.ts"),
@@ -4845,6 +4848,47 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           oldContents: "# test\n",
           newContents: "",
         });
+      }),
+    );
+
+    it.effect("looks up the repository root only when expansion reads the working tree", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        yield* writeTextFile(cwd, "README.md", "# second\n");
+        yield* git(cwd, ["commit", "-am", "second"]);
+        const [headRef, baseRef] = yield* Effect.all([
+          git(cwd, ["rev-parse", "HEAD"]),
+          git(cwd, ["rev-parse", "HEAD^"]),
+        ]);
+        const rootLookups: string[] = [];
+        const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make((command) => {
+              if (
+                ChildProcess.isStandardCommand(command) &&
+                command.args.includes("--show-toplevel")
+              )
+                rootLookups.push(command.command);
+              return realSpawner.spawn(command);
+            }),
+          ),
+          Effect.provide(layerServerConfig),
+        );
+
+        const commit = yield* driver.getReviewDiffFileContents(
+          makeReviewDiffFileContentsInput(cwd, { sourceKind: "commit", baseRef, headRef }),
+        );
+        assert.deepStrictEqual(commit, { oldContents: "# test\n", newContents: "# second\n" });
+        yield* driver.getReviewDiffFileContents(
+          makeReviewDiffFileContentsInput(cwd, { changeType: "deleted" }),
+        );
+        assert.lengthOf(rootLookups, 0);
+
+        yield* driver.getReviewDiffFileContents(makeReviewDiffFileContentsInput(cwd));
+        assert.lengthOf(rootLookups, 1);
       }),
     );
 

@@ -2,7 +2,7 @@
 import { expect } from "e2e";
 import JSZip from "jszip";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "Save appearing in the document toolbar keeps the filename visible",

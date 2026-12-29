@@ -1,7 +1,7 @@
 name: PR Vouch
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   issue_comment:
     types: [created]
@@ -20,7 +20,7 @@ permissions:
 # Other comments and pushes get a unique group so they never cancel a PR's run.
 concurrency:
   group: >-
-    ${{ (github.event_name == 'pull_request_target' ||
+    ${{ (github.event_name == 'pull_request' ||
       (github.event_name == 'issue_comment' && contains(github.event.comment.body, '/recheck-vouch')))
       && format('pr-vouch-run-{0}', github.event.pull_request.number || github.event.issue.number)
       || format('pr-vouch-run-{0}', github.run_id) }}
@@ -43,7 +43,7 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
-            if (context.eventName === "pull_request_target") {
+            if (context.eventName === "pull_request") {
               const pr = context.payload.pull_request;
               core.setOutput("targets", JSON.stringify([{ number: pr.number, user: pr.user.login }]));
               return;
@@ -100,6 +100,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Sync PR labels
+        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           PR_NUMBER: ${{ matrix.target.number }}

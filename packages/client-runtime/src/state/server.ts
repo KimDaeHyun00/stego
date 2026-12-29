@@ -1265,6 +1265,11 @@ const botRevisionAtom = Atom.family((_environmentId: EnvironmentId) =>
 const bumpBotRevision = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
   Effect.sync(() => registry.update(botRevisionAtom(environmentId), (count) => count + 1));
 
+/** Bumped after a link is renamed or hidden, for the lists that show it. */
+const workLinksRevisionAtom = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make(0).pipe(Atom.keepAlive),
+);
+
 export function createServerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
     EnvironmentRegistry.EnvironmentRegistry | Persistence.EnvironmentCacheStore | R,
@@ -2142,12 +2147,11 @@ export function createServerEnvironmentAtoms<R, E>(
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),
-    /** The same snapshot, refreshed while a thread's details card shows machine load. */
+    /** The same snapshot, refreshed while the sidebar or a thread's details card shows machine load. */
     liveHostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:live-host-resources",
-      idleTtlMs: 0,
-      staleTimeMs: 15_000,
-      refreshIntervalMs: 15_000,
+      staleTimeMs: 5_000,
+      refreshIntervalMs: 5_000,
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),
@@ -2849,6 +2853,47 @@ export function createServerEnvironmentAtoms<R, E>(
     runBotLookAroundNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:run-look-around-now",
       tag: WS_METHODS.botsLookAroundRunNow,
+    }),
+    workLog: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:work-log",
+      tag: WS_METHODS.workLogSubscribe,
+    }),
+    workLinks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:work-links",
+      tag: WS_METHODS.workLinksList,
+      refreshTrigger: ({ environmentId }) => workLinksRevisionAtom(environmentId),
+    }),
+    updateWorkLink: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:work-links:update",
+      tag: WS_METHODS.workLinksUpdate,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() =>
+          registry.update(workLinksRevisionAtom(environmentId), (count) => count + 1),
+        ),
+    }),
+    workRules: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:work-rules",
+      tag: WS_METHODS.workRulesSubscribe,
+    }),
+    decideWorkRule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:work-rules:decide",
+      tag: WS_METHODS.workRulesDecide,
+    }),
+    createWorkRule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:work-rules:create",
+      tag: WS_METHODS.workRulesCreate,
+    }),
+    updateWorkRule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:work-rules:update",
+      tag: WS_METHODS.workRulesUpdate,
+    }),
+    deleteWorkRule: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:work-rules:delete",
+      tag: WS_METHODS.workRulesDelete,
+    }),
+    askAboutWorkRuleAgain: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:work-rules:ask-again",
+      tag: WS_METHODS.workRulesAskAgain,
     }),
   };
 }

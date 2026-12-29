@@ -273,7 +273,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       settingKeys={["fallbackModelSelection"]}
       mixed={mixedFallback}
       {...searchableSetting("fallback-model")}
-      description={gt`Used for new threads when the default model's provider is out of usage.`}
+      description={gt`Used when a provider is out of usage: for new threads, and for work that goes on with another account.`}
       resetAction={
         mixedFallback || settings.fallbackModelSelection !== null ? (
           <SettingResetButton

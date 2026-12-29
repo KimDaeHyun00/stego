@@ -2,7 +2,7 @@
 import type { IssueDetail, IssueRef } from "@stego-dev/contracts";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "A refused issue comment shows the tracker's reason without the operation prefix",

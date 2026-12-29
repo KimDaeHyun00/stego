@@ -108,6 +108,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 :root {
   --app-scrollbar-width: 6px;
+  /* What stays empty of that width beside the thumb, and of the track at its lower end. */
+  --app-scrollbar-edge: 0px;
+  --app-scrollbar-end: 0px;
   --appearance-contrast-base: 100%;
   --appearance-contrast-boost: 0%;
   --appearance-contrast-border-boost: 0%;
@@ -2108,6 +2111,15 @@ html[data-theme-id] [data-app-sidebar] {
   }
 }
 
+/* The palette's muted inks are made for the page. A tinted row of the sidebar needs darker ones. */
+html[data-theme-id="light"] {
+  --sidebar-contrast-boost: min(100%, var(--appearance-contrast-boost) + 8%);
+}
+
+html[data-theme-id="light"] [data-app-sidebar] {
+  --appearance-contrast-boost: var(--sidebar-contrast-boost);
+}
+
 /* T3 Chat's panel divider is deliberately pink, and its resize affordance
    keeps that color while hovered. Do not neutralize this branded edge. */
 html[data-theme-id="t3-chat"] [data-app-sidebar] {
@@ -2363,11 +2375,22 @@ body {
   overflow-y: hidden;
   overscroll-behavior-y: none;
   padding-top: max(env(safe-area-inset-top), 0px);
-  padding-right: var(--desktop-window-right-resize-inset);
 }
 
 .electron-windows {
   --desktop-window-right-resize-inset: 6px;
+}
+
+/* Windows takes the outermost pixels of the window for resizing. The page runs on under them; only a
+   scrollbar there has to stay clear. (T3 Code keeps the whole page clear, which leaves a strip.) */
+:is(
+  [data-preview-panel-mode="inline"],
+  [data-bot-work-panel],
+  [data-slot="sidebar-inset"]:not(:has([data-preview-panel-mode="inline"], [data-bot-work-panel]))
+) {
+  --app-scrollbar-edge: var(--desktop-window-right-resize-inset);
+  --app-scrollbar-width: calc(6px + var(--app-scrollbar-edge));
+  --workspace-page-gutter: calc(var(--workspace-gutter) - var(--app-scrollbar-width));
 }
 
 /* App-chrome grain. Baked into each surface's own background (behind
@@ -2477,15 +2500,22 @@ code {
 
 :where(:not(iframe))::-webkit-scrollbar-track {
   background: transparent;
+  margin-bottom: var(--app-scrollbar-end);
 }
 
 :where(:not(iframe))::-webkit-scrollbar-thumb {
-  background: var(--app-scrollbar-thumb);
+  background: var(--app-scrollbar-thumb) padding-box;
   border-radius: 3px;
 }
 
+:where(:not(iframe))::-webkit-scrollbar-thumb:vertical {
+  border-right: var(--app-scrollbar-edge) solid transparent;
+  border-radius: 3px calc(3px + var(--app-scrollbar-edge)) calc(3px + var(--app-scrollbar-edge))
+    3px / 3px;
+}
+
 :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
-  background: var(--app-scrollbar-thumb-hover);
+  background-color: var(--app-scrollbar-thumb-hover);
 }
 
 /* Chat markdown rendering */
@@ -3368,54 +3398,59 @@ code {
   outline: none;
 }
 
-/* The glass workspace. The window is one sheet with a little light in it. The rail and the sidebar
-   lie straight on that sheet; every pane floats above it as a translucent card with a gap around.
-   Nothing here blurs, apart from what slides over content on a phone: the light behind a pane is
-   smooth already, so a blur would cost frames and change nothing. */
+/* The glass workspace. The window is one sheet with light in it. The rail lies straight on that
+   sheet; the sidebar and every pane float above it as translucent cards with a gap around. Nothing
+   here blurs, apart from what slides over content on a phone: the light behind a pane is smooth
+   already, so a blur would cost frames and change nothing. */
 html[data-stego-frosted="true"] {
   --pane-gap: 0.375rem;
   --pane-inset: calc(var(--pane-gap) + 1px);
   --pane-radius: 0.875rem;
-  --pane-fill: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  --pane-drop: 0 1px 2px rgb(23 44 76 / 6%), 0 16px 40px -28px rgb(23 44 76 / 30%);
+  /* With less of its own colour, the light would drown the muted inks. */
+  --pane-fill: color-mix(in srgb, var(--background) max(var(--glass-opacity), 64%), transparent);
+  /* A shadow that falls further would only stain the gap. */
+  --pane-drop: 0 1px 2px rgb(23 44 76 / 6%);
   --shell: var(--app-chrome-background);
-  --shell-light: var(--primary);
-  --shell-light-cool: color-mix(in oklab, var(--primary) 45%, #7fe0ff);
+  /* The light of the start page (Horizon.css), and a second colour from above. */
+  --shell-light: #346bf1;
+  --shell-light-second: #937aff;
   --shell-light-low: 13%;
-  --shell-light-high: 12%;
+  --shell-light-top: 12%;
 }
 
 html.dark[data-stego-frosted="true"] {
-  --pane-drop: 0 1px 2px rgb(0 0 0 / 30%), 0 18px 44px -30px rgb(0 0 0 / 90%);
+  --pane-drop: 0 1px 2px rgb(0 0 0 / 30%);
+  --shell-light-second: #7a6dff;
   --shell-light-low: 17%;
-  --shell-light-high: 11%;
+  --shell-light-top: 11%;
 }
 
 /* Custom themes often give the window and the page one colour; the panes need a step to stand on. */
 html[data-theme-id]:not([data-theme-id=""])[data-stego-frosted="true"] {
-  --shell: color-mix(in oklab, var(--app-chrome-background) 96%, black);
+  --shell: color-mix(in oklab, var(--app-chrome-background) 98%, black);
 }
 
 html.dark[data-theme-id]:not([data-theme-id=""])[data-stego-frosted="true"] {
   --shell: color-mix(in oklab, var(--app-chrome-background) 86%, black);
 }
 
+/* From side to side the light is the same, so the gap at the right looks like the rail at the left. */
 html[data-stego-frosted="true"] body {
-  background-color: var(--shell);
+  /* syncBrowserChromeTheme writes the chrome colour on the element after every navigation. */
+  background-color: var(--shell) !important;
   background-image:
-    var(--surface-grain),
-    radial-gradient(
-      58rem 44rem at -6% 106%,
+    linear-gradient(
+      to top,
       color-mix(in oklab, var(--shell-light) var(--shell-light-low), transparent),
-      transparent 72%
+      transparent 76%
     ),
-    radial-gradient(
-      56rem 34rem at 104% -14%,
-      color-mix(in oklab, var(--shell-light-cool) var(--shell-light-high), transparent),
-      transparent 70%
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--shell-light-second) var(--shell-light-top), transparent),
+      transparent 50%
     );
-  background-repeat: repeat, no-repeat, no-repeat;
-  background-size: var(--surface-grain-size), auto, auto;
+  background-repeat: no-repeat;
+  background-size: auto;
 }
 
 html[data-stego-frosted="true"]
@@ -3484,6 +3519,151 @@ html[data-stego-frosted="true"]
   html[data-stego-frosted="true"] {
     /* The gap is the window's resize edge already. */
     --desktop-window-right-resize-inset: 0px;
+    /* Behind a floating sidebar the light has to be seen. */
+    --shell-light-low: 36%;
+    --shell-light-top: 28%;
+  }
+
+  html.dark[data-stego-frosted="true"] {
+    --shell-light-low: 74%;
+    --shell-light-top: 46%;
+  }
+
+  /* Every other theme brings its own two colours. */
+  html[data-theme-id]:not(
+      [data-theme-id=""],
+      [data-theme-id="light"],
+      [data-theme-id="dark"]
+    )[data-stego-frosted="true"] {
+    --shell-light: var(--app-theme-accent);
+    --shell-light-second: var(--app-theme-message-action);
+    --shell-light-low: 22%;
+    --shell-light-top: 13%;
+  }
+
+  /* The start page's grain, fainter because the rail's icons lie on it. */
+  html[data-stego-frosted="true"] body {
+    isolation: isolate;
+
+    &::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-image: image-set(
+        url("/grain.png") 1x,
+        url("/grain.png") 1.25x,
+        url("/grain.png") 1.5x,
+        url("/grain.png") 1.75x,
+        url("/grain.png") 2x,
+        url("/grain.png") 3x
+      );
+      opacity: 0.07;
+      pointer-events: none;
+    }
+  }
+
+  /* The light and a tinted row take contrast away from the muted inks; this gives it back. The rail
+     takes its ink from the page. */
+  html[data-theme-id][data-stego-frosted="true"],
+  html[data-theme-id][data-stego-frosted="true"] [data-app-sidebar] {
+    --sidebar-muted-foreground: color-mix(
+      in oklab,
+      var(--app-theme-sidebar-muted-foreground) 65%,
+      var(--app-theme-sidebar-foreground)
+    );
+  }
+
+  html[data-theme-id][data-stego-frosted="true"] [data-app-sidebar] {
+    /* These inks need no more than the setting asks for. */
+    --appearance-contrast-boost: inherit;
+    --muted-foreground: color-mix(
+      in oklab,
+      var(--app-theme-muted-foreground) 65%,
+      var(--app-theme-sidebar-foreground)
+    );
+    --secondary-label: color-mix(
+      in oklab,
+      var(--app-theme-secondary-label) 65%,
+      var(--app-theme-sidebar-foreground)
+    );
+    --error-foreground: color-mix(
+      in oklab,
+      var(--app-theme-error-foreground) 80%,
+      var(--app-theme-sidebar-foreground)
+    );
+    /* The pane's colour, and that of what has to cover something on it. */
+    --sidebar: color-mix(in oklab, var(--card), white);
+
+    @variant dark {
+      --sidebar: color-mix(in oklab, var(--card) 97%, white);
+    }
+  }
+
+  /* A usage ring and the mark in it keep their colours, so they stand on a disc in the light. */
+  html[data-stego-frosted="true"] [data-usage-account-key] {
+    background-color: color-mix(in srgb, var(--card) 75%, transparent);
+
+    &:hover {
+      background-color: var(--card);
+    }
+  }
+
+  /* Other themes have solid rows, which would lie on the glass like paper. */
+  html[data-theme-id]:not(
+      [data-theme-id=""],
+      [data-theme-id="light"],
+      [data-theme-id="dark"]
+    )[data-stego-frosted="true"]
+    [data-app-sidebar] {
+    --sidebar-row-hover: color-mix(in srgb, var(--app-theme-sidebar-row-hover) 60%, transparent);
+    --sidebar-row-active: color-mix(in srgb, var(--app-theme-sidebar-row-active) 60%, transparent);
+    --sidebar-row-selected: color-mix(
+      in srgb,
+      var(--app-theme-sidebar-row-selected) 60%,
+      transparent
+    );
+  }
+
+  html[data-stego-frosted="true"] [data-slot="sidebar-container"][data-app-sidebar] {
+    --sidebar-rim: rgb(255 255 255 / 80%);
+    --sidebar-lit: #ffffff;
+    padding: 0 var(--pane-gap) var(--pane-gap) 0;
+
+    @variant dark {
+      --sidebar-rim: rgb(255 255 255 / 11%);
+      --sidebar-lit: rgb(255 255 255 / 28%);
+    }
+
+    /* A layer of its own: the rows stay clear of the clipped corners, and the resize handle and
+       the header keep their places. */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: var(--pane-gap) var(--pane-gap) var(--pane-gap) 0;
+      z-index: -1;
+      pointer-events: none;
+      border: 1px solid var(--sidebar-rim);
+      border-radius: var(--pane-radius);
+      /* Below its share at the default setting, the light would drown the muted inks. */
+      background-color: color-mix(
+        in srgb,
+        var(--sidebar) max(54%, calc(2 * var(--glass-opacity) - 100%)),
+        transparent
+      );
+      background-image:
+        var(--surface-grain), linear-gradient(165deg, var(--glass-shine), transparent 9rem);
+      background-clip: padding-box;
+      background-size: var(--surface-grain-size), auto;
+      box-shadow:
+        inset 0 1px 0 var(--sidebar-lit),
+        var(--pane-drop);
+    }
+  }
+
+  /* The channel's picture starts at the window's edge, which is above the pane. */
+  html[data-stego-frosted="true"] [data-app-sidebar] .sidebar-stage-backdrop {
+    clip-path: inset(var(--pane-inset) 1px 0 round var(--pane-radius) var(--pane-radius) 0 0);
   }
 
   html[data-stego-frosted="true"] [data-slot="sidebar-inset"] {
@@ -3521,6 +3701,8 @@ html[data-stego-frosted="true"]
       [data-preview-panel-mode="inline"],
       [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
     ) {
+    /* A scrollbar ends where the pane's corner begins to curve. */
+    --app-scrollbar-end: calc(var(--pane-radius) - 0.25rem);
     border: 1px solid var(--glass-line-soft);
     border-radius: var(--pane-radius);
     box-shadow: var(--pane-drop);
@@ -3599,11 +3781,12 @@ html[style*="--glass-blur:"] [class*="backdrop-blur"]::before {
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-  :root {
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  :root,
+  [data-app-sidebar] {
     --glass-opacity: 100% !important;
     --glass-blur: 0px !important;
-    --glass-shine: transparent;
+    --glass-shine: transparent !important;
   }
 
   html
@@ -3625,12 +3808,21 @@ html[style*="--glass-blur:"] [class*="backdrop-blur"]::before {
 
   html[data-stego-frosted="true"] body {
     background-image: none;
+
+    &::before {
+      display: none;
+    }
+  }
+
+  html[data-stego-frosted="true"] [data-slot="sidebar-container"][data-app-sidebar]::before {
+    border-color: var(--glass-line);
+    box-shadow: var(--pane-drop);
   }
 }
 
 @media (forced-colors: active) {
   html[data-stego-frosted="true"] body {
-    background-color: Canvas;
+    background-color: Canvas !important;
   }
 
   html[data-stego-frosted="true"]
@@ -3644,7 +3836,8 @@ html[style*="--glass-blur:"] [class*="backdrop-blur"]::before {
       [data-slot="sheet-popup"],
       [data-app-modal],
       [data-chat-shell] > [data-chat-column]
-    ) {
+    ),
+  html[data-stego-frosted="true"] [data-slot="sidebar-container"][data-app-sidebar]::before {
     border-color: ButtonBorder;
     background-color: Canvas;
     background-image: none;

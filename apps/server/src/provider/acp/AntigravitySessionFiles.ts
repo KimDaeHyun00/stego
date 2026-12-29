@@ -57,6 +57,7 @@ function decodeTrajectoryOwnership(blob: Uint8Array):
 async function readDatabaseWorkspacePaths(
   profileDirectory: string,
   sessionId: string,
+  rootSessionId: string | undefined,
 ): Promise<ReadonlyArray<string> | undefined> {
   const profileRoot = await antigravityProfileRoot(profileDirectory);
   if (profileRoot === undefined) return undefined;
@@ -90,7 +91,8 @@ async function readDatabaseWorkspacePaths(
     if (
       metadata === undefined ||
       metadata.workspaceUris.length === 0 ||
-      (metadata.sessionId !== undefined && metadata.sessionId !== sessionId)
+      // A helper's database names the session that started it instead of its own.
+      ![undefined, sessionId, rootSessionId].includes(metadata.sessionId)
     ) {
       return undefined;
     }
@@ -114,13 +116,19 @@ const pathKey = Effect.fnUntraced(function* (
   return path.sep === "\\" ? resolved.toLowerCase() : resolved;
 });
 
-/** Call after the process closes. The unique temporary cwd proves which session we own. */
-export const removeAntigravitySessionFiles = Effect.fn("removeAntigravitySessionFiles")(
-  function* (input: {
-    readonly profileDirectory: string;
-    readonly sessionId: string | undefined;
-    readonly cwd: string;
-  }) {
+/**
+ * Call after the process closes. The unique temporary cwd proves which session we own. Helpers the
+ * session started keep sessions of their own, which are removed with it.
+ */
+export const removeAntigravitySessionFiles: (input: {
+  readonly profileDirectory: string;
+  readonly sessionId: string | undefined;
+  readonly rootSessionId?: string;
+  readonly cwd: string;
+}) => Effect.Effect<void, never, FileSystem.FileSystem | Path.Path> = Effect.fn(
+  "removeAntigravitySessionFiles",
+)(
+  function* (input) {
     const { sessionId } = input;
     if (sessionId === undefined || !isNativeSessionId(sessionId)) {
       return;
@@ -140,7 +148,7 @@ export const removeAntigravitySessionFiles = Effect.fn("removeAntigravitySession
     } else {
       // Antigravity CLI 1.5+ writes no `.meta` sidecar; workspace URIs live in the session DB.
       const workspacePaths = yield* Effect.promise(() =>
-        readDatabaseWorkspacePaths(input.profileDirectory, sessionId),
+        readDatabaseWorkspacePaths(input.profileDirectory, sessionId, input.rootSessionId),
       );
       if (workspacePaths === undefined || workspacePaths.length === 0) {
         return;
@@ -153,16 +161,27 @@ export const removeAntigravitySessionFiles = Effect.fn("removeAntigravitySession
       }
     }
 
+    const brain = path.join(acpDirectory, "brain", sessionId);
+    const helpers = yield* fs
+      .readDirectory(path.join(brain, ".system_generated", "subagents"))
+      .pipe(Effect.orElseSucceed(() => []));
     for (const suffix of [".db", ".db-wal", ".db-shm", ".db-journal", ".meta"]) {
       yield* fs.remove(`${base}${suffix}`, { force: true });
     }
-    yield* fs.remove(path.join(acpDirectory, "brain", sessionId), {
+    yield* fs.remove(brain, {
       recursive: true,
       force: true,
     });
     yield* fs.remove(path.join(acpDirectory, "annotations", `${sessionId}.pbtxt`), {
       force: true,
     });
+    for (const helper of helpers) {
+      yield* removeAntigravitySessionFiles({
+        ...input,
+        sessionId: path.parse(helper).name,
+        rootSessionId: input.rootSessionId ?? sessionId,
+      });
+    }
   },
   Effect.catch(() => Effect.logWarning("Could not remove temporary Antigravity session files.")),
 );

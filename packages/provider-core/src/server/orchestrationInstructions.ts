@@ -31,7 +31,9 @@ Ordinary coding tasks need no Stego tools.
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
-- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
+- Where a page, app, post or document you make needs a real picture (hero, product, food, place, character, cover), make it unasked with \`image_generate\` or your own image tool, never a grey box, an emoji or a stock-photo link. Charts, diagrams, icons and UI stay HTML or SVG.
+- Asked for a video, reel, trailer or animated clip: \`video_render\`, which films a page you write. Call it empty first for how. Not a slide show from FFmpeg and not a web page.
+- Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Stego visual checks enabled in this turn's development guidance count as a request for local UI checks only. Respect opt-outs. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
   `## When the user splits work over several providers or models
 
 These rules apply when one message names who does two or more pieces. One more child, such as a second reviewer on your own provider, follows the subagent rule above.
@@ -76,7 +78,7 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
 );
 
 const T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS =
-  "Deferred Stego tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Stego tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `stego_thread_*`, `stego_project_*`, `stego_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
+  "Deferred Stego tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any Stego tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `image_generate`, `video_render`, `stego_thread_*`, `stego_project_*`, `stego_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.

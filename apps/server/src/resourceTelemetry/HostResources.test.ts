@@ -380,14 +380,14 @@ describe("HostResources.layer", () => {
     ),
   );
 
-  it.effect("runs Windows PowerShell by absolute system path when discovering fixed drives", () =>
+  it.effect("runs Windows PowerShell and nvidia-smi by absolute system path", () =>
     Effect.gen(function* () {
       setup();
       const commands: Array<string> = [];
       const winLayer = HostResources.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            FileSystem.layerNoop({}),
+            FileSystem.layerNoop({ exists: () => Effect.succeed(true) }),
             Layer.succeed(HostProcess.Platform, "win32"),
             Layer.succeed(HostProcess.Environment, { SystemRoot: "D:\\WinSys" }),
             NativeTelemetryClient.layerTest(),
@@ -409,11 +409,30 @@ describe("HostResources.layer", () => {
         ),
       );
       yield* read.pipe(Effect.provide(winLayer));
-      expect(commands).toEqual([
+      expect(commands.toSorted()).toEqual([
         String.raw`D:\WinSys\System32\WindowsPowerShell\v1.0\powershell.exe`,
+        String.raw`D:\WinSys\System32\nvidia-smi.exe`,
       ]);
     }),
   );
+});
+
+describe("parseNvidiaGpus", () => {
+  it("reads every card, a figure it cannot report as unknown, and none from an error", () => {
+    expect(
+      HostResources.parseNvidiaGpus(
+        "45, 2048, 8188, NVIDIA GeForce RTX 4060\r\n7, [N/A], [N/A], NVIDIA GB10\r\n",
+      ),
+    ).toEqual([
+      {
+        name: "NVIDIA GeForce RTX 4060",
+        utilization: 0.45,
+        memory: { usedBytes: 2 * GiB, totalBytes: 8188 * MiB },
+      },
+      { name: "NVIDIA GB10", utilization: 0.07, memory: null },
+    ]);
+    expect(HostResources.parseNvidiaGpus("No devices were found\n")).toEqual([]);
+  });
 });
 
 describe("host mount parsers", () => {

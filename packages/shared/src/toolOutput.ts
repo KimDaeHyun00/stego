@@ -15,7 +15,8 @@ import {
   readMcpAppReference,
   type McpAppReference,
 } from "./mcpApp.ts";
-import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
+import { viewedImagePreviewPath } from "./mediaPreview.ts";
+import { resolveT3McpToolId } from "./stegoMcpToolPresentation.ts";
 
 export const SEND_TO_USER_TOOL_NAME = "send_to_user";
 // 4,000 UTF-16 units stay inside MAX_PARSED_BYTES even as 3-byte characters.
@@ -290,19 +291,52 @@ export function sentMessageFromToolItem(item: {
   return output?.isError ? undefined : output?.sentMessage;
 }
 
-/** The thread-owned file `preview_recording_stop` stored for the agent. */
-export function previewRecordingIdFromToolItem(item: {
+const STORED_FILE_TOOLS: ReadonlySet<string | null> = new Set([
+  "preview_recording_stop",
+  "image_generate",
+  "video_render",
+]);
+
+function readStoredFile(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
-}): string | undefined {
-  if (resolveT3McpToolId(item.toolName) !== "preview_recording_stop") return undefined;
+}): ResultEnvelope["data"] {
+  if (!STORED_FILE_TOOLS.has(resolveT3McpToolId(item.toolName))) return undefined;
   const budget: ResultReadBudget = {
     remainingBytes: MAX_PARSED_BYTES,
     remainingNodes: MAX_ENVELOPE_NODES,
     exceeded: false,
   };
   const result = readResult(item.output, budget);
-  return result.failed || budget.exceeded ? undefined : boundedId(result.data?.id);
+  return result.failed || budget.exceeded ? undefined : result.data;
+}
+
+/** The thread-owned recording, picture or film a tool stored for the agent. */
+export function storedFileIdFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): string | undefined {
+  return boundedId(readStoredFile(item)?.id);
+}
+
+/** The picture `image_generate` drew, which clients show like one the agent opened. */
+export function drawnPicturePathFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): string | undefined {
+  return resolveT3McpToolId(item.toolName) === "image_generate"
+    ? viewedImagePreviewPath(readStoredFile(item)?.path)
+    : undefined;
+}
+
+/** The film `video_render` made. A preview makes none. */
+export function filmPathFromToolItem(item: {
+  readonly toolName: string | null | undefined;
+  readonly output?: unknown;
+}): string | undefined {
+  const path =
+    resolveT3McpToolId(item.toolName) === "video_render" ? readStoredFile(item)?.path : undefined;
+  return typeof path === "string" && path.endsWith(".mp4") ? path : undefined;
 }
 
 /**
@@ -316,11 +350,11 @@ export function compactT3McpToolOutput(
   const resolved = resolveT3McpToolId(toolName);
   if (resolved === null) return undefined;
   const compact = compactDynamicToolOutput(value, resolved);
-  if (resolved === "preview_recording_stop" && !compact?.isError) {
-    const recordingId = previewRecordingIdFromToolItem({ toolName: resolved, output: value });
-    if (recordingId !== undefined) {
-      return { ...compact, id: recordingId };
-    }
+  if (!compact?.isError) {
+    const item = { toolName: resolved, output: value };
+    const id = storedFileIdFromToolItem(item);
+    const path = drawnPicturePathFromToolItem(item) ?? filmPathFromToolItem(item);
+    if (id !== undefined) return { ...compact, id, ...(path === undefined ? {} : { path }) };
   }
   return compact === undefined ? undefined : { ...compact };
 }

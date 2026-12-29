@@ -14,6 +14,7 @@ import {
 } from "./AntigravitySessionFiles.ts";
 
 const SESSION_ID = "047c62f6-607b-44db-bfbe-f83b67e9e8b1";
+const HELPER_ID = "9af1c54e-6a0b-4d8b-9a55-0c7f2f1f6a11";
 
 const varint = (value: number): number[] => {
   const bytes: number[] = [];
@@ -117,6 +118,43 @@ it.layer(NodeServices.layer)("removeAntigravitySessionFiles", (it) => {
         expect(yield* fs.exists(fixture.annotationFile)).toBe(false);
         expect(yield* fs.exists(path.dirname(fixture.base))).toBe(true);
       }),
+  );
+
+  it.effect("removes a helper's session too, whose DB names the session that started it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-helper-" });
+      const fixture = yield* makeNativeSessionFixture({ workspacePaths: [cwd] });
+      const conversations = path.dirname(fixture.base);
+      const brains = path.dirname(fixture.brain);
+      const strangerId = "5b0c3f0e-2f0d-4a86-9c39-6d1f0f3b7c22";
+      const subagents = path.join(fixture.brain, ".system_generated", "subagents");
+      yield* fs.makeDirectory(subagents, { recursive: true });
+      for (const [id, startedBy] of [
+        [HELPER_ID, SESSION_ID],
+        [strangerId, "7d2f9b1c-93b5-4a0e-8f0a-1a5a3c1b9e44"],
+      ] as const) {
+        writeNativeSessionDb(
+          path.join(conversations, `${id}.db`),
+          encodeTrajectoryMetadata({
+            sessionId: startedBy,
+            workspaceUris: [NodeURL.pathToFileURL(cwd).href],
+          }),
+        );
+        yield* fs.makeDirectory(path.join(brains, id));
+        yield* fs.writeFileString(path.join(subagents, `${id}.json`), "{}");
+      }
+
+      yield* removeAntigravitySessionFiles({
+        profileDirectory: fixture.profileDirectory,
+        sessionId: SESSION_ID,
+        cwd,
+      });
+
+      expect(yield* fs.readDirectory(conversations)).toEqual([`${strangerId}.db`]);
+      expect(yield* fs.readDirectory(brains)).toEqual([strangerId]);
+    }),
   );
 
   it.effect("keeps a 1.5+ session DB whose metadata belongs to a different workspace", () =>

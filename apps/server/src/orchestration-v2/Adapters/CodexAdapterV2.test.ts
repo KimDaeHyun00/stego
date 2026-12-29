@@ -6,6 +6,7 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  BotId,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -2765,6 +2766,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                       envprobe: { command: "python3", env: { FOO: "bar" } },
                       remote: { url: "https://example.com/mcp" },
                       "dotted.name": { command: "node" },
+                      // Stego replaces this one, so it must not switch it off as unreachable.
+                      stego: { url: "http://127.0.0.1:1/mcp" },
                     },
                   },
                   origins: {},
@@ -3858,8 +3861,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             ? [[event.turnItem.title, event.turnItem.mcpSignIn?.server ?? null]]
             : [],
         );
-        assert.deepEqual(notices, [
-          ["MCP server example_mcp failed to start", null],
+        assert.sameDeepMembers(notices, [
+          ["Continuing without 1 MCP server.", null],
           ["MCP server login_mcp failed to start", "login_mcp"],
         ]);
       }).pipe(
@@ -3872,6 +3875,400 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ),
         ),
       ),
+  );
+
+  /**
+   * Codex as far as its MCP servers go. `config` is its config.toml, `failing` the error a server
+   * starts with, which can also be one that a plugin brings. Like the real one, it keeps the
+   * overrides a thread was loaded with until the thread is unloaded, and fails every turn of a
+   * thread that has one for a server the config does not define.
+   */
+  const makeMcpCodex = (
+    scenario: string,
+    codex: {
+      readonly config: Record<string, Record<string, unknown>>;
+      readonly failing: Record<string, string>;
+      /** What each turn starts and leaves running. */
+      background?: Record<string, unknown> | undefined;
+    },
+  ) =>
+    Effect.gen(function* () {
+      const input = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+      const emit = (frame: unknown) =>
+        Queue.offer(input, encoder.encode(JSON.stringify(frame) + "\n"));
+      const threadResult = (nativeThreadId: string) => {
+        const answer = codexReplayPreamble({
+          nativeThreadId,
+          nativeTurnId: "unused",
+          prompt: "unused",
+        }).find((entry) => entry.type === "emit_inbound" && entry.label === "thread/start");
+        return answer?.type === "emit_inbound" && Predicate.isObject(answer.frame)
+          ? answer.frame.result
+          : undefined;
+      };
+      const loaded = new Map<string, Record<string, unknown>>();
+      const loads: Array<ReadonlyArray<string>> = [];
+      let turns = 0;
+      let backgroundTurn = { threadId: "", turnId: "" };
+      const load = Effect.fnUntraced(function* (
+        threadId: string,
+        overrides: Record<string, unknown>,
+      ) {
+        loaded.set(threadId, overrides);
+        const isOff = (name: string) => overrides[`mcp_servers.${name}.enabled`] === false;
+        const names = new Set([...Object.keys(codex.config), ...Object.keys(codex.failing)]);
+        loads.push([...names].filter(isOff));
+        for (const name of names) {
+          if (isOff(name)) continue;
+          const error = codex.failing[name] ?? null;
+          const status = error === null ? "ready" : "failed";
+          yield* emit({
+            method: "mcpServer/startupStatus/updated",
+            params: { threadId, name, status, error, failureReason: null },
+          });
+        }
+      });
+      const client = yield* CodexClient.make(
+        Stdio.make({
+          args: Effect.succeed([]),
+          stdin: Stream.fromQueue(input),
+          stderr: () => Sink.drain,
+          stdout: () =>
+            Sink.forEach((chunk: string | Uint8Array) =>
+              Effect.gen(function* () {
+                const { id, method, params } = JSON.parse(
+                  typeof chunk === "string" ? chunk : decoder.decode(chunk),
+                ) as {
+                  readonly id?: number;
+                  readonly method: string;
+                  readonly params: {
+                    readonly threadId: string;
+                    readonly config: Record<string, unknown>;
+                  };
+                };
+                if (id === undefined) return;
+                const reply = (result: unknown) => emit({ id, result });
+                switch (method) {
+                  case "initialize":
+                    return yield* reply({
+                      userAgent: "codex-cli/0.172.0",
+                      codexHome: "/tmp/codex-home",
+                      platformFamily: "unix",
+                      platformOs: "linux",
+                    });
+                  case "config/read":
+                    return yield* reply({ config: { mcp_servers: codex.config }, origins: {} });
+                  case "thread/start": {
+                    const nativeThreadId = `${scenario}-${loads.length}`;
+                    yield* reply(threadResult(nativeThreadId));
+                    return yield* load(nativeThreadId, params.config);
+                  }
+                  case "thread/unsubscribe":
+                    loaded.delete(params.threadId);
+                    yield* reply({ status: "unsubscribed" });
+                    return yield* emit({
+                      method: "thread/closed",
+                      params: { threadId: params.threadId },
+                    });
+                  case "thread/resume":
+                    if (!loaded.has(params.threadId)) yield* load(params.threadId, params.config);
+                    return yield* reply(threadResult(params.threadId));
+                  case "thread/backgroundTerminals/list":
+                    return yield* reply({ data: [{ processId: "4242" }], nextCursor: null });
+                  case "turn/start": {
+                    const unknown = Object.keys(loaded.get(params.threadId) ?? {}).some((key) => {
+                      const name = /^mcp_servers\.([^.]+)\.(?:env\.|enabled$)/.exec(key)?.[1];
+                      return name !== undefined && !(name in codex.config);
+                    });
+                    if (unknown) {
+                      return yield* emit({ id, error: { code: -32603, message: "invalid data" } });
+                    }
+                    turns += 1;
+                    const turnId = `turn-${turns}`;
+                    const turn = makeCodexReplayTurn({ id: turnId, status: "inProgress" });
+                    yield* reply({ turn });
+                    yield* emit({
+                      method: "turn/started",
+                      params: { threadId: params.threadId, turn },
+                    });
+                    if (codex.background !== undefined) {
+                      backgroundTurn = { threadId: params.threadId, turnId };
+                      yield* emit({
+                        method: "item/started",
+                        params: {
+                          item: codex.background,
+                          ...backgroundTurn,
+                          startedAtMs: 1782622440500,
+                        },
+                      });
+                    }
+                    return yield* emit({
+                      method: "turn/completed",
+                      params: {
+                        threadId: params.threadId,
+                        turn: makeCodexReplayTurn({ id: turnId, status: "completed" }),
+                      },
+                    });
+                  }
+                  default:
+                    return yield* reply({});
+                }
+              }),
+            ),
+        }),
+      );
+      const changes = yield* makeChangeSignal;
+      let wakes = 0;
+      const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        settings: DEFAULT_CODEX_SETTINGS,
+        environment: {},
+        clientFactory: { open: () => Effect.succeed(client) },
+        digest: yield* Digest.Digest,
+        fileSystem: yield* FileSystem.FileSystem,
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(scenario).pipe(
+          Effect.orDie,
+        ),
+        continuationRequests: {
+          offer: () =>
+            Effect.sync(() => {
+              wakes += 1;
+            }).pipe(Effect.andThen(changes.notify)),
+        },
+      });
+      const settings = {
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      };
+      const runtime = yield* adapter.openSession({
+        threadId: ThreadId.make(scenario),
+        providerSessionId: ProviderSessionId.make(scenario),
+        ...settings,
+      });
+      const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+      yield* runtime.events.pipe(
+        Stream.runForEach((event) =>
+          Effect.sync(() => {
+            events.push(event);
+          }).pipe(Effect.andThen(changes.notify)),
+        ),
+        Effect.forkScoped,
+      );
+      const conversations = new Map<string, OrchestrationV2ProviderThread>();
+      return {
+        /** The servers each load of a thread switched off. */
+        loads,
+        turn: Effect.fnUntraced(function* (text: string, conversation = "first", botId?: BotId) {
+          const threadId = ThreadId.make(`${scenario}-${conversation}`);
+          const providerThread =
+            conversations.get(conversation) ??
+            (yield* runtime.ensureThread({ threadId, ...settings }));
+          conversations.set(conversation, providerThread);
+          const ended = () => events.filter((event) => event.type === "turn.terminal").length;
+          const before = ended();
+          const turn = makeCodexTestTurnInput({
+            threadId,
+            providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make(`${conversation}-${text}`),
+            text,
+          });
+          yield* runtime.startTurn({ ...turn, appThread: { ...turn.appThread, botId } });
+          yield* changes.until(() => ended() > before);
+        }),
+        /** What an idle conversation goes through before its next message. */
+        loadAgain: Effect.fnUntraced(function* () {
+          const providerThread = conversations.get("first")!;
+          yield* runtime.unloadThread!({ providerThread, awaitClosed: true });
+          yield* runtime.resumeThread({ providerThread, ...settings });
+        }),
+        finishBackground: Effect.fnUntraced(function* (item: Record<string, unknown>) {
+          yield* emit({
+            method: "item/completed",
+            params: { item, ...backgroundTurn, completedAtMs: 1782622465500 },
+          });
+          yield* changes.until(() => wakes === 1);
+        }),
+        /** Each notice as it reads in the end. */
+        notices: () =>
+          [
+            ...new Map(
+              events.flatMap((event) =>
+                event.type === "turn_item.updated" && event.turnItem.type === "system_notice"
+                  ? [[event.turnItem.id, event.turnItem] as const]
+                  : [],
+              ),
+            ).values(),
+          ].map(({ level, message }) => ({ level, message })),
+      };
+    });
+
+  it.effect(
+    "leaves out MCP servers that cannot start and loads a thread once when one is back",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const program = `${yield* fileSystem.makeTempDirectoryScoped()}/server.exe`;
+        const state: Parameters<typeof makeMcpCodex>[1] = {
+          config: {
+            running: { command: "python3" },
+            gone: { command: program },
+            closed: { url: "http://127.0.0.1:1/mcp" },
+            needed: { command: program, required: true },
+            "dotted.name": { command: program },
+          },
+          failing: {},
+        };
+        const codex = yield* makeMcpCodex("mcp-servers-left-out", state);
+        yield* codex.turn("nothing changed");
+        assert.deepEqual(codex.loads, [["gone", "closed"]]);
+
+        // A load ends the thread's background commands, so a server that is back waits for them.
+        state.background = backgroundCommandItem("inProgress");
+        yield* codex.turn("start a command");
+        state.background = undefined;
+        yield* fileSystem.writeFileString(program, "");
+        yield* codex.turn("the command still runs");
+        assert.lengthOf(codex.loads, 1);
+        yield* codex.finishBackground(backgroundCommandItem("completed"));
+
+        yield* codex.turn("the program is back");
+        yield* codex.turn("nothing changed again");
+        assert.deepEqual(codex.loads.slice(1), [["closed"]]);
+
+        yield* fileSystem.remove(program);
+        yield* codex.turn("lost while loaded");
+        assert.lengthOf(codex.loads, 2);
+
+        // This one cannot wait: every turn fails while the thread names a server that is not defined.
+        state.background = backgroundCommandItem("inProgress");
+        yield* codex.turn("start another command");
+        delete state.config.closed;
+        yield* codex.turn("removed from the config");
+        assert.deepEqual(codex.loads.slice(2), [["gone"]]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect("says once, in one quiet line, which MCP servers conversations go without", () =>
+    Effect.gen(function* () {
+      const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const failed = (server: string, cause: string) =>
+        `MCP client for \`${server}\` failed to start: MCP startup failed: ${cause}`;
+      const docs = failed(
+        "docs",
+        "handshaking with MCP server failed: Send message error Transport [rmcp::transport::worker::WorkerTransport<reqwest::async_impl::client::Client>] error: Client error: error sending request for url (https://mcp.invalid/mcp), when send initialize request",
+      );
+      const state: Parameters<typeof makeMcpCodex>[1] = {
+        config: {
+          node_repl: { command: `${folder}/WindowsApps/OpenAI.Codex_26.1/node_repl.exe` },
+          browser: { url: "http://127.0.0.1:1/mcp" },
+          docs: { url: "https://mcp.invalid/mcp" },
+        },
+        failing: {
+          // A plugin of the Codex app brings this one, so the config does not have it.
+          cua_repl: failed("cua_repl", "지정된 경로를 찾을 수 없습니다. (os error 3)"),
+          docs,
+        },
+      };
+      const codex = yield* makeMcpCodex("mcp-quiet-line", state);
+      const line = {
+        level: "info" as const,
+        message: [
+          "Continuing without 4 MCP servers.",
+          "node_repl, cua_repl: the program is no longer there. Open the Codex app once to repair this.",
+          "browser: nothing answers at 127.0.0.1:1. Start the app and it is used again from the next message.",
+          "docs: Error sending request for url (https://mcp.invalid/mcp)",
+        ].join("\n"),
+      };
+      // Nobody reads a bot's work the way they read a conversation, so that is not where it is said.
+      yield* codex.turn("work", "task", BotId.make("bot"));
+      assert.deepEqual(codex.notices(), [line]);
+      yield* codex.turn("hello");
+      assert.deepEqual(codex.notices().slice(1), [line]);
+      yield* codex.turn("hello again");
+      yield* codex.loadAgain();
+      yield* codex.turn("hello after a break");
+      yield* codex.turn("hello", "second");
+      assert.deepEqual(codex.notices().slice(2), []);
+
+      state.failing.docs = failed("docs", "unexpected end of input");
+      yield* codex.turn("hello", "third");
+      assert.deepEqual(codex.notices().slice(2), [
+        { ...line, message: line.message.replace(/docs: .*/, "docs: Unexpected end of input") },
+      ]);
+
+      delete state.failing.docs;
+      yield* codex.turn("hello", "fourth");
+      assert.deepEqual(codex.notices().slice(3), []);
+      state.failing.docs = docs;
+      yield* codex.turn("lost again", "fifth");
+      assert.deepEqual(codex.notices().slice(3), [line]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("still warns about a required MCP server and about one that worked before", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const program = `${yield* fileSystem.makeTempDirectoryScoped()}/server.exe`;
+      yield* fileSystem.writeFileString(program, "");
+      const state: Parameters<typeof makeMcpCodex>[1] = {
+        config: {
+          needed: { command: "python3", required: true },
+          docs: { command: "python3" },
+          local: { command: program },
+        },
+        failing: { needed: "needed is broken" },
+      };
+      const codex = yield* makeMcpCodex("mcp-warnings", state);
+      yield* codex.turn("hello");
+      assert.deepEqual(codex.notices(), [{ level: "warning", message: "needed is broken" }]);
+
+      state.failing.docs = "docs is broken";
+      yield* fileSystem.remove(program);
+      yield* codex.loadAgain();
+      yield* codex.turn("hello after a break");
+      assert.deepEqual(codex.notices().slice(1), [
+        {
+          level: "warning",
+          message:
+            "Continuing without 1 MCP server.\nlocal: the program is no longer there. Check the server in your Codex settings.",
+        },
+        { level: "warning", message: "docs is broken" },
+      ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
 
   it.effect("stops asking for commands the user allowed for the session", () =>

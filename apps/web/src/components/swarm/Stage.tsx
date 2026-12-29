@@ -1,4 +1,6 @@
 import {
+  Background,
+  BackgroundVariant,
   BaseEdge,
   ConnectionMode,
   Handle,
@@ -7,6 +9,7 @@ import {
   useReactFlow,
   type CoordinateExtent,
   type Node,
+  type NodeProps,
   type Viewport,
 } from "@xyflow/react";
 import { useGT } from "gt-react";
@@ -15,15 +18,20 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
+import { HomeHorizon } from "../HomeBackdrop";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { Box, Shown, Side } from "./swarmLayout";
 
 import "@xyflow/react/dist/base.css";
-import "../Horizon.css";
 import "./SwarmStage.css";
 
-export type LightNode = Node<Record<string, never>, "light">;
+export type LightNode = Node<Record<string, never>, "light" | "rings">;
+export type GlowNode = Node<
+  { readonly tone: CSSProperties; readonly works: boolean; readonly lit: boolean },
+  "glow"
+>;
 
 const ends: ReadonlyArray<{
   readonly side: Side;
@@ -92,7 +100,6 @@ export function StageLine({
       style={{ ...tone, strokeWidth: width ?? 1.5 }}
       data-slot="swarm-line"
       data-light={light}
-      data-chart={width === undefined || undefined}
       className={cn(
         "transition-[stroke,stroke-width] duration-200 motion-reduce:transition-none",
         tone !== undefined && "bot-tone",
@@ -101,24 +108,73 @@ export function StageLine({
   );
 }
 
-const LIGHT = { width: 760, height: 420 };
+/** On the ground behind a card, and as large as this. */
+const behind = (card: Box, width: number, height: number) => ({
+  ...placed({
+    width,
+    height,
+    x: card.x + (card.width - width) / 2,
+    y: card.y + (card.height - height) / 2,
+  }),
+  zIndex: -1,
+});
 
-/** The light the master stands in. */
+/** The light the master stands in, so it lies at the foot of the card. */
 export const lightAround = (card: Box): LightNode => ({
   id: "light",
   type: "light",
-  ...placed({
-    ...LIGHT,
-    x: card.x + (card.width - LIGHT.width) / 2,
-    y: card.y + (card.height - LIGHT.height) / 2,
-  }),
-  zIndex: -1,
+  ...behind({ ...card, y: card.y + card.height / 2 }, 760, 420),
   data: {},
 });
 
-export function Light() {
-  return <span data-slot="swarm-light" className="block size-full" />;
-}
+/** Rings that go out from the master and fade, after Magic UI's Ripple (MIT). They stand still. */
+export const ringsAround = (card: Box): LightNode => ({
+  id: "rings",
+  type: "rings",
+  ...behind(card, 1480, 1480),
+  data: {},
+});
+
+/** Light in a bot's own color, for while it works or is pointed at. */
+export const glowBehind = (id: string, card: Box, data: GlowNode["data"]): GlowNode => ({
+  id: `glow:${id}`,
+  type: "glow",
+  ...behind(card, card.width + 280, card.height + 240),
+  data,
+});
+
+const Light = () => <span data-slot="swarm-light" className="block size-full" />;
+
+const Rings = () => (
+  <svg aria-hidden data-slot="swarm-rings" className="block size-full">
+    {[196, 344, 520, 728].map((radius) => (
+      <circle key={radius} cx="50%" cy="50%" r={radius} />
+    ))}
+  </svg>
+);
+
+const Glow = ({ data: { lit, tone, works } }: NodeProps<GlowNode>) => (
+  <span
+    ref={works ? observeVisibleAnimation : undefined}
+    data-slot="swarm-glow"
+    data-works={works || undefined}
+    data-lit={lit || undefined}
+    style={tone}
+    className="bot-tone block size-full"
+  />
+);
+
+export const lightTypes = { light: Light, rings: Rings, glow: Glow };
+
+/** What the picture hangs in front of: the start page's light, and a grid that moves with the cards. */
+export const StageBackdrop = () => (
+  <>
+    <HomeHorizon y="92%" />
+    <Background id="dots" gap={22} size={1.5} />
+    {/* A cross on every fifth dot: half a gap less half a dot moves it there. */}
+    <Background id="crosses" variant={BackgroundVariant.Cross} gap={110} offset={10.25} size={8} />
+  </>
+);
 
 /** Draws the picture as soon as it is known how much room there is. */
 export function StageFrame({

@@ -12,7 +12,7 @@ function patchOf(...lines: ReadonlyArray<string>): string {
 }
 
 describe("truncateLongDiffLines", () => {
-  it.each(["\n"])("keeps emoji whole and counts omitted content with %j", (ending) => {
+  it.each(["\n", "\r\n"])("keeps emoji whole and counts omitted content with %j", (ending) => {
     const header = patchOf("diff --git a/a.txt b/a.txt", "@@ -1,3 +1,3 @@");
     const lines = ["+", "-", " "].map((prefix) => `${prefix}${"a".repeat(999)}😀z${ending}`);
     const truncated = truncateLongDiffLines(header + lines.join(""), 1000);

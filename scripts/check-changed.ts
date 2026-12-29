@@ -320,6 +320,27 @@ const override = Effect.fn("checkChanged.override")(function* (
   return value;
 });
 
+// Exercise the consumers that cannot be found by looking beside a changed harness file.
+export function harnessTests(files: ReadonlyArray<string>) {
+  const tests: string[] = [];
+  if (
+    files.includes("apps/server/src/bots/botPreamble.ts") ||
+    files.includes("evals/bot-reuse/cases.ts")
+  ) {
+    tests.push("evals/bot-reuse/run.test.ts");
+  }
+  if (
+    files.includes("packages/provider-core/src/server/handoffBudget.ts") ||
+    files.includes("apps/server/src/orchestration-v2/ContextHandoffService.ts")
+  ) {
+    tests.push("apps/server/src/orchestration-v2/ContextHandoffBudget.test.ts");
+  }
+  if (files.includes("apps/server/src/swarm/liveSwarm.logic.ts")) {
+    tests.push("apps/server/src/swarm/LiveSwarmService.test.ts");
+  }
+  return tests;
+}
+
 // Tests that read a doc; a changed doc has no test beside it to select them.
 export const docReaderTests = (files: ReadonlyArray<string>) =>
   files.includes("docs/user/stego-connect-troubleshooting.md")
@@ -513,6 +534,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     }
   }
   for (const test of docReaderTests(files)) tests.add(test);
+  for (const test of harnessTests(files)) tests.add(test);
   // It reads files other than the ones beside it, so no changed file selects it.
   if (affected.includes("stego")) tests.add("apps/server/src/provider/AgentContextBudget.test.ts");
   const { vitestTests, nodeTests } = splitTests(tests);

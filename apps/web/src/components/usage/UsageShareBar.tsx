@@ -40,7 +40,11 @@ export function UsageShareBar({
             render={
               <div
                 className="h-full min-w-1 rounded-xs first:rounded-l-full last:rounded-r-full"
-                style={{ flex: `${segment.value} 1 0`, backgroundColor: segment.color }}
+                // A share, because amounts that add up to less than 1 would not fill the bar.
+                style={{
+                  flex: `${(segment.value / total) * 100} 1 0`,
+                  backgroundColor: segment.color,
+                }}
               />
             }
             label={

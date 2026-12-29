@@ -5,6 +5,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderPoolId,
   type Bot,
   type ServerProvider,
 } from "@stego-dev/contracts";
@@ -42,10 +43,25 @@ const providers: ReadonlyArray<ServerProvider> = [
   },
 ];
 const providersAtom = Atom.make(providers);
-const settingsAtom = Atom.make(DEFAULT_SERVER_SETTINGS);
+const poolId = ProviderPoolId.make("team_pool");
+const settings = {
+  ...DEFAULT_SERVER_SETTINGS,
+  providerPools: {
+    [poolId]: {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      displayName: "A pool with quite a long name",
+      memberInstanceIds: [instanceId],
+      strategy: "leastUsed" as const,
+      autoFailover: true,
+      stickyThread: true,
+      enabled: true,
+    },
+  },
+};
+const settingsAtom = Atom.make(settings);
 const configAtom = Atom.make({
   providers,
-  settings: DEFAULT_SERVER_SETTINGS,
+  settings,
   environment: { capabilities: {} },
 });
 
@@ -88,6 +104,39 @@ const chief: Bot = {
 };
 
 describe("BotComposer", () => {
+  it.each([
+    { width: 736, rows: 1, room: 224 },
+    { width: 560, rows: 2, room: 480 },
+  ])("leaves room to write beside a pooled model at $width px", async ({ width, rows, room }) => {
+    await page.viewport(900, 700);
+    await using screen = await render(
+      <div style={{ width }}>
+        <BotComposer
+          bot={{
+            ...chief,
+            modelSelection: { instanceId, model: "claude-opus-4-6", poolId },
+          }}
+          environmentId={environmentId}
+          cwd={null}
+          disabled={false}
+          canSetModel
+          onSetModel={() => Promise.resolve()}
+          onSend={() => {}}
+          runningTask={null}
+          onStop={() => {}}
+          editorRef={createRef<ComposerPromptEditorHandle>()}
+        />
+      </div>,
+    );
+    const model = screen.getByRole("button", { name: /A pool with quite a long name/ });
+    await expect.element(model).toHaveTextContent("Opus 4.6");
+    const body = screen.container.querySelector("[data-chat-composer-body]")!;
+    await expect.poll(() => body.getBoundingClientRect().width).toBeGreaterThanOrEqual(room);
+    const text = screen.getByRole("textbox").element().getBoundingClientRect();
+    const beside = model.element().getBoundingClientRect().top < text.bottom;
+    expect(beside).toBe(rows === 1);
+  });
+
   it("names a model exactly with @, also for a bot without a folder", async () => {
     await page.viewport(900, 700);
     await using screen = await render(

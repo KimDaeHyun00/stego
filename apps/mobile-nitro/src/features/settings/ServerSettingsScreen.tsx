@@ -718,6 +718,15 @@ export function ServerSettingsScreen() {
             {!projectSelected && autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Usage limits"))}>
                 {toggle(
+                  "fallbackToAvailableAccounts",
+                  m(msg("Continue with another account")),
+                  m(
+                    msg(
+                      "When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. An account that bills per use is only picked if it is your fallback model.",
+                    ),
+                  ),
+                )}
+                {toggle(
                   "autoResumeLimitedThreads",
                   m(msg("Resume after usage limits")),
                   m(

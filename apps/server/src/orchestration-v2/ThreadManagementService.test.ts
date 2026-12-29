@@ -28,6 +28,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Scheduler from "effect/Scheduler";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -609,6 +610,73 @@ it.effect("waitForThread can wait past an ended run for the thread's delegated w
   }),
 );
 
+it.effect("waits on one thread share a read that started after each of them asked", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:thread-management:wait-shared");
+    const threadId = ThreadId.make("thread:thread-management:wait-shared");
+    const runId = RunId.make("run:thread-management:wait-shared");
+    const at = DateTime.makeUnsafe(1_000);
+    const run = { id: runId, ordinal: 1, status: "completed", startedAt: at, completedAt: at };
+    let subagents = [{ runId, status: "running" }];
+    let workReads = 0;
+    const sawRunning = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          getThreadEventSequence: () => Effect.succeed(0),
+          restartContinuationPending: () => Effect.succeed(false),
+          delegatedTaskResultPending: () => Effect.succeed(false),
+          streamStoredEventsFrom: () => Stream.never,
+          getThreadRecords: (_threadId, fields) =>
+            Effect.gen(function* () {
+              const records = {
+                thread: { id: threadId, projectId, deletedAt: null },
+                runs: [run],
+                messages: [],
+                subagents,
+                providerThreads: [],
+              } as unknown as OrchestrationV2ThreadProjection;
+              if (fields.some((field) => field === "subagents") && ++workReads === 1) {
+                yield* Deferred.succeed(sawRunning, undefined);
+                yield* Deferred.await(release);
+              }
+              return records;
+            }),
+        }),
+      ),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(layerReceiptsTest),
+    );
+    const service = yield* ThreadManagementService.ThreadManagementService.pipe(
+      Effect.provide(layerTest),
+    );
+    const wait = service.waitForThread({
+      projectId,
+      threadId,
+      runId,
+      timeoutMs: 60 * 60 * 1_000,
+      untilDelegatedWorkSettled: true,
+    });
+    const early = yield* wait.pipe(Effect.forkChild);
+    yield* Deferred.await(sawRunning);
+    // The work ends while the first read is held, and no later event wakes the waits below.
+    subagents = [{ runId, status: "completed" }];
+    const late = yield* Effect.all([wait, wait], { concurrency: "unbounded" }).pipe(
+      // Runs both up to the held read before the release.
+      Effect.provideService(Scheduler.MaxOpsBeforeYield, Number.POSITIVE_INFINITY),
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* Deferred.succeed(release, undefined);
+    for (const result of yield* Fiber.join(late)) {
+      expect(result).toMatchObject({ timedOut: false, resultRun: { id: runId } });
+    }
+    expect(workReads).toBe(2);
+    yield* Fiber.interrupt(early);
+  }),
+);
+
 it.effect("a run's delegated work does not include a message queued behind it", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("project:thread-management:wait-queued");
@@ -773,6 +841,17 @@ it.effect("a run's delegated work follows its task results into later runs, not 
     expect(yield* Fiber.join(fiber)).toMatchObject({
       timedOut: false,
       resultRun: { id: sendRunId, status: "completed" },
+    });
+
+    // Later unrelated sends must not hide the wake sharing a run with the first send.
+    for (let ordinal = 3; ordinal <= 66; ordinal++) {
+      const id = RunId.make("run:unrelated:" + ordinal);
+      runs.push(run(id, ordinal, "completed", ordinal));
+      messages.push(send(id));
+    }
+    expect(yield* service.waitForThread(wait)).toMatchObject({
+      timedOut: false,
+      resultRun: { id: sendRunId },
     });
 
     // A task the send delegated, and the wake its result starts, are the send's work.

@@ -18,6 +18,7 @@ import {
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "./chatAttachment.ts";
 import { OrchestrationV2ProviderFailure } from "./providerFailure.ts";
+import { IntentCheck } from "./intentCheck.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { RuntimeMode } from "./providerPolicy.ts";
 import {
@@ -666,6 +667,8 @@ export const BotTaskEnqueueInput = Schema.Struct({
   sourceChatTaskId: Schema.optionalKey(BotTaskId),
   /** Answers the open question of this exact waiting task; the queue keeps it one FIFO row. */
   replyToTaskId: Schema.optionalKey(BotTaskId),
+  /** Absent means the environment's `intentCheckMode`. */
+  intentCheck: Schema.optionalKey(IntentCheck),
 });
 export type BotTaskEnqueueInput = typeof BotTaskEnqueueInput.Type;
 
@@ -755,6 +758,8 @@ export type BotUsageResult = typeof BotUsageResult.Type;
 
 export const BotUsageBoardInput = Schema.Struct({
   timeZone: Schema.optional(Schema.String),
+  /** How far back to count, 14 when absent. Servers predating it know only 14. */
+  days: Schema.optional(Schema.Literals([14, 30])),
 });
 export type BotUsageBoardInput = typeof BotUsageBoardInput.Type;
 
@@ -786,6 +791,8 @@ export const BotUsageBoardBot = Schema.Struct({
   turnCount: NonNegativeInt,
   wallMs: Schema.Number,
   taskCount: NonNegativeInt,
+  /** Only the days the bot worked, oldest first. Empty on servers that do not split them. */
+  days: Schema.Array(BotUsageBoardDay).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type BotUsageBoardBot = typeof BotUsageBoardBot.Type;
 

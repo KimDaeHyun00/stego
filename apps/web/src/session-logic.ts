@@ -8,6 +8,7 @@ import {
   type AssetResource,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2McpUnavailable,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2RunAttempt,
@@ -400,6 +401,50 @@ function providerErrorPresentation(
   };
 }
 
+/** A headline, then a line per reason; a closed row has room for little more than the headline. */
+function mcpUnavailableLabel(
+  servers: ReadonlyArray<OrchestrationV2McpUnavailable>,
+  resolve: MessageResolver,
+): string {
+  const count = servers.length;
+  const groups = new Map<string, Array<OrchestrationV2McpUnavailable>>();
+  for (const server of servers) {
+    const key = `${server.reason} ${server.detail ?? ""}`;
+    groups.set(key, [...(groups.get(key) ?? []), server]);
+  }
+  return [
+    resolve(
+      msg`${plural(
+        { count },
+        {
+          one: part`Continuing without ${{ count }} MCP server.`,
+          other: part`Continuing without ${{ count }} MCP servers.`,
+        },
+      )}`,
+    ),
+    ...[...groups.values()].map((group) => {
+      const names = group.map(({ server }) => server).join(", ");
+      const { reason, detail = "" } = group[0]!;
+      switch (reason) {
+        case "codex_app_moved":
+          return resolve(
+            msg`${{ servers: names }}: the program is no longer there. Open the Codex app once to repair this.`,
+          );
+        case "program_missing":
+          return resolve(
+            msg`${{ servers: names }}: the program is no longer there. Check the server in your Codex settings.`,
+          );
+        case "not_running":
+          return resolve(
+            msg`${{ servers: names }}: nothing answers at ${{ address: detail }}. Start the app and it is used again from the next message.`,
+          );
+        case "failed":
+          return `${names}: ${detail}`;
+      }
+    }),
+  ].join("\n");
+}
+
 function projectedWorkEntry(
   row: OrchestrationV2ProjectedTurnItem,
   resolve: MessageResolver,
@@ -492,12 +537,22 @@ function projectedWorkEntry(
         changedFiles: item.files.map((file) => file.path),
         toolData: item,
       };
-    case "system_notice":
+    case "system_notice": {
+      // Older conversations have a warning without a level for each server that did not start.
+      const oldMcpFailure =
+        item.level === undefined &&
+        item.mcpSignIn === undefined &&
+        item.nativeItemRef?.nativeId?.startsWith("mcp-startup-failed:") === true;
       return {
         ...common,
-        label: item.message,
-        ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
+        label: item.mcpUnavailable
+          ? mcpUnavailableLabel(item.mcpUnavailable, resolve)
+          : item.message,
+        ...(item.level === "info" || oldMcpFailure
+          ? {}
+          : { sourceActivityKind: "runtime.warning" }),
       };
+    }
     case "error": {
       const presentation = providerErrorPresentation(item, resolve);
       return {

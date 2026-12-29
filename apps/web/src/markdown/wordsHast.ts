@@ -13,6 +13,7 @@ import type { ReferenceAutolink } from "@stego-dev/client-runtime/source-control
 import { expandGithubEmojiAliases } from "@stego-dev/client-runtime/pull-request-markdown";
 import { resolveChangeRequestMediaUrl } from "@stego-dev/client-runtime/pull-request-references";
 import { expandIndentedCodeTabs } from "@stego-dev/shared/markdownListIndentation";
+import { mayContainMath } from "@stego-dev/shared/markdownMathSyntax";
 import { GITHUB_ALERT_MARKER } from "@stego-dev/shared/markdownGithubAlerts";
 import { absoluteFilePathMatches } from "@stego-dev/shared/markdownLinks";
 import {
@@ -326,22 +327,20 @@ const positionKey = (node: Element) =>
  * HTML escaped, and a range claimed more often than that is trusted for none of its claimants.
  */
 function parse(markdown: string, options: RenderOptions): Root {
+  return parseHtml(markdown, options, positionedHtml(markdown, options));
+}
+
+/** Words' HTML for `markdown`, its elements marked with their source positions. */
+const positionedHtml = (markdown: string, options: RenderOptions) =>
+  decoder.decode(renderToHtml(markdown, { ...options, sourcePositions: true }));
+
+function parseHtml(markdown: string, options: RenderOptions, html: string): Root {
   const offsetOf = utf16Offsets(markdown);
-  const render = (escapeHtml?: true) =>
-    tokenize(
-      decoder.decode(
-        renderToHtml(markdown, {
-          ...options,
-          ...(escapeHtml ? { escapeHtml } : {}),
-          sourcePositions: true,
-        }),
-      ),
-      offsetOf,
-    );
-  const { root, positioned } = render();
+  const { root, positioned } = tokenize(html, offsetOf);
   if (options.escapeHtml || options.skipHtml || !/data-sourcepos/i.test(markdown)) return root;
   const generated = new Map<string, number>();
-  for (const node of render(true).positioned) {
+  const escaped = tokenize(positionedHtml(markdown, { ...options, escapeHtml: true }), offsetOf);
+  for (const node of escaped.positioned) {
     const key = positionKey(node);
     generated.set(key, (generated.get(key) ?? 0) + 1);
   }
@@ -1496,9 +1495,27 @@ export function markdownTree(
   });
 }
 
+const MATH_OPTIONS: RenderOptions = { math: true, texDelimiters: true };
+const SVG_POSITION = /<svg [^>]*?data-sourcepos="(\d+)-(\d+)"/g;
+// Raw HTML can hide a formula in an open quote or comment, or write its own `<svg>`.
+const RAW_HTML = /<[a-z/!?]/i;
+
 /** The formulas Words reads in `text`, as source offsets, for editors that keep math as source. */
 export function markdownMathRanges(text: string): Array<{ start: number; end: number }> {
-  if (!/[$\\]|(?:`{3,}|~{3,})[ \t]*math\b/.test(text)) return [];
+  // Most drafts hold none of these, and one scan settles that.
+  if (!/[$\\`~]/.test(text)) return [];
+  // Words also reads a `$` formula across a line that ends in a backslash.
+  if (!mayContainMath(text) && !(text.includes("$") && /\\[\r\n]/.test(text))) return [];
+  const html = positionedHtml(text, MATH_OPTIONS);
+  if (!html.includes("<svg")) return [];
+  // The composer asks on every key press, and most of the HTML is glyph paths.
+  if (!RAW_HTML.test(text)) {
+    const offsetOf = utf16Offsets(text);
+    return Array.from(html.matchAll(SVG_POSITION), (match) => ({
+      start: offsetOf(Number(match[1])),
+      end: offsetOf(Number(match[2])),
+    }));
+  }
   const ranges: Array<{ start: number; end: number }> = [];
   const visit = (node: Root | Element) => {
     for (const child of node.children) {
@@ -1512,7 +1529,7 @@ export function markdownMathRanges(text: string): Array<{ start: number; end: nu
       visit(child);
     }
   };
-  visit(parse(text, { math: true, texDelimiters: true }));
+  visit(parseHtml(text, MATH_OPTIONS, html));
   return ranges;
 }
 

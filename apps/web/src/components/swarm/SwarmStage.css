@@ -1,5 +1,8 @@
 /* The team chart is drawn by React Flow, whose own styles are in the `xyflow` layer (index.css). */
 [data-slot="swarm-stage"] {
+  /* React Flow follows the system here, which may be dark while the app is light. */
+  color-scheme: inherit;
+  --swarm-ink: 36%;
   --xy-background-color: transparent;
   --xy-attribution-background-color: transparent;
   --xy-background-pattern-dots-color-default: color-mix(
@@ -7,6 +10,25 @@
     var(--foreground) 14%,
     transparent
   );
+  --xy-background-pattern-cross-color-default: color-mix(
+    in oklab,
+    var(--foreground) 22%,
+    transparent
+  );
+
+  /* On the light a line needs more of its own colour. */
+  &:has(> [data-slot="horizon"]) {
+    --swarm-ink: 70%;
+  }
+
+  /* A layer of its own, so that the light is not drawn again while the picture moves. */
+  & > [data-slot="horizon"] {
+    will-change: transform;
+  }
+
+  .react-flow__attribution a {
+    color: var(--muted-foreground);
+  }
 }
 
 /* The grid is brightest around the team and gone before the edges of the pane. */
@@ -23,16 +45,67 @@
   background: radial-gradient(
     closest-side,
     light-dark(
-      oklch(from var(--horizon-light) 0.8 calc(c * 0.6) h / 42%),
+      oklch(from var(--horizon-light) 0.8 calc(c * 0.6) h / 40%),
       oklch(from var(--horizon-light) 0.5 c h / 34%)
     ),
     light-dark(
-        oklch(from var(--horizon-light) 0.86 calc(c * 0.4) h / 20%),
-        oklch(from var(--horizon-light) 0.42 calc(c * 0.8) h / 16%)
+        oklch(from var(--horizon-light) 0.83 calc(c * 0.5) h / 21%),
+        oklch(from var(--horizon-light) 0.48 c h / 17%)
       )
-      46%,
+      40%,
+    light-dark(
+        oklch(from var(--horizon-light) 0.86 calc(c * 0.4) h / 6%),
+        oklch(from var(--horizon-light) 0.46 c h / 5%)
+      )
+      74%,
     transparent
   );
+}
+
+[data-slot="swarm-rings"] {
+  fill: none;
+  stroke: light-dark(
+    oklch(from var(--horizon-light) 0.62 calc(c * 0.7) h),
+    oklch(from var(--horizon-light) 0.76 calc(c * 0.55) h)
+  );
+}
+
+[data-slot="swarm-rings"] circle {
+  vector-effect: non-scaling-stroke;
+  stroke-opacity: 22%;
+}
+
+[data-slot="swarm-rings"] circle:nth-child(2) {
+  stroke-opacity: 15%;
+}
+
+[data-slot="swarm-rings"] circle:nth-child(3) {
+  stroke-opacity: 10%;
+}
+
+[data-slot="swarm-rings"] circle:nth-child(4) {
+  stroke-opacity: 6%;
+}
+
+[data-slot="swarm-glow"] {
+  background: radial-gradient(
+    closest-side,
+    light-dark(
+      oklch(from var(--bot-accent) 0.8 0.11 h / 60%),
+      oklch(from var(--bot-accent) 0.6 0.15 h / 44%)
+    ),
+    light-dark(
+        oklch(from var(--bot-accent) 0.85 0.08 h / 24%),
+        oklch(from var(--bot-accent) 0.54 0.14 h / 17%)
+      )
+      50%,
+    transparent
+  );
+  opacity: 0;
+}
+
+[data-slot="swarm-glow"]:is([data-works], [data-lit]) {
+  opacity: 1;
 }
 
 [data-slot="swarm-stage"] [data-slot="swarm-card"] {
@@ -57,16 +130,17 @@
 
 /* Opaque, so that lines on one track do not add up to a darker one. */
 [data-slot="swarm-stage"] [data-slot="swarm-line"] {
-  --swarm-ink: 36%;
-  stroke: color-mix(in oklab, var(--foreground) var(--swarm-ink), var(--background));
+  --swarm-cover: 100%;
+  stroke: color-mix(
+    in oklab,
+    color-mix(in oklab, var(--foreground) var(--swarm-ink), var(--background)) var(--swarm-cover),
+    transparent
+  );
 }
 
-[data-slot="swarm-stage"] [data-slot="swarm-line"][data-chart] {
-  --swarm-ink: 20%;
-}
-
+/* Less ink would be darker than the lit ground in the dark, and lighter than it in the light. */
 [data-slot="swarm-stage"] [data-slot="swarm-line"][data-light="faint"] {
-  --swarm-ink: 10%;
+  --swarm-cover: 45%;
 }
 
 [data-slot="swarm-stage"] [data-slot="swarm-line"][data-light="lit"] {
@@ -77,7 +151,7 @@
 [data-slot="swarm-stage"] .react-flow__handle {
   width: 7px;
   height: 7px;
-  border: 1.5px solid color-mix(in oklab, var(--background) 62%, var(--foreground));
+  border: 1.5px solid color-mix(in oklab, var(--foreground) var(--swarm-ink), var(--background));
   border-radius: 50%;
   background: var(--card);
   opacity: 0;
@@ -119,6 +193,12 @@
   from {
     opacity: 0;
     scale: 0.86;
+  }
+}
+
+@keyframes swarm-glow-breathes {
+  to {
+    opacity: 0.4;
   }
 }
 
@@ -164,6 +244,24 @@
 
   [data-slot="swarm-stage"] [data-slot="swarm-line"] {
     animation: swarm-line-in 400ms 180ms ease-out backwards;
+  }
+
+  [data-slot="swarm-glow"] {
+    transition: opacity 300ms ease-out;
+  }
+
+  /* It comes back softly where a card was put down. */
+  @starting-style {
+    [data-slot="swarm-glow"]:is([data-works], [data-lit]) {
+      opacity: 0;
+    }
+  }
+
+  /* Eight steps a second, too small to see. The frames between them have nothing to draw. It waits
+     for the fade above, which would not start on an opacity that is animated already. */
+  [data-slot="swarm-glow"][data-works]:not([data-lit]) {
+    animation: swarm-glow-breathes 3s 400ms steps(24) infinite alternate;
+    animation-play-state: var(--visible-animation-state, paused);
   }
 
   [data-slot="swarm-word"] {

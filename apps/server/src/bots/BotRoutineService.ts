@@ -346,10 +346,10 @@ const make = Effect.gen(function* () {
     yield* Effect.gen(function* () {
       const enqueueExit = yield* Effect.exit(
         bots.enqueueTask({
-          routineId: routine.id,
           botId: routine.botId,
           prompt: routine.instruction,
           kind: "task",
+          routineId: routine.id,
         }),
       );
       const failed = Exit.isFailure(enqueueExit);

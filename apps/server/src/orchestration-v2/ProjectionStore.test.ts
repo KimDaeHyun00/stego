@@ -8521,6 +8521,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         if (lastErrorClass === "usage_limit") {
           assert.deepEqual(candidate, {
             id: sqlShell.id,
+            projectId: sqlShell.projectId,
             status: sqlShell.status,
             lastErrorClass: sqlShell.lastErrorClass,
             usageLimitResetAt: sqlShell.usageLimitResetAt,
@@ -8529,6 +8530,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
             modelSelection,
             latestRunProviderInstanceId: providerInstanceId,
             latestRunModelSelection: modelSelection,
+            workMessageId: original.userMessageId,
             latestRunCompletedAt: sqlShell.latestRunCompletedAt,
             updatedAt: sqlShell.updatedAt,
             archivedAt: sqlShell.archivedAt,
@@ -8694,9 +8696,17 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         autoResume: true,
         snooze: false,
       });
-      assert.deepEqual(afterSwitch.find((row) => row.id === threadId)?.previousFailoverInstances, [
-        providerInstanceId,
-      ]);
+      const moved = afterSwitch.find((row) => row.id === threadId);
+      assert.deepEqual(moved?.previousFailoverInstances, [providerInstanceId]);
+      // The files and the command it began with are in that message.
+      assert.equal(moved?.workMessageId, original.userMessageId);
+      // After its reset the first account can take the work again.
+      const afterReset = yield* store.getLimitRecoveryCandidates({
+        now: DateTime.makeUnsafe(limitItem.failure.resetAt),
+        autoResume: true,
+        snooze: false,
+      });
+      assert.isUndefined(afterReset.find((row) => row.id === threadId)!.previousFailoverInstances);
       yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${switched.id}`;
       const [originalRow] = yield* sql<{
         payload_json: string;
@@ -8746,13 +8756,19 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'limit-shell:malformed-error'`;
       const recoveryOptions = { now, autoResume: false, snooze: false };
       const reset = DateTime.makeUnsafe(limitItem.failure.resetAt);
-      const isListed = (options: typeof recoveryOptions) =>
+      const isListed = (options: Parameters<typeof store.getLimitRecoveryCandidates>[0]) =>
         Effect.map(store.getLimitRecoveryCandidates(options), (rows) =>
           rows.some((row) => row.id === threadId),
         );
       // Pool failover needs neither setting, but only acts before the reset and never for a bot's task.
       assert.isTrue(yield* isListed(recoveryOptions));
       assert.isFalse(yield* isListed({ ...recoveryOptions, now: reset }));
+      yield* sql`INSERT INTO orchestration_v2_projection_turn_items
+        (turn_item_id, thread_id, run_id, node_id, ordinal, type, status, updated_at, payload_json)
+        VALUES ('limit-shell:stop', ${threadId}, ${original.id}, ${original.rootNodeId},
+          100, 'run_interrupt_request', 'completed', ${DateTime.formatIso(now)}, '{}')`;
+      assert.isFalse(yield* isListed({ ...recoveryOptions, autoResume: true, fallbackSince: now }));
+      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE turn_item_id = 'limit-shell:stop'`;
       yield* sql`UPDATE orchestration_v2_projection_threads
         SET payload_json = json_set(payload_json, '$.botId', 'bot') WHERE thread_id = ${threadId}`;
       assert.isFalse(yield* isListed(recoveryOptions));
@@ -8786,6 +8802,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row.id === threadId,
         ),
       );
+      // While it waits, another account may get room.
+      assert.isTrue(yield* isListed({ ...recoveryOptions, fallbackSince: now }));
       assert.strictEqual(yield* store.getLimitRecoveryWakeAt(now), DateTime.toEpochMillis(reset));
       assert.isNull(yield* store.getLimitRecoveryWakeAt(reset));
       const due = (yield* store.getLimitRecoveryCandidates({
@@ -8818,13 +8836,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         SET payload_json = json_set(payload_json, '$.snoozedUntil', NULL, '$.limitRecovery.autoResume', json('false'))
         WHERE thread_id = ${threadId}`;
       assert.isNull(yield* store.getLimitRecoveryWakeAt(now));
-      assert.isUndefined(
-        (yield* store.getLimitRecoveryCandidates({
-          ...recoveryOptions,
-          now: reset,
-          autoResume: true,
-        })).find((row) => row.id === threadId),
-      );
+      for (const at of [now, reset]) {
+        assert.isFalse(
+          yield* isListed({ ...recoveryOptions, now: at, autoResume: true, fallbackSince: now }),
+        );
+      }
       yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       const session = {
         id: ProviderSessionId.make("session:limit-shell:shared"),
@@ -9033,6 +9049,22 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           assert.isUndefined(candidates.find((row) => row.id === botPooledThreadId));
           assert.isDefined(candidates.find((row) => row.id === botHelperThreadId));
         }
+        // A fresh failure may move without a pool or chain, a bot's one only for its dispatcher.
+        const fresh = (minutesAgo: number, only?: ThreadId) =>
+          Effect.map(
+            store.getLimitRecoveryCandidates({
+              now,
+              autoResume: false,
+              snooze: false,
+              fallbackSince: DateTime.subtract(now, { minutes: minutesAgo }),
+              ...(only === undefined ? {} : { threadId: only }),
+            }),
+            (rows) => new Map(rows.map((row) => [row.id, row.continuedBy])),
+          );
+        assert.isTrue((yield* fresh(10)).has(singleAccountThreadId));
+        assert.isFalse((yield* fresh(-1)).has(singleAccountThreadId));
+        assert.isFalse((yield* fresh(10)).has(botPooledThreadId));
+        assert.deepEqual([...(yield* fresh(10, botPooledThreadId))], [[botPooledThreadId, "bot"]]);
       }),
   );
 

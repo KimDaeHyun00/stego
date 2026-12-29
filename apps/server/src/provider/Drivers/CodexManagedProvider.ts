@@ -302,6 +302,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     snapshot,
     orchestrationAdapter,
     textGeneration,
+    drawImage: (value) => protect("drawImage", nativeGeneration.drawImage(value)),
     auth: runtime.auth.controller,
     snapshotForCwd: (cwd: string) =>
       enabled

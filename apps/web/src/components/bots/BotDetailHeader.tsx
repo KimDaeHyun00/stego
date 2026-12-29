@@ -24,7 +24,7 @@ import {
   Trash2Icon,
   WaypointsIcon,
 } from "lucide-react";
-import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useRef, useState, type ReactNode, type Ref } from "react";
 
 import { isElectron } from "~/env";
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -146,48 +146,6 @@ function StatusLabel({
   );
 }
 
-function IdentityField({
-  field,
-  value,
-  onCommit,
-  onCancel,
-}: {
-  readonly field: "name" | "purpose";
-  readonly value: string;
-  readonly onCommit: (value: string) => void;
-  readonly onCancel: () => void;
-}) {
-  const gt = useGT();
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      onCommit(event.currentTarget.value);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      onCancel();
-    }
-  };
-  return (
-    <input
-      autoFocus
-      dir="auto"
-      aria-label={field === "name" ? gt`Bot name` : gt`Bot purpose`}
-      placeholder={field === "name" ? undefined : gt`What this bot is for`}
-      className={cn(
-        "w-full min-w-0 rounded-sm bg-transparent outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring",
-        field === "name"
-          ? "text-sm leading-5 font-semibold text-foreground"
-          : "text-xs leading-4 text-muted-foreground",
-      )}
-      defaultValue={value}
-      onBlur={(event) => onCommit(event.currentTarget.value)}
-      onFocus={(event) => event.currentTarget.select()}
-      onKeyDown={onKeyDown}
-    />
-  );
-}
-
 function HeaderButton({
   label,
   pressed,
@@ -248,7 +206,6 @@ export function BotDetailHeader({
   onToggleSettings,
   onOpenSettings,
   onCopyBot,
-  renameRequested,
   reserveWindowControls,
 }: {
   readonly bot: Bot;
@@ -274,8 +231,6 @@ export function BotDetailHeader({
   readonly onToggleSettings: () => void;
   readonly onOpenSettings: () => void;
   readonly onCopyBot: () => void;
-  /** True for a moment, when a menu elsewhere opened the page to rename the bot. */
-  readonly renameRequested: boolean;
   readonly reserveWindowControls: boolean;
 }) {
   const gt = useGT();
@@ -295,28 +250,12 @@ export function BotDetailHeader({
   const actionsRef = useRef<HTMLDivElement>(null);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  // Name and purpose edit in place, as a thread title does; only one at a time.
-  const [editing, setEditing] = useState<"name" | "purpose" | null>(null);
-  if (editing !== null && !canUpdate) setEditing(null);
-  if (renameRequested && canUpdate && editing !== "name") setEditing("name");
   const status = useBotStatus({ bot, activity });
 
   const update = async (patch: Omit<BotUpdateInput, "id">, fallback: string) => {
     const result = await updateBot({ environmentId, input: { id: bot.id, ...patch } });
     if (result._tag !== "Success") reportBotActionFailure(result, fallback);
     return result._tag === "Success";
-  };
-  const commitIdentity = (field: "name" | "purpose", rawValue: string) => {
-    setEditing(null);
-    const value = rawValue.trim();
-    if (value === (field === "name" ? bot.name : bot.purpose)) return;
-    if (field === "name" && value.length === 0) {
-      toastManager.add({ type: "warning", title: gt`Bot name cannot be empty` });
-      return;
-    }
-    void (field === "name"
-      ? update({ name: value }, gt`Could not rename the bot.`)
-      : update({ purpose: value }, gt`Could not update the purpose.`));
   };
   const selectAvatar = async (avatarHue: number) => {
     if (savingAvatar || !canUpdate) return;
@@ -389,19 +328,12 @@ export function BotDetailHeader({
       )}
       {/* One line, as a thread's header has; with less room the status goes under the name. */}
       <div className="flex min-w-0 flex-1 flex-col @min-[36rem]/bot-header:flex-row @min-[36rem]/bot-header:items-center @min-[36rem]/bot-header:gap-2.5">
-        {editing === "name" ? (
-          <IdentityField
-            field="name"
-            value={bot.name}
-            onCommit={(value) => commitIdentity("name", value)}
-            onCancel={() => setEditing(null)}
-          />
-        ) : canUpdate ? (
+        {canUpdate ? (
           <button
             type="button"
-            aria-label={gt`Rename bot`}
-            onClick={() => setEditing("name")}
-            className="group/bot-name -mx-1 flex max-w-full cursor-text items-center gap-1.5 self-start rounded-sm px-1 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[36rem]/bot-header:max-w-1/2 @min-[36rem]/bot-header:shrink-0 @min-[36rem]/bot-header:self-auto"
+            aria-haspopup="dialog"
+            onClick={onOpenSettings}
+            className="group/bot-name -mx-1 flex max-w-full cursor-pointer items-center gap-1.5 self-start rounded-sm px-1 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring @min-[36rem]/bot-header:max-w-1/2 @min-[36rem]/bot-header:shrink-0 @min-[36rem]/bot-header:self-auto"
           >
             <h1 className="min-w-0 truncate text-sm leading-4 font-semibold text-foreground @min-[36rem]/bot-header:leading-5">
               {bot.name}
@@ -416,52 +348,31 @@ export function BotDetailHeader({
             {bot.name}
           </h1>
         )}
-        {editing === "purpose" ? (
-          <IdentityField
-            field="purpose"
-            value={bot.purpose}
-            onCommit={(value) => commitIdentity("purpose", value)}
-            onCancel={() => setEditing(null)}
-          />
-        ) : (
-          <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
-            {status === null ? null : (
-              <StatusLabel
-                key={status.label}
-                label={status.label}
-                tone={status.tone}
-                since={status.tone === "working" ? workingSince : null}
-                environmentId={environmentId}
-              />
-            )}
-            {status === null || purpose === null ? null : (
-              <span aria-hidden className="@max-[30rem]/bot-header:hidden">
-                ·
-              </span>
-            )}
-            {purpose === null ? (
-              status === null ? (
-                <span className="truncate">{workspaceLabel}</span>
-              ) : null
-            ) : canUpdate ? (
-              <button
-                type="button"
-                aria-label={gt`Edit purpose`}
-                onClick={() => setEditing("purpose")}
-                className={cn(
-                  "min-w-0 cursor-text truncate rounded-sm text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                  status !== null && "@max-[30rem]/bot-header:hidden",
-                )}
-              >
-                {purpose}
-              </button>
-            ) : (
-              <span className={cn("truncate", status !== null && "@max-[30rem]/bot-header:hidden")}>
-                {purpose}
-              </span>
-            )}
-          </p>
-        )}
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-xs leading-4 text-muted-foreground">
+          {status === null ? null : (
+            <StatusLabel
+              key={status.label}
+              label={status.label}
+              tone={status.tone}
+              since={status.tone === "working" ? workingSince : null}
+              environmentId={environmentId}
+            />
+          )}
+          {status === null || purpose === null ? null : (
+            <span aria-hidden className="@max-[30rem]/bot-header:hidden">
+              ·
+            </span>
+          )}
+          {purpose === null ? (
+            status === null ? (
+              <span className="truncate">{workspaceLabel}</span>
+            ) : null
+          ) : (
+            <span className={cn("truncate", status !== null && "@max-[30rem]/bot-header:hidden")}>
+              {purpose}
+            </span>
+          )}
+        </p>
         <span role="status" className="sr-only">
           {status === null ? "" : gt`${{ bot: bot.name }}: ${{ status: status.label }}`}
         </span>
@@ -622,14 +533,6 @@ export function BotDetailHeader({
                   {filesLabel}
                 </MenuItem>
               )}
-              <MenuItem onClick={() => setEditing("name")} disabled={!canUpdate}>
-                <PencilIcon aria-hidden />
-                <T>Rename bot</T>
-              </MenuItem>
-              <MenuItem onClick={() => setEditing("purpose")} disabled={!canUpdate}>
-                <PencilIcon aria-hidden />
-                <T>Edit purpose</T>
-              </MenuItem>
               <MenuItem onClick={onOpenSettings}>
                 <SettingsIcon aria-hidden />
                 <T>Bot settings</T>

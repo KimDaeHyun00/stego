@@ -474,15 +474,22 @@ function extractDeliveredSystemMessage(content: string | undefined): string | un
 }
 
 /** Strips Antigravity's repeated `Created At:` / `Completed At:` header lines from `GENERIC` outputs. */
-function cleanToolResultContent(content: string | undefined): string | undefined {
+function cleanToolResultContent(
+  content: string | undefined,
+  tailLimit?: number,
+): string | undefined {
   if (content === undefined) return undefined;
-  const lines = content.split(/\r?\n/u);
-  let index = 0;
-  while (index < lines.length && /^(?:Created At|Completed At):\s+/u.test(lines[index] ?? "")) {
-    index += 1;
+  let body = content;
+  while (/^(?:Created At|Completed At):(?!\r?\n)\s/u.test(body)) {
+    const newline = body.indexOf("\n");
+    if (newline === -1) return undefined;
+    body = body.slice(newline + 1);
   }
-  const cleaned = lines.slice(index).join("\n").trim();
-  return cleaned.length > 0 ? cleaned : undefined;
+  body = body.trim();
+  if (body.length === 0) return undefined;
+  // CRLF can halve the length, and one extra character lets the caller see that text was cut.
+  const visible = tailLimit === undefined ? body : body.slice(-2 * (tailLimit + 1));
+  return visible.replaceAll("\r\n", "\n");
 }
 
 function transcriptStepToolStatus(
@@ -529,7 +536,7 @@ function transcriptToolCallToAcpState(input: {
     : undefined;
   const { status, projectedStatus } = transcriptStepToolStatus(input.resultStep, input.finalize);
   const errorText = input.resultStep?.error?.trim();
-  const contentText = cleanToolResultContent(input.resultStep?.content);
+  const contentText = cleanToolResultContent(input.resultStep?.content, TOOL_OUTPUT_CAP);
   const outputText =
     status === "failed" ? errorText || contentText : (contentText ?? (errorText || undefined));
   const boundedOutput =
@@ -1644,6 +1651,25 @@ export const readAntigravityPendingReply = Effect.fn("readAntigravityPendingRepl
       try: read,
       catch: (cause) => new AntigravityChildWorkReadError({ cause }),
     }).pipe(Effect.orElseSucceed(() => false));
+  },
+);
+
+/** What the session's helpers told it, the latest first; without the runtime's own notices. */
+export const readAntigravityHelperReports = Effect.fn("readAntigravityHelperReports")(
+  function* (input: { readonly profileDirectory: string; readonly sessionId: string }) {
+    if (!NATIVE_ID.test(input.sessionId)) return [];
+    const read = async () => {
+      const profileRoot = await antigravityProfileRoot(input.profileDirectory);
+      if (profileRoot === undefined) return [];
+      return (await readInbox(profileRoot, input.sessionId))
+        .filter((message) => message.sender !== "system")
+        .toSorted((a, b) => messageTime(b, 0) - messageTime(a, 0))
+        .flatMap((message) => message.content ?? []);
+    };
+    return yield* Effect.tryPromise({
+      try: read,
+      catch: (cause) => new AntigravityChildWorkReadError({ cause }),
+    }).pipe(Effect.orElseSucceed(() => []));
   },
 );
 

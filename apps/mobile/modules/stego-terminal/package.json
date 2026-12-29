@@ -1,0 +1,17 @@
+{
+  "name": "@stego-dev/mobile-terminal-native",
+  "version": "0.0.0",
+  "private": true,
+  "expo-module": {
+    "ios": {
+      "modules": [
+        "StegoTerminalModule"
+      ]
+    },
+    "android": {
+      "modules": [
+        "expo.modules.stegoterminal.StegoTerminalModule"
+      ]
+    }
+  }
+}

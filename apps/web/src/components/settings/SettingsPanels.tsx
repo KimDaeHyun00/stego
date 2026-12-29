@@ -37,6 +37,7 @@ import {
 import { desktopUpdateChannelOf } from "@stego-dev/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@stego-dev/shared/model";
 import { resolvePastedPath } from "@stego-dev/shared/path";
+import { pictureAccounts } from "@stego-dev/shared/usageLimits";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
@@ -577,6 +578,13 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
       : []),
+    ...(settings.fallbackToAvailableAccounts !==
+    DEFAULT_UNIFIED_SETTINGS.fallbackToAvailableAccounts
+      ? [gt`Continue with another account`]
+      : []),
+    ...(settings.imageGenerationEnabled !== DEFAULT_UNIFIED_SETTINGS.imageGenerationEnabled
+      ? [gt`Draw pictures`]
+      : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
       : []),
@@ -770,6 +778,8 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      fallbackToAvailableAccounts: DEFAULT_UNIFIED_SETTINGS.fallbackToAvailableAccounts,
+      imageGenerationEnabled: DEFAULT_UNIFIED_SETTINGS.imageGenerationEnabled,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -2101,6 +2111,22 @@ export function ThreadsSettingsPanel() {
       <SettingsSection id="usage-limits" title={gt`Usage limits`}>
         <SettingsRow
           serverScoped
+          {...setting("fallback-to-available-accounts")}
+          description={gt`When an account reaches its usage limit, go on with another account that has room, if needed from another provider, which then gets the conversation. With every account full, go on at the first reset. An account that bills per use is only picked if it is your fallback model.`}
+          settingKeys={["fallbackToAvailableAccounts"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["fallbackToAvailableAccounts"]}
+              checked={settings.fallbackToAvailableAccounts}
+              onCheckedChange={(checked) =>
+                updateSettings({ fallbackToAvailableAccounts: Boolean(checked) })
+              }
+              aria-label={gt`Continue with another account`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
           {...setting("auto-resume-limited-threads")}
           description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
           settingKeys={["autoResumeLimitedThreads"]}
@@ -2233,6 +2259,30 @@ export function ThreadsSettingsPanel() {
           ) : null}
         </SettingsSection>
       ) : null}
+
+      <SettingsSection id="pictures" title={gt`Pictures`}>
+        <SettingsRow
+          serverScoped
+          {...setting("image-generation")}
+          description={gt`When a page, slide, or document needs a picture, agents draw it with your ChatGPT account. If none is connected or it has no usage left, Nano Banana draws it with your Google account. This counts toward the usage limit of Codex or Antigravity, and OpenAI or Google gets the description and any reference pictures. Codex and Antigravity have picture tools of their own, which stay on.`}
+          settingKeys={["imageGenerationEnabled"]}
+          status={
+            hasServerTargets && pictureAccounts({ providers: serverProviders, now: 0 }).length === 0
+              ? gt`Needs a ChatGPT account signed in to Codex or a Google account signed in to Antigravity under Providers.`
+              : undefined
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["imageGenerationEnabled"]}
+              checked={settings.imageGenerationEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ imageGenerationEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Draw pictures`}
+            />
+          }
+        />
+      </SettingsSection>
 
       <SettingsSection id="text-generation" title={gt`Text generation`}>
         <SettingsRow

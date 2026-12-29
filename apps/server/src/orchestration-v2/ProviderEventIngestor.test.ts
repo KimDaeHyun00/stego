@@ -1264,6 +1264,149 @@ layer("ProviderEventIngestorV2", (it) => {
     }),
   );
 
+  it.effect.each([
+    // A steer ended the run after its first words and started it again.
+    {
+      name: "picture",
+      films: [],
+      replies: ["First the picture.", "It is ready."],
+      added: ["b.png"],
+    },
+    { name: "own picture", films: [], replies: ["![](<C:/shop/hero.png>)"], added: [] },
+    // The picture was drawn for the films.
+    { name: "films", films: ["c.mp4", "d.mp4"], replies: ["Done."], added: ["c.mp4", "d.mp4"] },
+    { name: "poster", films: ["c.mp4"], replies: ["![](<C:/shop/hero.png>)"], added: ["c.mp4"] },
+    { name: "copied film", films: ["c.mp4"], replies: ["![](<C:/shop/film.mp4>)"], added: [] },
+  ])("ends a run with what it drew or filmed unless its answer shows it ($name)", (given) =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const threadEvent = yield* threadCreatedEvent(now);
+      const { threadId } = threadEvent;
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      const runId = RunId.make(`run:pictures-${given.name}`);
+      const item = (id: string, ordinal: number) => ({
+        id: TurnItemId.make(`turn-item:${id}-${given.name}`),
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        status: "completed" as const,
+        title: null,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      });
+      yield* eventSink.write({ events: [threadEvent] });
+      const events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> = [
+        {
+          type: "turn_item.updated",
+          driver: CODEX_DRIVER,
+          turnItem: {
+            ...item("drawing", 1),
+            type: "dynamic_tool",
+            toolName: "mcp__stego__image_generate",
+            input: {},
+            output: { structuredContent: { id: "b", path: "/data/attachments/b.png" } },
+          },
+        },
+        // A preview answers without a file.
+        ...["", ...given.films].map((film, index): ProviderAdapter.ProviderAdapterV2Event => ({
+          type: "turn_item.updated",
+          driver: CODEX_DRIVER,
+          turnItem: {
+            ...item(`filming-${index}`, 2 + index),
+            type: "dynamic_tool",
+            toolName: "mcp__stego__video_render",
+            input: {},
+            output: {
+              structuredContent: film
+                ? { id: film, path: `/data/attachments/${film}` }
+                : { message: "Fix the page." },
+            },
+          },
+        })),
+        ...given.replies.flatMap((text, index): ProviderAdapter.ProviderAdapterV2Event[] => {
+          const messageId = MessageId.make(`message:pictures-${given.name}-${index}`);
+          return [
+            {
+              type: "message.updated",
+              driver: CODEX_DRIVER,
+              message: {
+                id: messageId,
+                createdBy: "agent",
+                creationSource: "provider",
+                threadId,
+                runId,
+                nodeId: null,
+                role: "assistant",
+                text,
+                attachments: [],
+                streaming: false,
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+            {
+              type: "turn_item.updated",
+              driver: CODEX_DRIVER,
+              turnItem: {
+                ...item(`answer-${index}`, 5 + index),
+                type: "assistant_message",
+                messageId,
+                text,
+                streaming: false,
+              },
+            },
+            {
+              type: "turn.terminal",
+              driver: CODEX_DRIVER,
+              providerThreadId: ProviderThreadId.make("provider-thread:pictures"),
+              providerTurnId: ProviderTurnId.make(`provider-turn:pictures-${given.name}-${index}`),
+              runOrdinal: 1,
+              status: index < given.replies.length - 1 ? "interrupted" : "completed",
+              failure: null,
+              threadDisposition: "reusable",
+            },
+          ];
+        }),
+      ];
+      for (const event of events) {
+        yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          runId,
+          event,
+        });
+      }
+
+      const { messages, turnItems } = yield* projectionStore.getThreadRecords(threadId, [
+        "messages",
+        "turnItems",
+      ]);
+      const expected = given.replies.map((text) =>
+        [text, ...given.added.map((file) => `![](</data/attachments/${file}>)`)].join("\n\n"),
+      );
+      for (const records of [messages, turnItems]) {
+        assert.deepEqual(
+          records.flatMap((record) => ("text" in record ? [record.text] : [])),
+          expected,
+        );
+      }
+    }),
+  );
+
   it.effect.each([false, true])("orders a pending steer when read (%s)", (atPromptStart) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;

@@ -1233,7 +1233,7 @@ export const AntigravityDriver: ProviderDriver<
           threadId,
         }),
     });
-    const textGeneration = yield* makeAntigravityTextGeneration({
+    const { drawImage, ...textGeneration } = yield* makeAntigravityTextGeneration({
       profileDirectory,
       defaultModel,
       withProcess: authFlow.withProcess,
@@ -1329,6 +1329,7 @@ export const AntigravityDriver: ProviderDriver<
             ),
       orchestrationAdapter,
       textGeneration,
+      drawImage,
       auth: authFlow.controller,
       invalidateCaches: installation.invalidateUpdateCheck,
       refreshModels,

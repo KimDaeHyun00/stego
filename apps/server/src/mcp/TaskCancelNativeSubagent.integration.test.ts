@@ -68,6 +68,7 @@ const provider = {
   status: "ready",
   auth: { status: "authenticated" },
   models: [{ slug: modelSelection.model, name: modelSelection.model, isCustom: false }],
+  skills: [],
 } as unknown as ServerProvider;
 
 // Cancellation races with turn completion and checkpoint capture; "recorded" restarts before the Stop outbox runs.

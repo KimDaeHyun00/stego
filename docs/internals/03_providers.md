@@ -109,6 +109,21 @@ Traps that have broken multiple adapters:
 - **Terminal settlement.** Every terminal path (completion, Stop, provider error, process exit) must
   settle open tool calls, subagents, and pending requests.
 - **Usage limits.** Classify quota/rate-limit errors as `usage_limit` (with reset time when
-  available) rather than generic failures.
+  available) rather than generic failures. Only a run that failed as `usage_limit` goes on with another
+  account ([`UsageLimitRecoveryWorker`](../../apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts)),
+  so a turn that a CLI holds at its limit must end too. Report plan windows only for plans with a fixed
+  price: an account without any could bill per use, so only the user's own fallback model may be one.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.
+
+## Development guidance
+
+`apps/server/src/developmentGuidance.ts` holds the coding rules that chats, bots and swarm workers share.
+
+- A chat gets them only for a message a person wrote that asks for development work: never for plan
+  mode, slash commands, scheduled runs, or questions. Only the current message chooses the advice.
+- They travel as inline context, not `appContext`, which adapters label as untrusted app text.
+- Skills are named only when the provider snapshot lists them as enabled and agent-invocable.
+- Each part goes once per native session and again after ten runs, in case compaction dropped it.
+- `visualChecks` is the only thing that lets this text ask for browser work. The
+  `br-guard-unasked-edit-cli-world` eval guards the default.

@@ -377,7 +377,7 @@ export const CodexDriver: ProviderDriver<
         Effect.ignoreCause({ log: true }),
       ),
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
-    const textGeneration = yield* makeCodexTextGeneration(
+    const { drawImage, ...textGeneration } = yield* makeCodexTextGeneration(
       effectiveConfig,
       processEnv,
       snapshot.getSnapshot,
@@ -521,6 +521,7 @@ export const CodexDriver: ProviderDriver<
       auth,
       orchestrationAdapter,
       textGeneration,
+      drawImage,
     } satisfies ProviderInstance;
   }),
 };

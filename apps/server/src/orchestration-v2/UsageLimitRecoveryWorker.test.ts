@@ -1,7 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  BotTaskId,
   DEFAULT_MODEL_BY_PROVIDER,
+  DEFAULT_SERVER_SETTINGS,
+  MessageId,
   ProviderDriverKind,
   ProviderFailoverChainId,
   ProviderInstanceId,
@@ -10,6 +13,8 @@ import {
   ThreadId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2DomainEvent,
+  type ServerProvider,
+  type ServerSettings as ServerSettingsValue,
 } from "@stego-dev/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
@@ -19,16 +24,38 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as PoolService from "../pool/PoolService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { decidePoolFailover, failoverChainCandidateIndexes } from "./PoolFailoverDecision.ts";
 import * as PooldClient from "../pool/PooldClient.ts";
+
+/** Every account keeps its own sessions, so none can resume another's. */
+const layerAdapters = Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+  getMetadata: (instanceId) =>
+    Effect.succeed({
+      driver: ProviderDriverKind.make(instanceId.replace(/_.*/, "")),
+      continuationKey: instanceId,
+      enabled: true,
+      capabilities: {} as never,
+    }),
+});
+const layerNoOtherAccounts = Layer.mergeAll(
+  layerAdapters,
+  Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+  Layer.mock(BotTaskInputs.BotTaskInputStore)({
+    forRun: () => Effect.undefined,
+    put: () => Effect.void,
+  }),
+);
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -56,6 +83,8 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.fromQueue(events),
           }),
+          Layer.mock(PoolService.PoolService)({}),
+          layerNoOtherAccounts,
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
               autoResumeLimitedThreads: true,
@@ -160,6 +189,7 @@ it.effect("a pooled thread continues on a sibling after its snooze, with auto-re
               Queue.offer(dispatched, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
           }),
           Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+          layerNoOtherAccounts,
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
               autoResumeLimitedThreads: false,
@@ -167,6 +197,7 @@ it.effect("a pooled thread continues on a sibling after its snooze, with auto-re
               providerPools: {
                 [thread.modelSelection!.poolId!]: { enabled: true, autoFailover: true },
               },
+              providerFailoverChains: {},
             } as never),
             streamChanges: Stream.never,
           }),
@@ -242,6 +273,7 @@ it.effect("exhausted pooled recovery advances a cross-provider chain with a hand
               Queue.offer(dispatched, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
           }),
           Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+          layerNoOtherAccounts,
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
               autoResumeLimitedThreads: true,
@@ -348,6 +380,7 @@ it.effect(
                 Queue.offer(dispatched, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
             }),
             Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+            layerNoOtherAccounts,
             Layer.mock(ServerSettings.ServerSettingsService)({
               getSettings: Effect.succeed({
                 autoResumeLimitedThreads: false,
@@ -359,6 +392,7 @@ it.effect(
                     driver: ProviderDriverKind.make("claudeAgent"),
                   },
                 },
+                providerFailoverChains: {},
               } as never),
               streamChanges: Stream.never,
             }),
@@ -392,6 +426,312 @@ it.effect(
       }).pipe(Effect.provide(layer));
     }),
 );
+
+describe("going on with any other account", () => {
+  const codex = ProviderInstanceId.make("codex");
+  const messageId = MessageId.make("message:limited");
+  const attachment = {
+    type: "file" as const,
+    id: "file-1",
+    name: "spec.txt",
+    mimeType: "text/plain",
+    sizeBytes: 4,
+  };
+  const account = (id: string, usedPercent: number): ServerProvider => {
+    const driver = id.replace(/_.*/, "");
+    return {
+      instanceId: ProviderInstanceId.make(id),
+      driver: ProviderDriverKind.make(driver),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-10-19T11:59:00.000Z",
+      models: [
+        {
+          slug: driver === "codex" ? "gpt-6" : "claude-opus",
+          name: "Model",
+          isCustom: false,
+          isDefault: true,
+          capabilities: null,
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+      usageLimits: {
+        checkedAt: "2026-10-19T11:59:00.000Z",
+        windows: [
+          { id: "primary", kind: "session", label: "5h", usedPercent, windowDurationMins: 300 },
+        ],
+      },
+    };
+  };
+  const limited = (
+    overrides: Partial<ProjectionStore.ProjectionLimitRecoveryCandidate> = {},
+  ): ProjectionStore.ProjectionLimitRecoveryCandidate => {
+    const modelSelection = { instanceId: codex, model: "gpt-6" };
+    return {
+      ...failedThread(0, -HOUR_MS),
+      providerInstanceId: codex,
+      modelSelection,
+      latestRunProviderInstanceId: codex,
+      latestRunModelSelection: modelSelection,
+      workMessageId: messageId,
+      ...overrides,
+    };
+  };
+
+  const run = <A>(
+    input: {
+      readonly thread: ProjectionStore.ProjectionLimitRecoveryCandidate;
+      readonly accounts: ReadonlyArray<ServerProvider>;
+      readonly settings?: Partial<ServerSettingsValue>;
+      readonly text?: string;
+      readonly refusals?: number;
+    },
+    test: (seen: {
+      readonly sent: Queue.Queue<OrchestrationV2ServerCommand>;
+      readonly armed: Queue.Queue<boolean>;
+      readonly hiddenInputs: Map<string, { readonly taskId: string; readonly text: string }>;
+      readonly recovery: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"];
+      readonly setAccounts: (accounts: ReadonlyArray<ServerProvider>) => void;
+    }) => Effect.Effect<A>,
+  ) =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(nowMs);
+      let thread = input.thread;
+      let accounts = input.accounts;
+      let refusals = input.refusals ?? 0;
+      const sent = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
+      const armed = yield* Queue.unbounded<boolean>();
+      const hiddenInputs = new Map<string, { readonly taskId: string; readonly text: string }>();
+      const layer = UsageLimitRecoveryWorker.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Scheduler.layer,
+            layerAdapters,
+            Layer.mock(PoolService.PoolService)({ reportUsageLimit: () => Effect.void }),
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.sync(() => accounts),
+            }),
+            Layer.mock(BotTaskInputs.BotTaskInputStore)({
+              forMessage: () => Effect.undefined,
+              forRun: () => Effect.succeed("You are Ada."),
+              put: ({ messageId, renderedInput, taskId }) =>
+                Effect.sync(() => {
+                  hiddenInputs.set(messageId, { taskId, text: renderedInput });
+                }),
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              // As the store does, without a known reset only a failure since then.
+              getLimitRecoveryCandidates: ({ fallbackSince }) =>
+                Effect.sync(() =>
+                  thread.usageLimitResetAt !== null ||
+                  (fallbackSince !== undefined &&
+                    DateTime.isGreaterThan(thread.latestRunCompletedAt!, fallbackSince))
+                    ? [thread]
+                    : [],
+                ),
+              getLimitRecoveryWakeAt: () => Effect.succeed(null),
+              getMessagesById: () =>
+                Effect.succeed(
+                  new Map([
+                    [
+                      messageId,
+                      {
+                        id: messageId,
+                        role: "user",
+                        text: input.text ?? "Go",
+                        attachments: [attachment],
+                      },
+                    ],
+                  ]) as never,
+                ),
+            }),
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              dispatch: (command) =>
+                refusals-- > 0
+                  ? Effect.die("Background work is still running.")
+                  : Queue.offer(sent, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+            }),
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              streamDomainEvents: Stream.never,
+              autoArmLimitRecovery: ({ limitRecovery }) =>
+                Effect.suspend(() => {
+                  thread = {
+                    ...thread,
+                    limitRecovery: {
+                      ...limitRecovery,
+                      autoResume: limitRecovery.autoResume ?? false,
+                      snooze: false,
+                    },
+                  };
+                  return Queue.offer(armed, thread.limitRecovery!.autoResume);
+                }).pipe(Effect.asVoid),
+            }),
+            Layer.mock(ServerSettings.ServerSettingsService)({
+              getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, ...input.settings }),
+              streamChanges: Stream.never,
+            }),
+          ),
+        ),
+      );
+      return yield* Effect.gen(function* () {
+        const recovery = yield* UsageLimitRecoveryWorker.UsageLimitRecovery;
+        return yield* test({
+          sent,
+          armed,
+          hiddenInputs,
+          recovery,
+          setAccounts: (next) => {
+            accounts = next;
+          },
+        });
+      }).pipe(Effect.provide(layer));
+    });
+
+  const wentTo = (command: OrchestrationV2ServerCommand) =>
+    command.type === "message.dispatch" ? command.modelSelection : undefined;
+
+  it.effect("moves a plain thread to another provider, with its files and a bot's rules", () =>
+    run(
+      { thread: limited(), accounts: [account("codex", 100), account("claudeAgent", 20)] },
+      ({ hiddenInputs, sent }) =>
+        Effect.gen(function* () {
+          const command = yield* Queue.take(sent);
+          assert.deepEqual(wentTo(command), {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus",
+          });
+          assert(command.type === "message.dispatch");
+          assert.deepEqual(command.attachments, [attachment]);
+          const hidden = hiddenInputs.get(command.messageId);
+          assert.match(hidden?.text ?? "", /^You are Ada\.\n\nContinue where you left off\./);
+        }),
+    ),
+  );
+
+  it.effect("asks again each minute while the thread refuses to move", () =>
+    run(
+      {
+        thread: limited(),
+        accounts: [account("codex", 100), account("codex_b", 20)],
+        settings: {
+          providerInstances: {
+            [ProviderInstanceId.make("codex_b")]: { driver: ProviderDriverKind.make("codex") },
+          },
+        },
+        // The first one also arms the wait for the reset, which the next tick looks at.
+        refusals: 2,
+      },
+      ({ sent }) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("60 seconds");
+          assert.equal(yield* Queue.size(sent), 0);
+          yield* TestClock.adjust("10 seconds");
+          assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "codex_b");
+        }),
+    ),
+  );
+
+  it.effect("with every account full waits armed for the first one that gets room", () =>
+    run(
+      { thread: limited(), accounts: [account("codex", 100), account("claudeAgent", 100)] },
+      ({ armed, sent, setAccounts }) =>
+        Effect.gen(function* () {
+          assert.isTrue(yield* Queue.take(armed));
+          // Longer than a fresh failure counts.
+          yield* TestClock.adjust("20 minutes");
+          assert.equal(yield* Queue.size(sent), 0);
+          setAccounts([account("codex", 100), account("claudeAgent", 0)]);
+          yield* TestClock.adjust("65 seconds");
+          assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "claudeAgent");
+        }),
+    ),
+  );
+
+  it.effect.each([
+    ["the user turned it off", {}, { settings: { fallbackToAvailableAccounts: false } }],
+    ["the failure is old", { latestRunCompletedAt: DateTime.makeUnsafe(nowMs - HOUR_MS) }, {}],
+    [
+      "the user picked another model since",
+      { modelSelection: { instanceId: codex, model: "gpt-6-mini" } },
+      {},
+    ],
+    ["the message is a provider's own command", {}, { text: "/review" }],
+    [
+      "its limit is over in three minutes",
+      { usageLimitResetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 180_000)) },
+      {},
+    ],
+    ["a bot's dispatcher waits for it", { continuedBy: "bot" }, {}],
+  ] as const)("a thread stays where it is when %s", ([, overrides, input]) =>
+    run(
+      {
+        thread: limited(overrides),
+        accounts: [account("codex", 100), account("claudeAgent", 0)],
+        ...input,
+      },
+      ({ sent }) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("2 minutes");
+          assert.equal(yield* Queue.size(sent), 0);
+        }),
+    ),
+  );
+
+  it.effect.each([
+    ["just before the reset", DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000))],
+    ["with no reset known", null],
+  ] as const)("moves a bot's task an hour later when its dispatcher asks, %s", ([, resetAt]) =>
+    run(
+      {
+        thread: limited({
+          continuedBy: "bot",
+          // Its helpers worked since.
+          latestRunCompletedAt: DateTime.makeUnsafe(nowMs - HOUR_MS),
+          usageLimitResetAt: resetAt,
+        }),
+        accounts: [account("codex", 100), account("claudeAgent", 0)],
+      },
+      ({ hiddenInputs, recovery, sent }) =>
+        Effect.gen(function* () {
+          const taskId = BotTaskId.make("task:1");
+          yield* recovery.moveOn({ threadId: ThreadId.make("thread:limited"), taskId });
+          assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "claudeAgent");
+          assert.deepEqual(
+            [...hiddenInputs.values()].map((hidden) => hidden.taskId),
+            [taskId],
+          );
+        }),
+    ),
+  );
+
+  it.effect("follows a chain of single accounts, and nothing else, when the user made one", () =>
+    run(
+      {
+        thread: limited(),
+        accounts: [account("codex", 100), account("codex_b", 0), account("claudeAgent", 0)],
+        settings: {
+          providerFailoverChains: {
+            [ProviderFailoverChainId.make("chain")]: {
+              enabled: true,
+              returnToPreferred: false,
+              hops: [{ instanceId: codex }, { instanceId: ProviderInstanceId.make("claudeAgent") }],
+            },
+          } as never,
+        },
+      },
+      ({ sent }) =>
+        Effect.gen(function* () {
+          const target = wentTo(yield* Queue.take(sent));
+          assert.equal(target?.instanceId, "claudeAgent");
+          assert.equal(target?.chainHopIndex, 1);
+        }),
+    ),
+  );
+});
 
 describe("limitRecoveryCommand arming", () => {
   it("does not freshly arm a failure whose reset passed days ago", () => {
@@ -826,6 +1166,7 @@ describe("decidePoolFailover", () => {
                   ),
               }),
               Layer.mock(Orchestrator.OrchestratorV2)({ streamDomainEvents: Stream.never }),
+              layerNoOtherAccounts,
               Layer.mock(ServerSettings.ServerSettingsService)({
                 getSettings: Effect.succeed({
                   autoResumeLimitedThreads: false,
@@ -837,6 +1178,7 @@ describe("decidePoolFailover", () => {
                       driver: ProviderDriverKind.make("antigravity"),
                     },
                   },
+                  providerFailoverChains: {},
                 } as never),
                 streamChanges: Stream.never,
               }),

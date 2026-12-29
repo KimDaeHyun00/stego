@@ -298,7 +298,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("frosted-workspace")}
-          details={gt`Cool frosted glass on workspace panels; 100% stays fully opaque.`}
+          details={gt`Frosted glass on the sidebar and workspace panels; 100% stays fully opaque.`}
           mobileInlineControl
           resetAction={
             settings.glassWorkspace !== DEFAULT_UNIFIED_SETTINGS.glassWorkspace ? (

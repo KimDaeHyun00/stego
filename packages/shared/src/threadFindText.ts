@@ -5,7 +5,10 @@ import {
   formatProviderSkillDisplayName,
   type InlineSkill,
 } from "./inlineSkills.ts";
-import { renderCodexInlineDirectivesAsMarkdown } from "./codexMarkdownDirectives.ts";
+import {
+  hasCodexDirectiveMarker,
+  renderCodexInlineDirectivesAsMarkdown,
+} from "./codexMarkdownDirectives.ts";
 import {
   artifactTemplateFromHastProperties,
   codexArtifactTemplatePresentationLabel,
@@ -108,6 +111,46 @@ interface TextTree {
   readonly children?: ReadonlyArray<TextTree>;
 }
 
+// Fall back for Markdown, autolinks, skill mentions and trimmed whitespace.
+// Pipes only need a fallback for possible table delimiters. A delimiter row starts with
+// whitespace, a colon, a dash or a pipe followed by optional spaces and a colon or dash.
+// Inline links need `](`.
+const PLAIN_TEXT_DISQUALIFIER =
+  /[\u0000-\u0009\u000B-\u001F\u007F\uFEFF*~<\\@★\p{Sc}]|&(?:#|[a-z][a-z0-9]*;)|(?:^|\n)(?: |[#>=:]|\| *[:-]|[+-](?!\d)|\d{1,9}[.)](?:[ \n]|$))| (?=\n|$)|\]\(|\bwww\.|\b(?:mailto|xmpp):/iu;
+
+// A slash after a letter or digit (src/app.ts, 1/5) cannot start a bare absolute path.
+const UNSAFE_SLASH = /(?<![a-z0-9])\//i;
+
+// `_` between ASCII letters or digits cannot open or close emphasis, but GFM still autolinks
+// `www.` after it. Tested before code spans are unwrapped: "`a`_b" can open emphasis.
+const UNSAFE_UNDERSCORE = /(?<![a-z0-9])_|_(?![a-z0-9])|_www\./i;
+
+/** What Markdown would show for text without any markup, or null when only the parser can tell. */
+function plainTextThreadFindSegments(markdown: string, preserveBreaks: boolean): string[] | null {
+  // CommonMark treats CRLF as one line ending; a lone CR stays disqualified.
+  if (markdown.includes("\r")) markdown = markdown.replace(/\r\n/g, "\n");
+  if (markdown.includes("/") && UNSAFE_SLASH.test(markdown)) return null;
+  if (PLAIN_TEXT_DISQUALIFIER.test(markdown)) return null;
+  // Reference and footnote definitions start a line with `[`. Indentation is excluded above.
+  if (markdown.includes("]:") && /^\[/m.test(markdown)) return null;
+  if (hasCodexDirectiveMarker(markdown)) return null;
+  if (markdown.includes("_") && UNSAFE_UNDERSCORE.test(markdown)) return null;
+  if (markdown.includes("`")) {
+    // With only single backticks, `word` spans pair left to right and render as the word.
+    if (markdown.includes("``")) return null;
+    markdown = markdown.replace(/`(\w+)`/g, "$1");
+    if (markdown.includes("`")) return null;
+  }
+  const segments: string[] = [];
+  for (const paragraph of markdown.replace(/^\n+|\n+$/g, "").split(/\n{2,}/)) {
+    const lines = preserveBreaks ? paragraph.split("\n") : [paragraph.replace(/\n/g, " ")];
+    for (const [index, line] of lines.entries()) {
+      if (line.trim()) segments.push(index === 0 ? line : ` ${line}`);
+    }
+  }
+  return segments;
+}
+
 function markdownThreadFindText(
   markdown: string,
   {
@@ -126,6 +169,8 @@ function markdownThreadFindText(
     theme: "dark" | "light" | undefined;
   },
 ): string[] {
+  const plain = plainTextThreadFindSegments(markdown, userMessage || lineBreaks);
+  if (plain !== null) return plain;
   const processor = userMessage
     ? userProcessor
     : lineBreaks

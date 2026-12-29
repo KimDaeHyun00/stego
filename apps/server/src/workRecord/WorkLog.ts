@@ -1,0 +1,610 @@
+// The checklist of what the user asked for, read from the runs, bot tasks and swarms that did it.
+// Nothing is stored of its own, so a state shown here is always the state of the work.
+import {
+  BotId,
+  BotTaskId,
+  CompletionReceipt,
+  MessageId,
+  OrchestrationV2ProviderFailure,
+  ProjectId,
+  ThreadId,
+  WorkRecordError,
+  type OrchestrationV2Actor,
+  type OrchestrationV2CreationSource,
+  type OrchestrationV2Run,
+  type BotTask,
+  type WorkLogItem,
+  type WorkLogSnapshot,
+  type WorkLogState,
+  type WorkLogSubscribeInput,
+} from "@stego-dev/contracts";
+import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as BotChangeEvents from "../bots/BotChangeEvents.ts";
+import { botProse } from "../bots/botProse.ts";
+import { OWNER_TASK_CONDITION } from "../bots/ownerTask.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { messageSearchText } from "../orchestration-v2/messageSearchIndex.ts";
+import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
+import { carriesOn, closingWords, isHousekeeping } from "./workLogText.ts";
+import { OWN_MESSAGE_CONDITION, OWN_THREAD_CONDITION } from "./ownMessage.ts";
+
+export class WorkLog extends Context.Service<
+  WorkLog,
+  {
+    /** What the user asked for, newest first, read again whenever some of the work moves on. */
+    readonly subscribe: (
+      input: WorkLogSubscribeInput,
+    ) => Stream.Stream<WorkLogSnapshot, WorkRecordError>;
+    readonly read: (
+      input: WorkLogSubscribeInput,
+    ) => Effect.Effect<WorkLogSnapshot, WorkRecordError>;
+  }
+>()("stego/workRecord/WorkLog") {}
+
+// The client shows two lines; a stored harness prompt needs this much to be read back.
+const INSTRUCTION_MAX_LENGTH = 2_000;
+const ANSWER_READ_LENGTH = 4_000;
+/** Runs change many times a second while agents work, and a checklist is read, not watched. */
+const REFRESH_INTERVAL = "1 second";
+
+type RunStatus = OrchestrationV2Run["status"];
+
+interface SeedRow {
+  readonly run_id: string;
+  readonly thread_id: string;
+  readonly ordinal: number;
+}
+
+interface RunRow extends SeedRow {
+  readonly status: RunStatus;
+  readonly requested_at: string;
+  readonly completed_at: string | null;
+  readonly continues: number;
+  readonly message_id: string | null;
+  readonly instruction: string | null;
+  readonly created_by: OrchestrationV2Actor | null;
+  readonly creation_source: OrchestrationV2CreationSource | null;
+  readonly is_own: number | null;
+  readonly further_messages: number;
+  readonly helpers_working: number;
+  readonly asks_user: number;
+  readonly title: string;
+  readonly project_id: string;
+}
+
+/** The runs that one instruction led to: its own, and those that went on with it. */
+interface RunSegment {
+  readonly first: RunRow;
+  readonly runs: Array<RunRow>;
+  followUps: number;
+}
+
+interface TaskRow {
+  readonly root_id: string;
+  readonly task_id: string;
+  readonly bot_id: string;
+  readonly prompt: string;
+  readonly status: BotTask["status"];
+  readonly kind: BotTask["kind"];
+  readonly outcome: string | null;
+  readonly outcome_detail_json: string | null;
+  readonly reply_excerpt: string | null;
+  readonly failure_detail: string | null;
+  readonly thread_id: string | null;
+  readonly reply_to_task_id: string | null;
+  readonly created_at: string;
+  readonly completed_at: string | null;
+  readonly parts_working: number;
+  readonly title: string;
+  readonly project_id: string;
+}
+
+interface TaskChain {
+  readonly first: TaskRow;
+  readonly tasks: Array<TaskRow>;
+  followUps: number;
+}
+
+const decodeReceipt = Schema.decodeUnknownOption(Schema.fromJsonString(CompletionReceipt));
+const decodeFailure = Schema.decodeUnknownOption(
+  Schema.fromJsonString(OrchestrationV2ProviderFailure),
+);
+
+const encodeSpans = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ threadId: Schema.String, ordinal: Schema.Number })),
+  ),
+);
+const encodeRunLists = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+);
+
+const cut = (text: string) =>
+  text.length <= INSTRUCTION_MAX_LENGTH ? text : text.slice(0, INSTRUCTION_MAX_LENGTH);
+
+const isRunning = (status: RunStatus) =>
+  status === "preparing" || status === "starting" || status === "running";
+
+/** Splits each thread's runs, oldest first, where the user asked for something new. */
+function segmentsOf(rows: ReadonlyArray<RunRow>): ReadonlyArray<RunSegment> {
+  const segments: Array<RunSegment> = [];
+  let current: RunSegment | undefined;
+  for (const row of rows) {
+    if (current !== undefined && current.first.thread_id !== row.thread_id) current = undefined;
+    // Stego compacts on its own too, and how that went says nothing about the work before it.
+    if (isHousekeeping(row.instruction ?? "")) continue;
+    const own = row.is_own === 1;
+    const wakes =
+      row.continues === 1 || (row.created_by !== "user" && row.creation_source === "server");
+    if (own && !wakes && !carriesOn(row.instruction ?? "")) {
+      current = { first: row, runs: [row], followUps: row.further_messages };
+      segments.push(current);
+    } else if (own || wakes) {
+      if (current === undefined) continue;
+      current.runs.push(row);
+      current.followUps += row.further_messages + (own && !wakes ? 1 : 0);
+    } else {
+      // A schedule or another agent took the thread over; what follows is no longer this work.
+      current = undefined;
+    }
+  }
+  return segments;
+}
+
+function stateOfRuns({ runs }: RunSegment): WorkLogState {
+  const last = runs.at(-1)!;
+  if (runs.some((run) => isRunning(run.status) || run.helpers_working === 1)) {
+    return last.asks_user === 1 ? "needs_you" : "working";
+  }
+  switch (last.status) {
+    case "queued":
+      return runs.length === 1 ? "queued" : "working";
+    // A waiting run has done its work and only saves its checkpoint.
+    case "completed":
+    case "waiting":
+      return "done";
+    case "failed":
+      return "failed";
+    default:
+      return "stopped";
+  }
+}
+
+/** Each task with the answers, reports and short replies that went on with it. */
+function chainsOf(rows: ReadonlyArray<TaskRow>): ReadonlyArray<TaskChain> {
+  const chains = new Map<string, TaskChain>();
+  const latestOfBot = new Map<string, TaskChain>();
+  for (const row of rows.toSorted((left, right) =>
+    left.created_at.localeCompare(right.created_at),
+  )) {
+    if (isHousekeeping(row.prompt)) continue;
+    const known = chains.get(row.root_id);
+    if (known !== undefined) {
+      known.tasks.push(row);
+      if (row.reply_to_task_id !== null) known.followUps += 1;
+      continue;
+    }
+    const before = latestOfBot.get(row.bot_id);
+    if (carriesOn(row.prompt)) {
+      if (before === undefined) continue;
+      before.tasks.push(row);
+      before.followUps += 1;
+      chains.set(row.root_id, before);
+      continue;
+    }
+    const chain = { first: row, tasks: [row], followUps: 0 };
+    chains.set(row.root_id, chain);
+    latestOfBot.set(row.bot_id, chain);
+  }
+  return [...new Set(chains.values())];
+}
+
+function stateOfTasks({ tasks }: TaskChain): WorkLogState {
+  const last = tasks.at(-1)!;
+  switch (last.status) {
+    case "queued":
+      return tasks.length === 1 ? "queued" : "working";
+    case "planning":
+    case "active":
+    case "reviewing":
+      return "working";
+    case "awaiting_approval":
+      return "needs_you";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "stopped";
+    case "done":
+      if (tasks.some((task) => task.parts_working === 1)) return "working";
+      if (last.outcome === "needs_input") return "needs_you";
+      if (last.outcome === "failed") return "failed";
+      return last.outcome === "cancelled" ? "stopped" : "done";
+  }
+}
+
+const summaryOfTask = (task: TaskRow): string | null => {
+  const receipt = Option.getOrUndefined(decodeReceipt(task.outcome_detail_json));
+  if (receipt !== undefined) return receipt.summary;
+  const failure = Option.getOrUndefined(decodeFailure(task.failure_detail));
+  if (failure !== undefined) return failure.message;
+  const reply = botProse(task.reply_excerpt);
+  return reply === null ? null : closingWords(reply);
+};
+
+const isOver = (state: WorkLogState) =>
+  state === "done" || state === "failed" || state === "stopped";
+
+const failed = (message: string) => (cause: unknown) => new WorkRecordError({ message, cause });
+
+const make = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const botChanges = yield* BotChangeEvents.BotChangeEvents;
+  const swarms = yield* LiveSwarmStore.LiveSwarmStore;
+
+  const matches = (needle: string | undefined, ...columns: ReadonlyArray<string>) =>
+    needle === undefined
+      ? sql`1`
+      : sql.or(columns.map((column) => sql`instr(lower(${sql.literal(column)}), ${needle}) > 0`));
+
+  const readSessions = Effect.fn("WorkLog.readSessions")(function* (input: {
+    readonly limit: number;
+    readonly projectId: ProjectId | undefined;
+    readonly needle: string | undefined;
+  }) {
+    const text = messageSearchText(sql);
+    const seeds = yield* sql<SeedRow>`
+      SELECT run.run_id, run.thread_id, run.ordinal
+      FROM orchestration_v2_projection_runs AS run
+      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+      JOIN orchestration_v2_projection_messages AS messages
+        ON messages.message_id = json_extract(run.payload_json, '$.userMessageId')
+      WHERE run.status <> 'rolled_back'
+        AND ${sql.literal(OWN_THREAD_CONDITION)}
+        AND ${sql.literal(OWN_MESSAGE_CONDITION)}
+        AND ${input.projectId === undefined ? sql`1` : sql`thread.project_id = ${input.projectId}`}
+        AND (
+          ${input.needle === undefined ? sql`1` : sql`instr(lower(${text}), ${input.needle}) > 0`}
+          OR ${input.needle === undefined ? sql`0` : matches(input.needle, "thread.title")}
+        )
+      ORDER BY run.requested_at DESC, run.run_id DESC
+      LIMIT ${input.limit + 1}
+    `;
+    const shown = seeds.slice(0, input.limit);
+    const from = new Map<string, number>();
+    for (const seed of shown) {
+      from.set(seed.thread_id, Math.min(seed.ordinal, from.get(seed.thread_id) ?? Infinity));
+    }
+    const spans = yield* encodeSpans(
+      [...from].map(([threadId, ordinal]) => ({ threadId, ordinal })),
+    );
+    const rows = yield* sql<RunRow>`
+      SELECT
+        run.run_id,
+        run.thread_id,
+        run.ordinal,
+        run.status,
+        run.requested_at,
+        run.completed_at,
+        COALESCE(
+          json_extract(run.payload_json, '$.restartContinuationOfRunId'),
+          json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
+          json_extract(run.payload_json, '$.manualContinuationOfRunId')
+        ) IS NOT NULL AS continues,
+        messages.message_id,
+        ${text} AS instruction,
+        json_extract(messages.payload_json, '$.createdBy') AS created_by,
+        json_extract(messages.payload_json, '$.creationSource') AS creation_source,
+        (${sql.literal(OWN_MESSAGE_CONDITION)}) AS is_own,
+        (
+          SELECT COUNT(*)
+          FROM orchestration_v2_projection_messages AS further
+          WHERE further.run_id = run.run_id
+            AND further.role = 'user'
+            AND further.message_id <> messages.message_id
+            AND json_extract(further.payload_json, '$.createdBy') = 'user'
+        ) AS further_messages,
+        EXISTS (
+          SELECT 1
+          FROM orchestration_v2_projection_subagents AS helper
+          WHERE helper.thread_id = run.thread_id
+            AND helper.status IN ('pending', 'running', 'waiting')
+            AND helper.run_id = run.run_id
+        ) AS helpers_working,
+        EXISTS (
+          SELECT 1
+          FROM orchestration_v2_projection_runtime_requests AS request
+          WHERE request.thread_id = run.thread_id AND request.status = 'pending'
+        ) AS asks_user,
+        thread.title,
+        thread.project_id
+      FROM json_each(${spans}) AS span
+      JOIN orchestration_v2_projection_runs AS run
+        ON run.thread_id = json_extract(span.value, '$.threadId')
+        AND run.ordinal >= json_extract(span.value, '$.ordinal')
+      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = run.thread_id
+      LEFT JOIN orchestration_v2_projection_messages AS messages
+        ON messages.message_id = json_extract(run.payload_json, '$.userMessageId')
+      WHERE run.status <> 'rolled_back'
+      ORDER BY run.thread_id, run.ordinal
+    `;
+    const wanted = new Set(shown.map((seed) => seed.run_id));
+    const segments = segmentsOf(rows).filter((segment) => wanted.has(segment.first.run_id));
+    // Newest first, so the first run with an answer holds the closing one.
+    const runLists = yield* encodeRunLists(
+      segments.map(({ runs }) => runs.map((run) => run.run_id).toReversed()),
+    );
+    const endings = yield* sql<{
+      readonly position: number;
+      readonly answer: string | null;
+      readonly failure: string | null;
+    }>`
+      SELECT
+        segment.key AS position,
+        (
+          SELECT substr(json_extract(answer.payload_json, '$.text'), 1, ${ANSWER_READ_LENGTH})
+          FROM json_each(segment.value) AS run
+          JOIN orchestration_v2_projection_messages AS answer ON answer.run_id = run.value
+          WHERE answer.role = 'assistant'
+            AND answer.streaming = 0
+            AND trim(json_extract(answer.payload_json, '$.text')) <> ''
+          ORDER BY run.key, answer.created_at DESC, answer.message_id DESC
+          LIMIT 1
+        ) AS answer,
+        (
+          SELECT json_extract(item.payload_json, '$.failure.message')
+          FROM orchestration_v2_projection_turn_items AS item
+          WHERE item.run_id = json_extract(segment.value, '$[0]')
+            AND item.type = 'error'
+            AND item.status = 'failed'
+          ORDER BY item.ordinal DESC
+          LIMIT 1
+        ) AS failure
+      FROM json_each(${runLists}) AS segment
+    `;
+    const endingAt = new Map(endings.map((ending) => [ending.position, ending]));
+    const items = segments.map((segment, position): WorkLogItem => {
+      const { first, followUps } = segment;
+      const state = stateOfRuns(segment);
+      const ending = endingAt.get(position);
+      return {
+        id: first.run_id,
+        state,
+        verified: false,
+        instruction: cut(first.instruction ?? ""),
+        summary:
+          state === "failed"
+            ? (ending?.failure ?? null)
+            : state === "done" && ending?.answer != null
+              ? closingWords(ending.answer)
+              : null,
+        followUps,
+        source: {
+          surface: "code",
+          title: first.title,
+          projectId: ProjectId.make(first.project_id),
+          threadId: ThreadId.make(first.thread_id),
+          messageId: first.message_id === null ? null : MessageId.make(first.message_id),
+        },
+        requestedAt: first.requested_at,
+        finishedAt: isOver(state) ? segment.runs.at(-1)!.completed_at : null,
+      };
+    });
+    return { items, hasMore: seeds.length > input.limit };
+  });
+
+  const readBots = Effect.fn("WorkLog.readBots")(function* (input: {
+    readonly limit: number;
+    readonly projectId: ProjectId | undefined;
+    readonly needle: string | undefined;
+  }) {
+    const rows = yield* sql<TaskRow>`
+      WITH RECURSIVE
+        asked AS (
+          SELECT task.task_id
+          FROM bot_tasks AS task
+          JOIN bots AS bot ON bot.bot_id = task.bot_id
+          WHERE ${sql.literal(OWNER_TASK_CONDITION)}
+            AND task.reply_to_task_id IS NULL
+            AND bot.deleted_at IS NULL
+            AND ${input.projectId === undefined ? sql`1` : sql`bot.project_id = ${input.projectId}`}
+            AND ${matches(input.needle, "task.prompt", "bot.name")}
+          ORDER BY task.created_at DESC, task.task_id DESC
+          LIMIT ${input.limit + 1}
+        ),
+        -- What a task led to on the same bot: the owner's answers, and the reports of its parts.
+        chain (root_id, task_id) AS (
+          SELECT task_id, task_id FROM asked
+          UNION
+          SELECT chain.root_id, reply.task_id
+          FROM chain
+          JOIN bot_tasks AS reply ON reply.reply_to_task_id = chain.task_id
+          UNION
+          SELECT chain.root_id, report.task_id
+          FROM chain
+          JOIN bot_tasks AS part ON part.delegated_by_task_id = chain.task_id
+          JOIN bot_tasks AS report ON report.report_for_task_id = part.task_id
+        )
+      SELECT
+        chain.root_id,
+        task.task_id,
+        task.bot_id,
+        task.prompt,
+        task.status,
+        task.kind,
+        task.outcome,
+        task.outcome_detail_json,
+        task.reply_excerpt,
+        task.failure_detail,
+        task.thread_id,
+        task.reply_to_task_id,
+        task.created_at,
+        task.completed_at,
+        EXISTS (
+          SELECT 1
+          FROM bot_tasks AS part
+          -- A part goes on in the answers to its questions, which are tasks of their own.
+          LEFT JOIN bot_tasks AS answer ON answer.continues_task_id = part.task_id
+          WHERE part.delegated_by_task_id = task.task_id
+            AND (
+              part.status NOT IN ('done', 'failed', 'cancelled')
+              OR answer.status NOT IN ('done', 'failed', 'cancelled')
+            )
+        ) AS parts_working,
+        bot.name AS title,
+        bot.project_id
+      FROM chain
+      JOIN bot_tasks AS task ON task.task_id = chain.task_id
+      JOIN bots AS bot ON bot.bot_id = task.bot_id
+    `;
+    const asked = rows
+      .filter((row) => row.root_id === row.task_id)
+      .toSorted((left, right) => right.created_at.localeCompare(left.created_at));
+    const beyond = asked[input.limit]?.task_id;
+    const items = chainsOf(rows.filter((row) => row.root_id !== beyond)).map(
+      (chain): WorkLogItem => {
+        const { first, followUps, tasks } = chain;
+        const last = tasks.at(-1)!;
+        const state = stateOfTasks(chain);
+        return {
+          id: first.task_id,
+          state,
+          verified: state === "done" && last.outcome === "verified",
+          instruction: cut(first.prompt),
+          summary: isOver(state) || state === "needs_you" ? summaryOfTask(last) : null,
+          followUps,
+          source: {
+            surface: "bot",
+            title: first.title,
+            projectId: ProjectId.make(first.project_id),
+            threadId: first.thread_id === null ? null : ThreadId.make(first.thread_id),
+            messageId: null,
+            botId: BotId.make(first.bot_id),
+            botTaskId: BotTaskId.make(first.task_id),
+          },
+          requestedAt: first.created_at,
+          finishedAt: isOver(state) ? last.completed_at : null,
+        };
+      },
+    );
+    return { items, hasMore: beyond !== undefined };
+  });
+
+  /** Swarms the owner started themselves; one a bot began belongs to the task it came from. */
+  const readSwarms = Effect.fn("WorkLog.readSwarms")(function* (input: {
+    readonly projectId: ProjectId | undefined;
+    readonly needle: string | undefined;
+  }) {
+    const names = new Map(
+      (yield* sql<{ readonly bot_id: string; readonly name: string }>`
+        SELECT bot_id, name FROM bots WHERE deleted_at IS NULL
+      `).map((bot) => [bot.bot_id, bot.name]),
+    );
+    return (yield* swarms.list).flatMap((swarm): ReadonlyArray<WorkLogItem> => {
+      const title = names.get(swarm.botId);
+      if (
+        swarm.byBot ||
+        title === undefined ||
+        (input.projectId !== undefined && swarm.projectId !== input.projectId) ||
+        (input.needle !== undefined &&
+          !`${swarm.goal}\n${title}`.toLowerCase().includes(input.needle))
+      ) {
+        return [];
+      }
+      const state: WorkLogState =
+        swarm.status === "done" && swarm.outcome === "blocked"
+          ? "failed"
+          : swarm.status === "done" || swarm.status === "failed" || swarm.status === "stopped"
+            ? swarm.status
+            : swarm.status === "awaiting_approval" || swarm.needsOwnerCount > 0 || swarm.question
+              ? "needs_you"
+              : "working";
+      const words = isOver(state) ? (swarm.report ?? swarm.summary) : swarm.question?.body;
+      return [
+        {
+          id: swarm.id,
+          state,
+          verified: false,
+          instruction: cut(swarm.goal),
+          summary: words == null ? null : closingWords(words),
+          followUps: 0,
+          source: {
+            surface: "bot",
+            title,
+            projectId: swarm.projectId,
+            threadId: null,
+            messageId: null,
+            botId: swarm.botId,
+            swarmId: swarm.id,
+          },
+          requestedAt: swarm.createdAt,
+          finishedAt: isOver(state) ? swarm.endedAt : null,
+        },
+      ];
+    });
+  });
+
+  const read: WorkLog["Service"]["read"] = Effect.fn("WorkLog.read")(
+    function* (input) {
+      const nothing = { items: [], hasMore: false };
+      const filter = {
+        limit: input.limit,
+        projectId: input.projectId,
+        needle: input.search?.toLowerCase(),
+      };
+      const [sessions, bots, led] = yield* Effect.all([
+        input.surface === "bot" ? Effect.succeed(nothing) : readSessions(filter),
+        input.surface === "code" ? Effect.succeed(nothing) : readBots(filter),
+        input.surface === "code" ? Effect.succeed([]) : readSwarms(filter),
+      ]);
+      const items = [...sessions.items, ...bots.items, ...led].toSorted(
+        (left, right) =>
+          right.requestedAt.localeCompare(left.requestedAt) || right.id.localeCompare(left.id),
+      );
+      return {
+        items: items.slice(0, input.limit),
+        hasMore: sessions.hasMore || bots.hasMore || items.length > input.limit,
+      };
+    },
+    NodeSqliteClient.readOnly,
+    Effect.mapError(failed("Could not read what you asked for.")),
+  );
+
+  const subscribe: WorkLog["Service"]["subscribe"] = (input) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Taken before the first read, so nothing that moves on meanwhile is missed.
+        const afterSequence = yield* eventSink.latestSequence();
+        const bots = yield* botChanges.subscribe;
+        const moved = (eventType: "run.updated" | "runtime-request.updated" | "subagent.updated") =>
+          eventSink.stream({ afterSequence, eventType }).pipe(Stream.map(() => undefined));
+        return Stream.mergeAll(
+          [moved("run.updated"), moved("runtime-request.updated"), moved("subagent.updated"), bots],
+          { concurrency: "unbounded" },
+        ).pipe(
+          Stream.buffer({ capacity: 1, strategy: "sliding" }),
+          (moves) => Stream.concat(Stream.succeed(undefined), moves),
+          Stream.flatMap(() =>
+            Stream.concat(
+              Stream.fromEffect(read(input)),
+              Stream.drain(Stream.fromEffect(Effect.sleep(REFRESH_INTERVAL))),
+            ),
+          ),
+          Stream.changesWith((before, now) => Equal.equals(before, now)),
+        );
+      }),
+    ).pipe(Stream.mapError(failed("Could not follow what you asked for.")));
+
+  return WorkLog.of({ subscribe, read });
+});
+
+export const layer = Layer.effect(WorkLog, make);

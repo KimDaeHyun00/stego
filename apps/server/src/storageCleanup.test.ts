@@ -215,6 +215,24 @@ describe("V2 storage cleanup eligibility", () => {
       resetIn: DAY_MS,
       idle: true,
     },
+    {
+      name: "that another account may still take over",
+      armed: false,
+      settingsOff: true,
+      fallback: true,
+      failedAt: at(-5 * 60_000),
+      resetIn: DAY_MS,
+      idle: false,
+    },
+    {
+      name: "that no other account took over",
+      armed: false,
+      settingsOff: true,
+      fallback: true,
+      failedAt: at(-15 * 60_000),
+      resetIn: DAY_MS,
+      idle: true,
+    },
   ])(
     "treats a usage-limited thread $name as idle: $idle",
     ({
@@ -224,6 +242,8 @@ describe("V2 storage cleanup eligibility", () => {
       autoResumeSetting = false,
       settled,
       settingsOff,
+      fallback = false,
+      failedAt,
       resetIn,
       idle,
     }) => {
@@ -234,13 +254,18 @@ describe("V2 storage cleanup eligibility", () => {
           {
             ...candidateWithStatus("failed"),
             latestRunId: runId,
+            ...(failedAt === undefined ? {} : { latestRunCompletedAt: failedAt }),
             lastErrorClass: "usage_limit",
             usageLimitResetAt: resetAt,
             settledOverride: settled ? "settled" : null,
             limitRecovery: armed ? { runId, resetAt, autoResume, snooze } : null,
           },
           NOW_MS,
-          { autoResumeLimitedThreads: autoResumeSetting, snoozeLimitedThreads: !settingsOff },
+          {
+            autoResumeLimitedThreads: autoResumeSetting,
+            snoozeLimitedThreads: !settingsOff,
+            fallbackToAvailableAccounts: fallback,
+          },
         ),
       ).toBe(idle);
     },

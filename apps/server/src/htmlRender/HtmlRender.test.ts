@@ -530,4 +530,83 @@ describe("HtmlRender", () => {
       expect(datagrams).toEqual([]);
     }),
   );
+
+  it.live("films a page with the pictures beside it and names the text nobody can read", (ctx) =>
+    Effect.gen(function* () {
+      const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
+      if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
+      yield* Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const htmlRender = yield* HtmlRender.HtmlRender;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-film-" });
+        const folder = path.join(directory, "film");
+        yield* fileSystem.makeDirectory(folder);
+        const page = path.join(folder, "film.html");
+        const dot = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>';
+        yield* fileSystem.writeFileString(path.join(folder, "dot.svg"), dot);
+        yield* fileSystem.writeFileString(path.join(folder, "secret.png"), "window.secret = 1;");
+        yield* fileSystem.writeFileString(path.join(directory, "outside.svg"), dot);
+        const body = `<!doctype html><style>
+          body { margin: 0; width: 640px; height: 360px; overflow: hidden; background: #224; color: #fff; font: 40px sans-serif }
+          body > * { position: absolute; white-space: nowrap }
+          @keyframes on { from { opacity: 0 } }
+          #title { left: 20px; top: 20px; animation: on 0.3s both }
+          #title span { display: inline-block; animation: on 0.2s both }
+          #under { left: 20px; top: 150px } #over { left: 60px; top: 155px }
+          #edge { left: 500px; top: 290px }
+          #tilted { left: 400px; top: 60px; transform: rotate(-8deg) }
+          #cut { left: 20px; top: 290px } #cut span { display: inline-block; animation: on 0.3s 0.5s both }
+        </style>
+        <div id="title"><span>Fine</span> <span style="animation-delay: 0.3s">line</span></div>
+        <div id="under">Lies below</div><div id="over">Lies above</div>
+        <div id="edge">Leaves the frame</div>
+        <div id="tilted">Tilted</div>
+        <div id="cut"><span>Next scene</span></div>
+        <script>
+          // As in a cut: its animations must not start anew. A GSAP timeline returns such a then().
+          window.seek = (t) => {
+            document.getElementById("cut").style.display = t < 1 ? "none" : "block";
+            return { then() {} };
+          };
+          for (const name of ["dot.svg", "secret.png", "%2e%2e%2foutside.svg"])
+            fetch(name).then(() => console.log("got " + name), () => {});
+        </script>`;
+        yield* fileSystem.writeFileString(page, body);
+        const film = (preview: boolean) =>
+          htmlRender.film({
+            path: page,
+            localImages: true,
+            threadId: ThreadId.make("thread-film"),
+            width: 640,
+            height: 360,
+            seconds: 2,
+            shown: { from: 0, to: 2 },
+            preview,
+          });
+
+        const made = yield* film(false);
+        expect(made.problems).toEqual([
+          '0.0–2.0 s: "Lies below" and "Lies above" lie on each other.',
+          '0.0–2.0 s: "Leaves the frame" is cut off or partly covered.',
+        ]);
+        expect(
+          made.consoleMessages.flatMap(({ text }) => (text.startsWith("got ") ? [text] : [])),
+        ).toEqual(["got dot.svg"]);
+        const mp4 = Buffer.from(yield* fileSystem.readFile(made.file?.path ?? ""));
+        const sizes = mp4.indexOf("stsz");
+        expect(mp4.readUInt32BE(sizes + 12)).toBe(60);
+
+        yield* fileSystem.writeFileString(page, "<!doctype html><p>Nothing moves</p>");
+        const still = yield* film(true).pipe(Effect.flip);
+        expect(still.message).toContain("window.seek(seconds)");
+        yield* fileSystem.writeFileString(
+          page,
+          "<!doctype html><script>window.seek = (t) => nowhere[t]</script>",
+        );
+        const broken = yield* film(true).pipe(Effect.flip);
+        expect(broken.message).toContain("at 0.00 s its script failed. ReferenceError: nowhere");
+      }).pipe(Effect.scoped, Effect.provide(layerHtmlRender(executable)));
+    }),
+  );
 });

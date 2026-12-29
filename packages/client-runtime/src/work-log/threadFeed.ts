@@ -42,8 +42,8 @@ import {
   resolveT3McpToolDefinition,
   type T3McpToolLogo,
   type T3McpToolPresentation,
-} from "@stego-dev/shared/t3McpToolPresentation";
-import { resolveT3McpToolPresentation } from "@stego-dev/shared/t3McpToolPresentationCopy";
+} from "@stego-dev/shared/stegoMcpToolPresentation";
+import { resolveT3McpToolPresentation } from "@stego-dev/shared/stegoMcpToolPresentationCopy";
 import type {
   ChatAttachment,
   MessageId,

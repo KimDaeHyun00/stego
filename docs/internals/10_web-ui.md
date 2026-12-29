@@ -55,6 +55,10 @@ them, so a feature names one only for a frame of its own.
   these replaces its fill.
 - `html[data-stego-frosted]` is the workspace glass a user can turn off. Every look must also hold
   without it, without `backdrop-filter`, with reduced transparency and in forced colors.
+- In that workspace two lights lie on the window's ground: the start page's blue from below, and a
+  second color from above. They are the same from side to side, so that the gap at the right looks like
+  the rail at the left. The sidebar is a translucent pane over them, so a row on it takes a translucent
+  tint; only what has to cover something takes the opaque `bg-sidebar`.
 
 ## Start pages
 
@@ -64,8 +68,9 @@ with colors of its own. The ground keeps the pane's color. Lists, chats and sett
 
 - [`HomeBackdrop`](../../apps/web/src/components/HomeBackdrop.tsx) is for a page that fills its pane,
   with Stego standing on the edge. `HomeHorizon` is for one that goes on below: its parent, such as a
-  row of bots, stands on the edge, and what follows reads on plain ground. Both follow the choice in
-  the appearance settings.
+  row of bots, stands on the edge, and what follows reads on plain ground. It is also what the org
+  chart and a live swarm hang in front of (`StageBackdrop`). Both follow the choice in the appearance
+  settings.
 - Words right on the sky take `data-on-sky`, because the muted colors are made for the pane.
 - [`StartPage`](../../apps/web/src/components/StartPage.tsx) scrolls such a page up behind the window's
   bar. While its data is on its way, show
@@ -93,6 +98,11 @@ title and buttons, and the caption buttons Windows draws over the page. The line
   `--workspace-topbar-height` and never a height of its own.
 - A control fixed to the window takes `--workspace-controls-top`. One placed inside a pane takes
   `top-0`: the pane already starts lower.
+- The sidebar and all glass panes keep the same gap to the window at the top, the right and the bottom:
+  `--pane-gap`.
+- Without glass, or in a narrow window, the page runs on to the window's right edge, whose outermost
+  pixels resize the window on Windows. A scrollbar of our own keeps clear of them with
+  `--app-scrollbar-edge`. In a glass pane it ends above the round corner with `--app-scrollbar-end`.
 - The desktop app asks Windows for caption buttons as tall as the row (`WORKSPACE_TOPBAR_HEIGHT` in
   [`DesktopWindow.ts`](../../apps/desktop/src/window/DesktopWindow.ts)). Change the two together.
 - A list starts right under its page's title: `WorkspacePageContainer` with `width="expanded"`.
@@ -149,8 +159,8 @@ is at work, everything else, what is done. No group docks at the bottom, apart f
 
 ## Windows over the page
 
-Settings, Usage and the marketplace have an address of their own but open over the page the user is
-on, with an X of their own. A screen that replaces everything leaves one X in sight, the app's.
+Settings, Usage, the work record and the marketplace have an address of their own but open over the page
+the user is on, with an X of their own. A screen that replaces everything leaves one X in sight, the app's.
 
 - [`AppRouteModal`](../../apps/web/src/components/AppRouteModal.tsx) draws the window;
   `size="medium"` is for one without its own navigation. Add its path to `appModalOf` in

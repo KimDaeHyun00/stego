@@ -61,7 +61,10 @@ import { checkpointRefForScopeOrdinal } from "./orchestration-v2/CheckpointServi
 import { providerThreadLogPath } from "./provider/EventNdjsonLogger.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import { threadHasQueuedTurnStart } from "./orchestration-v2/ThreadSettlementService.ts";
-import { MAX_OVERDUE_ARM_MS } from "./orchestration-v2/UsageLimitRecoveryWorker.ts";
+import {
+  FALLBACK_WINDOW_MS,
+  MAX_OVERDUE_ARM_MS,
+} from "./orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as WorktreeBranchSync from "./orchestration-v2/WorktreeBranchSync.ts";
 import { forkParked } from "./serverActivation.ts";
 import * as Settings from "./serverSettings.ts";
@@ -167,7 +170,7 @@ function sameProjectWorktreePolicies(left: ServerSettings, right: ServerSettings
 
 type LimitRecoverySettings = Pick<
   ServerSettings,
-  "autoResumeLimitedThreads" | "snoozeLimitedThreads"
+  "autoResumeLimitedThreads" | "fallbackToAvailableAccounts" | "snoozeLimitedThreads"
 >;
 
 export function storageCleanupThreadIdle(
@@ -198,7 +201,7 @@ function threadIdle(
   );
 }
 
-// A run held for its usage-limit reset has its work still ahead of it, and a
+// A run held for its usage-limit reset or another account has its work still ahead of it, and a
 // fresh worktree would otherwise look unchanged and be removed before it runs.
 function heldForLimitRecovery(
   thread: OrchestrationV2ThreadShell,
@@ -208,11 +211,13 @@ function heldForLimitRecovery(
   if (
     thread.status !== "failed" ||
     thread.lastErrorClass !== "usage_limit" ||
-    !thread.usageLimitResetAt ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled"
   )
     return false;
+  const failedAtMs = DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
+  if (settings.fallbackToAvailableAccounts && now - failedAtMs < FALLBACK_WINDOW_MS) return true;
+  if (!thread.usageLimitResetAt) return false;
   const resetMs = Date.parse(thread.usageLimitResetAt);
   const recovery = thread.limitRecovery;
   if (recovery?.runId === thread.latestRunId && recovery.resetAt === thread.usageLimitResetAt)
@@ -221,11 +226,7 @@ function heldForLimitRecovery(
   // The recovery worker arms this failure on a later tick; hold it until then.
   // Like the worker, skip a reset that had already passed when the run ended
   // or that is too overdue to arm.
-  if (
-    !Number.isFinite(resetMs) ||
-    resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt) ||
-    now - resetMs > MAX_OVERDUE_ARM_MS
-  )
+  if (!Number.isFinite(resetMs) || resetMs <= failedAtMs || now - resetMs > MAX_OVERDUE_ARM_MS)
     return false;
   return settings.autoResumeLimitedThreads || (settings.snoozeLimitedThreads && resetMs > now);
 }
@@ -1740,6 +1741,8 @@ const make = Effect.gen(function* () {
           const currentSettings = yield* settingsService.getSettings;
           const current = resolveWorktreeCleanup(currentSettings, thread.projectId);
           return (
+            currentSettings.fallbackToAvailableAccounts !==
+              serverSettings.fallbackToAvailableAccounts ||
             currentSettings.autoResumeLimitedThreads !== serverSettings.autoResumeLimitedThreads ||
             currentSettings.snoozeLimitedThreads !== serverSettings.snoozeLimitedThreads ||
             Object.keys(settings).some(

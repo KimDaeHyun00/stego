@@ -7,7 +7,8 @@ import { isUncPath, isWindowsDrivePath, normalizeProjectPathForComparison } from
 
 const parser = unified().use(remarkParse);
 
-function imageEmbed(path: string): string {
+/** The Markdown that shows a picture on this machine in a reply. */
+export function imageEmbed(path: string): string {
   // Forward slashes read the same in every client parser; UNC paths also need file: to
   // distinguish them from protocol-relative web URLs.
   const destination = isWindowsDrivePath(path)

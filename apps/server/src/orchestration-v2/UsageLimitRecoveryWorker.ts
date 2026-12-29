@@ -1,24 +1,33 @@
 import {
+  BotTaskId,
   CommandId,
   DEFAULT_MODEL_BY_PROVIDER,
   MessageId,
+  type ModelSelection,
   type OrchestrationV2Command,
-  type ProviderDriverKind,
+  type OrchestrationV2ConversationMessage,
   type ProviderFailoverChainConfig,
   type ProviderInstanceId,
   type ProviderPoolId,
   type ProviderFailoverChainId,
+  type RunId,
+  type ServerSettings as ServerSettingsValue,
+  type ThreadId,
 } from "@stego-dev/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import type { OrchestrationV2DomainEvent } from "@stego-dev/contracts";
+import { availableAccountSelection } from "@stego-dev/shared/usageLimits";
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -35,7 +44,32 @@ import {
 import { routineSpan } from "@stego-dev/shared/observability";
 
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
-const RPM_RATE_LIMIT_WINDOW_MS = 5 * 60_000;
+/** How long after its failure a thread still moves by itself, so nothing old starts to work. */
+export const FALLBACK_WINDOW_MS = 10 * 60_000;
+/** How often a thread that found no account with room asks again. */
+const RECHECK_MS = 60_000;
+
+/**
+ * What a new session is told on top of the conversation so far.
+ *
+ * From the T3 Code fork MikaMcFlurry/t3code (MIT).
+ */
+const LIMIT_SWITCH_PROMPT =
+  "Continue where you left off. Your last turn stopped at a usage limit, so this turn continues on another account with usage left. A command or other action the last turn started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
+export class UsageLimitRecovery extends Context.Service<
+  UsageLimitRecovery,
+  {
+    /**
+     * Moves a bot's thread that stopped at a usage limit on to an account with room, if there is
+     * one, for the dispatcher that waits for the task. The sweep moves every other thread.
+     */
+    readonly moveOn: (input: {
+      readonly threadId: ThreadId;
+      readonly taskId: BotTaskId;
+    }) => Effect.Effect<void>;
+  }
+>()("stego/orchestration-v2/UsageLimitRecoveryWorker/UsageLimitRecovery") {}
 
 export function limitRecoveryCommand(
   thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
@@ -55,11 +89,7 @@ export function limitRecoveryCommand(
     return null;
   const resetMs = Date.parse(thread.usageLimitResetAt);
   // An already-expired window reported with a fresh failure cannot start a retry loop.
-  if (
-    !Number.isFinite(resetMs) ||
-    resetMs <= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt)
-  )
-    return null;
+  if (!Number.isFinite(resetMs) || resetMs <= failedAtMs(thread)) return null;
   const identity = `${thread.id}:${thread.latestRunId}:${resetMs}`;
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
@@ -101,6 +131,9 @@ export function limitRecoveryCommand(
   };
 }
 
+const failedAtMs = (thread: ProjectionStore.ProjectionLimitRecoveryCandidate) =>
+  DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
+
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type.startsWith("thread.") ||
@@ -110,29 +143,32 @@ const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type.startsWith("provider-session.") ||
   (event.type === "turn-item.updated" && event.payload.type === "error");
 
-const makeSweep = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const pools = yield* PoolService.PoolService;
+  const adapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
+  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const inputs = yield* BotTaskInputs.BotTaskInputStore;
   const due = DueHint.make();
 
-  type PoolFailoverSweepResult =
+  type FailoverResult =
     | { readonly type: "dispatched" }
-    | { readonly type: "wait"; readonly waitUntilMs?: number }
+    | { readonly type: "wait"; readonly waitUntilMs: number }
     | { readonly type: "none" };
+  const stays: FailoverResult = { type: "none" };
+  const waitsUntil = (waitUntilMs: number): FailoverResult => ({ type: "wait", waitUntilMs });
 
   const continuationKeysMatch = Effect.fn("UsageLimitRecoveryWorker.continuationKeysMatch")(
     function* (input: {
       readonly currentInstanceId: ProviderInstanceId;
       readonly targetInstanceId: ProviderInstanceId;
     }) {
-      const adapters = yield* Effect.serviceOption(
-        ProviderAdapterRegistry.ProviderAdapterRegistryV2,
-      );
-      if (Option.isNone(adapters) || adapters.value.getMetadata === undefined) return undefined;
-      const current = yield* Effect.option(adapters.value.getMetadata(input.currentInstanceId));
-      const target = yield* Effect.option(adapters.value.getMetadata(input.targetInstanceId));
+      if (adapters.getMetadata === undefined) return undefined;
+      const current = yield* Effect.option(adapters.getMetadata(input.currentInstanceId));
+      const target = yield* Effect.option(adapters.getMetadata(input.targetInstanceId));
       if (Option.isNone(current) || Option.isNone(target)) return undefined;
       return (
         current.value.driver === target.value.driver &&
@@ -141,22 +177,128 @@ const makeSweep = Effect.gen(function* () {
     },
   );
 
-  /** Returns the failover dispatch outcome; reset-wait remains the caller's existing path. */
-  const attemptPoolFailover = Effect.fn("UsageLimitRecoveryWorker.attemptPoolFailover")(function* (
+  interface LimitedWork {
+    readonly runId: RunId;
+    readonly message: OrchestrationV2ConversationMessage | undefined;
+    readonly selection: ModelSelection;
+    readonly resetAtMs: number | undefined;
+    /** The bot's task it belongs to. */
+    readonly taskId: BotTaskId | undefined;
+  }
+
+  /** Goes on with the thread's work on another account. */
+  const continueOn = Effect.fn("UsageLimitRecoveryWorker.continueOn")(function* (
     thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
-    preferences: {
-      readonly autoResumeLimitedThreads: boolean;
-      readonly providerPools?: Record<
-        string,
-        {
-          readonly enabled: boolean;
-          readonly autoFailover: boolean;
-          readonly driver: ProviderDriverKind;
-        }
-      >;
-      readonly providerFailoverChains?: Record<string, ProviderFailoverChainConfig>;
+    work: LimitedWork,
+    to: ModelSelection,
+  ) {
+    const unsent = thread.unsentContinuations ?? 0;
+    const identity = [
+      thread.id,
+      work.runId,
+      work.resetAtMs ?? "no-reset",
+      to.instanceId,
+      ...(unsent === 0 ? [] : [unsent]),
+    ].join(":");
+    const messageId = MessageId.make(`limit-pool-resume:${identity}`);
+    const resumesNatively = yield* continuationKeysMatch({
+      currentInstanceId: work.selection.instanceId,
+      targetInstanceId: to.instanceId,
+    });
+    // A new session gets the conversation as text, without its files or the rules a bot works by.
+    if (resumesNatively !== true) {
+      const rules = yield* inputs.forRun({ threadId: thread.id, runId: work.runId });
+      yield* inputs.put({
+        messageId,
+        taskId: work.taskId ?? BotTaskId.make(messageId),
+        phase: "execute",
+        renderedInput:
+          rules === undefined
+            ? LIMIT_SWITCH_PROMPT
+            : rules.endsWith(LIMIT_SWITCH_PROMPT)
+              ? rules
+              : `${rules}\n\n${LIMIT_SWITCH_PROMPT}`,
+      });
+    }
+    yield* threads.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make(`limit-pool-resume:${identity}`),
+      messageId,
+      threadId: thread.id,
+      usageLimitContinuationOfRunId: work.runId,
+      modelSelection: to,
+      text: "Continue where you left off.",
+      attachments: resumesNatively === true ? [] : (work.message?.attachments ?? []),
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "agent",
+      creationSource: "server",
+    });
+    return { type: "dispatched" } satisfies FailoverResult;
+  });
+
+  /** Whether a thread goes on by itself: right after its failure, or while it waits for room. */
+  const goesOnByItself = (
+    thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+    preferences: ServerSettingsValue,
+    nowMs: number,
+  ) =>
+    preferences.fallbackToAvailableAccounts &&
+    // A bot's dispatcher asks only while it waits for the task, so that one is never old work.
+    (thread.continuedBy === "bot" ||
+      thread.limitRecovery?.runId === thread.latestRunId ||
+      nowMs - failedAtMs(thread) < FALLBACK_WINDOW_MS);
+
+  /** Where no pool of the user's has room, any other account of theirs may. */
+  const moveToAvailableAccount = Effect.fn("UsageLimitRecoveryWorker.moveToAvailableAccount")(
+    function* (
+      thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+      preferences: ServerSettingsValue,
+      work: LimitedWork,
+      otherwise: FailoverResult,
+    ) {
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const { message, resetAtMs, selection } = work;
+      if (
+        !goesOnByItself(thread, preferences, nowMs) ||
+        // Another model picked since then is the user's own way on.
+        thread.modelSelection?.model !== selection.model ||
+        // Only the provider it was typed for knows its command.
+        (message !== undefined &&
+          isSlashCommandMessage(message) &&
+          (yield* inputs.forMessage(message.id)) === undefined)
+      )
+        return otherwise;
+      // A few minutes on the same account beat handing the conversation over. Nobody resumes a
+      // bot's task at the reset, so that one moves at once.
+      if (
+        thread.continuedBy !== "bot" &&
+        resetAtMs !== undefined &&
+        resetAtMs > failedAtMs(thread) &&
+        resetAtMs - nowMs <= ProjectionStore.RPM_RATE_LIMIT_WINDOW_MS &&
+        // Refused once more after such a wait, it asks another account.
+        thread.previousFailoverInstances?.includes(selection.instanceId) !== true
+      )
+        return waitsUntil(resetAtMs);
+      const to = availableAccountSelection({
+        providers: yield* providerRegistry.getProviders,
+        now: nowMs,
+        settings: preferences,
+        projectId: thread.projectId ?? null,
+        selection,
+        fallbackSelection: preferences.fallbackModelSelection,
+        triedInstances: thread.previousFailoverInstances ?? [],
+      });
+      return to === null
+        ? waitsUntil(Math.min(resetAtMs ?? Infinity, nowMs + RECHECK_MS))
+        : yield* continueOn(thread, work, to);
     },
-  ): Effect.fn.Return<PoolFailoverSweepResult, never> {
+  );
+
+  const attemptFailover = Effect.fn("UsageLimitRecoveryWorker.attemptFailover")(function* (
+    thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+    preferences: ServerSettingsValue,
+    taskId: BotTaskId | undefined,
+  ) {
     const modelSelection = thread.modelSelection;
     const latestRunModelSelection = thread.latestRunModelSelection;
     const poolId = modelSelection?.poolId;
@@ -172,24 +314,12 @@ const makeSweep = Effect.gen(function* () {
       // A manual provider change after the failure is the user's way out of the automatic path.
       thread.providerInstanceId !== currentInstanceId
     ) {
-      return { type: "none" };
+      return stays;
     }
-    const pool = poolId === undefined ? undefined : preferences.providerPools?.[poolId];
+    const pool = poolId === undefined ? undefined : preferences.providerPools[poolId];
     if (poolId !== undefined && (pool?.enabled !== true || pool.autoFailover !== true)) {
-      return { type: "none" };
+      return stays;
     }
-    const chains = preferences.providerFailoverChains ?? {};
-    if (
-      poolId === undefined &&
-      modelSelection.chainId === undefined &&
-      !Object.values(chains).some(
-        (chain) => chain.hops[0]?.instanceId === modelSelection.instanceId,
-      )
-    ) {
-      return { type: "none" };
-    }
-    const poolService = yield* Effect.serviceOption(PoolService.PoolService);
-    if (Option.isNone(poolService)) return { type: "none" };
     const parsedResetAtMs =
       thread.usageLimitResetAt == null ? Number.NaN : Date.parse(thread.usageLimitResetAt);
     const providerResetAtMs = Number.isFinite(parsedResetAtMs) ? parsedResetAtMs : undefined;
@@ -197,19 +327,42 @@ const makeSweep = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const snoozedUntilMs =
       thread.snoozedUntil == null ? 0 : DateTime.toEpochMillis(thread.snoozedUntil);
-    if (snoozedUntilMs > nowMs) {
-      return { type: "wait", waitUntilMs: snoozedUntilMs };
+    if (snoozedUntilMs > nowMs) return waitsUntil(snoozedUntilMs);
+
+    const messageId = thread.workMessageId;
+    const work: LimitedWork = {
+      runId: thread.latestRunId,
+      message:
+        messageId === undefined
+          ? undefined
+          : (yield* projections.getMessagesById(thread.id, [messageId])).get(messageId),
+      selection: { ...latestRunModelSelection, instanceId: currentInstanceId },
+      resetAtMs: providerResetAtMs,
+      taskId,
+    };
+    const chains = preferences.providerFailoverChains;
+    if (
+      poolId === undefined &&
+      modelSelection.chainId === undefined &&
+      !Object.values(chains).some(
+        (chain) => chain.hops[0]?.instanceId === modelSelection.instanceId,
+      )
+    ) {
+      return yield* moveToAvailableAccount(thread, preferences, work, stays);
     }
 
     // Ingestion normally reports this already; reporting here as well makes the
     // re-resolution deterministic even when recovery starts from a rebuilt event log.
-    if (providerResetAtMs === undefined || providerResetAtMs - nowMs <= RPM_RATE_LIMIT_WINDOW_MS) {
-      yield* poolService.value.reportRpmLimit({
+    if (
+      providerResetAtMs === undefined ||
+      providerResetAtMs - nowMs <= ProjectionStore.RPM_RATE_LIMIT_WINDOW_MS
+    ) {
+      yield* pools.reportRpmLimit({
         instanceId: currentInstanceId,
         ...(providerResetAtMs !== undefined ? { untilMs: providerResetAtMs } : {}),
       });
     } else {
-      yield* poolService.value.reportUsageLimit({
+      yield* pools.reportUsageLimit({
         instanceId: currentInstanceId,
         resetAtMs: providerResetAtMs,
       });
@@ -217,7 +370,7 @@ const makeSweep = Effect.gen(function* () {
     const alreadyFailed = (id: ProviderInstanceId) =>
       thread.previousFailoverInstances?.includes(id) === true;
     const resolvePool = (targetPoolId: ProviderPoolId) =>
-      poolService.value.resolveInstance({ poolId: targetPoolId, threadId: thread.id }).pipe(
+      pools.resolveInstance({ poolId: targetPoolId, threadId: thread.id }).pipe(
         Effect.map((selection): PoolFailoverResolution =>
           alreadyFailed(selection.instanceId)
             ? { type: "exhausted", nextAvailableAtMs: null }
@@ -236,7 +389,7 @@ const makeSweep = Effect.gen(function* () {
       poolId === undefined
         ? { type: "exhausted", nextAvailableAtMs: null }
         : yield* resolvePool(poolId);
-    if (resolution.type === "unavailable") return { type: "none" };
+    if (resolution.type === "unavailable") return stays;
 
     const chainEntry = (() => {
       if (modelSelection.chainId !== undefined) {
@@ -289,7 +442,7 @@ const makeSweep = Effect.gen(function* () {
       hopIndex: number,
     ): Effect.fn.Return<ProviderFailoverChainHopResolution, never> {
       if (hop.poolId !== undefined) {
-        const targetPool = preferences.providerPools?.[hop.poolId];
+        const targetPool = preferences.providerPools[hop.poolId];
         if (targetPool?.enabled !== true) {
           return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
         }
@@ -320,13 +473,10 @@ const makeSweep = Effect.gen(function* () {
       ) {
         return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
       }
-      const adapters = yield* Effect.serviceOption(
-        ProviderAdapterRegistry.ProviderAdapterRegistryV2,
-      );
-      if (Option.isNone(adapters) || adapters.value.getMetadata === undefined) {
+      if (adapters.getMetadata === undefined) {
         return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
       }
-      const metadata = yield* Effect.option(adapters.value.getMetadata(hop.instanceId));
+      const metadata = yield* Effect.option(adapters.getMetadata(hop.instanceId));
       if (Option.isNone(metadata) || !metadata.value.enabled) {
         return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
       }
@@ -334,25 +484,21 @@ const makeSweep = Effect.gen(function* () {
       // Use the registry's freshest usage snapshot as a best-effort recovery
       // estimate so an obviously exhausted account does not receive a costly
       // handoff merely to fail again. Unknown windows stay eligible.
-      const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
-      if (Option.isSome(providerRegistry)) {
-        const providers = yield* providerRegistry.value.getProviders.pipe(
-          Effect.catchCause(() => Effect.succeed([])),
-        );
-        const snapshot = providers.find((provider) => provider.instanceId === hop.instanceId);
-        if (snapshot?.usageLimits?.zeroSpendCap === true) {
-          return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
-        }
-        const now = DateTime.toEpochMillis(yield* DateTime.now);
-        const recoveryAtMs = Math.min(
-          ...(snapshot?.usageLimits?.windows ?? [])
-            .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined)
-            .map((window) => Date.parse(window.resetsAt!))
-            .filter((resetAtMs) => Number.isFinite(resetAtMs) && resetAtMs > now),
-        );
-        if (Number.isFinite(recoveryAtMs)) {
-          return { type: "unavailable", hopIndex, nextAvailableAtMs: recoveryAtMs };
-        }
+      const snapshot = (yield* providerRegistry.getProviders).find(
+        (provider) => provider.instanceId === hop.instanceId,
+      );
+      if (snapshot?.usageLimits?.zeroSpendCap === true) {
+        return { type: "unavailable", hopIndex, nextAvailableAtMs: null };
+      }
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      const recoveryAtMs = Math.min(
+        ...(snapshot?.usageLimits?.windows ?? [])
+          .filter((window) => window.usedPercent >= 100 && window.resetsAt !== undefined)
+          .map((window) => Date.parse(window.resetsAt!))
+          .filter((resetAtMs) => Number.isFinite(resetAtMs) && resetAtMs > now),
+      );
+      if (Number.isFinite(recoveryAtMs)) {
+        return { type: "unavailable", hopIndex, nextAvailableAtMs: recoveryAtMs };
       }
       const model = hop.model ?? DEFAULT_MODEL_BY_PROVIDER[metadata.value.driver];
       return model === undefined
@@ -408,42 +554,70 @@ const makeSweep = Effect.gen(function* () {
           }
         : {}),
     });
-    if (decision.type === "none") return { type: "none" };
-    if (decision.type === "reset_wait") {
-      return { type: "wait", waitUntilMs: decision.waitUntilMs };
+    if (decision.type === "switch") {
+      return yield* continueOn(thread, work, decision.targetModelSelection);
     }
+    const otherwise = decision.type === "none" ? stays : waitsUntil(decision.waitUntilMs);
+    // A chain is the user's own full list of where to go.
+    return chainEntry === undefined
+      ? yield* moveToAvailableAccount(thread, preferences, work, otherwise)
+      : otherwise;
+  });
 
-    const identity = `${thread.id}:${thread.latestRunId}:${providerResetAtMs ?? "no-reset"}:${decision.targetModelSelection.instanceId}`;
-    const command = {
-      type: "message.dispatch",
-      commandId: CommandId.make(`limit-pool-resume:${identity}`),
-      messageId: MessageId.make(`limit-pool-resume:${identity}`),
-      threadId: thread.id,
-      usageLimitContinuationOfRunId: thread.latestRunId,
-      modelSelection: decision.targetModelSelection,
-      text: "Continue where you left off.",
-      attachments: [],
-      dispatchMode: { type: "start_immediately" },
-      createdBy: "agent",
-      creationSource: "server",
-    } satisfies OrchestrationV2Command;
-    return yield* threads.dispatch(command).pipe(
-      Effect.as({ type: "dispatched" as const } satisfies PoolFailoverSweepResult),
+  /** Moves a limited thread on; reset-wait remains the caller's existing path. */
+  const failover = (
+    thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+    preferences: ServerSettingsValue,
+    taskId?: BotTaskId,
+  ) =>
+    attemptFailover(thread, preferences, taskId).pipe(
       Effect.catchCause((cause) =>
-        Effect.logWarning("orchestration-v2.limit-recovery.pool-failover-failed", {
+        Effect.logWarning("orchestration-v2.limit-recovery.failover-failed", {
           threadId: thread.id,
-          targetInstanceId: decision.targetModelSelection.instanceId,
-          transition: decision.transition,
           cause,
         }).pipe(
-          Effect.as({
-            type: "wait",
-            waitUntilMs: providerResetAtMs ?? nowMs + 60_000,
-          } satisfies PoolFailoverSweepResult),
+          Effect.andThen(DateTime.now),
+          Effect.map((now) => waitsUntil(DateTime.toEpochMillis(now) + RECHECK_MS)),
         ),
       ),
     );
-  });
+
+  const readCandidates = (
+    now: DateTime.Utc,
+    preferences: ServerSettingsValue,
+    threadId?: ThreadId,
+  ) =>
+    projections.getLimitRecoveryCandidates({
+      now,
+      autoResume: preferences.autoResumeLimitedThreads,
+      snooze: preferences.snoozeLimitedThreads,
+      ...(preferences.fallbackToAvailableAccounts
+        ? {
+            // As in goesOnByItself: a bot's dispatcher still waits for its task.
+            fallbackSince:
+              threadId === undefined
+                ? DateTime.subtract(now, { milliseconds: FALLBACK_WINDOW_MS })
+                : DateTime.makeUnsafe(0),
+          }
+        : {}),
+      ...(threadId === undefined ? {} : { threadId }),
+    });
+
+  const moveOn: UsageLimitRecovery["Service"]["moveOn"] = Effect.fn(
+    "UsageLimitRecoveryWorker.moveOn",
+  )(
+    function* ({ taskId, threadId }) {
+      const preferences = yield* settings.getSettings;
+      const candidates = yield* readCandidates(yield* DateTime.now, preferences, threadId);
+      for (const thread of candidates) yield* failover(thread, preferences, taskId);
+    },
+    (effect, { threadId }) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("orchestration-v2.limit-recovery.move-on-failed", { threadId, cause }),
+        ),
+      ),
+  );
 
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
@@ -451,73 +625,65 @@ const makeSweep = Effect.gen(function* () {
     ),
   );
   yield* forkParked(Stream.runForEach(settings.streamChanges, () => due.invalidate));
-  return Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(function* () {
-    const now = yield* DateTime.now;
-    const nowMs = DateTime.toEpochMillis(now);
-    if (yield* due.isIdle(nowMs)) return;
-    const readVersion = yield* due.version;
-    const preferences = yield* settings.getSettings;
-    const candidates = yield* projections.getLimitRecoveryCandidates({
-      now,
-      autoResume: preferences.autoResumeLimitedThreads,
-      snooze: preferences.snoozeLimitedThreads,
-    });
-    let acted = false;
-    let earliestPoolWaitAtMs: number | null = null;
-    for (const thread of candidates) {
-      const failover = yield* attemptPoolFailover(thread, preferences);
-      if (failover.type === "dispatched") {
-        acted = true;
-        continue;
-      }
-      if (failover.type === "wait" && failover.waitUntilMs !== undefined) {
-        earliestPoolWaitAtMs =
-          earliestPoolWaitAtMs === null
-            ? failover.waitUntilMs
-            : Math.min(earliestPoolWaitAtMs, failover.waitUntilMs);
-      }
-      const command = limitRecoveryCommand(
-        thread,
-        preferences.autoResumeLimitedThreads,
-        nowMs,
-        preferences.snoozeLimitedThreads,
-      );
-      if (command === null) continue;
-      acted = true;
-      yield* Effect.gen(function* () {
-        if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
-          yield* orchestrator.autoArmLimitRecovery({
-            commandId: command.commandId,
-            threadId: command.threadId,
-            limitRecovery: command.limitRecovery,
-          });
-        } else {
-          yield* threads.dispatch(command);
+  const sweep = Effect.fn("UsageLimitRecoveryWorker.sweep", { attributes: routineSpan })(
+    function* () {
+      const now = yield* DateTime.now;
+      const nowMs = DateTime.toEpochMillis(now);
+      if (yield* due.isIdle(nowMs)) return;
+      const readVersion = yield* due.version;
+      const preferences = yield* settings.getSettings;
+      const candidates = yield* readCandidates(now, preferences);
+      let acted = false;
+      let earliestWaitAtMs = Infinity;
+      for (const thread of candidates) {
+        // Whoever waits for a bot's task moves it on.
+        const moved = thread.continuedBy === "bot" ? stays : yield* failover(thread, preferences);
+        if (moved.type === "dispatched") {
+          acted = true;
+          continue;
         }
-      }).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.limit-recovery.dispatch-failed", {
-            threadId: thread.id,
-            cause,
-          }),
-        ),
-      );
-    }
-    // A sweep that acted, or failed to, re-checks on the next tick.
-    if (acted) return;
-    const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
-    const nextWakeAt =
-      earliestPoolWaitAtMs === null
-        ? (wakeAt ?? Infinity)
-        : Math.min(wakeAt ?? Infinity, earliestPoolWaitAtMs);
-    yield* due.record(readVersion, nextWakeAt, nowMs);
-  });
+        if (moved.type === "wait") earliestWaitAtMs = Math.min(earliestWaitAtMs, moved.waitUntilMs);
+        const command = limitRecoveryCommand(
+          thread,
+          preferences.autoResumeLimitedThreads ||
+            // With every account full, the first one that has room again goes on. A swarm wakes its
+            // members itself.
+            (moved.type === "wait" &&
+              thread.continuedBy === undefined &&
+              goesOnByItself(thread, preferences, nowMs)),
+          nowMs,
+          preferences.snoozeLimitedThreads,
+        );
+        if (command === null) continue;
+        acted = true;
+        yield* Effect.gen(function* () {
+          if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
+            yield* orchestrator.autoArmLimitRecovery({
+              commandId: command.commandId,
+              threadId: command.threadId,
+              limitRecovery: command.limitRecovery,
+            });
+          } else {
+            yield* threads.dispatch(command);
+          }
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.limit-recovery.dispatch-failed", {
+              threadId: thread.id,
+              cause,
+            }),
+          ),
+        );
+      }
+      // A sweep that acted, or failed to, re-checks on the next tick.
+      if (acted) return;
+      const wakeAt = yield* projections.getLimitRecoveryWakeAt(now);
+      yield* due.record(readVersion, Math.min(wakeAt ?? Infinity, earliestWaitAtMs), nowMs);
+    },
+  );
+  const scheduler = yield* Scheduler.Scheduler;
+  yield* scheduler.register("usage-limit-recovery", sweep());
+  return UsageLimitRecovery.of({ moveOn });
 });
 
-export const layer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const sweep = yield* makeSweep;
-    const scheduler = yield* Scheduler.Scheduler;
-    yield* scheduler.register("usage-limit-recovery", sweep());
-  }),
-);
+export const layer = Layer.effect(UsageLimitRecovery, make);

@@ -43,7 +43,7 @@ Below that, **Swarms at work** lists the [live swarms](./live-swarms.md) the cap
 
 Every turn of a bot starts with three things it keeps. Its **instructions** (`SOUL.md`) say what it is an expert in, the rules it works by, and how it talks. Its **memory** (`MEMORY.md`) holds facts about you and the work. Its **skills** are ways of working that will come up again, and the bot reads one when the work fits.
 
-While you talk and work with a bot, it suggests what to keep. A card above the text box shows the exact text and the reason. Choose **Save**, **Edit** to word it yourself first, or **Don't save**. Nothing is kept before you save it, and the bot does not bring up again what you turned down. It suggests one thing per turn at most and leaves no more than two suggestions open. When you tell a bot to remember something, it saves that at once.
+While you talk and work with a bot, it suggests what to keep. A card above the text box shows the exact text and the reason. Choose **Save**, **Edit** to word it yourself first, or **Don't save**. Nothing is kept before you save it, and the bot does not bring up again what you turned down. It suggests one thing per turn at most and leaves no more than two suggestions open. When you tell a bot to remember something, it saves that at once. What should hold for all your agents and not only for this bot is a [work rule](./work-rules.md).
 
 A line under the message it came from says what was saved. Select it to read the text, or choose **Undo** to take it back. In the bot's settings, **Knowledge** holds all of it: change the instructions, the memory, or a skill, delete a skill, or undo one of the latest changes under **What it learned**. That list and the lines in the chat go back 50 changes, counted over all your bots. Older ones stay saved, and you can still change the text itself.
 
@@ -118,7 +118,7 @@ A bot can leave its project once it has finished its work there. In the new one 
 
 ## Rename, copy, archive, or delete a bot
 
-A right click on a bot also opens its settings, renames it, copies it to another project, archives it, or deletes it. The menu at the top of its page does all of this too.
+A right click on a bot also opens its settings, renames it, copies it to another project, archives it, or deletes it. On the bot's own page, click its name to open the settings, where you change its picture, name, purpose, and model. The menu at the top of the page has the rest.
 
 - **Copy to another project** makes a second bot with the same character, memory, skills, and permission mode. The conversations stay with the first one.
 - **Archive bot** keeps everything. The bot finishes the turn it is in and starts no other until you choose **Unarchive bot**.

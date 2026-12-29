@@ -1,4 +1,4 @@
-import { BotTaskId, MessageId } from "@stego-dev/contracts";
+import { BotTaskId, MessageId, type RunId, type ThreadId } from "@stego-dev/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -29,6 +29,14 @@ export interface BotTaskInputStoreShape {
   readonly forMessage: (
     messageId: MessageId,
   ) => Effect.Effect<string | undefined, BotTaskInputStoreError>;
+  /**
+   * The stored input a run still works by: its own message's, or else the last one before it in the
+   * thread, because a swarm hands a member its rules only once.
+   */
+  readonly forRun: (input: {
+    readonly threadId: ThreadId;
+    readonly runId: RunId;
+  }) => Effect.Effect<string | undefined, BotTaskInputStoreError>;
   /** Every message id a bot dispatch owns, for excluding them from slash-command classification. */
   readonly ownedMessageIds: () => Effect.Effect<ReadonlySet<string>, BotTaskInputStoreError>;
 }
@@ -66,6 +74,25 @@ export const layer: Layer.Layer<BotTaskInputStore, never, SqlClient.SqlClient> =
       },
     );
 
+    const forRun: BotTaskInputStoreShape["forRun"] = Effect.fnUntraced(function* ({
+      runId,
+      threadId,
+    }) {
+      const rows = yield* sql<{ readonly rendered_input: string }>`
+          SELECT input.rendered_input
+          FROM orchestration_v2_projection_runs AS run
+          INNER JOIN bot_task_inputs AS input
+            ON input.message_id = json_extract(run.payload_json, '$.userMessageId')
+          WHERE run.thread_id = ${threadId}
+            AND run.ordinal <= (
+              SELECT ordinal FROM orchestration_v2_projection_runs WHERE run_id = ${runId}
+            )
+          ORDER BY run.ordinal DESC
+          LIMIT 1
+        `.pipe(Effect.mapError(storeError("Could not load the input a bot works by.")));
+      return rows[0]?.rendered_input;
+    });
+
     const ownedMessageIds: BotTaskInputStoreShape["ownedMessageIds"] = Effect.fnUntraced(
       function* () {
         const rows = yield* sql<{ readonly message_id: string }>`
@@ -76,6 +103,6 @@ export const layer: Layer.Layer<BotTaskInputStore, never, SqlClient.SqlClient> =
       },
     );
 
-    return BotTaskInputStore.of({ put, forMessage, ownedMessageIds });
+    return BotTaskInputStore.of({ put, forMessage, forRun, ownedMessageIds });
   }),
 );

@@ -4,6 +4,14 @@ A live swarm is a team of agents that the [captain](./bots.md) of a project puts
 
 It works with any provider a bot can use and with several of them in one team. It needs no Git repository, and it does not use a provider's own swarm or team feature.
 
+## Choose a default model by role
+
+To opt in, give a captain's model route an ID such as `auto:review`. A new temporary member whose role is `Review` uses that route when the captain leaves the model unspecified. Stego trims the role and lowercases it for an exact match. Other roles inherit the captain's model. Explicit choices, existing bots and returning members keep their own model choices. Remove the prefix to stop matching new members.
+
+For narrower routing, add `auto:review:single` or `auto:review:multi`. The first applies when a member has one path or task. The second takes priority when it has multiple distinct paths or multiple task IDs. Without a scope match, the role default still applies. Scope estimates the size of the assignment. It cannot predict actual cost.
+
+Workers with overlapping declared paths wait their turn, including on resume. Other workers can still start. This coordinates declared paths only. Use isolated worktrees for changes that need filesystem isolation.
+
 ## Start a swarm
 
 - **In a chat**: type `/stgswarm` and the goal in the chat of a captain, or in the composer on the bots' home. Attached pictures and files go along. `/swarm` without `stg` is a provider's own command, for example Antigravity's, and starts that provider's swarm instead.
@@ -40,7 +48,7 @@ The master's chat lists the running swarms of all captains under **Swarms at wor
 ## Usage, limits, and mistakes
 
 - Every member is a conversation with its own model, so a swarm uses more of your quota than one bot does. A member that stands by uses nothing until somebody writes to it.
-- A member that reaches a usage limit moves to another account of the same pool when there is one. Otherwise it waits and goes on by itself when the limit ends, or right away once you give it another model.
+- A member that reaches a usage limit [moves to another account that has room](./usage.md#when-an-account-is-used-up), first within its pool. When there is none, it waits and goes on by itself when the limit ends, or right away once you give it another model. Refused 20 times in a row, it waits until you or the captain write to it.
 - A turn that fails is tried again twice before the captain hears of it.
 - When a team writes a lot without finishing a task or changing a file, Stego first tells the captain to step in, and then pauses the swarm so that talk alone does not use up your quota.
 - A swarm goes on after Stego restarts. One that nobody touched for 12 hours stays paused until you let it go on.

@@ -10,6 +10,7 @@ export type RailIconName =
   | "bots"
   | "tasks"
   | "routines"
+  | "workRecord"
   | "usage"
   | "marketplace"
   | "settings";
@@ -57,6 +58,13 @@ const DRAWINGS: Record<RailIconName, ReactNode> = {
         <path d="M17.3 3.9v3.8h-3.8" />
       </g>
       <path data-part="hands" d="M10 6.4V10l2.4 1.5" />
+    </>
+  ),
+  workRecord: (
+    <>
+      <rect data-face="" x="3.25" y="2.75" width="13.5" height="14.5" rx="3.5" />
+      <path data-part="check" pathLength={1} d="m6.6 8 1.6 1.6 3-3.2" />
+      <path data-back="" d="M6.75 13.4h6.5" />
     </>
   ),
   usage: (

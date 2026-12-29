@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import type {
   HostDiskSnapshot,
+  HostGpuSnapshot,
   HostPressure,
   HostPressureAgent,
   HostPressureLevel,
@@ -12,7 +13,7 @@ import type {
 import { CALM_HOST_PRESSURE, HOST_PRESSURE_KINDS, ThreadId } from "@stego-dev/contracts";
 import * as AgentScope from "@stego-dev/shared/AgentScope";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
-import { windowsPowerShellPath } from "@stego-dev/shared/windowsSystem";
+import { windowsPowerShellPath, windowsSystem32Path } from "@stego-dev/shared/windowsSystem";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -22,6 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
@@ -602,6 +604,36 @@ function parseWindowsDrives(
   return [...kept.values()];
 }
 
+const NVIDIA_SMI_ARGS = [
+  "--query-gpu=utilization.gpu,memory.used,memory.total,name",
+  "--format=csv,noheader,nounits",
+];
+
+/**
+ * One card per `nvidia-smi` line, such as `45, 9235, 24576, NVIDIA GeForce RTX 4090`: percent busy,
+ * then MiB. A figure the card cannot report reads `[N/A]`. Adapted from Sheprd (Apache-2.0).
+ */
+export function parseNvidiaGpus(output: string): ReadonlyArray<HostGpuSnapshot> {
+  const whole = (text: string | undefined) => (/^\d+$/.test(text ?? "") ? Number(text) : null);
+  return output.split(/\r?\n/).flatMap((line) => {
+    const [busyText, usedText, totalText, ...name] = line.split(", ");
+    const [busy, used, total] = [whole(busyText), whole(usedText), whole(totalText)];
+    const memory =
+      used !== null && total !== null && total > 0
+        ? { usedBytes: Math.min(used, total) * 1024 ** 2, totalBytes: total * 1024 ** 2 }
+        : null;
+    return busy === null && memory === null
+      ? []
+      : [
+          {
+            name: name.join(", ").trim() || "GPU",
+            utilization: busy === null ? null : Math.min(100, busy) / 100,
+            memory,
+          },
+        ];
+  });
+}
+
 function cgroupNumber(text: string, pattern: RegExp): number | null {
   const value = pattern.exec(text)?.[1];
   return value === undefined ? null : Number(value);
@@ -1090,6 +1122,37 @@ const make = Effect.fn("makeHostResources")(function* () {
     } satisfies HostPressure;
   });
 
+  // Where NVIDIA's driver puts its tool, because a service's PATH is often bare. Adapted from Hermes
+  // Agent (MIT). shortcut: NVIDIA only; add another maker's own source when its owners ask for it.
+  // shortcut: asking can keep a laptop's sleeping card awake; ask less often once that is reported.
+  const nvidiaSmi = yield* Effect.cached(
+    Effect.findFirst(
+      platform === "win32"
+        ? [windowsSystem32Path(hostEnv, "nvidia-smi.exe")]
+        : platform === "linux"
+          ? ["/usr/bin/nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi"]
+          : [],
+      (path) => fs.exists(path).pipe(Effect.orElseSucceed(() => false)),
+    ),
+  );
+  const sampleGpus = Effect.gen(function* () {
+    const tool = yield* nvidiaSmi;
+    if (Option.isNone(tool)) return [];
+    return yield* spawner
+      .spawn(ChildProcess.make(tool.value, NVIDIA_SMI_ARGS, { stdin: "ignore", stderr: "ignore" }))
+      .pipe(
+        // Also waits for the exit: let go of sooner, each read would start a `taskkill` on Windows.
+        Effect.flatMap((child) =>
+          Effect.all([child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.exitCode], {
+            concurrency: "unbounded",
+          }),
+        ),
+        Effect.scoped,
+        Effect.timeout("3 seconds"),
+        Effect.match({ onFailure: () => [], onSuccess: ([output]) => parseNvidiaGpus(output) }),
+      );
+  });
+
   const sample = Effect.fn("HostResources.sample")(function* () {
     const cgroup = yield* serverCgroup;
     const previousCpu = yield* readServerCpu(cgroup);
@@ -1154,7 +1217,9 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
-    const { disk, disks } = yield* sampleDisks;
+    const [{ disk, disks }, gpus] = yield* Effect.all([sampleDisks, sampleGpus], {
+      concurrency: "unbounded",
+    });
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
@@ -1164,13 +1229,15 @@ const make = Effect.fn("makeHostResources")(function* () {
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
       ...(disks.length > 0 ? { disks } : {}),
+      ...(gpus.length > 0 ? { gpus } : {}),
     };
   });
 
   const cache = yield* Cache.make({
     capacity: 1,
     lookup: (_key: "host") => sample(),
-    timeToLive: "5 seconds",
+    // Shorter than the clients' 5 second refresh, so each one reads a new sample.
+    timeToLive: "4 seconds",
   });
   const pressure = yield* Stream.fromEffectSchedule(
     samplePressure(),

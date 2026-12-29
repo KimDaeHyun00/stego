@@ -417,4 +417,55 @@ describe("readAntigravityUsage", () => {
         assert.isFalse(reloadedCache.databases.has(path.join(dir, "cached-session.db")));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("folds repeated rows without losing a model another row can name", () =>
+    Effect.gen(function* () {
+      const file = "/usage/session.db";
+      const sharedKeys = ["antigravity:11:a", "antigravity:12:a", "antigravity:7:a"];
+      const splitKeys = ["antigravity:11:b"];
+      const load = (document: unknown) => {
+        const cache = makeAntigravityUsageCache();
+        for (const [canonical, entry] of decodeAntigravityUsageCache(document)) {
+          cache.databases.set(canonical, entry);
+        }
+        return cache;
+      };
+      const cache = load({
+        version: 1,
+        strings: ["gemini-3-pro", "session", ""],
+        databases: {
+          [file]: {
+            f: "seen",
+            m: [[9002, 0]],
+            c: [
+              [5000, 0, 1, 100, 0, 0, 40, 0, sharedKeys[0], 0, 4, 2, sharedKeys],
+              [1000, 2, 1, 120, 0, 0, 30, 0, sharedKeys[0], 0, 0, 2, sharedKeys],
+              // Only the second model id is known, so folding these rows would lose the model.
+              [3000, 2, 1, 50, 0, 0, 0, 0, splitKeys[0], 9001, 0, 2, splitKeys],
+              [3000, 2, 1, 50, 0, 0, 0, 0, splitKeys[0], 9002, 0, 2, splitKeys],
+            ],
+          },
+        },
+      });
+      assert.strictEqual(cache.databases.get(file)?.data?.candidates.length, 3);
+
+      const summary = (result: Parameters<typeof records>[0]) =>
+        records(result).map(({ dedupeKey, model, timestampMs, totals }) => [
+          dedupeKey,
+          model,
+          timestampMs,
+          totals.uncachedInputTokens,
+          totals.outputTokens,
+        ]);
+      const expected = [
+        ["antigravity:11:a", "gemini-3-pro", 1000, 120, 40],
+        ["antigravity:11:b", "gemini-3-pro", 3000, 50, 0],
+      ];
+      const read = yield* readAntigravityUsageFromCache(["/usage"], 0, cache);
+      assert.deepStrictEqual(summary(read), expected);
+
+      const reloaded = load(JSON.parse(encodeAntigravityUsageCache(cache)));
+      assert.deepStrictEqual(reloaded.databases, cache.databases);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

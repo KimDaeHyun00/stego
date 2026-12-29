@@ -3100,6 +3100,8 @@
   "cc274ca68179cb42": "Agenters webbläsaråtkomst",
   "f10b70ce3d236ea6": "Låt agenter använda förhandsvisningswebbläsaren i appen.",
   "053874d81eaeaa89": "Användningsgränser",
+  "b8f55256ecc44428": "Fortsätt med ett annat konto",
+  "0e614cf3dab06edb": "När ett konto når sin användningsgräns fortsätter arbetet med ett annat konto som har utrymme kvar, vid behov hos en annan leverantör, som då får konversationen. Om alla konton är slut fortsätter det vid den första återställningen. Ett konto som debiteras per användning väljs bara om det är din reservmodell.",
   "0b9bf3c26e587da8": "Återuppta efter användningsgränser",
   "537b13fd9a0e132a": "Återuppta trådar automatiskt när deras användningsgränser återställs. Du kan avbryta automatisk återupptagning i varje tråd.",
   "f969738f6417c716": "Snooza tills gränserna återställs",
@@ -4926,7 +4928,9 @@
   "4d4fa2e9cff279f9": [["label"], " på"],
   "c3ebf54d06929c29": [["label"], " av"],
   "b1b6544a2908aef6": "Ärenden",
+  "12948b55ef592e2e": "Arbetslogg",
   "883cb1fd1467ce6f": "Användning",
+  "6db1a671fe0d556c": "Datorns belastning",
   "a4656c0da1840e7b": [
     ["names"],
     " kräver ",
@@ -5939,6 +5943,28 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ritade ", ["count"], " bild"],
+        "other": ["Ritade ", ["count"], " bilder"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte rita ", ["count"], " bild"],
+        "other": ["Försökte rita ", ["count"], " bilder"]
+      }
+    ]
+  ],
+  "d87897f5b690aada": "Arbetade med en video",
+  "93d65919912be8f8": "Försökte arbeta med en video",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10217,6 +10243,34 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Ritade en bild",
+        "declined": "Avböjde att rita en bild",
+        "failed": "Kunde inte rita en bild",
+        "inProgress": "Ritar en bild",
+        "other": "Ritar en bild",
+        "stopped": "Slutade rita en bild"
+      }
+    ]
+  ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Arbetade med en video",
+        "declined": "Avböjde att arbeta med en video",
+        "failed": "Kunde inte arbeta med en video",
+        "inProgress": "Arbetar med en video",
+        "other": "Arbetar med en video",
+        "stopped": "Slutade arbeta med en video"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10668,6 +10722,8 @@
   "3b27f87b265de32a": "Kasta en väntande bilaga",
   "465f0a0a3fb6f95c": "Skicka bilagor",
   "80aef62df7099103": "Förhandsvisa en HTML-sida",
+  "8fb296dd82d099c5": "Rita en bild",
+  "215d56fb6f516ab3": "Arbeta med en video",
   "adc1435d48c7bf60": "Rendera en HTML-sida",
   "badd5d18a9ce67c5": "Skicka ett meddelande",
   "97c920e64027b2bd": "Lista teamets bottar",

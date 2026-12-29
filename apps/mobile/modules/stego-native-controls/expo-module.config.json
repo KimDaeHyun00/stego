@@ -1,0 +1,20 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["StegoNativeControlsModule", "StegoKeyboardCommandsModule"],
+    "appDelegateSubscribers": [
+      "StegoWorkspaceOrientationSubscriber",
+      "StegoMenuDismissTouchGateSubscriber",
+      "StegoBackgroundGraceSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "expo.modules.stegonativecontrols.StegoNativeControlsModule",
+      "expo.modules.stegonativecontrols.StegoWorkspaceNavigationModule",
+      "expo.modules.stegonativecontrols.StegoKeyboardCommandsModule",
+      "expo.modules.stegonativecontrols.StegoFoldPostureModule",
+      "expo.modules.stegonativecontrols.StegoSecretInputModule"
+    ]
+  }
+}

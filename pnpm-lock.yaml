@@ -388,6 +388,7 @@ overrides:
   expo-sharing>@expo/config-plugins: 58.0.13
   expo-sharing>@expo/config-types: 58.0.3
   remark-math>micromark-extension-math: npm:micromark-extension-llm-math@3.1.0
+  micromark-extension-gfm-autolink-literal: 2.1.0
   micromark-extension-gfm-table: 2.1.1
   '@tailwindcss/node': 4.3.3
   '@tailwindcss/oxide': 4.3.3
@@ -447,12 +448,13 @@ patchedDependencies:
   knip@6.34.0: a65e8b6d7acb6001220f6d42bb35a45c21b8725803e676156abbd873a610dc7e
   mdast-util-math@3.0.0: afe6b2c89e1eaddfd3c90cf2723f12c9a17d513e65beff51653781486013251c
   mdast-util-to-hast@13.2.1: 57ea46c73aea3c876ab8d351fe0482ddd081dcb4a0610576e399dbe5eb59d2b1
+  micromark-extension-gfm-autolink-literal@2.1.0: 10729a3abdbb5a507b19210009407fde5f360ee3894c74bf237d4c57f7230493
   micromark-extension-gfm-table@2.1.1: 9ad23a530e45d9f83cba1da8654fe16d5af8b59d5c73d5c7a7c91fd25b9be1d8
   micromark-extension-llm-math@3.1.0: bd1903a22f742aad86fdf789b3eeb54e95af74c382dec168a47bbb460c512a6b
   micromark@4.0.2: cb79edde7eca83bbcaaafb6ceb7b044b81b987314cde4910823b15257ecada67
   nitro-ui-bundler@0.3.0: 911dc698218884529744dde81fd24b21b50091ae921654ef2ebbacb76badb77a
   nitro-ui-cli@0.3.0: c05b7b545decee3b76b64b8659dbad370f362f30eeba1a59323ccf6a872ba6a2
-  nitro-ui-navigation@0.3.0: b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b
+  nitro-ui-navigation@0.3.0: 7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564
   nitro-ui-renderer@0.3.0: ac2356a87e39494a5995eaaa2d0f4cd74a266ae04eb2bb2db770094aceb17eeb
   node-pty@1.2.0-beta.15: ff8117509663fe1d5a07ef2648c324e80a9349b7d90401a00a591702615b8b30
   react-native-gesture-handler@3.5.0: 171379dd378f8f11e9187876dec2116e5cbf5f21cef6576cdde6956518324f98
@@ -674,17 +676,17 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       '@stego-dev/mobile-highlights-native':
-        specifier: file:./modules/t3-highlights
-        version: file:apps/mobile/modules/t3-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))
+        specifier: file:./modules/stego-highlights
+        version: file:apps/mobile/modules/stego-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))
       '@stego-dev/mobile-review-diff-native':
-        specifier: file:./modules/t3-review-diff
-        version: file:apps/mobile/modules/t3-review-diff
+        specifier: file:./modules/stego-review-diff
+        version: file:apps/mobile/modules/stego-review-diff
       '@stego-dev/mobile-source-text':
-        specifier: file:./modules/t3-source-text
-        version: file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
+        specifier: file:./modules/stego-source-text
+        version: file:apps/mobile/modules/stego-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
       '@stego-dev/mobile-terminal-native':
-        specifier: file:./modules/t3-terminal
-        version: file:apps/mobile/modules/t3-terminal
+        specifier: file:./modules/stego-terminal
+        version: file:apps/mobile/modules/stego-terminal
       '@stego-dev/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -1000,7 +1002,7 @@ importers:
         version: 0.3.0(@types/react@19.3.0)
       nitro-ui-navigation:
         specifier: 0.3.0
-        version: 0.3.0(patch_hash=b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b)(@types/react@19.3.0)
+        version: 0.3.0(patch_hash=7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564)(@types/react@19.3.0)
       nitro-ui-renderer:
         specifier: 0.3.0
         version: 0.3.0(patch_hash=ac2356a87e39494a5995eaaa2d0f4cd74a266ae04eb2bb2db770094aceb17eeb)(@types/react@19.3.0)
@@ -1237,6 +1239,9 @@ importers:
         specifier: ^4.6.5
         version: 4.6.7
     devDependencies:
+      '@dietrichgebert/ponytail':
+        specifier: 5.4.0
+        version: 5.4.0
       '@effect/graphql-generator':
         specifier: 'catalog:'
         version: 4.2.0(@effect/platform-node@4.2.0(bufferutil@4.1.0)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)(utf-8-validate@6.0.6))(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))
@@ -1626,6 +1631,12 @@ importers:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
     devDependencies:
+      '@babel/parser':
+        specifier: 7.29.8
+        version: 7.29.8
+      '@babel/types':
+        specifier: 7.29.8
+        version: 7.29.8
       '@effect/vitest':
         specifier: 4.2.0
         version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@astrojs/compiler-rs@0.5.1)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(@volar/typescript@2.4.28(typescript@6.0.3))(bufferutil@4.1.0)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(utf-8-validate@6.0.6)(yaml@2.9.0)
@@ -4156,6 +4167,9 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  '@dietrichgebert/ponytail@5.4.0':
+    resolution: {integrity: sha512-OF8l9fZ2/Dk01nxqDhS3C2qZOILIoSBdj261tP/og7P/UnJ1+AvaDedG9swL3KoNE//C6RqOqpXfr5gYJuqfig==}
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
@@ -7947,22 +7961,22 @@ packages:
   '@statsig/js-client@3.31.0':
     resolution: {integrity: sha512-LFa5E0LjT6sTfZv3sNGoyRLSZ1078+agdgOA+Vm1ecjG+KbSOfBLTW7hMwimrJ29slRwbYDzbtKaPJo/R37N2g==}
 
-  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/t3-highlights':
-    resolution: {directory: apps/mobile/modules/t3-highlights, type: directory}
+  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/stego-highlights':
+    resolution: {directory: apps/mobile/modules/stego-highlights, type: directory}
     peerDependencies:
       react-native-nitro-modules: '*'
 
-  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff':
-    resolution: {directory: apps/mobile/modules/t3-review-diff, type: directory}
+  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/stego-review-diff':
+    resolution: {directory: apps/mobile/modules/stego-review-diff, type: directory}
 
-  '@stego-dev/mobile-source-text@file:apps/mobile/modules/t3-source-text':
-    resolution: {directory: apps/mobile/modules/t3-source-text, type: directory}
+  '@stego-dev/mobile-source-text@file:apps/mobile/modules/stego-source-text':
+    resolution: {directory: apps/mobile/modules/stego-source-text, type: directory}
     peerDependencies:
       react: '*'
       react-native: '*'
 
-  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/t3-terminal':
-    resolution: {directory: apps/mobile/modules/t3-terminal, type: directory}
+  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/stego-terminal':
+    resolution: {directory: apps/mobile/modules/stego-terminal, type: directory}
 
   '@stripe/stripe-js@5.6.0':
     resolution: {integrity: sha512-w8CEY73X/7tw2KKlL3iOk679V9bWseE4GzNz3zlaYxcTjmcmWOathRb0emgo/QQ3eoNzmq68+2Y2gxluAv3xGw==}
@@ -16641,6 +16655,8 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.0
 
+  '@dietrichgebert/ponytail@5.4.0': {}
+
   '@dimforge/rapier3d-compat@0.12.0': {}
 
   '@distilled.cloud/acme@1.0.0-rc.18(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))':
@@ -19766,18 +19782,18 @@ snapshots:
     dependencies:
       '@statsig/client-core': 3.31.0
 
-  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/t3-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))':
+  '@stego-dev/mobile-highlights-native@file:apps/mobile/modules/stego-highlights(react-native-nitro-modules@0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0))':
     dependencies:
       react-native-nitro-modules: 0.37.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)
 
-  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/t3-review-diff': {}
+  '@stego-dev/mobile-review-diff-native@file:apps/mobile/modules/stego-review-diff': {}
 
-  '@stego-dev/mobile-source-text@file:apps/mobile/modules/t3-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)':
+  '@stego-dev/mobile-source-text@file:apps/mobile/modules/stego-source-text(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(react@19.3.0)':
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(bufferutil@4.1.0)(supports-color@8.1.1)(utf-8-validate@6.0.6))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)(supports-color@8.1.1)(utf-8-validate@6.0.6)
 
-  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/t3-terminal': {}
+  '@stego-dev/mobile-terminal-native@file:apps/mobile/modules/stego-terminal': {}
 
   '@stripe/stripe-js@5.6.0': {}
 
@@ -25157,7 +25173,7 @@ snapshots:
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.2
 
-  micromark-extension-gfm-autolink-literal@2.1.0:
+  micromark-extension-gfm-autolink-literal@2.1.0(patch_hash=10729a3abdbb5a507b19210009407fde5f360ee3894c74bf237d4c57f7230493):
     dependencies:
       micromark-util-character: 2.1.1
       micromark-util-sanitize-uri: 2.0.1
@@ -25206,7 +25222,7 @@ snapshots:
 
   micromark-extension-gfm@3.0.0:
     dependencies:
-      micromark-extension-gfm-autolink-literal: 2.1.0
+      micromark-extension-gfm-autolink-literal: 2.1.0(patch_hash=10729a3abdbb5a507b19210009407fde5f360ee3894c74bf237d4c57f7230493)
       micromark-extension-gfm-footnote: 2.1.0
       micromark-extension-gfm-strikethrough: 2.1.0
       micromark-extension-gfm-table: 2.1.1(patch_hash=9ad23a530e45d9f83cba1da8654fe16d5af8b59d5c73d5c7a7c91fd25b9be1d8)
@@ -25592,7 +25608,7 @@ snapshots:
       nitro-ui-harness: 0.3.0(@oxc-project/types@0.160.0)(@types/node@24.12.4)(@types/react@19.3.0)(@volar/typescript@2.4.28(typescript@6.0.3))(babel-plugin-react-compiler@1.0.0)(esbuild@0.28.2)(jiti@2.7.0)(oxc-parser@0.159.0)(terser@5.48.0)(typescript@6.0.3)(unrun@0.2.39)(yaml@2.9.0)
       nitro-ui-layout: 0.3.0
       nitro-ui-layout-starlight: 0.3.0
-      nitro-ui-navigation: 0.3.0(patch_hash=b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b)(@types/react@19.3.0)
+      nitro-ui-navigation: 0.3.0(patch_hash=7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564)(@types/react@19.3.0)
       nitro-ui-renderer: 0.3.0(patch_hash=ac2356a87e39494a5995eaaa2d0f4cd74a266ae04eb2bb2db770094aceb17eeb)(@types/react@19.3.0)
       nitro-ui-runtime: 0.3.0
       nitrogen: 1.0.0-alpha.nightly.137.gd4793c40b8b8
@@ -25686,7 +25702,7 @@ snapshots:
 
   nitro-ui-layout@0.3.0: {}
 
-  nitro-ui-navigation@0.3.0(patch_hash=b446c43b53acb1a9b4d4efc24db40ee1bf81a36f0e82b71d3be95212153ec71b)(@types/react@19.3.0):
+  nitro-ui-navigation@0.3.0(patch_hash=7a0b335af7cfd2b47fe03fe476aeeb70175e4314945c01f8d48d332480bda564)(@types/react@19.3.0):
     dependencies:
       '@react-navigation/core': 7.24.0(react@19.3.0)
       '@react-navigation/routers': 7.6.5

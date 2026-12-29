@@ -19,6 +19,10 @@ const ATX_HEADING_PATTERN =
 // Setext headings may span a paragraph and containers, so leave their parsing to the renderer.
 const SETEXT_UNDERLINE_PATTERN =
   /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*(?:=+|-+)[ \t]*$/;
+// A one-backtick code span without the padding a renderer may strip. Its text is literal.
+const HEADING_CODE_PATTERN = /(?<!`)`(?!\s)[^`]+(?<!\s)`(?!`)/g;
+// Raw HTML can supply its own ids, which renumber the headings'.
+const HTML_TAG_PATTERN = /<[A-Za-z!?/]/;
 
 /**
  * Cuts Markdown at blank lines that close every open block, so each piece renders exactly as it
@@ -42,11 +46,19 @@ export function splitMarkdownBlocks(text: string): string[] | null {
   let afterBlankLine = false;
   let insightIndent: string | null = null;
   const headingKeys = new Set<string>();
+  let hasHtmlTag: boolean | undefined;
   const needsWholeHeading = (headingText: string | undefined) => {
     if (headingText === undefined) return false;
-    // Inline syntax and path/directive colons need the renderer before their slug is known.
-    if (/[`*_~[\]<&\\!$]|:(?!\s|$)/.test(headingText)) return true;
-    const key = githubHeadingSlug(headingText);
+    // Slugs drop backticks and stars, so code and bold text keep theirs. Other inline syntax and
+    // path/directive colons need the renderer before their slug is known.
+    const prose = headingText.replace(HEADING_CODE_PATTERN, "x");
+    if (/[`_~[\]<&\\!$]|:(?!\s|$)/.test(prose)) return true;
+    if (/[`*]/.test(headingText)) {
+      hasHtmlTag ??= HTML_TAG_PATTERN.test(text);
+      if (hasHtmlTag) return true;
+    }
+    // A star next to a capital sigma decides which lowercase form it gets.
+    const key = githubHeadingSlug(headingText).replaceAll("ς", "σ");
     if (!key) return false;
     if (headingKeys.has(key)) return true;
     headingKeys.add(key);

@@ -227,7 +227,14 @@ export function ComposerControlsBar(props: {
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
       triggerSuffix={effort.suffix}
-      triggerDetail={effort.detail}
+      triggerDetail={
+        [
+          effort.detail,
+          poolEntries.find((pool) => pool.poolId === selectedModelSelection.poolId)?.displayName,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null
+      }
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }

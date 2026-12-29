@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import type { ProviderApprovalPushHooks, ProviderInstanceId, ThreadId } from "@stego-dev/contracts";
 import type { HtmlRenderReference } from "@stego-dev/shared/htmlRender";
 import { stableStringify } from "@stego-dev/shared/relaySigning";
-import { resolveT3McpToolId } from "@stego-dev/shared/t3McpToolPresentation";
+import { resolveT3McpToolId } from "@stego-dev/shared/stegoMcpToolPresentation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -250,7 +250,9 @@ export function tailLogLines(
   text: string,
   lines: number,
 ): { readonly log: string; readonly truncated: boolean } {
-  const all = text.replace(/\n$/, "").split("\n");
+  // Two more characters than fit: the final line break, and one that shows the text was cut.
+  const end = text.slice(-(LOG_TAIL_MAX_CHARS + 2));
+  const all = end.replace(/\n$/, "").split("\n");
   const log = all.slice(-lines).join("\n");
   if (log.length <= LOG_TAIL_MAX_CHARS) return { log, truncated: all.length > lines };
   const start = log.length - LOG_TAIL_MAX_CHARS;

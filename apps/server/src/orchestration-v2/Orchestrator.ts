@@ -170,10 +170,7 @@ import {
   latestRestartContinuation,
   runOutcome,
 } from "./RestartBackgroundNote.ts";
-import {
-  isBufferedProviderNotification,
-  isUndeliveredMailboxSteer,
-} from "./NotificationMailbox.ts";
+import { isUndeliveredMailboxSteer } from "./NotificationMailbox.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import {
   decideGuestMessageSend,
@@ -232,6 +229,7 @@ import {
   subagentResultForRun,
   delegatedTaskProgress,
   delegatedTaskReportRuns,
+  isBufferedProviderNotification,
   monitorUpdateRunIds,
   subagentThreadTitle,
   withUsageLimitNote,
@@ -1178,6 +1176,33 @@ function queuedRunModelSelection(
     : run.modelSelection;
 }
 
+/**
+ * What a run waiting for the limited account takes instead. Undefined leaves it: a wake, or a run
+ * that follows the thread. A model picked for that one message stays while the provider does.
+ * From `limitSwitchQueuedRunSelection` in the T3 Code fork MikaMcFlurry/t3code (MIT).
+ */
+function limitSwitchQueuedRunSelection(input: {
+  readonly run: OrchestrationV2Run;
+  readonly message: OrchestrationV2ConversationMessage | undefined;
+  readonly limited: ModelSelection;
+  readonly switchedTo: ModelSelection;
+  readonly sameProvider: boolean;
+}): ModelSelection | undefined {
+  const { run, message, limited, switchedTo, sameProvider } = input;
+  if (
+    message === undefined ||
+    followsCurrentConversation(message) ||
+    isBufferedProviderNotification(message) ||
+    run.modelSelection.instanceId !== limited.instanceId
+  ) {
+    return undefined;
+  }
+  const { model, options } = run.modelSelection;
+  if (model !== switchedTo.model && (!sameProvider || model === limited.model)) return switchedTo;
+  const { options: _, ...account } = switchedTo;
+  return { ...account, model, ...(options === undefined ? {} : { options }) };
+}
+
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
@@ -1875,7 +1900,7 @@ const resolvePoolCommandSelection = Effect.fn("orchestrationV2.resolvePoolComman
 );
 
 /** Timeline-visible account failover marker; the domain event stream also carries thread.provider-switched. */
-function makePoolFailoverNoticeTurnItem(input: {
+function makeLimitSwitchNoticeTurnItem(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadId: ThreadId;
   readonly runId: RunId;
@@ -1883,16 +1908,22 @@ function makePoolFailoverNoticeTurnItem(input: {
   readonly providerThreadId: ProviderThreadId;
   readonly ordinal: number;
   readonly fromInstanceId: ProviderInstanceId;
-  readonly toInstanceId: ProviderInstanceId;
+  readonly fromModel: string;
+  readonly to: ModelSelection;
   readonly poolId: string | undefined;
   readonly chainId: string | undefined;
   readonly toDriver: ProviderDriverKind | undefined;
   readonly occurredAt: DateTime.Utc;
 }): Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }> {
+  const toInstanceId = input.to.instanceId;
+  const toProvider =
+    input.toDriver === undefined
+      ? "the next provider"
+      : (PROVIDER_DISPLAY_NAMES[input.toDriver] ?? input.toDriver);
   return {
     id: input.idAllocator.derive.runSignalTurnItem({
       runId: input.runId,
-      signal: `pool-failover:${input.fromInstanceId}:${input.toInstanceId}`,
+      signal: `pool-failover:${input.fromInstanceId}:${toInstanceId}`,
     }),
     threadId: input.threadId,
     runId: input.runId,
@@ -1903,24 +1934,29 @@ function makePoolFailoverNoticeTurnItem(input: {
     parentItemId: null,
     ordinal: input.ordinal,
     status: "completed",
-    title: input.chainId === undefined ? "Provider account failover" : "Provider failover chain",
+    title:
+      input.chainId !== undefined
+        ? "Provider failover chain"
+        : input.poolId !== undefined
+          ? "Provider account failover"
+          : "Usage limit reached",
     startedAt: input.occurredAt,
     completedAt: input.occurredAt,
     updatedAt: input.occurredAt,
     type: "system_notice",
     level: "info",
     message:
-      input.chainId === undefined
-        ? `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${input.toInstanceId}'.`
-        : `${
+      input.chainId !== undefined
+        ? `${
             input.poolId === undefined
               ? `Provider account '${input.fromInstanceId}'`
               : `Pool '${input.poolId}'`
-          } is quota exhausted. Continuing this thread on ${
-            input.toDriver === undefined
-              ? "the next provider"
-              : (PROVIDER_DISPLAY_NAMES[input.toDriver] ?? input.toDriver)
-          } account '${input.toInstanceId}' through failover chain '${input.chainId}'.`,
+          } is quota exhausted. Continuing this thread on ${toProvider} account '${toInstanceId}' through failover chain '${input.chainId}'.`
+        : input.poolId !== undefined
+          ? `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${toInstanceId}'.`
+          : input.fromInstanceId === toInstanceId
+            ? `The usage limit of '${input.fromModel}' is reached. Continuing with '${input.to.model}' on the same account.`
+            : `Provider account '${input.fromInstanceId}' is out of usage. Continuing this thread on ${toProvider} account '${toInstanceId}'.`,
   };
 }
 
@@ -2903,6 +2939,30 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const runId = storedQueuedRun.id;
         projection = yield* readCommandProjection(threadId, recentRuns);
         storedQueuedRun = projection.runs.find((run) => run.id === runId);
+      }
+      // Only its own session can replay a buffered wake. On an account the thread left and that is
+      // out of usage it waits for the reset, so it must not hold the messages behind it.
+      if (storedQueuedRun !== undefined && options?.queuedRunId === undefined) {
+        const checkedAt = yield* DateTime.now;
+        const { messages, runs, thread } = projection;
+        const current = projection;
+        const isStranded = (run: OrchestrationV2Run) => {
+          const message = messages.find((candidate) => candidate.id === run.userMessageId);
+          return (
+            message !== undefined &&
+            isBufferedProviderNotification(message) &&
+            thread.modelSelection.instanceId !== run.modelSelection.instanceId &&
+            usageLimitHoldsQueue(current, run.modelSelection.instanceId, checkedAt)
+          );
+        };
+        if (isStranded(storedQueuedRun)) {
+          storedQueuedRun = queuedRunsInDeliveryOrder({ messages, runs }).find(
+            (run) =>
+              run.queueHeld !== true &&
+              !isStalePullRequestWatchWake(current, run) &&
+              !isStranded(run),
+          );
+        }
       }
       if (storedQueuedRun === undefined) {
         return;
@@ -8071,6 +8131,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.modelSelection.poolId === run.modelSelection.poolId &&
           command.modelSelection.instanceId !== run.providerInstanceId) ||
           chainFailoverContinuation);
+      // The recovery worker picked any account of the user's with room, or another model where only
+      // this one's allowance is used up.
+      const accountFailoverContinuation =
+        run != null &&
+        command.createdBy === "agent" &&
+        command.creationSource === "server" &&
+        command.modelSelection !== undefined &&
+        targetChainId === undefined &&
+        (command.modelSelection.instanceId !== run.providerInstanceId ||
+          command.modelSelection.model !== run.modelSelection.model) &&
+        projection.thread.providerInstanceId === run.providerInstanceId;
       // A chain handoff copies the finished conversation, not shell state or a
       // still-running background agent. Wait in that state instead of silently
       // leaving the user with incomplete context on the next provider.
@@ -8093,11 +8164,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         recovery.resetAt === failure?.resetAt &&
         Date.parse(recovery.resetAt) <= DateTime.toEpochMillis(now) &&
         projection.thread.providerInstanceId === run?.providerInstanceId;
+      // Stop, or a cancelled resume, can commit after the worker read its candidate. A resume
+      // chosen after a Stop is the user's later word.
+      const stoppedByUser =
+        run != null &&
+        !armedRecoveryDue &&
+        (recovery?.runId === run.id
+          ? !recovery.autoResume
+          : yield* stopReachedRun(command, command.threadId, run.id));
       if (
+        stoppedByUser ||
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
-        (!poolFailoverContinuation && !armedRecoveryDue) ||
+        (!poolFailoverContinuation && !accountFailoverContinuation && !armedRecoveryDue) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||
@@ -8105,6 +8185,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (projection.thread.snoozedUntil != null &&
           DateTime.toEpochMillis(projection.thread.snoozedUntil) > DateTime.toEpochMillis(now))
       ) {
+        // Accepting it without a turn would use its command id up, and the worker asks again.
+        if (command.modelSelection !== undefined) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "This thread cannot go on with another account right now.",
+          });
+        }
         yield* emit(
           events,
           command,
@@ -8864,6 +8952,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: { ...held, queueHeld: false },
       });
     }
+    // A move to another account takes the messages waiting for the limited one along. Recorded on
+    // the runs, so a later edit or pick for one of them still wins.
+    const limitedRun =
+      command.usageLimitContinuationOfRunId === undefined || command.modelSelection === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === command.usageLimitContinuationOfRunId);
+    if (limitedRun !== undefined) {
+      const waiting = projection.runs.filter((run) => run.status === "queued");
+      const messages = yield* projectionStore
+        .getMessagesById(
+          command.threadId,
+          waiting.map((run) => run.userMessageId),
+        )
+        .pipe(mapDispatchError(command));
+      const adapterOf = ({ instanceId }: ModelSelection) =>
+        Effect.option(providerAdapters.get(instanceId));
+      const left = yield* adapterOf(limitedRun.modelSelection);
+      const joined = yield* adapterOf(modelSelection);
+      const sameProvider =
+        Option.isSome(left) && Option.isSome(joined) && left.value.driver === joined.value.driver;
+      for (const run of waiting) {
+        const moved = limitSwitchQueuedRunSelection({
+          run,
+          message: messages.get(run.userMessageId),
+          limited: limitedRun.modelSelection,
+          switchedTo: modelSelection,
+          sameProvider,
+        });
+        if (moved === undefined) continue;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          providerInstanceId: moved.instanceId,
+          occurredAt: releasedAt,
+          payload: { ...run, modelSelection: moved, providerInstanceId: moved.instanceId },
+        });
+      }
+    }
     if (shouldQueue) {
       if (pendingMergeBackTransfers.length > 0) {
         return yield* new OrchestratorDispatchError({
@@ -9260,14 +9390,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (usageLimitSourceRun.modelSelection.chainId === modelSelection.chainId ||
         usageLimitSourceRun.modelSelection.chainId === undefined) &&
       modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId;
-    const poolFailoverNotice =
-      usageLimitSourceRun !== undefined && (samePoolFailoverNotice || chainFailoverNotice)
+    const limitSwitchNotice =
+      usageLimitSourceRun !== undefined && command.modelSelection !== undefined
         ? {
             fromInstanceId: usageLimitSourceRun.providerInstanceId,
-            // For a chain hop this is the exhausted route, which may be absent for a direct hop.
+            fromModel: usageLimitSourceRun.modelSelection.model,
+            to: modelSelection,
             poolId: samePoolFailoverNotice
               ? modelSelection.poolId
-              : usageLimitSourceRun.modelSelection.poolId,
+              : // For a chain hop this is the exhausted route, which may be absent for a direct hop.
+                chainFailoverNotice
+                ? usageLimitSourceRun.modelSelection.poolId
+                : undefined,
             chainId: chainFailoverNotice ? modelSelection.chainId : undefined,
           }
         : undefined;
@@ -9713,7 +9847,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* notificationTasks(command.threadId, message, projection.subagents),
         ),
       });
-      if (poolFailoverNotice !== undefined) {
+      if (limitSwitchNotice !== undefined) {
         yield* emitEvent({
           type: "turn-item.updated",
           threadId: command.threadId,
@@ -9721,17 +9855,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nodeId: rootNodeId,
           providerInstanceId: modelSelection.instanceId,
           occurredAt: now,
-          payload: makePoolFailoverNoticeTurnItem({
+          payload: makeLimitSwitchNoticeTurnItem({
+            ...limitSwitchNotice,
             idAllocator,
             threadId: command.threadId,
             runId,
             nodeId: rootNodeId,
             providerThreadId,
             ordinal: turnItem.ordinal + 1,
-            fromInstanceId: poolFailoverNotice.fromInstanceId,
-            toInstanceId: modelSelection.instanceId,
-            poolId: poolFailoverNotice.poolId,
-            chainId: poolFailoverNotice.chainId,
             toDriver: adapter.driver,
             occurredAt: now,
           }),
@@ -10511,7 +10642,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const rowTellsSwitch = activeHandoff !== null && activeHandoff === providerSwitchHandoff;
     const leftUsedPercent = !rowTellsSwitch
       ? undefined
-      : poolFailoverNotice === undefined
+      : limitSwitchNotice === undefined
         ? poolLeftUsedPercent
         : 100;
     const handoffTurnItem: OrchestrationV2TurnItem | null =
@@ -10820,7 +10951,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     });
     // The switch's row tells the same; without one the new account resumed the provider's own thread.
-    if (poolFailoverNotice !== undefined && !rowTellsSwitch) {
+    if (limitSwitchNotice !== undefined && !rowTellsSwitch) {
       yield* emitEvent({
         type: "turn-item.updated",
         threadId: command.threadId,
@@ -10828,17 +10959,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: rootNodeId,
         providerInstanceId: modelSelection.instanceId,
         occurredAt: now,
-        payload: makePoolFailoverNoticeTurnItem({
+        payload: makeLimitSwitchNoticeTurnItem({
+          ...limitSwitchNotice,
           idAllocator,
           threadId: command.threadId,
           runId,
           nodeId: rootNodeId,
           providerThreadId: providerThread.id,
           ordinal: turnItem.ordinal + 1,
-          fromInstanceId: poolFailoverNotice.fromInstanceId,
-          toInstanceId: modelSelection.instanceId,
-          poolId: poolFailoverNotice.poolId,
-          chainId: poolFailoverNotice.chainId,
           toDriver: adapter.driver,
           occurredAt: now,
         }),
@@ -16799,21 +16927,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       taskIds: ReadonlyArray<NodeId>,
       options?: Parameters<typeof delegatedTaskProgress>[1],
     ) {
-      // Progress tells a held wake from a held message the user wrote by the run's message.
-      const withHeldMessages = Effect.fn("Orchestrator.readHeldRunMessages")(function* <
+      // Progress tells a queued wake from a message the user wrote by the run's message.
+      const withQueuedMessages = Effect.fn("Orchestrator.readQueuedRunMessages")(function* <
         A extends Omit<DelegatedChildControls, "runsFloor">,
       >(read: A) {
-        const heldRunIds = read.runs.flatMap((run) =>
-          run.status === "queued" && run.queueHeld === true ? [run.id] : [],
-        );
-        if (heldRunIds.length === 0) return read;
+        const queuedRunIds = read.runs.flatMap((run) => (run.status === "queued" ? [run.id] : []));
+        if (queuedRunIds.length === 0) return read;
         const { messages } = yield* projectionStore.getThreadRecords(childThreadId, ["messages"], {
           messageRoles: ["user"],
-          messageRunIds: heldRunIds,
+          messageRunIds: queuedRunIds,
         });
         return { ...read, messages: [...read.messages, ...messages] };
       });
-      const controls: DelegatedChildControls = yield* withHeldMessages(
+      const controls: DelegatedChildControls = yield* withQueuedMessages(
         yield* projectionStore.getDelegatedChildControls(childThreadId, {
           taskIds,
           windowSize: DELEGATED_CHILD_RUN_WINDOW,
@@ -16825,7 +16951,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         controls.runsFloor !== undefined &&
         (progress.resultRun === undefined || !ranSince(progress.resultRun, controls.runsFloor))
       ) {
-        const all = yield* withHeldMessages(yield* readAllDelegatedChildControls(childThreadId));
+        const all = yield* withQueuedMessages(yield* readAllDelegatedChildControls(childThreadId));
         return { controls: all, progress: delegatedTaskProgress(all, options) };
       }
       return { controls, progress };
@@ -18221,10 +18347,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes the user can change; a recorded rejection would block the retry.
+          // Refusals depend on modes the user can change, and on work that is still running when the
+          // recovery worker asks; a recorded rejection would block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
-            cause._tag === "OrchestratorRuntimeModeAboveCeilingError"
+            cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            (command.type === "message.dispatch" &&
+              command.usageLimitContinuationOfRunId !== undefined)
           ) {
             return yield* cause;
           }

@@ -45,19 +45,21 @@ export function HomeBackdrop({
 
 /**
  * Behind a start page that goes on below: its parent stands on the horizon, and what follows reads
- * on plain ground. The landscape has no ground to read on, so it stays away.
+ * on plain ground. Behind a picture of a team the edge peaks at `y`. The landscape has no ground to
+ * read on, so it stays away.
  */
 export function HomeHorizon({
-  underfoot,
   children,
+  ...horizon
 }: {
-  readonly underfoot: string;
+  readonly underfoot?: string;
+  readonly y?: string;
   /** Who stands there only because there is a horizon. */
   readonly children?: ReactNode;
 }) {
   return useClientSettings(homeBackdropOf) === "horizon" ? (
     <>
-      <Horizon underfoot={underfoot} className="-z-10" />
+      <Horizon {...horizon} className="-z-10" />
       {children}
     </>
   ) : null;

@@ -29,11 +29,11 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
+  isBufferedProviderNotification,
 } from "@stego-dev/provider-core/server/subagentProjection";
 import {
   awaitingProviderThreadId,

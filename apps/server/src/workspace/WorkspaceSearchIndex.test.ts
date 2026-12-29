@@ -503,6 +503,7 @@ it.live("maps fff content match ranges on non-UTF-8 lines", () =>
         Buffer.from(" needle\r\ncaf"),
         Buffer.of(0xe9, 0xe9),
         Buffer.from(" needle needle\r\n"),
+        Buffer.from("한글😀 needle 中 needle\r\n"),
       ]),
     );
 
@@ -522,6 +523,13 @@ it.live("maps fff content match ranges on non-UTF-8 lines", () =>
         [
           { start: 6, end: 12 },
           { start: 13, end: 19 },
+        ],
+      ],
+      [
+        3,
+        [
+          { start: 5, end: 11 },
+          { start: 14, end: 20 },
         ],
       ],
     ];

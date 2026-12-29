@@ -17,7 +17,7 @@ cache directory, since the RN app keeps them outside client-runtime too.
 Native modules in `Modules/`:
 
 - `StegoPlatform`: random bytes, digests, P-256 DPoP keys, Keychain storage, cache files, and the app
-  delegate's opened URLs, APNs token and notification taps (`ios/T3AppEvents.swift`, held until
+  delegate's opened URLs, APNs token and notification taps (`ios/StegoAppEvents.swift`, held until
   JavaScript listens so a cold-start link or tap still lands). The relay uses the bundle id this app
   registers as the APNs topic, so pushes need the Push Notifications capability on the
   `dev.stego.nitro` App IDs and a relay APNs key from the same team. Universal links are not
@@ -27,7 +27,7 @@ Native modules in `Modules/`:
   paints from its cached snapshot during the push. Android stubs the files as empty.
 - `StegoVoice`: the composer's dictation, run by client-runtime's `VoiceInputController` like
   `apps/mobile`: an `AVAudioRecorder` (16 kHz mono AAC) and Apple's on-device `SpeechTranscriber`
-  (iOS 26+), copied from `apps/mobile/modules/t3-voice-transcription`. There is no server
+  (iOS 26+), copied from `apps/mobile/modules/stego-voice-transcription`. There is no server
   transcription fallback yet, and pool simulators cannot record (the host has no microphone).
 - `StegoClerk`: clerk-ios 1.8.0, the version `@clerk/expo-native-components` pins, with its native
   `AuthView`.
@@ -56,17 +56,17 @@ Native modules in `Modules/`:
   prepare`. `native/` replaces the Fabric component with a plain `UIView` and shims the few React
   Native helpers the renderer calls. Highlighting compiles the fork's default languages, the set
   `apps/mobile` uses. Math, video, block slots, menus and press events are off.
-- `StegoReviewDiff`: `apps/mobile`'s review diff surface (`modules/t3-review-diff/ios`), its
+- `StegoReviewDiff`: `apps/mobile`'s review diff surface (`modules/stego-review-diff/ios`), its
   drawing code copied unchanged behind a HybridView. It scrolls itself, so screens give it
   `flex: 1` rather than nesting it in a `List`; rows go through `setRowsJson`, not a prop. The
   PR "Files changed" screens and a thread's Review screen use it with `apps/mobile`'s row building
   (`src/features/review`), and its visible-range highlighting (`useNativeReviewDiffHighlighting`),
   fed by `setOnVisibleRowRange`. Android is a stub.
 - `StegoHighlights`: `apps/mobile`'s @pierre/highlights lexer as a C++ HybridObject. `lexer/` links
-  `apps/mobile/modules/t3-highlights`' C sources instead of copying them, and builds them with its
+  `apps/mobile/modules/stego-highlights`' C sources instead of copying them, and builds them with its
   podspec's flags (`-O2` in every configuration, gnu99, the `WASM_RT_*` defines). iOS only; on
   Android code renders as plain text.
-- `StegoTerminal`: `apps/mobile`'s libghostty-vt terminal (`modules/t3-terminal/ios` and `android`) as a HybridView.
+- `StegoTerminal`: `apps/mobile`'s libghostty-vt terminal (`modules/stego-terminal/ios` and `android`) as a HybridView.
   `Vendor` links that module's `ghostty-vt.xcframework` as a SwiftPM binary target, and `core/`
   holds the view, ported off Expo, in its own target without C++ interop. The xcframework has no
   x86_64 simulator slice, so the project excludes that architecture for the simulator. Output goes

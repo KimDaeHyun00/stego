@@ -699,3 +699,20 @@ it.each([["default", CHAT_MARKDOWN_REMARK_PLUGINS]] as const)(
     expect(links(`\`\`\`\n${path}\n\`\`\``)).toEqual([]);
   },
 );
+
+it("finds the same bare links around open, closed and nested brackets", () => {
+  const processor = unified().use(remarkParse).use(CHAT_MARKDOWN_REMARK_PLUGINS);
+  const links = (node: Root | RootContent): string[] => [
+    ...(node.type === "link" ? [node.url] : []),
+    ...("children" in node ? node.children.flatMap(links) : []),
+  ];
+  const parse = (source: string) => links(processor.parse(source));
+  const url = "https://example.com/a";
+  expect(parse(`see ${url} then [ open`)).toEqual([url]);
+  expect(parse(`[ open and more words] then ${url}`)).toEqual([url]);
+  expect(parse(`[ outer [ inner words] ${url} ] ${url}`)).toEqual([url, url]);
+  expect(parse(`[label words](${url}) and ${url}`)).toEqual([url, url]);
+  // The bracket found for one word must not outlive its closing bracket or its paragraph.
+  expect(parse(`[ one two three\n\n${url}`)).toEqual([url]);
+  expect(parse(`[ one ${url} two] ${url} [ three ${url}`)).toEqual([url, url, url]);
+});

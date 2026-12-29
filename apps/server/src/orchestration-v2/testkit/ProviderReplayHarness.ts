@@ -73,6 +73,7 @@ import * as RuntimeRequestService from "../RuntimeRequestService.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
 import * as ThreadForkService from "../ThreadForkService.ts";
 import { ThreadWorktreeRestore } from "../../workspace/restoreMissingWorktree.ts";
+import * as AppliedWorkRules from "../../workRules/AppliedWorkRules.ts";
 import {
   runOrchestratorV2Scenario,
   type OrchestratorV2ScenarioStepError,
@@ -482,6 +483,8 @@ export function layerWithRegistry<Error>(
     ),
   );
   const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
+    // Recorded provider frames require the original prompt without local coding plugins.
+    Layer.provide(Layer.succeed(ProviderTurnStartService.DevelopmentGuidance, () => [])),
     Layer.provide(
       Layer.mergeAll(
         layerContextHandoffServiceProvided,
@@ -497,6 +500,7 @@ export function layerWithRegistry<Error>(
         layerRuntime,
         layerServerConfig,
         layerServerSettings,
+        Layer.mock(AppliedWorkRules.AppliedWorkRules)({ noteFor: () => Effect.undefined }),
         Layer.mock(ThreadWorktreeRestore)({
           markSetupPending: () => Effect.void,
           pendingSetup: () => Effect.undefined,

@@ -13,14 +13,16 @@ import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigat
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
 import { useComposerDraftStore } from "../../composerDraftStore";
 
-type AppModal = "/settings" | "/usage" | "/marketplace";
+type AppModal = "/settings" | "/usage" | "/marketplace" | "/work-record";
 
 function appModalOf(pathname: string): AppModal | null {
   if (pathname === "/settings" || pathname.startsWith("/settings/")) return "/settings";
-  return pathname === "/usage" || pathname === "/marketplace" ? pathname : null;
+  return pathname === "/usage" || pathname === "/marketplace" || pathname === "/work-record"
+    ? pathname
+    : null;
 }
 
-/** Settings, Usage and the marketplace open as modals over the last main-app view. */
+/** Settings, Usage, the marketplace and the work record open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
   return appModalOf(pathname) !== null;
 }

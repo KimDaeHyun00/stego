@@ -99,3 +99,35 @@ describe("sidebar toggle shortcut", () => {
     }
   });
 });
+
+describe("glass workspace", () => {
+  it("makes the sidebar a pane of its own that never blurs, and a solid one without it", async () => {
+    await page.viewport(1280, 800);
+    const root = document.documentElement;
+    await using screen = await render(<AppSidebarLayout>{null}</AppSidebarLayout>);
+    const sidebar = screen.container.querySelector('[data-slot="sidebar-container"]')!;
+    const inner = sidebar.querySelector('[data-slot="sidebar-inner"]')!;
+    const pane = getComputedStyle(sidebar, "::before");
+    const solid = getComputedStyle(inner).backgroundColor;
+    expect(pane.content).toBe("none");
+    expect(solid).not.toBe("rgba(0, 0, 0, 0)");
+
+    root.dataset.stegoFrosted = "true";
+    try {
+      expect(pane.content).toBe('""');
+      // It ends before the next pane begins.
+      expect(Number.parseFloat(pane.right)).toBeGreaterThan(0);
+      // The rows would hide the light if the box they lie in painted anything.
+      expect(getComputedStyle(inner).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+      // The light behind it is smooth already, so a blur would cost frames and change nothing.
+      expect(pane.backdropFilter).toBe("none");
+      // Every navigation writes the page's color on the body. The light needs its own ground.
+      document.body.style.backgroundColor = "rgb(1, 2, 3)";
+      expect(getComputedStyle(document.body).backgroundColor).not.toBe("rgb(1, 2, 3)");
+    } finally {
+      delete root.dataset.stegoFrosted;
+      document.body.style.backgroundColor = "";
+    }
+    expect(getComputedStyle(inner).backgroundColor).toBe(solid);
+  });
+});

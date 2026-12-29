@@ -34,6 +34,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/work-rules"
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -77,6 +78,8 @@ export interface SettingsSearchItem {
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
+  readonly ponytailOnly?: boolean;
+  readonly visualChecksOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
@@ -94,6 +97,8 @@ export interface SettingsSearchAvailability {
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
+  readonly hasPonytailEnvironment?: boolean;
+  readonly hasVisualChecksEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
@@ -116,6 +121,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/work-rules": msg("Work rules"),
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -167,6 +173,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/work-rules",
     ],
   },
   {
@@ -397,9 +404,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "frosted-workspace",
     title: msg("Frosted workspace"),
     to: "/settings/appearance",
-    searchTerms: [
-      msg("frosted glass smoked translucent transparent workspace panels cool blue ice graphite"),
-    ],
+    searchTerms: [msg("frosted glass translucent transparent sidebar workspace panels")],
   },
   {
     id: "home-background",
@@ -539,7 +544,9 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "navigation-entries",
     title: msg("Navigation entries"),
     to: "/settings/general",
-    searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
+    searchTerms: [
+      msg("hide show sidebar tabs pull requests issues usage machine load cpu memory gpu"),
+    ],
   },
   {
     id: "project-order",
@@ -560,6 +567,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Snooze until limits reset"),
     to: "/settings/threads",
     searchTerms: [msg("usage quota rate limit reset wake recover continue")],
+  },
+  {
+    id: "fallback-to-available-accounts",
+    title: msg("Continue with another account"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota rate limit fallback switch provider failover continue")],
   },
   {
     id: "auto-resume-limited-threads",
@@ -1045,6 +1058,16 @@ const SETTINGS_SEARCH_ITEMS = [
     desktopOnly: true,
   },
   {
+    id: "image-generation",
+    title: msg("Draw pictures"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg(
+        "image generation picture photo illustration draw chatgpt codex nano banana gemini google antigravity",
+      ),
+    ],
+  },
+  {
     id: "text-generation-model",
     title: msg("Text generation model"),
     to: "/settings/threads",
@@ -1117,6 +1140,22 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("Slowest Spans"),
       msg("Top Span Names"),
     ],
+  },
+  {
+    id: "ponytail",
+    title: msg("Ponytail"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    ponytailOnly: true,
+    searchTerms: [msg("coding plugin development rules")],
+  },
+  {
+    id: "visual-checks",
+    title: msg("Check pages after changes"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    visualChecksOnly: true,
+    searchTerms: [msg("visual check screenshot preview browser agents verify design frontend ui")],
   },
   {
     id: "agent-feedback",
@@ -1295,6 +1334,28 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "scheduled-tasks",
     title: msg("Scheduled tasks"),
     to: "/settings/scheduled-tasks",
+  },
+  {
+    id: "work-rules",
+    title: msg("Your rules"),
+    to: "/settings/work-rules",
+    searchTerms: [
+      msg(
+        "work rules remember preference standing instruction always from now on skill model effort reasoning helper agents delegation swarm",
+      ),
+    ],
+  },
+  {
+    id: "intent-check",
+    title: msg("Questions before work"),
+    to: "/settings/work-rules",
+    searchTerms: [msg("grill me fast smart ask clarify intent unclear request interview")],
+  },
+  {
+    id: "work-rule-suggestions",
+    title: msg("Offer to remember what you say"),
+    to: "/settings/work-rules",
+    searchTerms: [msg("work rules suggestion card detect preference ask remember off")],
   },
   {
     id: "mcp-servers",
@@ -1743,6 +1804,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  "/settings/work-rules": null,
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
@@ -1885,6 +1947,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
+      (!item.ponytailOnly || availability.hasPonytailEnvironment === true) &&
+      (!item.visualChecksOnly || availability.hasVisualChecksEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),

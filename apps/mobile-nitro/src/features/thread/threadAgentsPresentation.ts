@@ -10,10 +10,9 @@ import {
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
 } from "@stego-dev/client-runtime/state/subagentRuntime";
-import { REASONING_EFFORT_OPTION_IDS } from "@stego-dev/client-runtime/state/thread-execution";
 import type { OrchestrationV2Subagent, ServerProvider } from "@stego-dev/contracts";
 import { copySorted } from "@stego-dev/shared/Array";
-import { resolveSelectableModel } from "@stego-dev/shared/model";
+import { REASONING_EFFORT_OPTION_IDS, resolveSelectableModel } from "@stego-dev/shared/model";
 import { msg } from "gt-i18n";
 
 import { m, type MessageResolver } from "../../i18n/messages.ts";

@@ -43,6 +43,25 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
   - Pure API-key accounts generally do not report subscription limits.
 - **Mobile widget**: Add the **Subscription usage** widget on iOS or Android to monitor Codex and Claude quotas from your home screen.
 
+## When an account is used up
+
+When a thread or a bot's task stops at a usage limit, it goes on by itself with another account that has room, without a pool or a failover chain:
+
+1. The same model on another account of the same provider.
+2. Your fallback model, if you set one.
+3. Another model of the same provider, then the other providers in their usual order.
+
+An account with 5% or less left comes after all others.
+
+- **A provider change hands the conversation over**: The next agent reads the conversation so far as text, so another company receives it. A row in the thread says from where to where, and why. Files attached to that message and messages waiting for that account go along; running background work does not.
+- **Never picked**: Accounts that bill per use (API keys, custom endpoints, credit caps, spending budgets), accounts without a readable plan limit, and accounts that are turned off, signed out, failing, or already tried for this message. Only your own fallback model may bill per use.
+- **Every account full**: A thread goes on at the first reset, or earlier when another account gets room. You can cancel that in the thread. A bot's task ends and says when the limit resets.
+- **No surprise restarts**: Only a turn that stopped in the last 10 minutes moves, or a bot's task whose helpers still work. One you stopped and one with a provider's own slash command stay where they are. One whose limit resets within five minutes waits that out first, and moves when it is refused again.
+- **It gives up in the end**: After 20 turns in a row that were refused at once, all within a day, it waits for you. Write a message to go on.
+- **Pools and chains come first**: A pool is used up before any other account, and a failover chain is the whole list of where its threads go.
+- **Way back**: Threads stay on the new account. Pick the first model again in the message box. A bot starts its next task on its own model.
+- **Turn it off**: **Settings → Threads → Usage limits → Continue with another account**.
+
 ## Connect a CLIProxyAPI hub
 
 Open **Settings → Providers → Usage providers → Add hub**, choose the environment, and enter the hub URL and management key. Pools Codex, Claude, and Grok accounts under **Usage → Limits** (including Codex **Use reset**). Configure the provider's endpoint to the same URL if you want threads to display that hub's limits.

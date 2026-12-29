@@ -20,12 +20,15 @@ const renderMarkdown = (source: string, math = false) =>
 
 const html = (source: string) => renderMarkdown(source);
 
-const punctuatedHeadings = ["Step 1: Install"];
+const punctuatedHeadings = ["Step 1: Install", "Move `src/a.ts:42` to `@scope/name`", "**Step** 2"];
 
 describe("splitMarkdownBlocks", () => {
   it.each([
     "# Title\n\nFirst paragraph with `code` and **bold**.\n\nSecond [link](https://example.com).",
     "## Step 1: Install\n\n## Step 1: Install\n\n[second](#step-1-install-1)",
+    "## Edit `a_b.ts`\n\n## **Edit** `a_b.ts`\n\n[second](#edit-a_bts-1)",
+    '## `foo`\n\nSee <a id="foo">x</a>\n\n[foo](#foo)',
+    "## ΑΣ**Β**\n\n## ΑΣΒ\n\n## ` a `\n\n## ``a`b``",
     "- one\n- two\n\n- loose three\n\n  continued\n\nAfter the list.",
     "1. first\n\n2. second\n\nText\n\n3) restarted",
     "```ts\nconst a = 1;\n\n\nconst b = 2;\n```\n\nafter\n\n~~~\nx\n\n~~~~\n\ny\n~~~\n\nend",

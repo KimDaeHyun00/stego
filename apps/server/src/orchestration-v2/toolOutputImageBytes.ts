@@ -1,6 +1,7 @@
 import type { OrchestrationV2TurnItem } from "@stego-dev/contracts";
 import { viewedImagePreviewPath } from "@stego-dev/shared/mediaPreview";
 import {
+  drawnPicturePathFromToolItem,
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
   readToolOutputImage,
   toolOutputImageBlocks,
@@ -100,6 +101,13 @@ function strip(
     next.sizeBytes = base64DecodedLength(removedBody);
   }
   return next ?? record;
+}
+
+/** A drawn picture is a file of the thread: its row shows that file, not the bytes of the answer. */
+export function withDrawnPicturePath(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
+  if (item.type !== "dynamic_tool") return item;
+  const viewedImagePath = drawnPicturePathFromToolItem(item);
+  return viewedImagePath === undefined ? item : { ...item, viewedImagePath };
 }
 
 /** Image bytes are stored twice; retain only size-limited toolOutputImageBlocks that are served.

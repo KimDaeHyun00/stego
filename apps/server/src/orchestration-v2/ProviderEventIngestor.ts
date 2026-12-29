@@ -28,7 +28,11 @@ import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@stego-dev/shared/AgentScope";
+import { appendGeneratedImageEmbeds } from "@stego-dev/shared/generatedImageMarkdown";
+import { isWorkspaceVideoPreviewPath } from "@stego-dev/shared/filePreview";
+import { chatMarkdownImageSources } from "@stego-dev/shared/markdownPipeline";
 import { modelSelectionsEqual } from "@stego-dev/shared/model";
+import { filmPathFromToolItem } from "@stego-dev/shared/toolOutput";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -43,7 +47,7 @@ import * as IdAllocator from "@stego-dev/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 import { makeProviderFailureTurnItem } from "@stego-dev/provider-core/server/failure";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
-import { stripUnservedToolOutputImageBytes } from "./toolOutputImageBytes.ts";
+import { stripUnservedToolOutputImageBytes, withDrawnPicturePath } from "./toolOutputImageBytes.ts";
 import { boundFileChangeForStorage } from "./WireProjection.ts";
 
 export class ProviderEventNormalizeError extends Schema.TaggedError<ProviderEventNormalizeError>()(
@@ -303,6 +307,8 @@ export const layer: Layer.Layer<
     const usageLimitResets = yield* UsageLimitResetFallback;
     const scope = yield* Effect.scope;
     const completedTurnAnalytics = new Set<string>();
+    /** Pictures and films a run made, by run. A steer or a retry ends a run and starts it again. */
+    const drawnPictures = new Map<RunId, Set<string>>();
 
     const makeDomainEvent =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -388,6 +394,56 @@ export const layer: Layer.Layer<
         return events;
       },
     );
+
+    /**
+     * Adds what a run drew to its answer. The work with the pictures folds away, and a bot's chat
+     * never shows it. An answer with a picture of its own already shows what it chose.
+     */
+    const showDrawnPictures = Effect.fn("ProviderEventIngestor.showDrawnPictures")(function* (
+      input: ProviderEventIngestInput,
+    ) {
+      const { runId, threadId } = input;
+      const paths = runId === undefined ? undefined : drawnPictures.get(runId);
+      if (runId === undefined || paths === undefined) return [];
+      const { messages, turnItems } = yield* projections.getThreadRecords(
+        threadId,
+        ["messages", "turnItems"],
+        {
+          messageRoles: ["assistant"],
+          messageRunIds: [runId],
+          turnItemRunId: runId,
+          turnItemTypes: ["assistant_message"],
+        },
+      );
+      const item = turnItems
+        .filter((candidate) => candidate.type === "assistant_message")
+        .toSorted((left, right) => right.ordinal - left.ordinal)
+        .find((candidate) => candidate.text.trim() !== "");
+      const message = messages.find((candidate) => candidate.id === item?.messageId);
+      if (item === undefined || message === undefined) return [];
+      const films = [...paths].filter(isWorkspaceVideoPreviewPath);
+      // Pictures of a run with a film were drawn for the film, so they neither replace nor join it.
+      const embedded = chatMarkdownImageSources(item.text).filter(
+        (source) => films.length === 0 || isWorkspaceVideoPreviewPath(source),
+      );
+      if (embedded.length > 0) return [];
+      const shown = {
+        text: appendGeneratedImageEmbeds(item.text, films.length > 0 ? films : paths),
+        updatedAt: yield* DateTime.now,
+      };
+      return [
+        yield* makeDomainEvent(input, {
+          type: "message.updated",
+          nodeId: message.nodeId,
+          payload: { ...message, ...shown },
+        }),
+        yield* makeDomainEvent(input, {
+          type: "turn-item.updated",
+          nodeId: item.nodeId,
+          payload: { ...item, ...shown },
+        }),
+      ];
+    });
 
     /** Providers may reveal native subagent models late; lock full-row updates against concurrent thread commands. */
     const syncSubagentThreadModel = Effect.fn("ProviderEventIngestor.syncSubagentThreadModel")(
@@ -648,18 +704,35 @@ export const layer: Layer.Layer<
                   nodeId: input.event.message.nodeId,
                 }),
               ];
-            case "turn_item.updated":
+            case "turn_item.updated": {
+              const turnItem = withDrawnPicturePath(input.event.turnItem);
+              const picture =
+                turnItem !== input.event.turnItem && turnItem.type === "dynamic_tool"
+                  ? turnItem.viewedImagePath
+                  : undefined;
+              const film =
+                turnItem.type === "dynamic_tool" ? filmPathFromToolItem(turnItem) : undefined;
+              const made = picture ?? film;
+              if (input.runId !== undefined && made !== undefined) {
+                drawnPictures.set(
+                  input.runId,
+                  (drawnPictures.get(input.runId) ?? new Set()).add(made),
+                );
+                if (drawnPictures.size > 256) {
+                  const oldest = drawnPictures.keys().next().value;
+                  if (oldest !== undefined) drawnPictures.delete(oldest);
+                }
+              }
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
-                  threadId: input.event.turnItem.threadId,
-                  payload: boundFileChangeForStorage(
-                    stripUnservedToolOutputImageBytes(input.event.turnItem),
-                  ),
-                  runId: input.event.turnItem.runId,
-                  nodeId: input.event.turnItem.nodeId,
+                  threadId: turnItem.threadId,
+                  payload: boundFileChangeForStorage(stripUnservedToolOutputImageBytes(turnItem)),
+                  runId: turnItem.runId,
+                  nodeId: turnItem.nodeId,
                 }),
               ];
+            }
             case "runtime_request.updated":
               return [
                 yield* makeDomainEvent(input, {
@@ -733,14 +806,17 @@ export const layer: Layer.Layer<
               // The session manager handles these before ingestion.
               return [];
             case "turn.terminal":
-              const dismissed = yield* dismissNativeUserInputs(
-                input,
-                input.event.providerTurnId,
-                undefined,
-                input.event.retainedRuntimeRequestIds,
-              );
+              const settled = [
+                ...(yield* dismissNativeUserInputs(
+                  input,
+                  input.event.providerTurnId,
+                  undefined,
+                  input.event.retainedRuntimeRequestIds,
+                )),
+                ...(yield* showDrawnPictures(input)),
+              ];
               if (input.event.status !== "failed") {
-                return dismissed;
+                return settled;
               }
               const occurredAt = yield* DateTime.now;
               const reported = (yield* agentScope.oomKilled(input.threadId))
@@ -777,7 +853,7 @@ export const layer: Layer.Layer<
                     );
               const failure = hubResetAt === null ? reported : { ...reported, resetAt: hubResetAt };
               return [
-                ...dismissed,
+                ...settled,
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   payload: makeProviderFailureTurnItem({

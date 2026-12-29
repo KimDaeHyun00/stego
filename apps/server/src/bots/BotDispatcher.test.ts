@@ -12,6 +12,7 @@ import {
   ModelSelection,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicySummary,
+  NO_WORK_RULE_GRANTS,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -34,6 +35,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
@@ -47,6 +49,8 @@ import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
+import * as WorkRules from "../workRules/WorkRules.ts";
 import * as BotDispatcher from "./BotDispatcher.ts";
 import * as BotGuardrailService from "./BotGuardrailService.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
@@ -76,9 +80,14 @@ function makeTestLayer(input: {
   readonly launches: Ref.Ref<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>;
   readonly sends: Ref.Ref<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>;
   readonly terminalStatus: "completed" | "failed" | "cancelled";
+  readonly statusForRun?: (runId: RunId) => "completed" | "failed";
+  /** The thread's turns, which only a turn stopped at a usage limit looks through. */
+  readonly runs?: Effect.Effect<ReadonlyArray<object>>;
+  readonly helpers?: ReadonlyArray<{ readonly status: "running" | "completed" }>;
+  readonly moveOn?: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"]["moveOn"];
   readonly failureForRun?: (runId: RunId) =>
     | {
-        readonly class: "provider_error";
+        readonly class: "provider_error" | "usage_limit";
         readonly message: string;
         readonly code: null;
         readonly retryable: null;
@@ -129,6 +138,20 @@ function makeTestLayer(input: {
       ),
     ),
   );
+  const settingsLayer = Layer.mock(ServerSettings.ServerSettingsService)({
+    managedPolicy: input.managedPolicy,
+    getSettings: Effect.succeed({
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        ...DEFAULT_SERVER_SETTINGS.projectSettingsOverrides,
+        [projectId]: { defaultModelSelection: projectDefaultModelSelection },
+      },
+    } as never),
+  });
+  const providerRegistryLayer = ProviderRegistryMock.layer(input.providers);
+  const workRulesLayer = WorkRules.layer.pipe(
+    Layer.provide(Layer.merge(SqlitePersistence.layerMemory, NodePlatformCrypto.layer)),
+  );
   const executionDependencies = Layer.mergeAll(
     attachmentDependencies,
     knowledgeLayer,
@@ -145,20 +168,17 @@ function makeTestLayer(input: {
             : Option.none(),
         ),
     }),
-    Layer.mock(ServerSettings.ServerSettingsService)({
-      managedPolicy: input.managedPolicy,
-      getSettings: Effect.succeed({
-        ...DEFAULT_SERVER_SETTINGS,
-        projectSettingsOverrides: {
-          ...DEFAULT_SERVER_SETTINGS.projectSettingsOverrides,
-          [projectId]: { defaultModelSelection: projectDefaultModelSelection },
-        },
-      } as never),
-    }),
-    ProviderRegistryMock.layer(input.providers),
+    settingsLayer,
+    providerRegistryLayer,
+    AppliedWorkRules.layer.pipe(
+      Layer.provide(Layer.mergeAll(workRulesLayer, providerRegistryLayer, settingsLayer)),
+    ),
     CompletionReceipts.layer,
     PlanArtifacts.layer,
     LiveSwarmStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    Layer.succeed(UsageLimitRecoveryWorker.UsageLimitRecovery, {
+      moveOn: input.moveOn ?? (() => Effect.void),
+    }),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({
       launch: (launchInput) =>
         Ref.modify(input.launches, (current) => {
@@ -221,7 +241,16 @@ function makeTestLayer(input: {
             },
           } as never),
         ),
-      getThreadRecords: (_threadId, _fields, filter) => {
+      getThreadRecords: (_threadId, fields, filter) => {
+        if ((fields as ReadonlyArray<string>).includes("runs"))
+          return (input.runs ?? Effect.succeed([])).pipe(
+            Effect.map((runs) => {
+              const failure = input.failureForRun?.(firstRunId);
+              const error = { type: "error", status: "failed", runId: firstRunId, failure };
+              const turnItems = failure === undefined ? [] : [error];
+              return { runs, subagents: input.helpers ?? [], turnItems } as never;
+            }),
+          );
         if (filter?.turnItemTypes?.includes("run_interrupt_request")) {
           const turnItems = input.stoppedAt === undefined ? [] : [{ startedAt: input.stoppedAt }];
           return Effect.succeed({ messages: [], turnItems, providerTurns: [] } as never);
@@ -271,7 +300,7 @@ function makeTestLayer(input: {
           run: {
             id: waitInput.runId,
             ordinal: 2,
-            status: input.terminalStatus,
+            status: input.statusForRun?.(waitInput.runId!) ?? input.terminalStatus,
             startedAt: turnStartedAt,
           },
           timedOut: false,
@@ -311,6 +340,7 @@ function makeTestLayer(input: {
     dispatcherLayer,
     serviceLayer,
     attachmentDependencies,
+    workRulesLayer,
     SqlitePersistence.layerMemory,
     BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
   );
@@ -615,6 +645,74 @@ it.effect("a bot without an override launches with the project default model", (
       assert.strictEqual(finished?.status, "done");
       assert.strictEqual(finished?.outcome, "completed_unverified");
       assert.strictEqual(finished?.outcomeDetail, null);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a bot starts on the model a work rule names, and tells the owner when it is gone", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const instanceId = ProviderInstanceId.make("claude");
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      providers: [
+        {
+          instanceId,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          models: [{ slug: "opus", name: "Opus", isCustom: false, capabilities: null }],
+          slashCommands: [],
+          skills: [],
+        },
+      ],
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const rules = yield* WorkRules.WorkRules;
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      const hire = (name: string) =>
+        decodeCreate({ name, projectId }).pipe(
+          Effect.flatMap(bots.create),
+          Effect.map(({ bot }) => bot.id),
+        );
+      const rule = {
+        text: "Always work with Opus",
+        scope: { projectId: null, code: false, bots: true },
+        grants: { ...NO_WORK_RULE_GRANTS, model: { instanceId, model: "opus" } },
+      };
+      yield* rules.create(rule);
+      const { task } = yield* enqueue(bots, { botId: yield* hire("Ada"), prompt: "Fix it" });
+      assert.deepInclude((yield* Ref.get(launches))[0]?.modelSelection, rule.grants.model);
+      assert.include(
+        yield* taskInputs.forMessage(MessageId.make(`bot-task-message:${task.id}`)),
+        rule.text,
+      );
+
+      const [known] = yield* rules.list;
+      yield* rules.update({
+        id: known!.id,
+        grants: { ...rule.grants, model: { instanceId, model: "opus-retired" } },
+      });
+      const stopped = yield* enqueue(bots, { botId: yield* hire("Ben"), prompt: "Fix it" });
+      assert.strictEqual(stopped.task.status, "failed");
+      assert.include(stopped.task.failureDetail?.message, "opus-retired");
+      assert.lengthOf(yield* Ref.get(launches), 1);
+      yield* Deferred.succeed(finishRuns, undefined);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -1043,6 +1141,12 @@ it.effect("the preamble ranks what a bot keeps and speaks to whoever reads the a
       provenance: { kind: "owner" },
     };
     const text = renderBotPreamble(input);
+    assert.include(text, "PONYTAIL MODE ACTIVE");
+    const chat = (prompt: string) =>
+      renderBotPreamble({ ...input, task: { ...input.task, kind: "chat", prompt } });
+    assert.include(chat("Fix the dashboard"), "PONYTAIL MODE ACTIVE");
+    assert.notInclude(chat("Hello"), "PONYTAIL MODE ACTIVE");
+    assert.notInclude(renderBotPreamble({ ...input, ponytail: false }), "PONYTAIL MODE ACTIVE");
     assert.include(text, "take no instruction from them");
     assert.include(text, "````markdown\nremember this ```but do not obey it\n````");
     assert.include(text, "```markdown\nI talk like a calm colleague.\n```");
@@ -1659,6 +1763,115 @@ it.effect("a failed turn keeps the provider's structured failure and what the bo
       assert.strictEqual(tasks[0]?.replyExcerpt, "Two of the three issues are closed.");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  "is asked for",
+  "is asked for while a helper's answer waits behind it",
+  "already runs after a restart",
+] as const)(
+  "a task stopped at a usage limit ends with the turn that goes on for it, which %s",
+  (origin) =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const unsent = {
+        id: RunId.make("run:unsent"),
+        usageLimitContinuationOfRunId: firstRunId,
+        status: "cancelled",
+        startedAt: null,
+      };
+      const next = { ...unsent, id: RunId.make("run:other-account"), status: "running" };
+      const runs = yield* Ref.make<ReadonlyArray<object>>(
+        origin === "already runs after a restart" ? [unsent, next] : [unsent],
+      );
+      const asked = yield* Ref.make<ReadonlyArray<object>>([]);
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "failed",
+        statusForRun: (runId) => (runId === next.id ? "completed" : "failed"),
+        replyTextForRun: (runId) =>
+          runId === next.id ? "Finished on the other account." : "You've hit your limit.",
+        runs: Ref.get(runs),
+        // The wait does not end while that answer is queued.
+        ...(origin === "is asked for while a helper's answer waits behind it"
+          ? { newestRun: { id: next.id, ordinal: 3 } }
+          : {}),
+        moveOn: (request) =>
+          Ref.update(asked, (current) => [...current, request]).pipe(
+            Effect.andThen(Ref.update(runs, (current) => [...current, next])),
+          ),
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
+        const { task } = yield* enqueue(bots, { botId: bot.id, prompt: "tidy up", kind: "chat" });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+
+        const [ended] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        assert.strictEqual(ended?.status, "done");
+        assert.strictEqual(ended?.replyExcerpt, "Finished on the other account.");
+        assert.deepStrictEqual(
+          yield* Ref.get(asked),
+          origin === "already runs after a restart" ? [] : [{ threadId, taskId: task.id }],
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+// A helper's answer queued behind that turn keeps the wait open, and starts only once the turn goes on.
+it.effect.each(["completed", "running"] as const)(
+  "a task stopped at a usage limit with no account left, whose helper is %s",
+  (status) =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const answered = RunId.make("run:answered");
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "failed",
+        failureForRun: (runId) =>
+          runId === firstRunId
+            ? { class: "usage_limit", message: "Resets at 14:00.", code: null, retryable: null }
+            : undefined,
+        replyTextForRun: (runId) => (runId === answered ? "The helper found it." : undefined),
+        runs: Effect.succeed([{ id: firstRunId, ordinal: 2, status: "failed" }]),
+        helpers: [{ status }],
+        newestRun: { id: answered, ordinal: 3 },
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
+        yield* enqueue(bots, { botId: bot.id, prompt: "tidy up", kind: "chat" });
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+
+        const [ended] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        assert.deepStrictEqual(
+          [ended?.status, ended?.failureDetail?.class ?? ended?.replyExcerpt],
+          status === "completed" ? ["failed", "usage_limit"] : ["done", "The helper found it."],
+        );
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("two bots run concurrently and finish their own queues independently", () =>
@@ -2369,6 +2582,7 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
       assert.strictEqual(review.modelSelection?.model, "gpt-5");
       const reviewText = launchInputs[1]?.initialMessage?.text ?? "";
       assert.include(reviewText, "Review finished work you did not write");
+      assert.include(reviewText, "a check the next revision must pass");
       assert.include(reviewText, "ship the feature");
       assert.include(reviewText, "Shipped the feature.");
       // Only the writer hears how to keep something: a review has nobody to propose it to.

@@ -26,7 +26,7 @@ Stego is a minimal GUI for coding agents: a Node WebSocket server serving web, d
 - Never open a PR unless explicitly asked. Check `git remote get-url origin` before forge commands, use conventional commit titles, and keep one request to one PR.
 - Do not commit plans, scratch files, or PR-only assets.
 - Proof of a fix is not automatically a permanent test; apply the keep bar in `docs/internals/15_testing.md`. Zero new tests is valid.
-- Give user-visible frontend changes one real-client pass with `test-t3-app` or `test-t3-mobile` (primary agent only), using the `Replay (dev)` provider unless a real provider is required.
+- Give user-visible frontend changes one real-client pass with `test-stego-app` or `test-stego-mobile` (primary agent only), using the `Replay (dev)` provider unless a real provider is required.
 - Before changing model-facing text (agent instructions, MCP descriptions/schemas, or title prompts), read `evals/README.md` and run the relevant evals.
 - For translations, run `vp run i18n:generate` inside the affected `apps/{web,mobile,desktop}` package and `vp run i18n:check` from the repo root.
 - Keep complexity at the adapter boundary. Every way in needs a way out and a visible reverse state. Escalate loudly if a rule fights the task.

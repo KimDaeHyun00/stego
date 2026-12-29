@@ -1171,6 +1171,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 url: mcpSession.endpoint,
                 headers: { Authorization: mcpSession.authorizationHeader },
                 oauth: false,
+                // As for Claude and Codex. By default OpenCode gives up a tool after 60 seconds,
+                // and a drawn picture or a film takes longer.
+                timeout: 65 * 60 * 1_000,
               },
             }),
           );

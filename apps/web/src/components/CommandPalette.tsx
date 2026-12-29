@@ -77,6 +77,7 @@ import {
   FolderPlusIcon,
   MessageSquareDashedIcon,
   LinkIcon,
+  ListChecksIcon,
   MessageSquareIcon,
   PaletteIcon,
   RotateCcwIcon,
@@ -142,6 +143,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
+import { useWorkRecordEnvironments } from "./workRecord/useWorkRecordEnvironment";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
@@ -570,6 +572,7 @@ function OpenCommandPaletteDialog(props: {
         : null;
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(referenceThreadRef);
   const workflowsReachable = useWorkflowEnvironmentIds().length > 0;
+  const keepsWorkRecord = useWorkRecordEnvironments().length > 0;
   const activeThreadServerConfig = useServerConfigs().get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
   );
@@ -1947,6 +1950,29 @@ function OpenCommandPaletteDialog(props: {
       icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/workflows" });
+      },
+    });
+  }
+
+  if (keepsWorkRecord) {
+    actionItems.push({
+      kind: "action",
+      value: "action:work-record",
+      searchTerms: ["work record", "checklist", "history", "done", "asked", "instructions"],
+      title: gt`Open work record`,
+      icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/work-record" });
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:work-links",
+      searchTerms: ["links", "urls", "bookmarks", "repositories", "shared", "work record"],
+      title: gt`Find a link you shared`,
+      icon: <LinkIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/work-record", search: { tab: "links" } });
       },
     });
   }

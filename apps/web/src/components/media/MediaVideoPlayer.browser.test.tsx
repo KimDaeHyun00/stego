@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { act, render, stubGlobal, type Screen } from "../../../test/render";
+import { ChatMarkdownVideo } from "../chat/ChatMarkdownMedia";
 import { MediaVideoPlayer } from "./MediaVideoPlayer";
 
 // The observer never reports the video as visible, so it keeps preload="none" and never
@@ -43,5 +44,17 @@ describe("MediaVideoPlayer", () => {
       <MediaVideoPlayer src="/asset/changed-renewed/clip.mp4" label="clip" revision="file-2" />,
     );
     await expectVideoSrc(screen, "/asset/changed/clip.mp4");
+  });
+
+  it("gives a loaded vertical video in an answer its own shape", async () => {
+    using _observer = stubGlobal("IntersectionObserver", HiddenIntersectionObserver);
+    await using screen = await render(
+      <ChatMarkdownVideo src="/asset/clip.mp4" alt="clip" copyMarkdown={undefined} />,
+    );
+    const video = screen.getByLabelText("clip").element() as HTMLVideoElement;
+    Object.defineProperties(video, { videoWidth: { value: 1080 }, videoHeight: { value: 1920 } });
+    await loadMetadata(screen);
+    expect(video.style.aspectRatio).toBe("1080 / 1920");
+    expect(video.style.maxWidth).toContain("16.875rem");
   });
 });

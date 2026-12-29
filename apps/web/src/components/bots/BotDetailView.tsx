@@ -84,6 +84,7 @@ import { toastManager } from "../ui/toast";
 import { BotComposer } from "./BotComposer";
 import { ChildThreadApprovals } from "../chat/ChildThreadApprovals";
 import { hasAvailableCompactionProvider } from "../chat/compaction.logic";
+import { WaitingWorkRule } from "../workRules/WorkRuleCard";
 import { BotCodeHostNotice } from "./BotCodeHostNotice";
 import { BotComposerNotice } from "./BotComposerNotice";
 import { BotConversation, type BotConversationHandle } from "./BotConversation";
@@ -1177,7 +1178,6 @@ ${starter}`,
           }}
           onOpenSettings={openSettings}
           onCopyBot={() => setCopyDialogOpen(true)}
-          renameRequested={search.action === "rename"}
           reserveWindowControls={isElectron && !inlinePanelOpen && !filesInline}
         />
         {swarmSurface ? (
@@ -1370,6 +1370,9 @@ ${starter}`,
                     count={learnRequests.length}
                   />
                 )}
+                {archived || (bot.role !== "chief" && learnRequest !== undefined) ? null : (
+                  <WaitingWorkRule environmentId={environmentId} saidIn={{ botId: bot.id }} />
+                )}
                 {canWrite ? (
                   <BotRoutineOffer
                     environmentId={environmentId}
@@ -1389,6 +1392,9 @@ ${starter}`,
                 <BotComposer
                   bot={bot}
                   environmentId={environmentId}
+                  opensWork={
+                    !contextThreadActive && occupying === null && conversation.waiting.length === 0
+                  }
                   cwd={workspaceRoot ?? null}
                   disabled={
                     !canOperate || archived || !providersLoaded || noModelsConnected || savingModel
@@ -1467,6 +1473,7 @@ ${starter}`,
           bot={bot}
           initialRoutineId={selectedRoutineId ?? undefined}
           initialFile={selectedFile ?? undefined}
+          startsOnName={search.action === "rename"}
           open
           onClose={closePanel}
           animationDurationMs={workPanelAnimationMs}

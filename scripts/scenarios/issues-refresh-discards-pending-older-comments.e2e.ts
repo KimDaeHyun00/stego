@@ -2,7 +2,7 @@
 import type { IssueComment, IssueCommentsPage, IssueDetail, IssueRef } from "@stego-dev/contracts";
 import { expect } from "e2e";
 
-import { test, WEB } from "./t3.ts";
+import { test, WEB } from "./stego.ts";
 
 test(
   "A page requested before refreshing an issue does not restore old comments",

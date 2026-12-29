@@ -945,14 +945,17 @@ export const make = Effect.gen(function* () {
     return yield* Effect.forEach(shells, enrichShell, { concurrency: 16 });
   });
 
-  const listRows = projects
-    .list()
-    .pipe(
-      Effect.mapError((cause) => new ProjectOperationError({ operation: "list-projects", cause })),
-    );
+  const listRows = (options?: Parameters<typeof projects.list>[0]) =>
+    projects
+      .list(options)
+      .pipe(
+        Effect.mapError(
+          (cause) => new ProjectOperationError({ operation: "list-projects", cause }),
+        ),
+      );
 
   const snapshot = Effect.gen(function* () {
-    const rows = yield* listRows;
+    const rows = yield* listRows();
     const hydrated = yield* Effect.forEach(rows, hydrate, { concurrency: 8 });
     return {
       projects: hydrated,
@@ -962,9 +965,12 @@ export const make = Effect.gen(function* () {
 
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
     function* ({ cursor, limit }) {
-      const rows = (yield* listRows).filter((project) => project.deletedAt === null);
+      // Keep the first page on the faster unbounded query for small catalogs.
+      const rows = yield* listRows(
+        cursor === 0 ? undefined : { page: { cursor, limit: limit + 1 } },
+      );
       const projects = yield* Effect.forEach(
-        rows.slice(cursor, cursor + limit),
+        rows.slice(0, limit),
         (row) =>
           hydrate(row).pipe(
             Effect.filterOrElse(
@@ -977,7 +983,7 @@ export const make = Effect.gen(function* () {
           ),
         { concurrency: 8 },
       );
-      return { projects, nextCursor: cursor + limit < rows.length ? cursor + limit : null };
+      return { projects, nextCursor: rows.length > limit ? cursor + limit : null };
     },
   );
 

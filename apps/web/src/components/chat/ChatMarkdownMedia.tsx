@@ -334,15 +334,24 @@ export function ChatMarkdownVideo(props: {
   readonly actionsSource?: MediaActionSource | undefined;
   readonly onRetry?: (() => Promise<unknown>) | undefined;
 }) {
+  const identity = props.mediaIdentity ?? props.copyMarkdown ?? props.src;
+  // A loaded video takes its own shape, as images do. After pingdotgg/t3code#32589 (MIT).
+  const [loaded, setLoaded] = useState<{
+    readonly identity: typeof identity;
+    readonly style: CSSProperties | undefined;
+  } | null>(null);
   return (
     <MediaVideoPlayer
-      key={props.mediaIdentity ?? props.copyMarkdown ?? props.src}
+      key={identity}
       src={props.src}
       sourceFailed={props.sourceFailed}
       unavailableDetail={props.unavailableDetail}
       label={props.alt}
       originalUrl={props.originalUrl}
-      style={props.style}
+      style={props.style ?? (loaded?.identity === identity ? loaded.style : undefined)}
+      onVideoSize={({ width, height }) =>
+        setLoaded({ identity, style: authoredImageSizeStyle(width, height) })
+      }
       copyMarkdown={props.copyMarkdown}
       className={cn(
         CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,

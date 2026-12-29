@@ -43,22 +43,25 @@ export function makeSpeechTextCorrector(
     return `${result}000`.slice(0, 4);
   };
 
+  // Reuse one row across comparisons. Save the diagonal before overwriting each cell.
+  const row: number[] = [];
   const editDistance = (left: string, right: string) => {
-    let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+    for (let j = 0; j <= right.length; j += 1) row[j] = j;
     for (let leftIndex = 0; leftIndex < left.length; leftIndex += 1) {
-      const current = [leftIndex + 1];
+      let diagonal = leftIndex;
+      row[0] = leftIndex + 1;
+      const code = left.charCodeAt(leftIndex);
       for (let rightIndex = 0; rightIndex < right.length; rightIndex += 1) {
-        current.push(
-          Math.min(
-            current[rightIndex]! + 1,
-            previous[rightIndex + 1]! + 1,
-            previous[rightIndex]! + (left[leftIndex] === right[rightIndex] ? 0 : 1),
-          ),
+        const above = row[rightIndex + 1]!;
+        row[rightIndex + 1] = Math.min(
+          row[rightIndex]! + 1,
+          above + 1,
+          diagonal + (code === right.charCodeAt(rightIndex) ? 0 : 1),
         );
+        diagonal = above;
       }
-      previous = current;
     }
-    return previous[right.length]!;
+    return row[right.length]!;
   };
 
   const preserveCase = (original: string, replacement: string) => {

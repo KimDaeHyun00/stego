@@ -151,29 +151,38 @@ function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
   let splitDelta = 0;
   let unifiedDelta = 0;
   const hunks = file.hunks.map((hunk) => {
+    const shifted = {
+      ...hunk,
+      splitLineStart: hunk.splitLineStart + splitDelta,
+      unifiedLineStart: hunk.unifiedLineStart + unifiedDelta,
+    };
     // Re-diffing a one-sided hunk hides nothing but can move changed lines onto repeated context.
-    if (hunk.additionLines === 0 || hunk.deletionLines === 0) {
-      return {
-        ...hunk,
-        splitLineStart: hunk.splitLineStart + splitDelta,
-        unifiedLineStart: hunk.unifiedLineStart + unifiedDelta,
-      };
-    }
-    const oldContents = file.deletionLines
+    if (hunk.additionLines === 0 || hunk.deletionLines === 0) return shifted;
+    const oldLines = file.deletionLines
       .slice(hunk.deletionLineIndex, hunk.deletionLineIndex + hunk.deletionCount)
-      .map((line) => `${line.replace(WHITESPACE_EXCEPT_BOM, "")}\n`)
-      .join("");
-    const newContents = file.additionLines
+      .map((line) => `${line.replace(WHITESPACE_EXCEPT_BOM, "")}\n`);
+    const newLines = file.additionLines
       .slice(hunk.additionLineIndex, hunk.additionLineIndex + hunk.additionCount)
-      .map((line) => `${line.replace(WHITESPACE_EXCEPT_BOM, "")}\n`)
-      .join("");
+      .map((line) => `${line.replace(WHITESPACE_EXCEPT_BOM, "")}\n`);
+    // A pure replacement cannot gain context without a shared normalized line.
+    // Matching first lines already rule this out without building a set.
+    if (
+      hunk.hunkContent.length === 1 &&
+      hunk.hunkContent[0]?.type === "change" &&
+      oldLines.length === hunk.deletionCount &&
+      newLines.length === hunk.additionCount &&
+      oldLines[0] !== newLines[0]
+    ) {
+      const removed = new Set(oldLines);
+      if (!newLines.some((line) => removed.has(line))) return shifted;
+    }
     const filtered = parseDiffFromFile(
-      { name: file.name, contents: oldContents },
-      { name: file.name, contents: newContents },
+      { name: file.name, contents: oldLines.join("") },
+      { name: file.name, contents: newLines.join("") },
       { context: Infinity },
     ).hunks[0];
     const next = {
-      ...hunk,
+      ...shifted,
       additionLines: filtered?.additionLines ?? 0,
       deletionLines: filtered?.deletionLines ?? 0,
       hunkContent: filtered
@@ -190,8 +199,6 @@ function hideWhitespaceChanges(file: FileDiffMetadata): FileDiffMetadata {
               deletionLineIndex: hunk.deletionLineIndex,
             },
           ],
-      splitLineStart: hunk.splitLineStart + splitDelta,
-      unifiedLineStart: hunk.unifiedLineStart + unifiedDelta,
       splitLineCount: filtered?.splitLineCount ?? hunk.additionCount,
       unifiedLineCount: filtered?.unifiedLineCount ?? hunk.additionCount,
     };

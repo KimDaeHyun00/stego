@@ -2,7 +2,7 @@
 import { expect } from "e2e";
 
 import { SECOND_HOME, startSecondServer } from "./second-server.ts";
-import { makeState, test, WEB } from "./t3.ts";
+import { makeState, test, WEB } from "./stego.ts";
 
 test(
   "Disconnecting an offline server keeps a thread opened on another server",

@@ -1,4 +1,3 @@
-import * as NodeNet from "node:net";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   type AntigravityAuthMethod,
@@ -35,9 +34,10 @@ import {
 } from "@stego-dev/provider-acp/server/clientPolicy";
 import type { AcpSessionModeState } from "@stego-dev/provider-acp/server/runtimeModel";
 import { imageMimeTypeFromBytes } from "@stego-dev/shared/image";
-import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/t3McpToolPresentation";
+import { T3_MCP_TOOL_NAMES } from "@stego-dev/shared/stegoMcpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import { parseLoopbackHttpTarget, probeLoopbackTcpPort } from "../../mcp/mcpServerReachability.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -610,70 +610,13 @@ const decodeAntigravityMcpConfig = Schema.decodeEffect(
   ),
 );
 
-const LOOPBACK_TCP_PROBE_TIMEOUT_MS = 150;
 const LOOPBACK_PROBE_CIRCUIT_TTL_MS = 60_000;
-
-interface LoopbackHttpTarget {
-  readonly host: string;
-  readonly port: number;
-  readonly key: string;
-}
 
 interface LoopbackCircuitBreakerEntry {
   readonly failedAt: number;
   readonly configMtimeMs: number | undefined;
   readonly targetKey: string;
 }
-
-function parseLoopbackHttpTarget(server: {
-  readonly url?: string | null | undefined;
-  readonly serverUrl?: string | null | undefined;
-  readonly httpUrl?: string | null | undefined;
-}): LoopbackHttpTarget | undefined {
-  const rawUrl = (server.url ?? server.serverUrl ?? server.httpUrl)?.trim();
-  if (!rawUrl) return undefined;
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return undefined;
-  }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1") return undefined;
-  const port = parsed.port ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80;
-  if (!Number.isInteger(port) || port <= 0 || port > 65_535) return undefined;
-  return { host, port, key: `${host}:${port}` };
-}
-
-const probeLoopbackTcpPort = (target: LoopbackHttpTarget): Effect.Effect<boolean> =>
-  Effect.callback<boolean>((resume) => {
-    let settled = false;
-    const socket = NodeNet.createConnection({
-      host: target.host,
-      port: target.port,
-      autoSelectFamily: true,
-      autoSelectFamilyAttemptTimeout: 50,
-    });
-    const finish = (reachable: boolean) => {
-      if (settled) return;
-      settled = true;
-      socket.setTimeout(0);
-      socket.removeAllListeners();
-      socket.destroy();
-      resume(Effect.succeed(reachable));
-    };
-    socket.setTimeout(LOOPBACK_TCP_PROBE_TIMEOUT_MS, () => finish(false));
-    socket.once("connect", () => finish(true));
-    socket.once("error", () => finish(false));
-    return Effect.sync(() => {
-      if (settled) return;
-      settled = true;
-      socket.setTimeout(0);
-      socket.removeAllListeners();
-      socket.destroy();
-    });
-  });
 
 /** Folders of servers that were waited for in vain, with the start of the agy process they missed. */
 const absentServers = new Map<string, number>();

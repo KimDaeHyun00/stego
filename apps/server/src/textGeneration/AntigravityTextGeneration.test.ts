@@ -15,6 +15,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { type AcpError, AcpRequestError } from "effect-acp/errors";
 import type * as AcpSchema from "effect-acp/compat";
 import { expect } from "vite-plus/test";
@@ -32,6 +33,7 @@ type TextRuntime = Effect.Success<ReturnType<AntigravityTextGenerationOptions["m
 
 const requestContext = { requestId: "test-request", method: "test" };
 const SESSION_ID = "047c62f6-607b-44db-bfbe-f83b67e9e8b1";
+const HELPER_ID = "9af1c54e-6a0b-4d8b-9a55-0c7f2f1f6a11";
 const modelSelection = {
   instanceId: ProviderInstanceId.make("antigravity-test"),
   model: "gemini-test",
@@ -326,6 +328,153 @@ const makeFixture = Effect.fn("makeAntigravityTextGenerationFixture")(function* 
 });
 
 it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
+  it.effect(
+    "waits for the helper that goes on after the answer, and takes the picture it chose",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const first = Uint8Array.from([255, 216, 255, 1]);
+        const chosen = Uint8Array.from([255, 216, 255, 2]);
+        const worse = Uint8Array.from([255, 216, 255, 3]);
+        const allowed: Array<string> = [];
+        let native = "";
+        const write = (segments: ReadonlyArray<string>, value: unknown) => {
+          const file = path.join(native, ...segments);
+          return fs
+            .makeDirectory(path.dirname(file), { recursive: true })
+            .pipe(
+              Effect.andThen(
+                value instanceof Uint8Array
+                  ? fs.writeFile(file, value)
+                  : fs.writeFileString(file, JSON.stringify(value)),
+              ),
+              Effect.as(file),
+              Effect.orDie,
+            );
+        };
+        const own = ["brain", SESSION_ID, ".system_generated"];
+        const fixture = yield* makeFixture({
+          prompt: ({ permission }) =>
+            Effect.gen(function* () {
+              for (const [title, TypeName] of [
+                ["Run invoke_subagent?", "image-generator"],
+                ["Run invoke_subagent?", "research"],
+                ["Run generate_image?"],
+                ["Run run_command?"],
+                ["MCP Tool generate_image?"],
+              ] as const) {
+                const { outcome } = yield* permission(
+                  {
+                    sessionId: SESSION_ID,
+                    toolCall: { toolCallId: title, title, rawInput: { TypeName } },
+                    options: [
+                      { optionId: "yes", name: "Allow", kind: "allow_once" },
+                      { optionId: "no", name: "Deny", kind: "reject_once" },
+                    ],
+                  },
+                  requestContext,
+                );
+                if (outcome.outcome === "selected" && outcome.optionId === "yes") {
+                  allowed.push(TypeName ?? title);
+                }
+              }
+              yield* write([...own, "subagents", `${HELPER_ID}.json`], {
+                conversationId: HELPER_ID,
+              });
+              yield* write(["brain", HELPER_ID, ".system_generated", "messages", "launch.json"], {
+                sender: SESSION_ID,
+                sourceMetadata: {
+                  tool: {
+                    conversationId: SESSION_ID,
+                    toolCall: { id: "launch", name: "invoke_subagent" },
+                  },
+                },
+              });
+              yield* write(["brain", SESSION_ID, "kite_1.jpg"], first);
+              return { stopReason: "end_turn" as const };
+            }),
+        });
+        native = path.join(fixture.profileDirectory, "antigravity-acp");
+        // Unlike text, a picture is drawn next to the user's MCP servers: none of their tools may run.
+        const config = path.join(fixture.profileDirectory, "config");
+        yield* fs.makeDirectory(config);
+        yield* fs.writeFileString(
+          path.join(config, "mcp_config.json"),
+          '{"mcpServers":{"mine":{"serverUrl":"http://127.0.0.1:1/mcp"}}}',
+        );
+        const reference = path.join(fixture.projectDirectory, "old kite.png");
+        yield* fs.writeFile(reference, first);
+
+        const clock = yield* TestClock.testClockWith(Effect.succeed);
+        const drawing = yield* fixture.textGeneration
+          .drawImage({ prompt: "A red kite", referencePaths: [reference] })
+          .pipe(Effect.forkScoped);
+        // The answer is in, a picture is there, and the helper is still at work on a better one.
+        yield* Effect.yieldNow.pipe(
+          Effect.repeat({
+            until: () =>
+              drawing.pollUnsafe() !== undefined ||
+              clock.stateUnsafe().sleeps.some(([at]) => at === 1_000),
+          }),
+        );
+        expect(drawing.pollUnsafe()).toBeUndefined();
+        yield* write(["brain", SESSION_ID, "kite_2.jpg"], chosen);
+        const newest = yield* write(["brain", SESSION_ID, "kite_3.jpg"], worse);
+        yield* fs.utimes(newest, 4_000_000_000, 4_000_000_000);
+        yield* write([...own, "messages", "report.json"], {
+          sender: HELPER_ID,
+          content: "Final picture: kite_2.jpg. The tail is cut off in kite_3.jpg.",
+        });
+        yield* TestClock.adjust("1 second");
+        const drawn = yield* Fiber.join(drawing);
+
+        expect("bytes" in drawn && [...drawn.bytes]).toEqual([...chosen]);
+        expect(allowed).toEqual(["image-generator", "Run generate_image?"]);
+        const [request] = fixture.state.prompts[0]?.prompt ?? [];
+        const copy = path.join(fixture.state.workspaces[0] ?? "", "reference-1.png");
+        expect(request).toMatchObject({ text: expect.stringContaining(copy) });
+        expect(request).toMatchObject({ text: expect.stringMatching(/A red kite$/) });
+        yield* fixture.assertCleaned;
+      }),
+  );
+
+  it.effect("fails when the allowance for pictures is used up, and hands a refusal back", () =>
+    Effect.gen(function* () {
+      const drawAndHear = Effect.fnUntraced(function* (text: string, report?: string) {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* makeFixture({
+          prompt: ({ emit }) =>
+            Effect.gen(function* () {
+              if (report !== undefined) {
+                const inbox = path.join(fixture.brainDirectory, ".system_generated", "messages");
+                yield* fs.makeDirectory(inbox, { recursive: true });
+                yield* fs.writeFileString(
+                  path.join(inbox, "report.json"),
+                  JSON.stringify({ sender: HELPER_ID, content: report }),
+                );
+              }
+              yield* emit({
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text },
+              });
+              return { stopReason: "end_turn" as const };
+            }).pipe(Effect.catchTags({ PlatformError: Effect.die })),
+        });
+        return yield* fixture.textGeneration.drawImage({ prompt: "A kite", referencePaths: [] });
+      });
+      const usedUp = "Your image generation quota has been exceeded. Please try again later.";
+      expect(yield* drawAndHear(usedUp).pipe(Effect.flip)).toMatchObject({ detail: usedUp });
+      // The helper knows why; the agent that sent it can say anything.
+      expect(yield* drawAndHear("done", usedUp).pipe(Effect.flip)).toMatchObject({
+        detail: usedUp,
+      });
+      const refusal = "I cannot draw a real person.";
+      expect(yield* drawAndHear(refusal)).toEqual({ declined: refusal });
+    }),
+  );
+
   it.effect.each([true])(
     "generates all helper types and cleans up with startupSkills=%s",
     (startupSkills) =>

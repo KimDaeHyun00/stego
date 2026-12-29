@@ -7,7 +7,7 @@ import type { ChatAttachment } from "@stego-dev/contracts";
 import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
-  previewRecordingIdFromToolItem,
+  storedFileIdFromToolItem,
 } from "@stego-dev/shared/toolOutput";
 
 import {
@@ -139,7 +139,7 @@ export function threadHtmlRenderAttachmentIds(
     const attachmentId =
       htmlRenderFromToolItem(item)?.attachmentId ??
       mcpAppFromToolItem(item)?.attachmentId ??
-      previewRecordingIdFromToolItem(item);
+      storedFileIdFromToolItem(item);
     return attachmentId !== undefined &&
       parseThreadSegmentFromAttachmentId(attachmentId) === segment
       ? [attachmentId]

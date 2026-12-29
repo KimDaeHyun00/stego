@@ -30,6 +30,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import * as BotService from "./BotService.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
@@ -87,6 +88,7 @@ const make = Effect.gen(function* () {
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const projects = yield* ProjectService.ProjectService;
   const settingsService = yield* ServerSettings.ServerSettingsService;
+  const workRules = yield* AppliedWorkRules.AppliedWorkRules;
   const layerScope = yield* Effect.scope;
 
   const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
@@ -160,7 +162,13 @@ const make = Effect.gen(function* () {
   ) {
     const scanId = yield* newUuid("Could not generate scan id.");
     const history = yield* suggestionHistory(bot.id);
-    const modelSelection = yield* resolveBotModelSelection(bot, projects, settingsService);
+    const modelSelection = yield* resolveBotModelSelection(
+      bot,
+      projects,
+      settingsService,
+      workRules,
+      "",
+    );
     const prompt = [
       botIdentity({ bot, ...(yield* knowledge.open(bot)) }),
       "",

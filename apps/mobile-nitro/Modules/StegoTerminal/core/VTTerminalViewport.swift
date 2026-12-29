@@ -1,1 +1,1 @@
-../../../../mobile/modules/t3-terminal/ios/VTTerminalViewport.swift
+../../../../mobile/modules/stego-terminal/ios/VTTerminalViewport.swift

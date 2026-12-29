@@ -258,6 +258,42 @@ it("waits for nested work and retains the report across monitor acknowledgements
   assert.equal(afterMonitorEnded.resultRun?.id, ended.id);
 });
 
+// The wake drains output of a CLI session on the used-up account, so it cannot start before the reset.
+it("does not wait for a wake left at an account the task moved on from", () => {
+  const { projection, run } = taskFixture();
+  const other = ProviderInstanceId.make("other-account");
+  const limited = { ...run, status: "failed" as const };
+  const moved = {
+    ...run,
+    id: RunId.make("moved"),
+    ordinal: 3,
+    providerInstanceId: other,
+    completedAt: DateTime.add(childCreatedAt, { minutes: 5 }),
+    usageLimitContinuationOfRunId: run.id,
+  };
+  const queued = { ...run, id: RunId.make("wake"), ordinal: 2, status: "queued" as const };
+  const wake = {
+    runId: queued.id,
+    createdBy: "agent" as const,
+    creationSource: "provider" as const,
+    notification: {
+      source: { kind: "background_task" as const },
+      outcome: "updated" as const,
+      summary: "Background activity updated",
+    },
+  };
+  const sent = { runId: queued.id, createdBy: "user" as const, creationSource: "web" as const };
+  const progress = (runs: ReadonlyArray<OrchestrationV2Run>, message: typeof wake | typeof sent) =>
+    delegatedTaskProgress({ ...projection, runs, messages: [message] });
+  const left = progress([limited, queued, moved], wake);
+  assert.equal(left.state, "result_available");
+  assert.equal(left.resultRun?.id, moved.id);
+  assert.equal(progress([limited, queued, moved], sent).state, "working");
+  const pickedByHand = { ...moved, usageLimitContinuationOfRunId: undefined };
+  assert.equal(progress([limited, queued, pickedByHand], wake).state, "working");
+  assert.equal(progress([limited, queued], wake).state, "working");
+});
+
 it("keeps the report when a run queued behind it ends without assistant text", () => {
   const { projection, run } = taskFixture();
   const report = makeSubagentConversationArtifacts({

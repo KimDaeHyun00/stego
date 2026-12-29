@@ -13,6 +13,7 @@ import { classifyBotStatus } from "../bots/BotStatus.logic";
 import { StegoMark } from "../StegoMark";
 import { UsageRail } from "../usage/UsageRail";
 import { useSidebar } from "../ui/sidebar";
+import { useWorkRecordEnvironments } from "../workRecord/useWorkRecordEnvironment";
 import { AgentInboxRail } from "./AgentInboxRail";
 import { NavigationRailTooltipButton } from "./AgentInboxRailPrimitives";
 import { RailIcon } from "./RailIcon";
@@ -45,6 +46,8 @@ export function GlobalNavigationRail({
   const { isMobile, setOpen, setOpenMobile } = useSidebar();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const usageEntryVisible = !hiddenEntries.includes("usage");
+  const keepsWorkRecord = useWorkRecordEnvironments().length > 0;
+  const workRecordEntryVisible = keepsWorkRecord && !hiddenEntries.includes("workRecord");
   const navigationLabels = useSidebarNavigationLabels();
   const botsEnvironmentId = useBotsEnvironmentId();
   const botsQuery = useEnvironmentQuery(
@@ -157,7 +160,7 @@ export function GlobalNavigationRail({
   };
 
   // Each of these opens a window over the page in view, so the marker stays on that page.
-  const openWindow = (to: "/usage" | "/marketplace" | "/settings") => () => {
+  const openWindow = (to: "/work-record" | "/usage" | "/marketplace" | "/settings") => () => {
     if (isMobile) setOpenMobile(false);
     void navigate({ to });
   };
@@ -178,7 +181,7 @@ export function GlobalNavigationRail({
     >
       <SlidingHighlight
         activeKey={activeEntry}
-        layoutKey={`${tasksAvailable}:${usageEntryVisible}:${reserveNativeControls}`}
+        layoutKey={`${tasksAvailable}:${workRecordEntryVisible}:${usageEntryVisible}:${reserveNativeControls}`}
         fit="card"
         className="segmented-thumb -z-10 rounded-xl border-0"
       />
@@ -236,6 +239,15 @@ export function GlobalNavigationRail({
               <RailIcon name="routines" />
             </NavigationRailTooltipButton>
           </>
+        ) : null}
+        {workRecordEntryVisible ? (
+          <NavigationRailTooltipButton
+            opensDialog
+            label={navigationLabels.workRecord}
+            onClick={openWindow("/work-record")}
+          >
+            <RailIcon name="workRecord" />
+          </NavigationRailTooltipButton>
         ) : null}
         {usageEntryVisible ? (
           <NavigationRailTooltipButton

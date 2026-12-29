@@ -11,6 +11,7 @@ import {
   CompletionOutcome,
   CompletionReceipt,
   DEFAULT_PROVIDER_INTERACTION_MODE,
+  IntentCheck,
   MessageId,
   ModelSelection,
   ProjectId,
@@ -18,7 +19,9 @@ import {
   type OrchestrationV2Run,
   type RunId,
   ThreadId,
+  WorkRulesError,
   clampManagedRuntimeMode,
+  isOrchestrationV2WorkActive,
 } from "@stego-dev/contracts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -28,6 +31,7 @@ import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
 import { botReaches } from "./botReach.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
+import { runRanAfter, usageLimitBlockedRun } from "@stego-dev/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -49,9 +53,11 @@ import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import { quoteSlashCommands } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import {
   renderBotPreamble,
   type BotPreambleGuardrailNote,
@@ -65,8 +71,11 @@ import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { masterSwarmNote } from "../swarm/liveSwarmWords.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+import { OWNER_TASK_CONDITION } from "./ownerTask.ts";
 
-const WATCH_SLICE_MS = 24 * 60 * 60 * 1000;
+// A helper's result queued behind a turn that stopped at a usage limit never arrives by itself, so
+// each slice ends with a look at whether the turn can go on elsewhere.
+const WATCH_SLICE_MS = 60_000;
 // A reviewer and its writer disagree at most this many times before the task closes as it is:
 // beyond that the loop burns tokens on taste, and the owner reads the open question instead.
 const MAX_REVIEW_ROUNDS = 2;
@@ -202,6 +211,22 @@ function botError(message: string, input?: { botId?: BotId; taskId?: BotTaskId; 
   });
 }
 
+const isBotError = Schema.is(BotError);
+const isWorkRulesError = Schema.is(WorkRulesError);
+
+/** What the owner has to settle before a task can start: a work rule names a missing model. */
+function unmetRule(cause: Cause.Cause<unknown>): OrchestrationV2ProviderFailure | null {
+  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
+  return isBotError(error) && isWorkRulesError(error.cause)
+    ? {
+        class: "validation_error",
+        code: "work_rule_model_missing",
+        message: error.message,
+        retryable: true,
+      }
+    : null;
+}
+
 interface BotRow {
   readonly bot_id: string;
   readonly name: string;
@@ -272,12 +297,14 @@ const NullOrModelSelectionJson = Schema.fromJsonString(Schema.NullOr(ModelSelect
 const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSelectionJson);
 const encodeNullOrModelSelectionJson = Schema.encodeSync(NullOrModelSelectionJson);
 const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
+const decodeIntentCheckJson = Schema.decodeUnknownOption(Schema.fromJsonString(IntentCheck));
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const usageLimitRecovery = yield* UsageLimitRecoveryWorker.UsageLimitRecovery;
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
   const botTaskInputs = yield* BotTaskInputs.BotTaskInputStore;
   const swarms = yield* LiveSwarmStore.LiveSwarmStore;
@@ -287,6 +314,7 @@ const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const knowledge = yield* BotKnowledge.BotKnowledge;
+  const workRules = yield* AppliedWorkRules.AppliedWorkRules;
   const platform = yield* HostProcess.Platform;
   const providedGuardrails = yield* Effect.serviceOption(BotGuardrailService);
   const guardrails = Option.getOrElse(providedGuardrails, () => makeBotGuardrailService(sql));
@@ -735,6 +763,35 @@ const make = Effect.gen(function* () {
     return shell;
   });
 
+  /** What the owner asked for, while they can still be asked what they mean by it. */
+  const ownRequestOf = Effect.fn("BotDispatcher.ownRequestOf")(function* (
+    task: BotTask,
+    mode: "plan" | "execute",
+  ) {
+    // An approved plan and a review's verdict have settled what the work is.
+    if ((mode === "execute" && task.plan !== null) || task.reviewRound > 0) return undefined;
+    const rows = yield* sql<{ readonly intent_check_json: string | null }>`
+      SELECT task.intent_check_json
+      FROM bot_tasks AS task
+      WHERE task.task_id = ${task.id} AND ${sql.literal(OWNER_TASK_CONDITION)}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) =>
+        botError("Could not read how to check a bot task.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+    if (rows[0] === undefined) return undefined;
+    return {
+      // An answer closes a question, so it leaves nothing open of its own.
+      text: task.replyToTaskId === undefined ? task.prompt : "",
+      check: Option.getOrUndefined(decodeIntentCheckJson(rows[0].intent_check_json)),
+    };
+  });
+
   const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
     const mode = task.status === "planning" ? ("plan" as const) : ("execute" as const);
     // The bot's configured mode governs every dispatch, conversation included, not just the first
@@ -755,7 +812,13 @@ const make = Effect.gen(function* () {
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
     const selectionBot =
       task.modelSelection === undefined ? bot : { ...bot, modelSelection: task.modelSelection };
-    const modelSelection = yield* resolveBotModelSelection(selectionBot, projects, settingsService);
+    const modelSelection = yield* resolveBotModelSelection(
+      selectionBot,
+      projects,
+      settingsService,
+      workRules,
+      task.prompt,
+    );
     const project = yield* projects.getById(bot.projectId).pipe(Effect.orElseSucceed(Option.none));
     // The owner's own provider command goes out bare: inside the operating input it is only text.
     const nativeCommand =
@@ -988,8 +1051,22 @@ const make = Effect.gen(function* () {
             // A reminder, not a gate: a failed count leaves it out.
             lookBack: yield* looksBack(task).pipe(Effect.orElseSucceed(() => false)),
           };
+    const ownRequest = yield* ownRequestOf(task, mode);
+    const workNote = yield* workRules.noteFor({
+      surface: "bot",
+      projectId: bot.projectId,
+      instanceId: modelSelection.instanceId,
+      cwd: Option.isNone(project) ? null : project.value.workspaceRoot,
+      leadsSwarms: bot.role === "master",
+      prompt: task.prompt,
+      ...(ownRequest === undefined ? {} : { request: ownRequest }),
+    });
     const renderedInput = renderBotPreamble({
       ...home,
+      ponytail: yield* settingsService.getSettings.pipe(
+        Effect.map((s) => s.ponytail),
+        Effect.orElseSucceed(() => false),
+      ),
       bot,
       task: inputTask,
       memory: compactBotMemoryIndex(home.memory),
@@ -1003,6 +1080,7 @@ const make = Effect.gen(function* () {
       ...(learning === undefined ? {} : { learning }),
       ...(reviewFeedbacks.length > 0 ? { reviewFeedbacks } : {}),
       ...(guardrailNotes.length > 0 ? { guardrailNotes } : {}),
+      ...(workNote === undefined ? {} : { workNote }),
     });
     if (!nativeCommand) {
       yield* botTaskInputs
@@ -1134,18 +1212,58 @@ const make = Effect.gen(function* () {
     return { threadId: launched.threadId, runId: run.id };
   });
 
+  /** The turn that goes on with a turn's work after it stopped at a usage limit. */
+  const continuationOf = (task: BotTask, threadId: ThreadId, runId: RunId) =>
+    threadManagement.getThreadRecords(threadId, ["runs"]).pipe(
+      Effect.map(({ runs }) =>
+        runs.findLast(
+          (run) =>
+            run.usageLimitContinuationOfRunId === runId &&
+            // A restart cancels one that was not sent yet.
+            (run.status !== "cancelled" || run.startedAt !== null),
+        ),
+      ),
+      Effect.mapError((cause) =>
+        botError("Could not read how the bot turn goes on.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+
+  /** The turn that stopped the thread at a usage limit, once no helper is at work. */
+  const limitedTurn = (task: BotTask, threadId: ThreadId) =>
+    threadManagement
+      .getThreadRecords(threadId, ["runs", "subagents", "turnItems"], { turnItemTypes: ["error"] })
+      .pipe(
+        Effect.map(({ runs, subagents, turnItems }) =>
+          subagents.some((helper) => isOrchestrationV2WorkActive(helper.status))
+            ? null
+            : usageLimitBlockedRun(runs, turnItems, null),
+        ),
+        Effect.mapError((cause) =>
+          botError("Could not read whether the bot turn stopped at a usage limit.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+
   const waitForTerminalRun = Effect.fn("BotDispatcher.waitForTerminalRun")(function* (
     task: BotTask,
     threadId: ThreadId,
     runId: RunId,
     projectId: ProjectId,
   ) {
+    let targetRunId = runId;
     while (true) {
       const waited = yield* threadManagement
         .waitForThread({
           projectId,
           threadId,
-          runId,
+          runId: targetRunId,
           timeoutMs: WATCH_SLICE_MS,
           // The turn that starts helpers only announces them; the answer follows their results.
           // shortcut: a helper that resumes hours later wakes the bot outside any task, give that
@@ -1167,12 +1285,28 @@ const make = Effect.gen(function* () {
           taskId: task.id,
         });
       }
-      if (!waited.timedOut) {
-        // If this turn never began or was taken back, the thread's newest answer is an older one.
-        return waited.resultRun !== undefined && waited.resultRun.ordinal > waited.run.ordinal
+      if (waited.timedOut) {
+        yield* usageLimitRecovery.moveOn({ threadId, taskId: task.id });
+        // With no account to go on with, the helpers' results stay queued behind that turn, and the
+        // task ends as it does without helpers.
+        const limited = yield* limitedTurn(task, threadId);
+        if (limited !== null && !runRanAfter(waited.run, limited)) return limited;
+        continue;
+      }
+      // If this turn never began or was taken back, the thread's newest answer is an older one.
+      const run =
+        waited.resultRun !== undefined && waited.resultRun.ordinal > waited.run.ordinal
           ? waited.resultRun
           : waited.run;
-      }
+      if (run.status !== "failed") return run;
+      const continuation = continuationOf(task, threadId, run.id);
+      const next =
+        (yield* continuation) ??
+        (yield* usageLimitRecovery
+          .moveOn({ threadId, taskId: task.id })
+          .pipe(Effect.andThen(continuation)));
+      if (next === undefined) return run;
+      targetRunId = next.id;
     }
   });
 
@@ -1512,6 +1646,7 @@ const make = Effect.gen(function* () {
       "",
       "Verify the claims against reality rather than taking the summary at its word:",
       "- If the assignment asks for code or file changes, read the changed code, run the checks the task implies, and look for what the report does not mention.",
+      "- For code changes, try an independent counterexample. For visible UI changes, check the affected flow in an allowed test client if available. Distinguish observed behavior from claims. For each defect, give the triggering input, expected and observed results, and a check the next revision must pass. Do not edit the writer's files.",
       "- If the assignment is a response-only, read-only, lookup, or analysis task (or forbids file edits or running commands), judge whether the requested output and constraints were satisfied and no unintended repository changes were introduced; do not reject it just because no commands were run.",
       "",
       "Write your summary and verification in the language of the assignment above, in short plain sentences.",
@@ -1885,7 +2020,7 @@ const make = Effect.gen(function* () {
             outcome: "failed",
             outcomeDetail: null,
             replyExcerpt: null,
-            failureDetail: null,
+            failureDetail: unmetRule(dispatched.cause),
           },
           bot.projectId,
         );

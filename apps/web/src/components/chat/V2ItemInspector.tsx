@@ -47,6 +47,7 @@ import {
   fileChangeInspectorPaths,
   fileReadNotFoundText,
   fileSearchInspectorShowsPattern,
+  mcpUnavailableErrors,
 } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
@@ -562,7 +563,11 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           output={outputState.output ?? (outputState.empty ? item.summary : null)}
         />
       ) : null}
-      {item.type === "system_notice" ? <StructuredValue value={item.message} /> : null}
+      {item.type === "system_notice" ? (
+        <StructuredValue
+          value={item.mcpUnavailable ? mcpUnavailableErrors(item.mcpUnavailable) : item.message}
+        />
+      ) : null}
       {item.type === "error" ? <StructuredValue value={item.failure.message} /> : null}
       {item.type === "todo_list" ? (
         <StructuredValue

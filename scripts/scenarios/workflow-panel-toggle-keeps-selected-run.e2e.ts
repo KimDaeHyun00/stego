@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { T3_HOME } from "../e2e.config.ts";
-import { makeState, rpcClient, runPromise, test, WEB } from "./t3.ts";
+import { makeState, rpcClient, runPromise, test, WEB } from "./stego.ts";
 
 const encodeInput = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 test("Showing the panel keeps its run", WEB, async ({ t3, app, browser, screen }) => {

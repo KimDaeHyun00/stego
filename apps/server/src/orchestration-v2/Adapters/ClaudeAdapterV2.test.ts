@@ -87,6 +87,7 @@ import { T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@stego-dev/pr
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
+import { VideoToolkit } from "../../mcp/toolkits/video/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
 import { EnvironmentToolkit } from "../../mcp/toolkits/environment/tools.ts";
 import { ThemeToolkit } from "../../mcp/toolkits/theme/tools.ts";
@@ -646,6 +647,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       ...Object.values(ThemeToolkit.tools),
       ...Object.values(PreviewControlsToolkit.tools),
       ...Object.values(HtmlToolkit.tools),
+      ...Object.values(VideoToolkit.tools),
       ...Object.values(MessageToolkit.tools),
     ]
       .filter((tool) => Context.get(tool.annotations, Tool.Readonly))
@@ -7893,10 +7895,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const pause = (yield* Queue.take(harness.systemNoticeReceipts)).turnItem;
       assert.equal(pause.type, "system_notice");
       if (pause.type !== "system_notice") return;
-      assert.equal(
-        pause.message,
-        "Claude usage limit reached. This turn is paused until the 5-hour limit resets in 2h.",
-      );
+      assert.equal(pause.message, "Claude 5-hour usage limit reached. It resets in 2h.");
       assert.lengthOf(harness.terminalEvents(), 0);
       yield* Queue.offerAll(harness.sdkMessages, [
         limit(),
@@ -8871,9 +8870,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       assert.equal(
         terminal.failure.message,
-        expectedLimit
-          ? "Claude usage limit reached. Send the message again once the limit resets."
-          : "Claude gave up after repeated API errors.",
+        expectedLimit ? "Claude usage limit reached." : "Claude gave up after repeated API errors.",
       );
     }).pipe(
       Effect.provide(
@@ -11389,7 +11386,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     {
       windowStatus: "rejected",
       expectedClass: "usage_limit",
-      expectedMessage: "Claude usage limit reached. Send the message again once the limit resets.",
+      expectedMessage: "Claude usage limit reached.",
     },
   ] as const)(
     "classifies blocking_limit by its rate-limit evidence ($windowStatus window)",
@@ -14407,6 +14404,72 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
   );
 
+  it.effect("ends a turn that Claude holds at a usage limit, so the work can go on elsewhere", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarness;
+      const now = yield* DateTime.now;
+      const resetsAt = Math.floor(DateTime.toEpochMillis(now) / 1000) + 7_200;
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now,
+          attemptId: RunAttemptId.make("attempt-claude-held-at-limit"),
+          text: "Continue.",
+          attachments: [],
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "system",
+          subtype: "status",
+          status: "requesting",
+          uuid: "00000000-0000-4000-8000-000000000796",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt },
+          uuid: "00000000-0000-4000-8000-000000000797",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* TestClock.adjust("50 seconds");
+      yield* yieldTicks(50);
+      assert.lengthOf(harness.terminalEvents(), 0);
+      // Repeated quota telemetry must not extend the original hold indefinitely.
+      yield* harness.offerAndWait(
+        claudeSdkFrame({
+          type: "rate_limit_event",
+          rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt },
+          uuid: "00000000-0000-4000-8000-000000000798",
+          session_id: WAKE_NATIVE_SESSION,
+        }),
+      );
+      yield* TestClock.adjust("30 seconds");
+      yield* yieldTicks(50);
+      assert.lengthOf(harness.terminalEvents(), 1);
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert(terminal?.status === "failed");
+      assert.equal(terminal.failure.class, "usage_limit");
+      assert.equal(
+        terminal.failure.resetAt,
+        DateTime.formatIso(DateTime.makeUnsafe(resetsAt * 1000)),
+      );
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   // regression: #17531 a mod that holds a tool behind a focused pane must fail the turn, not hang it
   it.effect.each([
     { case: "fails a turn whose mod requests focus for a pane T3 cannot show", focus: true },
@@ -14975,7 +15038,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           const pause = yield* Queue.take(harness.systemNoticeReceipts);
           assert.equal(pause.turnItem.type, "system_notice");
           if (pause.turnItem.type !== "system_notice") return;
-          assert.include(pause.turnItem.message, "This turn is paused until the 5-hour limit");
+          assert.include(pause.turnItem.message, "Claude 5-hour usage limit reached.");
         }
       }).pipe(
         Effect.provide(

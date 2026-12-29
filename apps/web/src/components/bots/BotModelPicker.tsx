@@ -285,21 +285,22 @@ export function BotModelPicker({
 
   const triggerDetailParts = [effort.detail, chainLabel ?? poolLabel].filter(Boolean);
   const triggerDetail = triggerDetailParts.length > 0 ? triggerDetailParts.join(" · ") : null;
+  // In the message box a pool is the badge on the icon: its name would take the room to write.
   const triggerSuffix =
-    effort.suffix || chainLabel !== null || poolLabel !== null ? (
+    effort.suffix || chainLabel !== null || (framed && poolLabel !== null) ? (
       <span className="flex min-w-0 shrink items-center gap-1.5">
         {effort.suffix}
         {chainLabel !== null ? (
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <Link2Icon className="size-3 shrink-0" aria-hidden />
-            <span className="max-w-24 truncate">{chainLabel}</span>
+            {framed ? <span className="max-w-24 truncate">{chainLabel}</span> : null}
             {activeChainUnavailable ? (
               <span className="shrink-0 text-xs">
                 <T>Unavailable</T>
               </span>
             ) : null}
           </span>
-        ) : poolLabel !== null ? (
+        ) : framed && poolLabel !== null ? (
           <span className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <LayersIcon className="size-3 shrink-0" aria-hidden />
             <span className="max-w-24 truncate">{poolLabel}</span>

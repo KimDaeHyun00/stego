@@ -61,6 +61,8 @@ interface FakeCodexInput {
   requireInstructions?: string;
   requireMcpServersOff?: ReadonlyArray<string>;
   requireOriginator?: string;
+  /** What `codex exec --json` reports, and the file it leaves in its home. */
+  draws?: { threadId: string; says: string; file?: string };
 }
 
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
@@ -79,6 +81,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
     requireMcpServersOff: input.requireMcpServersOff ?? [],
     requireOriginator: input.requireOriginator ?? null,
     stderr: input.stderr ?? null,
+    draws: input.draws ?? null,
     output: input.output,
     exitCode: input.exitCode ?? 0,
   });
@@ -196,6 +199,15 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         "}",
         'if (check.stderr !== null) process.stderr.write(check.stderr + "\\n");',
         'if (outputPath !== null) NodeFS.writeFileSync(outputPath, check.output + "\\n");',
+        "if (check.draws !== null) {",
+        "  const { threadId, says, file } = check.draws;",
+        '  const home = process.env.CODEX_HOME + "/generated_images/" + threadId;',
+        "  NodeFS.mkdirSync(home, { recursive: true });",
+        '  if (file) NodeFS.writeFileSync(home + "/" + file, "drawn");',
+        '  for (const event of [{ type: "thread.started", thread_id: threadId }, { type: "turn.started" }, { type: "item.completed", item: { id: "0", type: "agent_message", text: says } }]) {',
+        '    process.stdout.write(JSON.stringify(event) + "\\n");',
+        "  }",
+        "}",
         "process.exitCode = check.exitCode;",
         "",
       ].join("\n"),
@@ -213,7 +225,9 @@ function withFakeCodexEnv<A, E, R>(
     managedRuntime?: boolean;
     cliVersion?: string | null;
   },
-  effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
+  effectFn: (
+    textGeneration: Effect.Success<ReturnType<typeof makeCodexTextGeneration>>,
+  ) => Effect.Effect<A, E, R>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -306,6 +320,55 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
             expect(result.title).toBe("Live title");
           }),
       ),
+  );
+
+  const drawnThread = "01a2b664-c320-7e92-beb9-31f1be8d8798";
+  it.effect.each([
+    {
+      outcome: "the picture",
+      draws: { threadId: drawnThread, says: "done", file: "exec-1.png" },
+      expected: { bytes: "drawn" },
+    },
+    {
+      outcome: "a refusal",
+      draws: { threadId: drawnThread, says: "I cannot draw a real person." },
+      expected: { declined: "I cannot draw a real person." },
+    },
+    {
+      outcome: "a used-up limit, for the next account",
+      draws: { threadId: drawnThread, says: "You've hit your usage limit." },
+      expected: { failed: "You've hit your usage limit." },
+    },
+    {
+      outcome: "no file from outside its own folder",
+      draws: { threadId: "..", says: "done", file: "auth.png" },
+      expected: { declined: "done" },
+    },
+  ])("hands back $outcome after drawing", ({ draws, expected }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "stego-codex-home-" });
+      const outcome = yield* withFakeCodexEnv(
+        { output: "", environment: { CODEX_HOME: home }, stdinMustContain: "A red kite", draws },
+        (codex) => codex.drawImage({ prompt: "A red kite", referencePaths: [] }),
+      ).pipe(
+        Effect.map((drawn) =>
+          "bytes" in drawn ? { bytes: Buffer.from(drawn.bytes).toString() } : drawn,
+        ),
+        Effect.catchTags({
+          TextGenerationError: (error) => Effect.succeed({ failed: error.detail }),
+        }),
+      );
+      expect(outcome).toEqual(expected);
+      // Codex keeps every picture forever, so the one handed back goes. Nothing else may.
+      expect(yield* fs.exists(path.join(home, "generated_images", draws.threadId))).toBe(
+        !("bytes" in expected),
+      );
+      if (draws.threadId === "..") {
+        expect(yield* fs.exists(path.join(home, "auth.png"))).toBe(true);
+      }
+    }).pipe(Effect.scoped),
   );
 
   it.effect("preserves custom PR instructions while allowing checkout inspection", () =>

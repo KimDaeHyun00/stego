@@ -1109,6 +1109,67 @@ const make = Effect.gen(function* () {
     return { runId: run.id };
   });
 
+  const readDelegatedWorkRecords = (
+    input: Pick<ThreadManagementWaitInput, "projectId" | "threadId">,
+  ) =>
+    getProjectThreadRecords(input, ["runs", "messages", "subagents", "providerThreads"], {
+      messageRoles: ["user"],
+      monitorNotificationsOnly: true,
+    });
+  // Several waits can be open on one thread, and an update rechecks them all. Checks that queue
+  // behind a read share the next one. It starts after each of them asked, so it is as fresh as a
+  // read of their own.
+  const delegatedWorkReads = new Map<
+    ThreadId,
+    {
+      readonly lock: Semaphore.Semaphore;
+      checks: number;
+      started: number;
+      latest?: {
+        readonly read: number;
+        readonly projectId: ProjectId;
+        readonly records: Effect.Success<ReturnType<typeof readDelegatedWorkRecords>>;
+      };
+    }
+  >();
+  const readDelegatedWork = (input: Pick<ThreadManagementWaitInput, "projectId" | "threadId">) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const shared = delegatedWorkReads.get(input.threadId) ?? {
+          lock: Semaphore.makeUnsafe(1),
+          checks: 0,
+          started: 0,
+        };
+        shared.checks++;
+        delegatedWorkReads.set(input.threadId, shared);
+        return { shared, startedBefore: shared.started };
+      }),
+      ({ shared, startedBefore }) =>
+        shared.lock.withPermit(
+          Effect.gen(function* () {
+            const latest = shared.latest;
+            if (
+              latest !== undefined &&
+              latest.read > startedBefore &&
+              latest.projectId === input.projectId
+            ) {
+              return latest.records;
+            }
+            // Lets the other checks that the same update woke queue behind this one.
+            yield* Effect.yieldNow;
+            const read = ++shared.started;
+            const records = yield* readDelegatedWorkRecords(input);
+            shared.latest = { read, projectId: input.projectId, records };
+            return records;
+          }),
+        ),
+      // The records are dropped once no check needs them.
+      ({ shared }) =>
+        Effect.sync(() => {
+          if (--shared.checks === 0) delegatedWorkReads.delete(input.threadId);
+        }),
+    );
+
   const waitForThread: ThreadManagementServiceShape["waitForThread"] = Effect.fn(
     "ThreadManagementService.waitForThread",
   )(function* (input) {
@@ -1174,32 +1235,40 @@ const make = Effect.gen(function* () {
     });
     const untilDelegatedWorkSettled = input.untilDelegatedWorkSettled === true;
     const delegatedWorkResult = Effect.gen(function* () {
-      const all = yield* getProjectThreadRecords(
-        input,
-        ["runs", "messages", "subagents", "providerThreads"],
-        { messageRoles: ["user"], monitorNotificationsOnly: true },
-      );
+      const all = yield* readDelegatedWork(input);
       // A run's work is its own tasks and the wakes they lead to, not what a message sent to the
       // thread after it started: that would hold it until the whole queue drains. A later run
       // counts when it continues a counted run or received a counted run's task results; one a
       // send or another run's results started does not. Notification wakes name no run and count.
-      const laterRuns = all.runs
-        .filter((run) => input.runId !== undefined && run.ordinal > selectedRun.ordinal)
-        .toSorted((a, b) => a.ordinal - b.ordinal);
-      const laterMessages =
-        laterRuns.length === 0
+      const isLater = (run: OrchestrationV2Run) =>
+        input.runId !== undefined && run.ordinal > selectedRun.ordinal;
+      const laterRuns = all.runs.filter(isLater).toSorted((a, b) => a.ordinal - b.ordinal);
+      const askedRunIds = all.runs
+        .filter((run) => run.status === "queued" || isLater(run))
+        .map((run) => run.id);
+      const askedMessages =
+        askedRunIds.length === 0
           ? []
           : (yield* getProjectThreadRecords(input, ["messages"], {
               messageRoles: ["user"],
-              messageRunIds: laterRuns.map((run) => run.id),
+              messageRunIds: askedRunIds,
             })).messages;
+      // Avoid rescanning the entire message history for every later run. For short
+      // waits a direct scan costs less than allocating a map and its buckets.
+      const messagesByRun =
+        laterRuns.length >= 32 && askedMessages.length >= 16
+          ? Map.groupBy(askedMessages, (message) => message.runId)
+          : undefined;
       const dropped = new Set<RunId>();
       for (const run of laterRuns) {
         if (run.restartContinuationOfRunId !== undefined) {
           if (dropped.has(run.restartContinuationOfRunId)) dropped.add(run.id);
           continue;
         }
-        const own = laterMessages.filter((message) => message.runId === run.id);
+        const own =
+          messagesByRun === undefined
+            ? askedMessages.filter((message) => message.runId === run.id)
+            : (messagesByRun.get(run.id) ?? []);
         const wakes = own.flatMap((message) =>
           message.delegatedCompletion === undefined
             ? []
@@ -1213,7 +1282,11 @@ const make = Effect.gen(function* () {
       const records = {
         ...all,
         runs: all.runs.filter((run) => kept(run.id)),
-        messages: all.messages.filter((message) => kept(message.runId)),
+        // Only the wakes among them: a held message the user wrote does not hold this wait.
+        messages: [
+          ...all.messages,
+          ...askedMessages.filter((message) => message.notification !== undefined),
+        ].filter((message) => kept(message.runId)),
         subagents: all.subagents.filter((task) => kept(task.runId)),
         providerThreads: all.providerThreads.map((thread) => ({
           ...thread,

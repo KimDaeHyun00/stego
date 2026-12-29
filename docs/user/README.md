@@ -55,6 +55,8 @@ Stego is an open-source control plane for coding agents. It gives the coding age
 - [Permission modes](./permission-modes.md) — Supervised, Auto-accept edits, Auto, Full access, push-hook prompts, and provider differences.
 - [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket, Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
+- [Work record](./work-record.md) — What you asked of code sessions and bots, day by day with how far it is, and every link you gave them.
+- [Work rules and questions before work](./work-rules.md) — Rules agents follow in new work, and how much they ask before they start.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
 - [Subagents and delegation](./subagents.md) — Parallel Stego-delegated and provider-native subagents.
 - [Master, captains, and bots](./bots.md) — One bot to talk to, a captain for each project, an AI of its own for every bot, and the org chart.
@@ -69,7 +71,7 @@ Stego is an open-source control plane for coding agents. It gives the coding age
 - [Import browser sessions](./browser-import.md) — Copying cookies from Chrome, Safari, Firefox, Zen, or Helium into the desktop preview browser.
 - [Use Stego as your default browser](./default-browser.md) — Opening links and HTML files in Stego on macOS.
 - [Devices](./devices.md) — Live iOS Simulators, Android Emulators, physical Android devices, SSH device hosts, and Simlock pools.
-- [Visual replies and MCP apps](./html-renders.md) — Inline HTML charts/diagrams/mockups and interactive MCP Apps.
+- [Visual replies and MCP apps](./html-renders.md) — Inline HTML charts/diagrams/mockups, drawn pictures, short videos and interactive MCP Apps.
 - [SnapShots](./snap-shot.md) — Desktop window capture with accessibility text attached to drafts.
 - [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
 - [Prompt links](./prompt-links.md) — Shareable prefilled draft links and thread links.

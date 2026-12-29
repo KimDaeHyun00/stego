@@ -871,22 +871,14 @@ function taskResultTransfer(
 }
 
 function pageIncludesTerminalTaskResult(input: {
-  readonly parentThreadId: ThreadId;
+  readonly run: OrchestrationV2Run;
   readonly items: ReadonlyArray<OrchestratorMcpThreadTimelineItem>;
-  readonly task: OrchestrationV2Subagent;
   readonly target: Pick<
     OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "contextTransfers" | "messages" | "turnItems" | "providerTurns"
+    "thread" | "runs" | "messages" | "turnItems" | "providerTurns"
   >;
 }): boolean {
-  const transfer = taskResultTransfer(input.parentThreadId, input.target, input.task);
-  if (transfer === undefined) return false;
-  const run =
-    transfer.sourcePoint.runId === undefined
-      ? delegatedTaskRun(input.target, input.task)
-      : input.target.runs.find((run) => run.id === transfer.sourcePoint.runId);
-  if (run === undefined || !isTerminalTaskStatus(taskStatusForRun(run))) return false;
-
+  const { run } = input;
   const result = subagentResultForRun(input.target, run);
   if (result.messageId === null && result.turnItemId === null) return false;
 
@@ -1414,17 +1406,23 @@ function textPageStart(text: string | null, offset: number): number {
   return code >= 0xdc00 && code <= 0xdfff && prev >= 0xd800 && prev <= 0xdbff ? offset - 1 : offset;
 }
 
-function timelineItem(input: {
+interface TimelineItemInput {
   readonly row: OrchestrationV2ThreadProjection["visibleTurnItems"][number];
   readonly maxChars: number;
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
-}): OrchestratorMcpThreadTimelineItem {
+}
+
+/**
+ * Formats and redacts the item's full text once. Fitting a large item to the budget then cuts
+ * that text many times.
+ */
+function timelineItemPager(
+  input: TimelineItemInput,
+): (maxChars: number) => OrchestratorMcpThreadTimelineItem {
   const itemText = turnItemText(input.row.item);
   const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
   const offset = textPageStart(text, input.textOffset ?? 0);
-  const end = textPageEnd(text, offset, input.maxChars);
-  const textTruncated = text !== null && text.length > end;
   const messageId =
     input.row.item.type === "user_message" || input.row.item.type === "assistant_message"
       ? input.row.item.messageId
@@ -1435,25 +1433,29 @@ function timelineItem(input: {
       : input.messagesByThreadId
           .get(input.row.sourceThreadId)
           ?.find((candidate) => candidate.id === messageId);
-  return {
-    position: input.row.position,
-    visibility: input.row.visibility,
-    sourceThreadId: input.row.sourceThreadId,
-    itemId: input.row.sourceItemId,
-    ...(input.row.item.type === "subagent" ? { subagentId: input.row.item.subagentId } : {}),
-    runId: input.row.item.runId,
-    messageId,
-    createdBy:
-      message === undefined ? null : idleCompactionOf(message) ? "system" : message.createdBy,
-    creationSource: message?.creationSource ?? null,
-    ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
-    type: input.row.item.type,
-    status: input.row.item.status,
-    title: input.row.item.title,
-    text: text === null ? null : text.slice(offset, end),
-    textTruncated,
-    nextTextOffset: textTruncated ? end : null,
-    updatedAt: DateTime.formatIso(input.row.item.updatedAt),
+  return (maxChars) => {
+    const end = textPageEnd(text, offset, maxChars);
+    const textTruncated = text !== null && text.length > end;
+    return {
+      position: input.row.position,
+      visibility: input.row.visibility,
+      sourceThreadId: input.row.sourceThreadId,
+      itemId: input.row.sourceItemId,
+      ...(input.row.item.type === "subagent" ? { subagentId: input.row.item.subagentId } : {}),
+      runId: input.row.item.runId,
+      messageId,
+      createdBy:
+        message === undefined ? null : idleCompactionOf(message) ? "system" : message.createdBy,
+      creationSource: message?.creationSource ?? null,
+      ...(message?.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+      type: input.row.item.type,
+      status: input.row.item.status,
+      title: input.row.item.title,
+      text: text === null ? null : text.slice(offset, end),
+      textTruncated,
+      nextTextOffset: textTruncated ? end : null,
+      updatedAt: DateTime.formatIso(input.row.item.updatedAt),
+    };
   };
 }
 
@@ -1476,11 +1478,12 @@ function longestFitting(low: number, high: number, fits: (length: number) => boo
 
 /** The item with its text cut, and an oversized title too, until its JSON fits `maxBytes`. */
 function timelineItemWithin(
-  input: Parameters<typeof timelineItem>[0],
+  input: TimelineItemInput,
+  page: ReturnType<typeof timelineItemPager>,
   maxBytes: number,
 ): OrchestratorMcpThreadTimelineItem {
   const longestText = (title: string | null) => {
-    const withText = (maxChars: number) => ({ ...timelineItem({ ...input, maxChars }), title });
+    const withText = (maxChars: number) => ({ ...page(maxChars), title });
     const chars = longestFitting(2, input.maxChars - 1, (n) => jsonBytes(withText(n)) <= maxBytes);
     return withText(Math.max(chars, 1));
   };
@@ -1504,7 +1507,7 @@ function timelineItemWithin(
  */
 function timelineItemsWithinBudget(
   envelope: Omit<OrchestratorMcpThreadReadResult, "items">,
-  inputs: ReadonlyArray<Parameters<typeof timelineItem>[0]>,
+  inputs: ReadonlyArray<TimelineItemInput>,
   newestFirst: boolean,
 ): { readonly items: Array<OrchestratorMcpThreadTimelineItem>; readonly start: number } {
   // An oversized envelope (say, a huge thread title) must not starve items to one char per read.
@@ -1515,13 +1518,14 @@ function timelineItemsWithinBudget(
   const items: Array<OrchestratorMcpThreadTimelineItem> = [];
   let bytes = 0;
   for (const input of newestFirst ? inputs.toReversed() : inputs) {
-    const item = timelineItem(input);
+    const page = timelineItemPager(input);
+    const item = page(input.maxChars);
     bytes += jsonBytes(item) + (items.length === 0 ? 0 : 1);
     if (bytes <= budget) {
       items.push(item);
       continue;
     }
-    if (items.length === 0) items.push(timelineItemWithin(input, budget));
+    if (items.length === 0) items.push(timelineItemWithin(input, page, budget));
     break;
   }
   return newestFirst
@@ -2991,20 +2995,15 @@ const make = Effect.gen(function* () {
         bots.listTasks({}).pipe(Effect.mapError(botFailure)),
         bots.list().pipe(Effect.mapError(botFailure)),
       ]);
-      const mine = new Set(
-        allTasks.filter((task) => task.botId === callerBot.id).map((task) => task.id),
-      );
-      const reportedIds = new Set(
-        allTasks
-          .filter((task) => task.reportForTaskId !== undefined)
-          .map((task) => task.reportForTaskId),
-      );
-      // An assignment is where its last turn is, and a bot's own tasks come in order.
-      const latestTurn = new Map(
-        allTasks.flatMap((task) =>
-          task.continuesTaskId === undefined ? [] : [[task.continuesTaskId, task] as const],
-        ),
-      );
+      const mine = new Set<BotTask["id"]>();
+      const reportedIds = new Set<BotTask["id"]>();
+      const latestTurn = new Map<BotTask["id"], BotTask>();
+      for (const task of allTasks) {
+        if (task.botId === callerBot.id) mine.add(task.id);
+        if (task.reportForTaskId !== undefined) reportedIds.add(task.reportForTaskId);
+        // Tasks arrive in ordinal order per bot, so the last continuation wins.
+        if (task.continuesTaskId !== undefined) latestTurn.set(task.continuesTaskId, task);
+      }
       const nameOf = new Map(roster.map((bot) => [bot.id, bot.name]));
       const delegated = allTasks
         .filter((task) => task.delegatedByTaskId !== undefined && mine.has(task.delegatedByTaskId))
@@ -4579,8 +4578,13 @@ const make = Effect.gen(function* () {
       if (parent !== undefined && scope.thread !== undefined && tasks.length > 0 && !readPastEnd) {
         for (const task of tasks) {
           const transfer = taskResultTransfer(parent.thread.id, target, task);
-          const resultRunId = transfer?.sourcePoint.runId ?? delegatedTaskRun(target, task)?.id;
-          const resultRunIds = resultRunId === undefined ? [] : [resultRunId];
+          if (transfer === undefined) continue;
+          const run =
+            transfer.sourcePoint.runId === undefined
+              ? delegatedTaskRun(target, task)
+              : target.runs.find((run) => run.id === transfer.sourcePoint.runId);
+          if (run === undefined || !isTerminalTaskStatus(taskStatusForRun(run))) continue;
+          const resultRunIds = [run.id];
           const resultRecords = yield* threadManagement
             .getThreadRecords(target.thread.id, ["messages", "turnItems"], {
               messageRoles: ["assistant"],
@@ -4591,9 +4595,8 @@ const make = Effect.gen(function* () {
             .pipe(Effect.mapError(threadManagementFailure));
           if (
             pageIncludesTerminalTaskResult({
-              parentThreadId: parent.thread.id,
+              run,
               items,
-              task,
               target: { ...target, ...resultRecords },
             })
           ) {

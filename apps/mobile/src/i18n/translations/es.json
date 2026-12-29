@@ -3137,6 +3137,8 @@
   "cc274ca68179cb42": "Acceso de agentes al navegador",
   "f10b70ce3d236ea6": "Permite que los agentes usen el navegador de vista previa de la app.",
   "053874d81eaeaa89": "Límites de uso",
+  "b8f55256ecc44428": "Continuar con otra cuenta",
+  "0e614cf3dab06edb": "Cuando una cuenta alcanza su límite de uso, se continúa con otra cuenta que tenga margen, si hace falta de otro proveedor, que entonces recibe la conversación. Si todas las cuentas están agotadas, se continúa en el primer restablecimiento. Una cuenta que cobra por uso solo se elige si es tu modelo de respaldo.",
   "0b9bf3c26e587da8": "Reanudar tras los límites de uso",
   "537b13fd9a0e132a": "Reanuda automáticamente los hilos cuando se restablecen sus límites de uso. Puedes cancelar la reanudación automática en cada hilo.",
   "f969738f6417c716": "Posponer hasta que se restablezcan los límites",
@@ -4971,7 +4973,9 @@
   "4d4fa2e9cff279f9": [["label"], " activado"],
   "c3ebf54d06929c29": [["label"], " desactivado"],
   "b1b6544a2908aef6": "Incidencias",
+  "12948b55ef592e2e": "Registro de trabajo",
   "883cb1fd1467ce6f": "Uso",
+  "6db1a671fe0d556c": "Carga del equipo",
   "a4656c0da1840e7b": [
     "Usar ",
     ["names"],
@@ -5987,6 +5991,28 @@
       }
     ]
   ],
+  "a056221806bd4f3c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Dibujó ", ["count"], " imagen"],
+        "other": ["Dibujó ", ["count"], " imágenes"]
+      }
+    ]
+  ],
+  "59ec90f5916becaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó dibujar ", ["count"], " imagen"],
+        "other": ["Intentó dibujar ", ["count"], " imágenes"]
+      }
+    ]
+  ],
+  "d87897f5b690aada": "Trabajó en un vídeo",
+  "93d65919912be8f8": "Intentó trabajar en un vídeo",
   "2fdb19ea67ff5c1b": [
     [
       "count",
@@ -10289,6 +10315,34 @@
       }
     ]
   ],
+  "6bb69724be4ff7ef": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Dibujó una imagen",
+        "declined": "Se rechazó dibujar una imagen",
+        "failed": "No se pudo dibujar una imagen",
+        "inProgress": "Dibujando una imagen",
+        "other": "Dibujando una imagen",
+        "stopped": "Se dejó de dibujar una imagen"
+      }
+    ]
+  ],
+  "65c1ef1fa4d43c63": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Trabajó en un vídeo",
+        "declined": "Se rechazó trabajar en un vídeo",
+        "failed": "No se pudo trabajar en un vídeo",
+        "inProgress": "Trabajando en un vídeo",
+        "other": "Trabajando en un vídeo",
+        "stopped": "Se dejó de trabajar en un vídeo"
+      }
+    ]
+  ],
   "cee760b7b971a842": [
     [
       "status",
@@ -10740,6 +10794,8 @@
   "3b27f87b265de32a": "Descartar un adjunto pendiente",
   "465f0a0a3fb6f95c": "Enviar adjuntos",
   "80aef62df7099103": "Previsualizar una página HTML",
+  "8fb296dd82d099c5": "Dibujar una imagen",
+  "215d56fb6f516ab3": "Trabajar en un vídeo",
   "adc1435d48c7bf60": "Renderizar una página HTML",
   "badd5d18a9ce67c5": "Enviar un mensaje",
   "97c920e64027b2bd": "Listar los bots del equipo",

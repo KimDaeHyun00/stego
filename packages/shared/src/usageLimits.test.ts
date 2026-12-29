@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -10,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  availableAccountSelection,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -20,8 +22,10 @@ import {
   exhaustedUsageWindow,
   paceOf,
   paceRemainingPercent,
+  pictureAccounts,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
+  USED_UP_TEXT,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -178,6 +182,183 @@ describe("new thread model fallback", () => {
       ).toEqual(usesFallback ? fallback : defaultSelection);
     },
   );
+});
+
+describe("the account that work goes on with after a usage limit", () => {
+  const claudeDriver = ProviderDriverKind.make("claudeAgent");
+  const models = (...slugs: ReadonlyArray<string>): ServerProvider["models"] =>
+    slugs.map((slug, index) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+      ...(index === 0 ? { isDefault: true } : {}),
+    }));
+  const plan = (used: Readonly<Record<string, number>>) => ({
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    windows: Object.entries(used).map(([id, usedPercent]) => ({ ...window, id, usedPercent })),
+  });
+  const account = (id: string, driver: string, overrides: Partial<ServerProvider>) =>
+    provider({
+      instanceId: ProviderInstanceId.make(id),
+      driver: ProviderDriverKind.make(driver),
+      ...overrides,
+    });
+  const gpt = (id: string, used: number, overrides: Partial<ServerProvider> = {}) =>
+    account(id, "codex", {
+      models: models("gpt-6", "gpt-6-mini"),
+      usageLimits: plan({ primary: used }),
+      ...overrides,
+    });
+  const claude = (id: string, used: number, overrides: Partial<ServerProvider> = {}) =>
+    account(id, "claudeAgent", {
+      models: models("claude-opus", "claude-fable"),
+      usageLimits: plan({ five_hour: used }),
+      ...overrides,
+    });
+  const gemini = (id: string, used: number) =>
+    account(id, "antigravity", {
+      models: models("gemini-neon"),
+      usageLimits: plan({ "gemini-weekly": used }),
+    });
+  const next = (
+    providers: ReadonlyArray<ServerProvider>,
+    overrides: Partial<Parameters<typeof availableAccountSelection>[0]> = {},
+  ) => {
+    const chosen = availableAccountSelection({
+      providers,
+      now,
+      selection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+      ...overrides,
+    });
+    return chosen && `${chosen.instanceId}:${chosen.model}${chosen.options ? "+options" : ""}`;
+  };
+
+  it("keeps the model on another account of the provider, the one with the most room first", () => {
+    const accounts = [gpt("codex", 100), gpt("codex_b", 80), gpt("codex_c", 20), claude("cl", 0)];
+    expect(next(accounts)).toBe("codex_c:gpt-6+options");
+    expect(next(accounts, { triedInstances: [ProviderInstanceId.make("codex_c")] })).toBe(
+      "codex_b:gpt-6+options",
+    );
+  });
+
+  it("goes on with the next provider, and with a nearly full one only as the last resort", () => {
+    expect(next([gpt("codex", 100), claude("cl", 60), gemini("ag", 0)])).toBe("cl:claude-opus");
+    expect(next([gpt("codex", 100), claude("cl", 97), gemini("ag", 40), gemini("ag_b", 10)])).toBe(
+      "ag_b:gemini-neon",
+    );
+    expect(next([gpt("codex", 100), gpt("codex_b", 96), claude("cl", 60)])).toBe("cl:claude-opus");
+    expect(next([gpt("codex", 100), gpt("codex_b", 96), claude("cl", 97)])).toBe(
+      "codex_b:gpt-6+options",
+    );
+  });
+
+  it("prefers the fallback model the user chose over another provider", () => {
+    const fallbackSelection = { instanceId: ProviderInstanceId.make("ag"), model: "gemini-neon" };
+    const accounts = [gpt("codex", 100), claude("cl", 0), gemini("ag", 50)];
+    expect(next(accounts, { fallbackSelection })).toBe("ag:gemini-neon");
+    expect(next([...accounts, gpt("codex_b", 50)], { fallbackSelection })).toBe(
+      "codex_b:gpt-6+options",
+    );
+    // Their own choice may bill per use, but it has to work.
+    const billed = { ...gemini("ag", 0), usageLimits: undefined };
+    expect(next([gpt("codex", 100), billed], { fallbackSelection })).toBe("ag:gemini-neon");
+    expect(next([gpt("codex", 100), { ...billed, status: "error" }], { fallbackSelection })).toBe(
+      null,
+    );
+  });
+
+  it("stays on the account when only the allowance of one model is used up", () => {
+    const selection = { instanceId: ProviderInstanceId.make("cl"), model: "claude-fable" };
+    const used = (five_hour: number) => ({
+      usageLimits: plan({ five_hour, seven_day_fable: 100 }),
+    });
+    expect(next([gpt("codex", 0), claude("cl", 0, used(30))], { selection })).toBe(
+      "cl:claude-opus",
+    );
+    expect(next([gpt("codex", 0), claude("cl", 0, used(100))], { selection })).toBe("codex:gpt-6");
+    expect(exhaustedUsageWindow(claude("cl", 0, used(30)), now, "claude-opus")).toBeUndefined();
+  });
+
+  it.each([
+    ["pays per use", { usageLimits: undefined }],
+    ["has only a credit cap", { usageLimits: plan({ monthly_spend: 10 }) }],
+    ["has only a spending budget", { usageLimits: plan({ budget_team: 10 }) }],
+    ["could not be read", { usageLimits: { ...plan({}), unavailable: { reason: "probeFailed" } } }],
+    ["is used up", { usageLimits: plan({ five_hour: 100 }) }],
+    ["is signed out", { auth: { status: "unauthenticated" } }],
+    ["is turned off", { enabled: false }],
+    ["is not installed", { installed: false }],
+    [
+      "runs on a custom endpoint",
+      { auth: { status: "authenticated", endpoint: "https://x.test" } },
+    ],
+  ] as const)("never picks an account that %s", (_name, overrides) => {
+    expect(next([gpt("codex", 100), claude("cl", 0, overrides as Partial<ServerProvider>)])).toBe(
+      null,
+    );
+  });
+
+  it("skips a second entry of the login that is used up, and one the project turned off", () => {
+    const auth = { status: "authenticated" as const, email: "me@example.com" };
+    expect(next([gpt("codex", 100, { auth }), gpt("codex_b", 10, { auth })])).toBe(null);
+    const projectId = ProjectId.make("project");
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { cl: { driver: claudeDriver, enabled: false } } },
+      },
+    } as never;
+    expect(next([gpt("codex", 100), claude("cl", 0)], { settings, projectId })).toBe(null);
+  });
+
+  it.each([
+    ["Your image generation quota has been exceeded.", true],
+    ["You have exhausted your capacity on this model.", true],
+    ["I cannot put that quotation on the sign.", false],
+  ])("tells a used-up allowance from a refusal: %s", (text, usedUp) => {
+    expect(USED_UP_TEXT.test(text)).toBe(usedUp);
+  });
+
+  it("draws pictures on ChatGPT, then on Google logins, never on one billed for each", () => {
+    const auth = (type: string, endpoint?: string) => ({
+      auth: { status: "authenticated" as const, type, ...(endpoint ? { endpoint } : {}) },
+    });
+    // Its Claude and GPT models are used up, which says nothing about Gemini.
+    const google = (id: string, used: number, type: string) =>
+      account(id, "antigravity", {
+        ...auth(type),
+        usageLimits: plan({ "gemini-weekly": used, "3p-weekly": 100 }),
+      });
+    const providers = [
+      google("google_full", 100, "oauth-personal"),
+      google("google", 40, "oauth-personal"),
+      google("cloud_project", 0, "oauth-business"),
+      google("gemini_key", 0, "gemini-api-key"),
+      gpt("tight", 90, auth("chatgpt")),
+      gpt("roomy", 10, auth("chatgpt")),
+      gpt("api_key", 0, auth("apiKey")),
+      gpt("gateway", 0, auth("chatgpt", "https://gateway.example")),
+      gpt("signed_out", 0, { auth: { status: "unauthenticated", type: "chatgpt" } }),
+      claude("cl", 0, auth("chatgpt")),
+    ];
+    expect(
+      pictureAccounts({ providers, now }).map((entry) => [
+        entry.account.instanceId,
+        entry.painter,
+        entry.remainingPercent,
+      ]),
+    ).toEqual([
+      ["roomy", "chatgpt", 90],
+      ["tight", "chatgpt", 10],
+      ["google", "nano-banana", 60],
+      ["google_full", "nano-banana", 0],
+    ]);
+  });
 });
 
 describe("pace", () => {

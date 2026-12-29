@@ -6,8 +6,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { MOBILE, MOBILE_T3_HOME } from "../e2e.config.ts";
-import { IOS, test } from "./t3-mobile.ts";
-import { rpcClient, runPromise } from "./t3.ts";
+import { IOS, test } from "./stego-mobile.ts";
+import { rpcClient, runPromise } from "./stego.ts";
 
 test("Mobile Usage formats costs in German", IOS, async ({ t3, app, screen, device }) => {
   const project = await t3.project("demo");

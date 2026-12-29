@@ -63,7 +63,7 @@ const nativeClipboard = () =>
       fragment: string,
       expectedText?: string,
     ) => Promise<void>;
-  }>("T3ComposerEditor");
+  }>("StegoComposerEditor");
 
 export function writeComposerContextClipboard(
   text: string,

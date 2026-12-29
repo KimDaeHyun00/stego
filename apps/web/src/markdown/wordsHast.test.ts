@@ -3,6 +3,7 @@ import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
 import {
   escapeAsterisksOutsideMath,
+  markdownMathRanges,
   markdownReferenceDefinitions,
   wordsHast,
   type WordsHastOptions,
@@ -307,5 +308,25 @@ describe("wordsHast", () => {
     );
     expect(html).not.toMatch(/onload|javascript|position|<a |<script/);
     expect(html).toContain('aria-label="y"');
+  });
+});
+
+describe("markdownMathRanges", () => {
+  const formulas = (text: string) =>
+    markdownMathRanges(text).map(({ start, end }) => text.slice(start, end));
+
+  it.each([
+    ["inline and display", "한글 😀 $x^2$ then\n\n$$\ny = 1\n$$", ["$x^2$", "$$\ny = 1\n$$"]],
+    ["TeX delimiters", "\\(a\\) and \\[b\\]", ["\\(a\\)", "\\[b\\]"]],
+    ["a math fence", "é\n\n```math\nx\n```", ["```math\nx\n```"]],
+    ["a formula across a hard break", "$a\\\nb$", ["$a\\\nb$"]],
+    ["shell variables that pair up", 'cp "$SRC" "$DEST"', ['$SRC" "$']],
+    ["formulas beside raw HTML", "<b>é</b> $x$", ["$x$"]],
+    ["one dollar per line", "echo $A\necho $B", []],
+    ["dollars in code", "`$a$` and\n\n```sh\n$b$\n```", []],
+    ["a written svg", '<svg data-sourcepos="0-3"></svg> $5', []],
+    ["code after an unfinished svg tag", "$5 <svg \n\n```\ncode\n```", []],
+  ])("finds %s", (_name, text, expected) => {
+    expect(formulas(text)).toEqual(expected);
   });
 });
