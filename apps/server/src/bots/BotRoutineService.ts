@@ -317,7 +317,6 @@ const make = Effect.gen(function* () {
         botId: routine.botId,
         prompt: routine.instruction,
         kind: "task",
-        routineId: routine.id,
       });
       return { routine } satisfies BotRoutineMutationResult;
     },
