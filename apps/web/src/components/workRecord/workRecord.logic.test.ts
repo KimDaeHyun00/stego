@@ -68,6 +68,9 @@ it("names work from the result or progress even when a note is absent or echoes 
   });
   expect(workTitle(task)).toBe("사이드바의 버튼 간격 수정");
   expect(workSubtitle(task, workTitle(task))).toBe("테스트도 통과했습니다.");
+  const answered = { ...task, summary: "네, 맞습니다! 버튼 간격은 8px입니다. 그대로 두었습니다." };
+  expect(workTitle(answered)).toBe("버튼 간격은 8px입니다.");
+  expect(workSubtitle(answered, workTitle(answered))).toBe("네, 맞습니다! 그대로 두었습니다.");
   expect(workTitle({ ...task, note: note({ title: request, summary: "", steps: [] }) })).toBe(
     "사이드바의 버튼 간격 수정",
   );
@@ -78,7 +81,16 @@ it("names work from the result or progress even when a note is absent or echoes 
       steps: [{ id: "1", text: "버튼 간격 조정", status: "running" }],
     }),
   ).toBe("버튼 간격 조정");
-  expect(workTitle({ ...task, state: "queued", summary: null })).toBe("화면 UI 수정");
+  const waiting: WorkLogItem = { ...task, state: "needs_you", summary: null };
+  expect(workTitle(waiting)).toBe("화면 UI 수정");
+  expect(workTitle({ ...waiting, instruction: "여백을 정리해줘\n기준은 8px" })).toBe("여백을 정리");
+  // A request can be a name already. A conversation has a better one, unless that is only a bot's.
+  const named = { ...waiting, instruction: "설정 화면 여백 점검\n기준은 8px" };
+  const source = { ...named.source, title: "Ada" };
+  expect(workTitle({ ...named, source })).toBe("Ada");
+  expect(workTitle({ ...named, source: { ...source, surface: "bot" } })).toBe(
+    "설정 화면 여백 점검",
+  );
 });
 
 it("puts what goes on first and the rest under its day and conversation", () => {

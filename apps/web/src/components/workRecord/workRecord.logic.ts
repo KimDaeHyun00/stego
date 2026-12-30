@@ -67,6 +67,11 @@ export const WORK_LINK_KIND_LABELS: Record<WorkLinkKind, string | Msg> = {
   page: msg({ context: "kind of a link the user shared" })`Web page`,
 };
 
+const SENTENCE_END = /(?<=[.!?。])\s+/u;
+/** Many an answer opens by only agreeing, or by saying that it is over. */
+const SAYS_NOTHING =
+  /^(?:(?:네|예|아니요|아니오|맞습니다|맞아요|그렇습니다|알겠습니다|완료했습니다|완료|처리했습니다|yes|no|right|done|ok)[.!, ]*)+$/iu;
+
 function actionTitle(sentence: string): string {
   return sentence
     .replace(
@@ -78,8 +83,9 @@ function actionTitle(sentence: string): string {
 
 /** A note may still be pending, unavailable, or simply echo the request. */
 export function workTitle(item: WorkLogItem): string | null {
-  const { instruction, note, state } = item;
-  const request = compactBotPreviewText(collapseHarnessPrompt(instruction));
+  const { note, source, state } = item;
+  const instruction = collapseHarnessPrompt(item.instruction);
+  const request = compactBotPreviewText(instruction);
   const title = compactBotPreviewText(note?.title);
   if (title && title !== request) return title;
 
@@ -89,11 +95,8 @@ export function workTitle(item: WorkLogItem): string | null {
 
   const result = state === "done" ? compactBotPreviewText(workOutcome(item)) : null;
   const sentence = result
-    ?.split(/(?<=[.!?。])\s+/u)
-    .find(
-      (part) =>
-        part !== request && !/^(?:네|완료|완료했습니다|처리했습니다|done|ok)[.! ]*$/iu.test(part),
-    );
+    ?.split(SENTENCE_END)
+    .find((part) => part !== request && !SAYS_NOTHING.test(part));
   const action = sentence && actionTitle(sentence);
   if (action && action !== sentence) return action;
 
@@ -108,14 +111,20 @@ export function workTitle(item: WorkLogItem): string | null {
   if (!request) return null;
 
   // Without execution evidence, name the goal without claiming it was achieved.
-  const goal = request
+  const line = instruction
+    .split(/\r?\n/)
+    .find((words) => /\p{L}/u.test(words) && !/^\s*https?:\/\/\S+\s*$/iu.test(words));
+  const opening = compactBotPreviewText(line) ?? request;
+  const goal = opening
     .replace(/^(?:(?:음|응|그래|그럼|일단|지금|우리|좀|이제|그러니까|그러니깐)[, ]+)+/u, "")
     .replace(/(?:이렇게\s*해서|이런\s*식으로|좀)\s*(?=\S+해)/gu, "")
     .replace(/해\s*(?:줘|주세요|주라|줄래|달라고)(?:요)?[.!? ]*$/u, "")
     .replace(/^(?:please\s+|(?:could|can) you (?:please )?)/iu, "")
     .trim();
-  if (goal && goal !== request) return goal;
-  const subject = compactBotPreviewText(item.source.title);
+  if (goal && goal !== opening) return goal;
+  // A bot's conversation has the bot's name, which says nothing about the work.
+  if (source.surface === "bot") return opening;
+  const subject = compactBotPreviewText(source.title);
   return subject !== request ? subject : null;
 }
 
@@ -125,8 +134,9 @@ export function workSubtitle(item: WorkLogItem, title: string | null): string | 
   if (item.state !== "done" || !outcome || !title) return outcome;
   const text = compactBotPreviewText(outcome);
   if (!text) return null;
-  const [first, ...rest] = text.split(/(?<=[.!?。])\s+/u);
-  return first && actionTitle(first) === title ? rest.join(" ") || null : outcome;
+  const sentences = text.split(SENTENCE_END);
+  const others = sentences.filter((sentence) => actionTitle(sentence) !== title);
+  return others.length === sentences.length ? outcome : others.join(" ") || null;
 }
 
 /** What came of it in a sentence. A failure and a question to the user keep their own words. */
