@@ -636,11 +636,24 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     "packages/issue-tracker-linear",
     "packages/source-control-github",
   ].filter((dir) => files.some((file) => file.startsWith(`${dir}/`)));
-  // CI's Lint job checks the GT catalogs, which gt generates from these apps and the
-  // packages they depend on.
-  const runI18n = ["@stego-dev/desktop", "@stego-dev/mobile", "@stego-dev/web"].some((app) =>
+  // CI's Lint job checks the GT catalogs, which gt generates from each of these apps and the
+  // packages it depends on.
+  const i18n = ["@stego-dev/desktop", "@stego-dev/mobile", "@stego-dev/web"].filter((app) =>
     affected.includes(app),
   );
+  const checkI18n = (app: string) =>
+    vp(["run", "--filter", app, "i18n:generate", "--check"]).pipe(
+      Effect.map((result) =>
+        result.ok
+          ? result
+          : {
+              ok: false,
+              output:
+                `${result.output}\nRun \`vp run i18n:generate\` in the app, ` +
+                "then translate any new keys in every locale catalog.",
+            },
+      ),
+    );
   const filters = (names: ReadonlyArray<string>) => names.flatMap((name) => ["--filter", name]);
   const typecheckWorkers = Math.min(concurrency, affected.length);
   const compilerFiles = compilerApps.reduce((count, app) => count + app.names.length, 0);
@@ -657,7 +670,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ...graphql.map((dir) =>
       command(`graphql (${dir})`, ["run", "--filter", `./${dir}`, "generate", "--check"]),
     ),
-    ...(runI18n ? [command("i18n", ["run", "i18n:check"])] : []),
+    ...i18n.map((app) => ({ name: `i18n (${app})`, run: checkI18n(app) })),
     ...(affected.length > 0
       ? [
           {
