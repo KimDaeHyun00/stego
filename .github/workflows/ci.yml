@@ -748,7 +748,7 @@ jobs:
         run: cargo test --locked --manifest-path apps/desktop-tauri/src-tauri/Cargo.toml
 
       - name: Save compiled crates
-        if: github.event_name == 'push' && steps.crates.outputs.cache-hit != 'true'
+        if: steps.crates.outputs.cache-hit != 'true' # temporary: also from this pull request
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *tauri_crates
@@ -804,7 +804,7 @@ jobs:
           cargo test --locked --manifest-path crates/Cargo.toml
 
       - name: Save compiled crates
-        if: github.event_name == 'push' && steps.crates.outputs.cache-hit != 'true'
+        if: steps.crates.outputs.cache-hit != 'true' # temporary: also from this pull request
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *rust_crates
