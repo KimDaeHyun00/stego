@@ -1,0 +1,55 @@
+name: Lint with image and store (temporary)
+on:
+  pull_request:
+    paths: [.github/workflows/tmp-lint-bench.yml]
+permissions:
+  contents: read
+jobs:
+  pair:
+    name: ${{ matrix.first }} first ${{ matrix.round }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [image, store]
+        round: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - name: Write the measuring script
+        shell: bash
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cat > "$RUNNER_TEMP/measure.sh" <<'SH'
+          findmnt -n node_modules/.pnpm > /dev/null && V=image || V=store
+          t() { local s c; s=$(date +%s%N); "${@:2}" > /dev/null 2>&1; c=$?; echo "RESULT $1st $V $2x $((($(date +%s%N) - s) / 1000000)) exit $c" | sed "s/ $2x / $L /"; }
+          L=electron; t "$1" vp run --filter @stego-dev/desktop ensure:electron
+          L=knip; t "$1" vp run knip:check
+          L=i18n; t "$1" vp run i18n:check
+          L=check; t "$1" vp check
+          L=typecheck; t "$1" vpr typecheck
+          free -m | sed -n 2p
+          SH
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          packages-image: ${{ matrix.first == 'image' && 'mount' || '' }}
+          save-pnpm-store: "false"
+      - run: bash "$RUNNER_TEMP/measure.sh" 1
+      - name: Remove the first installation
+        shell: bash
+        run: |
+          sudo umount node_modules/.pnpm "$RUNNER_TEMP/packages-layers/image" 2> /dev/null || true
+          sudo rm -rf "$RUNNER_TEMP/packages-layers" /dev/shm/packages-image
+          cp -r .github/workflows/tmp-lint-bench.yml "$RUNNER_TEMP/"; git clean -ffdxq; git status --short | head -3
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          packages-image: ${{ matrix.first == 'image' && '' || 'mount' }}
+          save-pnpm-store: "false"
+      - run: bash "$RUNNER_TEMP/measure.sh" 2
