@@ -52,8 +52,8 @@ Some addresses are left out on purpose: those in code blocks, those on your own 
 
 Your [text generation model](./text-generation.md) writes the short titles, outcomes, and steps, and what a link is and why you shared it. For that, Stego sends it your requests and what the agent answered, or your words beside a link. It opens no page.
 
-- It writes only while the work record is open: once for each entry, and again when the work went on. The first time can take a minute, and you see your own words until then.
-- When the model cannot be reached, the list keeps your own words and what the agent said last.
+- It writes only while the work record is open: once for each entry, and again when the work went on. The first time can take a minute.
+- Until a short title is available, the list uses the current step, reported result or completed steps. With no execution details it uses the goal or conversation name. Open the entry to read the original request.
 
 ## Deleted conversations
 

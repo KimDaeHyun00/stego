@@ -9,6 +9,7 @@ import {
   workOutcome,
   workOverview,
   workSteps,
+  workSubtitle,
   workTitle,
 } from "./workRecord.logic";
 
@@ -40,7 +41,7 @@ const headingOf = (requestedAt: string) => requestedAt.slice(0, 10);
 
 it("reads an entry from its note, and from the conversation itself where that says more", () => {
   const own = item("\n고쳐줘\n자세한 조건", "2026-03-02", "done", { summary: "Done." });
-  expect([workTitle(own), workOutcome(own), workSteps(own)]).toEqual(["고쳐줘", "Done.", []]);
+  expect([workTitle(own), workOutcome(own), workSteps(own)]).toEqual([null, "Done.", []]);
 
   const noted = { ...own, note: note() };
   expect([workTitle(noted), workOutcome(noted)]).toEqual([
@@ -58,6 +59,26 @@ it("reads an entry from its note, and from the conversation itself where that sa
   };
   expect(workOutcome(failed)).toBe("Out of memory.");
   expect(workSteps(failed)).toMatchObject([{ text: "Build", status: "pending" }]);
+});
+
+it("names work from the result or progress even when a note is absent or echoes the chat", () => {
+  const request = "지금 화면 UI 이렇게 해서 수정해줘";
+  const task = item(request, "2026-03-02", "done", {
+    summary: "사이드바의 버튼 간격을 수정했습니다. 테스트도 통과했습니다.",
+  });
+  expect(workTitle(task)).toBe("사이드바의 버튼 간격 수정");
+  expect(workSubtitle(task, workTitle(task))).toBe("테스트도 통과했습니다.");
+  expect(workTitle({ ...task, note: note({ title: request, summary: "", steps: [] }) })).toBe(
+    "사이드바의 버튼 간격 수정",
+  );
+  expect(
+    workTitle({
+      ...task,
+      state: "working",
+      steps: [{ id: "1", text: "버튼 간격 조정", status: "running" }],
+    }),
+  ).toBe("버튼 간격 조정");
+  expect(workTitle({ ...task, state: "queued", summary: null })).toBe("화면 UI 수정");
 });
 
 it("puts what goes on first and the rest under its day and conversation", () => {

@@ -107,7 +107,7 @@ export function WorkDetail({
             id={titleId}
             className="text-lg/6.5 font-semibold text-balance wrap-anywhere text-foreground"
           >
-            {workTitle(item) ?? gt`Files without a message`}
+            {workTitle(item) ?? (item.instruction.trim() ? gt`Tasks` : gt`Files without a message`)}
           </h2>
           {outcome === null ? null : (
             <p className="text-sm/6 wrap-anywhere text-foreground/85">{outcome}</p>
