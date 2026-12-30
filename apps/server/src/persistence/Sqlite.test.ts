@@ -34,6 +34,29 @@ vi.mock("node:worker_threads", async (importOriginal) => {
   return { ...actual, Worker: RecordedWorker };
 });
 
+it.effect(
+  "starts each memory database at the migration head without the previous user's writes",
+  () =>
+    Effect.gen(function* () {
+      const inFreshDatabase = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const head = yield* sql<{
+          readonly id: number;
+        }>`SELECT MAX(migration_id) AS id FROM effect_sql_migrations`;
+        assert.equal(head[0]?.id, migrationManifest.at(-1)?.[0]);
+        // The copy holds no connection settings; only the set-up can put this one back.
+        const settings = yield* sql<{ readonly temp_store: number }>`PRAGMA temp_store`;
+        assert.equal(settings[0]?.temp_store, 2);
+
+        // A reused connection or a copy taken at teardown would fail the next CREATE.
+        yield* sql`CREATE TABLE private_to_this_scope (id INTEGER PRIMARY KEY)`;
+      }).pipe(Effect.provide(SqlitePersistence.layerMemory));
+
+      yield* inFreshDatabase;
+      yield* inFreshDatabase;
+    }),
+);
+
 it.effect("upgrades an existing database on a read-write worker connection", () => {
   const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-sqlite-upgrade-"));
   const dbPath = NodePath.join(tempDir, "state.sqlite");

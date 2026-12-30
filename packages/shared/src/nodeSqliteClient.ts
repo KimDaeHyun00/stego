@@ -1087,6 +1087,7 @@ const startCheckpointWorker = Effect.fnUntraced(function* (options: {
 
 const make = Effect.fn("makeWithDatabase")(function* (
   options: SqliteClientConfig,
+  onOpen?: (db: NodeSqlite.DatabaseSync) => void,
 ): Effect.fn.Return<Client.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> {
   yield* checkNodeSqliteCompat();
 
@@ -1116,6 +1117,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
           }),
       }).pipe(Effect.orDie),
     );
+    onOpen?.(db);
     const statementReaderCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
     const hasRows = (statement: NodeSqlite.StatementSync): boolean => {
       const cached = statementReaderCache.get(statement);
@@ -1782,3 +1784,39 @@ const make = Effect.fn("makeWithDatabase")(function* (
 
 export const layer = (config: SqliteClientConfig): Layer.Layer<Client.SqlClient, SqlError> =>
   Layer.effect(Client.SqlClient, make(config)).pipe(Layer.provide(Reactivity.layer));
+
+// Node ships these methods ahead of the SQLite types used by this package.
+type SnapshotDatabase = NodeSqlite.DatabaseSync & {
+  serialize(): Uint8Array;
+  deserialize(data: Uint8Array): void;
+};
+const supportsSnapshots = (db: NodeSqlite.DatabaseSync): db is SnapshotDatabase =>
+  "serialize" in db &&
+  typeof db.serialize === "function" &&
+  "deserialize" in db &&
+  typeof db.deserialize === "function";
+
+/**
+ * A private in-memory database for each scope. The first one keeps a copy of what `setup` made
+ * and later ones start from it. `setup` runs on every connection, so it must be safe to repeat.
+ */
+export const layerMemory = <E, R>(setup: Layer.Layer<never, E, R>) => {
+  let image: Uint8Array | undefined;
+  return Layer.suspend(() => {
+    let fresh: SnapshotDatabase | undefined;
+    const open = make({ filename: ":memory:" }, (db) => {
+      if (!supportsSnapshots(db)) return;
+      if (image) db.deserialize(image);
+      else fresh = db;
+    });
+    const client = Layer.effect(Client.SqlClient, open).pipe(Layer.provide(Reactivity.layer));
+    // Pragmas belong to the connection, so a restored database needs `setup` too.
+    return Layer.provideMerge(setup, client).pipe(
+      Layer.tap(() =>
+        Effect.sync(() => {
+          if (fresh) image ??= fresh.serialize();
+        }),
+      ),
+    );
+  });
+};
