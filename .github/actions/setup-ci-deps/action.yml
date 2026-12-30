@@ -107,12 +107,13 @@ runs:
     # On GitHub's runners tar needs ~22s to unpack the store's 200,000 files and pnpm ~11s to
     # link them, however few of them the job reads. An image of node_modules/.pnpm is a single
     # file to write and mounts at once. `vp install` still checks it against the lockfile.
+    # It stays in memory: mounting a file on disk first waits until all of it is written there.
     - name: Restore packages image
       id: image
       if: inputs.install == 'true' && inputs.packages-image != ''
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.temp }}/packages-image
+        path: /dev/shm/packages-image
         key: packages-${{ steps.pnpm_store.outputs.namespace }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
         lookup-only: ${{ inputs.packages-image == 'save' }}
 
@@ -122,7 +123,7 @@ runs:
       if: inputs.packages-image == 'mount' && steps.image.outputs.cache-hit == 'true'
       shell: bash
       run: |
-        image="$RUNNER_TEMP/packages-image"
+        image=/dev/shm/packages-image
         layers="$RUNNER_TEMP/packages-layers"
         mkdir -p node_modules/.pnpm "$layers"/{image,writes,work}
         if sudo mount -o loop,ro "$image/pnpm.squashfs" "$layers/image" &&
@@ -201,7 +202,7 @@ runs:
       continue-on-error: true
       shell: bash
       run: |
-        image="$RUNNER_TEMP/packages-image"
+        image=/dev/shm/packages-image
         mkdir -p "$image"
         mksquashfs node_modules/.pnpm "$image/pnpm.squashfs" -comp zstd -Xcompression-level 9 -no-progress
         # Only folders git ignores: some fixtures commit files under a node_modules.
@@ -212,7 +213,7 @@ runs:
       if: steps.new_image.outcome == 'success'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ runner.temp }}/packages-image
+        path: /dev/shm/packages-image
         key: ${{ steps.image.outputs.cache-primary-key }}
 
     - name: Enable shared task cache
