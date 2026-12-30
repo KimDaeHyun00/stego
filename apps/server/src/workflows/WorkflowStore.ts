@@ -734,7 +734,13 @@ export const make = Effect.gen(function* () {
     >`
       SELECT p.seq, p.pool, p.size, p.run_id, p.name, p.state, r.status = 'paused' AS paused
       FROM workflow_pool_places p JOIN workflow_runs r ON r.run_id = p.run_id
-      WHERE p.state != 'away' ORDER BY p.seq
+      WHERE p.state != 'away'
+        -- A run just resumed is given nothing it queued for before it asks for what it gave up:
+        -- holding one place more, it could wait forever for room for the rest.
+        AND (p.state != 'queued' OR NOT EXISTS (
+          SELECT 1 FROM workflow_pool_places own WHERE own.run_id = p.run_id AND own.state = 'away'
+        ))
+      ORDER BY p.seq
     `;
     /** Per pool, how many places are held and the smallest limit among them. */
     const inside = new Map<string, { n: number; limit: number }>();

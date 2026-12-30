@@ -1,5 +1,4 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +21,7 @@ import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_Wo
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
 import * as MilestoneHub from "../milestones/MilestoneHub.ts";
+import { layerDatabaseFile } from "../testUtils/databaseFile.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 
 const sender = { answeredBy: "t3 CLI", answeredAt: "2026-01-01T00:00:00.000Z" };
@@ -37,7 +37,7 @@ const withStore = <A, E>(
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflow-store-" });
-    const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
+    const database = layerDatabaseFile(path.join(directory, "state.sqlite"));
     const migrated = Layer.effectDiscard(
       Effect.andThen(WorkflowsMigration, WorkflowSkippedRunsMigration).pipe(
         Effect.andThen(WorkflowRunIndexesMigration),
@@ -858,6 +858,24 @@ it.effect("a run waiting to come back is given no new place it queued for either
       assert.deepStrictEqual(yield* leave("y", "second"), []);
       assert.deepStrictEqual(yield* leave("y", "first"), ["a/first", "a/second"]);
       assert.deepStrictEqual(yield* held, ["a/first", "a/second"]);
+    }),
+  ),
+);
+
+it.effect("a run just resumed is given what it gave up before a place it queued for", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      const { ask, pause, resume, held } = yield* pools(["a"]);
+      assert.isTrue(yield* ask("a", "x", 2));
+      assert.isTrue(yield* ask("a", "y", 2));
+      assert.isFalse(yield* ask("a", "z", 2));
+      yield* pause("a");
+      yield* store.runUnpaused("a");
+      // A sweep hands places out before `a` asks for its own back.
+      assert.deepStrictEqual(yield* store.placesGiven, []);
+      assert.deepStrictEqual(yield* resume("a"), ["a/x", "a/y"]);
+      assert.deepStrictEqual(yield* held, ["a/x", "a/y"]);
     }),
   ),
 );
