@@ -746,7 +746,8 @@ jobs:
         uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
         with:
           node-version-file: package.json
-          cache: true
+          # Its 398 packages install from npm sooner than a saved store downloads and unpacks.
+          cache: false
           run-install: |
             args:
               - --filter=@stego-dev/scripts...
