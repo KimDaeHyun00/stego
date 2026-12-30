@@ -5374,6 +5374,87 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("lists and counts the same changes whether the index is small or large", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const pathService = yield* Path.Path;
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        let fullDiffs = 0;
+        const spawner = ChildProcessSpawner.make((command) => {
+          const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+          if (args.includes("diff-index") && args.at(-1) === "--") fullDiffs += 1;
+          return delegate.spawn(command);
+        });
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        );
+        const four = (name: string) => [1, 2, 3, 4].map((line) => `${name} ${line}\n`).join("");
+
+        for (const isLarge of [false, true]) {
+          const cwd = yield* makeTmpDir();
+          const remove = (name: string) => fileSystem.remove(pathService.join(cwd, name));
+          const read = Effect.map(
+            driver.statusDetailsLocal(cwd, { includeBranchChanges: true }),
+            ({ workingTree, branchChanges }) => ({ files: workingTree.files, branchChanges }),
+          );
+          yield* initRepoWithCommit(cwd);
+          yield* git(cwd, ["branch", "-M", "main"]);
+          for (const name of ["edited", "moved", "deleted", "unlisted", "한글 [1]", "twin"]) {
+            yield* writeTextFile(cwd, `${name}.txt`, four(name));
+          }
+          yield* writeTextFile(cwd, "dropped.txt", four("twin"));
+          yield* git(cwd, ["add", "."]);
+          if (isLarge) {
+            // Long names fill the index like some 25,000 files would, without one on disk.
+            const blob = yield* git(cwd, ["rev-parse", "HEAD:README.md"]);
+            const names = Array.from({ length: 10_000 }, (_, i) => `absent/${"n".repeat(240)}${i}`);
+            const entries = names.map((name) => `100644 ${blob}\t${name}\n`).join("");
+            yield* gitWithStdin(cwd, ["update-index", "--index-info"], entries);
+            const skipWorktree = ["update-index", "--skip-worktree", "--stdin"];
+            yield* gitWithStdin(cwd, skipWorktree, names.join("\n"));
+          }
+          yield* git(cwd, ["commit", "--quiet", "-m", "base"]);
+
+          yield* git(cwd, ["checkout", "-b", "feature/changes"]);
+          yield* writeTextFile(cwd, "README.md", "# test\ncommitted\n");
+          yield* writeTextFile(cwd, "edited.txt", `${four("edited")}committed\n`);
+          yield* git(cwd, ["commit", "-am", "commit edits"]);
+          yield* writeTextFile(cwd, "edited.txt", `${four("edited")}committed\nand more\n`);
+          yield* writeTextFile(cwd, "한글 [1].txt", `${four("한글 [1]")}more\n`);
+          yield* git(cwd, ["mv", "moved.txt", "renamed.txt"]);
+          yield* git(cwd, ["rm", "--cached", "unlisted.txt"]);
+          yield* remove("deleted.txt");
+          fullDiffs = 0;
+          assert.deepStrictEqual(yield* read, {
+            files: [
+              { path: "한글 [1].txt", insertions: 1, deletions: 0 },
+              { path: "deleted.txt", insertions: 0, deletions: 4 },
+              { path: "edited.txt", insertions: 1, deletions: 0 },
+              { path: "moved.txt", insertions: 0, deletions: 0 },
+              { path: "renamed.txt", insertions: 0, deletions: 0 },
+              { path: "unlisted.txt", insertions: 0, deletions: 4 },
+            ],
+            branchChanges: { baseRef: "main", insertions: 4, deletions: 8 },
+          });
+          assert.strictEqual(fullDiffs, isLarge ? 0 : 1);
+
+          // During this conflict status leaves out twin.txt, taking it for dropped.txt's old name.
+          yield* git(cwd, ["checkout", "-f", "-b", "feature/theirs", "main"]);
+          yield* writeTextFile(cwd, "dropped.txt", `${four("twin")}theirs\n`);
+          yield* git(cwd, ["commit", "-am", "edit dropped"]);
+          yield* git(cwd, ["checkout", "-b", "feature/mine", "main"]);
+          yield* git(cwd, ["rm", "dropped.txt"]);
+          yield* git(cwd, ["commit", "-m", "drop"]);
+          yield* Effect.exit(git(cwd, ["merge", "feature/theirs"]));
+          yield* remove("twin.txt");
+          assert.deepStrictEqual(yield* read, {
+            files: [{ path: "dropped.txt", insertions: 1, deletions: 0 }],
+            branchChanges: { baseRef: "main", insertions: 1, deletions: 4 },
+          });
+        }
+      }),
+    );
+
     it.effect(
       "counts many untracked files exactly while collapsing their directory in status",
       () =>
