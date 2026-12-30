@@ -26,7 +26,7 @@ jobs:
         run: |
           sudo sed -i -e 's|http://|https://|g' -e 's/^Components: .*/Components: main universe/' \
             /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
-          ls -l /var/lib/man-db/auto-update; dpkg -l needrestart | tail -1; dpkg -s pkg-config xvfb | grep -E "^(Package|Version)"
+          ls -l /var/lib/man-db/ || true; dpkg -l needrestart | tail -1 || true; dpkg -s pkg-config xvfb | grep -E "^(Package|Version)" || true
           s=$(date +%s%N); sudo apt-get update -qq -o Acquire::Languages=none -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false
           echo "RESULT $KIND update $((($(date +%s%N) - s) / 1000000)) ms"
           case "$KIND" in
@@ -35,7 +35,6 @@ jobs:
           esac
           run=(sudo apt-get install -y)
           if [[ "$KIND" == *fast ]]; then
-            sudo rm -f /var/lib/man-db/auto-update
             run=(sudo NEEDRESTART_SUSPEND=1 apt-get install -y --no-install-recommends --no-upgrade)
           fi
           s=$(date +%s%N)
@@ -46,41 +45,3 @@ jobs:
           awk 'NR == 1 { a = $1 } /Unpacking/ && !u { u = $1 } /Setting up/ && !g { g = $1 } /Processing triggers/ && !r { r = $1 } END { printf "PHASES until unpack %.1f, unpack %.1f, set up %.1f, triggers and rest %.1f\n", u - a, g - u, r - g, $1 - r }' "$RUNNER_TEMP/apt.log"
           grep -hE "newly installed|Fetched" "$RUNNER_TEMP/apt.log"
           pkg-config --cflags --libs libsecret-1 | head -c 200 || true
-  rust:
-    name: Rust ${{ matrix.round }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        round: [1, 2]
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
-            .github
-            native
-            crates
-      - id: rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
-        with:
-          toolchain: stable
-          components: rustfmt
-      - name: Bench
-        shell: bash
-        run: |
-          set +e
-          echo "KEY ${{ steps.rust.outputs.cachekey }}"; T="$RUNNER_TEMP"
-          t() { local s c; s=$(date +%s%N); "${@:2}" > "$T/out.log" 2>&1; c=$?; echo "RESULT $1 $((($(date +%s%N) - s) / 1000000)) ms exit $c, compiled $(grep -c Compiling "$T/out.log"), passed $(grep -oE "[0-9]+ passed" "$T/out.log" | awk '{ n += $1 } END { print n }')"; }
-          tests() { for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do cargo test --locked --manifest-path "native/$crate/Cargo.toml" || return 1; done; cargo test --locked --manifest-path crates/Cargo.toml; }
-          clean() { rm -rf native/*/target crates/target ~/.cargo/registry; }
-          export -f tests
-          t default bash -c tests; du -sm native/*/target crates/target ~/.cargo/registry | sed 's/^/SIZE /'
-          clean; export CARGO_PROFILE_DEV_DEBUG=0
-          t nodebug bash -c tests; du -sm native/*/target crates/target ~/.cargo/registry ~/.cargo/registry/cache | sed 's/^/SIZE /'; grep -E "Finished" "$T/out.log"
-          t pack bash -c "tar -cf - native/*/target crates/target -C ~/.cargo registry/index registry/cache | zstd -T0 -3 -o '$T/cache.tzst'"; ls -l "$T/cache.tzst" | awk '{print "SIZE packed", $5 / 1e6, "MB"}'
-          clean
-          t unpack bash -c "zstd -dc '$T/cache.tzst' | tar -xf - --exclude='registry/*' && zstd -dc '$T/cache.tzst' | tar -xf - -C ~/.cargo registry"
-          t restored bash -c tests; grep Compiling "$T/out.log"
-          # A checkout gives every source file a new time.
-          sleep 1; git ls-files native crates | xargs touch; t new_checkout bash -c tests; grep Compiling "$T/out.log"
