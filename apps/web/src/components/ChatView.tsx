@@ -1983,6 +1983,7 @@ export default function ChatView(props: ChatViewProps) {
               : revisionedQuery(
                   gitStatusAtom,
                   workspaceMutationId === null ? undefined : gitStatusRevision,
+                  { subscription: true },
                 ),
           )
         : NO_CHAT_GIT_STATUS_ATOM,
