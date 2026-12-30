@@ -862,6 +862,24 @@ it.effect("a run waiting to come back is given no new place it queued for either
   ),
 );
 
+it.effect("a run just resumed is given what it gave up before a place it queued for", () =>
+  withStore(
+    Effect.gen(function* () {
+      const store = yield* WorkflowStore.WorkflowStore;
+      const { ask, pause, resume, held } = yield* pools(["a"]);
+      assert.isTrue(yield* ask("a", "x", 2));
+      assert.isTrue(yield* ask("a", "y", 2));
+      assert.isFalse(yield* ask("a", "z", 2));
+      yield* pause("a");
+      yield* store.runUnpaused("a");
+      // A sweep hands places out before `a` asks for its own back.
+      assert.deepStrictEqual(yield* store.placesGiven, []);
+      assert.deepStrictEqual(yield* resume("a"), ["a/x", "a/y"]);
+      assert.deepStrictEqual(yield* held, ["a/x", "a/y"]);
+    }),
+  ),
+);
+
 it.effect("a pool lets in no more than the smallest limit of those inside it", () =>
   withStore(
     Effect.gen(function* () {
