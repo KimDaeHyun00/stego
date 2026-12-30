@@ -33,6 +33,7 @@ jobs:
       test_web: ${{ steps.detect.outputs.test_web }}
       test_server: ${{ steps.detect.outputs.test_server }}
       rust: ${{ steps.detect.outputs.rust }}
+      tauri: ${{ steps.detect.outputs.tauri }}
       release_smoke: ${{ steps.detect.outputs.release_smoke }}
       mobile_native: ${{ steps.detect.outputs.mobile_native }}
     steps:
@@ -169,7 +170,7 @@ jobs:
             sudo apt-get update -o Acquire::Languages=none \
               -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
               -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
-              sudo apt-get install -y libsecret-1-dev pkg-config xvfb libwebkit2gtk-4.1-dev
+              sudo apt-get install -y libsecret-1-dev pkg-config xvfb
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -292,8 +293,8 @@ jobs:
           cat "$RUNNER_TEMP/typecheck.log"
           exit "$(cat "$RUNNER_TEMP/typecheck-status")"
 
-  # Everything except `stego` (apps/server) and the web app, which has its own job
-  # below. `--parallel` drops the package dependency ordering that `vp run`
+  # Everything except `stego` (apps/server), the web app and the Tauri app, which have
+  # their own jobs below. `--parallel` drops the package dependency ordering that `vp run`
   # applies by default: these `test` tasks declare no `dependsOn` and resolve
   # workspace deps from source, so ordering only bought us idle runners between
   # dependency layers. The concurrency limit stays at the default 4 so peak load
@@ -337,7 +338,7 @@ jobs:
             sudo apt-get update -o Acquire::Languages=none \
               -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
               -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
-              sudo apt-get install -y libsecret-1-dev pkg-config libwebkit2gtk-4.1-dev
+              sudo apt-get install -y libsecret-1-dev pkg-config
             echo "$?" > "$RUNNER_TEMP/apt-status"
           ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
 
@@ -387,7 +388,7 @@ jobs:
           STEGO_CLIENT_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/client-wire-benchmark.json
         run: |
           set -o pipefail
-          filters=(--filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web')
+          filters=(--filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web' --filter '!@stego-dev/desktop-tauri')
           if [[ -n "$TEST_PACKAGES" ]]; then
             filters=()
             for package in $TEST_PACKAGES; do filters+=(--filter "$package"); done
@@ -696,6 +697,63 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # Only this app needs WebKit's development libraries and compiles Tauri's 262 crates. In the
+  # Test job that took longer than every other package's tests, so it decided when they finished.
+  tauri:
+    name: Tauri
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tauri != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            .github/actions
+            apps/desktop-tauri
+
+      - uses: ./.github/actions/setup-apt-mirrors
+
+      - name: Install WebKit development libraries
+        timeout-minutes: 5
+        run: |
+          sudo sed -i -e 's|http://|https://|g' -e 's/^Components: .*/Components: main universe/' \
+            /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -o Acquire::Languages=none \
+            -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+            -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false
+          sudo apt-get install -y libwebkit2gtk-4.1-dev
+
+      - name: Resolve Rust version
+        id: rust
+        run: echo "version=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+
+      # Cargo recompiles whatever no longer matches, this app included: a checkout is always
+      # newer than the files saved here. Only main saves, and pull requests read its entry.
+      - name: Restore compiled crates
+        id: crates
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &tauri_crates |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            apps/desktop-tauri/src-tauri/target
+          key: tauri-crates-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('apps/desktop-tauri/src-tauri/Cargo.lock') }}
+
+      - name: Test
+        run: cargo test --locked --manifest-path apps/desktop-tauri/src-tauri/Cargo.toml
+
+      - name: Save compiled crates
+        if: github.event_name == 'push' && steps.crates.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *tauri_crates
+          key: ${{ steps.crates.outputs.cache-primary-key }}
+
   # Split out of Check and Test: both paid ~7-9s to install a Rust toolchain
   # for checks that take under 3s, on the critical path of every PR.
   rust:
@@ -820,6 +878,7 @@ jobs:
         test,
         test_web,
         test_server,
+        tauri,
         rust,
         mobile_native_static_analysis,
         release_smoke,
