@@ -68,14 +68,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+      # For a sparse checkout, actions/checkout asks for the 11,000 files one by one, and GitHub
+      # needs 8-17s to pack them. Whole folders take a third of that, and leaving out .repos halves
+      # the download. Depth 2 brings the base commit that the server shards diff against.
+      - &checkout
+        name: Checkout
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+        run: |
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          # Without a limit, a stalled fetch holds the job until its own timeout.
+          fetch() { timeout -k 5 60 git fetch -q --no-tags --no-auto-maintenance "$@"; }
+          commits() { fetch --filter=blob:none --depth=2 origin "$GITHUB_SHA"; }
+          commits || { sleep 5 && commits; } || { sleep 10 && commits; }
+          # The checkout below fetches any file this leaves missing.
+          git ls-tree "$GITHUB_SHA" | awk '$4 != ".repos" { print $3 }' |
+            fetch --refetch --no-filter --no-write-fetch-head --stdin origin || true
+          git sparse-checkout set --no-cone --stdin <<< "$SPARSE_PATTERNS"
+          git -c checkout.workers=0 checkout -q --detach "$GITHUB_SHA"
 
       - name: Reject repository-owned PR assets
         run: |
@@ -132,14 +150,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - *checkout
 
       - uses: ./.github/actions/setup-apt-mirrors
         if: needs.changes.outputs.build != 'false'
@@ -307,14 +318,7 @@ jobs:
             contains(format(' {0} ', needs.changes.outputs.test_packages), ' @stego-dev/client-runtime '))
             && '["Test", "Test Packages", "Test Mobile"]' || '["Test"]') }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - *checkout
 
       - uses: ./.github/actions/setup-apt-mirrors
         if: matrix.suite == 'Test'
@@ -452,14 +456,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - *checkout
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
@@ -517,16 +514,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      # Depth 2 brings the base commit the change is diffed against.
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          fetch-depth: 2
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - *checkout
 
       - name: Detect affected jobs
         id: changes
@@ -717,14 +705,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - *checkout
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
@@ -786,14 +767,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
-            /*
-            !/.repos/
-            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
+      - *checkout
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
