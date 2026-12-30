@@ -966,13 +966,22 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
           .readDirectory(root.directory)
           .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
 
-    for (const entry of [...entries].sort()) {
-      const skillPath = singleSkill
-        ? path.join(root.directory, "SKILL.md")
-        : path.join(root.directory, entry, "SKILL.md");
-      const contents = yield* fileSystem
-        .readFileString(skillPath)
-        .pipe(Effect.orElseSucceed(() => undefined));
+    // Each message waits for this, and Windows takes 5-10ms to open a file not read lately.
+    const files = yield* Effect.forEach(
+      [...entries].sort(),
+      (entry) => {
+        const skillPath = singleSkill
+          ? path.join(root.directory, "SKILL.md")
+          : path.join(root.directory, entry, "SKILL.md");
+        return fileSystem.readFileString(skillPath).pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.map((contents) => ({ entry, skillPath, contents })),
+        );
+      },
+      { concurrency: 16 },
+    );
+
+    for (const { entry, skillPath, contents } of files) {
       if (contents === undefined) {
         continue;
       }
