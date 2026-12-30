@@ -233,6 +233,9 @@ Motion says that something is at work, arrived, or went somewhere. It is never d
 - Loops animate `translate`, `scale`, `rotate` or `opacity`, so they stay on the compositor. Put them
   under an element with `ref={observeVisibleAnimation}` and take `animation-play-state` from
   `--visible-animation-state`: they stop off screen, in a hidden tab and with reduced motion.
+- Small marks move in steps of 50ms or a multiple of it, `BEAT_MS` in `visibleAnimation.ts`, which lines
+  them up. Everything that moves then changes in the same frame, 20 times a second however much of it
+  is on screen. A step of another length has the screen drawn again for that mark alone.
 - Lists do not animate height. [`useListMotion`](../../apps/web/src/hooks/useListMotion.ts) and
   [`useGridMotion`](../../apps/web/src/hooks/useGridMotion.ts) move rows and cards to their new place.
 - What was there when a screen opened does not animate in. `enableMotionAfterPaint` marks the point

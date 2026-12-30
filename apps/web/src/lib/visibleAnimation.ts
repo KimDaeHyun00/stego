@@ -3,9 +3,36 @@ interface ObservedAnimation {
   intersecting: boolean;
 }
 
+/**
+ * Loops that move in steps take each step on this beat, so all that are on screen move in the same
+ * frame. On times of their own, every one of them would have the screen drawn again for itself.
+ */
+const BEAT_MS = 50;
+
 const animations = new Map<Element, ObservedAnimation>();
+const offBeat = new Set<Element>();
 let observer: IntersectionObserver | null = null;
 let reducedMotion: MediaQueryList | null = null;
+
+/** Moves the loops in an element that just began to play onto the beat, by 25ms at most. */
+export function joinBeat(element: Element | null) {
+  if (element === null) return;
+  if (offBeat.size === 0) requestAnimationFrame(alignLoops);
+  offBeat.add(element);
+}
+
+function alignLoops() {
+  const now = Number(document.timeline.currentTime);
+  for (const element of offBeat) {
+    for (const loop of element.getAnimations({ subtree: true })) {
+      if (loop.playState !== "running" || loop.effect?.getTiming().iterations !== Infinity)
+        continue;
+      const began = now - Number(loop.currentTime);
+      loop.startTime = Math.round(began / BEAT_MS) * BEAT_MS;
+    }
+  }
+  offBeat.clear();
+}
 
 function updateAnimation(animation: ObservedAnimation) {
   const running =
@@ -15,6 +42,7 @@ function updateAnimation(animation: ObservedAnimation) {
     "--visible-animation-will-change",
     running ? "transform" : "auto",
   );
+  if (running) joinBeat(animation.element);
 }
 
 function updateAnimations() {
