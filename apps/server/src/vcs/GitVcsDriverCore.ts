@@ -143,6 +143,12 @@ const REVIEW_FILE_FINGERPRINT_MAX_BYTES = 128 * 1024;
 const REVIEW_FILE_FINGERPRINT_TOTAL_BYTES = 1024 * 1024;
 const REVIEW_FILE_FINGERPRINT_READ_CHUNK_BYTES = 32 * 1024;
 const ZERO_GIT_OID_PATTERN = /^0+$/;
+const GIT_OID_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+// Git checks every file against every pathspec, and Windows limits the command line.
+const LIMITED_DIFF_MAX_PATHS = 128;
+const LIMITED_DIFF_MAX_LENGTH = 8_000;
+// Up to about 20,000 files, checking them all takes less time than starting Git once more.
+const SMALL_INDEX_MAX_BYTES = 3 * 1024 * 1024;
 // Git's ident clean step (convert.c ident_to_git): `$Id:` up to the next `$` on the same line.
 const GIT_IDENT_KEYWORD = /\$Id:[^$\n]*\$/g;
 const REVIEW_BRANCH_COMMIT_LIMIT = 100;
@@ -197,6 +203,11 @@ const LIST_REFS_REFRESH_FAILURE_COOLDOWN = Duration.seconds(30);
 const STATUS_DEFAULT_BRANCH_CACHE_TTL = Duration.minutes(5);
 const STATUS_ORIGIN_EXISTS_CACHE_TTL = Duration.minutes(5);
 const BASE_BRANCH_CACHE_TTL = Duration.minutes(5);
+const COMMITTED_CHANGES_CACHE_CAPACITY = 256;
+const COMMITTED_CHANGES_CACHE_TTL = Duration.minutes(5);
+// Status works without this count, so one that failed is rarely tried again.
+const COMMITTED_CHANGES_FAILURE_CACHE_TTL = Duration.minutes(30);
+const COMMITTED_CHANGES_TIMEOUT_MS = 10_000;
 const STATUS_UPSTREAM_REFRESH_ENV = Object.freeze({
   GCM_INTERACTIVE: "never",
   GIT_ASKPASS: "",
@@ -255,6 +266,12 @@ class BaseBranchCacheKey extends Data.Class<{
   allowRemoteOfCurrent: boolean;
 }> {}
 
+class CommittedChangesCacheKey extends Data.Class<{
+  cwd: string;
+  from: string;
+  to: string;
+}> {}
+
 class GitRefsSnapshotCacheKey extends Data.Class<{
   gitCommonDir: string;
   epoch: number;
@@ -270,6 +287,25 @@ interface GitRepositoryPaths {
   readonly worktreeRoot: string | null;
   readonly indexPath: string | null;
   readonly isAtRepositoryRoot: boolean | undefined;
+}
+
+interface CheckedOutHead {
+  readonly branch: string | null;
+  readonly oid: string | null;
+}
+
+/** What a branch's own commits changed; `paths` is null when there are too many to name. */
+interface CommittedChanges {
+  readonly insertions: number;
+  readonly deletions: number;
+  readonly paths: ReadonlyArray<string> | null;
+}
+
+/** Where a branch left its base; `committed` is null when only a diff of every file can tell. */
+interface BranchStart {
+  readonly baseRef: string | null;
+  readonly mergeBase: string;
+  readonly committed: CommittedChanges | null;
 }
 
 interface GitRefsSnapshot {
@@ -519,6 +555,13 @@ function commitPathspecs(filePaths: readonly string[], fromStdin: boolean) {
         stdin: `${pathspecs.join("\0")}\0`,
       }
     : { args: ["--", ...pathspecs], stdin: undefined };
+}
+
+/** Pathspecs that limit a diff to `paths`, or null when it is better to read every file. */
+function limitedDiffPathspecs(paths: ReadonlyArray<string>): ReadonlyArray<string> | null {
+  if (paths.length > LIMITED_DIFF_MAX_PATHS) return null;
+  const length = paths.reduce((total, file) => total + file.length + 16, 0);
+  return length < LIMITED_DIFF_MAX_LENGTH ? paths.map((file) => `:(top,literal)${file}`) : null;
 }
 
 function* gitPathParents(file: string) {
@@ -4241,64 +4284,87 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           isMissingGitCwdError(error) ? Effect.succeed(null) : Effect.fail(error),
       }),
     );
+    const worktreeRoot = repositoryPaths.worktreeRoot;
+    const indexFile = indexPath ? path.resolve(cwd, indexPath) : null;
+    const gitDir = indexFile === null ? null : path.dirname(indexFile);
+    // Status prints HEAD only when it is done, so meanwhile the branch is looked up from a guess.
+    const guessedHead =
+      options?.includeBranchChanges && gitDir !== null
+        ? yield* readCheckedOutHead(gitDir, repositoryPaths.gitCommonDir)
+        : null;
+    const isSmall =
+      indexFile === null ||
+      (yield* fileSystem.stat(indexFile).pipe(
+        Effect.map((index) => Number(index.size) < SMALL_INDEX_MAX_BYTES),
+        Effect.orElseSucceed(() => true),
+      ));
     // Porcelain diff rewrites indexes despite GIT_OPTIONAL_LOCKS=0; plumbing with -M preserves rename detection.
-    const readNumstat = (ref: string) =>
-      executeGitWithStableDiagnostics(
-        "GitVcsDriver.statusDetails.numstat",
-        cwd,
-        [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "diff-index", "-M", "--numstat", "-z", ref, "--"],
-        { allowNonZeroExit: true, maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
-      );
-    // diff-index does not read status output, so both spawn together; a non-repository discards it.
-    const [statusResult, numstatResult, [hasPrimaryRemote, defaultBranch]] = yield* Effect.all(
-      [
-        readStatus,
-        readNumstat("HEAD").pipe(
-          Effect.filterOrElse(
-            (result) => result.exitCode === 0 || !isUnbornHeadStderr(result.stderr),
-            () => Effect.flatMap(readEmptyTreeHash(cwd), readNumstat),
-          ),
-          Effect.flatMap((result) => {
-            if (result.exitCode === 0) {
-              return Effect.succeed(parseReviewNumstatWithMeta(result.stdout).files);
-            }
-            return Effect.fail(
-              new GitCommandError({
-                ...gitCommandContext({
-                  operation: "GitVcsDriver.statusDetails.numstat",
-                  cwd,
-                  args: ["diff-index", "-M", "--numstat", "-z", "HEAD", "--"],
-                }),
-                detail: "git diff-index HEAD --numstat failed.",
-                exitCode: result.exitCode,
-                stdoutLength: result.stdout.length,
-                stderrLength: result.stderr.length,
-              }),
-            );
-          }),
-          Effect.result,
+    const readNumstat = (ref: string, paths: ReadonlyArray<string> | null) =>
+      readLimitedNumstat(paths, (pathspecs) =>
+        executeGitWithStableDiagnostics(
+          "GitVcsDriver.statusDetails.numstat",
+          cwd,
+          [
+            ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
+            "diff-index",
+            "-M",
+            "--numstat",
+            "-z",
+            ref,
+            "--",
+            ...pathspecs,
+          ],
+          { allowNonZeroExit: true, maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
         ),
-        (statusCacheKey
-          ? Cache.get(primaryRemoteExistsCache, statusCacheKey)
-          : listRemoteNames(cwd).pipe(Effect.map((remoteNames) => remoteNames.length > 0))
-        ).pipe(
-          Effect.orElseSucceed(() => false),
-          Effect.flatMap((hasRemote) =>
-            (hasRemote
-              ? statusCacheKey
-                ? Cache.get(defaultBranchCache, statusCacheKey)
-                : resolvePrimaryDefaultBranchName(cwd)
-              : Effect.succeed(null)
-            ).pipe(
-              Effect.orElseSucceed(() => null),
-              Effect.map((defaultBranch) => [hasRemote, defaultBranch] as const),
+      ).pipe(
+        Effect.filterOrFail(
+          (result) => result.exitCode === 0,
+          (result) =>
+            new GitCommandError({
+              ...gitCommandContext({
+                operation: "GitVcsDriver.statusDetails.numstat",
+                cwd,
+                args: ["diff-index", "-M", "--numstat", "-z", "HEAD", "--"],
+              }),
+              detail: "git diff-index HEAD --numstat failed.",
+              exitCode: result.exitCode,
+              stdoutLength: result.stdout.length,
+              stderrLength: result.stderr.length,
+            }),
+        ),
+        Effect.map((result) => parseReviewNumstatWithMeta(result.stdout).files),
+      );
+    const [statusResult, guessedStart, guessedNumstat, [hasPrimaryRemote, defaultBranch]] =
+      yield* Effect.all(
+        [
+          readStatus,
+          guessedHead === null
+            ? Effect.succeed(null)
+            : readBranchStart(worktreeRoot, guessedHead, gitDir).pipe(Effect.result),
+          isSmall
+            ? readNumstat(guessedHead?.oid ?? "HEAD", null).pipe(Effect.result)
+            : Effect.succeed(null),
+          (statusCacheKey
+            ? Cache.get(primaryRemoteExistsCache, statusCacheKey)
+            : listRemoteNames(cwd).pipe(Effect.map((remoteNames) => remoteNames.length > 0))
+          ).pipe(
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((hasRemote) =>
+              (hasRemote
+                ? statusCacheKey
+                  ? Cache.get(defaultBranchCache, statusCacheKey)
+                  : resolvePrimaryDefaultBranchName(cwd)
+                : Effect.succeed(null)
+              ).pipe(
+                Effect.orElseSucceed(() => null),
+                Effect.map((defaultBranch) => [hasRemote, defaultBranch] as const),
+              ),
             ),
           ),
-        ),
-        indexPath ? saveIndexRefresh(cwd, path.resolve(cwd, indexPath)) : Effect.void,
-      ],
-      { concurrency: "unbounded" },
-    );
+          indexFile === null ? Effect.void : saveIndexRefresh(cwd, indexFile),
+        ],
+        { concurrency: "unbounded" },
+      );
     if (statusResult === null) {
       return NON_REPOSITORY_STATUS_DETAILS;
     }
@@ -4320,7 +4386,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
 
-    const numstatEntries = yield* Effect.fromResult(numstatResult);
     const statusStdout = statusResult.stdout;
 
     let refName: string | null = null;
@@ -4335,7 +4400,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     let aheadOfDefaultCount = 0;
     let hasWorkingTreeChanges = false;
     const changedFilesWithoutNumstat = new Set<string>();
+    const trackedPaths: string[] = [];
     const untrackedRoots: string[] = [];
+    let hasConflicts = false;
 
     const statusRecords = statusStdout.split("\0");
     for (let index = 0; index < statusRecords.length; index++) {
@@ -4370,16 +4437,21 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       }
       if (line.length > 0 && !line.startsWith("#")) {
         hasWorkingTreeChanges = true;
+        if (line.startsWith("u ")) hasConflicts = true;
         const pathValue = parsePorcelainPath(line);
         if (pathValue) {
           changedFilesWithoutNumstat.add(pathValue);
-          if (line.startsWith("? ")) untrackedRoots.push(pathValue);
+          // `git rm --cached` lists a file as both.
+          (line.startsWith("? ") ? untrackedRoots : trackedPaths).push(pathValue);
         }
         // A rename record is followed by its original path as a separate record. Listing it
         // keeps the deletion selectable when committing only some files.
         if (line.startsWith("2 ")) {
           const originalPath = statusRecords[++index];
-          if (originalPath) changedFilesWithoutNumstat.add(originalPath);
+          if (originalPath) {
+            changedFilesWithoutNumstat.add(originalPath);
+            trackedPaths.push(originalPath);
+          }
         }
       }
     }
@@ -4392,17 +4464,49 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         (defaultBranch === null && (refName === "main" || refName === "master")));
     const needsFallbackAhead = includeDivergence && !upstreamRef && refName !== null;
     const needsAheadOfDefault = includeDivergence && refName !== null && !isDefaultBranch;
-    const [baseAheadCount, branchChanges] = yield* Effect.all(
+    // Status has checked every file, so later diffs read only those it listed. Not during a conflict,
+    // when it leaves out a deleted file that looks like the conflicted file's old name, nor in a
+    // sparse checkout, whose index can fold away the folder of a file that is named.
+    const readsEveryFile =
+      hasConflicts ||
+      gitDir === null ||
+      (yield* fileSystem
+        .exists(path.join(gitDir, "info", "sparse-checkout"))
+        .pipe(Effect.orElseSucceed(() => true)));
+    const changedPaths = readsEveryFile ? null : trackedPaths;
+    const isGuessRight =
+      guessedHead === null || (guessedHead.branch === refName && guessedHead.oid === headOid);
+    const [numstatEntries, baseAheadCount, branchTotals] = yield* Effect.all(
       [
+        guessedNumstat !== null && isGuessRight && !isUnbornHead
+          ? Effect.fromResult(guessedNumstat)
+          : changedPaths?.length === 0
+            ? Effect.succeed([])
+            : Effect.flatMap(
+                isUnbornHead ? readEmptyTreeHash(cwd) : Effect.succeed(headOid ?? "HEAD"),
+                (ref) => readNumstat(ref, changedPaths),
+              ),
         refName !== null && (needsFallbackAhead || needsAheadOfDefault)
           ? computeAheadCountAgainstBase(cwd, refName).pipe(Effect.orElseSucceed(() => 0))
           : Effect.succeed(0),
         options?.includeBranchChanges
-          ? readBranchChangeTotals(repositoryPaths?.worktreeRoot ?? cwd, refName, {
-              untrackedRoots,
-              headOid,
-              ...(indexPath ? { indexPath } : {}),
-            }).pipe(Effect.orElseSucceed(() => undefined))
+          ? (guessedStart !== null && isGuessRight
+              ? Effect.fromResult(guessedStart)
+              : readBranchStart(worktreeRoot, { branch: refName, oid: headOid }, gitDir)
+            ).pipe(
+              Effect.flatMap((start) =>
+                readBranchChangeTotals(worktreeRoot, start, {
+                  changedPaths,
+                  attributesChanged: [...changedFilesWithoutNumstat].some((file) =>
+                    file.endsWith(".gitattributes"),
+                  ),
+                  untrackedRoots,
+                  headOid,
+                  ...(indexPath ? { indexPath } : {}),
+                }),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            )
           : Effect.undefined,
       ],
       { concurrency: "unbounded" },
@@ -4451,7 +4555,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         insertions,
         deletions,
       },
-      ...(branchChanges ? { branchChanges } : {}),
+      ...(branchTotals
+        ? {
+            branchChanges: {
+              baseRef: branchTotals.baseRef,
+              insertions: branchTotals.counts?.insertions ?? insertions,
+              deletions: branchTotals.counts?.deletions ?? deletions,
+            },
+          }
+        : {}),
       hasUpstream: upstreamRef !== null,
       aheadCount,
       behindCount,
@@ -6086,6 +6198,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     cwd: string,
     branch: string | null,
     explicitBaseRef?: string,
+    head = "HEAD",
   ) {
     const base =
       explicitBaseRef !== undefined
@@ -6103,19 +6216,19 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           : null;
     if (base === null) return { baseRef: null, mergeBase: "HEAD" };
     const { baseRef, comparisonRef } = base;
-    const args = ["merge-base", "--end-of-options", comparisonRef, "HEAD"];
+    const args = ["merge-base", "--end-of-options", comparisonRef, head];
     const result = yield* executeGit("GitVcsDriver.resolveReviewMergeBase", cwd, args, {
       allowNonZeroExit: true,
     });
     const mergeBase = result.stdout.trim();
     if (result.exitCode !== 0 || mergeBase.length === 0) {
-      const head = yield* executeGit(
+      const headResult = yield* executeGit(
         "GitVcsDriver.resolveReviewMergeBase.head",
         cwd,
-        ["rev-parse", "--verify", "--quiet", "HEAD"],
+        ["rev-parse", "--verify", "--quiet", head],
         { allowNonZeroExit: true },
       );
-      if (explicitBaseRef === undefined && head.exitCode !== 0) {
+      if (explicitBaseRef === undefined && headResult.exitCode !== 0) {
         return { baseRef: null, mergeBase: "HEAD" };
       }
       return yield* new GitCommandError({
@@ -6127,23 +6240,161 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     return { baseRef, mergeBase };
   });
 
+  // The checked-out branch and commit from Git's own files, without starting Git. Null when they
+  // don't show both, such as for a new repository or reftable.
+  const readCheckedOutHead = Effect.fnUntraced(
+    function* (gitDir: string, gitCommonDir: string) {
+      const head = trimAsciiWhitespace(yield* fileSystem.readFileString(path.join(gitDir, "HEAD")));
+      if (GIT_OID_PATTERN.test(head)) return { branch: null, oid: head };
+      const ref = head.startsWith("ref: ") ? head.slice("ref: ".length) : "";
+      const branch = branchNameFromHeadRef(ref);
+      if (branch === null) return null;
+      const oid = yield* fileSystem.readFileString(path.join(gitCommonDir, ref)).pipe(
+        Effect.map(trimAsciiWhitespace),
+        Effect.catch(() =>
+          fileSystem.readFileString(path.join(gitCommonDir, "packed-refs")).pipe(
+            Effect.map((refs) => {
+              const end = refs.indexOf(` ${ref}\n`);
+              return end < 0 ? "" : refs.slice(refs.lastIndexOf("\n", end) + 1, end);
+            }),
+          ),
+        ),
+      );
+      return GIT_OID_PATTERN.test(oid) ? { branch, oid } : null;
+    },
+    Effect.orElseSucceed((): CheckedOutHead | null => null),
+  );
+
+  const isHeadOnBranch = (gitDir: string | null, branch: string) =>
+    gitDir === null
+      ? Effect.succeed(false)
+      : fileSystem.readFileString(path.join(gitDir, "HEAD")).pipe(
+          Effect.map((head) => trimAsciiWhitespace(head) === `ref: refs/heads/${branch}`),
+          Effect.orElseSucceed(() => false),
+        );
+
+  // Two commits always differ in the same way, so repeated reads count a branch's commits once.
+  const committedChangesCache = yield* Cache.makeWith(
+    (key: CommittedChangesCacheKey) =>
+      runGitStdoutWithOptions(
+        "GitVcsDriver.readCommittedChanges",
+        key.cwd,
+        ["diff-tree", "-r", "-M", "--numstat", "-z", key.from, key.to],
+        {
+          timeoutMs: COMMITTED_CHANGES_TIMEOUT_MS,
+          maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
+          // A partial clone fetches missing files in the working-tree diff, which backs off.
+          env: { GIT_NO_LAZY_FETCH: "1" },
+        },
+      ).pipe(
+        Effect.map((stdout): CommittedChanges | null => {
+          let insertions = 0;
+          let deletions = 0;
+          const paths: string[] = [];
+          for (const file of parseReviewNumstatWithMeta(stdout).files) {
+            insertions += file.additions;
+            deletions += file.deletions;
+            if (file.previousPath !== null) paths.push(file.previousPath);
+            paths.push(file.path);
+          }
+          return {
+            insertions,
+            deletions,
+            paths: paths.length > LIMITED_DIFF_MAX_PATHS ? null : paths,
+          };
+        }),
+        Effect.orElseSucceed(() => null),
+      ),
+    {
+      capacity: COMMITTED_CHANGES_CACHE_CAPACITY,
+      timeToLive: Exit.match({
+        onSuccess: (changes) =>
+          changes === null ? COMMITTED_CHANGES_FAILURE_CACHE_TTL : COMMITTED_CHANGES_CACHE_TTL,
+        onFailure: () => Duration.zero,
+      }),
+    },
+  );
+
+  const readBranchStart = Effect.fn("readBranchStart")(function* (
+    cwd: string,
+    { branch, oid }: CheckedOutHead,
+    gitDir: string | null,
+  ) {
+    // Nothing is committed yet, so there is no base.
+    if (oid === null) {
+      return { baseRef: null, mergeBase: "HEAD", committed: null } satisfies BranchStart;
+    }
+    const resolved = yield* resolveReviewMergeBase(cwd, branch, undefined, oid);
+    // A rename moves the branch, then HEAD and then the base config, so the base was guessed only
+    // if both have moved.
+    const { baseRef, mergeBase } =
+      branch === null ||
+      (yield* isHeadOnBranch(gitDir, branch)) ||
+      (yield* branchExists(cwd, branch))
+        ? resolved
+        : { baseRef: null, mergeBase: "HEAD" };
+    if (mergeBase === "HEAD" || mergeBase === oid) {
+      const committed = { insertions: 0, deletions: 0, paths: [] };
+      return { baseRef, mergeBase: oid, committed } satisfies BranchStart;
+    }
+    const committed = yield* Cache.get(
+      committedChangesCache,
+      new CommittedChangesCacheKey({ cwd, from: mergeBase, to: oid }),
+    );
+    return { baseRef, mergeBase, committed } satisfies BranchStart;
+  });
+
+  // Diffs `paths` instead of every tracked file when `read` can name them all.
+  const readLimitedNumstat = Effect.fnUntraced(function* (
+    paths: ReadonlyArray<string> | null,
+    read: (
+      pathspecs: ReadonlyArray<string>,
+    ) => Effect.Effect<GitVcsDriver.ExecuteGitResult, GitCommandError>,
+  ) {
+    const pathspecs = paths === null ? null : limitedDiffPathspecs(paths);
+    if (paths === null || pathspecs === null) return yield* read([]);
+    const result = yield* read(pathspecs);
+    // A name decoded from another encoding, or with a backslash on Windows, may find nothing.
+    const uncertain = paths.filter((file) => !/^[ -[\]-~]*$/.test(file) && !file.endsWith("/"));
+    if (uncertain.length === 0) return result;
+    const found = new Set(
+      parseReviewNumstatWithMeta(result.stdout).files.flatMap((file) => [
+        file.path,
+        file.previousPath,
+      ]),
+    );
+    return uncertain.every((file) => found.has(file)) ? result : yield* read([]);
+  });
+
+  /** Lines changed since `start`, or null counts when they are the working tree's own. */
   const readBranchChangeTotals = Effect.fn("readBranchChangeTotals")(function* (
     cwd: string,
-    branch: string | null,
-    options?: {
+    { baseRef, mergeBase, committed }: BranchStart,
+    options: {
+      /** Tracked files that differ from HEAD, or null when they are not all known. */
+      readonly changedPaths: ReadonlyArray<string> | null;
+      readonly attributesChanged: boolean;
       readonly untrackedRoots: ReadonlyArray<string>;
       readonly headOid: string | null;
       readonly indexPath?: string;
     },
   ) {
-    const resolved = yield* resolveReviewMergeBase(cwd, branch);
-    // A rename after `git status` read HEAD moves the base config away, so the base was guessed.
-    const { baseRef, mergeBase } =
-      branch === null || (yield* branchExists(cwd, branch))
-        ? resolved
-        : { baseRef: null, mergeBase: "HEAD" };
+    const roots = options.untrackedRoots;
+    // Attributes decide what counts as text, so counts made under uncommitted ones don't last.
+    if (options.attributesChanged) {
+      yield* Cache.invalidate(
+        committedChangesCache,
+        new CommittedChangesCacheKey({ cwd, from: mergeBase, to: options.headOid ?? "HEAD" }),
+      );
+    }
+    if (roots.length === 0) {
+      if (mergeBase === (options.headOid ?? "HEAD")) return { baseRef, counts: null };
+      if (options.changedPaths?.length === 0 && committed !== null) {
+        return { baseRef, counts: committed };
+      }
+    }
     // A moved HEAD or merge base skips the backoff and diffs again.
-    const diffKey = options?.headOid ? `${options.headOid}\0${mergeBase}` : null;
+    const diffKey = options.headOid ? `${options.headOid}\0${mergeBase}` : null;
     const diffFailure = branchTotalsDiffFailures.get(cwd);
     if (
       diffFailure !== undefined &&
@@ -6157,12 +6408,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         detail: diffFailure.detail,
       });
     }
-    const roots = options?.untrackedRoots ?? [];
-    // Bound pathspec matching work and stay below Windows' command-line limit.
-    const pathspecs =
-      roots.length <= 128 && roots.reduce((length, root) => length + root.length + 16, 0) < 8_000
-        ? roots.map((root) => `:(top,literal)${root}`)
-        : [];
     // Changed untracked roots skip the backoff and scan again.
     const rootsKey = roots.join("\0");
     const remembered = untrackedTotalsFailures.get(cwd);
@@ -6184,10 +6429,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ? { env: undefined, omitted: false }
         : yield* prepareUntrackedReviewIndexOrReason(
             cwd,
-            pathspecs,
+            limitedDiffPathspecs(roots) ?? [],
             undefined,
             false,
-            options?.indexPath,
+            options.indexPath,
             WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
           );
     if ("unavailable" in untracked) {
@@ -6213,19 +6458,35 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       });
     }
     untrackedTotalsFailures.delete(cwd);
-    const readNumstat = (ref: string) =>
+    const readNumstat = (ref: string, pathspecs: ReadonlyArray<string> = []) =>
       executeGit(
         "GitVcsDriver.readBranchChangeTotals",
         cwd,
         // Plumbing: porcelain diff refreshes and rewrites the real index, taking index.lock.
-        [...WORKSPACE_GIT_HARDENED_CONFIG_ARGS, "diff-index", "-M", "--numstat", "-z", ref, "--"],
+        [
+          ...WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
+          "diff-index",
+          "-M",
+          "--numstat",
+          "-z",
+          ref,
+          "--",
+          ...pathspecs,
+        ],
         {
           allowNonZeroExit: true,
           maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
           env: untracked.env,
         },
       );
-    let result = yield* readNumstat(mergeBase).pipe(
+    // A rename needs both of its paths, so the diff covers every path either side changed.
+    const paths =
+      committed?.paths && options.changedPaths
+        ? [...new Set([...committed.paths, ...options.changedPaths, ...roots])]
+        : null;
+    let result = yield* readLimitedNumstat(paths, (pathspecs) =>
+      readNumstat(mergeBase, pathspecs),
+    ).pipe(
       Effect.tapError((error) =>
         Effect.gen(function* () {
           if (diffKey === null) return;
@@ -6268,7 +6529,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       insertions += file.additions;
       deletions += file.deletions;
     }
-    return { baseRef, insertions, deletions };
+    return { baseRef, counts: { insertions, deletions } };
   }, Effect.scoped);
 
   const reviewCommitError = (cwd: string, detail: string) =>
