@@ -15,6 +15,8 @@ export default defineConfig({
           // Vitest reads and rewrites these caches while running otherwise unchanged tests.
           input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vitest-cache/**"],
           output: [],
+          // Vite+ withholds GITHUB_* from cached tasks; Vitest needs these for CI annotations and the job summary.
+          untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
         },
       },
     },
