@@ -251,9 +251,8 @@ jobs:
           if-no-files-found: ignore
 
       # Browser tests run source modules; this boots the production chunk graph. The
-      # desktop build above already produced apps/web/dist, and the client waits about
-      # 15s for a session that never comes, so this runs here instead of in Test Web,
-      # which gates the whole run. Chromium comes from the cache Test Web shares.
+      # desktop build above already produced apps/web/dist, so this runs here instead of
+      # in Test Web, which gates the whole run. Chromium comes from the cache Test Web shares.
       - name: Resolve Playwright version
         id: playwright_version
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.test_web != 'false' }}
