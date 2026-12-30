@@ -1,0 +1,81 @@
+name: Web test caches on one machine (temporary)
+on:
+  push:
+    branches: [ci/measure-web-cache]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: ${{ matrix.suite }} ${{ matrix.order }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: web1, order: "both none modules none both" }
+          - { suite: web1, order: "none both none modules both" }
+          - { suite: web2, order: "both none modules none both" }
+          - { suite: web2, order: "none both none modules both" }
+          - { suite: mobile, order: "modules none modules none" }
+          - { suite: mobile, order: "none modules none modules" }
+          - { suite: packages, order: "modules none modules none" }
+          - { suite: rest, order: "modules none modules none" }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          packages-image: mount
+          save-pnpm-store: "false"
+      - name: Chromium
+        if: startsWith(matrix.suite, 'web')
+        run: |
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium > /dev/null
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          if ldd "$browser" | grep '=> not found'; then node apps/web/node_modules/playwright/cli.js install-deps chromium > /dev/null; fi
+      - name: Libraries and Electron for the desktop tests
+        if: matrix.suite == 'rest'
+        run: |
+          (sudo apt-get update -qq && sudo apt-get install -y -qq libsecret-1-dev pkg-config) > /dev/null 2>&1
+          vp run --filter @stego-dev/desktop ensure:electron > /dev/null 2>&1
+      - name: Measure
+        env:
+          SUITE: ${{ matrix.suite }}
+          ORDER: ${{ matrix.order }}
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          keep="$RUNNER_TEMP/keep"; mkdir -p "$keep"
+          suite() {
+            case "$SUITE" in
+              web*) (cd apps/web && vp test run --passWithNoTests --project unit --project browser --shard "${SUITE#web}/2") ;;
+              mobile) (cd apps/mobile && vp test run --project unit --project react) ;;
+              packages) vp run --no-cache --parallel --concurrency-limit 4 --filter './packages/**' test ;;
+              rest) vp run --no-cache --parallel --concurrency-limit 4 --filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web' --filter '!@stego-dev/desktop-tauri' --filter '!./packages/**' --filter '!@stego-dev/mobile' test ;;
+            esac
+          }
+          stores() { find . -path ./node_modules/.pnpm -prune -o -type d \( -path '*/node_modules/.vite' -o -path '*/node_modules/.vitest-cache' \) -print -prune 2> /dev/null; }
+          one() {
+            rm -rf node_modules/.vitest-cache; find . -path ./node_modules/.pnpm -prune -o -type d -path '*/node_modules/.vite/vitest' -print -prune | xargs -r rm -rf
+            case "$1" in modules | both) cp -a "$keep/modules" node_modules/.vitest-cache ;; esac
+            case "$1" in both) test -d "$keep/deps" && mkdir -p apps/web/node_modules/.vite && cp -a "$keep/deps" apps/web/node_modules/.vite/vitest ;; esac
+            sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+            local s code; s=$(date +%s%N); suite > "$RUNNER_TEMP/out.txt" 2>&1; code=$?
+            echo "RESULT $SUITE $2 $1 $((($(date +%s%N) - s) / 1000000)) exit $code"
+            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" | grep -E "^ *(Duration|Test Files)|FAIL" | sed 's/^ */    /' | sort | uniq -c | sort -rn | head -40
+          }
+          set +e
+          one none 0
+          stores; du -sm $(stores)
+          cp -a node_modules/.vitest-cache "$keep/modules"
+          if test -d apps/web/node_modules/.vite/vitest; then cp -a apps/web/node_modules/.vite/vitest "$keep/deps"; du -sm "$keep/deps"; find "$keep/deps" -maxdepth 3 | head; fi
+          s=$(date +%s%N); tar -C "$keep" -cf - modules | zstd -q -T0 > "$RUNNER_TEMP/m.zst"; echo "RESULT-SIZE modules $(stat -c %s "$RUNNER_TEMP/m.zst") bytes packed in $((($(date +%s%N) - s) / 1000000)) ms, files $(find "$keep/modules" -type f | wc -l)"
+          mkdir -p "$RUNNER_TEMP/un"; s=$(date +%s%N); zstd -dqc "$RUNNER_TEMP/m.zst" | tar -C "$RUNNER_TEMP/un" -xf -; echo "RESULT-SIZE unpacked in $((($(date +%s%N) - s) / 1000000)) ms"
+          if test -d "$keep/deps"; then tar -C "$keep" -cf - deps | zstd -q -T0 | wc -c | sed 's/^/RESULT-SIZE deps bytes /'; fi
+          n=1; for v in $ORDER; do one "$v" "$n"; n=$((n + 1)); done
+          true
