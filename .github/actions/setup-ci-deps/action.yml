@@ -17,6 +17,12 @@ inputs:
     description: Set to "false" when a concurrent job with the same install args saves the pnpm store
     required: false
     default: "true"
+  packages-image:
+    description: >-
+      "mount" uses the saved image of the installed packages when there is one, instead of the pnpm
+      store. "save" installs from the store and saves the image when there is none. Linux only.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -98,6 +104,37 @@ runs:
           echo "namespace=filtered-$(printf '%s' "$INSTALL_ARGS" | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
         fi
 
+    # On GitHub's runners tar needs ~22s to unpack the store's 200,000 files and pnpm ~11s to
+    # link them, however few of them the job reads. An image of node_modules/.pnpm is a single
+    # file to write and mounts at once. `vp install` still checks it against the lockfile.
+    # It stays in memory: mounting a file on disk first waits until all of it is written there.
+    - name: Restore packages image
+      id: image
+      if: inputs.install == 'true' && inputs.packages-image != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /dev/shm/packages-image
+        key: packages-${{ steps.pnpm_store.outputs.namespace }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+        lookup-only: ${{ inputs.packages-image == 'save' }}
+
+    # Writes, such as Electron's download, go to a layer above the read-only image.
+    - name: Mount packages image
+      id: packages
+      if: inputs.packages-image == 'mount' && steps.image.outputs.cache-hit == 'true'
+      shell: bash
+      run: |
+        image=/dev/shm/packages-image
+        layers="$RUNNER_TEMP/packages-layers"
+        mkdir -p node_modules/.pnpm "$layers"/{image,writes,work}
+        if sudo mount -o loop,ro "$image/pnpm.squashfs" "$layers/image" &&
+          sudo mount -t overlay packages node_modules/.pnpm \
+            -o "lowerdir=$layers/image,upperdir=$layers/writes,workdir=$layers/work" &&
+          tar -xf "$image/links.tar"; then
+          echo "mounted=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning::Could not mount the packages image. Installing from the pnpm store."
+        fi
+
     # Filtered installs prefer the current full store, which holds every package,
     # over an older store of their own.
     # The pnpm store stays a cache tarball on the runner's own disk. A store on a
@@ -106,7 +143,7 @@ runs:
     # against 9s plus an 11s restore.
     - name: Restore pnpm store
       id: pnpm_cache
-      if: inputs.install == 'true'
+      if: inputs.install == 'true' && steps.packages.outputs.mounted != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.pnpm_store.outputs.path }}
@@ -148,7 +185,7 @@ runs:
     # compress the store for nothing; all but one pass save-pnpm-store: false.
     - name: Save pnpm store
       if: >-
-        inputs.install == 'true' && inputs.save-pnpm-store == 'true' &&
+        inputs.install == 'true' && inputs.save-pnpm-store == 'true' && steps.packages.outputs.mounted != 'true' &&
         (github.event_name != 'pull_request' || github.base_ref == github.event.repository.default_branch) &&
         steps.pnpm_cache.outputs.cache-hit != 'true' &&
         (steps.pnpm_store.outputs.namespace == 'full' ||
@@ -157,6 +194,27 @@ runs:
       with:
         path: ${{ steps.pnpm_store.outputs.path }}
         key: ${{ steps.pnpm_cache.outputs.cache-primary-key }}
+
+    # Without an image later jobs install from the store, so a failure here fails nothing.
+    - name: Create packages image
+      id: new_image
+      if: inputs.packages-image == 'save' && steps.image.outputs.cache-hit != 'true'
+      continue-on-error: true
+      shell: bash
+      run: |
+        image=/dev/shm/packages-image
+        mkdir -p "$image"
+        mksquashfs node_modules/.pnpm "$image/pnpm.squashfs" -comp zstd -Xcompression-level 9 -no-progress
+        # Only folders git ignores: some fixtures commit files under a node_modules.
+        git ls-files --others --ignored --exclude-standard --directory -z | grep -z 'node_modules/$' |
+          tar --null --exclude=node_modules/.pnpm --files-from=- -cf "$image/links.tar"
+
+    - name: Save packages image
+      if: steps.new_image.outcome == 'success'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: /dev/shm/packages-image
+        key: ${{ steps.image.outputs.cache-primary-key }}
 
     - name: Enable shared task cache
       if: >-
