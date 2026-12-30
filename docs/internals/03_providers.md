@@ -111,8 +111,10 @@ Traps that have broken multiple adapters:
 - **Usage limits.** Classify quota/rate-limit errors as `usage_limit` (with reset time when
   available) rather than generic failures. Only a run that failed as `usage_limit` goes on with another
   account ([`UsageLimitRecoveryWorker`](../../apps/server/src/orchestration-v2/UsageLimitRecoveryWorker.ts)),
-  so a turn that a CLI holds at its limit must end too. Report plan windows only for plans with a fixed
-  price: an account without any could bill per use, so only the user's own fallback model may be one.
+  so a turn that a CLI holds at its limit must end too. Whoever waits for such a run follows the one
+  that goes on with it (`UsageLimitRecovery.continuation`), or its work is done twice. Report plan
+  windows only for plans with a fixed price: an account without any could bill per use, so only the
+  user's own fallback model may be one.
 - **Symlinked workspaces.** Test symlinked paths (such as macOS `/tmp`); providers that compare
   canonical paths break if cwd handling disagrees.
 

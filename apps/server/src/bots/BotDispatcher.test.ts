@@ -176,7 +176,7 @@ function makeTestLayer(input: {
     CompletionReceipts.layer,
     PlanArtifacts.layer,
     LiveSwarmStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
-    Layer.succeed(UsageLimitRecoveryWorker.UsageLimitRecovery, {
+    Layer.mock(UsageLimitRecoveryWorker.UsageLimitRecovery)({
       moveOn: input.moveOn ?? (() => Effect.void),
     }),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({

@@ -481,11 +481,23 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
 const layerThreadImportProvided = ThreadImportService.layer.pipe(
   Layer.provide(Layer.merge(layerEventSink, layerThreadManagementProvided)),
 );
+const layerUsageLimitRecoveryProvided = UsageLimitRecoveryWorker.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(
+      ProjectionStore.layer,
+      layerThreadManagementProvided,
+      layerOrchestratorProvided,
+      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
+      BotTaskInputs.layer,
+    ),
+  ),
+);
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
+      layerUsageLimitRecoveryProvided,
       ThreadIssueService.layer.pipe(Layer.provide(layerOrchestratorProvided)),
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
@@ -510,17 +522,6 @@ const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   ),
 );
 const layerBotKnowledgeProvided = BotKnowledge.layer.pipe(Layer.provide(BotChangeEvents.layer));
-const layerUsageLimitRecoveryProvided = UsageLimitRecoveryWorker.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      ProjectionStore.layer,
-      layerThreadManagementProvided,
-      layerOrchestratorProvided,
-      ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-      BotTaskInputs.layer,
-    ),
-  ),
-);
 const layerBotDispatcherProvided = BotDispatcher.layer.pipe(
   Layer.provide(
     Layer.mergeAll(

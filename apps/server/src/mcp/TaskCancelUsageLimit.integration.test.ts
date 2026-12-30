@@ -11,6 +11,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  type ServerSettings as ServerSettingsValue,
   ThreadId,
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
@@ -49,6 +50,13 @@ import * as BotService from "../bots/BotService.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as PoolService from "../pool/PoolService.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
+import * as PeerLinks from "../peer/PeerLinks.ts";
+import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as WorkflowAgentThreads from "../workflows/WorkflowAgentThreads.ts";
+import { WorkflowAgents } from "../workflows/WorkflowAgents.ts";
+import { unavailable, WorkflowForge } from "../workflows/WorkflowForge.ts";
 
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
@@ -143,6 +151,7 @@ const makeAdapter = (
 const makeLayer = (
   adapter: ProviderAdapter.ProviderAdapterV2["Service"],
   sweeps: Map<string, Effect.Effect<void>>,
+  settings: Partial<ServerSettingsValue> = { autoResumeLimitedThreads: true },
 ) => {
   const layerAdapters = ProviderAdapterRegistry.layerSingle(adapter);
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
@@ -171,16 +180,32 @@ const makeLayer = (
         ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
         BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
         Layer.mock(PoolService.PoolService)({}),
-        ServerSettings.layerTest({ autoResumeLimitedThreads: true }),
+        ServerSettings.layerTest(settings),
       ),
     ),
   );
-  const layerTest = Layer.merge(
+  const layerWorkflowAgents = WorkflowAgentThreads.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        layerRecovery,
+        Layer.succeed(WorkflowForge, unavailable),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
+        Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+        Layer.mock(PeerLinks.PeerLinks)({}),
+        Layer.mock(PeerMcpClient.PeerMcpClient)({}),
+        Layer.mock(ServerEnvironment.ServerEnvironment)({
+          getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:workflow-step-limit")),
+        }),
+      ),
+    ),
+  );
+  const layerTest = Layer.mergeAll(
     OrchestratorMcpService.layer.pipe(
       Layer.provide(Layer.mock(BotService.BotService)({})),
       Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
       Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
     ),
+    layerWorkflowAgents,
     layerRecovery,
   ).pipe(
     Layer.provideMerge(layerOrchestration),
@@ -362,6 +387,160 @@ it.effect.each([
         assert.deepEqual(
           childAfter.messages.flatMap((message) => (message.role === "user" ? [message.text] : [])),
           resumed ? ["Review the change", "Continue where you left off."] : ["Review the change"],
+        );
+      }).pipe(Effect.provide(layerTest));
+    }),
+);
+
+// The thread of a workflow step goes on by itself after a usage limit. The step takes that turn's
+// answer instead of starting its job a second time, and a cancelled step leaves nothing behind.
+it.effect.each([
+  { cancel: "never", resumes: true, runs: ["failed", "completed"] },
+  { cancel: "before the reset", resumes: true, runs: ["failed"] },
+  { cancel: "after the reset", resumes: true, runs: ["failed", "interrupted"] },
+  { cancel: "never", resumes: false, runs: ["failed"] },
+] as const)(
+  "a workflow step cancelled $cancel whose limited thread resumes: $resumes",
+  ({ cancel, resumes, runs }) =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("workflow-step-usage-limit");
+      let onInterrupt: Effect.Effect<void> = Effect.void;
+      const turns: Array<StartedTurn> = [];
+      const sweeps = new Map<string, Effect.Effect<void>>();
+      const layerTest = makeLayer(
+        makeAdapter(cwd, turns, () => onInterrupt),
+        sweeps,
+        { autoResumeLimitedThreads: resumes, fallbackToAvailableAccounts: resumes },
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const agents = yield* WorkflowAgents;
+        const sweep = Effect.andThen(
+          Effect.suspend(() => sweeps.get("usage-limit-recovery")!),
+          worker.drain(),
+        );
+        const threadId = ThreadId.make("thread:workflow-step-limit");
+        const turnRunning = () =>
+          watchDomainEvent(
+            (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+          );
+        /** Ends the thread's newest turn as its provider would. */
+        const turnEnds = Effect.fnUntraced(function* (
+          end:
+            | { readonly status: "completed" | "interrupted" }
+            | { readonly status: "failed"; readonly resetAt: string },
+        ) {
+          const { events, turn } = turns.at(-1)!;
+          const now = yield* DateTime.now;
+          const { providerTurns } = yield* orchestrator.getThreadProjection(threadId);
+          const providerTurn = providerTurns.at(-1)!;
+          const terminal = {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: providerTurn.providerThreadId,
+            providerTurnId: providerTurn.id,
+            runOrdinal: turn.runOrdinal,
+            threadDisposition: "reusable",
+          } as const;
+          yield* Queue.offerAll(events, [
+            {
+              type: "provider_turn.updated",
+              driver,
+              providerTurn: { ...providerTurn, status: end.status, completedAt: now },
+            },
+            end.status === "failed"
+              ? {
+                  ...terminal,
+                  failureItemOrdinal: 1,
+                  status: "failed",
+                  failure: {
+                    class: "usage_limit",
+                    message: "Claude usage limit reached.",
+                    code: null,
+                    retryable: null,
+                    resetAt: end.resetAt,
+                  },
+                }
+              : { ...terminal, status: end.status, failure: null },
+          ] satisfies ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>);
+        });
+        const runEnded = (status: "completed" | "failed" | "interrupted") =>
+          watchDomainEvent(
+            (event) => event.type === "run.updated" && event.payload.status === status,
+          );
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create-step"),
+          threadId,
+          projectId: ProjectId.make("project:workflow-step-limit"),
+          title: "Step",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        const started = yield* turnRunning();
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start-step"),
+          threadId,
+          messageId: MessageId.make("message:start-step"),
+          text: "Fix the bug",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "agent",
+          creationSource: "server",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(started);
+        const step = { threadId, turnId: turns[0]!.turn.runId };
+
+        const limited = yield* runEnded("failed");
+        yield* turnEnds({
+          status: "failed",
+          resetAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 })),
+        });
+        yield* Fiber.join(limited);
+        yield* worker.drain();
+        yield* sweep;
+        if (cancel === "before the reset") {
+          yield* agents.interrupt(step);
+          yield* worker.drain();
+        }
+
+        const goesOn = yield* turnRunning();
+        yield* TestClock.adjust("1 minute");
+        yield* sweep;
+        if (runs.length === 2) {
+          yield* Fiber.join(goesOn);
+          onInterrupt = turnEnds({ status: "interrupted" }).pipe(Effect.orDie);
+          const ended = yield* runEnded(runs[1]);
+          yield* cancel === "never" ? turnEnds({ status: "completed" }) : agents.interrupt(step);
+          yield* worker.drain();
+          yield* Fiber.join(ended);
+        }
+        if (cancel === "never") {
+          const { detail, ending, usageLimited = false } = yield* agents.result(step);
+          assert.deepEqual(
+            { detail, ending, usageLimited },
+            resumes
+              ? { detail: "", ending: "completed", usageLimited: false }
+              : {
+                  detail: "failed: Claude usage limit reached.",
+                  ending: "failed",
+                  usageLimited: true,
+                },
+          );
+        }
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.deepEqual(
+          after.runs.map((run) => run.status),
+          [...runs],
         );
       }).pipe(Effect.provide(layerTest));
     }),

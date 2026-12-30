@@ -459,6 +459,35 @@ export function latestRestartContinuation(
   return current;
 }
 
+/** The run that goes on with the work of one a usage limit ended, by itself or by a person's hand. */
+export function usageLimitContinuation(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  runId: OrchestrationV2Run["id"],
+): OrchestrationV2Run | undefined {
+  return runs.find(
+    (candidate) =>
+      (candidate.usageLimitContinuationOfRunId === runId ||
+        candidate.manualContinuationOfRunId === runId) &&
+      // A restart cancels one that was not sent yet, and another takes its place.
+      !cancelledBeforeStart(candidate),
+  );
+}
+
+/** The last run that goes on with a run's work, after server restarts and usage limits. */
+export function latestContinuation(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  run: OrchestrationV2Run,
+): OrchestrationV2Run {
+  let current = latestRestartContinuation(runs, run);
+  // Only a failed run: a person can also resume one they stopped, which is work of their own.
+  for (let hops = 0; hops < runs.length && current.status === "failed"; hops++) {
+    const next = usageLimitContinuation(runs, current.id);
+    if (next === undefined) break;
+    current = latestRestartContinuation(runs, next);
+  }
+  return current;
+}
+
 export function isRestartContinuationSource(
   source: Pick<OrchestrationV2Run, "status" | "activeAttemptId" | "restartCancelledBackgroundWork">,
   providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "status">>,
