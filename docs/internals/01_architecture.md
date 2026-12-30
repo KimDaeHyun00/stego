@@ -61,6 +61,10 @@ Checkpoints use hidden Git refs so workspace snapshots never add commits to the 
 Reverting a checkpoint must coordinate workspace state with the provider conversation: if the
 provider cannot roll back its conversation, reject the revert before touching the filesystem.
 
+Once a repository holds more than 50 unindexed packs, a checkpoint also writes Git's multi-pack
+index beside them in the background, because every Git command searches pack by pack without one.
+It touches no pack; `git config core.multiPackIndex false` keeps it off.
+
 Thread settlement is server-owned. Clients render persisted settlement state rather than deriving it
 from local clocks or PR caches.
 
