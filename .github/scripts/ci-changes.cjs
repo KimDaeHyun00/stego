@@ -79,7 +79,12 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
-const OWN_TEST_JOB = new Set(["stego", "@stego-dev/web", "@stego-dev/monorepo"]);
+const OWN_TEST_JOB = new Set([
+  "stego",
+  "@stego-dev/web",
+  "@stego-dev/desktop-tauri",
+  "@stego-dev/monorepo",
+]);
 
 function readWorkspace() {
   const patterns = [];
@@ -200,6 +205,7 @@ function decide(files, packages, full) {
       test_web: has("@stego-dev/web"),
       test_server: has("stego"),
       rust: everything || rust,
+      tauri: has("@stego-dev/desktop-tauri"),
       release_smoke: scriptsChanged,
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
