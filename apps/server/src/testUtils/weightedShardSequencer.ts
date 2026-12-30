@@ -6,12 +6,14 @@ import { BaseSequencer, type TestSpecification } from "vite-plus/test/node";
 
 import shardWeights from "./shardWeights.json" with { type: "json" };
 
-// Use the recorded median for new files.
-const UNRECORDED_FILE_SECONDS = 0.6;
+// A long file that starts late keeps its shard waiting, so a new file counts as long until
+// scripts/update-test-shard-weights.ts records it.
+const UNRECORDED_FILE_SECONDS = 30;
 
 const recordedSeconds: Readonly<Record<string, number>> = shardWeights;
 
 // Include import time (~1/3 of CI shards) in weights; derive identical splits so each file runs once.
+// CI starts a shard's files in the order returned here, the longest first.
 export class WeightedShardSequencer extends BaseSequencer {
   override async shard(files: TestSpecification[]) {
     const { index, count } = this.ctx.config.shard ?? { index: 1, count: 1 };
