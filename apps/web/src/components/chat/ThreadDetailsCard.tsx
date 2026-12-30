@@ -1,3 +1,5 @@
+import { scopedThreadKey } from "@stego-dev/client-runtime/environment";
+import { PanelRightCloseIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
@@ -8,9 +10,12 @@ import {
   type RefObject,
 } from "react";
 import type { ScopedThreadRef } from "@stego-dev/contracts";
+import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { cn } from "../../lib/utils";
 import { Popover, PopoverPopup, PopoverCreateHandle } from "../ui/popover";
+import { usePanelAnimationSettings, usePanelPresence } from "../../panelAnimations";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { useChatCanvas } from "./ChatCanvasContext";
 import {
@@ -25,6 +30,8 @@ export function ThreadDetailsCard({
   anchor,
   handle,
   contentKey,
+  foldShortcutLabel,
+  onFold,
   onContextMenu,
   children,
 }: {
@@ -33,6 +40,8 @@ export function ThreadDetailsCard({
   handle: ReturnType<typeof PopoverCreateHandle>;
   /** Changes when the set of rendered items changes, so cached heights are measured again. */
   contentKey: string;
+  foldShortcutLabel: string | null;
+  onFold: () => void;
   onContextMenu?: MouseEventHandler<HTMLDivElement>;
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
@@ -44,11 +53,22 @@ export function ThreadDetailsCard({
   const mode = placement ? "inline" : "popover";
   const topInset = canvas?.detailsCardTopInset ?? 0;
   const inlineOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
+    selectThreadPanelOpen(state, threadRef, "inline"),
   );
   const popoverOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "popover"),
+    selectThreadPanelOpen(state, threadRef, "popover"),
   );
+  const { active: animated, durationMs } = usePanelAnimationSettings();
+  const inlinePresence = usePanelPresence(
+    inlineOpen,
+    true,
+    animated,
+    scopedThreadKey(threadRef),
+    durationMs,
+  );
+  // The card slides in once it has been folded, not when the page opens with it.
+  const [slidesIn, setSlidesIn] = useState(!inlineOpen);
+  if (!inlineOpen && !slidesIn) setSlidesIn(true);
   const measurementKey = `${threadRef.environmentId}:${threadRef.threadId}:${preferredPlacement?.width ?? "popup"}:${contentKey}`;
   const [measurements, setMeasurements] = useState({
     key: measurementKey,
@@ -79,7 +99,10 @@ export function ThreadDetailsCard({
     if (!element || density === "essential") return;
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
-      const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
+      const scroller = element.closest<HTMLElement>("[data-slot='scroll-area-viewport']");
+      // The card's borders and its header stand around what scrolls.
+      const next =
+        element.offsetHeight + (frame && scroller ? frame.offsetHeight - scroller.offsetHeight : 0);
       // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
       // Counting them toward density would hide the section and workspace controls when the user asks to see more.
       const lists = element.querySelectorAll<HTMLElement>(
@@ -114,10 +137,11 @@ export function ThreadDetailsCard({
     environmentId,
     threadId,
   ]);
+  const foldLabel = gt`Collapse thread details`;
   const card = (
     <div
       className={cn(
-        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
+        "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&
           "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
       )}
@@ -125,6 +149,20 @@ export function ThreadDetailsCard({
       onContextMenu={onContextMenu}
       data-thread-details-card
     >
+      <div className="flex h-9 min-w-0 items-center justify-between gap-2 border-b border-border/65 ps-4.5 pe-3">
+        <h2 className="min-w-0 truncate text-xs font-medium text-foreground select-none">
+          {gt`Thread details`}
+        </h2>
+        <SharedTooltipTrigger
+          render={
+            <Button size="icon-xs" variant="ghost-muted" aria-label={foldLabel} onClick={onFold} />
+          }
+          label={foldShortcutLabel ? `${foldLabel} (${foldShortcutLabel})` : foldLabel}
+          side="bottom"
+        >
+          <PanelRightCloseIcon aria-hidden />
+        </SharedTooltipTrigger>
+      </div>
       <ScrollArea scrollFade className="min-h-0">
         <div ref={setContentElement}>{children(density)}</div>
       </ScrollArea>
@@ -159,14 +197,19 @@ export function ThreadDetailsCard({
         useRightPanelStore.getState().setThreadPanelOpen(threadRef, "popover", open);
       }}
     >
-      {placement && inlineOpen ? (
+      {placement && inlinePresence.present ? (
         <aside
           {...detailsArea}
+          inert={!inlineOpen}
           data-workspace-focus-key={`details:${threadRef.environmentId}:${threadRef.threadId}`}
-          // Skip the return transition to avoid overlapping the rising preview.
           className={cn(
-            "absolute z-20",
-            topInset > 0 && "transition-[top] duration-150 ease-out motion-reduce:transition-none",
+            "absolute z-20 ease-out motion-reduce:transition-none",
+            // Skip the return transition to avoid overlapping the rising preview.
+            topInset > 0
+              ? "transition-[top,translate] duration-150"
+              : "transition-[translate] duration-(--panel-animation-duration)",
+            animated && slidesIn && "starting:translate-x-[calc(100%+0.75rem)]",
+            !inlineOpen && "translate-x-[calc(100%+0.75rem)]",
           )}
           style={{
             right: placement.right,

@@ -101,11 +101,33 @@ describe("sidebar toggle shortcut", () => {
 });
 
 describe("glass workspace", () => {
-  it("makes the sidebar a pane of its own that never blurs, and a solid one without it", async () => {
+  it("joins the sidebar and the page into one sheet that never blurs, and a solid sidebar without it", async () => {
     await page.viewport(1280, 800);
     const root = document.documentElement;
-    await using screen = await render(<AppSidebarLayout>{null}</AppSidebarLayout>);
+    await using screen = await render(
+      <AppSidebarLayout>
+        {/* The bots' pages have a box around theirs too. */}
+        <div className="flex flex-1">
+          <main data-slot="sidebar-inset" className="flex flex-1">
+            <div data-chat-shell="" className="flex flex-1">
+              <div data-chat-column="" className="flex-1" />
+              <div
+                data-preview-panel-mode="inline"
+                data-preview-panel-maximized="false"
+                className="w-64"
+              />
+            </div>
+          </main>
+        </div>
+      </AppSidebarLayout>,
+    );
     const sidebar = screen.container.querySelector('[data-slot="sidebar-container"]')!;
+    if (sidebar.closest('[data-state="collapsed"]')) {
+      await userEvent.click(
+        screen.container.querySelector<HTMLElement>('[data-sidebar="trigger"]')!,
+      );
+      await vi.waitFor(() => expect(sidebar.getBoundingClientRect().right).toBeGreaterThan(48));
+    }
     const inner = sidebar.querySelector('[data-slot="sidebar-inner"]')!;
     const pane = getComputedStyle(sidebar, "::before");
     const solid = getComputedStyle(inner).backgroundColor;
@@ -115,8 +137,19 @@ describe("glass workspace", () => {
     root.dataset.stegoFrosted = "true";
     try {
       expect(pane.content).toBe('""');
-      // It ends before the next pane begins.
-      expect(Number.parseFloat(pane.right)).toBeGreaterThan(0);
+      const chat = screen.container.querySelector("[data-chat-column]")!;
+      const preview = screen.container.querySelector("[data-preview-panel-mode]")!;
+      const column = getComputedStyle(chat);
+      expect(pane.right).toBe("0px");
+      expect(sidebar.getBoundingClientRect().right).toBe(chat.getBoundingClientRect().left);
+      expect(chat.getBoundingClientRect().right).toBe(preview.getBoundingClientRect().left);
+      expect([column.borderTopLeftRadius, column.borderTopRightRadius]).toEqual(["0px", "0px"]);
+      // No line shows where they meet: nothing is drawn there, and both have one color.
+      const colors = ({ backgroundImage }: CSSStyleDeclaration) =>
+        backgroundImage.match(/color\([^)]*\)/g) ?? [];
+      expect([pane.borderRightWidth, column.borderLeftWidth]).toEqual(["0px", "0px"]);
+      expect(colors(pane).at(-1)).toBeDefined();
+      expect(colors(column)[0]).toBe(colors(pane).at(-1));
       // The rows would hide the light if the box they lie in painted anything.
       expect(getComputedStyle(inner).backgroundColor).toBe("rgba(0, 0, 0, 0)");
       // The light behind it is smooth already, so a blur would cost frames and change nothing.

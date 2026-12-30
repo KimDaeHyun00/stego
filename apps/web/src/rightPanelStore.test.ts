@@ -12,6 +12,7 @@ import {
   withPullRequestUrlHost,
   selectActiveRightPanel,
   selectActiveRightPanelSurface,
+  selectThreadPanelOpen,
   selectThreadRightPanelState,
   useRightPanelStore,
 } from "./rightPanelStore";
@@ -23,6 +24,7 @@ beforeEach(() => {
   useClosedViewStore.setState({ entries: [] });
   useRightPanelStore.setState({
     byThreadKey: {},
+    detailsCardView: "open",
     threadPanelVisibilityByThreadKey: {},
     terminalObservationsByThreadKey: {},
     userActionRevisionByThreadKey: {},
@@ -197,6 +199,15 @@ describe("rightPanelStore", () => {
       activeSurfaceId: chosen.activeSurfaceId,
       surfaces: chosen.surfaces,
     });
+  });
+
+  it("keeps the details card folded in every thread across a reload and a storage upgrade", async () => {
+    useRightPanelStore.getState().toggleThreadPanel(refA, "inline");
+    const { storage, name, version } = useRightPanelStore.persist.getOptions();
+    const persisted = await storage!.getItem(name!);
+    await storage!.setItem(name!, { ...persisted!, version: version! - 1 });
+    await reloadRightPanelStore();
+    expect(selectThreadPanelOpen(useRightPanelStore.getState(), refB, "inline")).toBe(false);
   });
 
   it("offers each completed diff once across dismissal, panel changes, and reload", async () => {
