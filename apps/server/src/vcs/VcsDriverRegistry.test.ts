@@ -79,6 +79,7 @@ describe("VcsDriverRegistry", () => {
         const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
         assert.equal(yield* registry.detect({ cwd }), null);
         assert.equal(yield* registry.detect({ cwd }), null);
+        assert.equal(yield* registry.detect({ cwd, failUnreadable: true }), null);
         // While the folder stays plain, the disk answers instead of Git.
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 1);
 
