@@ -56,6 +56,7 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import { layerDatabaseFile } from "../testUtils/databaseFile.ts";
 
 const host = vi.hoisted(() => ({
   totalmem: 8 * 1024 ** 3,
@@ -188,7 +189,7 @@ const harness = Effect.fnUntraced(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-swarm-" });
-  const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
+  const database = layerDatabaseFile(path.join(directory, "state.sqlite"));
   yield* Effect.provide(
     Effect.andThen(WorkflowsMigration, WorkflowSkippedRunsMigration).pipe(
       Effect.andThen(WorkflowRunTagsMigration),

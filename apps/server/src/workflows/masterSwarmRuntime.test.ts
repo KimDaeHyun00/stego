@@ -2,7 +2,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { WorkflowRunsSnapshot } from "@stego-dev/contracts";
-import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +20,7 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/119_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/122_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/123_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/131_WorkflowRunResultPreviews.ts";
+import { layerDatabaseFile } from "../testUtils/databaseFile.ts";
 import { MASTER_SWARM_VERSION, MASTER_SWARM_WORKFLOW, builtinWorkflows } from "./masterSwarm.ts";
 import type { WorkflowDefinition } from "./workflow.ts";
 import { WorkflowAgents } from "./WorkflowAgents.ts";
@@ -35,7 +35,7 @@ const setup = Effect.fnUntraced(function* () {
   const directory = path.join(home, "workflows");
   const at = (name: string) => path.join(directory, name);
   yield* fileSystem.makeDirectory(directory);
-  const database = NodeSqliteClient.layer({ filename: path.join(home, "state.sqlite") });
+  const database = layerDatabaseFile(path.join(home, "state.sqlite"));
   yield* Effect.provide(
     Effect.andThen(WorkflowsMigration, WorkflowSkippedRunsMigration).pipe(
       Effect.andThen(WorkflowRunTagsMigration),
