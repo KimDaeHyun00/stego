@@ -127,8 +127,8 @@ runs:
         mkdir -p node_modules/.pnpm "$layers"/{image,writes,work}
         if sudo mount -o loop,ro "$image/pnpm.squashfs" "$layers/image" &&
           sudo mount -t overlay packages node_modules/.pnpm \
-            -o "lowerdir=$layers/image,upperdir=$layers/writes,workdir=$layers/work"; then
-          tar -xf "$image/links.tar"
+            -o "lowerdir=$layers/image,upperdir=$layers/writes,workdir=$layers/work" &&
+          tar -xf "$image/links.tar"; then
           echo "mounted=true" >> "$GITHUB_OUTPUT"
         else
           echo "::warning::Could not mount the packages image. Installing from the pnpm store."
@@ -194,8 +194,11 @@ runs:
         path: ${{ steps.pnpm_store.outputs.path }}
         key: ${{ steps.pnpm_cache.outputs.cache-primary-key }}
 
+    # Without an image later jobs install from the store, so a failure here fails nothing.
     - name: Create packages image
+      id: new_image
       if: inputs.packages-image == 'save' && steps.image.outputs.cache-hit != 'true'
+      continue-on-error: true
       shell: bash
       run: |
         image="$RUNNER_TEMP/packages-image"
@@ -206,7 +209,7 @@ runs:
           tar --null --exclude=node_modules/.pnpm --files-from=- -cf "$image/links.tar"
 
     - name: Save packages image
-      if: inputs.packages-image == 'save' && steps.image.outputs.cache-hit != 'true'
+      if: steps.new_image.outcome == 'success'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/packages-image
