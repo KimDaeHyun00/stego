@@ -19,6 +19,7 @@ import {
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -503,6 +504,7 @@ describe("going on with any other account", () => {
       let thread = input.thread;
       let accounts = input.accounts;
       let refusals = input.refusals ?? 0;
+      let continuation: object | undefined;
       const sent = yield* Queue.unbounded<OrchestrationV2ServerCommand>();
       const armed = yield* Queue.unbounded<boolean>();
       const hiddenInputs = new Map<string, { readonly taskId: string; readonly text: string }>();
@@ -534,6 +536,17 @@ describe("going on with any other account", () => {
                     : [],
                 ),
               getLimitRecoveryWakeAt: () => Effect.succeed(null),
+              getThreadRecords: () =>
+                Effect.sync(
+                  () =>
+                    ({
+                      thread: { ...thread, deletedAt: null },
+                      runs: [
+                        { id: thread.latestRunId, status: "failed", ordinal: 1 },
+                        ...(continuation === undefined ? [] : [continuation]),
+                      ],
+                    }) as never,
+                ),
               getMessagesById: () =>
                 Effect.succeed(
                   new Map([
@@ -551,9 +564,19 @@ describe("going on with any other account", () => {
             }),
             Layer.mock(ThreadManagement.ThreadManagementService)({
               dispatch: (command) =>
-                refusals-- > 0
-                  ? Effect.die("Background work is still running.")
-                  : Queue.offer(sent, command).pipe(Effect.as({ sequence: 1, storedEvents: [] })),
+                Effect.suspend(() => {
+                  if (refusals-- > 0) return Effect.die("Background work is still running.");
+                  if (command.type === "message.dispatch")
+                    continuation = {
+                      id: "run:next",
+                      status: "running",
+                      ordinal: 2,
+                      usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
+                    };
+                  return Queue.offer(sent, command).pipe(
+                    Effect.as({ sequence: 1, storedEvents: [] }),
+                  );
+                }),
             }),
             Layer.mock(Orchestrator.OrchestratorV2)({
               streamDomainEvents: Stream.never,
@@ -638,15 +661,21 @@ describe("going on with any other account", () => {
   it.effect("with every account full waits armed for the first one that gets room", () =>
     run(
       { thread: limited(), accounts: [account("codex", 100), account("claudeAgent", 100)] },
-      ({ armed, sent, setAccounts }) =>
+      ({ armed, recovery, sent, setAccounts }) =>
         Effect.gen(function* () {
           assert.isTrue(yield* Queue.take(armed));
+          const { id: threadId, latestRunId } = limited();
+          const waiting = yield* recovery
+            .continuation({ threadId, runId: latestRunId! })
+            .pipe(Effect.orDie, Effect.forkChild);
           // Longer than a fresh failure counts.
           yield* TestClock.adjust("20 minutes");
           assert.equal(yield* Queue.size(sent), 0);
+          assert.isUndefined(waiting.pollUnsafe());
           setAccounts([account("codex", 100), account("claudeAgent", 0)]);
           yield* TestClock.adjust("65 seconds");
           assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "claudeAgent");
+          assert.equal(yield* Fiber.join(waiting), "run:next");
         }),
     ),
   );

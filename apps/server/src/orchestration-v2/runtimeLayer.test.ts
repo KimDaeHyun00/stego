@@ -8,7 +8,7 @@ import { WorkflowForge, unavailable as unavailableForge } from "../workflows/Wor
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import { PullRequestProviderError } from "@stego-dev/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@stego-dev/contracts";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand, UsageLimitRecovery } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@stego-dev/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@stego-dev/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -10604,6 +10604,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 const layerWorkflowAgentThreadsDependencies = Layer.mergeAll(
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+  Layer.mock(UsageLimitRecovery)({}),
   Layer.mock(PeerLinks.PeerLinks)({}),
   Layer.mock(PeerMcpClient.PeerMcpClient)({}),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),

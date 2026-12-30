@@ -61,6 +61,8 @@ export const AgentResult = Schema.Struct({
   reply: Schema.String,
   /** What the agent submitted against the output schema, when it did. */
   output: Schema.optional(Schema.Json),
+  /** The turn failed on a provider usage limit, which a try at once only meets again. */
+  usageLimited: Schema.optional(Schema.Boolean),
 });
 export type AgentResult = typeof AgentResult.Type;
 
@@ -132,18 +134,18 @@ export class WorkflowAgents extends Context.Service<
       readonly launch?: AgentLaunch | undefined;
     }) => Effect.Effect<AgentTurn, WorkflowAgentError>;
     /**
-     * Wait for the turn to end and return what it produced. With `quiet`, a turn that ended
-     * without the output it owes is waited past: its agent may be waiting to be woken, and
-     * submits from a later turn. Only once the thread has done nothing for `quiet` is the turn
-     * returned without output.
+     * Wait for the turn to end and return what it produced. One a usage limit ended is waited past
+     * while its thread goes on by itself. With `quiet`, so is one that ended without the output it
+     * owes: its agent may be waiting to be woken, and submits from a later turn. Only once the
+     * thread has done nothing for `quiet` is that turn returned without output.
      */
     readonly result: (
       turn: AgentTurn,
       options?: { readonly quiet?: Duration.Duration | undefined },
     ) => Effect.Effect<AgentResult, WorkflowAgentError>;
     /**
-     * Stop whatever the thread is doing, when its run is cancelled. `ended` when there was nothing
-     * to stop: the turn had already ended.
+     * Stop whatever the thread is doing, or is to go on with after a usage limit, when its run is
+     * cancelled. `ended` when there was nothing to stop: the turn had already ended.
      */
     readonly interrupt: (
       thread: {

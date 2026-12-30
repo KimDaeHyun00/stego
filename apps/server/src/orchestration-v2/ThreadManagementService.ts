@@ -216,7 +216,7 @@ export interface ThreadManagementInterruptInput {
   readonly commandId: CommandId;
   readonly threadId: ThreadId;
   readonly runId?: RunId;
-  /** Target the current restart continuation of the named run. */
+  /** Target the run that goes on with the named one after a restart or a usage limit. */
   readonly followRestart?: boolean;
   readonly reason?: string;
 }

@@ -378,11 +378,13 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
     let problem = turn.failed === undefined ? "" : `the agent could not be started: ${turn.failed}`;
     let stopped = false;
     let died = false;
+    let limited = false;
     for (let correction = 0; turn.failed === undefined; correction++) {
       const result = yield* ended(turn, startedAt, round, correction);
       if (result.ending !== "completed") {
         stopped = result.ending === "stopped";
         died = result.ending === "failed";
+        limited = result.usageLimited === true;
         problem = `the agent's turn was ${stopped ? "stopped" : "cut short"}: ${result.detail}`;
         break;
       }
@@ -448,8 +450,8 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
     // A turn that died is not the job's fault the first time: once more, on a thread of its own,
     // or on the same thread for a step that continues one, since only that thread has its project.
     // Anything else is not tried again behind a person's back: one they stopped, one that never
-    // started, or one that did its work and would not give its result, which may have acted.
-    if (round % 2 === 0 && died && !lingers) continue;
+    // started, one a usage limit ended, or one that did its work and would not give its result.
+    if (round % 2 === 0 && died && !lingers && !limited) continue;
     if (onFailure === "return") {
       yield* journaled(
         run,
@@ -480,6 +482,8 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       // Resuming starts the agent's job again from the top, which is a person's call.
       true,
     );
+    // Odd rounds are retries. An unused one is skipped, so a resumed job gets its own.
+    if (limited && round % 2 === 0) round++;
   }
 });
 
@@ -496,15 +500,15 @@ const orPause = <A = string, I = string>(
 
 /**
  * An agent doing one job in a thread a person can open. It returns data checked against `returns`,
- * or its last message without one. It starts a thread in `project`, in the linked `environment`
- * when one is named, or continues `thread` where that is. Past `timeout` it is stopped. A turn
- * that dies is tried once more, then the run pauses at this step.
+ * or its last message. It starts a thread in `project`, or in a linked `environment`, or continues
+ * `thread`. Past `timeout` it is stopped. A turn that dies is tried once more, one at a usage limit
+ * is waited past while its thread goes on by itself, and then the run pauses at this step.
  */
 export const agent = Object.assign(orPause, {
   /**
    * For a workflow that decides for itself what a failed agent means: another model, another
-   * machine, or stop. An agent that could not be started, died twice, ran out of time or never
-   * gave its result comes back as `failed` with the reason, and the run goes on.
+   * machine, or stop. An agent that could not be started, died twice, stayed at a usage limit, ran
+   * out of time or never gave its result comes back as `failed` with the reason, and the run goes on.
    */
   try: <A = string, I = string>(
     name: string,

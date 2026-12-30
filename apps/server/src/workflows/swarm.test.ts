@@ -41,6 +41,7 @@ import { notifyHostPressureRecheck } from "../harness/HostPressure.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { UsageLimitRecovery } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -1146,6 +1147,7 @@ it.effect(
             Layer.mock(PeerLinks.PeerLinks)({}),
             Layer.mock(ThreadManagement.ThreadManagementService)({}),
             Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+            Layer.mock(UsageLimitRecovery)({}),
             Layer.mock(ProviderRegistry.ProviderRegistry)({}),
             Layer.mock(ProjectService.ProjectService)({
               getById: () => Effect.succeedSome(project),

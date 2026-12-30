@@ -14,6 +14,7 @@ import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
   subagentResultForRun,
 } from "@stego-dev/provider-core/server/subagentProjection";
+import { latestRootProviderFailure } from "@stego-dev/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@stego-dev/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@stego-dev/shared/usageLimits";
 import * as Digest from "effect/crypto/Digest";
@@ -34,6 +35,7 @@ import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrat
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import { UsageLimitRecovery } from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -83,6 +85,7 @@ const make = Effect.gen(function* () {
   const linked = yield* WorkflowAgentLinks.make;
   const forge = yield* WorkflowForge;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
+  const usageLimits = yield* UsageLimitRecovery;
   const scope = yield* Effect.scope;
   // The step records its turn only once `start` returns, so a slow or down tracker must not
   // hold that up or cost the step its agent.
@@ -409,6 +412,7 @@ const make = Effect.gen(function* () {
           reason: `Thread ${turn.threadId} no longer exists.`,
         });
       }
+      let watched = turn.turnId as RunId;
       // The newest turn already seen to end without the result, so quiet is not restarted by it.
       let quietSince = -1;
       while (true) {
@@ -416,7 +420,7 @@ const make = Effect.gen(function* () {
           .waitForThread({
             projectId: shell.projectId,
             threadId,
-            runId: turn.turnId as RunId,
+            runId: watched,
             timeoutMs: Duration.toMillis(WAIT_SLICE),
           })
           .pipe(Effect.mapError(failed("Could not wait for the turn")));
@@ -454,11 +458,39 @@ const make = Effect.gen(function* () {
           if (!latest.timedOut && latest.run.ordinal <= quietSince) break;
           quietSince = latest.timedOut ? quietSince : latest.run.ordinal;
         }
+        const failure =
+          run.status !== "failed"
+            ? null
+            : latestRootProviderFailure(
+                run,
+                (yield* threads
+                  .getThreadRecords(threadId, ["turnItems"], {
+                    turnItemRunId: run.id,
+                    turnItemTypes: ["error"],
+                  })
+                  .pipe(Effect.mapError(failed("Could not read why the turn failed")))).turnItems,
+              );
+        const usageLimited = failure?.class === "usage_limit";
+        if (usageLimited) {
+          // The thread can go on with this work by itself. Starting it again would do it twice.
+          const next = yield* usageLimits
+            .continuation({ threadId, runId: run.id })
+            .pipe(Effect.mapError(failed("Could not wait for the turn to go on")));
+          if (next !== undefined) {
+            watched = next;
+            continue;
+          }
+        }
         yield* noteLinked(threadId, turn.startedAt);
         if (run.status !== "completed") {
           // Interrupted or cancelled is someone stopping it; the rest is the turn dying.
           const ending = run.status === "failed" ? ("failed" as const) : ("stopped" as const);
-          return { ending, detail: run.status, reply: "" };
+          return {
+            ending,
+            detail: failure === null ? run.status : `${run.status}: ${failure.message}`,
+            reply: "",
+            ...(usageLimited ? { usageLimited } : {}),
+          };
         }
         const records = yield* threads
           .getThreadRecords(threadId, ["messages", "turnItems", "providerTurns"], {
