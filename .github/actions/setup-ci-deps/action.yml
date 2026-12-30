@@ -203,7 +203,7 @@ runs:
         mksquashfs node_modules/.pnpm "$image/pnpm.squashfs" -comp zstd -Xcompression-level 9 -no-progress
         # Only folders git ignores: some fixtures commit files under a node_modules.
         git ls-files --others --ignored --exclude-standard --directory -z | grep -z 'node_modules/$' |
-          tar --null --files-from=- --exclude=node_modules/.pnpm -cf "$image/links.tar"
+          tar --null --exclude=node_modules/.pnpm --files-from=- -cf "$image/links.tar"
 
     - name: Save packages image
       if: inputs.packages-image == 'save' && steps.image.outputs.cache-hit != 'true'
