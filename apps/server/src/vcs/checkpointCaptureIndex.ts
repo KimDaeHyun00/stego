@@ -32,11 +32,22 @@ const MetaJson = Schema.fromJsonString(Meta);
 const decodeMeta = Schema.decodeEffect(MetaJson);
 const encodeMeta = Schema.encodeEffect(MetaJson);
 
+/** The index is not the checkpoint's, or Git gave no answer. */
+const UNKNOWN = { unchanged: false, uncommitted: false };
+/** What status calls HEAD before the first commit. */
+const UNBORN = "(initial)";
+
 /** The capture index no longer matches what a rebuilt index would stage; capture again without it. */
 export class StaleCaptureIndex extends Schema.TaggedError<StaleCaptureIndex>()(
   "StaleCaptureIndex",
   {},
 ) {}
+
+/** HEAD's tree before the first commit: Git's empty tree, which it knows without storing it. */
+const emptyTreeLike = (tree: string) =>
+  tree.length === 64
+    ? "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+    : "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /** Refs of one scope differ only in their last segment, the ordinal. */
 const scopeOf = (checkpointRef: string) =>
@@ -125,7 +136,8 @@ export const make = (
 
   /**
    * What decides the blob `git add` records for a file whose stat is unchanged, outside the files
-   * a capture stages: conversion config and attribute files above the folder or outside the tree.
+   * a capture stages: conversion config, attribute files above the folder or outside the tree, and
+   * whether HEAD holds versions to go by, as line endings of a file already there are kept.
    */
   const fingerprint = Effect.fn("GitVcsDriver.checkpoints.captureIndexFingerprint")(
     function* (input: {
@@ -134,6 +146,8 @@ export const make = (
       readonly gitCommonDir: string;
       readonly topLevel: string;
       readonly prefix: string;
+      /** Undefined before the first commit. */
+      readonly head: string | undefined;
       readonly hostEnv: NodeJS.ProcessEnv;
     }) {
       const { HOME: home, XDG_CONFIG_HOME: xdgConfigHome } = input.hostEnv;
@@ -170,7 +184,8 @@ export const make = (
         ],
         (file) => (file === "" ? Effect.succeed("-") : statSignature(fileSystem, file)),
       );
-      return `${input.config}\0${signatures.join("\0")}`;
+      const unborn = input.head === undefined ? "\0unborn" : "";
+      return `${input.config}\0${signatures.join("\0")}${unborn}`;
     },
   );
 
@@ -263,7 +278,8 @@ export const make = (
       readonly topLevel: string;
       readonly prefix: string;
       readonly excludePaths: ReadonlyArray<string>;
-      readonly head: string;
+      /** Undefined before the first commit. */
+      readonly head: string | undefined;
       readonly indexFile: string;
       readonly env: NodeJS.ProcessEnv;
       readonly indexConfig: ReadonlyArray<string>;
@@ -299,7 +315,7 @@ export const make = (
           "--no-abbrev",
           "--no-renames",
           meta.tree,
-          input.head,
+          input.head ?? emptyTreeLike(meta.tree),
         ],
         maxOutputBytes: LIST_MAX_OUTPUT_BYTES,
         outputMode: "error",
@@ -383,11 +399,12 @@ export const make = (
   );
 
   /**
-   * Whether a capture now would write `tree` again: the scope's index is the one that wrote it,
-   * and the `git add -A` of a capture would change nothing a rebuilt index would not also hold.
-   * It only reads, so the index stays as it is for the next capture. False when Git cannot say.
+   * What one status against the index that wrote `tree` tells of the folder. `unchanged`: a capture
+   * now would write `tree` again, as its `git add -A` would change nothing a rebuilt index would not
+   * also hold. `uncommitted`: a captured path differs from HEAD. It only reads, so the index stays
+   * as it is for the next capture. Each is false when Git cannot say.
    */
-  const unchanged = Effect.fn("GitVcsDriver.checkpoints.captureIndexUnchanged")(
+  const compare = Effect.fn("GitVcsDriver.checkpoints.compareCaptureIndex")(
     function* <E>(input: {
       readonly location: Location;
       /** Read only once the index is known to be the tree's. */
@@ -395,8 +412,8 @@ export const make = (
       readonly topLevel: string;
       readonly prefix: string;
       readonly excludePaths: ReadonlyArray<string>;
-      /** The commit the index was captured on. */
-      readonly head: string;
+      /** The commit the index was captured on. Undefined before the first. */
+      readonly head: string | undefined;
       readonly tree: string;
       readonly indexConfig: ReadonlyArray<string>;
     }) {
@@ -410,10 +427,10 @@ export const make = (
         meta.cwd !== input.location.cwd ||
         meta.fingerprint !== (yield* input.fingerprint)
       ) {
-        return false;
+        return UNKNOWN;
       }
       const staged = stagedPaths(input);
-      if (staged === undefined) return false;
+      if (staged === undefined) return UNKNOWN;
       // The first column compares the index with HEAD, the second the files with the index.
       const status = yield* execute({
         operation,
@@ -440,43 +457,63 @@ export const make = (
         maxOutputBytes: LIST_MAX_OUTPUT_BYTES,
         outputMode: "truncate",
       });
-      if (status.stdoutTruncated) return false;
+      if (status.stdoutTruncated) return UNKNOWN;
       let head: string | undefined;
+      let changed = false;
+      let uncommitted = false;
       const added: string[] = [];
-      const deleted: string[] = [];
+      const deleted = new Set<string>();
       for (const record of status.stdout.split("\0")) {
         if (record === "") continue;
         if (record.startsWith("# ")) {
           if (record.startsWith("# branch.oid ")) head = record.slice(13);
+          if (head === UNBORN) uncommitted = true;
           continue;
         }
         if (record.startsWith("? ")) {
-          if (staged(record.slice(2))) return false;
+          const entryPath = record.slice(2);
+          if (!staged(entryPath)) continue;
+          changed = true;
+          // A deleted file that came back may be HEAD's again.
+          if (!deleted.has(entryPath)) uncommitted = true;
           continue;
         }
         // "1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>"; an unmerged entry is a change.
         const fields = record.split(" ");
-        if (fields[0] !== "1" || fields.length < 9) return false;
+        if (fields[0] !== "1" || fields.length < 9) return UNKNOWN;
         const [, state = "", , , indexMode] = fields;
         const entryPath = fields.slice(8).join(" ");
         if (!staged(entryPath)) {
           // A capture holds HEAD's entry for a path it does not stage.
-          if (state[0] !== ".") return false;
+          if (state[0] !== ".") changed = true;
           continue;
         }
-        if (state[1] !== ".") return false;
-        if (state[0] !== "A" && state[0] !== "D") continue;
-        // U+FFFD marks a name that is not UTF-8, which the checks below could not look up.
-        if (entryPath.includes("\uFFFD")) return false;
+        if (state[1] !== ".") {
+          changed = true;
+          // The index still holds HEAD's version, which the file no longer is.
+          if (state[0] === ".") uncommitted = true;
+          continue;
+        }
+        if (state[0] !== "A" && state[0] !== "D") {
+          uncommitted = true;
+          continue;
+        }
         if (state[0] === "D") {
-          deleted.push(entryPath);
+          deleted.add(entryPath);
           continue;
         }
         // A rebuilt index stages a nested checkout HEAD lacks afresh; claim drops it for that.
-        if (indexMode === "160000") return false;
+        if (indexMode === "160000") changed = true;
         added.push(entryPath);
       }
-      if (head !== input.head) return false;
+      // U+FFFD marks a name that is not UTF-8, which the checks below could not look up.
+      if (
+        changed ||
+        head !== (input.head ?? UNBORN) ||
+        [...added, ...deleted].some((entryPath) => entryPath.includes("\uFFFD"))
+      ) {
+        return { unchanged: false, uncommitted };
+      }
       // Status lists a file that came back as untracked, unless it is ignored; add -A stages it
       // either way, since HEAD tracks it.
       const restored = yield* Effect.forEach(
@@ -492,11 +529,13 @@ export const make = (
         },
         { concurrency: 64 },
       );
-      if (restored.includes(true)) return false;
-      if (added.length === 0) return true;
-      return (yield* noLongerStaged(input.topLevel, added))?.size === 0;
+      if (restored.includes(true)) return { unchanged: false, uncommitted };
+      if (added.length > 0 && (yield* noLongerStaged(input.topLevel, added))?.size !== 0) {
+        return { unchanged: false, uncommitted };
+      }
+      return { unchanged: true, uncommitted: uncommitted || added.length + deleted.size > 0 };
     },
-    Effect.orElseSucceed(() => false),
+    Effect.orElseSucceed(() => UNKNOWN),
   );
 
   /** Throws a capture's index away when `git add` may have trusted stale conversion rules. */
@@ -592,5 +631,5 @@ export const make = (
       ),
   );
 
-  return { locate, fingerprint, claim, unchanged, attributesChanged, save };
+  return { locate, fingerprint, claim, compare, attributesChanged, save };
 };

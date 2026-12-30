@@ -87,6 +87,14 @@ export interface VcsListAuthoredPathsInput {
   readonly range?: VcsCheckpointRange;
 }
 
+export interface VcsCopyIfUnchangedResult {
+  readonly copied: boolean;
+  /** A captured file differs from HEAD, so the folder is not clean. False when that is not known. */
+  readonly uncommitted: boolean;
+  /** The checkpoint to copy exists. False when that is not known. */
+  readonly found: boolean;
+}
+
 export interface VcsDeleteCheckpointRefsInput {
   readonly cwd: string;
   readonly checkpointRefs: ReadonlyArray<CheckpointRef>;
@@ -119,15 +127,15 @@ export interface VcsCheckpointOps {
   /**
    * Names `fromCheckpointRef`'s commit `toCheckpointRef` too when a capture of the folder would
    * record the files that commit holds, for the price of one status instead of staging them all.
-   * False, copying nothing, when a file, HEAD or a submodule changed, or when that cannot be told
-   * without a capture.
+   * Copies nothing when a file, HEAD or a submodule changed, or when that cannot be told without a
+   * capture. The same status tells whether work is uncommitted.
    */
   readonly copyCheckpointRefIfUnchanged: (
     input: Omit<VcsListAuthoredPathsInput, "range"> & {
       /** Folders below `cwd` left out, as in a capture. */
       readonly excludePaths?: ReadonlyArray<string>;
     },
-  ) => Effect.Effect<boolean, VcsError>;
+  ) => Effect.Effect<VcsCopyIfUnchangedResult, VcsError>;
   readonly restoreCheckpoint: (
     input: VcsRestoreCheckpointInput,
   ) => Effect.Effect<boolean, VcsError>;

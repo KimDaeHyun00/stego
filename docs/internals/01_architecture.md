@@ -61,6 +61,10 @@ Checkpoints use hidden Git refs so workspace snapshots never add commits to the 
 Reverting a checkpoint must coordinate workspace state with the provider conversation: if the
 provider cannot roll back its conversation, reject the revert before touching the filesystem.
 
+A repository a turn left alone is recognised by one status against the index of its last capture,
+and its checkpoint is that capture's ref under a new name. That status can prove that work is
+uncommitted, but not that the folder is clean: only the user's own index tells that.
+
 Once a repository holds more than 50 unindexed packs, a checkpoint also writes Git's multi-pack
 index beside them in the background, because every Git command searches pack by pack without one.
 It touches no pack; `git config core.multiPackIndex false` keeps it off.

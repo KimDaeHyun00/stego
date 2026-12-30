@@ -751,6 +751,7 @@ const gitCommand = Effect.fn("GitVcsDriver.gitCommand")(
 );
 
 const HEAD_MOVES_SCAN_LIMIT = 512;
+const OBJECT_ID = /^[0-9a-f]{40,64}$/;
 const HEAD_MARK_TRAILER = "T3-Head-Moved-At";
 const HEAD_MARK_TRAILER_PATTERN = new RegExp(`^${HEAD_MARK_TRAILER}: (\\d+) (\\d+)$`, "m");
 
@@ -1566,7 +1567,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           sparseCheckout = /--(?:\[no-\])?sparse\b/.test(`${help.stdout}${help.stderr}`);
         }
         const captureIndex =
-          head === undefined || topLevel === undefined || sparseCheckout || workspaceIgnored
+          topLevel === undefined || sparseCheckout || workspaceIgnored
             ? undefined
             : {
                 location: captureIndexes.locate({
@@ -1580,6 +1581,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                   gitCommonDir,
                   topLevel,
                   prefix,
+                  head,
                   hostEnv,
                 }),
               };
@@ -1591,11 +1593,25 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
                 topLevel: topLevel!,
                 prefix,
                 excludePaths: input.excludePaths ?? [],
-                head: head!,
+                head,
                 indexFile: tempIndexPath,
                 env: commitEnv,
                 indexConfig,
               });
+        if (!headExists && previousTree === undefined) {
+          // Without a HEAD nothing overwrites an index that was moved here but could not be claimed.
+          yield* fileSystem.remove(tempIndexPath, { force: true }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new VcsCheckpointStorageError({
+                  operation,
+                  cwd: input.cwd,
+                  stage: "isolate",
+                  cause,
+                }),
+            ),
+          );
+        }
         if (headExists && previousTree === undefined) {
           const reusedIndex = yield* Effect.gen(function* () {
             const userIndexPath =
@@ -2300,7 +2316,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       const lines = status.stdout.split("\n").filter((line) => line.length > 0);
       if (lines.some((line) => !line.startsWith("# "))) return null;
       const head = lines.find((line) => line.startsWith("# branch.oid "))?.slice(13);
-      if (head === undefined || !/^[0-9a-f]{40,64}$/.test(head)) return null;
+      if (head === undefined || !OBJECT_ID.test(head)) return null;
       return (yield* hasFlaggedIndexEntries(cwd)) ? null : head;
     }),
 
@@ -2375,7 +2391,6 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     )(function* (input) {
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
       const from = input.fromCheckpointRef;
-      // A checkpoint's first parent is the HEAD it was captured on; one without has no kept index.
       const resolved = yield* execute({
         operation,
         cwd: input.cwd,
@@ -2387,18 +2402,26 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           "--show-prefix",
           `${from}^{commit}`,
           `${from}^{tree}`,
-          `${from}^1`,
+          `${from}^@`,
+          // Last, as Git repeats the name and fails while there is no commit.
+          "HEAD",
         ],
         allowNonZeroExit: true,
       });
+      const lines = resolved.stdout.split("\n").slice(0, -1);
+      const [gitCommonDir = "", topLevel = "", prefix = "", commit = "", tree = ""] = lines;
+      // A checkpoint's first parent is the HEAD it was captured on, if there was a commit.
+      const [head] = lines.slice(5, -1);
       // Git before 2.31 echoes --path-format, and a path containing a newline spans lines.
-      const lines = resolved.stdout.split("\n");
-      if (resolved.exitCode !== 0 || lines.length !== 7) return false;
-      const [gitCommonDir = "", topLevel = "", prefix = "", commit = "", tree = "", head = ""] =
-        lines;
+      const found = OBJECT_ID.test(commit) && OBJECT_ID.test(tree);
+      if (!found || lines.at(-1) !== (head ?? "HEAD")) {
+        return { copied: false, uncommitted: false, found };
+      }
       // A capture keeps no index for an ignored folder; one left from before must not be read.
-      if (yield* isWorkspaceIgnored(input.cwd, prefix)) return false;
-      const unchanged = yield* captureIndexes.unchanged({
+      if (yield* isWorkspaceIgnored(input.cwd, prefix)) {
+        return { copied: false, uncommitted: false, found };
+      }
+      const { unchanged, uncommitted } = yield* captureIndexes.compare({
         location: captureIndexes.locate({
           gitCommonDir,
           checkpointRef: input.toCheckpointRef,
@@ -2415,6 +2438,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             gitCommonDir,
             topLevel,
             prefix,
+            head,
             hostEnv: yield* HostProcess.Environment,
           });
         }),
@@ -2425,19 +2449,19 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         tree,
         indexConfig,
       });
-      if (!unchanged) return false;
+      if (!unchanged) return { copied: false, uncommitted, found };
       // Submodules keep the checkpoint under the same ref, so each has to be unchanged as well.
       const hasSubmodules = yield* fileSystem
         .exists(path.join(topLevel, ".gitmodules"))
         .pipe(Effect.orElseSucceed(() => true));
       if (hasSubmodules) {
         for (const cwd of yield* listSubmodules(input.cwd)) {
-          const copied = yield* checkpoints.copyCheckpointRefIfUnchanged({
+          const { copied } = yield* checkpoints.copyCheckpointRefIfUnchanged({
             cwd,
             fromCheckpointRef: from,
             toCheckpointRef: input.toCheckpointRef,
           });
-          if (!copied) return false;
+          if (!copied) return { copied, uncommitted, found };
         }
       }
       yield* execute({
@@ -2446,7 +2470,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         args: [...durableWrite, "update-ref", input.toCheckpointRef, commit],
       });
       yield* packIndex.refreshLater(gitCommonDir);
-      return true;
+      return { copied: true, uncommitted, found };
     }),
 
     restoreCheckpoint: Effect.fn("GitVcsDriver.checkpoints.restoreCheckpoint")(function* (input) {
