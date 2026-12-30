@@ -6,12 +6,17 @@
  */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { fromJsonStringPretty } from "@stego-dev/shared/schemaJson";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const RUN_COUNT = 6;
+const encodeWeights = Schema.encodeEffect(
+  fromJsonStringPretty(Schema.Record(Schema.String, Schema.Number)),
+);
 
 const run = Effect.fn("run")(function* (command: string, args: ReadonlyArray<string>) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -74,7 +79,7 @@ const program = Effect.gen(function* () {
   );
   yield* fs.writeFileString(
     path.join(serverDir, "src/testUtils/shardWeights.json"),
-    `${JSON.stringify(weights, null, 2)}\n`,
+    `${yield* encodeWeights(weights)}\n`,
   );
 });
 
