@@ -150,16 +150,17 @@ it("leads from work, and from every time a link was given, back to where it was 
   });
 
   // Where an entry covers the list, Escape goes back to the list and not out of the window.
-  const row = page.getByRole("button", { name: /Fix the sidebar width.*Failed.*The build failed/ });
+  const row = page.getByRole("button", { name: /Inspect the layout.*Failed.*The build failed/ });
   await row.click();
-  await expect.element(page.getByText(/Inspect the layout/)).toBeVisible();
+  await expect.element(page.getByText("Fix the sidebar width")).toBeVisible();
+  await expect.element(page.getByText(/Check narrow screens/)).toBeVisible();
   await expect.element(row).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await expect.element(row).toBeVisible();
 
   // Beside the list the newest entry is open without being asked for.
   await page.viewport(1500, 900);
-  await expect.element(page.getByText(/Inspect the layout/)).toBeVisible();
+  await expect.element(page.getByText("Fix the sidebar width")).toBeVisible();
   await page.getByRole("button", { name: "Open conversation" }).click();
   await expect.element(page.getByText("Answer 0 for thread-with-work.")).toBeVisible();
 
