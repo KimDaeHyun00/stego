@@ -134,7 +134,11 @@ never sees it. Teammates cannot call it, which is what keeps the depth at three.
 - `BOT_SOUL_GUIDE` asks for an expert with rules that can be checked and proof before "done". The word
   "expert" alone does not make a model better, so the rules are the part to keep when the guide changes.
   A bot reads its SOUL.md in every turn. Without a condition on each costly step ("when a query changed,
-  ..."), a wording fix runs the whole programme.
+  ..."), a wording fix runs the whole programme. The sample sentence in its last section carries the voice:
+  adjectives alone leave every bot sounding alike.
+- The answer a task keeps (`reply_excerpt`) is every text the bot sent with `send_to_user` in the task's
+  runs, then its last words (`wholeReply`). The bot is told not to repeat what it sent, so without those
+  texts its owner reads "I summed it up above" with nothing above.
 
 ## What a bot keeps
 
