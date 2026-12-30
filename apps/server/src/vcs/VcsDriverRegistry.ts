@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import type { VcsDriverKind, VcsError, VcsRepositoryIdentity } from "@stego-dev/contracts";
@@ -17,6 +18,8 @@ import { hasNoGitDirectory } from "./gitDiscovery.ts";
 const DETECTION_CACHE_CAPACITY = 2_048;
 // Cached hits still stat disk, so the TTL bounds only undetectable changes.
 const DETECTION_CACHE_TTL = Duration.minutes(5);
+// Those are rare where the disk alone tells what Git found, so a pause between turns keeps it.
+const DISK_CHECKED_DETECTION_CACHE_TTL = Duration.hours(6);
 
 export interface VcsDriverResolveInput {
   readonly cwd: string;
@@ -108,32 +111,53 @@ export const make = Effect.gen(function* () {
   });
 
   // Symlinks can put cwd outside root; then inspect cwd alone.
-  const foldersBelowRoot = (cwd: string, rootPath: string) => {
+  const foldersUpToRoot = (cwd: string, rootPath: string) => {
     const relative = path.relative(path.resolve(rootPath), path.resolve(cwd));
     if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       return [cwd];
     }
-    return Array.from({ length: relative.split(path.sep).length }, (_, levelsUp) =>
+    const levels = relative === "" ? 0 : relative.split(path.sep).length;
+    return Array.from({ length: levels + 1 }, (_, levelsUp) =>
       path.resolve(cwd, ...Array<string>(levelsUp).fill("..")),
     );
   };
 
-  const readDiskState = (cwd: string, repository: VcsRepositoryIdentity) =>
-    Effect.all({
-      gitEntries: Effect.forEach(foldersBelowRoot(cwd, repository.rootPath), (folder) =>
+  const readDiskState = (cwd: string, repository: VcsRepositoryIdentity) => {
+    const metadataPath =
+      repository.metadataPath === null ? null : path.resolve(cwd, repository.metadataPath);
+    return Effect.all({
+      gitEntries: Effect.forEach(foldersUpToRoot(cwd, repository.rootPath), (folder) =>
         fileSystem.exists(path.join(folder, ".git")),
       ),
       repositoryOnDisk: Effect.forEach(
-        repository.metadataPath === null
-          ? [cwd]
-          : [cwd, path.resolve(cwd, repository.metadataPath)],
+        metadataPath === null ? [cwd] : [cwd, path.join(metadataPath, "HEAD")],
         (target) => fileSystem.exists(target),
       ).pipe(Effect.map((results) => results.every(Boolean))),
+      // core.bare or core.worktree in config, or a pruned worktree, can take the work tree away.
+      stamp: Effect.forEach(
+        metadataPath === null
+          ? []
+          : ["config", "worktrees"].map((entry) => path.join(metadataPath, entry)),
+        (entry) =>
+          fileSystem.stat(entry).pipe(
+            Effect.map(
+              ({ mtime, size, ino }) =>
+                `${Option.getOrUndefined(mtime)?.getTime()}:${size}:${Option.getOrUndefined(ino)}`,
+            ),
+            Effect.orElseSucceed(() => "none"),
+          ),
+      ).pipe(Effect.map((stamps) => stamps.join("|"))),
     }).pipe(Effect.orElseSucceed(() => null));
+  };
 
   const detectionCache = yield* Cache.makeWith<
     string,
-    | { readonly handle: VcsDriverHandle; readonly gitEntries: ReadonlyArray<boolean> }
+    | {
+        readonly handle: VcsDriverHandle;
+        readonly gitEntries: ReadonlyArray<boolean>;
+        readonly stamp: string;
+        readonly isDiskChecked: boolean;
+      }
     | { readonly handle: null }
     | null,
     VcsError
@@ -148,12 +172,25 @@ export const make = Effect.gen(function* () {
           return (yield* hasNoGitDirectory(fileSystem, path, cwd)) ? { handle } : null;
         }
         const disk = yield* readDiskState(cwd, handle.repository);
-        return { handle, gitEntries: disk?.gitEntries ?? [] };
+        if (disk === null) return { handle, gitEntries: [], stamp: "", isDiskChecked: false };
+        // Git's answer follows from the disk where the nearest .git is the root's own. One it passed
+        // over may still be on its way to a repository, and symlinks hide the folders in between.
+        const { rootPath, metadataPath } = handle.repository;
+        const isDiskChecked =
+          metadataPath !== null &&
+          path.relative(rootPath, foldersUpToRoot(cwd, rootPath).at(-1)!) === "" &&
+          disk.gitEntries.indexOf(true) === disk.gitEntries.length - 1;
+        return { handle, gitEntries: disk.gitEntries, stamp: disk.stamp, isDiskChecked };
       }),
     {
       capacity: DETECTION_CACHE_CAPACITY,
       timeToLive: Exit.match({
-        onSuccess: (detected) => (detected === null ? Duration.zero : DETECTION_CACHE_TTL),
+        onSuccess: (detected) => {
+          if (detected === null) return Duration.zero;
+          return detected.handle === null || detected.isDiskChecked
+            ? DISK_CHECKED_DETECTION_CACHE_TTL
+            : DETECTION_CACHE_TTL;
+        },
         onFailure: () => Duration.zero,
       }),
     },
@@ -172,6 +209,7 @@ export const make = Effect.gen(function* () {
         const disk = yield* readDiskState(input.cwd, cached.handle.repository);
         if (
           disk?.repositoryOnDisk &&
+          disk.stamp === cached.stamp &&
           disk.gitEntries.length === cached.gitEntries.length &&
           disk.gitEntries.every((exists, index) => exists === cached.gitEntries[index])
         ) {

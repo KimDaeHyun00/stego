@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { ChildProcessSpawner } from "effect/process";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as VcsProcess from "./VcsProcess.ts";
 import * as VcsProjectConfig from "./VcsProjectConfig.ts";
@@ -23,6 +24,13 @@ const normalizeGitArgs = (args: ReadonlyArray<string>): ReadonlyArray<string> =>
   args[0] === "-C" && args.length >= 2 ? args.slice(2) : args;
 
 const DETECT_COMMAND = "rev-parse --is-inside-work-tree --show-toplevel --git-common-dir";
+
+// What makes Git take a folder for a repository; `git init` writes it after creating .git.
+const finishRepository = Effect.fnUntraced(function* (folder: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fs.writeFileString(path.join(folder, ".git", "HEAD"), "ref: refs/heads/main\n");
+});
 
 describe("VcsDriverRegistry", () => {
   const makeDiskBackedLayer = (rootDir: string, calls: string[]) =>
@@ -42,7 +50,7 @@ describe("VcsDriverRegistry", () => {
               const command = normalizeGitArgs(input.args).join(" ");
               calls.push(command);
               let repoDir: string | null = input.cwd;
-              while (repoDir !== null && !(yield* fs.exists(path.join(repoDir, ".git")))) {
+              while (repoDir !== null && !(yield* fs.exists(path.join(repoDir, ".git", "HEAD")))) {
                 repoDir = repoDir === rootDir ? null : path.dirname(repoDir);
               }
               if (repoDir === null) {
@@ -84,6 +92,7 @@ describe("VcsDriverRegistry", () => {
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 1);
 
         yield* fs.makeDirectory(path.join(repoDir, ".git"));
+        yield* finishRepository(repoDir);
 
         assert.equal(
           (yield* registry.detect({ cwd, requestedKind: "git" }))?.repository.rootPath,
@@ -91,6 +100,47 @@ describe("VcsDriverRegistry", () => {
         );
         assert.equal((yield* registry.resolve({ cwd })).repository.rootPath, repoDir);
         assert.equal(calls.filter((call) => call === DETECT_COMMAND).length, 2);
+      }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("asks Git about a known folder again once the disk or six hours call for it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const repoDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vcs-registry-" });
+      const cwd = path.join(repoDir, "packages", "app");
+      yield* fs.makeDirectory(cwd, { recursive: true });
+      const calls: string[] = [];
+
+      yield* Effect.gen(function* () {
+        const registry = yield* VcsDriverRegistry.VcsDriverRegistry;
+        const expectRoot = Effect.fnUntraced(function* (root: string | null, gitCalls: number) {
+          assert.equal((yield* registry.detect({ cwd }))?.repository.rootPath ?? null, root);
+          assert.equal(calls.length, gitCalls);
+        });
+
+        yield* expectRoot(null, 1);
+        yield* TestClock.adjust("1 hour");
+        yield* expectRoot(null, 1);
+
+        yield* fs.makeDirectory(path.join(repoDir, ".git"));
+        yield* finishRepository(repoDir);
+        yield* expectRoot(repoDir, 2);
+        yield* TestClock.adjust("1 hour");
+        yield* expectRoot(repoDir, 2);
+
+        yield* fs.writeFileString(path.join(repoDir, ".git", "config"), "[core]\n\tbare = false\n");
+        yield* expectRoot(repoDir, 3);
+        yield* TestClock.adjust("6 hours");
+        yield* expectRoot(repoDir, 4);
+
+        // Nothing on the disk tells when a repository in the making is one, so it is asked about soon.
+        yield* fs.makeDirectory(path.join(cwd, ".git"));
+        yield* expectRoot(repoDir, 5);
+        yield* finishRepository(cwd);
+        yield* TestClock.adjust("5 minutes");
+        yield* expectRoot(cwd, 6);
       }).pipe(Effect.provide(makeDiskBackedLayer(repoDir, calls)));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
