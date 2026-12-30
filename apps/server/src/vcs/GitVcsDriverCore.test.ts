@@ -5399,7 +5399,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           );
           yield* initRepoWithCommit(cwd);
           yield* git(cwd, ["branch", "-M", "main"]);
-          for (const name of ["edited", "moved", "deleted", "unlisted", "한글 [1]", "twin"]) {
+          for (const name of ["edited", "moved", "deleted", "unlisted", "cø [1]", "twin"]) {
             yield* writeTextFile(cwd, `${name}.txt`, four(name));
           }
           yield* writeTextFile(cwd, "dropped.txt", four("twin"));
@@ -5420,14 +5420,14 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           yield* writeTextFile(cwd, "edited.txt", `${four("edited")}committed\n`);
           yield* git(cwd, ["commit", "-am", "commit edits"]);
           yield* writeTextFile(cwd, "edited.txt", `${four("edited")}committed\nand more\n`);
-          yield* writeTextFile(cwd, "한글 [1].txt", `${four("한글 [1]")}more\n`);
+          yield* writeTextFile(cwd, "cø [1].txt", `${four("cø [1]")}more\n`);
           yield* git(cwd, ["mv", "moved.txt", "renamed.txt"]);
           yield* git(cwd, ["rm", "--cached", "unlisted.txt"]);
           yield* remove("deleted.txt");
           fullDiffs = 0;
           assert.deepStrictEqual(yield* read, {
             files: [
-              { path: "한글 [1].txt", insertions: 1, deletions: 0 },
+              { path: "cø [1].txt", insertions: 1, deletions: 0 },
               { path: "deleted.txt", insertions: 0, deletions: 4 },
               { path: "edited.txt", insertions: 1, deletions: 0 },
               { path: "moved.txt", insertions: 0, deletions: 0 },
