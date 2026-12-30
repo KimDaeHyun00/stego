@@ -1,0 +1,60 @@
+name: Packages image bench (temporary)
+on:
+  pull_request:
+    paths: [.github/workflows/tmp-packages-image-bench.yml]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: Bench ${{ matrix.order }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        order:
+          ["ext4 zstd noi multi nofrag", "nofrag multi noi zstd ext4", "zstd ext4 nofrag noi multi"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+      - name: Bench
+        shell: bash
+        env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          set +e
+          grep SQUASHFS "/boot/config-$(uname -r)"; grep -m1 "model name" /proc/cpuinfo; nproc; free -m | head -2; df -h / /dev/shm | cat
+          D="$RUNNER_TEMP/bench"; mkdir -p "$D/images"
+          t() { local s e c; s=$(date +%s%N); "${@:2}" > "$D/out.log" 2>&1; c=$?; e=$(date +%s%N); printf 'RESULT %s %s %.1f exit %s\n' "$V" "$1" "$(((e - s) / 100000000))e-1" "$c"; }
+          make() { V=$1; t create mksquashfs node_modules/.pnpm "$D/images/$1" "${@:2}" -no-progress; echo "SIZE $1 $(($(stat -c %s "$D/images/$1") / 1000000)) MB"; }
+          Z="-comp zstd -Xcompression-level 9"
+          make zstd $Z; make noi $Z -noI; make nofrag $Z -noI -no-fragments; ln "$D/images/noi" "$D/images/multi"
+          cp node_modules/.modules.yaml "$D/" ; mv node_modules/.pnpm "$D/ext4"
+          up() {
+            if [ "$1" = ext4 ]; then mv "$D/ext4" node_modules/.pnpm; return; fi
+            mkdir -p node_modules/.pnpm "$D/l"/{image,writes,work}
+            cp "$D/images/$1" /dev/shm/image
+            sudo mount -o "loop,ro$([ "$1" = multi ] && echo ,threads=multi)" /dev/shm/image "$D/l/image" || echo "MOUNT FAILED $1"
+            sudo mount -t overlay packages node_modules/.pnpm -o "lowerdir=$D/l/image,upperdir=$D/l/writes,workdir=$D/l/work" || echo "OVERLAY FAILED $1"
+          }
+          down() {
+            if [ "$1" = ext4 ]; then mv node_modules/.pnpm "$D/ext4"; return; fi
+            sudo umount node_modules/.pnpm; sudo umount "$D/l/image"; sudo rm -rf "$D/l" /dev/shm/image; rmdir node_modules/.pnpm
+          }
+          clean() { rm -rf node_modules/.cache node_modules/.vite; }
+          walk() { find node_modules/.pnpm -printf '%s\n' | wc -l; }
+          types() { find node_modules/.pnpm -name '*.d.ts' -print0 | xargs -0 -P4 -n200 cat | wc -c; }
+          for V in $ORDER; do
+            up "$V"; clean
+            t knip node scripts/knip-check.ts; t i18n node scripts/i18n-check.ts; t check vp check; clean; t typecheck vpr typecheck
+            down "$V"; up "$V"; t walk walk; t types types; down "$V"
+          done
+          free -m | head -2
