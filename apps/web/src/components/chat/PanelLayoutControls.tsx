@@ -1,7 +1,8 @@
 import {
   PanelBottomIcon,
+  PanelRightCloseIcon,
   PanelRightIcon,
-  SquareMenuIcon,
+  PanelRightOpenIcon,
   Maximize2Icon,
   Minimize2Icon,
 } from "lucide-react";
@@ -62,6 +63,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
 }: PanelLayoutControlsProps) {
   const gt = useGT();
   const closeFromPanelByPointer = useRef(false);
+  const threadPanelLabel = threadPanelOpen
+    ? gt`Collapse thread details`
+    : gt`Expand thread details`;
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
@@ -71,7 +75,11 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       variant="ghost"
       size="sm"
     >
-      <SquareMenuIcon className="size-4" />
+      {threadPanelOpen ? (
+        <PanelRightCloseIcon className="size-4" />
+      ) : (
+        <PanelRightOpenIcon className="size-4" />
+      )}
     </Toggle>
   );
   const threadPanelControl = (
@@ -79,8 +87,8 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       render={<span className="flex shrink-0" data-thread-panel-toggle />}
       label={
         threadPanelShortcutLabel
-          ? gt`Toggle thread details (${{ shortcut: threadPanelShortcutLabel }})`
-          : gt`Toggle thread details`
+          ? `${threadPanelLabel} (${threadPanelShortcutLabel})`
+          : threadPanelLabel
       }
       side="bottom"
     >

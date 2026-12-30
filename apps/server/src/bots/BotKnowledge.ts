@@ -66,6 +66,10 @@ import {
   decodeBotSuggestionRow,
 } from "./botSuggestionRow.ts";
 
+/** Whether nobody has written a character yet. Its heading may still hold a name from before. */
+const isStarter = (soul: string, bot: Pick<Bot, "name" | "purpose">): boolean =>
+  sameText(soul.trimStart().replace(/^# .*/, `# ${bot.name}`), soulSeed(bot));
+
 export interface BotLearnRequest {
   readonly bot: Bot;
   /** The turn it comes from. */
@@ -441,7 +445,7 @@ const make = Effect.gen(function* () {
         ORDER BY decided_at DESC, rowid DESC
         LIMIT 10
       `.pipe(NodeSqliteClient.readOnly);
-      const ownSoul = sameText(soul, soulSeed(bot)) ? "" : textForTurn(soul);
+      const ownSoul = isStarter(soul, bot) ? "" : textForTurn(soul);
       const asked = yield* changes(sql`bot_id = ${bot.id} AND status <> 'started'`);
       return {
         homeDir,
@@ -541,7 +545,7 @@ const make = Effect.gen(function* () {
             }
             // A whole SOUL.md has its own heading and takes the place of the starter.
             next =
-              target === "soul" && text?.startsWith("# ") && sameText(current, soulSeed(bot))
+              target === "soul" && text?.startsWith("# ") && isStarter(current, bot)
                 ? text
                 : yield* edited(current);
           } else if (current === "") {
@@ -755,17 +759,16 @@ const make = Effect.gen(function* () {
 
   const reseed: BotKnowledge["Service"]["reseed"] = Effect.fn("BotKnowledge.reseed")(
     function* (from, to) {
-      const seed = soulSeed(from);
       const next = soulSeed(to);
-      if (seed === next) return;
+      if (soulSeed(from) === next) return;
       const approved = (yield* approvedTexts(from)).get(botFileName.soul);
       if (approved !== undefined) {
-        if (!sameText(approved, seed)) return;
+        if (!isStarter(approved, from)) return;
         yield* approve(to, botFileName.soul, next);
       }
       // Without a row the bot has not started since this copy is kept, and its file counts alone.
       const disk = yield* readDisk(from, botFileName.soul);
-      if (disk !== undefined && sameText(disk, seed)) {
+      if (disk !== undefined && isStarter(disk, from)) {
         yield* writeDisk(to, botFileName.soul, next);
       }
     },
@@ -776,7 +779,7 @@ const make = Effect.gen(function* () {
   const copy: BotKnowledge["Service"]["copy"] = Effect.fn("BotKnowledge.copy")(
     function* (from, to) {
       for (const [file, text] of yield* approvedTexts(from)) {
-        if (file === botFileName.soul && sameText(text, soulSeed(from))) continue;
+        if (file === botFileName.soul && isStarter(text, from)) continue;
         yield* approve(to, file, text);
       }
     },

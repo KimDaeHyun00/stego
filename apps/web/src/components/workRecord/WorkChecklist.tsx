@@ -41,7 +41,7 @@ import {
   CHECKLIST_FILTERS,
   WORK_STATE_MARKS,
   wordsToFind,
-  workOutcome,
+  workSubtitle,
   workOverview,
   workSteps,
   workTitle,
@@ -73,7 +73,8 @@ function WorkRow({
   const open = state === "working" || state === "queued" || state === "needs_you";
   const steps = open ? workSteps(item) : [];
   const step = state === "working" ? currentTaskStep(steps) : null;
-  const line = step?.text ?? workOutcome(item);
+  const title = workTitle(item);
+  const line = step ? (step.text === title ? null : step.text) : workSubtitle(item, title);
   return (
     <button
       type="button"
@@ -90,7 +91,7 @@ function WorkRow({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-3">
           <span className="min-w-0 flex-1 truncate text-sm/5 font-medium text-foreground">
-            {workTitle(item) ?? gt`Files without a message`}
+            {title ?? (item.instruction.trim() ? gt`Tasks` : gt`Files without a message`)}
           </span>
           <time
             dateTime={requestedAt}

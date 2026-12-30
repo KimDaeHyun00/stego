@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import { replyWithSentMessages } from "@stego-dev/shared/toolOutput";
 import { T, useGT } from "gt-react";
 import { CircleStopIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -158,7 +159,7 @@ export function BotTurn({
     ? settledReplyText(task)
     : task.status === "planning"
       ? ""
-      : liveReplyText(streamed ?? turn.rowText);
+      : replyWithSentMessages(turn.sent, liveReplyText(streamed ?? turn.rowText));
   const isWork = task.kind === "task";
   const openWork =
     onViewWork === undefined ? undefined : (opener: HTMLButtonElement) => onViewWork(task, opener);

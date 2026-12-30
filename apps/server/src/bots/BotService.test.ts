@@ -1682,6 +1682,11 @@ it.effect("a character follows the bot's name only while nobody has written one"
     assert.strictEqual(yield* read("soul"), "# Ada\n\nKeeps the notes.\n");
     yield* rename("Bea");
     assert.strictEqual(yield* disk("SOUL.md"), "# Bea\n\nKeeps the notes.\n");
+    // Another name over the starter is still no character, so the bot goes on to propose one.
+    yield* service.writeFile({ id: bot.id, file: "soul", content: "# Abe\n\nKeeps the notes.\n" });
+    const knowledge = yield* BotKnowledge.BotKnowledge;
+    const { soul, needsSoul } = yield* knowledge.open((yield* service.list()).bots[0]!);
+    assert.deepStrictEqual([soul, needsSoul], ["", true]);
     yield* service.writeFile({ id: bot.id, file: "soul", content: "I am calm.\n" });
     yield* rename("Cleo");
     assert.strictEqual(yield* read("soul"), "I am calm.\n");

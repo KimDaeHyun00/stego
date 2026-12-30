@@ -3406,8 +3406,8 @@ code {
   outline: none;
 }
 
-/* The glass workspace. The window is one sheet with light in it. The rail lies straight on that
-   sheet; the sidebar and every pane float above it as translucent cards with a gap around. Nothing
+/* The glass workspace. The window's ground has light in it. The rail lies straight on the ground; the
+   sidebar and the panes beside it float above it as one translucent card with a gap around. Nothing
    here blurs, apart from what slides over content on a phone: the light behind a pane is smooth
    already, so a blur would cost frames and change nothing. */
 html[data-stego-frosted="true"] {
@@ -3416,8 +3416,22 @@ html[data-stego-frosted="true"] {
   --pane-radius: 0.875rem;
   /* With less of its own colour, the light would drown the muted inks. */
   --pane-fill: color-mix(in srgb, var(--background) max(var(--glass-opacity), 64%), transparent);
-  /* A shadow that falls further would only stain the gap. */
-  --pane-drop: 0 1px 2px rgb(23 44 76 / 6%);
+  --pane-rim: rgb(255 255 255 / 80%);
+  --pane-lit: #ffffff;
+  /* The sidebar and the page beside it are one sheet. It lets most light through at its left and
+     closes from there until it is the page, so no line shows where the two meet. With less of its
+     own colour at the left, the light would drown the muted inks. */
+  --sheet: color-mix(in oklab, var(--card), white);
+  --sheet-start: color-mix(
+    in srgb,
+    var(--sheet) max(40%, calc(3 * var(--glass-opacity) - 200%)),
+    transparent
+  );
+  --sheet-seam: color-mix(
+    in srgb,
+    var(--sheet) max(60%, calc(1.8 * var(--glass-opacity) - 80%)),
+    transparent
+  );
   --shell: var(--app-chrome-background);
   /* The light of the start page (Horizon.css), and a second colour from above. */
   --shell-light: #346bf1;
@@ -3427,7 +3441,9 @@ html[data-stego-frosted="true"] {
 }
 
 html.dark[data-stego-frosted="true"] {
-  --pane-drop: 0 1px 2px rgb(0 0 0 / 30%);
+  --pane-rim: rgb(255 255 255 / 11%);
+  --pane-lit: rgb(255 255 255 / 28%);
+  --sheet: color-mix(in oklab, var(--card) 97%, white);
   --shell-light-second: #7a6dff;
   --shell-light-low: 17%;
   --shell-light-top: 11%;
@@ -3600,12 +3616,8 @@ html[data-stego-frosted="true"]
       var(--app-theme-error-foreground) 80%,
       var(--app-theme-sidebar-foreground)
     );
-    /* The pane's colour, and that of what has to cover something on it. */
-    --sidebar: color-mix(in oklab, var(--card), white);
-
-    @variant dark {
-      --sidebar: color-mix(in oklab, var(--card) 97%, white);
-    }
+    /* What has to cover something on the sheet takes its colour. */
+    --sidebar: var(--sheet);
   }
 
   /* A usage ring and the mark in it keep their colours, so they stand on a disc in the light. */
@@ -3634,44 +3646,28 @@ html[data-stego-frosted="true"]
   }
 
   html[data-stego-frosted="true"] [data-slot="sidebar-container"][data-app-sidebar] {
-    --sidebar-rim: rgb(255 255 255 / 80%);
-    --sidebar-lit: #ffffff;
-    padding: 0 var(--pane-gap) var(--pane-gap) 0;
-
-    @variant dark {
-      --sidebar-rim: rgb(255 255 255 / 11%);
-      --sidebar-lit: rgb(255 255 255 / 28%);
-    }
+    padding: 0 0 var(--pane-gap);
+    border-right-width: 0;
 
     /* A layer of its own: the rows stay clear of the clipped corners, and the resize handle and
        the header keep their places. */
     &::before {
       content: "";
       position: absolute;
-      inset: var(--pane-gap) var(--pane-gap) var(--pane-gap) 0;
+      inset: var(--pane-gap) 0;
       z-index: -1;
       pointer-events: none;
-      border: 1px solid var(--sidebar-rim);
-      border-radius: var(--pane-radius);
-      /* Below its share at the default setting, the light would drown the muted inks. */
-      background-color: color-mix(
-        in srgb,
-        var(--sidebar) max(54%, calc(2 * var(--glass-opacity) - 100%)),
-        transparent
-      );
-      background-image:
-        var(--surface-grain), linear-gradient(165deg, var(--glass-shine), transparent 9rem);
-      background-clip: padding-box;
-      background-size: var(--surface-grain-size), auto;
-      box-shadow:
-        inset 0 1px 0 var(--sidebar-lit),
-        var(--pane-drop);
+      border: 1px solid var(--pane-rim);
+      border-right: 0;
+      border-radius: var(--pane-radius) 0 0 var(--pane-radius);
+      background: linear-gradient(to right, var(--sheet-start), var(--sheet-seam)) padding-box;
+      box-shadow: inset 0 1px 0 var(--pane-lit);
     }
   }
 
   /* The channel's picture starts at the window's edge, which is above the pane. */
   html[data-stego-frosted="true"] [data-app-sidebar] .sidebar-stage-backdrop {
-    clip-path: inset(var(--pane-inset) 1px 0 round var(--pane-radius) var(--pane-radius) 0 0);
+    clip-path: inset(var(--pane-inset) 0 0 1px round var(--pane-radius) 0 0 0);
   }
 
   html[data-stego-frosted="true"] [data-slot="sidebar-inset"] {
@@ -3691,10 +3687,21 @@ html[data-stego-frosted="true"]
     margin-inline-start: var(--pane-gap);
   }
 
+  /* Only the outer corners of adjacent panes are rounded. */
   html[data-stego-frosted="true"]
-    [data-chat-shell]:not(:has(> [data-chat-column-maximized-away="true"])),
-  html[data-stego-frosted="true"] [data-bot-detail-layout] {
-    gap: var(--pane-gap);
+    [data-slot="sidebar"][data-state="expanded"][data-side="left"]
+    ~ * {
+    --pane-left-radius: 0px;
+    --pane-seam: 0px;
+
+    /* A start page's picture comes up out of the sheet, or its own edge would be the line. Who
+       stands in the middle of it stays clear of that in a narrow pane too. */
+    :is(
+      [data-home-backdrop],
+      :is([data-bots-home], [data-slot="swarm-stage"]) [data-slot="horizon"]
+    ) {
+      mask-image: linear-gradient(to right, transparent, #000 min(30rem, 40%));
+    }
   }
 
   html[data-stego-frosted="true"]
@@ -3711,9 +3718,56 @@ html[data-stego-frosted="true"]
     ) {
     /* A scrollbar ends where the pane's corner begins to curve. */
     --app-scrollbar-end: calc(var(--pane-radius) - 0.25rem);
-    border: 1px solid var(--glass-line-soft);
+    border: 1px solid var(--pane-rim);
     border-radius: var(--pane-radius);
-    box-shadow: var(--pane-drop);
+    box-shadow: inset 0 1px 0 var(--pane-lit);
+  }
+
+  /* The page's half of the sheet goes on where the sidebar's ends. It eases out, because a straight
+     run would show a band at its end. */
+  html[data-stego-frosted="true"]
+    :is(
+      [data-slot="sidebar-inset"]:not(
+        :has([data-chat-shell], [data-bots-home], [data-bot-detail-layout], [data-no-projects-pane])
+      ),
+      [data-no-projects-pane],
+      [data-bots-home],
+      [data-bot-detail-main],
+      [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"],
+      [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
+    ) {
+    border-left-width: var(--pane-seam, 1px);
+    border-top-left-radius: var(--pane-left-radius, var(--pane-radius));
+    border-bottom-left-radius: var(--pane-left-radius, var(--pane-radius));
+    background: linear-gradient(
+        to right,
+        var(--sheet-seam),
+        color-mix(in srgb, var(--sheet-seam), var(--pane-fill) 64%) 9rem,
+        color-mix(in srgb, var(--sheet-seam), var(--pane-fill) 90%) 17rem,
+        var(--pane-fill) 26rem
+      )
+      padding-box;
+  }
+
+  html[data-stego-frosted="true"]
+    :is(
+      [data-chat-shell]:has(> [data-preview-panel-mode="inline"]:not([data-workspace-unavailable]))
+        > [data-chat-column],
+      [data-bot-detail-layout]:has(> [data-bot-work-panel]:not([inert])) > [data-bot-detail-main]
+    ) {
+    border-right: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  html[data-stego-frosted="true"]
+    :is(
+      [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"],
+      [data-bot-work-panel]
+    ) {
+    border-left-color: var(--glass-line-soft);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
   }
 
   /* Pushed away by a maximised panel, the chat has no width left to put a border around. */
@@ -3764,6 +3818,11 @@ html[data-stego-frosted="true"] [data-preview-panel-mode] [data-surface-subheade
   background-color: var(--pane-fill);
 }
 
+/* Over the whole page such a row would begin at the sidebar and show where the two meet. */
+html[data-stego-frosted="true"] [data-preview-panel-maximized="true"] [data-surface-subheader] {
+  background-color: transparent;
+}
+
 /* Fully opaque glass has nothing to blur. This must not match on `style`: each inline style change, as
    when a list moves its rows, would then restyle every element with a class below it. */
 html[data-stego-glass-opaque="true"]
@@ -3796,6 +3855,8 @@ html[data-stego-glass-opaque="true"] [class*="backdrop-blur"]::before {
     --glass-opacity: 100% !important;
     --glass-blur: 0px !important;
     --glass-shine: transparent !important;
+    --pane-rim: var(--glass-line) !important;
+    --pane-lit: transparent !important;
   }
 
   html
@@ -3824,8 +3885,7 @@ html[data-stego-glass-opaque="true"] [class*="backdrop-blur"]::before {
   }
 
   html[data-stego-frosted="true"] [data-slot="sidebar-container"][data-app-sidebar]::before {
-    border-color: var(--glass-line);
-    box-shadow: var(--pane-drop);
+    border-right: 1px solid var(--pane-rim);
   }
 }
 

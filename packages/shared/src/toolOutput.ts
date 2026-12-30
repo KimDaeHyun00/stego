@@ -291,6 +291,12 @@ export function sentMessageFromToolItem(item: {
   return output?.isError ? undefined : output?.sentMessage;
 }
 
+/** A turn's whole answer: what it sent along the way, then its last words, nothing twice. */
+export function replyWithSentMessages(sent: ReadonlyArray<string>, reply: string): string {
+  const parts = sent.map((text) => text.trim()).filter((text) => !reply.includes(text));
+  return [...new Set(parts), reply.trim()].filter((text) => text !== "").join("\n\n");
+}
+
 const STORED_FILE_TOOLS: ReadonlySet<string | null> = new Set([
   "preview_recording_stop",
   "image_generate",

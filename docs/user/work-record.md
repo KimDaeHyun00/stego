@@ -30,9 +30,9 @@ The states come from the work itself and change while you watch, so there is not
 
 ## Tasks beside the chat
 
-When an agent works through a task list, the list stands beside the conversation, and each step is checked off as it gets done. It is the first part of the thread details card, or takes its place while that card is closed.
+When an agent works through a task list, the list stands beside the conversation, and each step is checked off as it gets done. It is the first part of the thread details card.
 
-- Fold it to keep only the current step, in the chat's title row. Select the step to open the list again. A window without room for the card shows the step there from the start.
+- [Fold the card](./thread-sidebar.md#usage-limits-subagents-and-thread-details) to keep only the current step, in the chat's title row. Select the step to see the list alone. A window without room for the card shows the step there from the start.
 - A finished list leaves with your next message. One that still has open steps stays a few turns longer.
 - To hide it, turn off **Agent tasks** in **Settings → Appearance → Thread details**.
 
@@ -52,8 +52,8 @@ Some addresses are left out on purpose: those in code blocks, those on your own 
 
 Your [text generation model](./text-generation.md) writes the short titles, outcomes, and steps, and what a link is and why you shared it. For that, Stego sends it your requests and what the agent answered, or your words beside a link. It opens no page.
 
-- It writes only while the work record is open: once for each entry, and again when the work went on. The first time can take a minute, and you see your own words until then.
-- When the model cannot be reached, the list keeps your own words and what the agent said last.
+- It writes only while the work record is open: once for each entry, and again when the work went on. The first time can take a minute.
+- Until a short title is available, the list uses the current step, reported result or completed steps. With no execution details it uses the goal or conversation name. Open the entry to read the original request.
 
 ## Deleted conversations
 

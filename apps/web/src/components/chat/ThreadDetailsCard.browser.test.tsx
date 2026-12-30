@@ -72,6 +72,8 @@ function Card({
           anchor={fixture.anchor}
           handle={fixture.handle}
           contentKey={String(rows)}
+          foldShortcutLabel={null}
+          onFold={() => {}}
         >
           {(density) => (
             <>
