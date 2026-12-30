@@ -17,6 +17,10 @@ inputs:
     description: Set to "false" when a concurrent job with the same install args saves the pnpm store
     required: false
     default: "true"
+  own-pnpm-store:
+    description: Set to "true" to restore a store of only what install-args install, never the full one
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -87,6 +91,7 @@ runs:
       shell: bash
       env:
         INSTALL_ARGS: ${{ inputs.install-args }}
+        STORE_KIND: ${{ inputs.own-pnpm-store == 'true' && 'own' || 'filtered' }}
       run: |
         echo "path=$(vp pm cache dir)" >> "$GITHUB_OUTPUT"
         metadata_dir="${pnpm_config_cache_dir:-$RUNNER_TEMP/pnpm-metadata}"
@@ -95,11 +100,13 @@ runs:
         if [[ -z "$INSTALL_ARGS" ]]; then
           echo "namespace=full" >> "$GITHUB_OUTPUT"
         else
-          echo "namespace=filtered-$(printf '%s' "$INSTALL_ARGS" | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "namespace=$STORE_KIND-$(printf '%s' "$INSTALL_ARGS" | cksum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
         fi
 
     # Filtered installs prefer the current full store, which holds every package,
-    # over an older store of their own.
+    # over an older store of their own. An own store is current or absent: unpacking
+    # the full one takes longer than downloading a small install, and a store that
+    # grew from an older one keeps every package the lockfile has since dropped.
     # The pnpm store stays a cache tarball on the runner's own disk. A store on a
     # Blacksmith sticky disk mounts in under a second, but pnpm then copies every
     # package across filesystems instead of hard-linking it: install took 28-49s
@@ -112,9 +119,9 @@ runs:
         path: ${{ steps.pnpm_store.outputs.path }}
         key: pnpm-${{ steps.pnpm_store.outputs.namespace }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
         restore-keys: |
-          pnpm-full-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
-          pnpm-${{ steps.pnpm_store.outputs.namespace }}-v1-${{ runner.os }}-${{ runner.arch }}-
-          pnpm-full-v1-${{ runner.os }}-${{ runner.arch }}-
+          ${{ inputs.own-pnpm-store != 'true' && format('pnpm-full-v1-{0}-{1}-{2}', runner.os, runner.arch, hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json')) || '' }}
+          ${{ inputs.own-pnpm-store != 'true' && format('pnpm-{0}-v1-{1}-{2}-', steps.pnpm_store.outputs.namespace, runner.os, runner.arch) || '' }}
+          ${{ inputs.own-pnpm-store != 'true' && format('pnpm-full-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
 
     # pnpm accepts an earlier pass for the same lockfile and policy at any age, so
     # a cached record skips fetching registry metadata for every package.

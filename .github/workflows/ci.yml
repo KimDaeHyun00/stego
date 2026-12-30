@@ -527,11 +527,16 @@ jobs:
         id: changes
         uses: ./.github/actions/ci-changes
 
+      # The server needs 606 of the workspace's 2,080 packages. Unpacking the full store and
+      # linking all of it took each shard ~40s, often longer than its tests.
       - name: Setup Vite+
         if: steps.changes.outputs.test_server != 'false'
         uses: ./.github/actions/setup-ci-deps
         with:
           task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          install-args: --filter=stego... --filter=@stego-dev/monorepo --filter=@stego-dev/scripts --filter=!@stego-dev/web
+          own-pnpm-store: "true"
+          save-pnpm-store: ${{ matrix.shard == 1 }}
 
       # No Electron setup here: `stego` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`
@@ -606,8 +611,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
-          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
-          restore-keys: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-
+          key: server-test-results-v2-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
+          restore-keys: server-test-results-v2-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-
 
       - name: Test
         if: steps.changes.outputs.test_server != 'false'
@@ -636,7 +641,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
-          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
+          key: server-test-results-v2-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
 
       # integration/transferBudgetV2.integration.test.ts writes the report; exactly one shard
       # produces these files. Gating the upload on their presence keeps a
