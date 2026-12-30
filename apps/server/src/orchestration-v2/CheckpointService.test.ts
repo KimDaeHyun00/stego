@@ -321,6 +321,9 @@ it.effect(
                   }
                   return (yield* Ref.get(heads)).get(cwd) ?? startHead;
                 }),
+              // Only the slow repository starts unknown, with no snapshot to compare it with.
+              copyCheckpointRefIfUnchanged: () =>
+                Effect.succeed({ copied: false, uncommitted: false, found: false }),
               hasCheckpointRef: ({ checkpointRef }) =>
                 Ref.get(refs).pipe(Effect.map((current) => current.has(checkpointRef))),
               captureHeadCheckpoint: ({ cwd, head, checkpointRef }) =>
@@ -448,7 +451,7 @@ it.effect("copies the baseline of a repository whose uncommitted work a turn lef
       cwd: "/wrapper/untouched",
       createdAt: DateTime.makeUnsafe("2026-07-28T00:00:00.000Z"),
     };
-    const untouched = yield* Ref.make(true);
+    const compared = yield* Ref.make({ copied: true, uncommitted: true, found: true });
     const calls = yield* Ref.make<ReadonlyArray<string>>([]);
     const record = (call: string) => Ref.update(calls, (current) => [...current, call]);
     const ordinal = (checkpointRef: string) => checkpointRef.slice(checkpointRef.lastIndexOf("/"));
@@ -459,12 +462,12 @@ it.effect("copies the baseline of a repository whose uncommitted work a turn lef
           layerNoTrackedFolders,
           Layer.mock(CheckpointStore.CheckpointStore)({
             isGitRepository: () => Effect.succeed(true),
-            resolveCleanHead: () => Effect.succeed(null),
+            resolveCleanHead: () => record("status").pipe(Effect.as(null)),
             hasCheckpointRef: () => Effect.succeed(true),
             copyCheckpointRefIfUnchanged: ({ fromCheckpointRef, toCheckpointRef, excludePaths }) =>
               record(
                 `copy ${ordinal(fromCheckpointRef)} to ${ordinal(toCheckpointRef)} without ${excludePaths?.join()}`,
-              ).pipe(Effect.andThen(Ref.get(untouched))),
+              ).pipe(Effect.andThen(Ref.get(compared))),
             captureCheckpoint: () => record("snapshot").pipe(Effect.as(null)),
           }),
         ),
@@ -490,10 +493,18 @@ it.effect("copies the baseline of a repository whose uncommitted work a turn lef
       assert.deepEqual(yield* Ref.get(calls), ["copy /0 to /1 without nested"]);
 
       // Once a turn changes it, the repository is snapshotted as before.
-      yield* Ref.set(untouched, false);
+      yield* Ref.set(compared, { copied: false, uncommitted: true, found: true });
+      yield* Ref.set(calls, []);
       yield* captureTurn(2);
-      assert.deepEqual((yield* Ref.get(calls)).slice(1), [
-        "copy /1 to /2 without nested",
+      assert.deepEqual(yield* Ref.get(calls), ["copy /1 to /2 without nested", "snapshot"]);
+
+      // Only a folder that may be clean by now is read a second time.
+      yield* Ref.set(compared, { copied: false, uncommitted: false, found: true });
+      yield* Ref.set(calls, []);
+      yield* captureTurn(3);
+      assert.deepEqual(yield* Ref.get(calls), [
+        "copy /2 to /3 without nested",
+        "status",
         "snapshot",
       ]);
     }).pipe(Effect.provide(layerTest));

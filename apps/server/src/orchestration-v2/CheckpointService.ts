@@ -1084,40 +1084,44 @@ export const layer: Layer.Layer<
       const start = yield* withWorkspaceLock(
         cwd,
         Effect.gen(function* () {
-          const cleanHead = yield* checkpointStore
-            .resolveCleanHead(cwd)
-            .pipe(Effect.orElseSucceed(() => null));
           const stored = repositoryStates.get(id);
           const known = stored?.ordinal === baselineOrdinal ? stored : undefined;
           const cleanAtStart = known?.cleanHead ?? null;
-          const unchanged = { changed: false as const, cleanHead };
-          if (cleanHead !== null && cleanAtStart === cleanHead) return unchanged;
           const baselineRef = yield* checkpointRefFor({
             scopeId: id,
             ordinalWithinScope: baselineOrdinal,
           });
           // Uncommitted work the turn left alone is the baseline's snapshot again, so its ref is
           // copied instead of every file being staged: most repositories of a turn are untouched.
-          if (
-            cleanHead === null &&
-            cleanAtStart === null &&
+          const untold = { copied: false, uncommitted: false, found: false };
+          const { copied, uncommitted, found } =
+            cleanAtStart !== null
+              ? untold
+              : yield* checkpointStore
+                  .copyCheckpointRefIfUnchanged({
+                    cwd,
+                    fromCheckpointRef: baselineRef,
+                    toCheckpointRef: yield* checkpointRefFor({
+                      scopeId: id,
+                      ordinalWithinScope: input.ordinalWithinScope,
+                    }),
+                    ...(input.excludePaths === undefined
+                      ? {}
+                      : { excludePaths: input.excludePaths }),
+                  })
+                  .pipe(Effect.orElseSucceed(() => untold));
+          // The folder is read once more only when it may be clean, which its commit tells best: work
+          // committed since the copy still counts as a change.
+          const cleanHead = uncommitted
+            ? null
+            : yield* checkpointStore.resolveCleanHead(cwd).pipe(Effect.orElseSucceed(() => null));
+          const unchanged = { changed: false as const, cleanHead };
+          if (cleanHead === null ? copied : cleanHead === cleanAtStart) return unchanged;
+          const baselineExists =
+            found ||
             (yield* checkpointStore
-              .copyCheckpointRefIfUnchanged({
-                cwd,
-                fromCheckpointRef: baselineRef,
-                toCheckpointRef: yield* checkpointRefFor({
-                  scopeId: id,
-                  ordinalWithinScope: input.ordinalWithinScope,
-                }),
-                ...(input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths }),
-              })
-              .pipe(Effect.orElseSucceed(() => false)))
-          ) {
-            return unchanged;
-          }
-          const baselineExists = yield* checkpointStore
-            .hasCheckpointRef({ cwd, checkpointRef: baselineRef })
-            .pipe(Effect.orElseSucceed(() => false));
+              .hasCheckpointRef({ cwd, checkpointRef: baselineRef })
+              .pipe(Effect.orElseSucceed(() => false)));
           if (!baselineExists) {
             // The turn started on a clean folder; its snapshot was left until one was needed.
             if (known !== undefined && cleanAtStart !== null) {
