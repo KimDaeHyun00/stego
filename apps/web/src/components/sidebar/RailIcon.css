@@ -78,7 +78,7 @@
 
   [data-rail-icon][data-live] [data-part="message"] {
     animation: rail-land 2.4s infinite both;
-    animation-delay: calc(var(--dot) * 180ms);
+    animation-delay: calc(var(--dot) * 200ms);
     animation-play-state: var(--visible-animation-state, paused);
   }
 }
@@ -139,32 +139,33 @@
   }
 }
 
+/* What goes on while agents work moves in steps of 50ms: see `BEAT_MS` in visibleAnimation.ts. */
 @keyframes rail-look {
   0%,
-  16% {
+  16.0714% {
     transform: none;
-    animation-timing-function: ease-in-out;
+    animation-timing-function: steps(6);
   }
-  21%,
-  38% {
+  21.4286%,
+  38.3929% {
     transform: translateX(-1.5px);
-    animation-timing-function: ease-in-out;
+    animation-timing-function: steps(6);
   }
-  44%,
-  61% {
+  43.75%,
+  60.7143% {
     transform: translateX(1.5px);
-    animation-timing-function: ease-in-out;
+    animation-timing-function: steps(6);
   }
-  67%,
-  84% {
+  66.0714%,
+  83.9286% {
     transform: none;
-    animation-timing-function: ease-in-out;
+    animation-timing-function: steps(3);
   }
-  87% {
+  86.6071% {
     transform: scaleY(0.12);
-    animation-timing-function: ease-in-out;
+    animation-timing-function: steps(3);
   }
-  90%,
+  89.2857%,
   100% {
     transform: none;
   }
@@ -186,15 +187,15 @@
   0% {
     opacity: 0;
     transform: translateY(-4px);
-    animation-timing-function: ease-out;
+    animation-timing-function: steps(6);
   }
-  12%,
-  58% {
+  12.5%,
+  58.3333% {
     opacity: 1;
     transform: none;
-    animation-timing-function: ease-in;
+    animation-timing-function: steps(6);
   }
-  72%,
+  70.8333%,
   100% {
     opacity: 0;
     transform: translateY(4px);
