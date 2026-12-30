@@ -25,10 +25,16 @@ const DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY = 512;
 // Minute-by-minute sweeps need cached hits; clone, publish and PR discovery force refresh.
 const DEFAULT_POSITIVE_CACHE_TTL = Duration.minutes(15);
 const DEFAULT_NEGATIVE_CACHE_TTL = Duration.minutes(1);
+// Git still has the last word on an unchanged repository, but not every 15 minutes: starting a
+// process blocks the server's thread, about 10 ms each on Windows.
+const UNCHANGED_ANSWER_TTL = Duration.hours(6);
 
-// A repository without a usable remote. With a stamp of the config files that said so, the miss
-// keeps the positive TTL until one of them changes, so sweeps stop re-running Git for it.
-class Unresolved extends Data.Class<{ readonly stamp: string | undefined }> {}
+// What Git said about a repository, null without a usable remote. With a stamp of the config
+// files that said so, the answer stands until one of them changes, so sweeps stop re-running Git.
+class GitAnswer extends Data.Class<{
+  readonly identity: RepositoryIdentity | null;
+  readonly stamp: string | undefined;
+}> {}
 
 const REMOTE_CONFIG_PATTERN = "^(remote\\..*\\.(url|gh-resolved)|include(if\\..*)?\\.path)$";
 const INCLUDE_CONFIG_LINE = /^include(?:if\..*)?\.path(?: |$)/u;
@@ -182,15 +188,20 @@ const SSH_REMOTE = /^((?:ssh:\/\/)?)((?:[^-@/:][^@/:]*@)?)([A-Za-z0-9][A-Za-z0-9
 const SSH_HOST_NAME = /^[a-z0-9][a-z0-9.-]*$/u;
 const IPV4 = /^[\d.]+$/u;
 
+// An SSH remote whose host may be an alias from the user's ssh config, in its parts.
+const possibleSshAlias = (remoteUrl: string) => {
+  const match = isSshRemoteUrl(remoteUrl) ? SSH_REMOTE.exec(remoteUrl.trim()) : null;
+  return match && !sourceControlDefinitions.findByPublicHost(match[3] ?? "") ? match : null;
+};
+
 // Keys an SSH remote by the host its ssh config alias (`Host github.com-personal`) points at.
 // A dotted host may be a forge whose SSH endpoint has another name, so only a public forge
 // replaces it. `ssh -G` prints the configuration it would use and opens no connection.
 const sshResolvedRemoteUrl = Effect.fn("RepositoryIdentityResolver.sshResolvedRemoteUrl")(
   function* (remoteUrl: string) {
-    const match = isSshRemoteUrl(remoteUrl) ? SSH_REMOTE.exec(remoteUrl.trim()) : null;
+    const match = possibleSshAlias(remoteUrl);
     if (!match) return remoteUrl;
     const [, scheme = "", user = "", host = "", rest = ""] = match;
-    if (sourceControlDefinitions.findByPublicHost(host)) return remoteUrl;
     const processRunner = yield* ProcessRunner.ProcessRunner;
     const result = yield* processRunner
       .run({
@@ -381,7 +392,7 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
 )(function* (
   cacheKey: RepositoryIdentityCacheKey,
   configStamp: string | undefined,
-): Effect.fn.Return<RepositoryIdentity | Unresolved, never, ProcessRunner.ProcessRunner> {
+): Effect.fn.Return<GitAnswer, never, ProcessRunner.ProcessRunner> {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const env = gitEnv(yield* HostProcess.Platform);
   const runGit = (args: ReadonlyArray<string>) =>
@@ -398,7 +409,7 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
     { concurrency: "unbounded" },
   );
   if (remoteResult._tag === "None" || remoteResult.value.code !== 0) {
-    return new Unresolved({ stamp: undefined });
+    return new GitAnswer({ identity: null, stamp: undefined });
   }
 
   // Exits 1 when no key matches.
@@ -409,26 +420,30 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
     parseConfiguredRemoteUrls(resolved),
   );
   const remote = pickPrimaryRemote(remotes, resolved);
-  if (!remote) {
-    // The stamp cannot see a file that an include pulls in, so a config with one keeps retrying.
-    const stampCoversConfig =
-      configResult._tag === "Some" &&
-      (configResult.value.code === 0 || configResult.value.code === 1) &&
-      !resolved.split("\n").some((line) => INCLUDE_CONFIG_LINE.test(line));
-    return new Unresolved({ stamp: stampCoversConfig ? configStamp : undefined });
-  }
   const originUrl = remotes.get("origin");
+  // The stamp cannot see a file that an include pulls in, nor ssh's config, so an answer from
+  // either keeps the short TTLs.
+  const stampCoversConfig =
+    configResult._tag === "Some" &&
+    (configResult.value.code === 0 || configResult.value.code === 1) &&
+    !resolved.split("\n").some((line) => INCLUDE_CONFIG_LINE.test(line)) &&
+    ![remote?.remoteUrl, originUrl].some((url) => url !== undefined && possibleSshAlias(url));
+  const stamp = stampCoversConfig ? configStamp : undefined;
+  if (!remote) return new GitAnswer({ identity: null, stamp });
   const keyUrl = yield* sshResolvedRemoteUrl(remote.remoteUrl);
   const originKeyUrl =
     originUrl === undefined || originUrl === remote.remoteUrl
       ? keyUrl
       : yield* sshResolvedRemoteUrl(originUrl);
-  return buildRepositoryIdentity({
-    ...remote,
-    keyUrl,
-    originUrl,
-    originKeyUrl,
-    rootPath: cacheKey.rootPath,
+  return new GitAnswer({
+    identity: buildRepositoryIdentity({
+      ...remote,
+      keyUrl,
+      originUrl,
+      originKeyUrl,
+      rootPath: cacheKey.rootPath,
+    }),
+    stamp,
   });
 });
 
@@ -443,7 +458,8 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
   const timeToLive = (exit: Exit.Exit<unknown>) =>
     Exit.match(exit, {
       onSuccess: (value) =>
-        value === null || (value instanceof Unresolved && value.stamp === undefined)
+        value === null ||
+        (value instanceof GitAnswer && value.identity === null && value.stamp === undefined)
           ? DEFAULT_NEGATIVE_CACHE_TTL
           : DEFAULT_POSITIVE_CACHE_TTL,
       onFailure: () => Duration.zero,
@@ -456,22 +472,6 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     lookup: (_cwd: string) => Effect.succeed(true),
     timeToLive: DEFAULT_POSITIVE_CACHE_TTL,
   });
-  const repositoryRootCache = yield* Cache.makeWith<string, RepositoryIdentityCacheKey | null>(
-    (cwd) =>
-      Effect.gen(function* () {
-        const hadNoRepository = yield* Cache.has(foldersWithoutRepository, cwd);
-        const cacheKey = yield* resolveRepositoryIdentityCacheKey(cwd, hadNoRepository);
-        if (cacheKey !== null) yield* Cache.invalidate(foldersWithoutRepository, cwd);
-        else if (!hadNoRepository) yield* Cache.set(foldersWithoutRepository, cwd, true);
-        return cacheKey;
-      }).pipe(
-        Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      ),
-    { capacity: cacheCapacity, timeToLive },
-  );
-
   // Global and system config can add a remote or an include to every repository. Git names
   // those files whether or not they exist yet; when it cannot, misses keep the short TTL.
   const sharedConfigFiles = yield* Effect.cached(
@@ -517,36 +517,86 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     return stamps.includes(undefined) ? undefined : [config, ...stamps].join("|");
   });
 
-  const repositoryIdentityCache = yield* Cache.makeWith(
+  const gitAnswerCache = yield* Cache.makeWith(
     (cacheKey: RepositoryIdentityCacheKey) =>
       // Stamped before Git reads the files, so a write in between changes the next comparison.
       configStamp(cacheKey).pipe(
         Effect.flatMap((stamp) => resolveRepositoryIdentityFromCacheKey(cacheKey, stamp)),
         Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
-        Effect.filterOrElse(
-          (identity): identity is Unresolved => identity instanceof Unresolved,
-          (identity) => refine(identity).pipe(Effect.orElseSucceed(() => identity)),
-        ),
       ),
+    {
+      capacity: cacheCapacity,
+      timeToLive: Exit.match({
+        onSuccess: ({ stamp }) => (stamp === undefined ? Duration.zero : UNCHANGED_ANSWER_TTL),
+        onFailure: () => Duration.zero,
+      }),
+    },
+  );
+  const unchangedAnswer = Effect.fnUntraced(function* (cacheKey: RepositoryIdentityCacheKey) {
+    const known = Option.getOrUndefined(yield* Cache.getOption(gitAnswerCache, cacheKey));
+    if (known === undefined || known.stamp === (yield* configStamp(cacheKey))) return known;
+    // Drops only the entry read above; a concurrent caller may have replaced it already.
+    yield* Cache.invalidateWhen(gitAnswerCache, cacheKey, (entry) => entry === known);
+    return undefined;
+  });
+
+  // Git prints forward slashes on Windows too. A folder it named as a root before still is one
+  // while the config in that folder's own .git is unchanged.
+  const ownRoot = (cwd: string) =>
+    new RepositoryIdentityCacheKey({ rootPath: cwd.replaceAll(path.sep, "/"), isBare: false });
+  const repositoryRootCache = yield* Cache.makeWith<string, RepositoryIdentityCacheKey | null>(
+    (cwd) =>
+      Effect.gen(function* () {
+        const root = ownRoot(cwd);
+        if ((yield* unchangedAnswer(root)) !== undefined) return root;
+        const hadNoRepository = yield* Cache.has(foldersWithoutRepository, cwd);
+        const cacheKey = yield* resolveRepositoryIdentityCacheKey(cwd, hadNoRepository);
+        if (cacheKey !== null) yield* Cache.invalidate(foldersWithoutRepository, cwd);
+        else if (!hadNoRepository) yield* Cache.set(foldersWithoutRepository, cwd, true);
+        return cacheKey;
+      }).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      ),
+    { capacity: cacheCapacity, timeToLive },
+  );
+
+  const repositoryIdentityCache = yield* Cache.makeWith(
+    (cacheKey: RepositoryIdentityCacheKey) =>
+      Effect.gen(function* () {
+        const answer =
+          (yield* unchangedAnswer(cacheKey)) ?? (yield* Cache.get(gitAnswerCache, cacheKey));
+        if (answer.identity === null) return answer;
+        const identity = yield* refine(answer.identity).pipe(
+          Effect.orElseSucceed(() => answer.identity),
+        );
+        return new GitAnswer({ identity, stamp: answer.stamp });
+      }),
     { capacity: cacheCapacity, timeToLive },
   );
 
   const resolve: RepositoryIdentityResolver["Service"]["resolve"] = Effect.fnUntraced(
     function* (cwd, options) {
-      if (options?.refresh) yield* Cache.invalidate(repositoryRootCache, cwd);
+      if (options?.refresh) {
+        yield* Cache.invalidate(gitAnswerCache, ownRoot(cwd));
+        yield* Cache.invalidate(repositoryRootCache, cwd);
+      }
       const cacheKey = yield* Cache.get(repositoryRootCache, cwd);
       if (cacheKey === null) return null;
-      if (options?.refresh) yield* Cache.invalidate(repositoryIdentityCache, cacheKey);
+      if (options?.refresh) {
+        yield* Cache.invalidate(gitAnswerCache, cacheKey);
+        yield* Cache.invalidate(repositoryIdentityCache, cacheKey);
+      }
       const cached = Option.getOrUndefined(
         yield* Cache.getOption(repositoryIdentityCache, cacheKey),
       );
-      if (cached instanceof Unresolved && cached.stamp !== undefined) {
+      if (cached?.identity === null && cached.stamp !== undefined) {
         if (cached.stamp === (yield* configStamp(cacheKey))) return null;
         // Drops only the entry read above; a concurrent caller may have replaced it already.
         yield* Cache.invalidateWhen(repositoryIdentityCache, cacheKey, (entry) => entry === cached);
       }
-      const identity = yield* Cache.get(repositoryIdentityCache, cacheKey);
-      return identity instanceof Unresolved ? null : identity;
+      return (yield* Cache.get(repositoryIdentityCache, cacheKey)).identity;
     },
   );
 

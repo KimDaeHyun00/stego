@@ -69,6 +69,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       yield* git(plainDir, ["remote", "add", "origin", "git@github.com:owner/repo.git"]);
 
       const runner = yield* ProcessRunner.ProcessRunner;
+      let aliasHost = "github.com";
       // Stands in for `Host github.com-personal` / `HostName github.com` in ~/.ssh/config.
       const resolver = yield* RepositoryIdentityResolver.make().pipe(
         Effect.provideService(ProcessRunner.ProcessRunner, {
@@ -76,7 +77,7 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
             input.command === "ssh" && input.args.includes("-G")
               ? Effect.succeed({
                   stdout: input.args.some((arg) => arg.includes("github.com-personal"))
-                    ? "user git\nhostname github.com\nport 22\n"
+                    ? `user git\nhostname ${aliasHost}\nport 22\n`
                     : `hostname ${input.args.at(-1) ?? ""}\nport 22\n`,
                   stderr: "",
                   code: ChildProcessSpawner.ExitCode(0),
@@ -96,6 +97,11 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(plainIdentity?.canonicalKey).toBe("github.com/owner/repo");
       expect(aliasIdentity?.canonicalKey).toBe(plainIdentity?.canonicalKey);
       expect(aliasIdentity?.locator.remoteUrl).toBe("git@github.com-personal:owner/repo.git");
+
+      // No stamp covers ssh's config, so an unchanged repository still follows it.
+      aliasHost = "gitlab.com";
+      yield* TestClock.adjust("16 minutes");
+      expect((yield* resolver.resolve(aliasDir))?.canonicalKey).toBe("gitlab.com/owner/repo");
     }).pipe(Effect.provide(ProcessRunner.layer)),
   );
 
@@ -301,6 +307,77 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
         "github.com/t3tools/included",
         "github.com/t3tools/included",
       ]);
+    }).pipe(Effect.provide(ProcessRunner.layer)),
+  );
+
+  it.effect("asks Git about a found repository again once its config changed or hours passed", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const rootDir = NodeFS.realpathSync.native(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "stego-repository-identity-found-" }),
+      );
+      const packageDir = path.join(rootDir, "package");
+      yield* fileSystem.makeDirectory(packageDir);
+      yield* git(rootDir, ["init"]);
+      yield* git(rootDir, ["remote", "add", "origin", "https://github.com/me/first.git"]);
+
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const runs: Array<string | undefined> = [];
+      let refinements = 0;
+      const resolver = yield* RepositoryIdentityResolver.make({
+        refine: (identity) =>
+          Effect.sync(() => {
+            refinements += 1;
+            return identity;
+          }),
+      }).pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, {
+          run: (input) =>
+            Effect.suspend(() => {
+              runs.push(input.args[2]);
+              return runner.run({
+                ...input,
+                // Keeps an include in the developer's own Git config out.
+                env: {
+                  ...input.env,
+                  GIT_CONFIG_GLOBAL: path.join(rootDir, "home.gitconfig"),
+                  GIT_CONFIG_NOSYSTEM: "1",
+                },
+              });
+            }),
+        }),
+      );
+      const sweep = Effect.suspend(() => {
+        runs.length = 0;
+        return Effect.forEach([rootDir, packageDir], (dir) =>
+          resolver.resolve(dir).pipe(Effect.map((identity) => identity?.canonicalKey)),
+        );
+      });
+      const first = "github.com/me/first";
+      expect(yield* sweep).toEqual([first, first]);
+
+      // A folder below the root asks where its root is, as a repository can appear in between.
+      yield* TestClock.adjust("16 minutes");
+      expect(yield* sweep).toEqual([first, first]);
+      expect(runs).toEqual(["rev-parse"]);
+      expect(refinements).toBe(2);
+      yield* git(packageDir, ["init"]);
+      yield* git(packageDir, ["remote", "add", "origin", "https://github.com/me/nested.git"]);
+      yield* TestClock.adjust("16 minutes");
+      expect(yield* sweep).toEqual([first, "github.com/me/nested"]);
+
+      yield* git(rootDir, ["remote", "set-url", "origin", "https://github.com/me/second.git"]);
+      yield* TestClock.adjust("16 minutes");
+      expect(yield* sweep).toEqual(["github.com/me/second", "github.com/me/nested"]);
+      expect(runs).toEqual(["rev-parse", "remote", "config"]);
+
+      yield* TestClock.adjust("16 minutes");
+      yield* sweep;
+      expect(runs).toEqual([]);
+      yield* TestClock.adjust("6 hours");
+      yield* sweep;
+      expect(runs).toHaveLength(6);
     }).pipe(Effect.provide(ProcessRunner.layer)),
   );
 
