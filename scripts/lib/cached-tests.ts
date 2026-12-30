@@ -29,6 +29,27 @@ interface TaskRunSummary {
 const runTask = "test-cache:run";
 const runCommand = (run: string) => `node -e "" ${run}`;
 
+// Vite Task records every directory Vitest's `include` globs list as an input, so a new file anywhere
+// would miss every cached task; generated commands set this marker to include only the named files.
+const includeMarker = "T3_CACHED_TEST_INCLUDE";
+
+/** The literal `test.include` for a generated cached test command, or undefined for any other run. */
+export async function cachedTestInclude(
+  env = process.env,
+  argv = process.argv,
+  cwd = process.cwd(),
+) {
+  if (env[includeMarker] !== "1") return undefined;
+  const { cliTestFiles } = await import("./cli-test-files.ts");
+  const files = await cliTestFiles(argv, cwd);
+  const root = NodePath.resolve(import.meta.dirname, "../..");
+  return files?.map((file) =>
+    NodePath.relative(cwd, NodePath.join(root, file))
+      .replaceAll("\\", "/")
+      .replace(/[\\*?[\]{}()!+@|]/g, "\\$&"),
+  );
+}
+
 export function readRunSummary(cacheRoot: string, run: string): TaskRunSummary | undefined {
   try {
     for (const entry of NodeFS.readdirSync(cacheRoot)) {
@@ -128,13 +149,13 @@ export function cachedTestTasks(
     groups.push(...entries.filter((file) => uncached.includes(file)).map((file) => [file]));
     for (const group of groups) {
       const key = NodeCrypto.createHash("sha256").update(group.join("\0")).digest("hex");
+      const cached = !uncached.includes(group[0]!);
       tasks[`test-cache:${key}`] = {
         dependsOn: [runTask],
-        command: `${command} ${group.map((file) => `'${NodePath.relative(directory, NodePath.join(root, file)).replaceAll("'", "'\"'\"'")}'`).join(" ")}`,
+        command: `${cached ? `${includeMarker}=1 ` : ""}${command} ${group.map((file) => `'${NodePath.relative(directory, NodePath.join(root, file)).replaceAll("'", "'\"'\"'")}'`).join(" ")}`,
         ...(directory === root ? {} : { cwd: NodePath.relative(root, directory) }),
-        cache: uncached.includes(group[0]!)
-          ? false
-          : {
+        cache: cached
+          ? {
               // Vitest reads and rewrites these caches while running otherwise unchanged tests.
               input: [
                 { auto: true },
@@ -144,7 +165,8 @@ export function cachedTestTasks(
               output: [],
               // Vite+ withholds GITHUB_* from cached tasks; Vitest needs these for CI annotations and the job summary.
               untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
-            },
+            }
+          : false,
       };
     }
   }

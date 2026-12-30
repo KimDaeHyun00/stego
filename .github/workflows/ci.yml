@@ -598,6 +598,17 @@ jobs:
         shell: bash
         run: cargo build --locked --release --manifest-path crates/pool-core/Cargo.toml --target x86_64-unknown-linux-gnu
 
+      # A result names every file its test read, so a pull request reruns only the tests its change
+      # can affect. Pushes to main never restore: each runs every test and saves the results that
+      # pull requests start from. The key covers the crates because tests run the binary built above.
+      - name: Restore server test results
+        if: github.event_name == 'pull_request' && steps.changes.outputs.test_server != 'false'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
+          restore-keys: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-
+
       - name: Test
         if: steps.changes.outputs.test_server != 'false'
         env:
@@ -619,6 +630,13 @@ jobs:
         with:
           path: node_modules/.vitest-cache
           key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+
+      - name: Save server test results
+        if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vite/task-cache
+          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
 
       # integration/transferBudgetV2.integration.test.ts writes the report; exactly one shard
       # produces these files. Gating the upload on their presence keeps a
