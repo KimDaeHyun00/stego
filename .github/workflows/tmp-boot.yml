@@ -1,0 +1,57 @@
+name: Built web boot check, before and after (temporary)
+on:
+  push:
+    branches: [ci/measure-boot-check]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          packages-image: mount
+          save-pnpm-store: "false"
+      - run: |
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium > /dev/null
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          if ldd "$browser" | grep '=> not found'; then node apps/web/node_modules/playwright/cli.js install-deps chromium > /dev/null; fi
+      - run: vp run --filter @stego-dev/web build > "$RUNNER_TEMP/build.txt" 2>&1 || { tail -50 "$RUNNER_TEMP/build.txt"; exit 1; }
+      - name: Compare
+        run: |
+          set +e
+          cd apps/web/scripts
+          cp verify-built-boot.ts before.ts
+          sed 's/status: 503/status: 500/' before.ts > after.ts
+          diff before.ts after.ts
+          # What each version sees once React has mounted.
+          for v in before after; do
+            sed 's|    console.log("The built web client booted and mounted React.");|    await page.waitForTimeout(1500); console.log(JSON.stringify(await page.evaluate(() => ({ text: document.querySelector("#root")?.textContent?.slice(0, 400), controls: document.querySelectorAll("#root button, #root a, #root input").length, scripts: performance.getEntriesByType("resource").filter((e) => e.name.endsWith(".js")).length })))); console.log(JSON.stringify(errors.slice(0, 6)));|' $v.ts > $v.dom.ts
+            echo "DOM $v"; timeout 120 node $v.dom.ts
+          done
+          t() { local s c; s=$(date +%s%N); timeout 150 node "$1.ts" > "$RUNNER_TEMP/o" 2>&1; c=$?; echo "RESULT $2 $1 $((($(date +%s%N) - s) / 1000000)) ms exit $c $(head -c 90 "$RUNNER_TEMP/o" | tr '\n' ' ')"; }
+          for i in 1 2 3 4 5 6; do if [ $((i % 2)) = 1 ]; then t before ok; t after ok; else t after ok; t before ok; fi; done
+          # Broken builds: both have to refuse every one of them.
+          dist=../dist; keep="$RUNNER_TEMP/dist"; cp -a $dist "$keep"
+          reset() { rm -rf $dist; cp -a "$keep" $dist; }
+          entry=$(grep -oE '/assets/[^"]+\.js' $dist/index.html | head -1); echo "entry $entry"
+          dep=$(grep -oE 'from ?"\./[^"]+\.js"' "$dist$entry" | head -1 | grep -oE '[^/"]+\.js'); echo "first import $dep"
+          last=$(grep -oE 'from ?"\./[^"]+\.js"' "$dist$entry" | tail -1 | grep -oE '[^/"]+\.js'); echo "last import $last"
+          case_() { reset; eval "$2"; t before "$1"; t after "$1"; }
+          case_ no-index "rm $dist/index.html"
+          case_ no-entry "rm $dist$entry"
+          case_ entry-throws "echo 'throw new Error(\"broken\")' > $dist$entry"
+          case_ entry-syntax "echo 'const =' > $dist$entry"
+          test -n "$dep" && case_ import-missing "rm $dist/assets/$dep"
+          test -n "$dep" && case_ import-throws "echo 'throw new Error(\"broken\")' > $dist/assets/$dep"
+          test -n "$last" && case_ last-import-throws "echo 'throw new Error(\"broken\")' > $dist/assets/$last"
+          reset; t before restored; t after restored
+          true
