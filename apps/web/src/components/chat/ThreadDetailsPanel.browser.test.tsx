@@ -288,6 +288,7 @@ function Panel({
       <ThreadDetailsPanel
         anchor={fixture.anchor}
         handle={fixture.handle}
+        onFold={noop}
         environmentId={threadRef.environmentId}
         threadId={threadRef.threadId}
         projectId={ProjectId.make("project")}

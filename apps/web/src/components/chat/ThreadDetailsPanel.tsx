@@ -12,6 +12,7 @@ import { isScratchProject } from "@stego-dev/client-runtime/state/projects";
 
 import { hasOwnContextMenu } from "~/contextMenuActions";
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
+import { shortcutLabelForCommand } from "../../keybindings";
 import { useStegoProjectFileState } from "../../hooks/useStegoProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
@@ -57,7 +58,7 @@ import { Menu, MenuPopup } from "../ui/menu";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
-  "anchor" | "handle"
+  "anchor" | "handle" | "onFold"
 > {
   forceNewWorktree?: boolean;
   environmentId: EnvironmentId;
@@ -167,6 +168,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
         .join()}`}
+      foldShortcutLabel={shortcutLabelForCommand(props.keybindings, "threadPanel.toggle")}
+      onFold={props.onFold}
       onContextMenu={(event) => {
         if (hasOwnContextMenu(event)) return;
         event.preventDefault();

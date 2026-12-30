@@ -2304,20 +2304,13 @@ export default function ChatView(props: ChatViewProps) {
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
   const detailsCardThread = embedded ? null : activeThreadRef;
-  const threadPanelInlineOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
-  );
+  const detailsCardView = useRightPanelStore((state) => state.detailsCardView);
+  const setDetailsCardView = useRightPanelStore((state) => state.setDetailsCardView);
   const showsTasks = useClientSettings(
     (clientSettings) => resolveThreadDetailsVisibility(clientSettings).tasks,
   );
   const taskList = embedded || !showsTasks ? null : findCurrentTaskList(serverProjection);
-  const [tasksFolded, setTasksFolded] = useLocalStorage(
-    "stego:live-tasks-folded",
-    false,
-    Schema.Boolean,
-  );
-  // The details card holds the tasks while it is open. Closed, they stand in its place.
-  const tasksCardOpen = taskList !== null && !tasksFolded && !threadPanelInlineOpen;
+  const tasksCardOpen = taskList !== null && detailsCardView === "tasks";
   // Selects only the mode, so canvas resizes rerender the chat view only when the
   // card switches presentation.
   const threadPanelPresentation = useStore(
@@ -2328,15 +2321,11 @@ export default function ChatView(props: ChatViewProps) {
         detailsCardMeasurement: state.detailsCardMeasurement,
         threadRef: detailsCardThread,
         preview: canvasPreview,
-        detailsCardInlineOpen: threadPanelInlineOpen || tasksCardOpen,
+        detailsCardInlineOpen: detailsCardView === "open" || tasksCardOpen,
       }).detailsCardMode,
   );
   const threadPanelOpen = useRightPanelStore((state) =>
-    selectThreadPanelOpen(
-      state.threadPanelVisibilityByThreadKey,
-      activeThreadRef,
-      threadPanelPresentation,
-    ),
+    selectThreadPanelOpen(state, activeThreadRef, threadPanelPresentation),
   );
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
@@ -3947,15 +3936,14 @@ export default function ChatView(props: ChatViewProps) {
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               status={
                 taskList !== null &&
-                (threadPanelPresentation === "popover" ||
-                  (tasksFolded && !threadPanelInlineOpen)) ? (
+                (threadPanelPresentation === "popover" || detailsCardView === "folded") ? (
                   <LiveTasksChip
                     plan={taskList.plan}
                     live={taskList.live}
                     onUnfold={
                       threadPanelPresentation === "popover"
                         ? undefined
-                        : () => setTasksFolded(false)
+                        : () => setDetailsCardView("tasks")
                     }
                   />
                 ) : null
@@ -4527,6 +4515,7 @@ export default function ChatView(props: ChatViewProps) {
                 <ThreadDetailsPanel
                   anchor={threadPanelPopoverAnchorRef}
                   handle={threadPanelPopoverHandle}
+                  onFold={toggleThreadPanelStable}
                   forceNewWorktree={multipleModelSelections !== null}
                   environmentId={detailsEnvironmentId}
                   threadId={detailsThreadId}
@@ -4600,7 +4589,7 @@ export default function ChatView(props: ChatViewProps) {
                   <LiveTasksCard
                     threadRef={activeThreadRef}
                     plan={taskList.plan}
-                    onFold={() => setTasksFolded(true)}
+                    onFold={() => setDetailsCardView("folded")}
                   />
                 ) : null}
 

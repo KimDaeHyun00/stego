@@ -30,9 +30,9 @@ The states come from the work itself and change while you watch, so there is not
 
 ## Tasks beside the chat
 
-When an agent works through a task list, the list stands beside the conversation, and each step is checked off as it gets done. It is the first part of the thread details card, or takes its place while that card is closed.
+When an agent works through a task list, the list stands beside the conversation, and each step is checked off as it gets done. It is the first part of the thread details card.
 
-- Fold it to keep only the current step, in the chat's title row. Select the step to open the list again. A window without room for the card shows the step there from the start.
+- [Fold the card](./thread-sidebar.md#usage-limits-subagents-and-thread-details) to keep only the current step, in the chat's title row. Select the step to see the list alone. A window without room for the card shows the step there from the start.
 - A finished list leaves with your next message. One that still has open steps stays a few turns longer.
 - To hide it, turn off **Agent tasks** in **Settings → Appearance → Thread details**.
 
