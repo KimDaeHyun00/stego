@@ -60,8 +60,11 @@ them, so a feature names one only for a frame of its own.
   without it, without `backdrop-filter`, with reduced transparency and in forced colors.
 - In that workspace two lights lie on the window's ground: the start page's blue from below, and a
   second color from above. They are the same from side to side, so that the gap at the right looks like
-  the rail at the left. The sidebar is a translucent pane over them, so a row on it takes a translucent
-  tint; only what has to cover something takes the opaque `bg-sidebar`.
+  the rail at the left. The sidebar and the page beside it are one translucent sheet over them, which
+  lets most light through at its left and closes until it is the page. A row on the sidebar therefore
+  takes a translucent tint; only what has to cover something takes the opaque `bg-sidebar`.
+- Nothing begins at the line where the sidebar and the page meet, or the line would show. A page's
+  header has no fill of its own there, and a picture comes up from the line with a mask.
 
 ## Start pages
 

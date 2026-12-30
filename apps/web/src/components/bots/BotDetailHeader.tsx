@@ -288,7 +288,7 @@ export function BotDetailHeader({
   return (
     <header
       className={cn(
-        "surface-glass @container/bot-header flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-2.5 border-b border-border/60 px-3 sm:px-4",
+        "@container/bot-header flex min-h-(--workspace-topbar-height) shrink-0 items-center gap-2.5 border-b border-border/60 px-3 sm:px-4",
         isElectron && "drag-region",
         reserveWindowControls && "wco:pr-(--workspace-native-controls-inset)",
         COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
