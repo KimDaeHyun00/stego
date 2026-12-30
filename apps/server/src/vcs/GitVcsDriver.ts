@@ -52,6 +52,7 @@ import {
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as CheckpointCaptureIndex from "./checkpointCaptureIndex.ts";
 import { gitConfigSnapshotGetRegexpStdout, readGitConfigSnapshot } from "./gitConfigSnapshot.ts";
+import * as PackIndex from "./packIndex.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 
@@ -1319,6 +1320,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
     return flagged;
   });
   const captureIndexes = CheckpointCaptureIndex.make(execute, fileSystem, path);
+  const packIndex = yield* PackIndex.make(execute, fileSystem, path, yield* Effect.scope);
 
   // Scratch split-index writes can expire sharedindex files still used by the real index.
   const indexConfig = [
@@ -2224,6 +2226,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           unchanged: treeOid === (turnStart?.tree ?? previous.tree),
         } satisfies VcsDriver.VcsCheckpointRange;
       }).pipe(Effect.ensuring(cleanupTempIndex));
+      yield* packIndex.refreshLater(gitCommonDir);
 
       // The tree records only each submodule's HEAD, so submodules keep their own ref.
       const hasSubmodules =
@@ -2339,6 +2342,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           cwd: input.cwd,
           args: [...durableWrite, "update-ref", input.checkpointRef, commit.stdout.trim()],
         });
+        // Finds nothing in a linked worktree, whose repository is elsewhere.
+        yield* packIndex.refreshLater(path.join(input.cwd, ".git"));
       },
     ),
 
@@ -2440,6 +2445,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         cwd: input.cwd,
         args: [...durableWrite, "update-ref", input.toCheckpointRef, commit],
       });
+      yield* packIndex.refreshLater(gitCommonDir);
       return true;
     }),
 
