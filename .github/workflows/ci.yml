@@ -378,6 +378,18 @@ jobs:
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
 
+      # Vitest reuses a transformed file while its content and its test config are the same. It does
+      # not look at the settings files hashed here, though they change what a transform writes.
+      # Only pushes to main save, as in test_server.
+      - &restore_vitest_modules
+        name: Restore Vitest module cache
+        id: vitest_modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vitest-cache
+          key: vitest-modules-${{ matrix.suite || format('Test Web {0}', matrix.shard) }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }}-${{ github.sha }}
+          restore-keys: vitest-modules-${{ matrix.suite || format('Test Web {0}', matrix.shard) }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }}-
+
       # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
         env:
@@ -408,6 +420,14 @@ jobs:
           for line in sys.stdin:
               sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
           '
+
+      - &save_vitest_modules
+        name: Save Vitest module cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vitest-cache
+          key: ${{ steps.vitest_modules.outputs.cache-primary-key }}
 
       - name: Detect client wire benchmark report
         id: client_wire_benchmark
@@ -489,8 +509,12 @@ jobs:
             node apps/web/node_modules/playwright/cli.js install-deps chromium
           fi
 
+      - *restore_vitest_modules
+
       - name: Test
         run: vp run --filter @stego-dev/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - *save_vitest_modules
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of
@@ -560,15 +584,16 @@ jobs:
           fi
 
       # Each server test file runs in its own Vitest process, and a fresh install starts
-      # Vitest's content-keyed module cache empty, so every file re-transformed its imports.
+      # Vitest's content-keyed module cache empty, so every file re-transformed its imports. The
+      # key covers tsconfig files because Vitest does not notice when they change.
       # Only pushes to main save it, so pull requests never evict each other's entries.
       - name: Restore Vitest module cache
         if: steps.changes.outputs.test_server != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vitest-cache
-          key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
-          restore-keys: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+          key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}-
 
       # Usage and orchestration tests spawn the real pool daemon; without the
       # binary they degrade or time out, so every shard needs it present. The
@@ -596,14 +621,15 @@ jobs:
 
       # A result names every file its test read, so a pull request reruns only the tests its change
       # can affect. Pushes to main never restore: each runs every test and saves the results that
-      # pull requests start from. The key covers the crates because tests run the binary built above.
+      # pull requests start from. The key covers the crates because tests run the binary built above,
+      # and tsconfig files because a test that reuses transformed files never reads them.
       - name: Restore server test results
         if: github.event_name == 'pull_request' && steps.changes.outputs.test_server != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
-          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
-          restore-keys: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-
+          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**', 'tsconfig*.json', '*/*/tsconfig.json') }}-${{ github.sha }}
+          restore-keys: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**', 'tsconfig*.json', '*/*/tsconfig.json') }}-
 
       - name: Test
         if: steps.changes.outputs.test_server != 'false'
@@ -625,14 +651,14 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vitest-cache
-          key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}-${{ github.sha }}
 
       - name: Save server test results
         if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
-          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**') }}-${{ github.sha }}
+          key: server-test-results-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('crates/Cargo.*', 'crates/*/Cargo.toml', 'crates/*/src/**', 'tsconfig*.json', '*/*/tsconfig.json') }}-${{ github.sha }}
 
       # integration/transferBudgetV2.integration.test.ts writes the report; exactly one shard
       # produces these files. Gating the upload on their presence keeps a
