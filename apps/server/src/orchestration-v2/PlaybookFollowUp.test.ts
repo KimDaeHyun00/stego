@@ -139,6 +139,7 @@ describe("runsACheck", () => {
     ["& $vp test run src/a.test.ts", true],
     ["$out = pytest tests/dir", true],
     [`"C:\\Users\\me\\dir test\\run.cmd"`, true],
+    ["test.cmd", true],
     [`go test ./cmd -run "diff"`, true],
     ["cd app && $TEST_COMMAND", true],
     [`git commit -m "fix"`, true],

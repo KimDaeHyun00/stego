@@ -79,7 +79,7 @@ export function runsACheck(input: string): boolean {
       if (command === "" || NO_COMMAND.test(command)) return false;
       // With a path in front it can be a script of the project that has the same name.
       const program = /^[^\s)]*/u.exec(command.replace(COMMAND_PREFIX, ""))![0];
-      return !NO_CHECK.test(program.replace(/\.(?:exe|cmd)$/iu, "")) || HANDS_OVER.test(command);
+      return !NO_CHECK.test(program.replace(/\.exe$/iu, "")) || HANDS_OVER.test(command);
     })
   );
 }
@@ -148,7 +148,7 @@ function mayCheck(item: OrchestrationV2TurnItem): boolean {
       return !NO_CHECK_TOOL.test(resolveT3McpToolId(item.toolName) ?? item.toolName ?? "");
     case "file_search":
       // Cursor's lints; its adapter names them.
-      return /\blints\b/iu.test(item.title ?? "");
+      return /^Read lints\b/u.test(item.title ?? "");
     default:
       return false;
   }
@@ -327,7 +327,7 @@ export const readFollowUpRunIds = Effect.fn("playbookFollowUp.readRunIds")(funct
       ["runs", "messages", "providerThreads", "runtimeRequests", "turnItems", "contextTransfers"],
       {
         latestRunLimit: MAX_REQUEST_RUNS,
-        runStatuses: ["preparing", "queued", "starting", "running", "waiting"],
+        runStatuses: ["preparing", "queued", "starting", "running", "waiting", "rolled_back"],
         messageRoles: ["user"],
         // A run can hold several messages the user steered into it.
         recentMessageLimit: 3 * MAX_REQUEST_RUNS,
