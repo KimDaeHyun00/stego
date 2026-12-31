@@ -16,7 +16,7 @@ import pdfjsPkg from "pdfjs-dist/package.json" with { type: "json" };
 
 import { DEV_PROXIED_PATH_PREFIXES } from "@stego-dev/shared/devProxy";
 
-import { testWorkerLimit } from "../../packages/shared/src/testing/workerLimit";
+import { testWorkerLimit, VM_WORKER_BYTES } from "../../packages/shared/src/testing/workerLimit";
 import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
@@ -90,12 +90,18 @@ const buildSourcemap: boolean | "hidden" =
       ? "hidden"
       : true;
 
+// Vite's native bundler refuses regular expressions made inside a VM context.
+const ownProcessTests = ["src/bundledDev.test.ts"];
+
 const unitTestProject = {
   extends: true,
   test: {
     name: "unit",
+    // Starting a process for each file and reading its modules again took most of a run. Each
+    // file gets its own modules and globals in a VM context instead, in a process that stays.
+    pool: "vmForks",
     include: ["src/**/*.test.{ts,tsx}"],
-    exclude: ["src/**/*.browser.test.{ts,tsx}"],
+    exclude: ["src/**/*.browser.test.{ts,tsx}", ...ownProcessTests],
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: [
@@ -103,6 +109,17 @@ const unitTestProject = {
       "../../packages/shared/src/testing/providerEnv.ts",
       "../../packages/shared/src/testing/gitEnv.ts",
     ],
+  },
+} satisfies TestProjectInlineConfiguration;
+
+const ownProcessTestProject = {
+  extends: true,
+  test: {
+    ...unitTestProject.test,
+    name: "own-process",
+    pool: "forks",
+    include: ownProcessTests,
+    exclude: [],
   },
 } satisfies TestProjectInlineConfiguration;
 
@@ -569,9 +586,11 @@ export default defineConfig(({ command, mode }) => {
     },
     worker: { format: "es", plugins: () => [wholeCjkFontsOnlyPlugin()] },
     test: {
-      ...testWorkerLimit(),
+      ...testWorkerLimit(namesUnitTest === false ? undefined : VM_WORKER_BYTES),
       projects: [
-        ...(namesUnitTest === false ? [] : [defineProject(unitTestProject)]),
+        ...(namesUnitTest === false
+          ? []
+          : [defineProject(unitTestProject), defineProject(ownProcessTestProject)]),
         ...(namesBrowserTest === false ? [] : [defineProject(browserTestProject)]),
       ],
     },
