@@ -20,6 +20,11 @@ Rules for writing tests, and for asking for them in review.
 - `it.effect` runs on a `TestClock` (`Effect.sleep` only advances via `TestClock.adjust`); reserve `it.live` for subprocess or network fixtures. `vi.mock` factories must not spread a real module that pulls in Shiki or diff workers. Quarantine skipped tests with `// quarantine: #1234 <why>` on the line above.
 - Sleeps, polling loops, wall-clock deltas, per-test timeouts/unreasoned skips, and browser frame waits are banned by lint (`stego/no-real-time-wait-in-tests`, `stego/no-polling-loop-in-tests`, `stego/no-wall-clock-in-tests`, `stego/no-test-timeout-or-unreasoned-skip`, `stego/no-frame-waits-in-browser-tests`). Flaky tests are fixed, not retried.
 
+## Web unit tests
+
+- The files of a worker share one process: `vmForks` gives each file its own modules and globals in a VM context, which takes a third of the time of a process per file. `process` and `process.env` are shared, so undo `vi.stubEnv` in `afterEach`. `--pool forks` runs a process per file, to tell whether a failure comes from this.
+- Values that Node makes for a test (`structuredClone`, `response.json()`, an error from `node:fs`) have the prototypes of another realm, so `toStrictEqual`, `Equal.equals`, and `instanceof` see a difference no browser has. Build such a value in the test. A file that hands its objects to a native module belongs in `ownProcessTests` in `apps/web/vite.config.ts`.
+
 ## Web browser tests
 
 - Web browser tests are `*.browser.test.tsx` or `*.browser.test.ts` and render with `await using screen = await render(...)` from `apps/web/test/render.tsx`. `stego/require-disposable-render` errors on the old patterns.

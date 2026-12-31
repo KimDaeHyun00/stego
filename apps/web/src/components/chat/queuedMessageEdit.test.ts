@@ -145,7 +145,7 @@ describe("queued message file edits", () => {
     {
       edit: "unchanged reply",
       originalReplyTo: reply,
-      replyTo: structuredClone(reply),
+      replyTo: { ...reply, citation: { ...reply.citation } },
       result: "clean",
     },
   ])(
