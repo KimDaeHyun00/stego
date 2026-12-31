@@ -518,7 +518,7 @@ export interface ProjectionRecordFilter {
   readonly firstUserMessageItemForMessageId?: MessageId;
   /** Keeps only the earliest run started by this scheduled task message. */
   readonly scheduledRunMessageId?: MessageId;
-  /** Without `includeLatestRun`, reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
+  /** Reads through a status index and sorts the matches, so keep it to statuses few runs hold. */
   readonly runStatuses?: ReadonlyArray<OrchestrationV2Run["status"]>;
   /** Keeps the thread's highest-ordinal run even when `runStatuses` excludes it. */
   readonly includeLatestRun?: true;
@@ -5005,7 +5005,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             SELECT payload_json
             FROM orchestration_v2_projection_runs
             WHERE ${threadColumn(
-              filter?.latestRunLimit === undefined && filter?.includeLatestExecutedRun !== true
+              filter?.latestRunLimit === undefined &&
+                filter?.includeLatestExecutedRun !== true &&
+                !(filter?.runStatuses !== undefined && filter.includeLatestRun === true)
                 ? (selectedRunIds ?? (filter?.runForMessageId === undefined ? undefined : []))
                 : [],
             )} = ${threadId}
@@ -5084,14 +5086,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                       )
                     )
                     ORDER BY ordinal ASC`
-                        : sql`AND (status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
-                    OR run_id = (
+                        : sql`AND run_id IN (
                       SELECT run_id FROM orchestration_v2_projection_runs
                       WHERE thread_id = ${threadId}
-                        AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
-                      ORDER BY ordinal DESC
-                      LIMIT 1
-                    ))
+                        AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))
+                      UNION
+                      SELECT run_id FROM (
+                        SELECT run_id FROM orchestration_v2_projection_runs
+                        WHERE thread_id = ${threadId}
+                          AND (status <> 'cancelled' OR json_extract(payload_json, '$.startedAt') IS NOT NULL)
+                        ORDER BY ordinal DESC
+                        LIMIT 1
+                      )
+                    )
                     ORDER BY ordinal ASC`
               }
               ${filter?.scheduledRunMessageId === undefined ? sql`` : sql`LIMIT 1`}
@@ -7661,6 +7668,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             yield* requireThread(threadId);
             const rows =
               yield* sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_runs
+          INDEXED BY orchestration_v2_projection_runs_thread_status_idx
           WHERE thread_id = ${threadId} AND status = 'running' ORDER BY ordinal ASC LIMIT 1`;
             const run =
               rows[0] === undefined ? undefined : yield* decodeRunPayload(rows[0].payload_json);
@@ -8286,6 +8294,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const getHeldQueuedRuns: ProjectionStoreV2Shape["getHeldQueuedRuns"] = (threadId) =>
       sql<PayloadRow>`
         SELECT payload_json FROM orchestration_v2_projection_runs
+          INDEXED BY orchestration_v2_projection_runs_thread_status_idx
         WHERE thread_id = ${threadId} AND status = 'queued'
           AND json_extract(payload_json, '$.queueHeld') IS 1
         ORDER BY ordinal ASC

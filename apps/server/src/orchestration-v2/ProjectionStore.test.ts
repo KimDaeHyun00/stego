@@ -751,6 +751,8 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
       [{ latestRunLimit: 2 }, [4, 5]],
       [{ latestRunLimit: 2, runStatuses: ["rolled_back"] as const }, [1, 4, 5]],
       [{ includeLatestExecutedRun: true, runStatuses: ["rolled_back"] as const }, [1, 4]],
+      [{ includeLatestRun: true, runStatuses: ["rolled_back"] as const }, [1, 4]],
+      [{ includeLatestRun: true, runStatuses: [] as const }, [4]],
     ] as const) {
       const traced = traceSqlStatements();
       const recent = yield* store
@@ -770,6 +772,22 @@ it.effect("idle compaction filters keep the latest run, live work and the newest
           .map((row) => row.detail)
           .join("\n"),
         /^SEARCH orchestration_v2_projection_runs USING INDEX \w+ \(run_id=\?\)/,
+      );
+    }
+    // The running run and the held messages are read by status too.
+    const byStatus = traceSqlStatements();
+    yield* Effect.all([
+      store.getRunningTurnContext(threadId),
+      store.getHeldQueuedRuns(threadId),
+    ]).pipe(Effect.withTracer(byStatus.tracer));
+    const statusReads = byStatus.statements.filter((statement) =>
+      statement.includes("FROM orchestration_v2_projection_runs"),
+    );
+    assert.equal(statusReads.length, 2);
+    for (const query of statusReads) {
+      assert.match(
+        (yield* sql.unsafe<{ readonly detail: string }>(`EXPLAIN QUERY PLAN ${query}`))[0]!.detail,
+        /^SEARCH orchestration_v2_projection_runs USING INDEX \w*status\w*/,
       );
     }
     // An id filter reads by primary key, not every row of the thread.
