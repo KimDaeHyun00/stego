@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  CheckpointId,
   CommandId,
   EventId,
   MessageId,
@@ -80,13 +81,22 @@ const startThread = Effect.fn("startThread")(function* (threadId: ThreadId) {
   return (yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs[0]!;
 });
 
-/** The run's record: what it did, in order, and that it ended. */
+type RecordedItem =
+  | { readonly type: "file_change"; readonly fileName: string; readonly additions: number }
+  | { readonly type: "command_execution"; readonly input: string; readonly status?: "running" }
+  | { readonly type: "run_interrupt_request"; readonly message: string }
+  | {
+      readonly type: "secret_request";
+      readonly status: "waiting";
+      readonly label: string;
+      readonly reason: string;
+      readonly secretStatus: "pending";
+    };
+
+/** The run's record: what it did, in order, and that it ended with its snapshot. */
 const finish = Effect.fn("finish")(function* (
   run: Effect.Success<ReturnType<typeof startThread>>,
-  items: ReadonlyArray<
-    | { readonly type: "file_change"; readonly fileName: string; readonly additions: number }
-    | { readonly type: "command_execution"; readonly input: string }
-  >,
+  items: ReadonlyArray<RecordedItem>,
 ) {
   const sink = yield* EventSink.EventSinkV2;
   const at = yield* DateTime.now;
@@ -98,6 +108,7 @@ const finish = Effect.fn("finish")(function* (
         threadId: run.threadId,
         occurredAt: at,
         payload: {
+          status: "completed" as const,
           ...item,
           id: TurnItemId.make(`${run.id}:item-${index}`),
           threadId: run.threadId,
@@ -108,7 +119,6 @@ const finish = Effect.fn("finish")(function* (
           nativeItemRef: null,
           parentItemId: null,
           ordinal: index,
-          status: "completed" as const,
           title: null,
           startedAt: at,
           completedAt: at,
@@ -120,7 +130,13 @@ const finish = Effect.fn("finish")(function* (
         type: "run.updated",
         threadId: run.threadId,
         occurredAt: at,
-        payload: { ...run, status: "completed", startedAt: at, completedAt: at },
+        payload: {
+          ...run,
+          status: "completed",
+          startedAt: at,
+          completedAt: at,
+          checkpointId: CheckpointId.make(`checkpoint:${run.id}`),
+        },
       },
     ],
   });
@@ -226,6 +242,24 @@ it.layer(layerTest)("PlaybookFollowUpService", (it) => {
       });
       yield* orchestrator.dispatch(followUp(settled, "after-settling"));
       assert.deepEqual(yield* messageIds(settled.threadId), [settled.userMessageId]);
+
+      const holds: Record<string, RecordedItem> = {
+        card: {
+          type: "secret_request",
+          status: "waiting",
+          label: "Token",
+          reason: "For the test",
+          secretStatus: "pending",
+        },
+        command: { type: "command_execution", status: "running", input: "npm run watch" },
+        stop: { type: "run_interrupt_request", message: "Stop" },
+      };
+      for (const [name, item] of Object.entries(holds)) {
+        const held = yield* startThread(ThreadId.make(`thread:${name}`));
+        yield* finish(held, [item]);
+        yield* orchestrator.dispatch(followUp(held, name));
+        assert.deepEqual(yield* messageIds(held.threadId), [held.userMessageId], name);
+      }
     }),
   );
 });

@@ -172,7 +172,7 @@ From @${LIVE_SWARM_LEAD}:
 
 ${markdownFence(member.brief, "text")}
 
-${codingGuidance([member.brief, ...tasks.map((task) => task.title)].join("\n"), { skills: input.home?.skills, ponytail: input.ponytail, playbook: input.playbook, helper: true })}
+${codingGuidance([member.brief, ...tasks.map((task) => task.title)].join("\n"), { skills: input.home?.skills, ponytail: input.ponytail, playbook: member.paths.length > 0 && input.playbook, helper: true })}
 
 ${sharedRules(input.platform)}`;
 }

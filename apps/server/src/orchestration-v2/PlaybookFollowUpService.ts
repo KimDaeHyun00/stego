@@ -2,12 +2,12 @@ import {
   CommandId,
   MessageId,
   PLAYBOOK_FOLLOW_UP_SUMMARY,
+  type ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   type RunId,
   type ThreadId,
 } from "@stego-dev/contracts";
 import { isUsableProvider } from "@stego-dev/shared/workRules";
-import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberMap from "effect/FiberMap";
@@ -20,16 +20,13 @@ import * as Orchestrator from "./Orchestrator.ts";
 import {
   codeChangeOf,
   FOLLOW_UP_MESSAGE_PREFIX,
-  followUpRunIds,
   playbookFollowUp,
-  threadTakesFollowUp,
+  readFollowUpRunIds,
 } from "./PlaybookFollowUp.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /** An automatic `/compact`, a queued message or the user's next one goes first. */
 const FOLLOW_UP_DELAY = Duration.seconds(2);
-// A request that went through more runs than this is left alone.
-const MAX_REQUEST_RUNS = 20;
 
 /**
  * Compares the record of a finished request with the playbook and, when a step is certainly
@@ -47,44 +44,12 @@ export const make = Effect.gen(function* () {
       yield* Effect.sleep(FOLLOW_UP_DELAY);
       const current = yield* settings.getSettings;
       if (!current.playbook) return;
-      const thread = yield* projections.getThread(threadId);
-      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-      if (
-        !threadTakesFollowUp(thread, nowMs) ||
-        !resolveProjectProviderInstanceEnabled(current, thread.projectId, thread.providerInstanceId)
-      )
-        return;
-      const runIds = followUpRunIds(
-        yield* projections.getThreadRecords(
-          threadId,
-          [
-            "runs",
-            "messages",
-            "providerThreads",
-            "runtimeRequests",
-            "turnItems",
-            "contextTransfers",
-          ],
-          {
-            latestRunLimit: MAX_REQUEST_RUNS,
-            runStatuses: ["preparing", "queued", "starting", "running", "waiting"],
-            messageRoles: ["user"],
-            // A run can hold several messages the user steered into it.
-            recentMessageLimit: 3 * MAX_REQUEST_RUNS,
-            providerThreadIds:
-              thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId],
-            runtimeRequestStatuses: ["pending"],
-            turnItemStatuses: ["pending", "running", "waiting"],
-            contextTransferStatuses: ["pending"],
-          },
-        ),
-        completedRunId,
-        nowMs,
-      );
+      const { projectId, providerInstanceId } = yield* projections.getThread(threadId);
+      const enabledHere = (instanceId: ProviderInstanceId) =>
+        resolveProjectProviderInstanceEnabled(current, projectId, instanceId);
+      if (!enabledHere(providerInstanceId)) return;
+      const runIds = yield* readFollowUpRunIds(projections, threadId, completedRunId);
       if (runIds === null) return;
-      // Stop and the end of a run can cross.
-      for (const runId of runIds)
-        if (yield* projections.hasRunInterruptRequest(threadId, runId)) return;
       const itemsOf = (filter: ProjectionStore.ProjectionRecordFilter) =>
         projections
           .getThreadRecords(threadId, ["turnItems"], { turnItemRunIds: runIds, ...filter })
@@ -93,21 +58,32 @@ export const make = Effect.gen(function* () {
       if (change === null) return;
       const providers = yield* providerRegistry.getProviders;
       const driver = providers.find(
-        (provider) => provider.instanceId === thread.providerInstanceId,
+        (provider) => provider.instanceId === providerInstanceId,
       )?.driver;
       const text = playbookFollowUp({
         change,
         items: [
-          ...(yield* itemsOf({ turnItemTypes: ["subagent", "assistant_message"] })),
+          ...(yield* itemsOf({ turnItemTypes: ["subagent"] })),
           // A long run's commands are megabytes, and those before the last edit prove nothing.
           ...(yield* itemsOf({
-            turnItemTypes: ["command_execution", "dynamic_tool"],
+            turnItemTypes: [
+              "assistant_message",
+              "command_execution",
+              "dynamic_tool",
+              "file_search",
+            ],
             turnItemsAfterOrdinal: change.lastEdit,
           })),
         ],
-        otherProvider: providers.some(
-          (provider) => provider.driver !== driver && isUsableProvider(provider),
-        ),
+        otherProvider:
+          driver !== undefined &&
+          providers.some(
+            (provider) =>
+              provider.driver !== driver &&
+              provider.status !== "error" &&
+              isUsableProvider(provider) &&
+              enabledHere(provider.instanceId),
+          ),
       });
       if (text === null) return;
       yield* orchestrator.dispatch({
@@ -142,7 +118,10 @@ export const make = Effect.gen(function* () {
     const workers = yield* FiberMap.make<ThreadId>();
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
-        event.type === "run.updated" && event.payload.status === "completed"
+        // A thread takes its next message once the snapshot of the turn repeated the update.
+        event.type === "run.updated" &&
+        event.payload.status === "completed" &&
+        event.payload.checkpointId !== null
           ? FiberMap.run(workers, event.threadId, followUp(event.threadId, event.payload.id))
           : Effect.void,
       ),

@@ -432,7 +432,8 @@ export function renderBotPreamble(input: BotPreambleInput): string {
   const options = {
     skills: input.skills,
     ponytail: input.ponytail,
-    playbook: input.playbook,
+    // A conversation changes no files.
+    playbook: input.task.kind === "task" && input.playbook,
     helper: true,
   };
   const guidance =

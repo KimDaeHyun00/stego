@@ -102,7 +102,7 @@ import {
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
-import { followUpRunIds } from "./PlaybookFollowUp.ts";
+import { readFollowUpRunIds } from "./PlaybookFollowUp.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -8268,11 +8268,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               )),
         )) ||
       (command.playbookFollowUpOf !== undefined &&
-        followUpRunIds(
-          projection,
+        (yield* readFollowUpRunIds(
+          projectionStore,
+          command.threadId,
           command.playbookFollowUpOf,
-          DateTime.toEpochMillis(yield* DateTime.now),
-        ) === null)
+        ).pipe(mapDispatchError(command))) === null)
     ) {
       yield* emit(
         events,

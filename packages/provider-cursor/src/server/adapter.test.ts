@@ -1952,6 +1952,15 @@ describe("CursorAdapterV2", () => {
         readItems.map((item) => ({ title: item.title, input: item.input })),
         [{ title: "Read src/env.ts", input: { path: "src/env.ts" } }],
       );
+      // The playbook follow-up tells a lint read from a search by this title.
+      assert.deepEqual(
+        fileSearchItems.flatMap((item) => (item.title?.includes("lints") ? [item.title] : [])),
+        [
+          "Read lints in src/a.ts, src/b.ts",
+          "Read lints in src/clean.ts",
+          "Read lints in src/a.ts",
+        ],
+      );
       assert.deepEqual(
         fileSearchItems.map((item) => ({
           pattern: item.pattern,

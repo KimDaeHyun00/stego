@@ -1840,10 +1840,12 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               turnItem = {
                 ...base,
                 title:
-                  formatSearchToolLabel({
-                    input: toolCall.args,
-                    ...(pattern === undefined ? {} : { pattern }),
-                  }) ?? null,
+                  toolCall.type === "readLints"
+                    ? `Read lints${pattern ? ` in ${pattern}` : ""}`
+                    : (formatSearchToolLabel({
+                        input: toolCall.args,
+                        ...(pattern === undefined ? {} : { pattern }),
+                      }) ?? null),
                 type: "file_search",
                 ...(pattern === undefined ? {} : { pattern }),
                 ...(results.length === 0 ? {} : { results: [...results] }),

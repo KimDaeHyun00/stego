@@ -28,6 +28,13 @@ const tool = (toolName: string, input: object = {}) =>
   item({ type: "dynamic_tool", toolName, input });
 const answer = (text: string) => item({ type: "assistant_message", text });
 const helper = item({ type: "subagent" });
+const patch = (paths: ReadonlyArray<string>, lines: number) =>
+  item({
+    type: "file_change",
+    fileName: `${paths.length} files`,
+    diffStr: "+line\n".repeat(lines),
+    changes: paths.map((path) => ({ operation: "update", path })),
+  });
 
 const followUp = (items: ReadonlyArray<OrchestrationV2TurnItem>, otherProvider = true) => {
   const recorded = items.map((entry, ordinal) => ({ ...entry, ordinal }));
@@ -36,7 +43,6 @@ const followUp = (items: ReadonlyArray<OrchestrationV2TurnItem>, otherProvider =
 };
 
 const NOT_CHECKED = "Nothing checked the code after your last edit";
-const FAILED = "The last check you ran failed";
 const LARGE = "no other AI has looked at it";
 
 describe("playbookFollowUp", () => {
@@ -47,6 +53,7 @@ describe("playbookFollowUp", () => {
     ["pages and styles", [edit("index.html", 400), edit("site.css", 300)]],
     ["scratch files", [edit("C:\\Users\\me\\AppData\\Local\\Temp\\probe.py", 200)]],
     ["an edit that failed", [item({ ...edit("a.ts", 900), status: "failed" })]],
+    ["a small edit next to its lockfile", [patch(["src/a.ts", "package-lock.json"], 1200)]],
     ["work that was checked", [...edits(4), ran("vp test run src/file1.test.ts")]],
     ["an unknown program", [...edits(4), ran("./scripts/smoke --fast")]],
     ["an unknown tool", [...edits(4), tool("mcp__other__run_suite")]],
@@ -54,25 +61,18 @@ describe("playbookFollowUp", () => {
     ["a check by a helper", [...edits(4), helper]],
     ["a look at the page", [...edits(4), tool("mcp__stego__preview_snapshot")]],
     ["Claude's PowerShell", [...edits(4), tool("PowerShell", { command: "npm test" })]],
-    ["a failure a new run cleared", [...edits(4), ran("npm test", "failed"), ran("npm test")]],
     [
-      "a failure a run with a hidden result followed",
-      [...edits(4), ran("npm test", "failed"), ran("npm test | tail -5")],
+      "Cursor's lints",
+      [...edits(4), item({ type: "file_search", title: "Read lints in src/file1.ts" })],
     ],
+    ["a failed check, which the agent saw", [...edits(4), ran("npm test", "failed")]],
     [
-      "a failure the answer tells",
-      [...edits(4), ran("npm test", "failed"), answer("시험 2개는 전부터 실패합니다.")],
+      "a question before the last words",
+      [...edits(4), answer("어느 쪽으로 할까요?"), answer("답을 기다리겠습니다."), answer("")],
     ],
-    [
-      "a failure told in other words",
-      [...edits(4), ran("npm test", "failed"), answer("2 tests did not pass, also without this.")],
-    ],
-    ["a result another command hides", [...edits(4), ran("npm test; git diff --quiet", "failed")]],
-    [
-      "an answer that asks",
-      [...edits(4), answer(`어느 쪽으로 할까요?\n${"- 지금 것\n".repeat(200)}`)],
-    ],
-    ["a choice left to the user", [...edits(4), answer("어느 방식으로 할지 알려 주세요.")]],
+    ["a choice left to the user", [...edits(4), answer("쓸 방식을 알려 주세요.")]],
+    ["a request without a question mark", [...edits(4), answer("Please confirm the name.")]],
+    ["a request in Chinese", [...edits(4), answer("请确认名称。")]],
     ["a large change a helper saw", [...edits(25), helper, ran("npm test")]],
     ["a large change with one provider", [...edits(25), ran("npm test")], false],
   ])("leaves %s alone", (_name, items, otherProvider) => {
@@ -89,9 +89,17 @@ describe("playbookFollowUp", () => {
       [...edits(4), ran("npm test"), edit("src/file1.ts")],
       [NOT_CHECKED],
     ],
-    ["a goodbye", [...edits(4), answer("고쳤습니다. 문제가 있으면 알려 주세요.")], [NOT_CHECKED]],
-    ["a red check nobody mentions", [...edits(4), ran("npm test", "failed")], [FAILED]],
-    ["a red check of commands", [...edits(4), ran('go test ./cmd -run "Ls"', "failed")], [FAILED]],
+    [
+      "a search",
+      [...edits(4), item({ type: "file_search", title: "Searched parse in src" })],
+      [NOT_CHECKED],
+    ],
+    ["an HTTP request in Chinese", [...edits(4), answer("已修复请求超时。")], [NOT_CHECKED]],
+    [
+      "a question before the last edit",
+      [...edits(4), answer("왜 깨질까? 찾았습니다."), edit("src/a.ts"), answer("고쳤습니다.")],
+      [NOT_CHECKED],
+    ],
     ["a large change nobody else saw", [...edits(25), ran("npm test")], [LARGE]],
     [
       "a large change after a helper looked around",
@@ -99,20 +107,10 @@ describe("playbookFollowUp", () => {
       [LARGE],
     ],
     ["a large change, unchecked", edits(3, 400), [NOT_CHECKED, LARGE]],
-    [
-      "many files in one edit",
-      [
-        item({
-          type: "file_change",
-          fileName: "3 files",
-          changes: ["a.ts", "b.ts", "c.ts"].map((path) => ({ operation: "update", path })),
-        }),
-      ],
-      [NOT_CHECKED],
-    ],
+    ["many files in one edit", [patch(["a.ts", "b.ts", "c.ts"], 9)], [NOT_CHECKED]],
   ])("asks after %s", (_name, items, expected) => {
     const text = followUp(items) ?? "";
-    for (const step of [NOT_CHECKED, FAILED, LARGE])
+    for (const step of [NOT_CHECKED, LARGE])
       expect(text.includes(step), step).toBe(expected.includes(step));
   });
 });
@@ -122,16 +120,22 @@ describe("runsACheck", () => {
     ["git status && git diff --stat", false],
     ["cd app; ls -la | grep src", false],
     [`/bin/zsh -lc 'sed -n "1,40p" src/a.ts'`, false],
+    [`/bin/bash -lc 'cat '"'"'src/a b.ts'"'"' | head'`, false],
     [`"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -Command 'Get-Content a.ts'`, false],
     [`rg -n "old|new" src; awk '{print $1}' a.txt`, false],
     [`$p = 'src/a.ts'; $lines = Get-Content $p; $lines[10..20]`, false],
     [`(Get-Content a.ts | Measure-Object -Line).Lines`, false],
+    ["test -f dist/app.js && echo built", false],
     [`/bin/bash -lc 'cd app && npm test'`, true],
     [`"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Command 'npm test'`, true],
     ["CI=1 timeout 60 pnpm vitest run", true],
     ["cd apps/server && ./node_modules/.bin/tsc -p .", true],
+    [`bash -lc 'echo start' && pytest -k 'parser'`, true],
+    [`cmd /c "cd app" && pytest -k "test_parse"`, true],
     ["python -c 'import app'", true],
     // What Stego cannot be sure about counts as a check.
+    ["script/test", true],
+    ["./scripts/compare-output", true],
     ["& $vp test run src/a.test.ts", true],
     ["$out = pytest tests/dir", true],
     [`"C:\\Users\\me\\dir test\\run.cmd"`, true],
@@ -160,6 +164,7 @@ describe("runsACheck", () => {
 const NOW_MS = Date.parse("2026-12-31T12:00:00.000Z");
 const later = DateTime.makeUnsafe(NOW_MS + 60_000);
 const earlier = DateTime.makeUnsafe(NOW_MS - 60_000);
+const longAgo = DateTime.makeUnsafe(NOW_MS - 3_600_000);
 const thread = {
   id: "thread-1",
   providerInstanceId: "codex",
@@ -206,6 +211,7 @@ describe("followUpRunIds", () => {
     ordinal,
     status: "completed",
     startedAt: earlier,
+    completedAt: earlier,
     providerInstanceId: thread.providerInstanceId,
     modelSelection: thread.modelSelection,
     providerThreadId: thread.activeProviderThreadId,
@@ -258,6 +264,7 @@ describe("followUpRunIds", () => {
   const woken = { runs: [run(1), run(2)], messages: [message(1), message(2, wake)] };
   it.each<[string, object, RunId?]>([
     ["a failed run", { runs: [run(1, { status: "failed" })] }],
+    ["a run of long ago", { runs: [run(1, { completedAt: longAgo })] }],
     ["a queued message", { runs: [run(1), run(2, { status: "queued", startedAt: null })] }],
     ["a later run", { runs: [run(1), run(2)], messages: [message(1), message(2)] }],
     ["a run with an output schema", { runs: [run(1, { outputSchema: {} })] }],
