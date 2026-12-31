@@ -11858,7 +11858,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
   );
 
   it.effect(
-    "getProviderSwitchHistory skips ineligible payloads while preserving boundary item IDs",
+    "getProviderSwitchHistory reads only payloads a handoff can hold while preserving item IDs",
     () =>
       Effect.gen(function* () {
         const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -11868,7 +11868,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         const at = DateTime.makeUnsafe("2026-09-29T12:00:00.000Z");
 
         const missingError = yield* store
-          .getProviderSwitchHistory(ThreadId.make("thread:provider-switch-history:missing"))
+          .getProviderSwitchHistory(ThreadId.make("thread:provider-switch-history:missing"), [run1])
           .pipe(Effect.flip);
         assert.equal(missingError._tag, "ProjectionStoreThreadNotFoundError");
 
@@ -12005,6 +12005,57 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (yield* store.getTurnStartHistory(threadId, manyRunIds)).map((item) => item.id),
           [msgId],
         );
+
+        // Commands past the newest 256 stay unread, whether a short range looks at its rows or a
+        // long one asks the indexes.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          WITH RECURSIVE history(position) AS (
+            SELECT 4 UNION ALL SELECT position + 1 FROM history WHERE position < 2403
+          )
+          INSERT INTO orchestration_v2_projection_turn_items (
+            turn_item_id, thread_id, run_id, ordinal, type, status, updated_at, payload_json
+          )
+          SELECT 'item:provider-switch-history:' || position, thread_id,
+            CASE WHEN position < 2000 THEN ${run1} ELSE ${run2} END, position,
+            'command_execution', status, updated_at,
+            json_set(
+              payload_json, '$.id', 'item:provider-switch-history:' || position,
+              '$.type', 'command_execution', '$.input', 'ls'
+            )
+          FROM history JOIN orchestration_v2_projection_turn_items ON turn_item_id = ${msgId}
+        `;
+        const reads = (items: ReadonlyArray<ProjectionStore.ProviderSwitchHistoryItem>) =>
+          items.map((item) =>
+            "skipped" in item ? "skipped" : "unread" in item ? "unread" : item.type,
+          );
+        const newest = Array.from({ length: 256 }, () => "command_execution");
+        const long = yield* store.getProviderSwitchHistory(threadId, [run1, run2]);
+        assert.deepEqual(
+          long.map((item) => item.id),
+          [
+            msgId,
+            reasoningId,
+            run2MsgId,
+            ...Array.from({ length: 2400 }, (_, index) =>
+              TurnItemId.make(`item:provider-switch-history:${index + 4}`),
+            ),
+          ],
+        );
+        assert.deepEqual(reads(long), [
+          "assistant_message",
+          "skipped",
+          "assistant_message",
+          ...Array.from({ length: 2144 }, () => "unread"),
+          ...newest,
+        ]);
+        const short = yield* store.getProviderSwitchHistory(threadId, [run2]);
+        assert.deepEqual(reads(short), [
+          "assistant_message",
+          ...Array.from({ length: 148 }, () => "unread"),
+          ...newest,
+        ]);
+        assert.deepEqual(short.slice(1), long.slice(-404));
       }),
   );
 

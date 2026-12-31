@@ -362,9 +362,11 @@ export interface ProjectionInheritedBackgroundTurnItem {
   readonly runId: RunId;
 }
 
+/** `unread` marks tool activity too old to fit in a handoff, so its payload was never read. */
 export type ProviderSwitchHistoryItem =
   | OrchestrationV2TurnItem
-  | { readonly id: TurnItemId; readonly skipped: true };
+  | { readonly id: TurnItemId; readonly skipped: true }
+  | { readonly id: TurnItemId; readonly unread: true };
 
 const HANDOFF_HISTORY_ITEM_TYPES = [
   "user_message",
@@ -377,6 +379,38 @@ const HANDOFF_HISTORY_ITEM_TYPES = [
 ] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
 
 const HANDOFF_HISTORY_ITEM_TYPES_LIST = `(${HANDOFF_HISTORY_ITEM_TYPES.map((type) => `'${type}'`).join(",")})`;
+
+const HANDOFF_TOOL_ITEM_TYPES: ReadonlySet<string> = new Set([
+  "command_execution",
+  "file_change",
+] satisfies ReadonlyArray<(typeof HANDOFF_HISTORY_ITEM_TYPES)[number]>);
+
+// A handoff holds at most 64 KB and a message's IDs and labels alone cost over 250 bytes, so the
+// newest rows of one type can fill it. An older row could at best use leftover bytes.
+const HANDOFF_TOOL_ITEMS_READ = 256;
+
+// Up to this many rows are cheaper to look at than the type index, which spans the whole thread.
+const HANDOFF_ROWS_LOOKED_AT = 2_048;
+
+interface HandoffRow {
+  readonly rowid: number;
+  readonly turn_item_id: string;
+  /** Null for activity that handoffs never carry. */
+  readonly type: string | null;
+}
+
+/** The tool rows of `rows` (oldest first) that are too old to fit in a handoff. */
+function toolRowsPastHandoff(rows: ReadonlyArray<HandoffRow>): ReadonlySet<HandoffRow> {
+  const past = new Set<HandoffRow>();
+  const read = new Map<string, number>();
+  for (const row of rows.toReversed()) {
+    if (row.type === null || !HANDOFF_TOOL_ITEM_TYPES.has(row.type)) continue;
+    const count = read.get(row.type) ?? 0;
+    if (count >= HANDOFF_TOOL_ITEMS_READ) past.add(row);
+    else read.set(row.type, count + 1);
+  }
+  return past;
+}
 
 export interface ProjectionCheckpointCaptureContext {
   readonly run: OrchestrationV2Run | undefined;
@@ -895,7 +929,7 @@ export interface ProjectionStoreV2Shape {
   ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, ProjectionStoreV2Error>;
   readonly getProviderSwitchHistory: (
     threadId: ThreadId,
-    runIds?: ReadonlyArray<RunId>,
+    runIds: ReadonlyArray<RunId>,
   ) => Effect.Effect<ReadonlyArray<ProviderSwitchHistoryItem>, ProjectionStoreV2Error>;
   readonly getInheritedBackgroundTurnItems: (input: {
     readonly threadId: ThreadId;
@@ -1534,6 +1568,7 @@ const shellIndexLineage = (row: {
 });
 
 const encodeIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
+const encodeRowIdList = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Int)));
 
 // Empty filters still scan SQLite rows; short-circuit them, including turnItemTypes: [].
 const matchesNothing = (...filters: ReadonlyArray<ReadonlyArray<unknown> | undefined>) =>
@@ -6985,38 +7020,67 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             if (threads.length === 0) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             }
-            if (runIds !== undefined && runIds.length === 0) {
-              return [];
-            }
+            if (runIds.length === 0) return [];
+            const inRuns = sql`run_id IN (SELECT value FROM json_each(${encodeIdList(runIds)}))`;
+            const ranges = yield* sql<{ readonly size: number; readonly start: number | null }>`
+              SELECT COUNT(*) AS size, MIN(ordinal) AS start
+              FROM orchestration_v2_projection_turn_items
+                INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+              WHERE ${inRuns}
+            `;
+            const { size, start } = ranges[0]!;
+            const ofTypes = (types: string) => sql`rowid IN (
+              SELECT rowid FROM orchestration_v2_projection_turn_items
+                INDEXED BY orchestration_v2_projection_turn_items_thread_type_idx
+              WHERE thread_id = ${threadId} AND type IN ${sql.literal(types)}
+            )`;
+            // Reading a row's type loads its page, and most pages of a long range hold tool output
+            // that no handoff has room for. Covering indexes answer for those without the pages.
             const rows =
-              runIds === undefined
-                ? yield* sql<{
-                    readonly turn_item_id: string;
-                    readonly payload_json: string | null;
-                  }>`
-                    SELECT turn_item_id,
-                      CASE WHEN type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)} THEN payload_json END AS payload_json
+              size <= HANDOFF_ROWS_LOOKED_AT
+                ? yield* sql<HandoffRow>`
+                    SELECT rowid, turn_item_id,
+                      CASE WHEN type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)} THEN type END AS type
                     FROM orchestration_v2_projection_turn_items
-                    WHERE thread_id = ${threadId}
+                      INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+                    WHERE thread_id = ${threadId} AND ${inRuns}
                     ORDER BY ordinal ASC, turn_item_id ASC
                   `
-                : yield* sql<{
-                    readonly turn_item_id: string;
-                    readonly payload_json: string | null;
-                  }>`
-                    SELECT turn_item_id,
-                      CASE WHEN type IN ${sql.literal(HANDOFF_HISTORY_ITEM_TYPES_LIST)} THEN payload_json END AS payload_json
+                : yield* sql<HandoffRow>`
+                    SELECT rowid, turn_item_id,
+                      CASE
+                        WHEN ${ofTypes("('command_execution')")} THEN 'command_execution'
+                        WHEN ${ofTypes("('file_change')")} THEN 'file_change'
+                        WHEN ${ofTypes(HANDOFF_HISTORY_ITEM_TYPES_LIST)} THEN 'conversation'
+                      END AS type
                     FROM orchestration_v2_projection_turn_items
+                      INDEXED BY orchestration_v2_projection_turn_items_thread_ordinal_idx
                     WHERE thread_id = ${threadId}
-                      AND run_id IN (SELECT value FROM json_each(${encodeIdList(runIds)}))
-                    ORDER BY +ordinal ASC, turn_item_id ASC
+                      AND ordinal >= ${start}
+                      AND rowid IN (
+                        SELECT rowid FROM orchestration_v2_projection_turn_items
+                          INDEXED BY orchestration_v2_projection_turn_items_run_ordinal_idx
+                        WHERE ${inRuns}
+                      )
+                    ORDER BY ordinal ASC, turn_item_id ASC
                   `;
+            const past = toolRowsPastHandoff(rows);
+            const read = rows.flatMap((row) =>
+              row.type === null || past.has(row) ? [] : [row.rowid],
+            );
+            const payloads = new Map(
+              (yield* sql<{ readonly rowid: number; readonly payload_json: string }>`
+                SELECT rowid, payload_json FROM orchestration_v2_projection_turn_items
+                WHERE rowid IN (SELECT value FROM json_each(${encodeRowIdList(read)}))
+              `).map((row) => [row.rowid, row.payload_json]),
+            );
             const items: Array<ProviderSwitchHistoryItem> = [];
             for (const row of rows) {
-              if (row.payload_json === null) {
-                items.push({ id: TurnItemId.make(row.turn_item_id), skipped: true });
-              } else {
-                items.push(yield* decodeTurnItemPayload(row.payload_json));
+              const payload = payloads.get(row.rowid);
+              if (payload !== undefined) items.push(yield* decodeTurnItemPayload(payload));
+              else {
+                const id = TurnItemId.make(row.turn_item_id);
+                items.push(row.type === null ? { id, skipped: true } : { id, unread: true });
               }
             }
             return items;
