@@ -901,6 +901,22 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // The records `latestSteerableRun` picks from: running runs by status, then their provider turns
+  // by attempt, so a send does not read every finished run and turn of a long thread.
+  const getRunningRecords = Effect.fn("ThreadManagementService.getRunningRecords")(
+    function* (input: { readonly projectId: ProjectId; readonly threadId: ThreadId }) {
+      const running = yield* getProjectThreadRecords(input, ["runs"], {
+        runStatuses: ["running"],
+      });
+      const attemptIds = running.runs.flatMap((run) => run.activeAttemptId ?? []);
+      if (attemptIds.length === 0) return { ...running, providerTurns: [] };
+      const { providerTurns } = yield* getProjectThreadRecords(input, ["providerTurns"], {
+        providerTurnAttemptIds: attemptIds,
+      });
+      return { ...running, providerTurns };
+    },
+  );
+
   const sendToThread: ThreadManagementServiceShape["sendToThread"] = Effect.fn(
     "ThreadManagementService.sendToThread",
   )(function* (input) {
@@ -911,7 +927,7 @@ const make = Effect.gen(function* () {
     const target =
       mode === "queue"
         ? { ...(yield* getProjectThreadRecords(input, [])), runs: [], providerTurns: [] }
-        : yield* getProjectThreadRecords(input, ["runs", "providerTurns"]);
+        : yield* getRunningRecords(input);
     if (target.thread.archivedAt !== null) {
       return yield* new ThreadManagementThreadArchivedError({
         threadId: input.threadId,
