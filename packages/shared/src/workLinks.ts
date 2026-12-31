@@ -228,10 +228,14 @@ function labelFor(line: string, at: number): string | null {
 
 /** The words that go with a link: its own line, else the closest one above or below with some. */
 function wordsNear(lines: ReadonlyArray<string>, index: number): string {
-  const below = lines.findIndex((line, at) => at > index && line.trim() !== "");
-  const above = lines.findLastIndex((line, at) => at < index && line.trim() !== "");
+  let below = index + 1;
+  while (below < lines.length && lines[below]!.trim() === "") below++;
+  let above = index - 1;
+  while (above >= 0 && lines[above]!.trim() === "") above--;
   const nearest = index - above < below - index ? [above, below] : [below, above];
-  const beside = nearest.filter((at) => at !== -1 && !/https?:\/\//i.test(lines[at]!));
+  const beside = nearest.filter(
+    (at) => at >= 0 && at < lines.length && !/https?:\/\//i.test(lines[at]!),
+  );
   for (const at of [index, ...beside]) {
     const words = plainWords(lines[at]!);
     if (/\p{L}{2}/u.test(words) && !GENERIC_LABEL.test(words))
