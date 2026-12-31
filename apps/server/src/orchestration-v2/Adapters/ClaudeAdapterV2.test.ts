@@ -5174,7 +5174,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         providerThread: harness.providerThread,
         now: yield* DateTime.now,
         attemptId: RunAttemptId.make("skill-steer"),
-        text: "Start the long task.",
+        // Names a skill, so the turn reads the installed ones before it starts, not after.
+        text: "Start the long task with $full-send",
         attachments: [],
         runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
       });
@@ -5198,7 +5199,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           },
         });
 
-      // Promotion asks this before steering, from the skills the running turn loaded.
+      // Promotion asks this before steering, from the skills the running turn read.
       const needsOwnTurn = (text: string) =>
         harness.adapter.needsOwnTurn!({ text, providerThreadId: harness.providerThread.id });
       assert.isTrue(yield* needsOwnTurn("then fix it with $full-send . Ask it"));

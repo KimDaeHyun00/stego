@@ -3952,13 +3952,19 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   readonly attachmentsDir: string;
   readonly fileSystem: FileSystem.FileSystem;
   readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
-  readonly skills?: ReadonlyMap<string, ClaudeSkillTarget>;
+  readonly loadSkills?: Effect.Effect<ReadonlyMap<string, ClaudeSkillTarget>>;
   readonly skillMentionsFrom?: number;
 }) {
+  // Reading every installed skill takes up to a few hundred ms, so only text that may name one waits.
+  const skillsNamedIn = (text: string) =>
+    input.loadSkills !== undefined && hasClaudeSkillMention(text)
+      ? input.loadSkills
+      : Effect.undefined;
   if (input.attachments.length === 0) {
+    const skills = yield* skillsNamedIn(input.text);
     const message = makeClaudeUserMessage({
       text: input.text,
-      ...(input.skills === undefined ? {} : { skills: input.skills }),
+      ...(skills === undefined ? {} : { skills }),
       ...(input.skillMentionsFrom === undefined
         ? {}
         : { skillMentionsFrom: input.skillMentionsFrom }),
@@ -3982,10 +3988,11 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
       resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
   });
 
+  const skills = yield* skillsNamedIn(textWithAttachmentPaths);
   const dispatch =
-    input.skills === undefined
+    skills === undefined
       ? undefined
-      : planClaudeSkillDispatch(textWithAttachmentPaths, input.skills, input.skillMentionsFrom);
+      : planClaudeSkillDispatch(textWithAttachmentPaths, skills, input.skillMentionsFrom);
   const content: Array<ClaudeUserContentBlock> = [];
   // Base64 adds a third to the payload. Leave room below Anthropic's 32 MB
   // request limit for text, instructions, and SDK framing. The SDK does not
@@ -6096,6 +6103,12 @@ function formatClaudeUsageLimitWait(waitMs: number): string {
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
 }
 
+/** The skills a running turn can use. Unset until they are read; a steer then checks for itself. */
+interface RunningTurnSkills {
+  readonly providerTurnId: string;
+  skills?: ReadonlyMap<string, ClaudeSkillTarget>;
+}
+
 interface ActiveClaudeTurnContext {
   retryBudgetFailure?: OrchestrationV2ProviderFailure;
   // Set when the prompt starts or a request goes out; cleared by the turn's next frame.
@@ -7014,11 +7027,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
-  // The skills each running turn loaded at its start, so promotion can check a message without disk I/O.
-  const runningTurnSkills = new Map<
-    string,
-    { readonly providerTurnId: string; readonly skills: ReadonlyMap<string, ClaudeSkillTarget> }
-  >();
+  // Lets promotion check a message without disk I/O.
+  const runningTurnSkills = new Map<string, RunningTurnSkills>();
 
   // Outlives sessions: idle release reopens one every few minutes. A connected server is forgotten,
   // so losing its sign-in later is announced again.
@@ -15717,30 +15727,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 appliedSessionTitles.set(nativeThreadId, recordedTitle);
               }
             }
-            // Plain prompts can launch Claude while skill discovery runs; promotion still needs the
-            // installed names cached before the turn begins accepting steers.
-            const loadTurnSkills = userInvocableSkills(turnInput.runtimePolicy.cwd).pipe(
-              Effect.tap((loaded) =>
-                Effect.sync(() => {
-                  runningTurnSkills.set(turnInput.providerThread.id, {
-                    providerTurnId,
-                    skills: loaded,
-                  });
-                }),
+            // Filled in place, so a read that outlasts the turn does not touch a later turn's entry.
+            const turnSkills: RunningTurnSkills = { providerTurnId };
+            runningTurnSkills.set(turnInput.providerThread.id, turnSkills);
+            const loadTurnSkills = yield* Effect.cached(
+              userInvocableSkills(turnInput.runtimePolicy.cwd).pipe(
+                Effect.tap((loaded) =>
+                  Effect.sync(() => {
+                    turnSkills.skills = loaded;
+                  }),
+                ),
               ),
             );
-            const needsSkillsBeforeMessage =
-              promptUuid !== null &&
-              !turnInput.resume &&
-              (turnInput.message.attachments.length > 0 ||
-                hasClaudeSkillMention(turnInput.message.text));
-            const [skills, queryPolicy] = yield* Effect.all(
-              [
-                needsSkillsBeforeMessage ? loadTurnSkills : Effect.undefined,
-                queryPolicyForTurn(turnInput),
-              ],
-              { concurrency: "unbounded" },
-            );
+            const queryPolicy = yield* queryPolicyForTurn(turnInput);
             const pdfReservation = yield* reserveClaudePdfBudget(
               pdfBudgets.get(nativeThreadId)!,
               persistAttachmentBudget(nativeThreadId),
@@ -15777,7 +15776,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       attachmentsDir,
                       fileSystem,
                       pdfReservation,
-                      ...(skills === undefined ? {} : { skills }),
+                      loadSkills: loadTurnSkills,
                       uuid: promptUuid,
                     }).pipe(
                       Effect.map((message) => {
@@ -15792,13 +15791,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
                       Effect.provideService(Path.Path, path),
                     );
-            const [querySession] = yield* Effect.all(
-              [
-                openQuery(turnInput, nativeThreadId, queryPolicy),
-                promptUuid !== null && !needsSkillsBeforeMessage ? loadTurnSkills : Effect.void,
-              ],
-              { concurrency: "unbounded" },
-            );
+            const querySession = yield* openQuery(turnInput, nativeThreadId, queryPolicy);
             yield* applySessionTitle(
               querySession.query,
               querySession.nativeThreadId,
@@ -15809,6 +15802,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               turnInput.modelSelection,
               querySession.launchArgSettings,
             );
+            // After the reads the message waits for, so it does not queue behind the skill files.
+            if (promptUuid !== null) yield* loadTurnSkills.pipe(Effect.forkIn(sessionScope));
             const context: ActiveClaudeTurnContext = {
               input:
                 querySession.nativeThreadId === nativeThreadId
