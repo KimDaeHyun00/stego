@@ -269,7 +269,7 @@ export const make = (
    * Moves the scope's index to `indexFile` and makes it hold exactly what a rebuilt index would
    * before `git add`: HEAD outside the staged pathspec, and inside it every previously captured
    * path that `git add -A` would still stage, except a nested checkout HEAD does not track.
-   * Returns the tree it held, or undefined to rebuild.
+   * Returns what `isStale` checks once the files are staged, or undefined to rebuild.
    */
   const claim = Effect.fn("GitVcsDriver.checkpoints.claimCaptureIndex")(
     function* (input: {
@@ -365,20 +365,6 @@ export const make = (
         }
       }
 
-      if (kept.size > 0) {
-        // Only refs keep objects from gc; a blob whose checkpoint was deleted may be gone.
-        const objects = yield* execute({
-          operation,
-          cwd: input.topLevel,
-          args: ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
-          stdin: `${[...kept].join("\n")}\n`,
-          maxOutputBytes: kept.size * 128,
-          outputMode: "error",
-        });
-        const present = new Set(objects.stdout.split("\n"));
-        for (const oid of kept) if (!present.has(`${oid} blob`)) return undefined;
-      }
-
       if (updates.length > 0) {
         // Restore the timestamp Git's racy check reads; update-index advances it.
         const { mtime } = yield* fileSystem.stat(input.indexFile);
@@ -393,7 +379,7 @@ export const make = (
         });
         yield* fileSystem.utimes(input.indexFile, indexTime, indexTime);
       }
-      return meta.tree;
+      return { tree: meta.tree, kept };
     },
     Effect.orElseSucceed(() => undefined),
   );
@@ -538,15 +524,17 @@ export const make = (
     Effect.orElseSucceed(() => UNKNOWN),
   );
 
-  /** Throws a capture's index away when `git add` may have trusted stale conversion rules. */
-  const attributesChanged = (input: {
+  /** Whether the tree staged on a claimed index may not be the one a rebuilt index would give. */
+  const isStale = (input: {
+    readonly claimed: { readonly tree: string; readonly kept: ReadonlySet<string> };
     readonly cwd: string;
-    readonly previousTree: string;
     readonly tree: string;
     /** The capture's environment, whose private object store holds the new tree. */
     readonly env: NodeJS.ProcessEnv;
-  }) =>
-    execute({
+  }) => {
+    const { tree, kept } = input.claimed;
+    // Git converts a file whose stat is unchanged by the rules it was first hashed under.
+    const attributesChanged = execute({
       operation,
       cwd: input.cwd,
       env: input.env,
@@ -556,7 +544,7 @@ export const make = (
         "-z",
         "--name-only",
         "--no-renames",
-        input.previousTree,
+        tree,
         input.tree,
         "--",
         ":(top,glob)**/.gitattributes",
@@ -564,6 +552,29 @@ export const make = (
       maxOutputBytes: 1,
       outputMode: "truncate",
     }).pipe(Effect.map((result) => result.stdout.length > 0));
+    // Only refs keep objects from gc; a blob whose checkpoint was deleted may be gone.
+    const blobsMissing = execute({
+      operation,
+      cwd: input.cwd,
+      args: ["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+      stdin: `${[...kept].join("\n")}\n`,
+      maxOutputBytes: kept.size * 128,
+      outputMode: "error",
+    }).pipe(
+      Effect.map((result) => {
+        const present = new Set(result.stdout.split("\n"));
+        return [...kept].some((oid) => !present.has(`${oid} blob`));
+      }),
+      Effect.orElseSucceed(() => true),
+    );
+    return Effect.all(
+      [
+        tree === input.tree ? Effect.succeed(false) : attributesChanged,
+        kept.size === 0 ? Effect.succeed(false) : blobsMissing,
+      ],
+      { concurrency: 2 },
+    ).pipe(Effect.map((reasons) => reasons.includes(true)));
+  };
 
   /** Keeps a published capture's index, hard-linked before anything else rewrote it, for the next. */
   const save = Effect.fn("GitVcsDriver.checkpoints.saveCaptureIndex")(
@@ -631,5 +642,5 @@ export const make = (
       ),
   );
 
-  return { locate, fingerprint, claim, compare, attributesChanged, save };
+  return { locate, fingerprint, claim, compare, isStale, save };
 };
