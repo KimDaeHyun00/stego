@@ -90,7 +90,7 @@ import {
 } from "@stego-dev/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg, plural, part, type M, type Msg } from "gt-i18n";
-import { runStopReasonLabel } from "../contractLabels.ts";
+import { notificationSummaryLabel, runStopReasonLabel } from "../contractLabels.ts";
 import { IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
 
 export type PendingApproval = ThreadPendingApproval;
@@ -674,7 +674,7 @@ function itemSummary(
   toolPresentation: T3McpToolPresentation | null,
   resolve: M,
 ): string {
-  if (item.type === "notification") return item.summary;
+  if (item.type === "notification") return notificationSummaryLabel(item.summary, resolve);
   if (item.type === "system_notice") return item.title?.trim() || item.message;
   if (item.type === "compaction") return contextCompactionLabel(item, resolve);
   const title =

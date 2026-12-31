@@ -65,6 +65,12 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.ponytail === true,
     ) === true;
+  const hasPlaybookEnvironment =
+    environments.some(
+      (environment) =>
+        environment.connection.phase === "connected" &&
+        environment.serverConfig?.environment.capabilities.playbook === true,
+    ) === true;
   const hasVisualChecksEnvironment =
     environments.some(
       (environment) =>
@@ -112,6 +118,7 @@ export function useAvailableSettingsSearchItems() {
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,
     hasPonytailEnvironment,
+    hasPlaybookEnvironment,
     hasVisualChecksEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,

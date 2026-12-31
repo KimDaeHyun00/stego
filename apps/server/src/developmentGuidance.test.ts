@@ -19,9 +19,9 @@ describe("developmentContextParts", () => {
   it.each([
     ["대시보드에 버튼을 추가해줘", "frontend-design"],
     ["Fix a crash in the API", "pstack:tdd"],
-    ["로그인 버그 수정하고 끝나면 알려줘", "Reproduce the failure"],
+    ["로그인 버그 수정하고 끝나면 알려줘", "make it fail first"],
     ["사이드바 화면이 왜 깨지는지 설명하고 고쳐줘", "frontend-design"],
-    ["성능 최적화해줘", "Measure the same workload"],
+    ["성능 최적화해줘", "measure the same way again"],
     ["Refactor the parser", "pstack:blast-radius"],
     ["Android 앱 만들어줘", "mobile-android-design"],
     ["Build an iOS app", "ios-hig-design"],
@@ -72,8 +72,12 @@ describe("developmentContextParts", () => {
   it("uses the official Full rules once per session and honors both setting changes", () => {
     const ledger = makeGuidanceLedger();
     const session = { threadId: "plugin", nativeId: "s" };
-    const turn = (ordinal: number, ponytail?: boolean) => {
-      const parts = developmentContextParts("Fix the sidebar", { ponytail, visualChecks: true });
+    const turn = (ordinal: number, on?: boolean) => {
+      const parts = developmentContextParts("Fix the sidebar", {
+        ponytail: on,
+        playbook: on,
+        visualChecks: true,
+      });
       const sent = ledger.unsent(session, ordinal, parts);
       ledger.sent(session, ordinal, sent);
       return sent.join("\n");
@@ -81,12 +85,29 @@ describe("developmentContextParts", () => {
     const first = turn(1);
     expect(first).toContain("level: full");
     expect(first).toContain("## Before you write");
+    expect(first).toContain("## How to work");
     expect(first).toContain("preview_snapshot");
     expect(first).not.toContain("Active for the whole session");
     expect(first).not.toContain("## Writing code");
-    expect(turn(2)).not.toContain("PONYTAIL MODE ACTIVE");
-    expect(turn(3, false)).toContain("## Writing code");
-    expect(turn(4, true)).toContain("PONYTAIL MODE ACTIVE");
+    expect(turn(2)).not.toMatch(/PONYTAIL MODE ACTIVE|## How to work/);
+    const off = turn(3, false);
+    expect(off).toContain("## Writing code");
+    expect(off).not.toContain("## How to work");
+    const on = turn(4, true);
+    expect(on).toContain("PONYTAIL MODE ACTIVE");
+    expect(on).toContain("## How to work");
+    expect(on).toContain("second look");
+  });
+
+  it("leaves the second look and the report to the agent the user talks to", () => {
+    const task = "Fix the parser crash";
+    expect(codingGuidance(task)).toContain("second look");
+    const helper = codingGuidance(task, { helper: true });
+    expect(helper).toContain("## How to work");
+    expect(helper).not.toContain("second look");
+    // The playbook has an order for this kind of job already.
+    expect(helper).not.toContain("Reproduce the failure");
+    expect(codingGuidance(task, { playbook: false })).toContain("Reproduce the failure");
   });
 
   it("asks for the browser only when the user turned visual checks on", () => {

@@ -239,6 +239,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Publishes a pull request refresh when linked-thread answers change; older servers need polling. */
   linkedThreadRefreshes: Schema.optionalKey(Schema.Boolean),
   ponytail: Schema.optionalKey(Schema.Boolean),
+  playbook: Schema.optionalKey(Schema.Boolean),
   /** Honors the `visualChecks` setting; older servers drop it. */
   visualChecks: Schema.optionalKey(Schema.Boolean),
   /** Honors the `agentFeedback` setting; older servers drop it, so hide its switch where absent. */

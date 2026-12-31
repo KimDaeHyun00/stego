@@ -704,6 +704,9 @@ export const IDLE_COMPACTION_TEXT = "/compact";
 export const RUN_STOPPED_BY_USER_REASON = "Stopped by user";
 export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
+/** The row above a playbook follow-up. Clients show it translated. */
+export const PLAYBOOK_FOLLOW_UP_SUMMARY = "Stego asked for a step that was missing";
+
 interface CompactionMessageFields {
   readonly role: string;
   readonly text: string;
@@ -3984,6 +3987,8 @@ export const OrchestrationV2Command = Schema.Union([
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
     explicitQueue: Schema.optional(Schema.Literal(true)),
+    /** The run a playbook follow-up answers. Dropped when anything has come between since. */
+    playbookFollowUpOf: Schema.optional(RunId),
     delegatedCompletion: Schema.optional(
       Schema.Struct({
         parentRunId: RunId,

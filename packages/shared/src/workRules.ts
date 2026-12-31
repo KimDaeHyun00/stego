@@ -75,7 +75,7 @@ export function workRulesTextLength(
   return others.reduce((total, other) => total + other.text.length, rule.text.length);
 }
 
-const isUsableProvider = (provider: ServerProvider) =>
+export const isUsableProvider = (provider: ServerProvider) =>
   provider.enabled &&
   provider.installed &&
   provider.auth.status !== "unauthenticated" &&

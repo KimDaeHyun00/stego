@@ -3,6 +3,7 @@ import type {
   ThreadStructureRuntime,
 } from "@stego-dev/client-runtime/state/shell";
 import { msg, plural, part } from "gt-react";
+import { notificationSummaryLabel } from "@stego-dev/client-runtime/contract-labels";
 import { resolveThreadWorkingStartedAt } from "@stego-dev/client-runtime/state/models";
 import {
   type AssetResource,
@@ -742,7 +743,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
           id: item.id,
           createdAt,
           runId: item.runId,
-          label: item.summary,
+          label: notificationSummaryLabel(item.summary, input.resolve ?? m),
           tone: "info",
           itemType: item.type,
           structuredPayload: item,

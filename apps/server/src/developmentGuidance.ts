@@ -1,5 +1,8 @@
 import { codingPlugins } from "./codingPlugins.ts";
 
+/** From here on a change is large and gets a second look. That costs another agent's turn, so it is high. */
+export const LARGE_CHANGE = { files: 20, lines: 1000 } as const;
+
 export const CODING_RULES = `## Writing code
 Write the least new code that fully works. Take the first option that holds:
 1. The repo already has it: a helper, component, service, or pattern. Use it the way the surrounding code does.
@@ -17,11 +20,50 @@ const VISUAL_UNSEEN =
 const VISUAL_CHECKED =
   "For this turn only, visual checks are enabled and count as requested browser work unless the user opts out. Use the existing design system and run relevant UI tests. After a web UI edit, use preview_status then preview_open (open=false) in a new background tab on the project's running local dev server only. Use preview_resize and preview_snapshot (includeImage=true) at narrow and wide widths. Check clipping, spacing, focus and contrast. Use preview_act with fresh refs and sample data to exercise the changed flow. Compare pre/post-interaction screenshots, consoleEntries and networkEntries for new exceptions, failed requests and HTTP errors. Fix regressions in scope and repeat the failed step. Never submit, send, buy or delete. Close only your own tab. Report widths, actions, results and remaining errors. If tools or server are missing or checks incomplete, say what you could not verify.";
 
+/**
+ * How an agent works through a job, the same for every provider. After pstack (MIT, Lauren Tan):
+ * an order per kind of job, proof before "done", another model's look at a large change.
+ * Sizing comes first, so a small job stays as quick as without it.
+ */
+const PLAYBOOK = `## How to work
+The user's instructions and the project's own rules come first. Keep to the scope asked and your tool permissions; a refused one is final.
+
+Size the job by what has to change, not by how long the request is:
+- Small (a question, one obvious edit, a few lines): do it now. No plan, task list or helpers. If logic changed, run the one check closest to it. Answer in a few sentences.
+- Normal: the goal in one line, a short native task list in the user's language, the work, the proof. Tick a step only when it is finished. Where data, money, access or a public interface is at stake, prove that part on its own.
+- Large (from about ${LARGE_CHANGE.files} files or ${LARGE_CHANGE.lines} lines; nothing else makes a job large): as normal, in parts that each work, every part proved before the next.
+If it turns out bigger, move up. Never add a step to look thorough.
+
+Follow the order that fits; a request can mix them:
+- Bug: make it fail first. Rule causes out until one is left, change only that, then repeat the same failure.
+- Feature: find where it belongs and what it can reuse. Once built, use it the way the user will, but open nothing on their screen unasked.
+- Speed: measure, change one thing, measure the same way again. Undo what did not help.
+- Cleanup: behavior stays the same. Have a test hold it before you move code.
+- Question or review: change nothing. The answer first, then where you saw it.
+
+Do not stop to ask what you can look up, try or undo: take the sensible default, go on, and name it at the end. Ask only when a wrong guess would be hard to undo or waste most of the work. Then ask once, everything together, with your reason and recommendation.
+
+Two failed fixes share a wrong assumption. Write it down and test it before a third.
+
+Before you say it is done, hold the diff against every point of the request. After your last edit, run the smallest check that would fail if you were wrong, and fix what fails. Call nothing checked that you did not run.`;
+
+/** How another provider's agent looks at a large change; the follow-up asks for it in the same words. */
+export const SECOND_LOOK =
+  "one `delegate_task` review on another provider than yours. Give it the request, what changed and where, and this order: try to break it, and report only what you proved by running something. Fix what it proved and check again.";
+
+/** For an agent the user talks to; a helper answers to whoever sent it. */
+const PLAYBOOK_LEAD = `A large change also gets a second look, after your own check: ${SECOND_LOOK} No other provider available: say so and go on.
+
+Report in plain words in the user's language, result first: what is different for them, the cause if it was a bug, what you ran and what came out, what you could not check. A small job needs no report.`;
+
+// What the agent gets instead when the playbook is off.
 const CLOSING =
   "Keep to the requested scope and your tool permissions. For multi-step work, use the native task list if available. Name the goal and concise steps in the user’s language, update them as you work, and check off only finished steps. Revise the plan for follow-ups. Before you finish, check the diff against the request, run the relevant checks you are allowed to run, fix what fails, and report what you verified and what you did not.";
 
 interface Specialty {
   readonly match: RegExp;
+  /** The playbook has an order for this kind of job, so the advice is for when it is off. */
+  readonly inPlaybook?: true;
   readonly skills: readonly string[];
   readonly advice: string;
   readonly checkedAdvice?: string;
@@ -32,12 +74,14 @@ const specialties: readonly Specialty[] = [
     match:
       /\b(?:bug|error handling|regression|crash|exception|broken|debug|fails?|failing)\b|버그|오류|에러|깨지|깨져|고장|작동하지|안\s*되/u,
     skills: ["systematic-debugging", "tdd"],
+    inPlaybook: true,
     advice:
       "Reproduce the failure, isolate its cause and verify the fix against the original failure and a nearby working case.",
   },
   {
     match: /\b(?:performance|slow|optimi[sz]e|latency|profiling)\b|성능|최적화|느려|느린|병목/u,
     skills: ["benchmark-checklist", "performance"],
+    inPlaybook: true,
     advice:
       "Measure the same workload before and after. Separate local work from network waits and compare outputs and resource use.",
   },
@@ -64,6 +108,7 @@ const specialties: readonly Specialty[] = [
   {
     match: /\b(?:refactor|restructure|deduplicate)\b|리팩터링|리팩토링|중복 제거/u,
     skills: ["blast-radius", "deslop"],
+    inPlaybook: true,
     advice:
       "Identify consumers and characterize current behavior first. Check compatibility and remove obsolete paths only within scope.",
   },
@@ -73,6 +118,9 @@ export interface GuidanceOptions {
   /** The skills this agent can really load. None are named without it. */
   readonly skills?: readonly { readonly name: string }[] | undefined;
   readonly ponytail?: boolean | undefined;
+  readonly playbook?: boolean | undefined;
+  /** Works for another agent: a delegate, a bot, a swarm member. */
+  readonly helper?: boolean | undefined;
   readonly visualChecks?: boolean | undefined;
 }
 
@@ -107,10 +155,13 @@ function codingGuidanceParts(task: string, options: GuidanceOptions = {}): strin
       break;
     }
   }
+  const playbook = options.playbook !== false;
   return [
     options.ponytail === false ? CODING_RULES : codingPlugins.ponytail,
-    CLOSING,
-    ...matches.map((entry) => (checkWeb ? (entry.checkedAdvice ?? entry.advice) : entry.advice)),
+    ...(playbook ? [PLAYBOOK, ...(options.helper ? [] : [PLAYBOOK_LEAD])] : [CLOSING]),
+    ...matches
+      .filter((entry) => !(playbook && entry.inPlaybook))
+      .map((entry) => (checkWeb ? (entry.checkedAdvice ?? entry.advice) : entry.advice)),
     ...(names.size === 0
       ? []
       : [
@@ -184,6 +235,8 @@ export function makeGuidanceLedger() {
       const sent = known?.parts ?? new Map<string, number>();
       if (parts.includes(CODING_RULES)) sent.delete(codingPlugins.ponytail);
       if (parts.includes(codingPlugins.ponytail)) sent.delete(CODING_RULES);
+      if (parts.includes(PLAYBOOK)) sent.delete(CLOSING);
+      if (parts.includes(CLOSING)) for (const part of [PLAYBOOK, PLAYBOOK_LEAD]) sent.delete(part);
       if (parts.includes(VISUAL_CHECKED)) sent.delete(VISUAL_UNSEEN);
       for (const part of parts) sent.set(part, runOrdinal);
       threads.delete(session.threadId);
