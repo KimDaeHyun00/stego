@@ -211,30 +211,34 @@ jobs:
         run: |
           echo "RESULT ${{ github.job }} ${{ matrix.suite || matrix.shard }} key=${{ steps.vitest_modules.outputs.cache-primary-key }} matched=${{ steps.vitest_modules.outputs.cache-matched-key }} files=$(ls node_modules/.vitest-cache | wc -l) mb=$(du -sm node_modules/.vitest-cache | cut -f1)"
 
-  keys:
-    name: Which files change the key
+  gap:
+    name: Saved results after a tsconfig change
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - *checkout
-      - run: echo "KEY start suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f apps/web/src/main.tsx && echo "// x" >> apps/web/src/main.tsx
-      - run: echo "KEY app source suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f packages/shared/src/shell.test.ts && echo "// x" >> packages/shared/src/shell.test.ts
-      - run: echo "KEY test suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f tsconfig.base.json && echo "// x" >> tsconfig.base.json
-      - run: echo "KEY tsconfig.base suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f tsconfig.effect.json && echo "// x" >> tsconfig.effect.json
-      - run: echo "KEY tsconfig.effect suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f scripts/tsconfig.json && echo "// x" >> scripts/tsconfig.json
-      - run: echo "KEY scripts/tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f apps/web/tsconfig.json && echo "// x" >> apps/web/tsconfig.json
-      - run: echo "KEY web tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f infra/relay/tsconfig.json && echo "// x" >> infra/relay/tsconfig.json
-      - run: echo "KEY infra tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f packages/shared/tsconfig.json && echo "// x" >> packages/shared/tsconfig.json
-      - run: echo "KEY package tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f apps/mobile/babel.config.js && echo "// x" >> apps/mobile/babel.config.js
-      - run: echo "KEY mobile babel suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
-      - run: test -f pnpm-lock.yaml && echo "// x" >> pnpm-lock.yaml
-      - run: echo "KEY lockfile suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          packages-image: mount
+
+      - name: Try
+        run: |
+          t=src/speech/wordAlignment.test.ts
+          one() {
+            vp run test:cached -- "apps/server/$t" > "$RUNNER_TEMP/out.txt" 2>&1; code=$?
+            echo "RESULT $1: exit $code; $(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" | grep -iE "cache (hit|miss)|cache disabled" | grep -v 'node -e' | tr -s ' ' | tr '\n' '|')"
+          }
+          change() { cp tsconfig.base.json "$RUNNER_TEMP/base"; sed -i 's/"target": "ESNext"/"target": "ES2022"/' tsconfig.base.json; git diff --stat | head -1; }
+          back() { cp "$RUNNER_TEMP/base" tsconfig.base.json; }
+          set +e
+          for order in warm cold; do
+            rm -rf node_modules/.vitest-cache node_modules/.vite/task-cache
+            if test $order = warm; then (cd apps/server && vp test run "$t" > /dev/null 2>&1; echo "transforms kept: $(ls ../../node_modules/.vitest-cache | wc -l)"); fi
+            one "$order, first run"; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" | tail -12
+            one "$order, nothing changed"
+            change; one "$order, tsconfig changed"; sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" | tail -8; back
+            one "$order, tsconfig back"
+          done
+          true
