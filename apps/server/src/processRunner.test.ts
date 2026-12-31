@@ -28,6 +28,7 @@ type ChildProcessCommand = {
   readonly args: ReadonlyArray<string>;
   readonly options: {
     readonly shell?: boolean | string;
+    readonly detached?: boolean;
   };
 };
 
@@ -128,6 +129,27 @@ describe("runProcess", () => {
       Effect.map((result) => {
         expect(result.stdout).toBe("[]");
       }),
+    );
+  });
+
+  it.effect("starts a console host only for Windows Git commands that may start programs", () => {
+    const detached: Array<boolean | undefined> = [];
+    const run = runWith(
+      makeSpawner((command) =>
+        Effect.sync(() => {
+          detached.push(command.options.detached);
+          return makeHandle({});
+        }),
+      ),
+    );
+    return Effect.gen(function* () {
+      yield* run({ command: "git", args: ["-C", "C:\\repo", "remote", "-v"] });
+      yield* run({ command: "git", args: ["-C", "C:\\repo", "fetch"] });
+      expect(detached).toEqual([true, undefined]);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provideService(HostProcess.Environment, { PATH: "C:\\Git\\mingw64\\bin" }),
+      Effect.provideService(SpawnExecutableResolution, () => "C:\\Git\\mingw64\\bin\\git.exe"),
     );
   });
 
