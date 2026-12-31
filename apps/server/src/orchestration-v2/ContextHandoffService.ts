@@ -551,9 +551,10 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
         ...input,
         threadId: input.sourceThreadId ?? input.threadId,
       });
+      const unreadIds = input.items.flatMap((item) => ("unread" in item ? [item.id] : []));
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
-          if ("skipped" in item) return [];
+          if ("skipped" in item || "unread" in item) return [];
           const message = historicalMessage(limitCommandOutput(item));
           return message === null
             ? []
@@ -565,8 +566,11 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
               ];
         }),
         coverage,
+        omittedItems: unreadIds.length,
+        omittedItemIds: unreadIds,
         budget: historyBudget,
       });
+      const omittedIds = new Set<string>([...unreadIds, ...selected.omittedItemIds]);
       return {
         id: handoffId,
         transferId: input.transferId,
@@ -583,7 +587,7 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
           messages: selected.messages,
           coverage,
           omittedItems: selected.omittedItems,
-          omittedItemIds: selected.omittedItemIds,
+          omittedItemIds: input.items.flatMap(({ id }) => (omittedIds.has(id) ? [id] : [])),
         },
         createdByProviderInstanceId: null,
         createdAt: input.createdAt,

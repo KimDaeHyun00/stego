@@ -126,10 +126,11 @@ it.layer(layerTest)("ContextHandoffService legacy import", (it) => {
 });
 
 it.layer(layerTest)("ContextHandoffService token cap", (it) => {
-  it.effect("retains a long reply within the configured token cap", () =>
+  it.effect("retains a long reply within the token cap and lists unread activity as omitted", () =>
     Effect.gen(function* () {
       const service = yield* ContextHandoffService.ContextHandoffServiceV2;
       const replyText = "Detailed plan.\n".repeat(1_400);
+      const unreadId = TurnItemId.make("turn-item:old-command");
       const handoff = yield* service.prepareProviderHandoff({
         threadId: ThreadId.make("thread:legacy-context"),
         targetRunId: RunId.make("run:handoff"),
@@ -142,6 +143,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         createdAt: DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"),
         strategy: "full_thread_summary",
         items: [
+          { id: unreadId, unread: true },
           importedItem({ role: "user", id: "request", text: "Write a plan", ordinal: 1 }),
           importedItem({ role: "assistant", id: "long-reply", text: replyText, ordinal: 2 }),
         ],
@@ -150,7 +152,9 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         handoff.history?.messages.map((message) => message.text),
         ["Write a plan", replyText],
       );
-      assert.equal(handoff.history?.omittedItems, 0);
+      assert.equal(handoff.history?.omittedItems, 1);
+      assert.deepEqual(handoff.history?.omittedItemIds, [unreadId]);
+      assert.include(handoff.summaryText, `Omitted item IDs, newest last: ${unreadId}.`);
     }),
   );
 });
