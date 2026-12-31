@@ -1,81 +1,240 @@
-name: Web test caches on one machine (temporary)
+name: Kept test transforms, the real steps (temporary)
 on:
   push:
     branches: [ci/measure-web-cache]
 permissions:
   contents: read
 jobs:
-  bench:
-    name: ${{ matrix.suite }} ${{ matrix.order }}
+  test:
+    permissions:
+      contents: read
+    name: ${{ matrix.suite }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
+    # One runner needs 10-12 minutes for every package, twice as long as any other job. A
+    # change to client-runtime, or to what it builds on, selects most of them, the mobile
+    # app included, so those runs get three runners. Smaller changes keep one.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { suite: web1, order: "both none modules none both" }
-          - { suite: web1, order: "none both none modules both" }
-          - { suite: web2, order: "both none modules none both" }
-          - { suite: web2, order: "none both none modules both" }
-          - { suite: mobile, order: "modules none modules none" }
-          - { suite: mobile, order: "none modules none modules" }
-          - { suite: packages, order: "modules none modules none" }
-          - { suite: rest, order: "modules none modules none" }
+        suite: ["Test", "Test Packages", "Test Mobile"]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          sparse-checkout: |
+      - &checkout
+        name: Checkout
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SPARSE_PATTERNS: |
             /*
             !/.repos/
             !/apps/mobile/modules/stego-terminal/Vendor/**/*.a
-          sparse-checkout-cone-mode: false
-      - uses: ./.github/actions/setup-ci-deps
+        run: |
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraheader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          # Without a limit, a stalled fetch holds the job until its own timeout.
+          fetch() { timeout -k 5 60 git fetch -q --no-tags --no-auto-maintenance "$@"; }
+          commits() { fetch --filter=blob:none --depth=2 origin "$GITHUB_SHA"; }
+          commits || { sleep 5 && commits; } || { sleep 10 && commits; }
+          # The checkout below fetches any file this leaves missing.
+          git ls-tree "$GITHUB_SHA" | awk '$4 != ".repos" { print $3 }' |
+            fetch --refetch --no-filter --no-write-fetch-head --stdin origin || true
+          git sparse-checkout set --no-cone --stdin <<< "$SPARSE_PATTERNS"
+          git -c checkout.workers=0 checkout -q --detach "$GITHUB_SHA"
+
+      - uses: ./.github/actions/setup-apt-mirrors
+        if: matrix.suite == 'Test'
+
+      # The desktop tests compile the browser secret helper. The install runs in
+      # the background while Vite+ installs; the step before the tests waits for it.
+      - name: Start installing browser secret helper build libraries
+        if: matrix.suite == 'Test'
+        run: |
+          # Fetch only the indexes these main and universe packages need. The full set is ~42 MB,
+          # which a slow mirror can stretch past the wait below.
+          sudo sed -i -e 's|http://|https://|g' -e 's/^Components: .*/Components: main universe/' \
+            /etc/apt/blacksmith-ubuntu-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources
+          (
+            set +e
+            sudo apt-get update -o Acquire::Languages=none \
+              -o Acquire::IndexTargets::deb::DEP-11::DefaultEnabled=false \
+              -o Acquire::IndexTargets::deb::CNF::DefaultEnabled=false &&
+              sudo apt-get install -y libsecret-1-dev pkg-config
+            echo "$?" > "$RUNNER_TEMP/apt-status"
+          ) > "$RUNNER_TEMP/apt.log" 2>&1 < /dev/null &
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
         with:
           packages-image: mount
-          save-pnpm-store: "false"
-      - name: Chromium
-        if: startsWith(matrix.suite, 'web')
+
+      # electron's install.js (run by ensure:electron) reads this cache before it
+      # downloads from GitHub. The key changes only with the Electron version.
+      - name: Cache Electron download
+        if: matrix.suite == 'Test'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+
+      - name: Ensure Electron runtime is installed
+        if: matrix.suite == 'Test'
+        run: vp run --filter @stego-dev/desktop ensure:electron
+
+      - name: Test preview artifact validation
+        if: matrix.suite == 'Test'
+        run: python3 -B .github/scripts/stage-preview-bundle.test.py
+
+      - name: Test release checks
+        if: matrix.suite == 'Test'
+        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
+
+      - name: Finish installing browser secret helper build libraries
+        if: matrix.suite == 'Test'
+        timeout-minutes: 5
         run: |
-          node apps/web/node_modules/playwright/cli.js install --only-shell chromium > /dev/null
-          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
-          if ldd "$browser" | grep '=> not found'; then node apps/web/node_modules/playwright/cli.js install-deps chromium > /dev/null; fi
-      - name: Libraries and Electron for the desktop tests
-        if: matrix.suite == 'rest'
-        run: |
-          (sudo apt-get update -qq && sudo apt-get install -y -qq libsecret-1-dev pkg-config) > /dev/null 2>&1
-          vp run --filter @stego-dev/desktop ensure:electron > /dev/null 2>&1
-      - name: Measure
+          # Give up before the step timeout so a stuck install still prints its log.
+          for _ in $(seq 280); do test -s "$RUNNER_TEMP/apt-status" && break; sleep 1; done
+          cat "$RUNNER_TEMP/apt.log"
+          test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
+          exit "$(cat "$RUNNER_TEMP/apt-status")"
+
+      # Vitest reuses a transformed file while its content and its test config are the same. It does
+      # not look at the settings files hashed here, though they change what a transform writes.
+      # Only pushes to main save, as in test_server.
+      - &restore_vitest_modules
+        name: Restore Vitest module cache
+        id: vitest_modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vitest-cache
+          key: vitest-modules-${{ matrix.suite || format('Test Web {0}', matrix.shard) }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }}-${{ github.sha }}
+          restore-keys: vitest-modules-${{ matrix.suite || format('Test Web {0}', matrix.shard) }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }}-
+
+      # `changes` lists the affected packages, or nothing when all of them are.
+      - name: Test
         env:
-          SUITE: ${{ matrix.suite }}
-          ORDER: ${{ matrix.order }}
+          SUITE: ${{ strategy.job-total > 1 && matrix.suite || 'all' }}
+          TEST_PACKAGES: ''
+          STEGO_CLIENT_WIRE_BENCHMARK_REPORT_PATH: ${{ runner.temp }}/stego-client-wire-benchmark.md
+          STEGO_CLIENT_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/client-wire-benchmark.json
         run: |
-          grep -m1 "model name" /proc/cpuinfo
-          keep="$RUNNER_TEMP/keep"; mkdir -p "$keep"
-          suite() {
-            case "$SUITE" in
-              web*) (cd apps/web && vp test run --passWithNoTests --project unit --project browser --shard "${SUITE#web}/2") ;;
-              mobile) (cd apps/mobile && vp test run --project unit --project react) ;;
-              packages) vp run --no-cache --parallel --concurrency-limit 4 --filter './packages/**' test ;;
-              rest) vp run --no-cache --parallel --concurrency-limit 4 --filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web' --filter '!@stego-dev/desktop-tauri' --filter '!./packages/**' --filter '!@stego-dev/mobile' test ;;
-            esac
-          }
-          stores() { find . -path ./node_modules/.pnpm -prune -o -type d \( -path '*/node_modules/.vite' -o -path '*/node_modules/.vitest-cache' \) -print -prune 2> /dev/null; }
-          one() {
-            rm -rf node_modules/.vitest-cache; find . -path ./node_modules/.pnpm -prune -o -type d -path '*/node_modules/.vite/vitest' -print -prune | xargs -r rm -rf
-            case "$1" in modules | both) cp -a "$keep/modules" node_modules/.vitest-cache ;; esac
-            case "$1" in both) test -d "$keep/deps" && mkdir -p apps/web/node_modules/.vite && cp -a "$keep/deps" apps/web/node_modules/.vite/vitest ;; esac
-            sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
-            local s code; s=$(date +%s%N); suite > "$RUNNER_TEMP/out.txt" 2>&1; code=$?
-            echo "RESULT $SUITE $2 $1 $((($(date +%s%N) - s) / 1000000)) exit $code"
-            sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/out.txt" | grep -E "^ *(Duration|Test Files)|FAIL" | sed 's/^ */    /' | sort | uniq -c | sort -rn | head -40
-          }
-          set +e
-          one none 0
-          stores; du -sm $(stores)
-          cp -a node_modules/.vitest-cache "$keep/modules"
-          if test -d apps/web/node_modules/.vite/vitest; then cp -a apps/web/node_modules/.vite/vitest "$keep/deps"; du -sm "$keep/deps"; find "$keep/deps" -maxdepth 3 | head; fi
-          s=$(date +%s%N); tar -C "$keep" -cf - modules | zstd -q -T0 > "$RUNNER_TEMP/m.zst"; echo "RESULT-SIZE modules $(stat -c %s "$RUNNER_TEMP/m.zst") bytes packed in $((($(date +%s%N) - s) / 1000000)) ms, files $(find "$keep/modules" -type f | wc -l)"
-          mkdir -p "$RUNNER_TEMP/un"; s=$(date +%s%N); zstd -dqc "$RUNNER_TEMP/m.zst" | tar -C "$RUNNER_TEMP/un" -xf -; echo "RESULT-SIZE unpacked in $((($(date +%s%N) - s) / 1000000)) ms"
-          if test -d "$keep/deps"; then tar -C "$keep" -cf - deps | zstd -q -T0 | wc -c | sed 's/^/RESULT-SIZE deps bytes /'; fi
-          n=1; for v in $ORDER; do one "$v" "$n"; n=$((n + 1)); done
-          true
+          set -o pipefail
+          filters=(--filter '!stego' --filter '!@stego-dev/monorepo' --filter '!@stego-dev/web' --filter '!@stego-dev/desktop-tauri')
+          if [[ -n "$TEST_PACKAGES" ]]; then
+            filters=()
+            for package in $TEST_PACKAGES; do filters+=(--filter "$package"); done
+          fi
+          # Each suite leaves out only what another one runs, so no package can fall between them.
+          case "$SUITE" in
+            'Test') filters+=(--filter '!./packages/**' --filter '!@stego-dev/mobile') ;;
+            'Test Packages')
+              for dir in './apps/**' './infra/**' ./evals ./oxlint-plugin-stego ./scripts; do
+                filters+=(--filter "!$dir")
+              done
+              ;;
+            'Test Mobile') filters=(--filter @stego-dev/mobile) ;;
+          esac
+          # The runner's trace writer can crash on surrogate pairs in test output.
+          vp run --parallel --concurrency-limit 4 "${filters[@]}" test 2>&1 | python3 -u -c '
+          import sys
+          for line in sys.stdin:
+              sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
+          '
+
+      - &save_vitest_modules
+        name: Save Vitest module cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.vitest-cache
+          key: ${{ steps.vitest_modules.outputs.cache-primary-key }}
+
+      - name: What was kept
+        if: always()
+        run: |
+          echo "RESULT ${{ github.job }} ${{ matrix.suite || matrix.shard }} key=${{ steps.vitest_modules.outputs.cache-primary-key }} matched=${{ steps.vitest_modules.outputs.cache-matched-key }} files=$(ls node_modules/.vitest-cache | wc -l) mb=$(du -sm node_modules/.vitest-cache | cut -f1)"
+
+  test_web:
+    permissions:
+      contents: read
+    name: Test Web ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - *checkout
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          packages-image: mount
+
+      # The browser project runs React tests in headless Chromium. Same cache key as
+      # test_server, so both jobs share one downloaded browser.
+      - name: Resolve Playwright version
+        id: playwright_version
+        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium
+        id: chromium_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}
+
+      - name: Install Chromium for web browser tests
+        if: steps.chromium_cache.outputs.cache-hit != 'true'
+        run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+
+      - name: Install missing Chromium system dependencies
+        run: |
+          browser=$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+
+      - *restore_vitest_modules
+
+      - name: Test
+        run: vp run --filter @stego-dev/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - *save_vitest_modules
+
+      - name: What was kept
+        if: always()
+        run: |
+          echo "RESULT ${{ github.job }} ${{ matrix.suite || matrix.shard }} key=${{ steps.vitest_modules.outputs.cache-primary-key }} matched=${{ steps.vitest_modules.outputs.cache-matched-key }} files=$(ls node_modules/.vitest-cache | wc -l) mb=$(du -sm node_modules/.vitest-cache | cut -f1)"
+
+  keys:
+    name: Which files change the key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - run: echo "KEY start suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f apps/web/src/main.tsx && echo "// x" >> apps/web/src/main.tsx
+      - run: echo "KEY app source suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f packages/shared/src/shell.test.ts && echo "// x" >> packages/shared/src/shell.test.ts
+      - run: echo "KEY test suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f tsconfig.base.json && echo "// x" >> tsconfig.base.json
+      - run: echo "KEY tsconfig.base suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f tsconfig.effect.json && echo "// x" >> tsconfig.effect.json
+      - run: echo "KEY tsconfig.effect suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f scripts/tsconfig.json && echo "// x" >> scripts/tsconfig.json
+      - run: echo "KEY scripts/tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f apps/web/tsconfig.json && echo "// x" >> apps/web/tsconfig.json
+      - run: echo "KEY web tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f infra/relay/tsconfig.json && echo "// x" >> infra/relay/tsconfig.json
+      - run: echo "KEY infra tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f packages/shared/tsconfig.json && echo "// x" >> packages/shared/tsconfig.json
+      - run: echo "KEY package tsconfig suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f apps/mobile/babel.config.js && echo "// x" >> apps/mobile/babel.config.js
+      - run: echo "KEY mobile babel suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
+      - run: test -f pnpm-lock.yaml && echo "// x" >> pnpm-lock.yaml
+      - run: echo "KEY lockfile suites=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/tsconfig.json', '*/*/tsconfig.json', 'apps/mobile/babel.config.js') }} server=${{ hashFiles('pnpm-lock.yaml', 'tsconfig*.json', '*/*/tsconfig.json') }}"
