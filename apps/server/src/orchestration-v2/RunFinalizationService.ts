@@ -80,7 +80,7 @@ const make = Effect.gen(function* () {
   ) {
     const records = yield* projections
       .getThreadRecords(input.threadId, ["runs", "turnItems"], {
-        includeLatestRun: true,
+        runIds: [input.runId],
         turnItemRunIds: [input.runId],
       })
       .pipe(NodeSqliteClient.readOnly);
