@@ -65,10 +65,14 @@ function trimUrlEnd(raw: string): string {
     // "/wiki/한국" is a path of its own; only words glued to a finished path are particles.
     if (url[cut - 1] !== "/") url = url.slice(0, cut);
   }
+  let extraClosing: number | undefined;
   for (;;) {
     const last = url.at(-1) ?? "";
     if (/[.,;:!?*_~\]]/.test(last)) url = url.slice(0, -1);
-    else if (last === ")" && url.split("(").length <= url.split(")").length - 1) {
+    else if (last === ")") {
+      extraClosing ??= url.split(")").length - url.split("(").length;
+      if (extraClosing <= 0) return url;
+      extraClosing--;
       url = url.slice(0, -1);
     } else return url;
   }

@@ -9,6 +9,10 @@ const only = (text: string) => {
 };
 
 describe("extractWorkLinks", () => {
+  it("keeps balanced path parentheses while stripping stacked punctuation", () => {
+    expect(only("https://example.com/a(b(c)).)!)]").url).toBe("https://example.com/a(b(c))");
+  });
+
   it("keeps the design intent after a blank line without borrowing another link's words", () => {
     const link = only("https://www.deployhq.com/guides/manus\n\n사이드 패널 체크리스트 참고");
     expect(link.excerpt).toBe("사이드 패널 체크리스트 참고");
