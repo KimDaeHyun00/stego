@@ -1695,34 +1695,38 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
               ordinal,
               edits.pipe(Effect.andThen(thread.takeGitCommands)),
             );
+            // Reads run side by side, so only which commands ran is fixed.
             return {
               files: recorded.flatMap((entry) => entry.files ?? []),
-              commands: (yield* thread.takeGitCommands).map(gitSubcommand),
+              commands: (yield* thread.takeGitCommands).map(gitSubcommand).toSorted(),
             };
           });
         // Turn 1 kept the scope's index, so no read-tree or ls-files rebuilds it. diff-tree
-        // lists where it differs from HEAD, cat-file checks its blobs survived gc, and the
-        // second diff-tree checks no .gitattributes changed under it.
+        // lists where it differs from HEAD, and cat-file checks its blobs survived gc.
         const snapshot = [
           "rev-parse",
           "log",
+          "log",
           // The warm config snapshot is memory-only, so no config process appears here.
           "diff-tree",
-          "cat-file",
           "add",
           "write-tree",
-          "diff-tree",
-          "log",
+          "cat-file",
           "commit-tree",
           "update-ref",
         ];
+        // The second diff-tree checks no .gitattributes changed under the index.
+        const changed = [...snapshot, "diff-tree", "diff"];
 
         assert.deepEqual(yield* capture(2, thread.write(`${root}/README.md`, "# two\n")), {
           files: ["README.md"],
-          commands: [...snapshot, "diff"],
+          commands: changed.toSorted(),
         });
         // Nothing changed, so there is nothing to diff.
-        assert.deepEqual(yield* capture(3, Effect.void), { files: [], commands: snapshot });
+        assert.deepEqual(yield* capture(3, Effect.void), {
+          files: [],
+          commands: snapshot.toSorted(),
+        });
         // A commit moves HEAD; its paths are read without resolving the range again.
         const committed = yield* capture(
           4,
@@ -1730,13 +1734,10 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             .write(`${root}/README.md`, "# four\n")
             .pipe(Effect.andThen(thread.git(root, "commit", "-am", "four")), Effect.asVoid),
         );
-        assert.deepEqual(committed.files, ["README.md"]);
-        // The summary's reads run side by side, so only which commands ran is fixed.
-        assert.deepEqual(
-          committed.commands.toSorted(),
-          [
-            ...snapshot,
-            "diff",
+        assert.deepEqual(committed, {
+          files: ["README.md"],
+          commands: [
+            ...changed,
             "version",
             "rev-list",
             "diff",
@@ -1745,7 +1746,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
             "log",
             "log",
           ].toSorted(),
-        );
+        });
       }),
     ),
   );
