@@ -36,7 +36,7 @@ If it turns out bigger, move up. Never add a step to look thorough.
 
 Follow the order that fits; a request can mix them:
 - Bug: make it fail first. Rule causes out until one is left, change only that, then repeat the same failure.
-- Feature: find where it belongs and what it can reuse. Once built, use it the way the user will, but open nothing on their screen unasked.
+- Feature: find where it belongs and what it can reuse. Once built, use it the way the user will, but open nothing on their screen unasked. Update the docs that already describe that part.
 - Speed: measure, change one thing, measure the same way again. Undo what did not help.
 - Cleanup: behavior stays the same. Have a test hold it before you move code.
 - Question or review: change nothing. The answer first, then where you saw it.
