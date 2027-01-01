@@ -113,6 +113,23 @@ title and buttons, and the caption buttons Windows draws over the page. The line
   [`DesktopWindow.ts`](../../apps/desktop/src/window/DesktopWindow.ts)). Change the two together.
 - A list starts right under its page's title: `WorkspacePageContainer` with `width="expanded"`.
 
+## Chat column
+
+A conversation and the box under it share one column, in threads and with bots. It stands in the
+middle of what is free, so the margins at its two sides are equal.
+
+- An open details card takes its room from the chat as a panel would
+  ([`chatCanvasLayout.ts`](../../apps/web/src/components/chat/chatCanvasLayout.ts)). The card is open
+  or folded for all threads at once, so changing threads does not move the column.
+- The comfortable width is 46, 51 or 56rem, whichever is nearest to 55% of the chat's pane. The pane is
+  the size container `.chat-pane`, and not the window: a panel beside the chat leaves it less room.
+- It grows in steps, because a width that follows the pane wraps the text anew in every frame while a
+  panel slides, and the slide stutters.
+- `--chat-content-max-width` holds the formula and not a length, so a new pane width restyles only the
+  lanes that use it. Each of them measures its nearest size container, so no other one may stand
+  between a lane and the pane, and the property must not be registered with `@property`.
+- With panel animations on, the column glides while the card slides.
+
 ## Shared parts
 
 Use these before drawing a form, a list or a status by hand.
