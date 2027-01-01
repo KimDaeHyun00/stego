@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@stego-dev/shared/AgentScope";
 import {
+  BotTaskId,
   CommandId,
   ContextTransferId,
   EventId,
@@ -33,6 +34,7 @@ import * as Stream from "effect/Stream";
 import * as EventStore from "./EventStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { CLAUDE_PROVIDER } from "./Adapters/ClaudeAdapterV2.ts";
@@ -733,7 +735,7 @@ it.effect(
 );
 
 it.effect.each(["thread.stop", "run.interrupt"] as const)(
-  "%s cancels buffered wakes and preserves durable queued messages",
+  "%s cancels buffered wakes and a bot's task, and preserves durable queued messages",
   (type) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -759,6 +761,18 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
           dispatchMode: { type: "queue_after_active" },
         });
       }
+      const taskMessageId = BotTaskInputs.botTaskMessageId(BotTaskId.make(`task:${type}`), "");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`task:${type}`),
+        threadId,
+        messageId: taskMessageId,
+        text: "Tidy up",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "server",
+        dispatchMode: { type: "queue_after_active" },
+      });
       const before = yield* orchestrator.getThreadProjection(threadId);
       const buffered = before.runs.find((run) =>
         before.messages.some(
@@ -773,6 +787,10 @@ it.effect.each(["thread.stop", "run.interrupt"] as const)(
       );
       const stopped = yield* orchestrator.getThreadProjection(threadId);
       assert.equal(stopped.runs.find((run) => run.id === buffered.id)?.status, "cancelled");
+      assert.equal(
+        stopped.runs.find((run) => run.userMessageId === taskMessageId)?.status,
+        "cancelled",
+      );
       assert.equal(
         stopped.attempts.find((attempt) => attempt.runId === buffered.id)?.status,
         "cancelled",

@@ -261,6 +261,14 @@ export const unreadBy = (
   member: Pick<StoredMember, "handle" | "seenSeq">,
 ) => posts.slice(member.seenSeq).filter((post) => isFor(post, member.handle));
 
+/** Whether the last anyone heard of a member is a usage limit whose end nobody knows. */
+export function isKnownToRest(posts: ReadonlyArray<LiveSwarmPost>, handle: string): boolean {
+  const notice = posts.findLast(
+    (post) => post.from === handle || post.notice?.handles.includes(handle) === true,
+  )?.notice;
+  return notice?.type === "out_of_quota" && notice.until === null;
+}
+
 /** What others wrote past the lead since it last looked. */
 export const overheardByLead = (
   posts: ReadonlyArray<LiveSwarmPost>,

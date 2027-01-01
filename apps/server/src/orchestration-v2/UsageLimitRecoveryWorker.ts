@@ -66,23 +66,19 @@ export class UsageLimitRecovery extends Context.Service<
   UsageLimitRecovery,
   {
     /**
-     * Moves a bot's thread that stopped at a usage limit on to an account with room, if there is
-     * one, for the dispatcher that waits for the task. The sweep moves every other thread.
-     */
-    readonly moveOn: (input: {
-      readonly threadId: ThreadId;
-      readonly taskId: BotTaskId;
-    }) => Effect.Effect<void>;
-    /**
      * The run that goes on with the work of one a usage limit ended. It is waited for while the thread
      * goes on by itself, on an account with room or at the reset. Undefined when the thread does not.
      */
     readonly continuation: (input: {
       readonly threadId: ThreadId;
       readonly runId: RunId;
+      /** The bot's task that waits. The sweep leaves its thread alone, so the wait moves it on. */
+      readonly taskId?: BotTaskId;
     }) => Effect.Effect<
       RunId | undefined,
-      ProjectionStore.ProjectionStoreV2Error | ServerSettingsError
+      | ProjectionStore.ProjectionStoreV2Error
+      | Orchestrator.OrchestratorV2Error
+      | ServerSettingsError
     >;
   }
 >()("stego/orchestration-v2/UsageLimitRecoveryWorker/UsageLimitRecovery") {}
@@ -150,6 +146,33 @@ export function limitRecoveryCommand(
 const failedAtMs = (thread: ProjectionStore.ProjectionLimitRecoveryCandidate) =>
   DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt);
 
+/** Asks the same account again, as a person's "Continue" does, where no reset says when to. */
+function retryCommand(
+  thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
+  nowMs: number,
+): OrchestrationV2Command | null {
+  if (
+    thread.latestRunId === null ||
+    thread.limitRecovery?.runId === thread.latestRunId ||
+    Date.parse(thread.usageLimitResetAt ?? "") > nowMs ||
+    nowMs - failedAtMs(thread) < ProjectionStore.UNKNOWN_RESET_RETRY_MS
+  )
+    return null;
+  const identity = `limit-retry:${thread.id}:${thread.latestRunId}`;
+  return {
+    type: "message.dispatch",
+    commandId: CommandId.make(identity),
+    messageId: MessageId.make(identity),
+    threadId: thread.id,
+    manualContinuationOfRunId: thread.latestRunId,
+    text: "Continue where you left off.",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "agent",
+    creationSource: "server",
+  };
+}
+
 // Events that can make a thread a candidate or change its command; streaming items cannot.
 const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type.startsWith("thread.") ||
@@ -157,7 +180,8 @@ const affectsLimitRecovery = (event: OrchestrationV2DomainEvent) =>
   event.type === "run.updated" ||
   event.type === "runtime-request.updated" ||
   event.type.startsWith("provider-session.") ||
-  (event.type === "turn-item.updated" && event.payload.type === "error");
+  (event.type === "turn-item.updated" &&
+    (event.payload.type === "error" || event.payload.type === "run_interrupt_request"));
 
 const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -284,10 +308,8 @@ const make = Effect.gen(function* () {
           (yield* inputs.forMessage(message.id)) === undefined)
       )
         return otherwise;
-      // A few minutes on the same account beat handing the conversation over. Nobody resumes a
-      // bot's task at the reset, so that one moves at once.
+      // A few minutes on the same account beat handing the conversation over.
       if (
-        thread.continuedBy !== "bot" &&
         resetAtMs !== undefined &&
         resetAtMs > failedAtMs(thread) &&
         resetAtMs - nowMs <= ProjectionStore.RPM_RATE_LIMIT_WINDOW_MS &&
@@ -619,43 +641,34 @@ const make = Effect.gen(function* () {
       ...(threadId === undefined ? {} : { threadId }),
     });
 
-  const moveOn: UsageLimitRecovery["Service"]["moveOn"] = Effect.fn(
-    "UsageLimitRecoveryWorker.moveOn",
-  )(
-    function* ({ taskId, threadId }) {
-      const preferences = yield* settings.getSettings;
-      const candidates = yield* readCandidates(yield* DateTime.now, preferences, threadId);
-      for (const thread of candidates) yield* failover(thread, preferences, taskId);
-    },
-    (effect, { threadId }) =>
-      effect.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("orchestration-v2.limit-recovery.move-on-failed", { threadId, cause }),
-        ),
-      ),
-  );
-
   /** Moves one thread on, or plans when it goes on. */
   const advance = Effect.fnUntraced(function* (
     thread: ProjectionStore.ProjectionLimitRecoveryCandidate,
     preferences: ServerSettingsValue,
     nowMs: number,
+    taskId?: BotTaskId,
   ) {
     // Whoever waits for a bot's task moves it on.
-    const moved = thread.continuedBy === "bot" ? stays : yield* failover(thread, preferences);
+    const moved =
+      thread.continuedBy === "bot" && taskId === undefined
+        ? stays
+        : yield* failover(thread, preferences, taskId);
     if (moved.type === "dispatched") return { acted: true, waitUntilMs: Infinity };
-    const waitUntilMs = moved.type === "wait" ? moved.waitUntilMs : Infinity;
-    const command = limitRecoveryCommand(
-      thread,
-      preferences.autoResumeLimitedThreads ||
-        // With every account full, the first one that has room again goes on. A swarm wakes its
-        // members itself.
-        (moved.type === "wait" &&
-          thread.continuedBy === undefined &&
-          goesOnByItself(thread, preferences, nowMs)),
-      nowMs,
-      preferences.snoozeLimitedThreads,
-    );
+    const waits = moved.type === "wait";
+    const waitUntilMs = waits ? moved.waitUntilMs : Infinity;
+    const command =
+      limitRecoveryCommand(
+        thread,
+        preferences.autoResumeLimitedThreads ||
+          // With every account full, the first one that has room again goes on. A swarm wakes its
+          // members itself.
+          (waits &&
+            thread.continuedBy !== "swarm" &&
+            (taskId !== undefined || goesOnByItself(thread, preferences, nowMs))),
+        nowMs,
+        // Nobody looks for a bot's work among snoozed threads, and a snoozed one does not move.
+        preferences.snoozeLimitedThreads && thread.continuedBy !== "bot",
+      ) ?? (waits && taskId !== undefined ? retryCommand(thread, nowMs) : null);
     if (command === null) return { acted: false, waitUntilMs };
     yield* Effect.gen(function* () {
       if (command.type === "thread.metadata.update" && command.limitRecovery != null) {
@@ -678,11 +691,21 @@ const make = Effect.gen(function* () {
     return { acted: true, waitUntilMs };
   });
 
+  /** Ends once something happened to the thread that can change how it goes on, such as Stop. */
+  const changed = (threadId: ThreadId, afterSequence: number) =>
+    orchestrator.streamStoredEventsFrom({ threadId, afterSequence }).pipe(
+      Stream.filter(({ event }) => affectsLimitRecovery(event)),
+      Stream.take(1),
+      Stream.runDrain,
+      Effect.catchCause(() => Effect.never),
+    );
+
   const continuation: UsageLimitRecovery["Service"]["continuation"] = Effect.fn(
     "UsageLimitRecoveryWorker.continuation",
-  )(function* ({ runId, threadId }) {
+  )(function* ({ runId, taskId, threadId }) {
     let actions = 0;
     while (true) {
+      const sequence = yield* orchestrator.getThreadEventSequence(threadId);
       const now = yield* DateTime.now;
       const nowMs = DateTime.toEpochMillis(now);
       const preferences = yield* settings.getSettings;
@@ -704,13 +727,15 @@ const make = Effect.gen(function* () {
       const { acted, waitUntilMs } =
         candidate === undefined
           ? { acted: false, waitUntilMs: Infinity }
-          : yield* advance(candidate, preferences, nowMs);
-      if (!acted && !resumesAtReset && waitUntilMs === Infinity) return undefined;
+          : yield* advance(candidate, preferences, nowMs, taskId);
+      if (acted) {
+        yield* Effect.sleep(Math.min(ACTED_RECHECK_MS * 2 ** actions++, RECHECK_MS));
+        continue;
+      }
+      if (!resumesAtReset && waitUntilMs === Infinity) return undefined;
       const waits = [waitUntilMs, resumesAtReset ? Date.parse(recovery.resetAt) : Infinity];
-      const pauseMs = acted
-        ? ACTED_RECHECK_MS * 2 ** actions++
-        : Math.min(...waits.map((ms) => ms - nowMs).filter((ms) => ms > 0));
-      yield* Effect.sleep(Math.min(pauseMs, RECHECK_MS));
+      const pauseMs = Math.min(...waits.map((ms) => ms - nowMs).filter((ms) => ms > 0), RECHECK_MS);
+      yield* changed(threadId, sequence).pipe(Effect.timeoutOption(pauseMs));
     }
   });
 
@@ -743,7 +768,7 @@ const make = Effect.gen(function* () {
   );
   const scheduler = yield* Scheduler.Scheduler;
   yield* scheduler.register("usage-limit-recovery", sweep());
-  return UsageLimitRecovery.of({ moveOn, continuation });
+  return UsageLimitRecovery.of({ continuation });
 });
 
 export const layer = Layer.effect(UsageLimitRecovery, make);

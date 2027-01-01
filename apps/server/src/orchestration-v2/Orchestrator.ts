@@ -106,6 +106,7 @@ import { readFollowUpRunIds } from "./PlaybookFollowUp.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
+import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@stego-dev/shared/paletteSearch";
@@ -2981,12 +2982,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
-      // A limited provider would fail and consume every waiting message.
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      // A limited provider would fail and consume every waiting message. Where a refused turn goes
+      // on by itself, only the limit the thread stopped on last holds them: nobody starts them at
+      // the reset.
       if (
         usageLimitHoldsQueue(
           projection,
           queuedRun.providerInstanceId,
-          options?.userStarted === true ? undefined : yield* DateTime.now,
+          options?.userStarted === true || settings.fallbackToAvailableAccounts
+            ? undefined
+            : yield* DateTime.now,
         )
       ) {
         if (modelSelection.poolId !== undefined) yield* releasePoolTurn(threadId);
@@ -3014,7 +3020,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun.startedAt === null &&
         failedRun.workspacePreparation?.type === "worktree" &&
         projection.thread.worktreePath === null;
-      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(
         settings,
         projection.thread.projectId,
@@ -8097,7 +8102,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
-        projection.runtimeRequests.some((request) => request.status === "pending")
+        projection.runtimeRequests.some((request) => request.status === "pending") ||
+        // After Stop only a person goes on with the turn.
+        (command.createdBy !== "user" &&
+          (yield* stopReachedRun(command, command.threadId, source.id)))
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -15187,8 +15195,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: thread.id, cause }),
               ),
             )).messages;
-    const bufferedMessageIds = new Set(
-      queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
+    // Nobody is left to review these: a provider's own wake, and the message of a bot's task, which
+    // ends with this stop.
+    const cancelledMessageIds = new Set(
+      queuedMessages
+        .filter(
+          (message) =>
+            isBufferedProviderNotification(message) || BotTaskInputs.isBotTaskMessageId(message.id),
+        )
+        .map((message) => message.id),
     );
     for (const run of runs) {
       // A resumed queue can have a lower ordinal than a pending continuation source.
@@ -15201,7 +15216,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* markStoppedRun({ ...input, thread, run });
       }
       if (run.status !== "queued") continue;
-      if (bufferedMessageIds.has(run.userMessageId)) {
+      if (cancelledMessageIds.has(run.userMessageId)) {
         yield* dispatchQueuedRunCancel(
           {
             type: "queued-run.cancel",
@@ -18392,7 +18407,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
             (command.type === "message.dispatch" &&
-              command.usageLimitContinuationOfRunId !== undefined)
+              (command.usageLimitContinuationOfRunId !== undefined ||
+                (command.manualContinuationOfRunId !== undefined && command.createdBy !== "user")))
           ) {
             return yield* cause;
           }

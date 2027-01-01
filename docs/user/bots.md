@@ -87,6 +87,8 @@ The last part decides how the bot sounds in its chat. A bot without one talks li
 
 While a bot works, its chat says in plain words what it is doing, such as **Reading files** or **Running a command**. Select that line to see every command, file, and tool. Once a task has ended, or a reply has failed or been stopped, **View work** shows them.
 
+When every account is used up, the bot says so and goes on by itself as soon as one has room. You do not have to do anything.
+
 When a bot could not finish, it says why in its own words. If the message of its AI service tells you more, it stands below in small print. If Google asks you to verify your account, **Verify Google account** opens the page for it. **Done, not checked** means that the work is finished but its result has not been tested.
 
 ## Look at files beside the chat

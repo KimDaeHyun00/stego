@@ -189,8 +189,8 @@ const TASK_WAKE_EVENTS = [
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
-/** Hand-offs between bots one owner request may chain, so they cannot trade it forever. */
-const MAX_BOT_HANDOFFS = 8;
+/** Hand-offs in a row that got nothing done before bots have to stop passing the work around. */
+const MAX_EMPTY_BOT_HANDOFFS = 20;
 const MAX_DELEGATION_DEPTH = 3;
 const MAX_RUNNING_DELEGATES = 8;
 const BOT_LEARN_NEXT: Record<OrchestratorMcpBotLearnResult["status"], string> = {
@@ -2942,20 +2942,28 @@ const make = Effect.gen(function* () {
           `${target.name} is already upstream of this work, so delegating back to it would circle. Your result reports back to it once this work ends; or pick a teammate outside the chain.`,
         );
       }
-      // The check above stops at a report, so a teammate can be asked for another round. Counting
-      // the hand-offs through reports is what bounds those rounds.
-      let handoffs = 0;
+      // The check above stops at a report, so a teammate can be asked for another round, as often
+      // as the work needs. Only rounds in which nobody did anything add up.
+      let emptyHandoffs = 0;
       let ancestor: BotTask | undefined = sourceTask;
-      while (ancestor !== undefined && handoffs < MAX_BOT_HANDOFFS) {
-        if (ancestor.delegatedByTaskId !== undefined) handoffs += 1;
+      while (ancestor !== undefined && emptyHandoffs < MAX_EMPTY_BOT_HANDOFFS) {
+        const { status } = ancestor;
+        if (status === "done" || status === "failed" || status === "cancelled") {
+          if (
+            status === "done" &&
+            (yield* bots.didWork(ancestor.id).pipe(Effect.mapError(botFailure)))
+          )
+            break;
+          if (ancestor.delegatedByTaskId !== undefined) emptyHandoffs += 1;
+        }
         const parentId: BotTask["id"] | undefined =
           ancestor.delegatedByTaskId ?? ancestor.reportForTaskId;
         ancestor = parentId === undefined ? undefined : byId.get(parentId);
       }
-      if (handoffs === MAX_BOT_HANDOFFS) {
+      if (emptyHandoffs === MAX_EMPTY_BOT_HANDOFFS) {
         return yield* failure(
           "bot_delegation_cycle",
-          `This request has already passed between bots ${MAX_BOT_HANDOFFS} times. Finish it in this turn, or tell the owner what is left; their next message starts a new count.`,
+          `The last ${MAX_EMPTY_BOT_HANDOFFS} hand-offs of this work got nothing done: each failed, was stopped or was only words. Do it yourself in this turn, or tell the owner what is in the way.`,
         );
       }
       const settings = yield* loadSettings;

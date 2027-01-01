@@ -12,7 +12,6 @@ import {
   CompletionReceipt,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   IntentCheck,
-  MessageId,
   ModelSelection,
   ProjectId,
   OrchestrationV2ProviderFailure,
@@ -31,7 +30,7 @@ import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
 import { botReaches } from "./botReach.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
-import { runRanAfter, usageLimitBlockedRun } from "@stego-dev/shared/orchestrationV2ThreadError";
+import { usageLimitBlockedRun } from "@stego-dev/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -74,8 +73,8 @@ import { masterSwarmNote } from "../swarm/liveSwarmWords.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
 import { OWNER_TASK_CONDITION } from "./ownerTask.ts";
 
-// A helper's result queued behind a turn that stopped at a usage limit never arrives by itself, so
-// each slice ends with a look at whether the turn can go on elsewhere.
+// What waits in the thread's queue can need someone to move it on, such as a helper's result behind
+// a turn that stopped at a usage limit. Each slice ends with a look at that.
 const WATCH_SLICE_MS = 60_000;
 // A reviewer and its writer disagree at most this many times before the task closes as it is:
 // beyond that the loop burns tokens on taste, and the owner reads the open question instead.
@@ -815,7 +814,7 @@ const make = Effect.gen(function* () {
       (mode === "plan" || task.plan !== null ? `:${mode}` : "") +
       (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
     const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
-    const messageId = MessageId.make(`bot-task-message:${task.id}${idSuffix}`);
+    const messageId = BotTaskInputs.botTaskMessageId(task.id, idSuffix);
     const { declined, needsSoul, ...home } = yield* knowledge.open(bot);
     // The selection frozen at enqueue decides which account this task runs on, even when the
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
@@ -1221,17 +1220,9 @@ const make = Effect.gen(function* () {
     return { threadId: launched.threadId, runId: run.id };
   });
 
-  /** The turn that goes on with a turn's work after it stopped at a usage limit. */
+  /** The turn that goes on with one a usage limit ended, waited for while the work can go on. */
   const continuationOf = (task: BotTask, threadId: ThreadId, runId: RunId) =>
-    threadManagement.getThreadRecords(threadId, ["runs"]).pipe(
-      Effect.map(({ runs }) =>
-        runs.findLast(
-          (run) =>
-            run.usageLimitContinuationOfRunId === runId &&
-            // A restart cancels one that was not sent yet.
-            (run.status !== "cancelled" || run.startedAt !== null),
-        ),
-      ),
+    usageLimitRecovery.continuation({ threadId, runId, taskId: task.id }).pipe(
       Effect.mapError((cause) =>
         botError("Could not read how the bot turn goes on.", {
           botId: task.botId,
@@ -1241,24 +1232,52 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** The turn that stopped the thread at a usage limit, once no helper is at work. */
-  const limitedTurn = (task: BotTask, threadId: ThreadId) =>
+  /** What a thread that still owes a task its answer is doing. */
+  const threadAtWork = (task: BotTask, threadId: ThreadId) =>
     threadManagement
       .getThreadRecords(threadId, ["runs", "subagents", "turnItems"], { turnItemTypes: ["error"] })
       .pipe(
-        Effect.map(({ runs, subagents, turnItems }) =>
-          subagents.some((helper) => isOrchestrationV2WorkActive(helper.status))
-            ? null
-            : usageLimitBlockedRun(runs, turnItems, null),
-        ),
+        Effect.map(({ runs, subagents, turnItems }) => ({
+          helpersWork: subagents.some((helper) => isOrchestrationV2WorkActive(helper.status)),
+          isIdle: !runs.some(ThreadManagementService.isActiveRun),
+          /** The turn the thread stopped on at a usage limit. */
+          limited: usageLimitBlockedRun(runs, turnItems, null),
+        })),
         Effect.mapError((cause) =>
-          botError("Could not read whether the bot turn stopped at a usage limit.", {
+          botError("Could not read what the bot's thread waits for.", {
             botId: task.botId,
             taskId: task.id,
             cause,
           }),
         ),
       );
+
+  /** Sends or drops the message a task waits on. A refusal leaves it to the next look. */
+  const endQueueing = Effect.fn("BotDispatcher.endQueueing")(
+    function* (
+      type: "queued-run.start" | "queued-run.cancel",
+      threadId: ThreadId,
+      run: OrchestrationV2Run,
+    ) {
+      yield* threadManagement.dispatch({
+        type,
+        commandId: CommandId.make(`bot-task-queue:${run.id}:${yield* random.uuidV4()}`),
+        threadId,
+        runId: run.id,
+      });
+    },
+    (effect, type, threadId, run) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("bot task message stays in the queue", {
+            command: type,
+            threadId,
+            runId: run.id,
+            cause,
+          }),
+        ),
+      ),
+  );
 
   const waitForTerminalRun = Effect.fn("BotDispatcher.waitForTerminalRun")(function* (
     task: BotTask,
@@ -1295,11 +1314,18 @@ const make = Effect.gen(function* () {
         });
       }
       if (waited.timedOut) {
-        yield* usageLimitRecovery.moveOn({ threadId, taskId: task.id });
-        // With no account to go on with, the helpers' results stay queued behind that turn, and the
-        // task ends as it does without helpers.
-        const limited = yield* limitedTurn(task, threadId);
-        if (limited !== null && !runRanAfter(waited.run, limited)) return limited;
+        const { helpersWork, isIdle, limited } = yield* threadAtWork(task, threadId);
+        const isQueued = waited.run.status === "queued";
+        if (limited !== null) {
+          // The message, or a helper's result, waits behind that turn. If the turn does not go on,
+          // the task ends as it does without helpers.
+          const next = yield* continuationOf(task, threadId, limited.id);
+          if (next !== undefined || helpersWork) continue;
+          if (isQueued) yield* endQueueing("queued-run.cancel", threadId, waited.run);
+          return limited;
+        }
+        // A restart or a failed turn holds the queue for a person to look at, and nobody does here.
+        if (isIdle && isQueued) yield* endQueueing("queued-run.start", threadId, waited.run);
         continue;
       }
       // If this turn never began or was taken back, the thread's newest answer is an older one.
@@ -1308,14 +1334,9 @@ const make = Effect.gen(function* () {
           ? waited.resultRun
           : waited.run;
       if (run.status !== "failed") return run;
-      const continuation = continuationOf(task, threadId, run.id);
-      const next =
-        (yield* continuation) ??
-        (yield* usageLimitRecovery
-          .moveOn({ threadId, taskId: task.id })
-          .pipe(Effect.andThen(continuation)));
+      const next = yield* continuationOf(task, threadId, run.id);
       if (next === undefined) return run;
-      targetRunId = next.id;
+      targetRunId = next;
     }
   });
 
@@ -1412,8 +1433,10 @@ const make = Effect.gen(function* () {
     );
     if (run.status !== "completed" || stopped) {
       // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work: the
-      // task reads cancelled unless the turn itself failed.
-      const outcome: CompletionOutcome = run.status === "failed" ? "failed" : "cancelled";
+      // task reads cancelled unless the turn itself failed. So does one stopped after a usage limit,
+      // while it waited to go on.
+      const hasFailed = run.status === "failed" && !stopped;
+      const outcome: CompletionOutcome = hasFailed ? "failed" : "cancelled";
       const { turnItems } = yield* threadManagement
         .getThreadRecords(threadId, ["turnItems"], {
           messageRoles: [],
@@ -1422,7 +1445,7 @@ const make = Effect.gen(function* () {
         })
         .pipe(Effect.orElseSucceed(() => ({ messages: [], turnItems: [], providerTurns: [] })));
       let failureDetail: OrchestrationV2ProviderFailure | null = null;
-      if (run.status === "failed") {
+      if (hasFailed) {
         // The turn's error items carry the provider's structured, already-redacted failure; the
         // last one is what stopped the run, and the owner reads it instead of a bare "failed".
         const lastError = turnItems.findLast(

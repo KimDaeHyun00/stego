@@ -34,6 +34,9 @@ accepts and whom a bot sees in its roster, so an agent is never told of a bot it
   asked, because that turn goes on by itself.
 - An archived bot finishes the turn it is in and starts no other. What waits in its queue is not
   outstanding, so archiving a bot can be what lets a result climb.
+- Bots pass work on as often as it takes, because nobody is there to let them go on past a limit.
+  `bot_send` refuses only what leads nowhere: work handed back up its own chain, and a request whose
+  last 20 hand-offs in a row failed, were stopped or were only words (`didWork` in `BotService`).
 
 ## A task lasts as long as its helpers
 
@@ -48,10 +51,13 @@ the task's own turn, which it gets when that turn never began or was rolled back
   from after the turn began. It looks at the whole thread because Stop marks the newest turn, which can
   be a wake that never began.
 - At a usage limit the bot's own thread moves within its task. The sweep of `UsageLimitRecoveryWorker`
-  leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.moveOn` and then waits for the run
-  that carries `usageLimitContinuationOfRunId`. With no account that has room the task ends as failed,
-  once no helper is at work: their results queue behind that turn and cannot start it again. Until then
-  every slice asks again, however long ago the turn stopped.
+  leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.continuation`. With every account
+  full that waits: for room on another one, for the reset, or for an hour where none was named. It gives
+  up only when the thread cannot go on by itself, such as with the fallback switched off, and then the
+  task ends as failed once no helper is at work.
+- Nobody watches a bot's queue. Its message can be held there by a restart or a turn that failed, so each
+  slice of `waitForTerminalRun` starts it once the thread is idle. Stop cancels it instead of holding it
+  (`holdStoppedThread`), because its task is over by then.
 - A helper's thread carries the `botId` of the bot that started it, but moves in the sweep like any other
   delegate. A helper that goes on hours later wakes the bot outside any task, and what the bot answers
   then does not show in its chat.

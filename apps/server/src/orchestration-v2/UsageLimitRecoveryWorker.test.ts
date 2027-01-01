@@ -572,6 +572,7 @@ describe("going on with any other account", () => {
                       status: "running",
                       ordinal: 2,
                       usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
+                      manualContinuationOfRunId: command.manualContinuationOfRunId,
                     };
                   return Queue.offer(sent, command).pipe(
                     Effect.as({ sequence: 1, storedEvents: [] }),
@@ -580,6 +581,8 @@ describe("going on with any other account", () => {
             }),
             Layer.mock(Orchestrator.OrchestratorV2)({
               streamDomainEvents: Stream.never,
+              getThreadEventSequence: () => Effect.succeed(0),
+              streamStoredEventsFrom: () => Stream.never,
               autoArmLimitRecovery: ({ limitRecovery }) =>
                 Effect.suspend(() => {
                   thread = {
@@ -710,31 +713,66 @@ describe("going on with any other account", () => {
     ),
   );
 
-  it.effect.each([
-    ["just before the reset", DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000))],
-    ["with no reset known", null],
-  ] as const)("moves a bot's task an hour later when its dispatcher asks, %s", ([, resetAt]) =>
+  const taskId = BotTaskId.make("task:1");
+  const waitWithTask = (recovery: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"]) => {
+    const { id: threadId, latestRunId } = limited();
+    return recovery
+      .continuation({ threadId, runId: latestRunId!, taskId })
+      .pipe(Effect.orDie, Effect.forkChild);
+  };
+
+  it.effect("moves a bot's task for the dispatcher that waits for it, an hour later too", () =>
     run(
       {
         thread: limited({
           continuedBy: "bot",
           // Its helpers worked since.
           latestRunCompletedAt: DateTime.makeUnsafe(nowMs - HOUR_MS),
-          usageLimitResetAt: resetAt,
         }),
         accounts: [account("codex", 100), account("claudeAgent", 0)],
       },
       ({ hiddenInputs, recovery, sent }) =>
         Effect.gen(function* () {
-          const taskId = BotTaskId.make("task:1");
-          yield* recovery.moveOn({ threadId: ThreadId.make("thread:limited"), taskId });
+          const waiting = yield* waitWithTask(recovery);
           assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "claudeAgent");
           assert.deepEqual(
             [...hiddenInputs.values()].map((hidden) => hidden.taskId),
             [taskId],
           );
+          yield* TestClock.adjust("1 second");
+          assert.equal(yield* Fiber.join(waiting), "run:next");
         }),
     ),
+  );
+
+  it.effect.each([
+    ["at the reset", DateTime.formatIso(DateTime.makeUnsafe(nowMs + 2 * HOUR_MS)), 120],
+    ["after an hour where none was named", null, 60],
+  ] as const)(
+    "with every account full a bot's task asks its own again %s",
+    ([, usageLimitResetAt, minutes]) =>
+      run(
+        {
+          thread: limited({
+            continuedBy: "bot",
+            latestRunCompletedAt: DateTime.makeUnsafe(nowMs),
+            usageLimitResetAt,
+          }),
+          accounts: [account("codex", 100), account("claudeAgent", 100)],
+        },
+        ({ recovery, sent }) =>
+          Effect.gen(function* () {
+            const waiting = yield* waitWithTask(recovery);
+            yield* TestClock.adjust(`${minutes - 1} minutes`);
+            assert.equal(yield* Queue.size(sent), 0);
+            yield* TestClock.adjust("2 minutes");
+            // No account of its own: it goes on where it stopped.
+            const command = yield* Queue.take(sent);
+            assert(command.type === "message.dispatch");
+            assert.isUndefined(command.modelSelection);
+            assert.equal(yield* Fiber.join(waiting), "run:next");
+          }),
+      ),
   );
 
   it.effect("follows a chain of single accounts, and nothing else, when the user made one", () =>

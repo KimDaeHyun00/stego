@@ -35,6 +35,7 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2ServerCommand,
   ProjectId,
   type PullRequestDetail,
   type PullRequestComment,
@@ -379,7 +380,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -8583,11 +8584,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
   );
 
   it.effect.each(["the reset passes", "the user resumes"] as const)(
-    "holds a limited provider's queue through another provider's turn until %s",
+    "without the fallback holds a limited provider's queue through another's turn until %s",
     (release) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const eventSink = yield* EventSink.EventSinkV2;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* Effect.acquireRelease(
+          settings.updateSettings({ fallbackToAvailableAccounts: false }),
+          () => settings.updateSettings({ fallbackToAvailableAccounts: true }).pipe(Effect.orDie),
+        );
         const threadId = ThreadId.make(`runtime-layer-queue-limit-switch-${release}`);
         const switchedSelection = { instanceId: alternateInstanceId, model: "gpt-5.5" };
         yield* orchestrator.dispatch({
@@ -9939,7 +9945,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           ],
         });
 
-        const move = (overrides: { readonly modelSelection?: ModelSelection } = {}) =>
+        const move = (
+          overrides: Partial<
+            Extract<OrchestrationV2ServerCommand, { type: "message.dispatch" }>
+          > = {},
+        ) =>
           orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make(`limit-pool-resume:${threadId}`),
@@ -9989,6 +9999,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           ],
         });
         assert.equal((yield* move().pipe(Effect.exit))._tag, "Failure");
+        const askAgain = {
+          usageLimitContinuationOfRunId: undefined,
+          manualContinuationOfRunId: limited.id,
+        };
+        assert.equal((yield* move(askAgain).pipe(Effect.exit))._tag, "Failure");
         const resume = (autoResume: boolean) =>
           orchestrator.dispatch({
             type: "thread.metadata.update",
@@ -10043,13 +10058,22 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
             : { ...ownModel, instanceId: alternateInstanceId },
         );
 
-        // Once the limited account resets, the wake replays there, ahead of the later pick.
+        // Nor does the later pick wait for the reset, which starts nothing. Refused, it goes on
+        // elsewhere.
         yield* eventSink.write({ events: [ends(kept!, "completed")] });
+        yield* orchestrator.resumeQueuedRuns;
+        const asked = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+          (run) => run.id === picked!.id,
+        );
+        assert.equal(asked?.status, "starting");
+        assert.deepEqual(asked?.modelSelection, modelSelection);
+
+        // Once the limited account resets, the wake replays there.
+        yield* eventSink.write({ events: [ends(asked!, "completed")] });
         yield* TestClock.adjust("61 minutes");
         yield* orchestrator.resumeQueuedRuns;
         const reset = yield* orchestrator.getThreadProjection(threadId);
         assert.equal(reset.runs.find((run) => run.id === wake.id)?.status, "starting");
-        assert.equal(reset.runs.find((run) => run.id === picked!.id)?.status, "queued");
       }),
   );
 

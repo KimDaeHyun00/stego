@@ -128,6 +128,8 @@ export class BotService extends Context.Service<
       FileSystem.FileSystem | Path.Path | ServerConfig.ServerConfig
     >;
     readonly listTasks: (input: BotTaskListInput) => Effect.Effect<BotTaskListResult, BotError>;
+    /** Whether the task's turns used a tool, other than those for asking other bots. */
+    readonly didWork: (id: BotTaskId) => Effect.Effect<boolean, BotError>;
     /**
      * Per-bot burn. The caller reads the pricing snapshot itself (the usage service sits outside
      * this layer graph) and passes it in; cost fields come out null when no table was loaded.
@@ -1092,6 +1094,34 @@ const make = Effect.gen(function* () {
     );
     const tasks = yield* Effect.forEach(rows, decodeTaskRow, { concurrency: 1 });
     return { tasks } satisfies BotTaskListResult;
+  });
+
+  // A bot works on one task at a time, so what its thread did in that time belongs to the task.
+  const didWork: BotService["Service"]["didWork"] = Effect.fn("BotService.didWork")(function* (id) {
+    const rows = yield* sql<{ readonly found: number }>`
+      SELECT 1 AS found
+      FROM bot_tasks task
+      JOIN orchestration_v2_projection_runs run
+        ON run.thread_id = task.thread_id
+        AND run.requested_at >= task.started_at
+        AND (task.completed_at IS NULL OR run.requested_at < task.completed_at)
+      JOIN orchestration_v2_projection_turn_items item ON item.run_id = run.run_id
+      WHERE task.task_id = ${id}
+        AND (
+          item.type IN ('command_execution', 'file_change', 'file_search', 'web_search', 'subagent')
+          OR (
+            item.type = 'dynamic_tool'
+            AND COALESCE(json_extract(item.payload_json, '$.toolName'), '') NOT GLOB '*stego*bot_*'
+          )
+        )
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) =>
+        botError("Could not read what a bot task did.", { taskId: id, cause }),
+      ),
+    );
+    return rows.length > 0;
   });
 
   const loadTask = Effect.fn("BotService.loadTask")(function* (id: BotTaskId) {
@@ -2319,6 +2349,7 @@ const make = Effect.gen(function* () {
     update,
     delete: deleteBot,
     listTasks,
+    didWork,
     enqueueTask,
     listSuggestions: listSuggestionRows,
     decideSuggestion,

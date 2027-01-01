@@ -55,7 +55,8 @@ led to no new work puts it back there instead of asking the lead for a second en
 
 A usage limit is the server's own recovery first: another account with room, or a restart at the
 reset. Others hear of it only when neither helped. Each restart is a new message, so the swarm counts
-the refusals in a row itself, in `retries`.
+the refusals in a row itself, in `retries`. Where no reset is known, or after 20 of them, the member asks
+again each hour, so nobody has to wake it.
 
 ## The page
 
