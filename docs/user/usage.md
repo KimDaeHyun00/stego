@@ -59,6 +59,7 @@ An account with 5% or less left comes after all others.
 - **No surprise restarts**: Only a turn that stopped in the last 10 minutes moves, or a bot's task whose helpers still work. One you stopped and one with a provider's own slash command stay where they are. One whose limit resets within five minutes waits that out first, and moves when it is refused again.
 - **It gives up in the end**: After 20 turns in a row that were refused at once, all within a day, it waits for you. Write a message to go on.
 - **Pools and chains come first**: A pool is used up before any other account, and a failover chain is the whole list of where its threads go.
+- **A used-up account of a pool is left alone**: It is asked again once its limit resets, or after an hour when the provider does not say when. That also covers an organization that is out of usage while each of its accounts still shows room. While every account of the pool is used up, your messages and a bot's tasks start on another account right away.
 - **Way back**: Threads stay on the new account. Pick the first model again in the message box. A bot starts its next task on its own model.
 - **Turn it off**: **Settings → Threads → Usage limits → Continue with another account**.
 

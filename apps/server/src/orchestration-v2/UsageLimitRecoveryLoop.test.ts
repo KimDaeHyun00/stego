@@ -235,6 +235,11 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
             }),
           reportRpmLimit: ({ instanceId, untilMs }) => rest(instanceId, untilMs),
           reportUsageLimit: ({ instanceId, resetAtMs }) => rest(instanceId, resetAtMs),
+          restingWithRoom: Effect.map(DateTime.now, (now) =>
+            input.accounts
+              .filter((id) => (restingUntil.get(id) ?? 0) > DateTime.toEpochMillis(now))
+              .map((id) => ProviderInstanceId.make(id)),
+          ),
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed(input.accounts.map(accountWithRoom)),

@@ -243,6 +243,8 @@ export function availableAccountSelection(
     readonly fallbackSelection?: ModelSelection | null;
     /** Accounts this work already stopped on. */
     readonly triedInstances?: ReadonlyArray<ProviderInstanceId>;
+    /** Comes before accounts that are no better, as every move costs a read of the conversation. */
+    readonly stayOn?: ProviderInstanceId;
   },
 ): ModelSelection | null {
   const { providers, now, selection } = input;
@@ -308,7 +310,12 @@ export function availableAccountSelection(
   ) {
     candidates.push({ selection: fallback, left: 100, rank: 1 });
   }
-  return [...candidates].sort((a, b) => a.rank - b.rank || b.left - a.left)[0]?.selection ?? null;
+  const moves = (to: ModelSelection) => (to.instanceId === input.stayOn ? 0 : 1);
+  return (
+    [...candidates].sort(
+      (a, b) => a.rank - b.rank || moves(a.selection) - moves(b.selection) || b.left - a.left,
+    )[0]?.selection ?? null
+  );
 }
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";

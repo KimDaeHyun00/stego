@@ -1,4 +1,6 @@
 import {
+  type ModelSelection,
+  type ProjectId,
   type ProviderInstanceConfig,
   ProviderInstanceId,
   ProviderPoolError,
@@ -10,7 +12,11 @@ import {
   resolveProviderInstanceEnabled,
 } from "@stego-dev/contracts";
 import { writeFileStringAtomically } from "@stego-dev/shared/atomicWrite";
-import { accountUsageWindows } from "@stego-dev/shared/usageLimits";
+import {
+  accountUsageWindows,
+  availableAccountSelection,
+  exhaustedUsageWindow,
+} from "@stego-dev/shared/usageLimits";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -41,6 +47,9 @@ const FAST_PROBE_INTERVAL_MS = Duration.toMillis(Duration.minutes(1));
 const MAX_PROBE_BACKOFF_MS = Duration.toMillis(Duration.minutes(30));
 const PROBE_TIMEOUT = Duration.seconds(10);
 const HIGH_USAGE_FRACTION_THRESHOLD = 0.8;
+// A refusal that names no reset can outlast any window the account shows, as when a whole
+// organization is out. An hour keeps each message from asking again and still notices the end.
+const UNKNOWN_RESET_REST_MS = Duration.toMillis(Duration.hours(1));
 
 // Model-scoped windows mirror packages/shared/src/usageLimits.ts so pool-core can evaluate them per model.
 const MODEL_WINDOW_ID = /^(seven_day_|gemini-|3p-|go_)|PercentUsed$/;
@@ -268,6 +277,19 @@ const poolReportUsageWindows = (
   return [...general, ...modelScoped];
 };
 
+/** Accounts that rest after a refusal while their usage still shows room. */
+const hiddenRests = (
+  snapshots: ReadonlyArray<PooldClient.PoolStateSnapshot>,
+  providers: ReadonlyArray<ServerProvider>,
+  nowMs: number,
+): ReadonlyArray<ProviderInstanceId> =>
+  providers
+    .filter(({ instanceId }) =>
+      snapshots.some(({ accounts }) => (accounts[instanceId]?.cooldown?.untilMs ?? 0) > nowMs),
+    )
+    .filter((provider) => exhaustedUsageWindow(provider, nowMs) === undefined)
+    .map(({ instanceId }) => instanceId);
+
 export interface PoolServiceOptions {
   /** Test hook: shorten the state-file debounce. Defaults to two seconds. */
   readonly persistDebounce?: Duration.Duration;
@@ -297,6 +319,27 @@ export class PoolService extends Context.Service<
       PooldClient.PoolExhausted | ProviderPoolError
     >;
 
+    /**
+     * What a message can still do once `resolveInstance` found every account of its pool resting:
+     * ask the one that is back first, or start on another account with room. That one is null when
+     * none has room or the user keeps threads in the pool.
+     */
+    readonly resolveWhileResting?: (input: {
+      readonly selection: ModelSelection;
+      readonly projectId: ProjectId | null;
+      /** What the thread ran on last. It stays there while that account has room. */
+      readonly current: ModelSelection;
+    }) => Effect.Effect<
+      {
+        readonly firstBack: ProviderInstanceId;
+        readonly otherAccount: ModelSelection | null;
+      } | null,
+      ProviderPoolError
+    >;
+
+    /** Accounts that rest after a refusal although their usage still shows room. */
+    readonly restingWithRoom?: Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+
     /** Acquire an active in-flight turn lease so concurrent selections spread across peers. */
     readonly acquireTurn?: (input: {
       readonly instanceId: ProviderInstanceId;
@@ -314,19 +357,19 @@ export class PoolService extends Context.Service<
       readonly threadId: string;
     }) => Effect.Effect<number | undefined>;
 
-    /** Quota wall hit on an instance: cool it down in every pool that holds it. */
+    /** Quota wall hit on an instance: cool it down in every pool, for an hour if no reset is known. */
     readonly reportUsageLimit: (input: {
       readonly instanceId: ProviderInstanceId;
       readonly resetAtMs?: number;
     }) => Effect.Effect<void>;
 
-    /** Rate-limit (rpm) hit on an instance, distinct from a quota exhaustion. */
+    /** Rate-limit (rpm) hit on an instance. It never cuts the rest after a quota exhaustion short. */
     readonly reportRpmLimit: (input: {
       readonly instanceId: ProviderInstanceId;
       readonly untilMs?: number;
     }) => Effect.Effect<void>;
 
-    /** A turn completed on an instance; clears its error backoff in holding pools. */
+    /** A turn completed on an instance; ends its error backoff and a rest of unknown length. */
     readonly reportSuccess: (input: {
       readonly instanceId: ProviderInstanceId;
     }) => Effect.Effect<void>;
@@ -416,6 +459,8 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
   const configuredRef = yield* Ref.make(false);
   const poolMembersRef = yield* Ref.make<ReadonlySet<string>>(new Set());
   const leftUsedPercentRef = yield* Ref.make<ReadonlyMap<string, number>>(new Map());
+  // Accounts whose rest ends at a guess, because the refusal named no reset.
+  const guessedRestsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
   const saveRequests = yield* Queue.unbounded<void>();
 
   const requestSave = Ref.set(dirtyRef, true).pipe(
@@ -666,7 +711,17 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     readonly untilMs?: number;
   }) {
     if (!(yield* isPoolMember(input.instanceId))) return;
-    yield* client.reportRateLimited(input.instanceId, input.kind, input.untilMs).pipe(
+    const guessed = input.kind === "quota" && input.untilMs === undefined;
+    yield* Ref.update(guessedRestsRef, (rests) => {
+      const next = new Set(rests);
+      if (guessed) next.add(input.instanceId);
+      else next.delete(input.instanceId);
+      return next;
+    });
+    const untilMs = guessed
+      ? (yield* Clock.currentTimeMillis) + UNKNOWN_RESET_REST_MS
+      : input.untilMs;
+    yield* client.reportRateLimited(input.instanceId, input.kind, untilMs).pipe(
       Effect.andThen(requestSave),
       Effect.catch((error) =>
         logWarning("pool rate-limit report failed", { detail: error.message }),
@@ -715,6 +770,70 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
       reason: selection.reason,
     };
   });
+
+  const resolveWhileResting = Effect.fn("pool.PoolService.resolveWhileResting")(function* (input: {
+    readonly selection: ModelSelection;
+    readonly projectId: ProjectId | null;
+    readonly current: ModelSelection;
+  }) {
+    const { poolId } = input.selection;
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(
+        (error) => new ProviderPoolError({ detail: `read settings: ${String(error)}` }),
+      ),
+    );
+    const snapshots = yield* client.snapshotAll().pipe(Effect.mapError(toPoolError("snapshotAll")));
+    const members = Object.values(
+      snapshots.find(({ pool }) => pool.id === poolId)?.accounts ?? {},
+    ).filter(({ account }) => account.enabled);
+    const first = members.toSorted(
+      (a, b) => (a.cooldown?.untilMs ?? 0) - (b.cooldown?.untilMs ?? 0),
+    )[0];
+    if (poolId === undefined || first === undefined) return null;
+    const firstBack = ProviderInstanceId.make(first.account.id);
+    if (
+      !settings.fallbackToAvailableAccounts ||
+      settings.providerPools[poolId]?.autoFailover !== true ||
+      // A failover chain is the user's own full list of where its threads go.
+      Object.values(settings.providerFailoverChains).some(
+        (chain) => chain.enabled && chain.hops[0]?.poolId === poolId,
+      )
+    ) {
+      return { firstBack, otherAccount: null };
+    }
+    const nowMs = yield* Clock.currentTimeMillis;
+    const providers = yield* providerRegistry.getProviders;
+    return {
+      firstBack,
+      otherAccount: availableAccountSelection({
+        providers,
+        now: nowMs,
+        settings,
+        projectId: input.projectId,
+        selection: { ...input.selection, instanceId: firstBack },
+        fallbackSelection: settings.fallbackModelSelection,
+        triedInstances: [
+          ...members.map(({ account }) => ProviderInstanceId.make(account.id)),
+          ...hiddenRests(snapshots, providers, nowMs),
+        ],
+        stayOn: input.current.instanceId,
+      }),
+    };
+  });
+
+  const restingWithRoom = Effect.gen(function* () {
+    if (!(yield* Ref.get(configuredRef))) return [];
+    const snapshots = yield* client.snapshotAll();
+    return hiddenRests(
+      snapshots,
+      yield* providerRegistry.getProviders,
+      yield* Clock.currentTimeMillis,
+    );
+  }).pipe(
+    Effect.catch((error) =>
+      logWarning("pool rests unreadable", { detail: error.message }).pipe(Effect.as([])),
+    ),
+  );
 
   const takeLeftUsedPercent = (input: { readonly threadId: string }) =>
     Ref.modify(leftUsedPercentRef, (left) => {
@@ -811,6 +930,14 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     readonly instanceId: ProviderInstanceId;
     readonly untilMs?: number;
   }) {
+    if (!(yield* isPoolMember(input.instanceId))) return;
+    // Whoever reports after the turn itself may know less about the limit than the turn did.
+    const nowMs = yield* Clock.currentTimeMillis;
+    const snapshots = yield* client.snapshotAll().pipe(Effect.orElseSucceed(() => []));
+    const resting = snapshots
+      .map(({ accounts }) => accounts[input.instanceId]?.cooldown)
+      .find((cooldown) => cooldown?.kind === "quota" && cooldown.untilMs > nowMs);
+    if (resting && resting.untilMs > (input.untilMs ?? nowMs)) return;
     yield* reportRateLimited({
       instanceId: input.instanceId,
       kind: "rpm",
@@ -822,7 +949,16 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
     readonly instanceId: ProviderInstanceId;
   }) {
     if (!(yield* isPoolMember(input.instanceId))) return;
-    yield* client.reportSuccess(input.instanceId).pipe(
+    // An answer proves the end of a rest whose length was a guess; the engine keeps it otherwise.
+    const ended = yield* Ref.modify(guessedRestsRef, (rests) => [
+      rests.has(input.instanceId),
+      new Set([...rests].filter((id) => id !== input.instanceId)),
+    ]);
+    yield* (
+      ended
+        ? client.reportRateLimited(input.instanceId, "quota", yield* Clock.currentTimeMillis)
+        : client.reportSuccess(input.instanceId)
+    ).pipe(
       Effect.andThen(requestSave),
       Effect.catch((error) => logWarning("pool success report failed", { detail: error.message })),
     );
@@ -842,6 +978,8 @@ const make = Effect.fn("pool.PoolService.make")(function* (options: PoolServiceO
 
   return PoolService.of({
     resolveInstance,
+    resolveWhileResting,
+    restingWithRoom,
     acquireTurn,
     releaseTurn,
     takeLeftUsedPercent,

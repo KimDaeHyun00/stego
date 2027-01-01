@@ -19,6 +19,7 @@ import {
   type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderInstanceId,
+  ProviderPoolId,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
@@ -40,6 +41,8 @@ import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
+import * as PooldClient from "../../pool/PooldClient.ts";
+import * as PoolService from "../../pool/PoolService.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
   ClaudeAppendSystemPromptFileError,
@@ -66,6 +69,7 @@ import {
   GROK_MODEL_SELECTION,
 } from "./fixtures/shared.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
+import { watchDomainEvent } from "./watchDomainEvent.ts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 import * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -4146,6 +4150,177 @@ describe("orchestration v2 provider switching", () => {
       assert.include(turns[3]?.text ?? "", "Codex current turn complete");
       assert.include(turns[3]?.text ?? "", "Codex first queued turn complete");
       assert.include(turns[3]?.text ?? "", "Codex second queued turn complete");
+    }),
+  );
+
+  it.live("starts messages on another account while every account of their pool rests", () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("resting-pool");
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const release = yield* Deferred.make<void>();
+      const toolCallId = TurnItemId.make("turn-item:resting-pool");
+      const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+        makeTestAdapter({
+          instanceId: CODEX_MODEL_SELECTION.instanceId,
+          driver: CODEX_DRIVER,
+          capabilities: CodexProviderCapabilitiesV2,
+          modelSelection: CODEX_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+          holdFirstTurn: yield* Deferred.make<void>(),
+          releaseFirstTurn: release,
+          heldRunningToolCall: { id: toolCallId, toolName: "Read" },
+        }),
+        makeTestAdapter({
+          instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+          driver: CLAUDE_DRIVER,
+          capabilities: ClaudeProviderCapabilitiesV2,
+          modelSelection: CLAUDE_MODEL_SELECTION,
+          responseByRunOrdinal: {},
+          capturedTurns,
+        }),
+      ]);
+      const poolId = ProviderPoolId.make("team");
+      const poolAccount = {
+        instanceId: CODEX_MODEL_SELECTION.instanceId,
+        reason: "policy",
+      } as const;
+      let rests = false;
+      let backAtMs: number | null = null;
+      const layerPools = Layer.mock(PoolService.PoolService)({
+        resolveInstance: (turn) =>
+          Effect.suspend(() =>
+            rests
+              ? Effect.fail(
+                  new PooldClient.PoolExhausted({
+                    poolId,
+                    threadId: turn.threadId,
+                    nextAvailableAtMs: backAtMs,
+                  }),
+                )
+              : Effect.succeed(poolAccount),
+          ),
+        resolveWhileResting: () =>
+          Effect.succeed({
+            firstBack: CODEX_MODEL_SELECTION.instanceId,
+            otherAccount: CLAUDE_MODEL_SELECTION,
+          }),
+        acquireTurn: () => Effect.void,
+        releaseTurn: () => Effect.void,
+        takeLeftUsedPercent: () => Effect.undefined,
+        reportSuccess: () => Effect.void,
+      });
+      const pooledThreadId = ThreadId.make("thread:resting-pool");
+      const projection = yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const modelSelection = { ...CODEX_MODEL_SELECTION, poolId };
+        const send = (
+          text: string,
+          createdBy: "user" | "agent",
+          dispatchMode: Extract<
+            Parameters<typeof orchestrator.dispatch>[0],
+            { readonly type: "message.dispatch" }
+          >["dispatchMode"] = { type: "start_immediately" },
+        ) =>
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy,
+            creationSource: createdBy === "user" ? "web" : "server",
+            commandId: CommandId.make(`command:resting-pool:${text}`),
+            threadId: pooledThreadId,
+            messageId: MessageId.make(`message:resting-pool:${text}`),
+            text,
+            attachments: [],
+            modelSelection,
+            dispatchMode,
+          });
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:resting-pool:create"),
+          threadId: pooledThreadId,
+          projectId,
+          title: "Resting pool",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+        });
+        const working = yield* watchDomainEvent(
+          (event) => event.type === "turn-item.updated" && event.payload.id === toolCallId,
+        );
+        yield* send("first", "user");
+        yield* Fiber.join(working);
+        rests = true;
+        const running = (yield* orchestrator.getThreadProjection(pooledThreadId)).runs[0]!;
+        yield* send("steers", "user", { type: "steer_active", targetRunId: running.id });
+        yield* send("waits", "agent", { type: "queue_after_active" });
+        yield* Deferred.succeed(release, undefined);
+        yield* waitForIdle(pooledThreadId);
+        yield* send("next task", "agent");
+        yield* waitForIdle(pooledThreadId);
+        yield* send("by hand", "user");
+        yield* waitForIdle(pooledThreadId);
+        // Only the provider it was typed for knows its command.
+        yield* send("/review", "user");
+        yield* waitForIdle(pooledThreadId);
+        backAtMs = DateTime.toEpochMillis(yield* DateTime.now) + 60_000;
+        yield* send("a minute before the pool is back", "user");
+        return yield* waitForIdle(pooledThreadId);
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            {
+              name: "resting-pool",
+              runtimePolicyOverride: {
+                cwd,
+                approvalPolicy: "never",
+                sandboxPolicy: {
+                  type: "readOnly",
+                  access: { type: "fullAccess" },
+                  networkAccess: false,
+                },
+              },
+            },
+            layerRegistry,
+          ).pipe(Layer.provideMerge(layerPools)),
+        ),
+      );
+      const told = (runId: RunId) =>
+        projection.turnItems.flatMap((item) =>
+          item.runId !== runId
+            ? []
+            : item.type === "handoff"
+              ? [`left at ${item.leftUsedPercent}%`]
+              : item.type === "system_notice"
+                ? [item.message]
+                : [],
+        );
+      assert.deepEqual(
+        projection.runs.map((run) => [
+          projection.messages.find((message) => message.id === run.userMessageId)?.text,
+          run.status,
+          run.providerInstanceId,
+          told(run.id),
+        ]),
+        [
+          ["first", "completed", "codex", []],
+          ["waits", "completed", "claudeAgent", ["left at 100%"]],
+          ["next task", "completed", "claudeAgent", []],
+          [
+            "by hand",
+            "completed",
+            "claudeAgent",
+            [
+              "Every account of pool 'team' is out of usage. Continuing this thread on Claude account 'claudeAgent'.",
+            ],
+          ],
+          ["/review", "completed", "codex", ["left at undefined%"]],
+          ["a minute before the pool is back", "completed", "codex", []],
+        ],
+      );
     }),
   );
 

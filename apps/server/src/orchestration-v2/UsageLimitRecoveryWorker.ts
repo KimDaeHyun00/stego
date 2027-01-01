@@ -302,7 +302,11 @@ const make = Effect.gen(function* () {
         projectId: thread.projectId ?? null,
         selection,
         fallbackSelection: preferences.fallbackModelSelection,
-        triedInstances: thread.previousFailoverInstances ?? [],
+        // An account that refused another thread a while ago refuses this one as well.
+        triedInstances: [
+          ...(thread.previousFailoverInstances ?? []),
+          ...(yield* pools.restingWithRoom ?? Effect.succeed([])),
+        ],
       });
       return to === null
         ? waitsUntil(Math.min(resetAtMs ?? Infinity, nowMs + RECHECK_MS))

@@ -84,7 +84,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.fromQueue(events),
           }),
-          Layer.mock(PoolService.PoolService)({}),
+          Layer.mock(PoolService.PoolService)({ restingWithRoom: Effect.succeed([]) }),
           layerNoOtherAccounts,
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
@@ -490,6 +490,7 @@ describe("going on with any other account", () => {
       readonly settings?: Partial<ServerSettingsValue>;
       readonly text?: string;
       readonly refusals?: number;
+      readonly resting?: string;
     },
     test: (seen: {
       readonly sent: Queue.Queue<OrchestrationV2ServerCommand>;
@@ -513,7 +514,12 @@ describe("going on with any other account", () => {
           Layer.mergeAll(
             Scheduler.layer,
             layerAdapters,
-            Layer.mock(PoolService.PoolService)({ reportUsageLimit: () => Effect.void }),
+            Layer.mock(PoolService.PoolService)({
+              reportUsageLimit: () => Effect.void,
+              restingWithRoom: Effect.succeed(
+                input.resting === undefined ? [] : [ProviderInstanceId.make(input.resting)],
+              ),
+            }),
             Layer.mock(ProviderRegistry.ProviderRegistry)({
               getProviders: Effect.sync(() => accounts),
             }),
@@ -619,7 +625,19 @@ describe("going on with any other account", () => {
 
   it.effect("moves a plain thread to another provider, with its files and a bot's rules", () =>
     run(
-      { thread: limited(), accounts: [account("codex", 100), account("claudeAgent", 20)] },
+      {
+        thread: limited(),
+        accounts: [account("codex", 100), account("claudeAgent", 20), account("claudeAgent_b", 0)],
+        settings: {
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent_b")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+            },
+          },
+        },
+        // It refused another thread, whatever its usage says.
+        resting: "claudeAgent_b",
+      },
       ({ hiddenInputs, sent }) =>
         Effect.gen(function* () {
           const command = yield* Queue.take(sent);

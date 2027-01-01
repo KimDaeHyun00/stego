@@ -179,7 +179,7 @@ const makeLayer = (
         }),
         ProjectionStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
         BotTaskInputs.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
-        Layer.mock(PoolService.PoolService)({}),
+        Layer.mock(PoolService.PoolService)({ restingWithRoom: Effect.succeed([]) }),
         ServerSettings.layerTest(settings),
       ),
     ),
