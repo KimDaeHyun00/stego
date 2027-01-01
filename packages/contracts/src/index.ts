@@ -72,6 +72,7 @@ export * from "./previewAutomation.ts";
 export * from "./previewCapture.ts";
 export * from "./usage.ts";
 export * from "./bot.ts";
+export * from "./suggestedReply.ts";
 export * from "./intentCheck.ts";
 export * from "./workRules.ts";
 export * from "./workRecord.ts";

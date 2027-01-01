@@ -137,3 +137,21 @@ Traps that have broken multiple adapters:
   certain: what it does not know counts as a check.
 - `visualChecks` is the only thing that lets this text ask for browser work. The
   `br-guard-unasked-edit-cli-world` eval guards the default.
+
+## Suggested replies
+
+[`SuggestedReplies`](../../apps/server/src/suggestedReply/SuggestedReplies.ts) writes the faint reply in
+an empty message box ([user guide](../user/composer.md#suggested-replies)).
+
+- There is one way for every provider, in threads and bot chats: the text generation model reads a short
+  excerpt. Codex and Claude can predict a prompt themselves, but that sends the whole conversation to its
+  own model, often past the cache, and a bot's chat spans several provider threads. Do not add it back
+  beside this one.
+- A reply is written when a client asks for the one to an answer it shows, so nothing is spent while
+  nobody looks. All clients share it. A failure pauses the writing for ten minutes.
+- The server decides whether that answer is still the last one, complete, and without helpers at work.
+- `ownMessage.ts` and `ownerTask.ts` tell the user's own words apart. A reply in the voice of a schedule
+  or another agent is worse than none.
+- No client sends one by itself. It only fills the box.
+- [`suggestedReplyText.ts`](../../apps/server/src/suggestedReply/suggestedReplyText.ts) is model-facing
+  text. Run [`evals/suggested-replies`](../../evals/suggested-replies/) after a change.

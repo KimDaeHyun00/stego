@@ -37,7 +37,11 @@ import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { messageSearchText } from "../orchestration-v2/messageSearchIndex.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { carriesOn, closingWords, isHousekeeping } from "./workLogText.ts";
-import { OWN_MESSAGE_CONDITION, OWN_THREAD_CONDITION } from "./ownMessage.ts";
+import {
+  CONTINUING_RUN_CONDITION,
+  OWN_MESSAGE_CONDITION,
+  OWN_THREAD_CONDITION,
+} from "./ownMessage.ts";
 import * as WorkNotes from "./WorkNotes.ts";
 import { workNoteAt, workNotesPrompt } from "./workNoteText.ts";
 
@@ -331,11 +335,7 @@ const make = Effect.gen(function* () {
         run.status,
         run.requested_at,
         run.completed_at,
-        COALESCE(
-          json_extract(run.payload_json, '$.restartContinuationOfRunId'),
-          json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
-          json_extract(run.payload_json, '$.manualContinuationOfRunId')
-        ) IS NOT NULL AS continues,
+        (${sql.literal(CONTINUING_RUN_CONDITION)}) AS continues,
         messages.message_id,
         ${text} AS instruction,
         json_extract(messages.payload_json, '$.createdBy') AS created_by,

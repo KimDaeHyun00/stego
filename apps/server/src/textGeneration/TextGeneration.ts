@@ -48,7 +48,8 @@ type TextGenerationOp =
   | "generateThreadTitle"
   | "generateReviewGuide"
   | "generateTranscriptionPostProcessing"
-  | "generateWorkNotes";
+  | "generateWorkNotes"
+  | "generateSuggestedReply";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -221,6 +222,14 @@ export const make = Effect.gen(function* () {
     generateWorkNotes: Effect.fn("TextGeneration.generateWorkNotes")(function (input) {
       return generate("generateWorkNotes", input.modelSelection, null, (service, modelSelection) =>
         service.generateWorkNotes({ ...input, modelSelection }),
+      );
+    }),
+    generateSuggestedReply: Effect.fn("TextGeneration.generateSuggestedReply")(function (input) {
+      return generate(
+        "generateSuggestedReply",
+        input.modelSelection,
+        null,
+        (service, modelSelection) => service.generateSuggestedReply({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

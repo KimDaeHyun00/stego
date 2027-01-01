@@ -89,6 +89,7 @@ import { BotCodeHostNotice } from "./BotCodeHostNotice";
 import { BotComposerNotice } from "./BotComposerNotice";
 import { BotConversation, type BotConversationHandle } from "./BotConversation";
 import {
+  answeredTask,
   buildBotConversation,
   firstWorkPanel,
   taskRuns,
@@ -1394,6 +1395,12 @@ ${starter}`,
                   environmentId={environmentId}
                   opensWork={
                     !contextThreadActive && occupying === null && conversation.waiting.length === 0
+                  }
+                  // After a reset the next message starts a thread that knows nothing of the answer.
+                  answeredTask={
+                    contextThreadActive
+                      ? answeredTask(conversation, tasksQuery.data?.tasks ?? [])
+                      : null
                   }
                   cwd={workspaceRoot ?? null}
                   disabled={

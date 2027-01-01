@@ -90,6 +90,7 @@ import * as ProjectMemoryService from "../memory/ProjectMemoryService.ts";
 import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import * as WorkRules from "../workRules/WorkRules.ts";
 import * as WorkLinks from "../workRecord/WorkLinks.ts";
+import * as SuggestedReplies from "../suggestedReply/SuggestedReplies.ts";
 import * as WorkLog from "../workRecord/WorkLog.ts";
 import * as WorkNotes from "../workRecord/WorkNotes.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -694,6 +695,7 @@ export const layerProduction = Layer.mergeAll(
       Layer.provide(Layer.mergeAll(layerEventSink, BotChangeEvents.layer, LiveSwarmStore.layer)),
     ),
   ).pipe(Layer.provide(WorkNotes.layer)),
+  SuggestedReplies.layer,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
