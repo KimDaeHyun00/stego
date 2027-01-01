@@ -4,7 +4,7 @@ Run Stego as a background user service on Linux, macOS, or Windows so your host 
 
 ## Manage the service
 
-Build the `stego` CLI from source first ([Install Stego](./install.md#build-and-run-from-source)), then run these commands on the host machine:
+Install the `stego` command first ([one line](./install.md#command-line-and-server)), then run these commands on the host machine:
 
 | Task                                    | Command                                                         |
 | --------------------------------------- | --------------------------------------------------------------- |
@@ -12,13 +12,13 @@ Build the `stego` CLI from source first ([Install Stego](./install.md#build-and-
 | Check how other devices reach it        | `stego status`                                                  |
 | Install and start (or repair)           | `stego service install`                                         |
 | Check status and log path               | `stego service status`                                          |
-| Update a source checkout                | See [Updating Stego](./updating.md)                             |
+| Update, and restart on the new version  | `stego update`                                                  |
 | Restart                                 | `stego service restart`                                         |
 | Stop and remove from startup            | `stego service uninstall`                                       |
 | Remove service, launcher, and downloads | `stego uninstall` (keeps `~/.stego/userdata` and `service.env`) |
 
 - Pairing codes are never written to logs; run `stego pair` or `stego up` on the host to connect a device.
-- `stego update` is inherited packaged-release machinery, but Stego does not publish release channels or update manifests yet. Do not use it to install upstream T3 Code artifacts; update a source checkout as described in [Updating Stego](./updating.md) instead.
+- From a script, `stego update` needs `--yes` to restart the service. A source checkout updates differently: see [Updating Stego](./updating.md#update-a-source-checkout).
 
 ## Local network access
 

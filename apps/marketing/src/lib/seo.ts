@@ -3,7 +3,8 @@ import { GITHUB_RELEASES_URL, GITHUB_REPOSITORY_URL } from "./site";
 
 export const SITE_ORIGIN = "https://kimdaehyun00.github.io";
 export const SITE_NAME = "Stego";
-export const SITE_TAGLINE = "The multi-account control plane for coding agents";
+export const SITE_TAGLINE =
+  "One workspace for many coding agents, led yourself or by a team of bots, that goes on when an account is used up";
 
 export const OFFICIAL_PROFILES = [GITHUB_REPOSITORY_URL, GITHUB_RELEASES_URL] as const;
 
@@ -42,7 +43,7 @@ export const softwareJsonLd = (description: string): JsonLd => ({
   url: absoluteUrl("/"),
   downloadUrl: GITHUB_RELEASES_URL,
   applicationCategory: "DeveloperApplication",
-  operatingSystem: "macOS, Windows, Linux, Web",
+  operatingSystem: "Windows, Linux, Web",
   license: "https://opensource.org/license/mit",
   isAccessibleForFree: true,
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

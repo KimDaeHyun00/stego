@@ -17,6 +17,7 @@ import { type JsonLd, jsonLdGraph, organizationJsonLd, websiteJsonLd } from "../
 import {
   GITHUB_ARCHITECTURE_URL,
   GITHUB_BRAND_URL,
+  GITHUB_GUIDE_URL,
   GITHUB_NOTICE_URL,
   GITHUB_RELEASES_URL,
   GITHUB_REPOSITORY_URL,
@@ -47,6 +48,15 @@ const currentLocale = localeInfo(locale);
 const baseUrl = withBase("/");
 const homeHref = withBase(localizedHref(locale, "/"));
 const sectionHref = (section: string) => `${homeHref}#${section}`;
+// `bots` and `how` are older than their current names. They stay because other pages link to them.
+const sections = [
+  { id: "bots", name: t.navTour },
+  { id: "how", name: t.navLimits },
+  { id: "features", name: t.navFeatures },
+  { id: "performance", name: t.navPerformance },
+  { id: "news", name: t.navNews },
+  { id: "install", name: t.navInstall },
+];
 const canonicalPath = localizedPath ? localizedHref(locale, localizedPath) : Astro.url.pathname;
 const canonicalUrl = new URL(withBase(canonicalPath), Astro.site);
 const alternates = localizedPath
@@ -140,11 +150,7 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
             <img class="nav-brand-word" src={withBase("/brand/logo-wordmark.svg")} alt="STEGO" width="92" height="22" />
           </a>
           <div class="nav-links" aria-label="Primary">
-            <a href={sectionHref("bots")}>{t.navBots}</a>
-            <a href={sectionHref("how")}>{t.navHow}</a>
-            <a href={sectionHref("features")}>{t.navFeatures}</a>
-            <a href={sectionHref("performance")}>{t.navPerformance}</a>
-            <a href={sectionHref("install")}>{t.navInstall}</a>
+            {sections.map((section) => <a href={sectionHref(section.id)}>{section.name}</a>)}
           </div>
           <div class="nav-right">
             {localizedPath && (
@@ -186,11 +192,7 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
               </summary>
               <ul class="nav-menu-list">
-                <li><a href={sectionHref("bots")}>{t.navBots}</a></li>
-                <li><a href={sectionHref("how")}>{t.navHow}</a></li>
-                <li><a href={sectionHref("features")}>{t.navFeatures}</a></li>
-                <li><a href={sectionHref("performance")}>{t.navPerformance}</a></li>
-                <li><a href={sectionHref("install")}>{t.navInstall}</a></li>
+                {sections.map((section) => <li><a href={sectionHref(section.id)}>{section.name}</a></li>)}
                 <li><a href={sectionHref("license")}>{t.navLicense}</a></li>
                 <li><a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a></li>
               </ul>
@@ -213,11 +215,9 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
             </div>
           </div>
           <div class="footer-links">
-            <a href={sectionHref("bots")}>{t.navBots}</a>
-            <a href={sectionHref("how")}>{t.navHow}</a>
-            <a href={sectionHref("features")}>{t.navFeatures}</a>
-            <a href={sectionHref("install")}>{t.navInstall}</a>
+            {sections.map((section) => <a href={sectionHref(section.id)}>{section.name}</a>)}
             <a href={sectionHref("license")}>{t.navLicense}</a>
+            <a href={GITHUB_GUIDE_URL} target="_blank" rel="noopener noreferrer">{t.footerGuide}</a>
             <a href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
             <a href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">{t.footerReleases}</a>
             <a href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">NOTICE</a>
@@ -315,6 +315,7 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
   :root {
     --bg: #090e1b;
     --bg-elev: #0d1322;
+    --bg-raised: #0a1120;
     --fg: #f7faff;
     --fg-secondary: #c2cce1;
     --fg-muted: #9aa7c0;
@@ -328,7 +329,9 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
       "DM Sans", "Inter Variable", "Pretendard Variable", "Pretendard", "Noto Sans KR",
       "Noto Sans JP", "Noto Sans SC", "Malgun Gothic", -apple-system, BlinkMacSystemFont,
       "Segoe UI", system-ui, sans-serif;
-    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    /* Named fonts come first: on Korean, Japanese, and Chinese pages Chrome on Windows turns
+       ui-monospace into an old bitmap font. */
+    --font-mono: "SF Mono", "SFMono-Regular", Menlo, "Cascadia Mono", Consolas, "Liberation Mono", ui-monospace, monospace;
   }
 
   * {
@@ -337,7 +340,7 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
     padding: 0;
   }
 
-  html:not(.js) :is([data-motion-toggle], [data-demo-play], [data-pool-marker], [data-measure-console], [data-copy-commands], [data-feature-filter]) {
+  html:not(.js) :is([data-motion-toggle], [data-demo-play], [data-pool-marker], [data-copy-commands]) {
     display: none;
   }
 
@@ -369,6 +372,16 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
     letter-spacing: -0.012em;
   }
 
+  /* Breaks Japanese headings between phrases, where the browser can. */
+  html:lang(ja) :is(h1, h2, h3, h4) {
+    word-break: auto-phrase;
+  }
+
+  html:lang(ja) body,
+  html:lang(zh) body {
+    line-break: strict;
+  }
+
   html:lang(ko) h1,
   html:lang(ko) h2,
   html:lang(ko) h3,
@@ -398,6 +411,72 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
   ::selection {
     background: rgba(79, 124, 255, 0.34);
     color: #fff;
+  }
+
+  .container {
+    width: min(1220px, 100%);
+    margin: 0 auto;
+    padding: 0 clamp(20px, 5.5vw, 66px);
+  }
+
+  .section {
+    padding: clamp(80px, 10vw, 140px) 0;
+    background: var(--bg);
+  }
+
+  .section.is-raised {
+    background: var(--bg-raised);
+  }
+
+  .section-head {
+    max-width: 720px;
+    margin-bottom: clamp(30px, 4.5vw, 52px);
+  }
+
+  .section-head h2 {
+    font-size: clamp(2.1rem, 4.2vw, 3.6rem);
+    line-height: 1.08;
+    letter-spacing: -0.048em;
+    font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .section-head h2:lang(ja),
+  .section-head h2:lang(zh) {
+    letter-spacing: -0.02em;
+  }
+
+  .section-head p {
+    max-width: 62ch;
+    margin-top: 16px;
+    color: var(--fg-secondary);
+    font-size: 16.5px;
+    line-height: 1.62;
+    text-wrap: pretty;
+  }
+
+  .text-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--cobalt-highlight);
+    font-size: 15px;
+    font-weight: 600;
+    transition: color 0.18s ease;
+  }
+
+  .text-link:hover {
+    color: #9db8ff;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   :focus-visible {
@@ -722,7 +801,7 @@ const fontFaceCss = `@font-face{font-family:"DM Sans";src:url("${dmSans500Url}")
     color: var(--fg);
   }
 
-  @media (max-width: 960px) {
+  @media (max-width: 1120px) {
     .nav-links {
       display: none;
     }

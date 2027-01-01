@@ -1,0 +1,177 @@
+---
+import type { Messages } from "../i18n/en";
+import type { Locale } from "../i18n/locales";
+import { NEWS } from "../i18n/news";
+import { GITHUB_RELEASES_URL } from "../lib/site";
+
+interface Props {
+  locale: Locale;
+  copy: Messages["home"]["news"];
+}
+
+const { locale, copy } = Astro.props;
+const RECENT = 5;
+const lists = [NEWS.slice(0, RECENT), NEWS.slice(RECENT)];
+const notesUrl = (version: string) => `${GITHUB_RELEASES_URL}/tag/${version}`;
+---
+
+<section id="news" class="section" aria-labelledby="news-title">
+  <div class="container news" data-reveal>
+    <div class="section-head">
+      <h2 id="news-title">{copy.title}</h2>
+      <p>{copy.sub}</p>
+      <a class="text-link" href={GITHUB_RELEASES_URL} target="_blank" rel="noopener noreferrer">
+        {copy.all} <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+    <div>
+      {
+        lists.map((entries, i) => {
+          const list = (
+            <ul>
+              {entries.map((entry) => (
+                <li>
+                  <div class="version">
+                    {entry.from && (
+                      <>
+                        <a href={notesUrl(entry.from)} target="_blank" rel="noopener noreferrer">{entry.from}</a>
+                        <span aria-hidden="true">–</span>
+                      </>
+                    )}
+                    <a href={notesUrl(entry.version)} target="_blank" rel="noopener noreferrer">{entry.version}</a>
+                    <time datetime={entry.date}>{entry.date}</time>
+                  </div>
+                  <p>{entry.text[locale]}</p>
+                </li>
+              ))}
+            </ul>
+          );
+          if (i === 0) return list;
+          return (
+            <details>
+              <summary>
+                {copy.older}
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </summary>
+              {list}
+            </details>
+          );
+        })
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .news {
+    display: grid;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
+    gap: clamp(28px, 5vw, 76px);
+    align-items: start;
+  }
+
+  .section-head {
+    margin-bottom: 0;
+  }
+
+  .section-head .text-link {
+    margin-top: 6px;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    gap: 4px 24px;
+    padding: 20px 0;
+    border-top: 1px solid var(--border);
+  }
+
+  ul:first-child li:first-child {
+    padding-top: 4px;
+    border-top: 0;
+  }
+
+  .version {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .version a {
+    display: inline-block;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.5;
+    transition: color 0.18s ease;
+  }
+
+  .version a:hover {
+    color: var(--cobalt-highlight);
+  }
+
+  time {
+    display: block;
+    color: var(--fg-dim);
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+
+  li p {
+    color: var(--fg-secondary);
+    font-size: 16px;
+    line-height: 1.62;
+    text-wrap: pretty;
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 56px;
+    border-top: 1px solid var(--border);
+    color: var(--cobalt-highlight);
+    font-size: 15px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary:hover {
+    color: #9db8ff;
+  }
+
+  details[open] summary {
+    display: none;
+  }
+
+  @media (max-width: 880px) {
+    .news {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 560px) {
+    li {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+      padding: 18px 0;
+    }
+
+    .version {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    time {
+      margin-left: 6px;
+    }
+  }
+</style>

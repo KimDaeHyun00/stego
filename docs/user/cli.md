@@ -2,7 +2,7 @@
 
 The `stego` command runs and manages Stego servers, background services, remote access, threads, workflows, and diagnostics. Run `stego --help` or `stego <command> --help` for full flags.
 
-See [Install Stego](./install.md) for source-build instructions. The examples below use the `stego` command name; from a source checkout, substitute `node apps/server/dist/bin.mjs` after `vp run build:desktop`.
+See [Install Stego](./install.md#command-line-and-server) for the one-line install. From a source checkout, substitute `node apps/server/dist/bin.mjs` for `stego` after `vp run build:desktop`.
 
 ## Running and connecting
 
@@ -18,11 +18,11 @@ See [Install Stego](./install.md) for source-build instructions. The examples be
 
 ## Background service and updates
 
-| Command                             | Description                                                                                                                                                                      |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stego service`                     | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md).                              |
-| `stego update [version]`            | Inherited packaged-release update machinery. Stego does not publish release channels yet, so do not use this to install upstream artifacts; see [Updating Stego](./updating.md). |
-| `stego install` / `stego uninstall` | Install or remove the `stego` launcher and background service (keeps `~/.stego/userdata`).                                                                                       |
+| Command                             | Description                                                                                                                                                                     |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stego service`                     | Manage the background service (`install`, `status`, `restart`, `uninstall`, `protect [--undo]`). See [Background service](./background-service.md).                             |
+| `stego update [version]`            | Download the newest version, or the one you name, and switch this machine and its background service to it (`--allow-downgrade`, `--yes`). See [Updating Stego](./updating.md). |
+| `stego install` / `stego uninstall` | Install or remove the `stego` launcher and background service (keeps `~/.stego/userdata`).                                                                                      |
 
 ## Threads, projects, and workflows
 

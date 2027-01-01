@@ -4,299 +4,320 @@ export const ko: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "Stego는 Claude Code, Codex, Antigravity를 한곳에서 쓰는 로컬 작업 공간입니다. AI 공급자 계정 풀과 무중단 자동 전환, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
+      "Stego는 Claude Code, Codex, Antigravity, Grok Build 같은 코딩 에이전트를 내 컴퓨터에서 한곳에 모아 쓰는 작업 공간입니다. 에이전트와 직접 코딩하거나 봇 팀에게 일을 맡기세요. 한 계정의 사용량이 다 차면 다른 계정이 이어받습니다.",
     socialImageAlt: "별이 빛나는 밤하늘 아래 Stego와 펠트 봇 여섯 마리",
     homeLabel: "Stego 홈",
     language: "언어",
     mitLicensed: "MIT 라이선스",
     unofficialFork: "T3 Code의 독립 포크",
+    navTour: "둘러보기",
+    navLimits: "사용량 한도",
     navFeatures: "기능",
-    navHow: "작동 방식",
-    navBots: "봇 모드",
     navPerformance: "성능",
+    navNews: "새로워진 점",
     navInstall: "다운로드",
-    navMenu: "메뉴",
     navLicense: "라이선스",
+    navMenu: "메뉴",
     github: "GitHub",
+    footerGuide: "사용 안내서",
     footerReleases: "릴리스",
-    footerArchitecture: "아키텍처",
+    footerArchitecture: "구조",
     footerBrand: "브랜드",
-    footerTagline: "독립적으로, 커뮤니티가 유지하며, 핵심은 언제나 열려 있습니다.",
+    footerTagline: "독립적으로, 커뮤니티가 관리하며, 핵심은 언제나 열려 있습니다.",
   },
   home: {
     title: "Stego | 여러 코딩 에이전트, 하나의 작업 공간.",
     description:
-      "Claude Code, Codex, Antigravity를 한곳에서 쓰는 로컬 작업 공간 Stego입니다. AI 공급자 계정 풀, 한도가 차도 멈추지 않는 무중단 자동 전환, 측정으로 검증한 Rust 가속 성능, 봇 작업공간을 제공합니다.",
+      "Claude Code, Codex, Antigravity, Grok Build를 내 컴퓨터에서 한곳에 모아 쓰는 작업 공간 Stego입니다. 대화 하나로 봇 팀을 이끌고, 사용량이 다 차도 이어서 일하고, 무엇을 했는지 확인하세요.",
     heroTitle: ["여러 코딩 에이전트,", "하나의 작업 공간."],
     heroSub: [
-      "Claude Code, Codex, Antigravity를 한곳에서 쓰세요.",
-      "Code에서 직접 코딩하고, Bots에 작업을 맡기세요.",
+      "Claude Code, Codex, Antigravity, Grok Build를 한곳에서 쓰세요.",
+      "직접 코딩하거나, 봇 팀에게 일을 맡기세요.",
     ],
     heroPrimary: "Stego 다운로드",
-    heroSecondary: "봇 모드 둘러보기",
+    heroSecondary: "화면 둘러보기",
     friends: {
       hint: "봇을 눌러 인사해 보세요",
       mochi: { action: "모찌 깨우기", reply: "모찌: 나 안 잤어!" },
       stego: { action: "스테고에게 인사하기", reply: "스테고: 오늘은 뭘 만들까?" },
       pico: { action: "피코에게 인사하기", reply: "피코: 내가 한번 볼게!" },
     },
-    bots: {
-      title: "Stego 봇 작업공간",
-      intro:
-        "검색창에서 커서가 사라지는 이유를 묻고, 수정한 결과까지 확인해 보세요. 봇을 누르면 화면이 바뀝니다.",
-      zoom: "원본 보기",
-      note: "개발 버전에서 직접 캡처했습니다. 대화와 테스트 결과는 예시입니다.",
-      plan: {
-        label: "계획 승인",
-        caption: "계획 승인을 켜면 봇이 작업을 시작하기 전에 계획을 수정하거나 거절할 수 있어요.",
-        alt: "검색창 포커스를 복구하는 세 단계 계획과 승인 버튼",
-      },
-      chat: {
-        label: "대화",
-        caption:
-          "검색창에서 커서가 사라지는 이유를 물어보세요. 보낸 메시지를 다시 입력하지 않고 작업으로 맡길 수 있어요.",
-        alt: "피코가 코드 예시와 함께 설명하는 검색창 포커스 문제",
-      },
-      queue: {
-        label: "작업 대기열",
-        caption:
-          "승인을 기다리는 동안 모바일 화면 확인도 맡겨 두세요. 각 봇이 자기 작업을 순서대로 처리해요.",
-        alt: "입력창 위에서 차례를 기다리는 모바일 화면 확인 작업",
-      },
-      results: {
-        label: "검증 결과",
-        caption: "봇이 고친 내용과 실행한 테스트를 대화에서 바로 확인하세요.",
-        alt: "네모가 보고한 키보드와 모바일 테스트 결과",
-      },
-      history: {
-        label: "작업 기록",
-        caption: "끝난 작업을 펼치면 그때의 요약과 검증 내용을 다시 볼 수 있어요.",
-        alt: "모바일 화면 확인 결과를 펼친 네모의 작업 기록",
-      },
-      characters: {
-        label: "캐릭터 선택",
-        caption:
-          "펠트 캐릭터 21종 중 하나를 골라 보세요. 작업할 때와 승인을 기다릴 때 표정이 달라져요.",
-        alt: "걷는 공룡 미리보기와 21종의 캐릭터 선택 화면",
+    pauseMotion: "움직임 멈추기",
+    playMotion: "움직임 재생",
+    providersAria: "Stego가 한곳에 모으는 에이전트",
+    tour: {
+      title: "Stego를 둘러보세요",
+      intro: "배포된 앱의 실제 화면입니다. 봇을 누르면 그림이 바뀝니다.",
+      zoom: "크게 보기",
+      note: "Stego v0.19.0에서 찍었습니다. 프로젝트와 대화, 시험 결과는 예시입니다.",
+      scenes: {
+        chart: {
+          label: "조직도",
+          caption:
+            "모든 프로젝트를 맡는 마스터 하나, 프로젝트마다 캡틴 하나, 그 아래에 봇들이 있습니다. 봇마다 다른 AI를 쓸 수 있고, 카드를 끌어 자리를 바꿉니다.",
+          alt: "마스터 하나, 캡틴 셋, 봇 여섯이 저마다 쓰는 AI와 함께 보이는 조직도",
+        },
+        chat: {
+          label: "대화",
+          caption:
+            "마스터에게 할 일을 말하세요. 결과는 자기 말투로 알려 주고, 승인할 계획과 일하는 중인 팀은 대화 아래에 보여 줍니다.",
+          alt: "할인권 버그를 고쳤다고 알리는 마스터, 승인을 기다리는 계획, 일하는 중인 스웜",
+        },
+        swarm: {
+          label: "실시간 스웜",
+          caption:
+            "한 팀이 같은 폴더에서 일하며 서로 묻고 답합니다. 누가 일하고 누가 기다리는지, 누가 누구와 이야기하는지 그래프로 보입니다.",
+          alt: "캡틴 아래 만드는 봇 셋과 확인하는 봇 둘, 둘이 주고받는 글이 보이는 스웜 그래프",
+        },
+        code: {
+          label: "코드",
+          caption:
+            "에이전트와 직접 코딩하세요. 작업 목록이 대화 옆에 있고, 그 아래에 브랜치와 바뀐 줄 수가 보입니다.",
+          alt: "다섯 단계 중 셋을 끝낸 작업 목록이 옆에 보이는 코딩 대화",
+        },
+        record: {
+          label: "작업 기록",
+          caption:
+            "부탁한 일이 체크리스트 하나에 모입니다. 얼마나 했는지, 결과가 무엇인지 보고, 그 대화로 바로 돌아갈 수 있습니다.",
+          alt: "지금 하는 일과 끝난 일, 자세히 펼친 항목 하나가 보이는 작업 기록",
+        },
+        characters: {
+          label: "캐릭터",
+          caption:
+            "봇마다 펠트 캐릭터 21종 중 하나를 골라 주세요. 일할 때와 승인을 기다릴 때 표정이 달라집니다.",
+          alt: "걷는 공룡 미리보기와 21종의 캐릭터 선택 화면",
+        },
       },
     },
-    pauseMotion: "모션 일시 정지",
-    playMotion: "모션 재생",
-    providersAria: "Stego가 한곳에 모으는 에이전트",
     demo: {
-      title: "사용 한도에 도달하면 어떻게 될까요?",
-      sub: "Claude 계정 두 개와 Codex 계정 하나를 연결한 예시입니다.",
-      note: "제공자 전환을 원하지 않으면 계정 풀만 설정하세요.",
+      title: "사용량이 다 차면 어떻게 되나요?",
+      sub: "Claude 계정 두 개와 Codex 계정 하나를 연결한 예입니다.",
+      note: "따로 설정할 것은 없습니다. 끄려면 설정 → 스레드 → 사용량 한도로 가세요. 순서를 직접 정하려면 계정 풀과 자동 전환 체인을 만드세요.",
       playLabel: "재생",
       pauseLabel: "일시 정지",
-      activeText: "활성",
+      activeText: "일하는 중",
       waitingText: "대기",
-      exhaustedText: "소진",
-      poolLabel: "계정 풀",
+      exhaustedText: "다 참",
+      poolLabel: "계정",
       steps: [
         {
-          label: "Claude A로 시작",
-          title: "항상 같은 계정으로",
-          caption: "계정 고정을 켜면 새 메시지를 보낼 때마다 계정이 바뀌지 않습니다.",
-          status: "Claude A에 연결됨",
-        },
-        {
-          label: "같은 풀의 Claude B로",
-          title: "Claude A의 한도에 도달하면",
-          caption: "Claude A의 한도가 다 차면 같은 풀에서 사용 가능한 Claude B를 먼저 선택합니다.",
-          status: "Claude A 소진, Claude B로 전환",
-        },
-        {
-          label: "설정한 경우에만 Codex로",
-          title: "Claude 계정이 모두 소진되면 대화 기록을 전달합니다",
+          label: "Claude A가 일합니다",
+          title: "스레드는 쓰던 계정에 머뭅니다",
           caption:
-            "두 계정 모두 한도에 도달하면 미리 연결한 Codex가 대화 기록을 받아 새 세션에서 이어갑니다.",
+            "새 메시지도 같은 계정으로 갑니다. 그래서 제공자의 프롬프트 캐시를 계속 쓸 수 있습니다.",
+          status: "Claude A가 일하는 중",
+        },
+        {
+          label: "Claude A가 다 차면",
+          title: "Claude B가 같은 모델로 이어서 일합니다",
+          caption:
+            "같은 모델을 쓸 수 있는 내 다른 계정을 먼저 찾습니다. 하던 세션을 그대로 잇는 경우가 많습니다.",
+          status: "Claude A가 다 참, Claude B가 이어서 일하는 중",
+        },
+        {
+          label: "Claude 계정이 모두 차면",
+          title: "Codex가 대화를 읽고 이어받습니다",
+          caption:
+            "다음 AI는 지금까지의 대화를 글로 받고, 왜 옮겼는지 스레드에 한 줄로 남습니다. 모든 계정이 찼으면 가장 먼저 풀리는 때에 이어 갑니다.",
           status: "Codex A가 대화를 이어받음",
         },
       ],
     },
-    featureEmpty: "검색과 일치하는 기능이 없습니다.",
-    featuresTitle: "Stego로 할 수 있는 일",
-    featuresSub: "자주 쓰는 계정을 연결하고, 사용량을 확인하고, 다른 기기에서 작업을 이어가세요.",
-    featureSearchPlaceholder: "기능 검색",
-    features: [
-      {
-        name: "AI 공급자 계정 풀과 통합 모델 선택기",
-        body: "Claude, Codex, Antigravity 다계정을 원클릭으로 추가하고 공급자별 1아이콘 레일과 계정 풀 전환 바에서 깔끔하게 고르세요. Code와 Bots 모두 동일한 추론 강도·Fast 모드·자동 전환 체인을 지원합니다.",
-        detail: "공급자 그룹 모델 선택기 · 추론 강도 통일 · 로컬 agy 가져오기",
-      },
-      {
-        name: "작업 이어받기",
-        body: "한 계정이 한도에 닿으면 계정 풀의 다음 계정이 작업을 이어받습니다. 자동 전환 체인을 설정해 두면 대화 기록이 다른 공급자의 새 세션으로 자연스럽게 넘어갑니다.",
-        detail: "한도 시 자동 전환 · 자동 전환 체인 직접 설정",
-      },
-      {
-        name: "사이드바 통합 봇 & 말 한마디 /stgswarm",
-        body: "사이드바 상단에서 모든 봇의 상태를 한눈에 보고, 입력창에서 /stgswarm으로 병렬 멀티 에이전트를 바로 시작하세요. /stggrill-me, /stgplan, /stgreview 내장 커맨드로 공식 CLI를 건드리지 않고 기획부터 리뷰까지 끝냅니다.",
-        detail: "사이드바 통합 봇 · /stgswarm · /stggrill-me · /stgplan · /stgreview",
-      },
-      {
-        name: "사용 기록 분석",
-        body: "Rust 스캐너가 대화 기록 파일을 직접 읽어 사용량 통계를 빠르게 갱신합니다. 기록된 벤치마크에서 5.68–5.82배 빨랐습니다.",
-        detail: "바이트 단위 결과 일치",
-      },
-      {
-        name: "터미널 출력 처리",
-        body: "긴 스트리밍 중에도 에이전트의 출력은 인터페이스에 닿기 전 Rust 데몬에서 처리되어 앱이 쾌적하게 유지됩니다.",
-        detail: "메인 스레드 CPU 64–79% 감소",
-      },
-      {
-        name: "사용량 확인",
-        body: "긴 작업을 시작하기 전에 계정별 사용량 윈도우를 얼마나 썼는지 확인하세요. 멈춘 뒤가 아니라 미리 알 수 있습니다.",
-        detail: "계정별 사용량 윈도우",
-      },
-      {
-        name: "내 컴퓨터에서 실행",
-        body: "Stego는 로컬에서 실행되는 MIT 라이선스 오픈 소스입니다. 웹, 데스크톱, 모바일에서 제어하고 같은 네트워크의 다른 기기에서도 접속할 수 있습니다.",
-        detail: "MIT · 로컬 · LAN · 원격",
-      },
-    ],
-    performanceTitle: "Rust 적용 전후 비교",
-    performanceSub:
-      "대화 기록 분석, 터미널 출력, 사용량 집계에 걸린 시간을 같은 조건에서 비교했습니다. 실제 속도는 기기와 작업에 따라 달라집니다.",
-    performancePillars: [
-      {
-        value: "5.68–5.82×",
-        label: "엔드투엔드 스캔 속도 향상",
-        detail: "Claude 142.8→25.1 ms · Codex 182.0→31.3 ms",
-      },
-      {
-        value: "−64–79%",
-        label: "무거운 턴의 메인 스레드 CPU",
-        detail: "데몬 인제스천 기본 활성 · 터미널 표시 중앙값 398.8→91.0 ms",
-      },
-      {
-        value: "0.07–0.10 ms",
-        label: "쿼리당 집계 연산",
-        detail: "데몬 내부 20–26 ms에서 감소 · 고정 IPC 비용은 이 숫자 밖에 있습니다",
-      },
-    ],
-    performanceChart: {
-      headlineValue: "91.0 ms",
-      headlineLabel: "터미널 표시 지연 중앙값",
-      note: "같은 하네스에서 잰 이전/이후 값입니다. 낮을수록 좋고, 막대 길이는 선형입니다.",
-      notesLabel: "측정 방법과 유의점",
-      pairLabels: {
-        scanClaude: "스캔 · Claude",
-        scanCodex: "스캔 · Codex",
-        terminal: "터미널 표시",
-        usage: "사용량 집계",
-      },
-      bars: [
-        { label: "스캔 · Claude TS", value: "142.8 ms", ms: "142.8", kind: "before" },
-        { label: "스캔 · Claude Rust", value: "25.1 ms", ms: "25.1", kind: "after" },
-        { label: "스캔 · Codex TS", value: "182.0 ms", ms: "182.0", kind: "before" },
-        { label: "스캔 · Codex Rust", value: "31.3 ms", ms: "31.3", kind: "after" },
-        { label: "터미널 · legacy", value: "398.8 ms", ms: "398.8", kind: "before" },
-        { label: "터미널 · daemon", value: "91.0 ms", ms: "91.0", kind: "after" },
-        { label: "사용량 · before", value: "26.4 ms", ms: "26.4", kind: "before" },
-        { label: "사용량 · rollup", value: "0.10 ms", ms: "0.10", kind: "after" },
-      ],
-    },
-    performanceNote:
-      "벤치마크 노트: 스캔은 프로바이더 형태의 합성 코퍼스 약 52 MiB를 Windows i7-13700 머신에서 워밍업 후 3회 측정한 중앙값이며, 바이트 단위 일치를 통과해야 했습니다. 인제스천 수치는 heavy-turn과 paragraph-burst 하네스에서 나왔고, 절대 시간은 머신과 워크로드에 따라 달라집니다. 사용량 수치는 전체 쿼리가 아니라 데몬 내부 집계 연산입니다. 카오스 soak는 기본 활성 전에 프로바이더별로 약 150분씩 실행했습니다.",
-    performanceLinks: {
-      scan: "스캔 벤치마크 노트",
-      ingestion: "인제스천 측정 노트",
-      usage: "사용량 롤업 노트",
-    },
-    measurement: {
-      measureLabel: "핫 패스",
-      providerLabel: "프로바이더",
-      beforeLabel: "이전",
-      afterLabel: "이후",
-      resultLabel: "측정 결과",
-      methodLabel: "방법",
-      caveatLabel: "유의점",
-      cases: [
+    features: {
+      title: "Stego로 할 수 있는 일",
+      sub: "하나하나 쓰는 방법은 영어로 된 사용 안내서에 있습니다.",
+      guide: "사용 안내서 열기",
+      groups: [
         {
-          pillar: "scan",
-          pillarLabel: "스캔",
-          provider: "claude",
-          providerLabel: "Claude",
-          before: "142.8 ms",
-          after: "25.1 ms",
-          result: "엔드투엔드 5.68배 단축",
-          method: "프로덕션 형태 사용량 스캔 · 워밍업 후 3회 중앙값",
-          caveat: "51.8 MiB 합성 코퍼스 · Windows 머신 1대",
+          name: "팀으로 일하는 봇",
+          items: [
+            {
+              name: "마스터와 캡틴",
+              body: "마스터 하나에게 할 일을 말하세요. 그 프로젝트의 캡틴이 받아서 아래 봇에게 나눠 줍니다.",
+            },
+            {
+              name: "실시간 스웜",
+              body: "한 목표를 두고 최대 16명이 같은 폴더에서 함께 일합니다. 게시판에서 서로 묻고 답하고, 언제든 끼어들 수 있습니다.",
+            },
+            {
+              name: "기억과 말투",
+              body: "봇이 기억하려는 것은 승인해야 저장되고, 나중에 되돌릴 수 있습니다. 소식은 자기 말투로 전해 줍니다.",
+            },
+          ],
         },
         {
-          pillar: "scan",
-          pillarLabel: "스캔",
-          provider: "codex",
-          providerLabel: "Codex",
-          before: "182.0 ms",
-          after: "31.3 ms",
-          result: "엔드투엔드 5.82배 단축",
-          method: "프로덕션 형태 사용량 스캔 · 워밍업 후 3회 중앙값",
-          caveat: "51.1 MiB 합성 코퍼스 · Windows 머신 1대",
+          name: "확인할 수 있는 일",
+          items: [
+            {
+              name: "작업 순서표",
+              body: "어떤 AI든 같은 순서로 일합니다. 작은 일은 바로 하고, 그보다 큰 일은 목표와 할 일을 정해서 한 뒤 확인합니다. 코드를 고치고 아무것도 돌려 보지 않으면 한 번 되돌려 보냅니다.",
+            },
+            {
+              name: "작업 기록",
+              body: "부탁한 일과 진행 상태, 결과가 체크리스트 하나에 모입니다. 보낸 링크도 왜 보냈는지와 함께 남습니다.",
+            },
+            {
+              name: "작업 규칙",
+              body: "“앞으로는”이라고 말하면, 앞으로도 그렇게 할지 카드가 묻습니다. 일을 시작하기 전에 얼마나 물어볼지도 고를 수 있습니다.",
+            },
+          ],
         },
         {
-          pillar: "ingestion",
-          pillarLabel: "인제스천",
-          provider: "claude",
-          providerLabel: "Claude",
-          before: "raw stdout가 TypeScript를 통과",
-          after: "Rust 데몬이 앞에 위치",
-          result: "메인 스레드 CPU 64–79% 감소",
-          method: "heavy-turn burst/paced 하네스 · paired run",
-          caveat: "워크로드 형태에 따른 범위 · 절대 CPU는 머신에 따라 다름",
+          name: "메시지 하나로 더 많은 일",
+          items: [
+            {
+              name: "여러 AI에 나눠 맡기기",
+              body: "누가 무엇을 할지 적어 보내세요. 각 일은 정확히 그 AI가 하고, 답은 하나로 모입니다.",
+            },
+            {
+              name: "그림과 짧은 영상",
+              body: "페이지에 필요한 그림은 Codex에서 쓰는 ChatGPT 요금제로 그리고, 소리 없는 짧은 영상은 내 컴퓨터에서 만듭니다.",
+            },
+            {
+              name: "Stego 명령어",
+              body: "/stgswarm, /stgplan, /stgreview, /stggrill-me를 각 AI의 원래 명령어와 나란히 씁니다.",
+            },
+          ],
         },
         {
-          pillar: "ingestion",
-          pillarLabel: "인제스천",
-          provider: "codex",
-          providerLabel: "Codex",
-          before: "raw input 1,331.9 MiB",
-          after: "reduced output 655.6 MiB",
-          result: "프로세스 간 바이트 50.78% 감소",
-          method: "카오스를 포함한 150.1분 daemon-front soak",
-          caveat: "semantic fixture 트래픽 · 모든 모델 워크로드를 보장하지 않음",
-        },
-        {
-          pillar: "usage",
-          pillarLabel: "사용량 집계",
-          provider: "claude",
-          providerLabel: "Claude",
-          before: "20.3 ms",
-          after: "0.07 ms",
-          result: "집계 연산을 거의 제거",
-          method: "서로 다른 윈도우에서 per-file rollup 재사용",
-          caveat: "데몬 연산만 해당 · 고정 prepare/IPC 비용은 남음",
-        },
-        {
-          pillar: "usage",
-          pillarLabel: "사용량 집계",
-          provider: "codex",
-          providerLabel: "Codex",
-          before: "26.4 ms",
-          after: "0.10 ms",
-          result: "집계 연산을 거의 제거",
-          method: "서로 다른 윈도우에서 per-file rollup 재사용",
-          caveat: "데몬 연산만 해당 · 고정 prepare/IPC 비용은 남음",
+          name: "내 계정, 내 컴퓨터",
+          items: [
+            {
+              name: "미리 보는 사용량",
+              body: "계정마다 한도를 얼마나 썼는지, 멈춘 뒤가 아니라 긴 작업을 시작하기 전에 봅니다.",
+            },
+            {
+              name: "다른 기기에서도",
+              body: "다른 컴퓨터나 휴대폰의 브라우저에서 하던 스레드를 이어 갑니다. 먼저 네트워크 접속을 켜 두면 됩니다.",
+            },
+            {
+              name: "내 컴퓨터에서 실행",
+              body: "코드와 메시지는 내 컴퓨터에서 고른 AI로 바로 갑니다. Stego는 MIT 라이선스로 공개된 오픈 소스입니다.",
+            },
+          ],
         },
       ],
     },
-    installTitle: "Stego 다운로드",
-    sourceTitle: "소스에서 실행",
-    installBody: "운영체제에 맞는 설치 파일을 받거나 소스 코드로 직접 실행하세요.",
-    installCommands: [
-      "git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git",
-      "cd stego",
-      "vp i",
-      'vp run dev --home-dir "C:/path/to/.stego-dev-home"',
-    ],
-    installNote:
-      "Windows 빠른 시작 예시입니다. macOS나 Linux에서는 원하는 격리된 Stego 홈 디렉터리를 사용하세요. Git, Vite+를 통한 Node와 pnpm, 네이티브 crate용 Rust가 필요합니다.",
-    installReleases: "릴리스 따라가기",
-    installArchitecture: "아키텍처 읽기",
-    releaseTitle: "데스크톱 앱",
-    releaseBody: "설치 파일이 없는 환경에서는 GitHub 릴리스 목록이 열립니다.",
+    performance: {
+      title: "얼마나 빨라졌나",
+      sub: "Windows 11 PC 한 대(Intel i7-13700)에서 고치기 전과 후를 잰 중앙값입니다. 만들어 낸 대화와 저장소 사본으로 쟀습니다. 다른 컴퓨터에서는 값이 다릅니다.",
+      before: "전",
+      after: "후",
+      legend: "‘전’ 막대는 늘 끝까지 차 있습니다. 파란 막대가 짧을수록 많이 빨라진 것입니다.",
+      seconds: "{n}초",
+      source: "잰 방법 보기",
+      highlights: {
+        growingAnswer: "파일 링크가 많은 긴 답변에서 글이 한 번 늘 때마다",
+        toolServers: "느린 도구 서버 8개를 쓰는 Claude 대화를 이어 갈 때",
+        savePoint: "손대지 않은 저장소가 3개일 때 답변 뒤의 저장 지점",
+      },
+      groups: {
+        app: "앱 화면",
+        conversations: "긴 대화",
+        git: "Git",
+        rust: "Rust로 옮긴 부분",
+      },
+      rows: {
+        growingAnswer: {
+          label: "파일 링크가 많은 100KB 답변이 길어질 때, 글이 한 번 늘 때마다",
+          detail:
+            "실제 메시지 화면을 배포용 React로 빌드해 창 없는 브라우저에서 쟀습니다. 10KB 답변은 6.1 → 1.3 ms입니다. 일반 문단은 원래 빨랐고 그대로입니다.",
+        },
+        openConversation: {
+          label: "긴 대화를 누르고 글이 보일 때까지",
+          detail:
+            "짧은 대화는 122 → 61 ms입니다. 대화 위에 마우스를 잠깐 올려 두었다가 누르면 앱이 이미 불러온 뒤라서 차이가 없습니다.",
+        },
+        toolServers: {
+          label: "느린 로컬 도구 서버 8개를 쓰는 Claude 대화를 이어 갈 때",
+          detail:
+            "켜지는 데 2초 걸리는 시험용 서버로, 첫 요청이 나갈 때까지를 쟀습니다. 서버가 3개 이하이거나 프로세서가 8개보다 적으면 그대로입니다.",
+        },
+        firstVisit: {
+          label: "40 ms 떨어진 다른 기기의 브라우저에서 처음 열 때",
+          detail:
+            "40 ms 늦게 닿는 연결로 다섯 번씩 열었습니다. 같은 PC에서 처음 켜는 시간은 그대로입니다.",
+        },
+        afterAnswer: {
+          label: "3,000번 주고받은 대화에서 답변이 끝날 때마다 하는 읽기",
+          detail:
+            "디스크에서 처음 읽을 때의 값입니다. Windows가 이미 메모리에 올려 둔 파일이면 66 → 3.2 ms입니다. 200번 주고받은 대화는 40 → 15 ms입니다.",
+        },
+        beforeWriting: {
+          label: "에이전트가 3,000번 주고받은 대화에 글을 보내기 전에 하는 확인",
+          detail:
+            "디스크에서 처음 읽을 때의 값입니다. Windows가 이미 메모리에 올려 둔 파일이면 125 → 2.0 ms입니다. 200번 주고받은 대화는 54 → 7.8 ms입니다.",
+        },
+        handOver: {
+          label: "1,000번 주고받은 대화를 다른 계정에 넘기려고 읽을 때",
+          detail:
+            "109MB짜리 대화입니다. 서버 메모리는 약 1GB에서 0.37GB로 줄었습니다. 마지막 30~50번만 넘길 때는 빨라지지 않습니다.",
+        },
+        savePoint: {
+          label: "답변 뒤에 남기는 저장 지점, 손대지 않은 저장소가 3개인 프로젝트",
+          detail:
+            "Git을 22번 켜던 것이 11번이 됐습니다. 커밋이 없는 새 프로젝트는 2.7 → 0.4초입니다. 답변 하나가 바뀐 것을 모두 되돌리면 0.2~0.4초 더 걸립니다.",
+        },
+        manyPacks: {
+          label: "같은 일, Git 묶음 파일이 625개 쌓인 저장소",
+          detail:
+            "색인 파일 하나를 더할 뿐 묶음 파일은 건드리지 않습니다. 묶음이 적으면 줄어드는 시간도 적습니다.",
+        },
+        changedFiles: {
+          label: "파일이 35,816개인 저장소에서 바뀐 파일과 줄 수 읽기",
+          detail:
+            "파일 세 개를 고친 상태입니다. 파일 230개인 저장소는 465 → 163 ms입니다. 새 파일도 있으면 큰 저장소에서 1.5 → 1.0초입니다.",
+        },
+        knownRepositories: {
+          label: "이미 아는 저장소 8개를 다시 확인할 때",
+          detail:
+            "Git을 24번 켜던 것이 한 번도 켜지 않게 됐습니다. Stego를 켜고 처음 확인하는 시간은 그대로입니다.",
+        },
+        claudeHistory: {
+          label: "사용량 화면에 쓸 Claude 기록 52MiB 읽기",
+          detail:
+            "만들어 낸 기록으로, 한 번 돌려 본 뒤 세 번 잰 중앙값입니다. 결과는 마지막 글자까지 같습니다.",
+        },
+        codexHistory: {
+          label: "같은 일, Codex 기록",
+          detail:
+            "만들어 낸 기록 51MiB로, 한 번 돌려 본 뒤 세 번 잰 중앙값입니다. 결과는 마지막 글자까지 같습니다.",
+        },
+        terminal: {
+          label: "터미널 출력이 보일 때까지",
+          detail: "무거운 답변을 처리할 때 메인 스레드의 CPU 사용도 64~79% 줄었습니다.",
+        },
+      },
+    },
+    news: {
+      title: "새로워진 점",
+      sub: "v0.3 이후에 나온 모든 버전입니다. 버전을 누르면 릴리스 노트가 열립니다.",
+      older: "이전 버전 더 보기",
+      all: "모든 릴리스",
+    },
+    install: {
+      title: "Stego 다운로드",
+      sub: "데스크톱 앱을 받거나, 서버에 한 줄로 설치하거나, 소스에서 직접 빌드하세요.",
+      appTitle: "데스크톱 앱",
+      appBody: "한 번 설치하면 새 버전은 앱이 스스로 찾습니다.",
+      notes: [
+        "Debian과 Ubuntu는 .deb 파일도 쓸 수 있습니다.",
+        "Windows 설치 파일에는 아직 서명이 없어서 처음 열 때 경고가 나올 수 있습니다. 받은 파일이 맞는지는 SHA256SUMS로 확인할 수 있습니다.",
+        "macOS, ARM, 휴대폰용 파일은 아직 없습니다. 이 기기들에서는 소스에서 빌드하세요.",
+      ],
+      allFiles: "이 버전의 모든 파일",
+      cliTitle: "서버와 명령줄",
+      cliBody:
+        "서버에서 쓰거나, 데스크톱 앱 없이 브라우저로 쓸 때 설치하세요. Node도 컴파일러도 필요 없습니다. 켤 때는 `stego`, 새 버전을 받을 때는 `stego update`를 쓰세요.",
+      cliGuide: "명령 전체 보기(영어)",
+      sourceTitle: "소스에서 실행",
+      sourceBody:
+        "홈 폴더는 비어 있는 폴더면 어디든 됩니다. Git, Vite+(Node와 pnpm을 함께 가져옵니다), Rust가 필요합니다.",
+      architecture: "구조 읽어 보기",
+      copy: "복사",
+      copied: "복사됨",
+      copyFailed: "복사 실패. 직접 선택해 복사하세요",
+    },
     download: {
       generic: "Stego 다운로드",
       windows: "Windows용 다운로드",
@@ -308,23 +329,22 @@ export const ko: Messages = {
       viewReleases: "릴리스 보기",
       notePending: "GitHub에서 최신 릴리스를 확인할 수 있습니다.",
       noteDirect: "{version} · 직접 다운로드",
-      noteFallback: "이 기기에 맞는 파일을 찾지 못했습니다. 전체 릴리스를 확인하세요.",
+      noteFallback: "이 기기에 맞는 파일은 아직 없습니다. 소스에서 빌드할 수 있습니다.",
       noteError: "최신 릴리스를 확인하지 못했습니다. GitHub에서 직접 확인하세요.",
       directDownload: "다운로드",
       releasesPage: "릴리스 페이지",
       unavailable: "릴리스 목록 보기",
     },
-    copyCommands: "명령 복사",
-    copiedCommands: "복사됨",
-    copyFailedCommands: "복사할 수 없습니다. 직접 선택해 복사하세요",
-    licenseTitle: "오픈 소스와 라이선스",
-    licenseParagraphs: [
-      "Stego는 MIT 라이선스로 공개된 T3 Code를 기반으로 한 독립 프로젝트입니다. 원저작권과 라이선스 고지를 유지하며, T3 Tools, Inc.의 제휴나 후원을 받지 않습니다.",
-      "MIT 라이선스는 소스 코드에 적용됩니다. Stego 이름과 픽셀 스테고사우루스는 프로젝트의 상표입니다.",
-    ],
-    licenseSignoff: "Stego maintainers",
-    licenseSignoffRole: "커뮤니티 포크 · MIT 소스",
-    licenseCta: "NOTICE.md 읽기",
-    licenseLicenseCta: "MIT 라이선스 읽기",
+    license: {
+      title: "오픈 소스와 라이선스",
+      paragraphs: [
+        "Stego는 MIT 라이선스로 공개된 T3 Code를 바탕으로 만든 독립 프로젝트입니다. 원저작권과 라이선스 표시를 그대로 두며, T3 Tools, Inc.의 제휴나 후원을 받지 않습니다.",
+        "MIT 라이선스는 소스 코드에 적용됩니다. Stego 이름과 픽셀 스테고사우루스는 프로젝트의 상표입니다.",
+      ],
+      signoff: "Stego maintainers",
+      signoffRole: "커뮤니티 포크 · MIT 소스",
+      notice: "NOTICE.md 읽기",
+      mit: "MIT 라이선스 읽기",
+    },
   },
 };

@@ -1,26 +1,34 @@
 ---
 import Layout from "../../layouts/Layout.astro";
 import Nightscape from "../../components/Nightscape.astro";
+import Tour from "../../components/Tour.astro";
 import PoolDemo from "../../components/PoolDemo.astro";
-import BotsShowcase from "../../components/BotsShowcase.astro";
+import Features from "../../components/Features.astro";
+import Performance from "../../components/Performance.astro";
+import News from "../../components/News.astro";
+import Terminal from "../../components/Terminal.astro";
 import { messagesFor } from "../../i18n";
 import { localeStaticPaths } from "../../i18n/locales";
 import { RELEASES_URL, type DownloadTargetId } from "../../lib/releases";
 import { softwareJsonLd } from "../../lib/seo";
 import {
+  CLI_INSTALL_COMMANDS,
   GITHUB_ARCHITECTURE_URL,
+  GITHUB_CLI_GUIDE_URL,
   GITHUB_LICENSE_URL,
   GITHUB_NOTICE_URL,
   GITHUB_REPOSITORY_URL,
-  GITHUB_SCAN_BENCHMARK_URL,
-  GITHUB_INGESTION_BENCHMARK_URL,
-  GITHUB_USAGE_BENCHMARK_URL,
 } from "../../lib/site";
 
+import antigravityIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/antigravity.png?url";
 import claudeIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/claudeAgent-dark.svg?url";
 import codexIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/codex-dark.svg?url";
-import cursorIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/cursor-dark.svg?url";
+import fxIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/fx-dark.svg?url";
+import grokIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/grok-dark.svg?url";
+import kiroIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/kiro-dark.svg?url";
+import museIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/muse-dark.svg?url";
 import opencodeIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/opencode-dark.svg?url";
+import piIconUrl from "../../../../mobile-nitro/src/features/modelPicker/icons/pi-dark.svg?url";
 
 export const getStaticPaths = localeStaticPaths;
 
@@ -28,32 +36,33 @@ const { locale } = Astro.props;
 const t = messagesFor(locale).home;
 const homeDescription = messagesFor(locale).layout.defaultDescription;
 
+// Rows without `published` stay hidden until the newest release has a file for them.
 const downloadRows = [
-  { id: "windows-x64", os: "Windows", label: "x64" },
-  { id: "windows-arm64", os: "Windows", label: "arm64" },
-  { id: "macos-arm64", os: "macOS", label: "Apple Silicon (arm64)" },
-  { id: "macos-x64", os: "macOS", label: "Intel (x64)" },
-  { id: "linux-x64", os: "Linux", label: "x86_64" },
-  { id: "linux-arm64", os: "Linux", label: "arm64" },
-] satisfies ReadonlyArray<{ id: DownloadTargetId; os: string; label: string }>;
+  { id: "windows-x64", os: "Windows", label: "x64", published: true },
+  { id: "windows-arm64", os: "Windows", label: "arm64", published: false },
+  { id: "macos-arm64", os: "macOS", label: "Apple Silicon (arm64)", published: false },
+  { id: "macos-x64", os: "macOS", label: "Intel (x64)", published: false },
+  { id: "linux-x64", os: "Linux", label: "x64", published: true },
+  { id: "linux-arm64", os: "Linux", label: "arm64", published: false },
+] satisfies ReadonlyArray<{ id: DownloadTargetId; os: string; label: string; published: boolean }>;
 
-const maxMs = Math.max(...t.performanceChart.bars.map((bar) => Number.parseFloat(bar.ms)));
-const pairKeys = ["scanClaude", "scanCodex", "terminal", "usage"] as const;
-const chartPairs = pairKeys.map((key, index) => ({
-  label: t.performanceChart.pairLabels[key],
-  bars: t.performanceChart.bars.slice(index * 2, index * 2 + 2),
-}));
-const pillars = [...new Set(t.measurement.cases.map((entry) => entry.pillar))];
-const providers = [...new Set(t.measurement.cases.map((entry) => entry.provider))];
-const labelFor = (kind: "pillar" | "provider", id: string) =>
-  t.measurement.cases.find((entry) => entry[kind] === id)?.[kind === "pillar" ? "pillarLabel" : "providerLabel"] ?? id;
+const SOURCE_COMMANDS = [
+  "git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git",
+  "cd stego",
+  "vp i",
+  'vp run dev --home-dir "C:/path/to/.stego-dev-home"',
+];
 
-const agentLockups = [
+const agents = [
   { name: "Claude Code", icon: claudeIconUrl },
   { name: "Codex", icon: codexIconUrl },
-  { name: "Antigravity", icon: null },
-  { name: "Cursor", icon: cursorIconUrl },
+  { name: "Antigravity", icon: antigravityIconUrl },
+  { name: "Grok Build", icon: grokIconUrl },
   { name: "OpenCode", icon: opencodeIconUrl },
+  { name: "Kiro", icon: kiroIconUrl },
+  { name: "Pi", icon: piIconUrl },
+  { name: "Muse Code", icon: museIconUrl },
+  { name: "fx", icon: fxIconUrl },
 ];
 ---
 
@@ -88,142 +97,37 @@ const agentLockups = [
 
   <div class="providers" aria-label={t.providersAria}>
     <div class="providers-inner">
-      {agentLockups.map((agent) => (
+      {agents.map((agent) => (
         <span class="provider-lockup">
-          {agent.icon ? (
-            <img src={agent.icon} alt="" width="20" height="20" loading="lazy" decoding="async" />
-          ) : (
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 2c.6 4.9 2.5 7.6 7.4 8.6l2.6.5-2.6.6c-4.9 1-6.8 3.7-7.4 8.6l-.4 2.7-.4-2.7c-.6-4.9-2.5-7.6-7.4-8.6l-2.6-.6 2.6-.5c4.9-1 6.8-3.7 7.4-8.6l.4-2.7.4 2.7Z" />
-            </svg>
-          )}
+          <img src={agent.icon} alt="" width="22" height="22" loading="lazy" decoding="async" />
           <span>{agent.name}</span>
         </span>
       ))}
     </div>
   </div>
 
-  <BotsShowcase locale={locale} copy={t.bots} />
+  <Tour locale={locale} copy={t.tour} />
 
-  <section id="how" class="section how-section">
+  <section id="how" class="section is-raised">
     <div class="container" data-reveal>
       <PoolDemo copy={t.demo} />
     </div>
   </section>
 
-  <section id="features" class="section features-section">
+  <Features copy={t.features} />
+
+  <Performance copy={t.performance} />
+
+  <News locale={locale} copy={t.news} />
+
+  <section id="install" class="section is-raised" aria-labelledby="install-title">
     <div class="container">
       <div class="section-head" data-reveal>
-        <h2>{t.featuresTitle}</h2>
-        <p>{t.featuresSub}</p>
-      </div>
-      <div class="feature-guide" data-feature-guide data-reveal>
-        <input data-feature-filter type="search" placeholder={t.featureSearchPlaceholder} aria-label={t.featureSearchPlaceholder} />
-        <div class="feature-rows">
-          {t.features.map((feature) => (
-            <details class="feature-row" data-feature-row>
-              <summary>
-                <span class="feature-name">{feature.name}</span>
-                <span class="feature-detail">{feature.detail}</span>
-                <span class="feature-toggle" aria-hidden="true"></span>
-              </summary>
-              <p class="feature-body">{feature.body}</p>
-            </details>
-          ))}
-        </div>
-        <p class="feature-empty" data-feature-empty hidden>{t.featureEmpty}</p>
-      </div>
-    </div>
-  </section>
-
-  <section id="performance" class="section performance-section">
-    <div class="container">
-      <div class="section-head" data-reveal>
-        <h2>{t.performanceTitle}</h2>
-        <p>{t.performanceSub}</p>
-      </div>
-      <div class="pillar-grid" data-reveal>
-        {t.performancePillars.map((pillar) => (
-          <article class="pillar">
-            <strong>{pillar.value}</strong>
-            <span>{pillar.label}</span>
-            <p>{pillar.detail}</p>
-          </article>
-        ))}
-      </div>
-
-      <div class="benchmark-field" data-ui data-reveal>
-        <div class="benchmark-headline">
-          <strong>{t.performanceChart.headlineValue}</strong>
-          <span>{t.performanceChart.headlineLabel}</span>
-          <p>{t.performanceChart.note}</p>
-        </div>
-        <div class="benchmark-bars" aria-label={t.performanceChart.note}>
-          {chartPairs.map((pair) => (
-            <section class="bench-pair">
-              <h3>{pair.label}</h3>
-              <div class="bench-pair-track">
-                {pair.bars.map((bar) => {
-                  const size = (Number.parseFloat(bar.ms) / maxMs) * 100;
-                  return (
-                    <div class="bench-item" style={`--size:${size.toFixed(2)}%`}>
-                      <div class="bench-bar-space">
-                        <div class:list={["bench-bar", `is-${bar.kind}`]} role="img" aria-label={`${bar.label}: ${bar.value}`}></div>
-                      </div>
-                      <div class="bench-readout">
-                        <strong>{bar.value}</strong>
-                        <span>{bar.kind === "before" ? t.measurement.beforeLabel : t.measurement.afterLabel}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
-        </div>
-        <details class="benchmark-notes-details">
-          <summary>{t.performanceChart.notesLabel}</summary>
-          <div class="benchmark-notes">
-            <p>{t.performanceNote}</p>
-            <nav aria-label={t.performanceChart.notesLabel}>
-              <a href={GITHUB_SCAN_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.scan}</a>
-              <a href={GITHUB_INGESTION_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.ingestion}</a>
-              <a href={GITHUB_USAGE_BENCHMARK_URL} target="_blank" rel="noopener noreferrer">{t.performanceLinks.usage}</a>
-            </nav>
-          </div>
-        </details>
-      </div>
-
-      <div class="measure-console" data-ui data-measure-console data-reveal>
-        <div class="measure-output">
-          <small>{t.measurement.resultLabel}</small>
-          <dl>
-            <div><dt>{t.measurement.beforeLabel}</dt><dd data-out-before></dd></div>
-            <div><dt>{t.measurement.afterLabel}</dt><dd data-out-after></dd></div>
-            <div><dt>{t.measurement.resultLabel}</dt><dd data-out-result></dd></div>
-            <div><dt>{t.measurement.methodLabel}</dt><dd data-out-method></dd></div>
-            <div><dt>{t.measurement.caveatLabel}</dt><dd data-out-caveat></dd></div>
-          </dl>
-        </div>
-        <div class="measure-controls">
-          <small>{t.measurement.measureLabel}</small>
-          {pillars.map((pillar) => <button type="button" data-pillar={pillar} aria-pressed={pillar === "scan" ? "true" : "false"} class:list={[pillar === "scan" && "is-on"]}>{labelFor("pillar", pillar)}</button>)}
-          <small>{t.measurement.providerLabel}</small>
-          {providers.map((provider) => <button type="button" data-provider={provider} aria-pressed={provider === "claude" ? "true" : "false"} class:list={[provider === "claude" && "is-on"]}>{labelFor("provider", provider)}</button>)}
-        </div>
-      </div>
-      <script type="application/json" data-measurement-data set:html={JSON.stringify(t.measurement.cases)} />
-    </div>
-  </section>
-
-  <section id="install" class="section install-section">
-    <div class="container">
-      <div class="section-head" data-reveal>
-        <h2>{t.installTitle}</h2>
-        <p>{t.installBody}</p>
+        <h2 id="install-title">{t.install.title}</h2>
+        <p>{t.install.sub}</p>
       </div>
       <div class="install-grid">
-        <div class="release-checker" data-reveal
+        <div class="install-card release-checker" data-reveal
           data-download-widget
           data-label-generic={t.download.generic}
           data-label-windows={t.download.windows}
@@ -238,45 +142,56 @@ const agentLockups = [
           data-status-direct={t.download.directDownload}
           data-status-unavailable={t.download.unavailable}
         >
-          <h3>{t.releaseTitle}</h3>
-          <p>{t.releaseBody}</p>
+          <h3>{t.install.appTitle}</h3>
+          <p>{t.install.appBody}</p>
           <a class="btn-hero btn-hero-primary release-primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-primary-download><span data-primary-label>{t.download.viewReleases}</span></a>
           <p class="release-note" data-release-note aria-live="polite">{t.download.notePending}</p>
           <div class="platform-list">
             {downloadRows.map((row) => (
-              <a class="platform-row" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-download-target={row.id}>
+              <a class="platform-row" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" data-download-target={row.id} hidden={!row.published}>
                 <span>{row.os}</span><strong>{row.label}</strong><small data-format></small><em data-target-status>{t.download.releasesPage}</em>
               </a>
             ))}
           </div>
+          <a class="text-link" href={`${RELEASES_URL}/latest`} target="_blank" rel="noopener noreferrer">{t.install.allFiles} <span aria-hidden="true">↗</span></a>
+          <ul class="release-facts">
+            {t.install.notes.map((note) => <li>{note}</li>)}
+          </ul>
         </div>
 
-        <div class="install-copy" data-reveal>
-          <div class="terminal" data-install-terminal data-ui>
-            <div class="terminal-head">
-              <small>{t.sourceTitle}</small>
-              <button type="button" data-copy-commands data-copy-label={t.copyCommands} data-copied-label={t.copiedCommands} data-failed-label={t.copyFailedCommands}>{t.copyCommands}</button>
+        <div class="install-card" data-reveal>
+          <h3>{t.install.cliTitle}</h3>
+          <p>{t.install.cliBody.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part))}</p>
+          <div class="install-terminals">
+            <Terminal title="Linux" prompt="$" commands={[CLI_INSTALL_COMMANDS.linux]} copy={t.install} />
+            <Terminal title="Windows PowerShell" prompt=">" commands={[CLI_INSTALL_COMMANDS.windows]} copy={t.install} />
+          </div>
+          <a class="text-link" href={GITHUB_CLI_GUIDE_URL} target="_blank" rel="noopener noreferrer">{t.install.cliGuide} <span aria-hidden="true">↗</span></a>
+        </div>
+
+        <div class="install-card install-source" data-reveal>
+          <div>
+            <h3>{t.install.sourceTitle}</h3>
+            <p>{t.install.sourceBody}</p>
+            <div class="install-links">
+              <a class="btn-quiet" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+              <a class="btn-quiet" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.install.architecture}</a>
             </div>
-            {t.installCommands.map((command) => <div class="terminal-line"><span>$</span><code>{command}</code></div>)}
           </div>
-          <p class="install-note">{t.installNote}</p>
-          <div class="install-links">
-            <a class="btn-quiet" href={GITHUB_REPOSITORY_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a class="btn-quiet" href={GITHUB_ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">{t.installArchitecture}</a>
-          </div>
+          <Terminal title="Windows" prompt="$" commands={SOURCE_COMMANDS} copy={t.install} />
         </div>
       </div>
     </div>
   </section>
 
-  <section id="license" class="section license-section">
+  <section id="license" class="section" aria-labelledby="license-title">
     <div class="container license-inner" data-reveal>
-      <h2>{t.licenseTitle}</h2>
-      {t.licenseParagraphs.map((paragraph) => <p>{paragraph}</p>)}
-      <div class="signoff"><strong>{t.licenseSignoff}</strong><span>{t.licenseSignoffRole}</span></div>
+      <h2 id="license-title">{t.license.title}</h2>
+      {t.license.paragraphs.map((paragraph) => <p>{paragraph}</p>)}
+      <div class="signoff"><strong>{t.license.signoff}</strong><span>{t.license.signoffRole}</span></div>
       <div class="install-links">
-        <a class="btn-quiet" href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">{t.licenseCta}</a>
-        <a class="btn-quiet" href={GITHUB_LICENSE_URL} target="_blank" rel="noopener noreferrer">{t.licenseLicenseCta}</a>
+        <a class="btn-quiet" href={GITHUB_NOTICE_URL} target="_blank" rel="noopener noreferrer">{t.license.notice}</a>
+        <a class="btn-quiet" href={GITHUB_LICENSE_URL} target="_blank" rel="noopener noreferrer">{t.license.mit}</a>
       </div>
     </div>
   </section>
@@ -285,102 +200,6 @@ const agentLockups = [
 <script>
   import { detectPlatform, isDesktopPlatform, type Platform } from "../../lib/platform";
   import { fetchLatestRelease, findAssetForTarget, type DownloadTargetId } from "../../lib/releases";
-
-  const guide = document.querySelector<HTMLElement>("[data-feature-guide]");
-  if (guide) {
-    const filter = guide.querySelector<HTMLInputElement>("[data-feature-filter]");
-    const rows = [...guide.querySelectorAll<HTMLDetailsElement>("[data-feature-row]")];
-    const empty = guide.querySelector<HTMLElement>("[data-feature-empty]");
-    filter?.addEventListener("input", () => {
-      const query = (filter.value ?? "").toLowerCase().trim();
-      let visible = 0;
-      for (const row of rows) {
-        const match = !query || row.textContent?.toLowerCase().includes(query);
-        row.hidden = !match;
-        if (match) visible += 1;
-      }
-      if (empty) empty.hidden = visible !== 0;
-    });
-    guide.addEventListener("keydown", (event) => {
-      if (event.isComposing) return;
-      const visible = rows.filter((row) => !row.hidden);
-      if (!visible.length) return;
-      const target = event.target;
-      const inFilter = target === filter;
-      const summary = target instanceof Element ? target.closest("summary") : null;
-      if (inFilter) {
-        if (event.key === "ArrowDown") {
-          event.preventDefault();
-          visible[0]?.querySelector("summary")?.focus();
-        } else if (event.key === "ArrowUp") {
-          event.preventDefault();
-          visible[visible.length - 1]?.querySelector("summary")?.focus();
-        } else if (event.key === "Enter") {
-          event.preventDefault();
-          const first = visible[0];
-          if (first) first.open = !first.open;
-        }
-        return;
-      }
-      if (summary && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-        event.preventDefault();
-        const currentIndex = visible.findIndex((row) => row.contains(summary));
-        if (currentIndex === -1) return;
-        const next =
-          event.key === "ArrowDown"
-            ? (currentIndex + 1) % visible.length
-            : (currentIndex - 1 + visible.length) % visible.length;
-        visible[next]?.querySelector("summary")?.focus();
-      }
-    });
-  }
-
-  const measureRoot = document.querySelector<HTMLElement>("[data-measure-console]");
-  const measureDataNode = document.querySelector<HTMLElement>("[data-measurement-data]");
-  if (measureRoot && measureDataNode?.textContent) {
-    const cases = JSON.parse(measureDataNode.textContent) as Array<Record<string, string>>;
-    let pillar = "scan";
-    let provider = "claude";
-    const write = () => {
-      const item = cases.find((entry) => entry.pillar === pillar && entry.provider === provider) ?? cases[0];
-      if (!item) return;
-      for (const key of ["before", "after", "result", "method", "caveat"]) {
-        const out = measureRoot.querySelector(`[data-out-${key}]`);
-        if (out) out.textContent = item[key] ?? "";
-      }
-      measureRoot.querySelectorAll("[data-pillar]").forEach((button) => {
-        const on = button.getAttribute("data-pillar") === pillar;
-        button.classList.toggle("is-on", on);
-        button.setAttribute("aria-pressed", String(on));
-      });
-      measureRoot.querySelectorAll("[data-provider]").forEach((button) => {
-        const on = button.getAttribute("data-provider") === provider;
-        button.classList.toggle("is-on", on);
-        button.setAttribute("aria-pressed", String(on));
-      });
-    };
-    measureRoot.addEventListener("click", (event) => {
-      const target = event.target instanceof Element ? event.target.closest("button") : null;
-      if (!target) return;
-      pillar = target.getAttribute("data-pillar") ?? pillar;
-      provider = target.getAttribute("data-provider") ?? provider;
-      write();
-    });
-    write();
-  }
-
-  const copyButton = document.querySelector<HTMLButtonElement>("[data-copy-commands]");
-  copyButton?.addEventListener("click", async () => {
-    const text = [...document.querySelectorAll("[data-install-terminal] .terminal-line code")].map((node) => node.textContent).join("\n");
-    try {
-      await navigator.clipboard.writeText(text);
-      copyButton.textContent = copyButton.dataset.copiedLabel ?? copyButton.textContent;
-      window.setTimeout(() => { copyButton.textContent = copyButton.dataset.copyLabel ?? copyButton.textContent; }, 1400);
-    } catch {
-      copyButton.textContent = copyButton.dataset.failedLabel ?? copyButton.textContent;
-      window.setTimeout(() => { copyButton.textContent = copyButton.dataset.copyLabel ?? copyButton.textContent; }, 1800);
-    }
-  });
 
   interface NavigatorUadata {
     readonly platform?: string; readonly architecture?: string; readonly bitness?: string; readonly mobile?: boolean;
@@ -425,6 +244,7 @@ const agentLockups = [
           if (!targetId) continue;
           const asset = findAssetForTarget(release.assets ?? [], targetId);
           if (asset) {
+            row.hidden = false;
             row.href = asset.browser_download_url;
             row.classList.add("is-direct");
             if (status) status.textContent = data.statusDirect ?? "Direct asset";
@@ -460,12 +280,6 @@ const agentLockups = [
 </script>
 
 <style>
-  .container {
-    width: min(1220px, 100%);
-    margin: 0 auto;
-    padding: 0 clamp(20px, 5.5vw, 66px);
-  }
-
   /* ---------------------------------------------------------------- hero */
   .hero {
     position: relative;
@@ -627,7 +441,7 @@ const agentLockups = [
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 14px clamp(28px, 5vw, 64px);
+    gap: 14px clamp(22px, 2.1vw, 27px);
     width: min(1220px, 100%);
     margin: 0 auto;
     padding: 0 clamp(20px, 5.5vw, 66px);
@@ -636,459 +450,72 @@ const agentLockups = [
   .provider-lockup {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     color: #b8c2d8;
-    font-size: 17px;
+    font-size: 15.5px;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
 
-  .provider-lockup img,
-  .provider-lockup svg {
-    width: 24px;
-    height: 24px;
+  .provider-lockup img {
+    width: 22px;
+    height: 22px;
     object-fit: contain;
     filter: grayscale(0.35) brightness(1.06);
     opacity: 0.88;
   }
 
-  /* ------------------------------------------------------------ sections */
-  .section {
-    padding: clamp(80px, 10vw, 140px) 0;
-    background: #090e1b;
-  }
-
-  .section-head {
-    max-width: 720px;
-    margin-bottom: clamp(30px, 4.5vw, 52px);
-  }
-
-  .section-head h2,
-  .license-inner h2 {
-    font-size: clamp(2.1rem, 4.2vw, 3.6rem);
-    line-height: 1.05;
-    letter-spacing: -0.048em;
-    font-weight: 700;
-  }
-
-  .section-head p {
-    max-width: 62ch;
-    margin-top: 16px;
-    color: var(--fg-secondary);
-    font-size: 16.5px;
-    line-height: 1.62;
-  }
-
-  h2:lang(ko), h3:lang(ko), .feature-name:lang(ko) {
-    word-break: keep-all;
-    line-break: strict;
-    overflow-wrap: normal;
-  }
-
-  /* ------------------------------------------------------------ features */
-  .feature-guide input {
-    width: 100%;
-    height: 58px;
-    padding: 0 20px;
-    border: 1px solid rgba(169, 185, 225, 0.16);
-    border-radius: 12px;
-    background: #0d1322;
-    color: var(--fg);
-    font: inherit;
-    font-size: 16px;
-    outline: none;
-    transition: border-color 0.18s ease;
-  }
-
-  .feature-guide input:focus {
-    border-color: var(--cobalt-highlight);
-  }
-
-  .feature-rows {
-    margin-top: 20px;
-    display: grid;
-    gap: 6px;
-  }
-
-  .feature-row[hidden] {
-    display: none;
-  }
-
-  .feature-row summary {
-    display: flex;
-    align-items: baseline;
-    gap: 18px;
-    padding: 20px 6px;
-    cursor: pointer;
-    list-style: none;
-    transition: color 0.18s ease;
-  }
-
-  .feature-row summary .feature-detail {
-    margin-left: auto;
-  }
-
-  .feature-toggle {
-    flex: none;
-    align-self: center;
-    position: relative;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: rgba(169, 185, 225, 0.1);
-  }
-
-  .feature-toggle::before,
-  .feature-toggle::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 10px;
-    height: 1.6px;
-    background: var(--fg-secondary);
-    transform: translate(-50%, -50%);
-    transition: transform 0.2s ease;
-  }
-
-  .feature-toggle::after {
-    transform: translate(-50%, -50%) rotate(90deg);
-  }
-
-  .feature-row[open] .feature-toggle::after {
-    transform: translate(-50%, -50%) rotate(0deg);
-  }
-
-  .feature-row summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .feature-row summary:hover .feature-name {
-    color: var(--cobalt-highlight);
-  }
-
-  .feature-name {
-    font-size: clamp(1.35rem, 2.4vw, 2rem);
-    font-weight: 650;
-    letter-spacing: -0.04em;
-    line-height: 1.2;
-    transition: color 0.18s ease;
-  }
-
-  .feature-row[open] summary .feature-name {
-    color: var(--cobalt-highlight);
-  }
-
-  .feature-detail {
-    flex: none;
-    color: var(--fg-dim);
-    font-size: 13px;
-    text-align: right;
-  }
-
-  .feature-body {
-    max-width: 62ch;
-    padding: 0 6px 22px;
-    color: var(--fg-secondary);
-    font-size: 16px;
-    line-height: 1.62;
-  }
-
-  .feature-empty {
-    padding: 22px 6px;
-    color: var(--fg-dim);
-    font-size: 14px;
-  }
-
-  /* ------------------------------------------------------------------ how */
-  .how-section {
-    padding-top: clamp(40px, 6vw, 80px);
-    background: #0a1120;
-  }
-
-  /* ----------------------------------------------------------- performance */
-  .performance-section {
-    background: #090e1b;
-  }
-
-  .pillar-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-  }
-
-  .pillar {
-    padding: 20px;
-    border-radius: 14px;
-    background: #101728;
-  }
-
-  .pillar strong {
-    display: block;
-    font-size: clamp(1.6rem, 2.4vw, 2.3rem);
-    font-weight: 650;
-    letter-spacing: -0.04em;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .pillar span {
-    display: block;
-    margin-top: 10px;
-    font-size: 14px;
-    font-weight: 600;
-  }
-
-  .pillar p {
-    margin-top: 7px;
-    color: var(--fg-dim);
-    font-size: 13px;
-    line-height: 1.55;
-  }
-
-  .benchmark-field {
-    margin-top: 44px;
-    padding: clamp(18px, 2.6vw, 30px);
-    border-radius: 16px;
-    background: #0d1322;
-  }
-
-  .benchmark-headline strong {
-    font-size: clamp(2.2rem, 4.5vw, 3.8rem);
-    font-weight: 600;
-    letter-spacing: -0.06em;
-  }
-
-  .benchmark-headline span {
-    display: block;
-    margin-top: 8px;
-    font-size: 15px;
-    font-weight: 600;
-  }
-
-  .benchmark-headline p {
-    margin-top: 6px;
-    color: var(--fg-dim);
-    font-size: 13px;
-  }
-
-  .benchmark-bars {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    height: 300px;
-    margin-top: 30px;
-  }
-
-  .bench-pair {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    min-width: 0;
-    padding-left: 4px;
-  }
-
-  .bench-pair h3 {
-    margin: 0 0 12px;
-    color: #dce4f2;
-    font-size: 13px;
-    font-weight: 650;
-    white-space: nowrap;
-  }
-
-  .bench-pair-track {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 7px;
-    min-height: 0;
-  }
-
-  .bench-item {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .bench-bar-space {
-    display: flex;
-    align-items: flex-end;
-    min-height: 0;
-  }
-
-  .bench-bar {
-    width: 100%;
-    height: var(--size);
-    min-height: 1px;
-    border-radius: 3px 3px 0 0;
-    background: #2c3550;
-  }
-
-  .bench-bar.is-after {
-    background: var(--cobalt-bright);
-  }
-
-  .bench-readout {
-    display: grid;
-    gap: 2px;
-    min-height: 42px;
-    padding-top: 8px;
-  }
-
-  .bench-readout strong {
-    font-size: 13px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    color: #e4eaf4;
-    white-space: nowrap;
-  }
-
-  .bench-readout span {
-    color: #97a1b4;
-    font-size: 13px;
-  }
-
-  .benchmark-notes-details {
-    margin-top: 18px;
-  }
-
-  .benchmark-notes-details summary {
-    cursor: pointer;
-    color: var(--fg-secondary);
-    font-size: 13px;
-    padding: 12px 0;
-  }
-
-  .benchmark-notes {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 28px;
-    margin-top: 12px;
-    color: var(--fg-dim);
-    font-size: 13px;
-    line-height: 1.65;
-  }
-
-  .benchmark-notes nav {
-    display: flex;
-    gap: 16px;
-    align-items: start;
-    white-space: nowrap;
-  }
-
-  .benchmark-notes a {
-    color: #dce4f2;
-    text-decoration: underline;
-    text-underline-offset: 4px;
-  }
-
-  .measure-console {
-    display: grid;
-    grid-template-columns: 1.55fr 0.75fr;
-    margin-top: 14px;
-    border-radius: 16px;
-    background: #101728;
-    overflow: hidden;
-  }
-
-  .measure-output {
-    padding: clamp(18px, 3vw, 34px);
-  }
-
-  .measure-output small,
-  .measure-controls small {
-    display: block;
-    margin: 0 0 10px;
-    color: #97a1b4;
-    font-size: 13px;
-  }
-
-  .measure-output dl {
-    display: grid;
-    gap: 1px;
-    background: rgba(169, 185, 225, 0.1);
-  }
-
-  .measure-output dl div {
-    display: grid;
-    grid-template-columns: 150px 1fr;
-    gap: 18px;
-    padding: 14px;
-    background: #0a0f1d;
-  }
-
-  .measure-output dt {
-    color: #97a1b4;
-    font-size: 13px;
-  }
-
-  .measure-output dd {
-    margin: 0;
-    color: #edf2fb;
-    font-variant-numeric: tabular-nums;
-    font-size: 14px;
-    line-height: 1.5;
-  }
-
-  .measure-controls {
-    display: grid;
-    align-content: start;
-    padding: 22px;
-    background: rgba(255, 255, 255, 0.02);
-  }
-
-  .measure-controls button {
-    min-height: 44px;
-    margin-bottom: 6px;
-    border: 0;
-    border-radius: 9px;
-    background: rgba(169, 185, 225, 0.1);
-    color: #dbe1ec;
-    text-align: left;
-    padding: 0 12px;
-    cursor: pointer;
-  }
-
-  .measure-controls button.is-on {
-    background: var(--cobalt);
-    color: #fff;
-  }
-
-  .measure-controls small {
-    margin-top: 18px;
-  }
-
-  .measure-controls small:first-child {
-    margin-top: 0;
-  }
-
   /* -------------------------------------------------------------- install */
-  .install-section {
-    background: #0a1120;
-  }
-
   .install-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    gap: clamp(26px, 4vw, 54px);
-    align-items: start;
+    --gap: clamp(16px, 2vw, 24px);
+    --pad: clamp(20px, 2.8vw, 30px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--gap);
   }
 
-  .release-checker {
-    padding: clamp(20px, 2.8vw, 30px);
+  .install-card {
+    min-width: 0;
+    padding: var(--pad);
     border-radius: 16px;
     background: #101728;
   }
 
-  .release-checker h3 {
+  .install-source {
+    display: grid;
+    grid-template-columns: inherit;
+    grid-column: 1 / -1;
+    gap: 20px calc(var(--gap) + 2 * var(--pad));
+    align-items: center;
+  }
+
+  .install-terminals {
+    display: grid;
+    gap: 8px;
+    margin: 18px 0 10px;
+  }
+
+  .install-card code {
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(169, 185, 225, 0.12);
+    color: #dfe6f4;
+    font-family: var(--font-mono);
+    font-size: 0.93em;
+    white-space: nowrap;
+  }
+
+  .install-card h3 {
     font-size: clamp(1.4rem, 2.2vw, 1.9rem);
     letter-spacing: -0.035em;
   }
 
-  .release-checker > p {
+  .install-card p {
     margin-top: 10px;
     color: var(--fg-secondary);
     font-size: 14px;
     line-height: 1.6;
+    text-wrap: pretty;
   }
 
   .release-primary {
@@ -1096,9 +523,8 @@ const agentLockups = [
     min-height: 48px;
   }
 
-  .release-note {
+  .install-card .release-note {
     min-height: 2.6em;
-    margin-top: 10px;
     color: var(--fg-dim);
     font-size: 13px;
     line-height: 1.5;
@@ -1111,8 +537,8 @@ const agentLockups = [
 
   .platform-row {
     display: grid;
-    grid-template-columns: 88px 1fr auto;
-    gap: 3px 12px;
+    grid-template-columns: 76px 1fr auto auto;
+    gap: 3px 14px;
     align-items: baseline;
     padding: 11px 8px;
     border-radius: 6px;
@@ -1121,8 +547,8 @@ const agentLockups = [
     transition: background 0.15s ease;
   }
 
-  .platform-row em {
-    grid-column: 1 / -1;
+  .platform-row[hidden] {
+    display: none;
   }
 
   .platform-row:hover {
@@ -1143,66 +569,22 @@ const agentLockups = [
     color: #9db8ff;
   }
 
-  .terminal {
-    min-width: 0;
-    border-radius: 14px;
-    background: #060a14;
-    padding: 16px;
+  .release-checker .text-link {
+    margin-top: 4px;
+    padding: 0 8px;
   }
 
-  .terminal-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 12px;
-  }
-
-  .terminal-head small {
-    color: #97a1b4;
-    font-size: 13px;
-  }
-
-  .terminal-head button {
-    min-height: 44px;
-    padding: 6px 11px;
-    border: 0;
-    border-radius: 8px;
-    background: #182743;
-    color: #fff;
-    font-size: 13px;
-    cursor: pointer;
-    transition: background 0.18s ease;
-  }
-
-  .terminal-head button:hover {
-    background: #20325a;
-  }
-
-  .terminal-line {
-    display: flex;
-    align-items: baseline;
+  .release-facts {
+    display: grid;
     gap: 10px;
-    margin-top: 7px;
-    color: #dbe3ef;
-    font-family: var(--font-mono);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-
-  .terminal-line code {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .terminal-line span {
-    color: var(--cobalt-highlight);
-  }
-
-  .install-note {
     margin-top: 14px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    list-style: none;
     color: var(--fg-secondary);
     font-size: 14px;
     line-height: 1.6;
+    text-wrap: pretty;
   }
 
   .install-links {
@@ -1232,12 +614,20 @@ const agentLockups = [
   }
 
   /* -------------------------------------------------------------- license */
-  .license-section {
-    background: #090e1b;
-  }
-
   .license-inner {
     max-width: 760px;
+  }
+
+  .license-inner h2 {
+    font-size: clamp(2.1rem, 4.2vw, 3.6rem);
+    line-height: 1.08;
+    letter-spacing: -0.048em;
+    font-weight: 700;
+  }
+
+  .license-inner h2:lang(ja),
+  .license-inner h2:lang(zh) {
+    letter-spacing: -0.02em;
   }
 
   .license-inner p {
@@ -1264,22 +654,8 @@ const agentLockups = [
 
   /* ------------------------------------------------------------- responsive */
   @media (max-width: 880px) {
-    .install-grid,
-    .measure-console {
-      grid-template-columns: 1fr;
-    }
-
-    .pillar-grid {
-      grid-template-columns: 1fr 1fr;
-    }
-
-    .benchmark-bars {
-      grid-template-columns: repeat(2, 1fr);
-      height: auto;
-    }
-
-    .bench-pair {
-      min-height: 240px;
+    .install-grid {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
@@ -1308,6 +684,7 @@ const agentLockups = [
 
     .hero-actions {
       width: 100%;
+      gap: 8px;
     }
 
     .btn-hero {
@@ -1317,50 +694,18 @@ const agentLockups = [
       font-size: 14px;
     }
 
-    .pillar-grid {
-      grid-template-columns: 1fr;
+    .hero-actions .btn-hero {
+      padding-inline: 8px;
+      gap: 6px;
     }
 
     .provider-lockup {
       font-size: 15px;
     }
 
-    .feature-toggle {
-      margin-left: auto;
-    }
-
-    .hero-actions {
-      gap: 8px;
-    }
-
-    .hero-actions .btn-hero {
-      padding-inline: 8px;
-      gap: 6px;
-    }
-
-    .provider-lockup img,
-    .provider-lockup svg {
+    .provider-lockup img {
       width: 20px;
       height: 20px;
-    }
-
-    .feature-detail {
-      display: none;
-    }
-
-    .measure-output dl div {
-      grid-template-columns: 1fr;
-      gap: 4px;
-    }
-
-    .benchmark-notes {
-      grid-template-columns: 1fr;
-    }
-
-    .benchmark-notes nav {
-      flex-direction: column;
-      gap: 8px;
-      white-space: normal;
     }
   }
 

@@ -7,106 +7,158 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
-  <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
+  <a href="./LICENSE"><img alt="라이선스: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
+  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
+  <img alt="핵심: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-**Stego는 Claude Code, Codex, Gemini CLI를 한곳에서 쓰는 로컬 작업 공간입니다.** Code에서 직접 코딩하거나 봇에게 작업을 맡길 수 있습니다. 계정 풀을 설정하면 한도에 도달해도 사용 가능한 다른 계정으로 대화를 이어갑니다.
+**Stego는 Claude Code, Codex, Antigravity, Grok Build, OpenCode 같은 코딩 에이전트를 내 컴퓨터에서 한곳에 모아 쓰는 작업 공간입니다.** 에이전트와 직접 코딩하거나, 봇 팀에게 일을 맡기세요. 한 계정의 사용량이 다 차면 다른 계정이 하던 일을 이어받습니다.
 
-## 봇 작업공간
+[홈페이지](https://kimdaehyun00.github.io/stego/ko/) · [다운로드](https://github.com/KimDaeHyun00/stego/releases/latest) · [사용 안내서(영어)](./docs/user/README.md) · [v0.3 이후 달라진 점](#v03-이후-달라진-점)
 
-"필터를 닫으면 왜 검색창에서 커서가 사라질까?" 봇에게 물어본 뒤 그 질문을 작업으로 보내세요. 실행 전에 계획을 수정하고, 모바일 화면 확인도 대기열에 넣을 수 있습니다.
+![마스터 하나, 캡틴 셋, 그 아래 봇들이 저마다 다른 AI로 일하는 조직도](./apps/marketing/public/bots/ko/chart.webp)
 
-_실제 Stego 화면이며 대화와 테스트 결과는 예시입니다. [Stego v0.3.0 릴리스 노트](https://github.com/KimDaeHyun00/stego/releases/tag/v0.3.0)_
+_Stego v0.19.0의 실제 화면입니다. 프로젝트와 대화, 시험 결과는 예시입니다._
 
-![검색창 포커스를 복구하는 세 단계 계획과 승인 버튼](./apps/marketing/public/bots/ko/plan.webp)
+> Stego는 MIT 라이선스로 공개된 T3 Code에서 갈라져 나와 커뮤니티가 관리하는 독립 프로젝트입니다. T3 Tools, Inc.와 제휴하지 않았고 보증도 받지 않습니다. [NOTICE.md](./NOTICE.md)와 [TRADEMARK.md](./TRADEMARK.md)를 참고하세요.
 
-**펠트 캐릭터 21종** 중에서 봇의 얼굴을 골라 보세요. 봇마다 대화와 작업 대기열이 따로 있습니다. 끝난 작업을 펼치면 변경 내용과 검증 결과를 다시 볼 수 있습니다.
+## 할 수 있는 일
 
-<a href="./apps/marketing/public/bots/ko/characters.webp"><img src="./apps/marketing/public/bots/ko/characters.webp" width="49%" alt="걷는 공룡 미리보기와 21종의 캐릭터 선택 화면" /></a> <a href="./apps/marketing/public/bots/ko/results.webp"><img src="./apps/marketing/public/bots/ko/results.webp" width="49%" alt="네모가 보고한 키보드와 모바일 테스트 결과" /></a>
+### 사용량이 다 차도 멈추지 않습니다
 
-[봇 모드 둘러보기](https://kimdaehyun00.github.io/stego/ko/#bots) · [대화](./apps/marketing/public/bots/ko/chat.webp) · [작업 대기열](./apps/marketing/public/bots/ko/queue.webp) · [작업 기록](./apps/marketing/public/bots/ko/history.webp)
+스레드나 봇의 작업이 사용량 한도에 닿으면, 따로 설정하지 않아도 이어서 일합니다. 같은 모델을 쓸 수 있는 다른 계정을 먼저 찾고, 없으면 미리 정해 둔 대체 모델, 그다음에 다른 모델과 다른 AI를 찾습니다.
 
-Stego는 MIT 라이선스의 T3 Code 코드베이스에서 출발한, 커뮤니티가 유지하는 독립 포크입니다. 쿼터 인식 오케스트레이션, Rust 네이티브 핫패스, 빠른 멀티서피스 컨트롤 플레인에 집중합니다.
+- 다른 AI로 넘어가면 그 AI가 지금까지의 대화를 글로 읽습니다. 어디서 어디로 왜 옮겼는지 스레드에 한 줄로 남습니다.
+- 모든 계정이 찼으면 스레드는 가장 먼저 풀리는 때에 이어 갑니다. 봇의 작업은 거기서 끝나고, 언제 풀리는지 알려 줍니다.
+- 쓴 만큼 요금이 나가는 계정은 스스로 고르지 않습니다.
+- 끄려면 **설정 → 스레드 → 사용량 한도**로 가세요. 순서를 직접 정하려면 [계정 풀과 자동 전환 체인](#계정-풀과-자동-전환-체인)을 만드세요.
 
-> Stego는 비공식 포크이며 T3 Tools, Inc.와 제휴하거나 그 승인을 받지 않았습니다. [NOTICE.md](./NOTICE.md)와 [TRADEMARK.md](./TRADEMARK.md)를 참고하세요.
+### 대화 하나로 팀 전체를 이끕니다
 
-## Stego의 차별점
+- **마스터 하나, 프로젝트마다 캡틴 하나.** 마스터에게 할 일을 말하면 그 프로젝트의 캡틴이 받아서 아래 봇에게 나눠 줍니다. 봇마다 다른 AI를 쓸 수 있고, 조직도에서 카드를 끌어 자리를 바꿉니다.
+- **실시간 스웜.** 캡틴에게 `/stgswarm`과 목표를 보내면 한 팀이 같은 폴더에서 함께 일합니다. 한꺼번에 최대 16명까지 일하고, 서로 게시판에서 묻고 답합니다. 누가 누구와 이야기하는지 보고, 아무에게나 말을 걸고, 잠시 멈출 수 있습니다.
+- **기억하고, 자기 말투로 말하는 봇.** 봇이 기억하거나 배우려는 것은 승인해야 저장되고, 나중에 되돌릴 수 있습니다. 소식은 자기 말투로 전해 줍니다. 펠트 캐릭터 21종 중에 고를 수 있습니다.
 
-### 단순 순환이 아니라 페일오버하는 멀티계정 풀
+<a href="./apps/marketing/public/bots/ko/chat.webp"><img src="./apps/marketing/public/bots/ko/chat.webp" width="49%" alt="할인권 버그를 고쳤다고 알리는 마스터, 승인을 기다리는 계획, 일하는 중인 스웜" /></a> <a href="./apps/marketing/public/bots/ko/swarm.webp"><img src="./apps/marketing/public/bots/ko/swarm.webp" width="49%" alt="누가 일하고 누가 기다리며 누구와 이야기하는지 보여 주는 스웜 그래프" /></a>
 
-- **원클릭 풀 생성.** 설정에서 같은 제공자 드라이버의 계정이 두 개 이상 발견되면 그 계정들로 풀을 한 번에 만들 수 있습니다. 풀은 하나의 드라이버에 속한 여러 계정을 묶으며, Claude Code, Codex, ACP를 통한 Gemini CLI 및 기타 구성된 제공자 인스턴스 형태를 지원합니다.
-- **스레드 고정 친화성.** 계정이 사용 가능한 동안에는 활성 스레드를 같은 계정에 유지해, 메시지마다 무작위로 순환하는 대신 제공자 측 프롬프트 캐시 지역성을 보존합니다.
-- **쿼터 인식 자동 페일오버.** 사용량 윈도우, 쿼터 쿨다운, 레이트 리밋 쿨다운, 오류 백오프, 계정 우선순위가 결정론적 선택 정책(`leastUsed`, `earliestReset`, `roundRobin`, `priority`)에 반영됩니다. 활성 계정이 쿼터 벽에 부딪히면 풀이 다른 구성원을 자동으로 선택할 수 있습니다.
-- **이동 후에도 컨텍스트 유지.** 호환되는 같은 드라이버 이동은 재시작 후 재개할 수 있고, 그렇지 않으면 Stego가 보이는 스레드 히스토리에서 전체 컨텍스트 핸드오프를 만듭니다. 제공자를 넘나드는 이동은 항상 이 핸드오프 형태를 사용하며 토큰을 소비할 수 있습니다.
+### 무엇을 했는지, 확인은 했는지 보입니다
 
-### 크로스 제공자 페일오버 체인
+- **작업 순서표.** 어떤 AI든 같은 순서로 일합니다. 작은 일은 바로 하고, 보통 일은 목표와 할 일을 정해서 한 뒤 확인하고, 큰 일은 연결해 둔 다른 AI가 있으면 한 번 더 봅니다. 코드를 고친 뒤 아무것도 돌려 보지 않고 끝내면 Stego가 한 번만 되돌려 보냅니다. 처음부터 켜져 있고, **설정 → 실험 기능**에서 끌 수 있습니다. 지금까지 확인한 것은 이렇습니다. 연습 프로젝트에서 170번 비교했을 때 작은 일이 눈에 띄게 느려지지 않았습니다. 결과가 더 좋아진다는 증거는 아직 없습니다.
+- **작업 기록.** 부탁한 일과 진행 상태, 결과가 체크리스트 하나에 모입니다. 보낸 링크도 왜 보냈는지와 함께 남습니다.
+- **작업 규칙.** "앞으로는 항상 시험부터 써 줘"라고 말하면, 앞으로도 그렇게 할지 카드가 묻습니다. 일을 시작하기 전에 얼마나 물어볼지도 고를 수 있습니다.
 
-- 풀이나 개별 제공자 계정을 순서대로 연결할 수 있습니다. 예를 들면 **Claude 풀 → Codex 풀 → Gemini를 지원하는 ACP 계정**입니다.
-- 스레드는 첫 번째 홉에서 시작하면 체인에 옵트인합니다. 이후 홉은 현재 경로가 소진된 뒤에만 시도합니다.
-- 체인 커서는 앞으로만 이동하고, 반복되는 대상과 루프는 건너뜁니다. 페일오버는 조용한 제공자 교체가 아니라 스레드 타임라인에 명시적으로 표시됩니다.
+<a href="./apps/marketing/public/bots/ko/code.webp"><img src="./apps/marketing/public/bots/ko/code.webp" width="49%" alt="다섯 단계 중 셋을 끝낸 작업 목록이 옆에 보이는 코딩 대화" /></a> <a href="./apps/marketing/public/bots/ko/record.webp"><img src="./apps/marketing/public/bots/ko/record.webp" width="49%" alt="지금 하는 일과 끝난 일, 자세히 펼친 항목 하나가 보이는 작업 기록" /></a>
 
-### 측정값이 있는 Rust 네이티브 코어
+### 메시지 하나로 더 많은 일을 합니다
 
-`stego-poold`는 결정론적 풀 선택, 쿨다운 및 친화성 상태, 고성능 트랜스크립트 스캐닝을 담당하는 Rust 사이드카 데몬입니다. Node 컨트롤 플레인이 내구 상태를 소유하고 데몬 상태를 복원하며, Rust가 핫패스를 처리합니다.
+- **여러 AI에 나눠 맡기기.** "안티그래비티는 README 오타를 찾고, 클로드는 Opus로 테스트 목록을 정리해 줘." 각 일은 정확히 그 AI가 하고, 답은 하나로 모입니다.
+- **그림과 영상.** 페이지에 필요한 그림은 Codex에 로그인한 ChatGPT 계정이 그립니다. 그 요금제의 사용량을 쓰고 따로 결제되지 않습니다. 소리 없는 짧은 영상은 내 컴퓨터에서 바로 만듭니다.
+- **Stego 명령어.** `/stgswarm`, `/stgplan`, `/stgreview`, `/stggrill-me`를 각 AI의 원래 명령어와 나란히 씁니다.
+- **대화 옆에서 여는 파일과 링크.** 그림, PDF, 웹 페이지가 대화 옆 패널에서 열립니다.
 
-M1 scan-cache 푸시다운이 적용된 사용량/트랜스크립트 스캔 경로를 엔드투엔드로 측정했습니다(제공자 형태의 합성 코퍼스 각각 약 52 MiB, 워밍업 후 3회 측정의 중앙값, i7-13700 기반 Windows 머신):
+자세한 내용은 [사용 안내서(영어)](./docs/user/README.md)에 있습니다: [봇](./docs/user/bots.md), [실시간 스웜](./docs/user/live-swarms.md), [사용량 한도](./docs/user/usage.md#when-an-account-is-used-up), [작업 기록](./docs/user/work-record.md), [작업 규칙](./docs/user/work-rules.md).
 
-- **Claude 사용량 스캔:** TypeScript 기준선 142.8 ms → scan-cache 경로 25.1 ms, 엔드투엔드 기준 **5.68배 빠름**.
-- **Codex 사용량 스캔:** TypeScript 기준선 182.0 ms → scan-cache 경로 31.3 ms, 엔드투엔드 기준 **5.82배 빠름**.
-- compact scan-cache row를 사용해 와이어 페이로드가 이전 full-object 데몬 응답보다 **82–90% 감소**했으며, 결과는 TypeScript 결과와 바이트 단위로 정확히 일치합니다.
-- 스캔 엔진만 따로 측정한 마이크로벤치마크에서는 Claude 병렬 스캔이 최대 **11.31배**, Codex가 **11.11배** 빨랐고, 최대 RSS는 Claude에서 **7.16배**, Codex에서 **8.21배** 더 낮았습니다. 이는 위의 엔드투엔드 측정보다 범위가 좁은 보조 수치입니다.
+## 얼마나 빠른가
 
-이 수치는 한 머신에서 합성 제공자 코퍼스로 측정한 값이며 플랫폼 전반의 보증이 아닙니다. 방법론, 원본 데이터, 주의 사항은 [crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md)에 있습니다.
+Windows 11 PC 한 대(Intel i7-13700)에서 고치기 전과 후를 잰 중앙값입니다. 만들어 낸 대화와 저장소 사본으로 쟀습니다. 링크를 누르면 재는 방법, 빨라지지 않은 경우, 한계를 볼 수 있습니다. 다른 컴퓨터에서는 값이 다릅니다.
 
-### 멀티서피스 및 원격 지원
+| 시간이 걸리는 일                                                |     전 |         후 | 버전                                                      |
+| --------------------------------------------------------------- | -----: | ---------: | --------------------------------------------------------- |
+| 파일 링크가 많은 100KB 답변이 길어질 때, 글이 한 번 늘 때마다   | 121 ms | **5.4 ms** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/67)  |
+| 긴 대화를 누르고 글이 보일 때까지                               | 209 ms | **147 ms** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/72)  |
+| 느린 로컬 도구 서버 8개를 쓰는 Claude 대화를 이어 갈 때         |  6.6초 |  **2.5초** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/65)  |
+| 40 ms 떨어진 다른 기기의 브라우저에서 처음 열 때                |  1.5초 |  **0.6초** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/85)  |
+| 3,000번 주고받은 대화에서 답변이 끝날 때마다 하는 읽기          | 276 ms |  **13 ms** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/112) |
+| 에이전트가 3,000번 주고받은 대화에 글을 보내기 전에 하는 확인   | 524 ms | **7.3 ms** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/113) |
+| 1,000번 주고받은 대화를 다른 계정에 넘기려고 읽을 때            |  1.1초 |  **0.6초** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/118) |
+| 답변 뒤에 남기는 저장 지점, 손대지 않은 저장소가 3개인 프로젝트 |  1.6초 |  **0.7초** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/90)  |
+| 같은 일, Git 묶음 파일이 625개 쌓인 저장소                      |  4.5초 |  **2.6초** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/89)  |
+| 파일이 35,816개인 저장소에서 바뀐 파일과 줄 수 읽기             |  1.3초 |  **0.7초** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/92)  |
+| 이미 아는 저장소 8개를 다시 확인할 때 (Git 프로그램 24개 → 0개) | 607 ms | **2.8 ms** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/107) |
+| Rust: 사용량 화면에 쓸 Claude 기록 52MiB 읽기                   | 143 ms |  **25 ms** | [측정 결과](./crates/transcript-scan/RESULTS.md)          |
+| Rust: 같은 일, Codex 기록                                       | 182 ms |  **31 ms** | [측정 결과](./crates/transcript-scan/RESULTS.md)          |
+| Rust: 터미널 출력이 보일 때까지                                 | 399 ms |  **91 ms** | [측정 결과](./crates/provcore/RESULTS.md)                 |
 
-- 클라이언트가 공유하는 타입 안전 계약을 기반으로 한 로컬 우선 WebSocket 컨트롤 플레인
-- 웹 클라이언트, 업스트림에서 계승한 Electron 데스크톱 호환 레이어, React Native/Nitro 모바일 클라이언트
-- 다른 기기에서 워크스테이션을 제어할 수 있는 원격 지원 아키텍처
-- `apps/desktop-tauri`에는 진행 중임을 명확히 표시한 경량 Tauri v2 셸 기반이 있으며, 프로덕션 요구사항도 문서화되어 있습니다
+Rust로 옮긴 부분은 무거운 답변을 처리할 때 메인 스레드의 CPU 사용도 64~79% 줄였습니다.
 
-### 명확한 경계
+## v0.3 이후 달라진 점
 
-Stego는 예비 제공자 계정을 만들거나 제공자의 쿼터 규칙을 우회하거나 계정 선택을 숨기지 않습니다. 풀 구성원은 사용자가 사용할 권한이 있는 제공자 인스턴스에 대한 명시적 사용자 설정입니다.
+| 버전                                                                                                                                    | 날짜          | 새로워진 것                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [v0.19.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.19.0)                                                                   | 2027-01-01    | 작업 순서표. 어떤 AI든 같은 순서로 일하고, 확인 없이 끝내면 한 번 되돌려 보냅니다. 긴 대화와 Git이 빨라졌습니다.                                 |
+| [v0.18.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.18.0)                                                                   | 2026-12-30    | 하나로 이어진 사이드바와 본문, 접었다 펴는 세부 정보 카드, 자기 말투로 보고하는 봇, 지금까지 가장 큰 속도 개선.                                  |
+| [v0.17.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.17.0)                                                                   | 2026-12-29    | 결과까지 보이는 체크리스트로 바뀐 작업 기록, 대화 옆 작업 목록, 링크마다 보낸 이유.                                                              |
+| [v0.16.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.16.0)                                                                   | 2026-12-29    | 작업 기록, 작업 규칙, 작업 전 질문, 짧은 영상, 불필요한 코드를 줄이는 [Ponytail](https://github.com/DietrichGebert/ponytail) 규칙.               |
+| [v0.15.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.15.0)                                                                   | 2026-12-27    | AI와 봇이 필요한 그림을 스스로 그립니다.                                                                                                         |
+| [v0.14.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.14.0)                                                                   | 2026-12-27    | 계정 풀이 없어도 사용량 한도에서 다른 계정이 이어받습니다. 유리처럼 비치는 사이드바, PC가 얼마나 바쁜지 보이는 한 줄.                            |
+| [v0.13.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.13.0)                                                                   | 2026-12-26    | 프로젝트 기억. 이전 작업의 결정과 실패가 새 대화로 이어집니다. 긴 대화의 메모리 사용이 줄었습니다.                                               |
+| [v0.12.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.12.0)                                                                   | 2026-12-26    | 마스터가 팀 전체를 카드 한 장으로 제안하고, 봇은 `SOUL.md`로 전문가가 됩니다. 한 메시지를 여러 AI에 나눠 맡깁니다. 명령어는 `/stg`로 시작합니다. |
+| [v0.11.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.11.0)                                                                   | 2026-12-24    | 모든 프로젝트를 이끄는 마스터 하나와 프로젝트별 캡틴. 프로젝트별 사이드바, 오른쪽 클릭 메뉴, 새 앱 아이콘.                                       |
+| [v0.10.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.10.0)                                                                   | 2026-12-24    | 게시판과 그래프가 있는 실시간 스웜. 입력창의 **+** 메뉴.                                                                                         |
+| [v0.7.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.7.0)~[v0.8.1](https://github.com/KimDaeHyun00/stego/releases/tag/v0.8.1) | 2026-12-23~24 | 새로 만든 봇 화면, 움직이는 상태 표시, 지평선 배경, 새 로딩 화면.                                                                                |
+| [v0.4.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.4.0)~[v0.6.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.6.0) | 2026-12-20~22 | 서로 일을 맡기는 봇, 루틴, 모든 AI 계정을 모은 화면, 제공자별로 정리한 모델 선택기.                                                              |
 
-## 아키텍처
+모든 버전은 [릴리스 목록](https://github.com/KimDaeHyun00/stego/releases)에 있습니다.
+
+## 계정 풀과 자동 전환 체인
+
+이것이 없어도 사용량 한도에서 다른 계정이 이어받습니다. 순서를 직접 정하고 싶을 때 만드세요.
+
+- **계정 풀.** 한 제공자의 여러 계정을 설정에서 클릭 한 번으로 묶습니다. 스레드는 쓰던 계정에 머물러 제공자의 프롬프트 캐시를 계속 쓰고, 그 계정이 다 찼을 때만 옮깁니다. 다음 계정을 고르는 방법은 `leastUsed`, `earliestReset`, `roundRobin`, `priority` 중에서 정합니다.
+- **자동 전환 체인.** 풀과 계정을 잇는 순서입니다. 예를 들면 **Claude 풀 → Codex 풀 → Antigravity**입니다. 앞의 것이 다 찼을 때만 다음으로 가고, 되풀이는 건너뛰며, 바뀔 때마다 스레드에 표시됩니다.
+- **함께 넘어가는 것.** 같은 제공자의 계정끼리는 하던 세션을 그대로 잇는 경우가 많습니다. 그렇지 않으면 다음 에이전트가 지금까지의 대화를 읽고, 그만큼 토큰을 씁니다.
+
+Stego는 계정을 대신 만들거나, 제공자의 사용량 규칙을 우회하거나, 어떤 계정을 쓰는지 숨기지 않습니다.
+
+## 구조
 
 ```mermaid
 flowchart LR
   Web["웹 클라이언트"] --> Server["Node 컨트롤 플레인 서버"]
   Desktop["데스크톱 셸<br/>현재 Electron · 개발 중 Tauri v2"] --> Server
   Mobile["모바일 클라이언트"] --> Server
-  Server --> Orchestrator["이벤트 소스드 오케스트레이터"]
+  Server --> Orchestrator["이벤트 소싱 오케스트레이터"]
+  Server --> Bots["마스터, 캡틴, 봇<br/>실시간 스웜"]
+  Bots --> Orchestrator
   Orchestrator --> Poold["stego-poold<br/>Rust 사이드카"]
-  Poold --> Selection["쿼터 인식 선택<br/>스레드 고정 + 쿨다운"]
-  Poold --> Scanner["병렬 트랜스크립트 스캐너"]
-  Orchestrator --> Chains["순서 있는 페일오버 체인<br/>전체 컨텍스트 핸드오프"]
-  Orchestrator --> Claude["Claude Code 인스턴스"]
-  Orchestrator --> Codex["Codex 인스턴스"]
-  Orchestrator --> Acp["ACP 에이전트<br/>Gemini CLI 포함"]
+  Poold --> Selection["사용량을 보고 계정 선택<br/>스레드 고정 + 쿨다운"]
+  Poold --> Scanner["병렬 대화 기록 스캐너"]
+  Orchestrator --> Chains["사용량 한도에서 이어받기<br/>계정 풀과 자동 전환 체인"]
+  Orchestrator --> Claude["Claude Code"]
+  Orchestrator --> Codex["Codex"]
+  Orchestrator --> Others["Antigravity · Grok Build · OpenCode<br/>Kiro · Pi · Muse Code · fx · ACP 에이전트"]
 ```
 
-TypeScript 서버는 제품 컨트롤 플레인으로 남아 프로바이더 감독, 영속성, 인증, 원격 접속, 클라이언트 동기화를 담당합니다. Rust는 소유권이 좁고 측정 가능한 지점에 도입됩니다. `packages/contracts`는 와이어 경계로 유지되어 웹, 데스크톱, 모바일, 미래 셸 구현이 프로토콜을 포크하지 않고 발전할 수 있습니다.
+제품의 중심은 TypeScript 서버입니다. 제공자 관리, 저장, 인증, 원격 접속, 클라이언트 동기화를 맡습니다. Rust는 맡은 일이 분명하고 효과를 잴 수 있는 곳에만 씁니다. `stego-poold`가 계정을 고르고 사용 기록을 읽습니다. `packages/contracts`가 통신 규격을 정해 두어서, 웹·데스크톱·모바일이 프로토콜을 나누지 않고 발전할 수 있습니다.
 
-현재 아키텍처 경계와 전환 계획은 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)를 참고하세요.
+지금의 경계와 전환 계획은 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)를 참고하세요.
 
-## 설치 및 다운로드
+## 설치
 
-### 설치 파일
+### 다운로드
 
-[GitHub Releases](https://github.com/KimDaeHyun00/stego/releases)에서 운영체제에 맞는 설치 파일을 받으세요. 제삼자가 다시 포장한 설치 파일은 사용하지 마세요.
+| 시스템        | [최신 릴리스](https://github.com/KimDaeHyun00/stego/releases/latest)의 파일   |
+| ------------- | ----------------------------------------------------------------------------- |
+| Windows x64   | `Stego-<버전>-x64.exe`                                                        |
+| Linux x64     | `Stego-x86_64.AppImage`. Debian과 Ubuntu는 `Stego-<버전>-amd64.deb`도 됩니다. |
+| 서버와 명령줄 | `stego-<버전>-win32-x64.zip`, `stego-<버전>-linux-x64.tar.gz`                 |
+
+데스크톱 앱은 새 버전을 스스로 찾습니다. 에이전트가 하나 이상 있어야 하는데, 시작 페이지가 Claude Code, Codex, Antigravity를 설치하고 로그인까지 안내합니다.
+
+서버에서 쓰거나 데스크톱 앱 없이 브라우저로 쓰려면 `stego` 명령을 한 줄로 설치하세요. Node도 컴파일러도 필요 없고, 새 버전은 `stego update`로 받습니다.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.sh | sh
+# Windows PowerShell: irm https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.ps1 | iex
+```
+
+Windows 설치 파일에는 아직 서명이 없어서 처음 열 때 Windows가 경고할 수 있습니다. 릴리스에 있는 `SHA256SUMS`로 파일이 맞는지 확인할 수 있습니다. macOS, ARM, 휴대폰용 설치 파일은 아직 없습니다. 이 기기들에서는 소스에서 빌드하세요.
 
 ### 소스에서 빌드
 
-필수 조건:
-
-- Git
-- [Vite+](https://viteplus.dev/guide/)(`vp`가 저장소에 고정된 Node 버전을 설치하고 사용)
-- Rust stable — 풀 데몬, 트랜스크립트 스캐너, 네이티브 도우미에 필요
+Git, [Vite+](https://viteplus.dev/guide/)(`vp`가 맞는 Node 버전을 가져옵니다), Rust stable이 필요합니다. Rust는 풀 데몬, 대화 기록 스캐너, 네이티브 도우미에 씁니다.
 
 필요하면 Vite+를 설치하세요:
 
@@ -115,7 +167,7 @@ curl -fsSL https://vite.plus | bash
 # Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-개발 빌드를 클론하고 실행하세요:
+저장소를 받아 개발 빌드를 실행하세요:
 
 ```sh
 git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git
@@ -124,41 +176,41 @@ vp i
 vp run dev
 ```
 
-개발 러너가 출력하는 페어링 URL을 여세요. 첫 개발 시작도 `stego-poold` 빌드를 시도합니다. 명시적으로 빌드하려면 다음을 실행하세요:
+개발 서버가 출력하는 페어링 주소를 여세요. 처음 시작할 때 `stego-poold`도 함께 빌드합니다. 따로 빌드하려면 다음을 실행하세요:
 
 ```sh
 vp run build:pool-core
 ```
 
-개발 서버가 아니라 번들된 로컬 서버 빌드를 원하면:
+개발 서버 대신 묶음 빌드로 로컬 서버를 쓰려면:
 
 ```sh
 vp run build:desktop
 node apps/server/dist/bin.mjs
 ```
 
-패키징된 빌드는 이 엔트리포인트를 `stego` 명령으로 노출하며, 위의 직접 `node` 호출은 소스 트리에서의 동등한 실행 방법입니다. 내부 워크스페이스 패키지는 `@stego-dev/*` 범위를 사용합니다.
+배포판에서는 이 실행 파일을 `stego` 명령으로 씁니다. 내부 패키지는 `@stego-dev/*` 이름을 씁니다.
 
-런타임 상태는 기본적으로 `~/.stego` 아래에 두며, 명시적 격리를 위해 `STEGO_HOME`을 사용할 수 있습니다. 실험에는 별도 홈을 사용하고, 개발 서버를 실사용 중인 프로덕션 상태 디렉터리에 연결하지 마세요.
+데이터는 보통 `~/.stego`에 두고, 따로 떼어 쓰려면 `STEGO_HOME`을 지정하세요. 실험에는 다른 폴더를 쓰고, 개발 서버를 실제로 쓰는 데이터 폴더에 연결하지 마세요.
 
 ## 문서
 
-- [아키텍처](./docs/ARCHITECTURE.md) — 현재 컨트롤 플레인, 풀 데몬, 페일오버, 데스크톱 경계
-- [개발 런북](./docs/operations/00_development.md) — 설정, 포트, 검사, 개발 서버, 로컬 아티팩트 빌드
-- [트랜스크립트 스캐너 결과](./crates/transcript-scan/RESULTS.md) — 컨포먼스 코퍼스, 벤치마크 방법, 측정값, 주의 사항
-- [Tauri 데스크톱 셸](./apps/desktop-tauri/README.md) — 개발 기반의 현재 상태와 프로덕션 교체 기준
-- [사용자 가이드 색인](./docs/user/README.md) — 스레드, 제공자, 원격 접속, 설정, 워크플로 안내
-- [브랜드 키트](./docs/BRAND.md) — Stego 마크, 색상, 사용 규칙
+- [사용 안내서](./docs/user/README.md): 스레드, 봇, 제공자, 원격 접속, 설정
+- [구조](./docs/ARCHITECTURE.md): 컨트롤 플레인, 풀 데몬, 자동 전환, 데스크톱의 경계
+- [개발 안내](./docs/operations/00_development.md): 설정, 포트, 검사, 개발 서버, 로컬 빌드
+- [대화 기록 스캐너 측정 결과](./crates/transcript-scan/RESULTS.md): 시험 자료, 측정 방법, 값, 한계
+- [Tauri 데스크톱 셸](./apps/desktop-tauri/README.md): 개발 중인 셸이 지금 되는 것과 안 되는 것
+- [브랜드 안내](./docs/BRAND.md): Stego 로고, 색, 사용 규칙
 
-## 커뮤니티 및 기여
+## 커뮤니티와 기여
 
-- **버그 보고:** 최소 재현과 민감한 정보를 제거한 로그를 포함해 [버그 보고 양식](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml)을 사용하세요.
-- **기능 제안:** 큰 PR을 열기 전에 먼저 [기능 제안](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml)을 등록하세요.
-- **보안:** [보안 정책](./.github/SECURITY.md)을 따르고, 유지관리자가 대응할 합리적인 시간을 갖기 전까지 취약점을 공개하지 마세요.
-- **풀 리퀘스트:** PR 하나당 문제 하나만 다루고, 검증 증거를 포함하며, 제출 전에 `vp run check:changed`를 실행하세요. 먼저 [개발 런북](./docs/operations/00_development.md)을 읽어주세요.
+- **버그 신고:** [버그 신고 양식](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml)에 다시 일어나게 하는 가장 짧은 방법과, 개인 정보를 지운 기록을 적어 주세요.
+- **기능 제안:** 큰 PR을 열기 전에 [기능 제안](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml)을 먼저 올려 주세요.
+- **보안:** [보안 정책](./.github/SECURITY.md)을 따르고, 관리자가 대응할 시간을 갖기 전에는 취약점을 공개하지 말아 주세요.
+- **PR:** PR 하나에 문제 하나만 담고, 확인한 결과를 적고, 내기 전에 `vp run check:changed`를 실행하세요. 먼저 [개발 안내](./docs/operations/00_development.md)를 읽어 주세요.
 
-지금 가장 가치 있는 기여는 재현 가능한 버그 보고, 측정된 성능 데이터, 문서 수정, 아키텍처 경계를 존중하는 범위가 명확한 수정입니다.
+지금 가장 도움이 되는 기여는 다시 일으킬 수 있는 버그 신고, 직접 잰 성능 자료, 문서 고치기, 범위가 분명한 수정입니다.
 
-## 라이선스 및 출처 표기
+## 라이선스와 출처
 
-Stego의 소스 코드는 [MIT License](./LICENSE)로 제공됩니다. 원래 T3 Code의 저작권과 라이선스 표기는 [LICENSE](./LICENSE)와 [NOTICE.md](./NOTICE.md)에 유지됩니다. Stego는 비공식 프로젝트이며 자체 이름과 픽셀 아트 브랜드를 사용합니다. 업스트림 상표 경계는 [TRADEMARK.md](./TRADEMARK.md)를 참고하세요.
+Stego의 소스 코드는 [MIT License](./LICENSE)로 제공됩니다. 원본 T3 Code의 저작권과 라이선스 표시는 [LICENSE](./LICENSE)와 [NOTICE.md](./NOTICE.md)에 그대로 있습니다. Stego는 비공식 프로젝트이고 자체 이름과 픽셀 아트 브랜드를 씁니다. 원본 상표와의 경계는 [TRADEMARK.md](./TRADEMARK.md)를 참고하세요.

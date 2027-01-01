@@ -11,10 +11,11 @@ interface Props {
 
 const { copy } = Astro.props;
 
+// `waiting` and `active` are made-up usage in percent, for the bar of each account.
 const rows = [
-  { name: "Claude A", icon: claudeIconUrl },
-  { name: "Claude B", icon: claudeIconUrl },
-  { name: "Codex A", icon: codexIconUrl },
+  { name: "Claude A", icon: claudeIconUrl, waiting: 0, active: 86 },
+  { name: "Claude B", icon: claudeIconUrl, waiting: 22, active: 44 },
+  { name: "Codex A", icon: codexIconUrl, waiting: 9, active: 27 },
 ] as const;
 ---
 
@@ -69,6 +70,7 @@ const rows = [
           <div class="pool-row" data-row={index} data-state={index === 0 ? "active" : "waiting"}>
             <img class="row-icon" src={row.icon} alt="" width="20" height="20" loading="lazy" decoding="async" />
             <span class="row-name">{row.name}</span>
+            <span class="row-usage" style={`--waiting:${row.waiting}%;--active:${row.active}%`} aria-hidden="true"><i></i></span>
             <span class="row-state" data-row-state>{index === 0 ? copy.activeText : copy.waitingText}</span>
           </div>
         ))}
@@ -190,6 +192,12 @@ const rows = [
     line-height: 1.16;
     letter-spacing: -0.038em;
     font-weight: 700;
+    text-wrap: balance;
+  }
+
+  .demo-copy h2:lang(ja),
+  .demo-copy h2:lang(zh) {
+    letter-spacing: -0.015em;
   }
 
   .demo-sub {
@@ -198,6 +206,7 @@ const rows = [
     color: var(--fg-secondary);
     font-size: 16px;
     line-height: 1.6;
+    text-wrap: pretty;
   }
 
   .demo-steps {
@@ -272,6 +281,7 @@ const rows = [
     color: var(--fg-secondary);
     font-size: 14px;
     line-height: 1.5;
+    text-wrap: pretty;
   }
 
   .demo-play {
@@ -356,13 +366,47 @@ const rows = [
   }
 
   .row-name {
+    flex: none;
     font-size: 14px;
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .row-usage {
+    flex: 0 1 190px;
+    height: 5px;
+    margin-left: auto;
+    border-radius: 3px;
+    background: rgba(169, 185, 225, 0.13);
+    overflow: hidden;
+  }
+
+  .row-usage i {
+    display: block;
+    width: var(--waiting);
+    height: 100%;
+    border-radius: inherit;
+    background: #56617f;
+    transition:
+      width 0.8s cubic-bezier(0.23, 1, 0.32, 1),
+      background 0.3s ease;
+  }
+
+  .pool-row[data-state="active"] .row-usage i {
+    width: var(--active);
+    background: var(--cobalt-bright);
+  }
+
+  .pool-row[data-state="exhausted"] .row-usage i {
+    width: 100%;
+    background: #d9a13f;
   }
 
   .row-state {
-    margin-left: auto;
+    flex: none;
+    min-width: 68px;
     font-size: 14px;
+    text-align: right;
     color: var(--fg-dim);
   }
 
@@ -383,7 +427,8 @@ const rows = [
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .pool-marker {
+    .pool-marker,
+    .row-usage i {
       transition: none;
     }
   }
@@ -399,9 +444,10 @@ const rows = [
   .demo-caption {
     margin-top: 14px;
     color: var(--fg-secondary);
-    font-size: 14px;
+    font-size: 14.5px;
     line-height: 1.6;
-    min-height: 3.2em;
+    min-height: 4.8em;
+    text-wrap: pretty;
   }
 
   @media (max-width: 880px) {

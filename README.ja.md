@@ -7,115 +7,167 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
-  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
-  <img alt="Core: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
+  <a href="./LICENSE"><img alt="ライセンス: MIT" src="https://img.shields.io/badge/license-MIT-346bf1.svg" /></a>
+  <a href="https://github.com/KimDaeHyun00/stego/releases"><img alt="最新リリース" src="https://img.shields.io/github/v/release/KimDaeHyun00/stego?color=346bf1" /></a>
+  <img alt="コア: Rust + TypeScript" src="https://img.shields.io/badge/core-Rust%20%2B%20TypeScript-4f7cff.svg" />
 </p>
 
 # Stego
 
-**Stegoは、Claude Code、Codex、Gemini CLIをひとつの場所で使えるローカルワークスペースです。** Codeで直接コーディングするか、ボットにタスクを任せられます。アカウントプールを設定すれば、上限に達しても利用可能な別のアカウントでスレッドを続けられます。
+**Stegoは、Claude Code、Codex、Antigravity、Grok Build、OpenCodeなどのコーディングエージェントを、自分のパソコンの一か所にまとめて使うワークスペースです。** エージェントと直接コーディングすることも、ボットのチームに仕事を任せることもできます。1つのアカウントの使用量が上限に達すると、別のアカウントが作業を引き継ぎます。
 
-## ボットワークスペース
+[ホームページ](https://kimdaehyun00.github.io/stego/ja/) · [ダウンロード](https://github.com/KimDaeHyun00/stego/releases/latest) · [ユーザーガイド(英語)](./docs/user/README.md) · [v0.3からの変更点](#v03からの変更点)
 
-「フィルターを閉じると検索欄からフォーカスが外れるのはなぜ?」とボットに尋ね、その質問をタスクに変えます。実行前に計画を編集し、確認している間にモバイル表示のチェックをキューに入れられます。
+![マスター1体、キャプテン3体とその下のボットが、それぞれ別のAIで働く組織図](./apps/marketing/public/bots/ja/chart.webp)
 
-_Stegoの実際の画面です。会話とテスト結果は例示です。[Stego v0.3.0 リリースノート](https://github.com/KimDaeHyun00/stego/releases/tag/v0.3.0)_
+_Stego v0.19.0の実際の画面です。プロジェクト、会話、テスト結果は例です。_
 
-![検索フォーカスを復元する3段階の計画の承認を待つStego](./apps/marketing/public/bots/ja/plan.webp)
+> Stegoは、MITライセンスで公開されているT3 Codeから分かれた、コミュニティが保守する独立プロジェクトです。T3 Tools, Inc.と提携しておらず、承認も受けていません。[NOTICE.md](./NOTICE.md)と[TRADEMARK.md](./TRADEMARK.md)をご覧ください。
 
-**21種類のフェルトキャラクター**からボットの顔を選べます。ボットごとに会話とタスクキューがあります。完了したタスクを開くと、変更内容と検証結果を見直せます。
+## できること
 
-<a href="./apps/marketing/public/bots/ja/characters.webp"><img src="./apps/marketing/public/bots/ja/characters.webp" width="49%" alt="歩く恐竜と21種類から選べるキャラクターピッカー" /></a> <a href="./apps/marketing/public/bots/ja/results.webp"><img src="./apps/marketing/public/bots/ja/results.webp" width="49%" alt="キーボードとモバイルのテスト結果を見せるネモ" /></a>
+### 使用量の上限に達しても止まりません
 
-[ボットを見る](https://kimdaehyun00.github.io/stego/ja/#bots) · [チャット](./apps/marketing/public/bots/ja/chat.webp) · [タスクキュー](./apps/marketing/public/bots/ja/queue.webp) · [履歴](./apps/marketing/public/bots/ja/history.webp)
+スレッドやボットの作業が使用量の上限に達しても、何も設定せずにそのまま続きます。まず同じモデルを使える別のアカウントを探し、なければ決めておいたフォールバックモデル、その次に別のモデルや別のAIを探します。
 
-StegoはMITライセンスのT3 Codeコードベースを起点とした、コミュニティによってメンテナンスされる独立フォークです。現在はクォータ認識オーケストレーション、Rustネイティブのホットパス、高速なマルチサーフェス・コントロールプレーンに注力しています。
+- 別のAIに移ると、そのAIがこれまでの会話を文章として読みます。どこからどこへ、なぜ移ったのかがスレッドに1行で残ります。
+- すべてのアカウントが上限に達しているときは、スレッドは最初に上限が解除された時点で続きます。ボットの作業はそこで終わり、いつ解除されるかを知らせます。
+- 使った分だけ料金がかかるアカウントを、Stegoが勝手に選ぶことはありません。
+- オフにするには **設定 → スレッド → 使用量の上限** を開きます。順番を自分で決めたいときは[アカウントプールとフォールバックチェーン](#アカウントプールとフォールバックチェーン)を作ってください。
 
-> Stegoは非公式フォークであり、T3 Tools, Inc.と提携しているわけでも、承認されているわけでもありません。[NOTICE.md](./NOTICE.md)と[TRADEMARK.md](./TRADEMARK.md)を参照してください。
+### 1つのチャットでチーム全体を動かします
 
-## Stegoの特徴
+- **マスターは1体、プロジェクトごとにキャプテンが1体。** マスターにしてほしいことを伝えると、そのプロジェクトのキャプテンが受け取り、下のボットに分けて渡します。ボットごとに別のAIを使え、組織図でカードをドラッグして配置を変えられます。
+- **ライブスウォーム。** キャプテンのチャットに`/stgswarm`と目標を書くと、チームが同じフォルダで一緒に働きます。同時に働けるのは最大16体で、1つの掲示板で互いに質問し、答えます。誰が誰と話しているかを見たり、好きなメンバーに話しかけたり、一時停止したりできます。
+- **覚えて、自分の口調で話すボット。** ボットが覚えたいことや学びたいことは、承認してはじめて保存され、あとから取り消せます。知らせは自分の口調で届けてくれます。フェルトのキャラクターは21種類です。
 
-### 単純なローテーションではなくフェイルオーバーするマルチアカウントプール
+<a href="./apps/marketing/public/bots/ja/chat.webp"><img src="./apps/marketing/public/bots/ja/chat.webp" width="49%" alt="クーポンのバグが直ったと知らせるマスターと、承認待ちの計画、作業中のスウォーム" /></a> <a href="./apps/marketing/public/bots/ja/swarm.webp"><img src="./apps/marketing/public/bots/ja/swarm.webp" width="49%" alt="誰が働き、誰が待ち、誰と話しているかを示すスウォームのグラフ" /></a>
 
-- **ワンクリックのプール作成。** 設定画面で同じプロバイダードライバーのアカウントが2つ以上見つかると、それらのアカウントからワンクリックでプールを作成できます。プールは1つのドライバーに属する複数アカウントを対象とし、Claude Code、Codex、ACP経由のGemini CLI、その他の設定済みプロバイダーインスタンスをサポートします。
-- **スレッド固定アフィニティ。** アカウントが利用可能な間、アクティブなスレッドは同じアカウントに固定されます。メッセージごとに無作為にローテーションするのではなく、プロバイダー側のプロンプトキャッシュの局所性を維持します。
-- **クォータ認識の自動フェイルオーバー。** 使用状況ウィンドウ、クォータクールダウン、レートリミットクールダウン、エラーバックオフ、アカウント優先度が、決定論的な選択ポリシー(`leastUsed`、`earliestReset`、`roundRobin`、`priority`)に反映されます。アクティブなアカウントがクォータの壁に達すると、プールは別のメンバーを自動選択できます。
-- **移動してもコンテキストを保持。** 互換性のある同一ドライバー間の移動では再起動して再開できます。それ以外では、Stegoが可視スレッド履歴からフルコンテキストハンドオフを作成します。プロバイダーをまたぐ移動では常にこのハンドオフ形式を使い、トークンを消費する場合があります。
+### 何をしたか、確かめたかがわかります
 
-### クロスプロバイダー・フェイルオーバーチェーン
+- **作業手順。** どのAIでも同じ順番で働きます。小さな仕事はすぐに済ませ、普通の仕事は目標とタスクを決めてから進めて確かめ、大きな仕事は、つないである別のAIがあればもう一度見直します。コードを直したあと何も実行せずに終えると、Stegoが一度だけ差し戻します。最初からオンで、**設定 → 試験的機能** でオフにできます。今わかっているのは次のことです。練習用プロジェクトで170回比べたところ、小さな仕事が目立って遅くなることはありませんでした。結果が良くなるという証拠はまだありません。
+- **作業記録。** 頼んだこと、進み具合、結果が1つのチェックリストにまとまります。送ったリンクも、なぜ送ったかと一緒に残ります。
+- **作業ルール。** 「これからは必ずテストから書いて」と言うと、これからもそうするかをカードがたずねます。作業の前にどのくらい質問するかも選べます。
 
-- プールまたは個別のプロバイダーアカウントを順序付きで連結できます。例: **Claudeプール → Codexプール → Gemini対応ACPアカウント**。
-- スレッドは最初のホップで開始するとチェインにオプトインします。後続のホップは、現在の経路が枯渇した後にだけ試行されます。
-- チェインカーソルは前方向にのみ進み、重複するターゲットとループはスキップされます。フェイルオーバーは静かなプロバイダー切り替えではなく、スレッドのタイムラインに明示的に表示されます。
+<a href="./apps/marketing/public/bots/ja/code.webp"><img src="./apps/marketing/public/bots/ja/code.webp" width="49%" alt="5段階のうち3つが終わったタスクリストが横に見えるコーディングの会話" /></a> <a href="./apps/marketing/public/bots/ja/record.webp"><img src="./apps/marketing/public/bots/ja/record.webp" width="49%" alt="進行中の作業と終わった作業、くわしく開いた1件が見える作業記録" /></a>
 
-### 測定値を示すRustネイティブコア
+### 1つのメッセージで、もっと多くのことを
 
-`stego-poold`は、決定論的なプール選択、クールダウンとアフィニティの状態、高性能トランスクリプトスキャンを担当するRustサイドカーデーモンです。Nodeコントロールプレーンは永続状態を所有してデーモンの状態を復元し、Rustがホットパスを処理します。
+- **複数のAIに同時に頼む。** 「AntigravityはREADMEの誤字を探して。ClaudeはOpusでテストの一覧を整理して。」それぞれの仕事は指定したAIが行い、答えは1つにまとまります。
+- **画像と動画。** ページに必要な画像は、Codexで使っているChatGPTアカウントが描きます。そのプランの使用量を使い、追加の料金はかかりません。音のない短い動画は、自分のパソコンで作ります。
+- **Stegoのコマンド。** `/stgswarm`、`/stgplan`、`/stgreview`、`/stggrill-me`を、各AIのもとのコマンドと並べて使えます。
+- **会話の横で開くファイルとリンク。** 画像、PDF、ウェブページが会話の横のパネルで開きます。
 
-M1 scan-cacheプッシュダウンを適用した使用量/トランスクリプトスキャンパスをエンドツーエンドで測定しました(プロバイダー形状の合成コーパス各約52 MiB、ウォームアップ後3回の計測の中央値、i7-13700搭載Windowsマシン):
+くわしくは[ユーザーガイド(英語)](./docs/user/README.md)をご覧ください: [ボット](./docs/user/bots.md)、[ライブスウォーム](./docs/user/live-swarms.md)、[使用量の上限](./docs/user/usage.md#when-an-account-is-used-up)、[作業記録](./docs/user/work-record.md)、[作業ルール](./docs/user/work-rules.md)。
 
-- **Claude使用量スキャン:** TypeScriptベースライン 142.8 ms → scan-cacheパス 25.1 ms、エンドツーエンドで**5.68倍高速**。
-- **Codex使用量スキャン:** TypeScriptベースライン 182.0 ms → scan-cacheパス 31.3 ms、エンドツーエンドで**5.82倍高速**。
-- compact scan-cache rowにより、ワイヤーペイロードは以前のfull-objectデーモン応答と比べて**82–90%削減**され、結果はTypeScriptの結果とバイト単位で正確に一致します。
-- スキャンエンジン単体のマイクロベンチマークでも、Claudeの並列スキャンは最大**11.31倍**、Codexでは**11.11倍**高速で、ピークRSSはClaudeで**7.16倍**、Codexで**8.21倍**低く測定されています。ただし、これらは上のエンドツーエンド測定より範囲の狭い副次的な数値です。
+## どのくらい速いか
 
-これらは1台のマシンで合成プロバイダーコーパスを使って測定した値であり、クロスプラットフォームの保証ではありません。方法論、生データ、注意点は[crates/transcript-scan/RESULTS.md](./crates/transcript-scan/RESULTS.md)にあります。
+Windows 11のパソコン1台(Intel i7-13700)で、変更の前と後に測った中央値です。作成した会話とリポジトリのコピーを使いました。リンク先に、測り方、速くならなかった場合、限界が書いてあります。別のパソコンでは値が変わります。
 
-### マルチサーフェスとリモート対応
+| 時間がかかること                                                        |     前 |         後 | バージョン                                                |
+| ----------------------------------------------------------------------- | -----: | ---------: | --------------------------------------------------------- |
+| ファイルリンクの多い100 KBの回答が伸びるとき、1回の更新ごと             | 121 ms | **5.4 ms** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/67)  |
+| 長い会話を開いて読めるようになるまで                                    | 209 ms | **147 ms** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/72)  |
+| 起動の遅いローカルツールサーバーを8つ使うClaudeの会話を再開するとき     |  6.6秒 |  **2.5秒** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/65)  |
+| 40 ms離れた別の端末のブラウザーで初めて開くとき                         |  1.5秒 |  **0.6秒** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/85)  |
+| 3,000回やり取りした会話で、回答が終わるたびに行う読み込み               | 276 ms |  **13 ms** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/112) |
+| エージェントが3,000回やり取りした会話に書き込む前の確認                 | 524 ms | **7.3 ms** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/113) |
+| 1,000回やり取りした会話を別のアカウントへ渡すための読み込み             |  1.1秒 |  **0.6秒** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/118) |
+| 回答のあとに残す保存ポイント。変更のないリポジトリが3つあるプロジェクト |  1.6秒 |  **0.7秒** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/90)  |
+| 同じ処理。Gitのパックファイルが625個たまったリポジトリ                  |  4.5秒 |  **2.6秒** | [v0.18.0](https://github.com/KimDaeHyun00/stego/pull/89)  |
+| ファイルが35,816個あるリポジトリで、変更したファイルと行数を読む        |  1.3秒 |  **0.7秒** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/92)  |
+| すでに知っているリポジトリ8つの再確認(Gitプログラム24個 → 0個)          | 607 ms | **2.8 ms** | [v0.19.0](https://github.com/KimDaeHyun00/stego/pull/107) |
+| Rust: 使用量の画面のためにClaudeの記録52 MiBを読む                      | 143 ms |  **25 ms** | [測定結果](./crates/transcript-scan/RESULTS.md)           |
+| Rust: 同じ処理、Codexの記録                                             | 182 ms |  **31 ms** | [測定結果](./crates/transcript-scan/RESULTS.md)           |
+| Rust: ターミナルの出力が見えるまで                                      | 399 ms |  **91 ms** | [測定結果](./crates/provcore/RESULTS.md)                  |
 
-- クライアント間で共有される型付きコントラクトを持つ、ローカルファーストのWebSocketコントロールプレーン
-- Webクライアント、継承されたElectronデスクトップ互換サーフェス、React Native/Nitroモバイルクライアント
-- 別デバイスからワークステーションを操作できるリモート対応アーキテクチャ
-- `apps/desktop-tauri`には進行中であることを明記した軽量Tauri v2シェルの基盤があり、プロダクション化に残る課題も曖昧にせず文書化されています
+Rustに移した部分は、重い回答を処理するときのメインスレッドのCPU使用も64〜79%減らしました。
 
-### 明確な境界
+## v0.3からの変更点
 
-Stegoは予備のプロバイダーアカウントを作成したり、プロバイダーのクォータルールを回避したり、アカウント選択を隠したりしません。プールのメンバーシップは、ユーザーが利用権を持つプロバイダーインスタンスに対する明示的なユーザー設定です。
+| バージョン                                                                                                                               | 日付           | 新しくなったこと                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [v0.19.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.19.0)                                                                    | 2027-01-01     | 作業手順。どのAIも同じ順番で働き、確認せずに終えると一度だけ差し戻されます。長い会話とGitが速くなりました。                                               |
+| [v0.18.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.18.0)                                                                    | 2026-12-30     | ひと続きになったサイドバーと本文、折りたためる詳細カード、自分の口調で報告するボット、これまでで最大の高速化。                                            |
+| [v0.17.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.17.0)                                                                    | 2026-12-29     | 結果まで見えるチェックリストになった作業記録、会話の横のタスクリスト、リンクごとの送った理由。                                                            |
+| [v0.16.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.16.0)                                                                    | 2026-12-29     | 作業記録、作業ルール、作業前の質問、短い動画、むだなコードを減らす[Ponytail](https://github.com/DietrichGebert/ponytail)ルール。                          |
+| [v0.15.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.15.0)                                                                    | 2026-12-27     | AIとボットが必要な画像を自分で描きます。                                                                                                                  |
+| [v0.14.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.14.0)                                                                    | 2026-12-27     | プールがなくても、使用量の上限で別のアカウントが引き継ぎます。すりガラスのようなサイドバー、パソコンの忙しさがわかる1行。                                 |
+| [v0.13.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.13.0)                                                                    | 2026-12-26     | プロジェクトの記憶。以前の決定や失敗が新しい会話に引き継がれます。長い会話のメモリ使用が減りました。                                                      |
+| [v0.12.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.12.0)                                                                    | 2026-12-26     | マスターがチーム全体を1枚のカードで提案し、ボットは`SOUL.md`で専門家になります。1つのメッセージを複数のAIに分けて頼めます。コマンドは`/stg`で始まります。 |
+| [v0.11.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.11.0)                                                                    | 2026-12-24     | すべてのプロジェクトを率いるマスターと、プロジェクトごとのキャプテン。プロジェクト別のサイドバー、右クリックメニュー、新しいアプリアイコン。              |
+| [v0.10.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.10.0)                                                                    | 2026-12-24     | 掲示板とグラフのあるライブスウォーム。入力欄の **+** メニュー。                                                                                           |
+| [v0.7.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.7.0)〜[v0.8.1](https://github.com/KimDaeHyun00/stego/releases/tag/v0.8.1) | 2026-12-23〜24 | 作り直したボットの画面、動く状態表示、地平線の背景、新しい読み込み画面。                                                                                  |
+| [v0.4.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.4.0)〜[v0.6.0](https://github.com/KimDaeHyun00/stego/releases/tag/v0.6.0) | 2026-12-20〜22 | 互いに仕事を任せるボット、ルーチン、すべてのAIアカウントをまとめた画面、プロバイダー別のモデル選択。                                                      |
 
-## アーキテクチャ
+すべてのバージョンは[リリース一覧](https://github.com/KimDaeHyun00/stego/releases)にあります。
+
+## アカウントプールとフォールバックチェーン
+
+これらがなくても、使用量の上限で別のアカウントが引き継ぎます。順番を自分で決めたいときに作ってください。
+
+- **アカウントプール。** 1つのプロバイダーの複数のアカウントを、設定でワンクリックでまとめます。スレッドは使っているアカウントにとどまってプロバイダーのプロンプトキャッシュを使い続け、そのアカウントが上限に達したときだけ移ります。次のアカウントの選び方は`leastUsed`、`earliestReset`、`roundRobin`、`priority`から決めます。
+- **フォールバックチェーン。** プールとアカウントをつなぐ順番です。たとえば **Claudeプール → Codexプール → Antigravity** です。前のものが上限に達したときだけ次へ進み、くり返しは飛ばされ、切り替わるたびにスレッドに表示されます。
+- **一緒に移るもの。** 同じプロバイダーのアカウントどうしなら、セッションをそのまま再開できることが多くあります。そうでないときは、次のエージェントがこれまでの会話を読み、その分のトークンを使います。
+
+Stegoは、アカウントを代わりに作ったり、プロバイダーの使用量ルールを回避したり、どのアカウントを使っているかを隠したりしません。
+
+## 構成
 
 ```mermaid
 flowchart LR
-  Web["Webクライアント"] --> Server["Nodeコントロールプレーンサーバー"]
+  Web["ウェブクライアント"] --> Server["Nodeコントロールプレーンサーバー"]
   Desktop["デスクトップシェル<br/>現在はElectron · Tauri v2は開発中"] --> Server
   Mobile["モバイルクライアント"] --> Server
-  Server --> Orchestrator["イベントソーシング・オーケストレーター"]
+  Server --> Orchestrator["イベントソーシングのオーケストレーター"]
+  Server --> Bots["マスター、キャプテン、ボット<br/>ライブスウォーム"]
+  Bots --> Orchestrator
   Orchestrator --> Poold["stego-poold<br/>Rustサイドカー"]
-  Poold --> Selection["クォータ認識選択<br/>スレッド固定 + クールダウン"]
-  Poold --> Scanner["並列トランスクリプトスキャナー"]
-  Orchestrator --> Chains["順序付きフェイルオーバーチェーン<br/>フルコンテキストハンドオフ"]
-  Orchestrator --> Claude["Claude Codeインスタンス"]
-  Orchestrator --> Codex["Codexインスタンス"]
-  Orchestrator --> Acp["ACPエージェント<br/>Gemini CLIを含む"]
+  Poold --> Selection["使用量を見てアカウントを選択<br/>スレッド固定 + クールダウン"]
+  Poold --> Scanner["並列の会話記録スキャナー"]
+  Orchestrator --> Chains["使用量の上限での引き継ぎ<br/>プールとフォールバックチェーン"]
+  Orchestrator --> Claude["Claude Code"]
+  Orchestrator --> Codex["Codex"]
+  Orchestrator --> Others["Antigravity · Grok Build · OpenCode<br/>Kiro · Pi · Muse Code · fx · ACPエージェント"]
 ```
 
-TypeScriptサーバーは、プロバイダー監督、永続化、認証、リモートアクセス、クライアント同期を担う製品コントロールプレーンであり続けます。Rustは所有権が狭く測定可能な場所に導入されています。`packages/contracts`はワイヤ境界として維持されるため、Web、デスクトップ、モバイル、将来のシェル実装はプロトコルをフォークせずに進化できます。
+製品の中心はTypeScriptのサーバーです。プロバイダーの管理、保存、認証、リモート接続、クライアントの同期を担当します。Rustは、役割がはっきりしていて効果を測れるところにだけ使います。`stego-poold`がアカウントを選び、使用履歴を読みます。`packages/contracts`が通信の取り決めを定めているので、ウェブ、デスクトップ、モバイルがプロトコルを分けずに発展できます。
 
-現在のアーキテクチャ境界と移行計画は[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)を参照してください。
+現在の境界と移行計画は[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)をご覧ください。
 
-## インストールとダウンロード
+## インストール
 
-### プリビルド版ダウンロード
+### ダウンロード
 
-プリビルドのダウンロードは[GitHub Releasesページ](https://github.com/KimDaeHyun00/stego/releases)で公開されています。再パッケージされたバイナリは信用しないでください。
+| システム                 | [最新リリース](https://github.com/KimDaeHyun00/stego/releases/latest)のファイル       |
+| ------------------------ | ------------------------------------------------------------------------------------- |
+| Windows x64              | `Stego-<バージョン>-x64.exe`                                                          |
+| Linux x64                | `Stego-x86_64.AppImage`。DebianとUbuntuでは`Stego-<バージョン>-amd64.deb`も使えます。 |
+| サーバーとコマンドライン | `stego-<バージョン>-win32-x64.zip`、`stego-<バージョン>-linux-x64.tar.gz`             |
+
+デスクトップアプリは新しいバージョンを自分で見つけます。エージェントが1つ以上必要ですが、ようこそページがClaude Code、Codex、Antigravityをインストールし、サインインまで案内します。
+
+サーバーで使う場合や、デスクトップアプリなしでブラウザーから使う場合は、`stego`コマンドを1行でインストールできます。Nodeもコンパイラも不要で、新しいバージョンは`stego update`で入ります。
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.sh | sh
+# Windows PowerShell: irm https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.ps1 | iex
+```
+
+Windowsのインストーラーにはまだ署名がないため、開くときにWindowsが警告することがあります。リリースにある`SHA256SUMS`でファイルを確かめられます。macOS、ARM、スマートフォン向けのファイルはまだありません。これらではソースからビルドしてください。
 
 ### ソースからビルド
 
-前提条件:
+Git、[Vite+](https://viteplus.dev/guide/)(`vp`が正しいバージョンのNodeを用意します)、Rust stableが必要です。Rustはプールデーモン、会話記録スキャナー、ネイティブヘルパーに使います。
 
-- Git
-- [Vite+](https://viteplus.dev/guide/)(`vp`がリポジトリで固定されたNodeバージョンをインストールして使用)
-- Rust stable — プールデーモン、トランスクリプトスキャナー、ネイティブヘルパーに必要
-
-必要に応じてVite+をインストールします:
+必要ならVite+をインストールします:
 
 ```sh
 curl -fsSL https://vite.plus | bash
 # Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
 
-クローンして開発ビルドを実行します:
+リポジトリを取得して開発ビルドを実行します:
 
 ```sh
 git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git
@@ -124,41 +176,41 @@ vp i
 vp run dev
 ```
 
-開発ランナーが出力するペアリングURLを開いてください。最初の開発起動でも`stego-poold`のビルドが試行されます。明示的にビルドする場合は次を実行します:
+開発サーバーが表示するペアリングURLを開いてください。初回の起動では`stego-poold`も一緒にビルドします。個別にビルドするには次を実行します:
 
 ```sh
 vp run build:pool-core
 ```
 
-開発サーバーではなく、バンドル済みのローカルサーバービルドが必要な場合:
+開発サーバーではなく、まとめてビルドしたローカルサーバーを使う場合:
 
 ```sh
 vp run build:desktop
 node apps/server/dist/bin.mjs
 ```
 
-パッケージ済みビルドではこのエントリーポイントが`stego`コマンドとして公開されます。上記の直接`node`呼び出しは、ソースツリーにおける同等の実行方法です。内部ワークスペースパッケージは`@stego-dev/*`スコープを使います。
+配布版では、この実行ファイルを`stego`コマンドとして使います。内部パッケージの名前は`@stego-dev/*`です。
 
-ランタイム状態は通常`~/.stego`配下に置かれ、明示的な分離には`STEGO_HOME`を利用できます。実験には個別のホームを使い、開発サーバーを稼働中のプロダクション状態ディレクトリに向けないでください。
+データは通常`~/.stego`に置かれます。分けて使うには`STEGO_HOME`を指定してください。実験には別のフォルダを使い、開発サーバーを実際に使っているデータフォルダにつながないでください。
 
 ## ドキュメント
 
-- [アーキテクチャ](./docs/ARCHITECTURE.md) — 現在のコントロールプレーン、プールデーモン、フェイルオーバー、デスクトップ境界
-- [開発ランブック](./docs/operations/00_development.md) — セットアップ、ポート、チェック、開発サーバー、ローカル成果物ビルド
-- [トランスクリプトスキャナー結果](./crates/transcript-scan/RESULTS.md) — 適合性確認コーパス、ベンチマーク方法、測定値、注意点
-- [Tauriデスクトップシェル](./apps/desktop-tauri/README.md) — 開発基盤の現状とプロダクション置換基準
-- [ユーザーガイド索引](./docs/user/README.md) — スレッド、プロバイダー、リモートアクセス、設定、ワークフローのガイド
-- [ブランドキット](./docs/BRAND.md) — Stegoのマーク、色、使用ルール
+- [ユーザーガイド](./docs/user/README.md): スレッド、ボット、プロバイダー、リモート接続、設定
+- [構成](./docs/ARCHITECTURE.md): コントロールプレーン、プールデーモン、自動切り替え、デスクトップの境界
+- [開発ガイド](./docs/operations/00_development.md): セットアップ、ポート、チェック、開発サーバー、ローカルビルド
+- [会話記録スキャナーの測定結果](./crates/transcript-scan/RESULTS.md): 検証データ、測り方、値、限界
+- [Tauriデスクトップシェル](./apps/desktop-tauri/README.md): 開発中のシェルで今できることとできないこと
+- [ブランドガイド](./docs/BRAND.md): Stegoのロゴ、色、使い方
 
-## コミュニティとコントリビューション
+## コミュニティと貢献
 
-- **バグ報告:** 最小限の再現手順と秘匿情報を除いたログを添えて、[バグ報告フォーム](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml)を使ってください。
-- **機能提案:** 大きなPRを開く前に、まず[機能リクエスト](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml)を提出してください。
-- **セキュリティ:** [セキュリティポリシー](./.github/SECURITY.md)に従い、メンテナーが対応する合理的な機会を得るまで脆弱性を公開しないでください。
-- **プルリクエスト:** 1つのPRで1つの問題だけを扱い、検証結果を含め、提出前に`vp run check:changed`を実行してください。先に[開発ランブック](./docs/operations/00_development.md)を読んでください。
+- **バグ報告:** [バグ報告フォーム](https://github.com/KimDaeHyun00/stego/issues/new?template=bug_report.yml)に、最小限の再現手順と個人情報を消したログを書いてください。
+- **機能の提案:** 大きなPRを開く前に[機能の提案](https://github.com/KimDaeHyun00/stego/issues/new?template=feature_request.yml)を出してください。
+- **セキュリティ:** [セキュリティポリシー](./.github/SECURITY.md)に従い、保守担当者が対応する時間を持つ前に脆弱性を公開しないでください。
+- **プルリクエスト:** 1つのPRで扱う問題は1つにし、確認した結果を書き、出す前に`vp run check:changed`を実行してください。まず[開発ガイド](./docs/operations/00_development.md)をお読みください。
 
-現在最も価値のある貢献は、再現可能なバグ報告、測定済みの性能データ、ドキュメント修正、アーキテクチャ境界を尊重するスコープを絞った修正です。
+今いちばん役に立つのは、再現できるバグ報告、実際に測った性能データ、ドキュメントの修正、範囲のはっきりした修正です。
 
-## ライセンスと帰属
+## ライセンスと出典
 
-Stegoのソースコードは[MIT License](./LICENSE)で提供されています。T3 Code原本の著作権およびライセンス表示は[LICENSE](./LICENSE)と[NOTICE.md](./NOTICE.md)に保持されています。Stegoは非公式プロジェクトであり、独自の名前とピクセルアートブランドを使用します。アップストリームの商標境界については[TRADEMARK.md](./TRADEMARK.md)を参照してください。
+Stegoのソースコードは[MIT License](./LICENSE)で提供されます。元のT3 Codeの著作権とライセンス表記は[LICENSE](./LICENSE)と[NOTICE.md](./NOTICE.md)にそのまま残しています。Stegoは非公式のプロジェクトで、独自の名前とピクセルアートのブランドを使っています。元の商標との境界は[TRADEMARK.md](./TRADEMARK.md)をご覧ください。
