@@ -2,14 +2,41 @@
 
 Stego runs coding agents on your computer (or server) and lets you control them from connected desktop, web, and mobile clients. Install or run Stego on the machine where your agents will run first.
 
-Stego is pre-release. There is no published Stego installer script, npm package, prebuilt desktop download, hosted web app, or mobile store build yet. Do not use upstream T3 Code installers or releases for this fork; build Stego from source instead.
+You also need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch Stego first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
-## Requirements
+## Desktop app
+
+Download the newest version from [GitHub Releases](https://github.com/KimDaeHyun00/stego/releases/latest):
+
+| System       | File                                                                          |
+| ------------ | ----------------------------------------------------------------------------- |
+| Windows, x64 | `Stego-<version>-x64.exe`                                                     |
+| Linux, x64   | `Stego-x86_64.AppImage`, or `Stego-<version>-amd64.deb` for Debian and Ubuntu |
+
+The Windows installer is not signed yet, so Windows may warn you before it starts. `SHA256SUMS` on the release lets you check the file. There are no ready-made files for macOS, ARM, or phones yet: [build those from source](#build-and-run-from-source). Do not use upstream T3 Code installers or releases for this fork.
+
+### Windows Subsystem for Linux
+
+Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). Stego manages its own server runtime inside WSL automatically.
+
+## Command line and server
+
+For a server, or to use Stego in a browser without the desktop app, install the `stego` command. It runs on Windows x64 and Linux x64, and needs no Node.js and no compiler:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.sh | sh
+# Windows PowerShell: irm https://raw.githubusercontent.com/KimDaeHyun00/stego/main/scripts/install.ps1 | iex
+```
+
+Run `stego` to start a server and open Stego in your browser, or `stego up` to reach it from your other devices. The [CLI reference](./cli.md) lists the other commands.
+
+## Build and run from source
+
+You need:
 
 - Git
 - [Vite+](https://viteplus.dev/guide/) (`vp` installs and uses the repository-pinned Node version)
 - Rust stable, required for the pool daemon, transcript scanner, and native helpers
-- At least one installed, authenticated coding agent (provider) before starting a thread. You can launch Stego first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 Install Vite+ if needed:
 
@@ -17,8 +44,6 @@ Install Vite+ if needed:
 curl -fsSL https://vite.plus | bash
 # Windows PowerShell: irm https://vite.plus/ps1 | iex
 ```
-
-## Build and run from source
 
 On Windows, clone with long paths enabled (the flag is harmless elsewhere):
 
@@ -44,9 +69,9 @@ node apps/server/dist/bin.mjs
 
 Run `node apps/server/dist/bin.mjs --help` for the CLI commands available in that build. The user guides write CLI examples as `stego`; in a source checkout, substitute this `node apps/server/dist/bin.mjs` invocation.
 
-### Desktop app
+### Build the desktop app
 
-There is no prebuilt Stego desktop release yet. During development, run the Electron shell from the repository root with:
+During development, run the Electron shell from the repository root with:
 
 ```sh
 vp run dev:desktop
@@ -61,10 +86,6 @@ vp run dist:desktop:win    # Windows installer
 ```
 
 Artifacts are written to `release/`. Platform prerequisites and additional architectures are documented in the [development runbook](https://github.com/KimDaeHyun00/stego/blob/main/docs/operations/00_development.md#desktop-artifacts).
-
-### Windows Subsystem for Linux
-
-Select a WSL distro in **Settings → Sharing & access** to run agents and projects inside WSL (install provider CLIs inside that distro). Stego manages its own server runtime inside WSL automatically.
 
 ## Mobile app
 

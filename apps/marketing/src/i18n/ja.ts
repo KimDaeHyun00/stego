@@ -4,301 +4,320 @@ export const ja: Messages = {
   layout: {
     defaultTitle: "Stego",
     defaultDescription:
-      "StegoはClaude Code、Codex、Antigravityをひとつの場所で使えるローカルワークスペースです。AIプロバイダーアカウント管理と自動切替アカウントプール、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
+      "Stegoは、Claude Code、Codex、Antigravity、Grok Buildなどのコーディングエージェントを、自分のパソコンの一か所にまとめて使うワークスペースです。エージェントと直接コーディングすることも、ボットのチームに任せることもできます。1つのアカウントの使用量が上限に達すると、別のアカウントが引き継ぎます。",
     socialImageAlt: "星空の下のStegoと6体のフェルトボット",
     homeLabel: "Stegoホーム",
     language: "言語",
     mitLicensed: "MITライセンス",
     unofficialFork: "T3 Codeの独立フォーク",
+    navTour: "画面を見る",
+    navLimits: "使用量の上限",
     navFeatures: "機能",
-    navHow: "仕組み",
-    navBots: "ボット",
-    navPerformance: "パフォーマンス",
+    navPerformance: "速さ",
+    navNews: "新着",
     navInstall: "ダウンロード",
-    navMenu: "メニュー",
     navLicense: "ライセンス",
+    navMenu: "メニュー",
     github: "GitHub",
+    footerGuide: "ユーザーガイド",
     footerReleases: "リリース",
-    footerArchitecture: "アーキテクチャ",
+    footerArchitecture: "構成",
     footerBrand: "ブランド",
     footerTagline: "独立し、コミュニティが保守し、コアはいつも開かれています。",
   },
   home: {
     title: "Stego | 複数のAIを、ひとつの場に。",
     description:
-      "Claude Code、Codex、Antigravityをひとつの場所で使えるローカルワークスペースStegoです。AIプロバイダーアカウント管理、コンテキストを引き継ぐ無停止アカウントプール、計測で検証したRust高速パフォーマンス、ボットワークスペースを提供します。",
+      "Claude Code、Codex、Antigravity、Grok Buildなどを、自分のパソコンの一か所にまとめて使うワークスペースStegoです。1つのチャットでボットのチームを動かし、使用量の上限に達しても続け、何をしたかを確かめられます。",
     heroTitle: ["複数のAIを、", "ひとつの場に。"],
     heroSub: [
-      "Claude Code、Codex、Antigravityをまとめて使えます。",
-      "Codeで作業したり、Botsにタスクを任せたりできます。",
+      "Claude Code、Codex、Antigravity、Grok Buildをまとめて使えます。",
+      "自分でコーディングしても、ボットのチームに任せてもかまいません。",
     ],
     heroPrimary: "Stegoをダウンロード",
-    heroSecondary: "ボットを見る",
+    heroSecondary: "画面を見る",
     friends: {
       hint: "ボットをタップして挨拶してみましょう",
       mochi: { action: "モチを起こす", reply: "モチ: 寝てないよ!" },
       stego: { action: "ステゴに挨拶する", reply: "ステゴ: 今日は何を作ろう?" },
       pico: { action: "ピコに挨拶する", reply: "ピコ: 見てみるね!" },
     },
-    bots: {
-      title: "Stegoのボットに会う",
-      intro:
-        "検索欄のフォーカスが外れる原因を尋ねて、修正の検証結果までたどります。ボットを選ぶと画面が切り替わります。",
-      zoom: "原寸で見る",
-      note: "開発ビルドで撮影した実際の画面です。会話とテスト結果は例示です。",
-      plan: {
-        label: "計画の承認",
-        caption:
-          "計画承認をオンにすると、作業開始前に提案された修正を編集したり差し戻したりできます。",
-        alt: "検索フォーカスを復元する3段階の計画の承認を待つStego",
-      },
-      chat: {
-        label: "チャット",
-        caption:
-          "検索欄からフォーカスが外れる理由を尋ねます。同じメッセージを打ち直さずにタスクとして送れます。",
-        alt: "コード例とともにフォーカスの問題を説明するピコ",
-      },
-      queue: {
-        label: "タスクキュー",
-        caption:
-          "修正が承認を待っている間にモバイル確認をキューに入れます。各ボットは一度にひとつのタスクをこなします。",
-        alt: "入力欄の上で順番を待つモバイルレイアウト確認",
-      },
-      results: {
-        label: "結果",
-        caption: "何を変更し、どのテストを実行したかを会話の中で確認できます。",
-        alt: "キーボードとモバイルのテスト結果を見せるネモ",
-      },
-      history: {
-        label: "履歴",
-        caption: "完了したタスクを開くと、要約と検証内容を見直せます。",
-        alt: "モバイルレイアウト確認を展開したネモのタスク履歴",
-      },
-      characters: {
-        label: "キャラクター",
-        caption: "21種類のフェルトキャラクターから選べます。作業中や承認待ちで表情が変わります。",
-        alt: "歩く恐竜と21種類から選べるキャラクターピッカー",
+    pauseMotion: "動きを止める",
+    playMotion: "動きを再生",
+    providersAria: "Stegoがまとめるエージェント",
+    tour: {
+      title: "Stegoの中を見てみましょう",
+      intro: "公開しているアプリの実際の画面です。ボットを選ぶと画像が切り替わります。",
+      zoom: "大きく見る",
+      note: "Stego v0.19.0で撮影しました。プロジェクト、会話、テスト結果は例です。",
+      scenes: {
+        chart: {
+          label: "組織図",
+          caption:
+            "すべてのプロジェクトを受け持つマスターが1体、プロジェクトごとにキャプテンが1体、その下にボットがいます。ボットごとに別のAIを使え、カードをドラッグして配置を変えられます。",
+          alt: "マスター1体、キャプテン3体、ボット6体が、それぞれ使うAIとともに並ぶ組織図",
+        },
+        chat: {
+          label: "会話",
+          caption:
+            "マスターにしてほしいことを伝えてください。結果は自分の口調で知らせ、承認する計画や作業中のチームは会話の下に表示します。",
+          alt: "クーポンのバグが直ったと知らせるマスターと、承認待ちの計画、作業中のスウォーム",
+        },
+        swarm: {
+          label: "ライブスウォーム",
+          caption:
+            "チームが同じフォルダで働きながら、互いに質問して答えます。誰が働き、誰が待ち、誰と話しているかがグラフでわかります。",
+          alt: "キャプテンの下に作るボット3体と確かめるボット2体、そのうち2体のやり取りが見えるスウォームのグラフ",
+        },
+        code: {
+          label: "コード",
+          caption:
+            "エージェントと直接コーディングできます。タスクリストは会話の横にあり、その下にブランチと変更した行数が見えます。",
+          alt: "5段階のうち3つが終わったタスクリストが横に見えるコーディングの会話",
+        },
+        record: {
+          label: "作業記録",
+          caption:
+            "頼んだことが1つのチェックリストにまとまります。どこまで進み、どうなったかを見て、その会話にすぐ戻れます。",
+          alt: "進行中の作業と終わった作業、くわしく開いた1件が見える作業記録",
+        },
+        characters: {
+          label: "キャラクター",
+          caption:
+            "ボットごとに、21種類のフェルトのキャラクターから1つ選べます。作業中と承認待ちで表情が変わります。",
+          alt: "歩く恐竜のプレビューと21種類のキャラクターの選択画面",
+        },
       },
     },
-    pauseMotion: "モーションを一時停止",
-    playMotion: "モーションを再生",
-    providersAria: "Stegoがひとつにまとめるエージェント",
     demo: {
-      title: "上限に達したら、どこへ進みますか?",
-      sub: "Claudeアカウント2つとCodexアカウント1つを接続した例です。",
-      note: "プロバイダー切り替えが不要なら、アカウントプールだけ設定してください。",
+      title: "使用量の上限に達したら?",
+      sub: "Claudeのアカウント2つとCodexのアカウント1つをつないだ例です。",
+      note: "何も設定しなくて大丈夫です。オフにするには、設定 → スレッド → 使用量の上限を開きます。順番を自分で決めたいときは、アカウントプールとフォールバックチェーンを作ってください。",
       playLabel: "再生",
       pauseLabel: "一時停止",
-      activeText: "使用中",
-      waitingText: "待機",
-      exhaustedText: "枯渇",
-      poolLabel: "アカウントプール",
+      activeText: "作業中",
+      waitingText: "待機中",
+      exhaustedText: "上限",
+      poolLabel: "アカウント",
       steps: [
         {
-          label: "Claude Aで開始",
-          title: "いつも同じアカウントに",
+          label: "Claude Aが働く",
+          title: "スレッドは同じアカウントにとどまります",
           caption:
-            "アカウント固定をオンにすると、新しいメッセージは毎回同じアカウントに送られます。",
-          status: "Claude Aに接続中",
+            "新しいメッセージも同じアカウントに送ります。だから、プロバイダーのプロンプトキャッシュを使い続けられます。",
+          status: "Claude Aが作業中",
         },
         {
-          label: "同じプールのClaude Bへ",
-          title: "Claude A が上限に達したら",
+          label: "Claude Aが上限に達したら",
+          title: "Claude Bが同じモデルで続けます",
           caption:
-            "Claude Aの上限がいっぱいになると、同じプールで利用可能なClaude Bを先に選びます。",
-          status: "Claude A枯渇、Claude Bへ切り替え",
+            "まず、同じモデルを使える別の自分のアカウントを探します。それまでのセッションをそのまま続けられることが多くあります。",
+          status: "Claude Aが上限に達し、Claude Bが作業中",
         },
         {
-          label: "設定した場合のみCodexへ",
-          title: "両方のアカウントが上限に達したら会話履歴を引き継ぎます",
+          label: "Claudeのアカウントがすべて上限なら",
+          title: "Codexが会話を読んで引き継ぎます",
           caption:
-            "両方のアカウントが上限に達すると、事前に接続したCodexが会話履歴を引き継ぎ、新しいセッションで続けます。",
-          status: "Codex Aが会話を引き継ぎ",
+            "次のAIはこれまでの会話を文章で受け取り、なぜ移ったかがスレッドに1行で残ります。すべてのアカウントが上限のときは、最初に解除された時点で続きます。",
+          status: "Codex Aが会話を引き継ぎました",
         },
       ],
     },
-    featureEmpty: "検索に一致する機能がありません。",
-    featuresTitle: "Stegoでできること",
-    featuresSub: "よく使うアカウントを接続し、使用量を確認し、別のデバイスで作業を続けましょう。",
-    featureSearchPlaceholder: "機能を検索",
-    features: [
-      {
-        name: "AIプロバイダーアカウントプールと統合モデルピッカー",
-        body: "Claude、Codex、Antigravityの分離アカウントをワンクリックで追加し、プロバイダー別レールとアカウント切替バーで整理。CodeとBotsの両方で推論強度・Fastモード・フォールバックチェーンを統一操作できます。",
-        detail: "プロバイダー統合ピッカー · 推論強度統一 · ローカルagy取り込み",
-      },
-      {
-        name: "作業の引き継ぎ",
-        body: "1つのアカウントが上限に達すると、プールの次のアカウントが引き継ぎます。許可した場合は会話履歴が別プロバイダーの新しいセッションに移ることもできます。",
-        detail: "上限時の自動切替 · フォールバックチェーン設定",
-      },
-      {
-        name: "サイドバー統合ボット & ワンライン /stgswarm",
-        body: "スレッド一覧の上でボットの状態を一目で確認し、チャットから /stgswarm で並列スウォームを即開始。公式CLIを改変せず /stggrill-me・/stgplan・/stgreview コマンドも内蔵しています。",
-        detail: "サイドバー統合ボット · /stgswarm · /stggrill-me · /stgplan · /stgreview",
-      },
-      {
-        name: "使用履歴の分析",
-        body: "Rustスキャナーが会話履歴ファイルを直接読み、使用統計をすばやく更新します。記録されたベンチマークでは5.68–5.82倍高速でした。",
-        detail: "バイト単位で結果が一致",
-      },
-      {
-        name: "ターミナル出力の処理",
-        body: "長いストリーミング中でも、エージェントの出力はインターフェースに届く前にRustデーモンで処理され、アプリの快適さを保ちます。",
-        detail: "メインスレッドCPUを64–79%削減",
-      },
-      {
-        name: "使用量の確認",
-        body: "長い作業を始める前に、アカウントごとの使用量ウィンドウの消費を確認できます。止まってからではなく、事前に分かります。",
-        detail: "アカウントごとの使用量ウィンドウ",
-      },
-      {
-        name: "自分のコンピューターで実行",
-        body: "Stegoはローカルで動くMITライセンスのオープンソースです。Web、デスクトップ、モバイルから操作でき、同じネットワークの他のデバイスからも接続できます。",
-        detail: "MIT · ローカル · LAN · リモート",
-      },
-    ],
-    performanceTitle: "Rust適用前後の比較",
-    performanceSub:
-      "会話履歴の分析、ターミナル出力、使用量集計にかかった時間を同じ条件で比較しました。実際の速さはマシンと作業によって異なります。",
-    performancePillars: [
-      {
-        value: "5.68–5.82×",
-        label: "エンドツーエンドのスキャン高速化",
-        detail: "Claude 142.8→25.1 ms · Codex 182.0→31.3 ms",
-      },
-      {
-        value: "−64–79%",
-        label: "重いターンのメインスレッドCPU",
-        detail: "デーモンインジェスチョン標準有効 · ターミナル表示中央値 398.8→91.0 ms",
-      },
-      {
-        value: "0.07–0.10 ms",
-        label: "クエリあたりの集計演算",
-        detail: "デーモン内部で20–26 msから減少 · 固定IPCコストはこの数値の外にあります",
-      },
-    ],
-    performanceChart: {
-      headlineValue: "91.0 ms",
-      headlineLabel: "ターミナル表示遅延の中央値",
-      note: "同じハーネスで測った前後の値です。低いほど良く、棒の長さは線形です。",
-      notesLabel: "測定方法と注意点",
-      pairLabels: {
-        scanClaude: "スキャン · Claude",
-        scanCodex: "スキャン · Codex",
-        terminal: "ターミナル表示",
-        usage: "使用量集計",
-      },
-      bars: [
-        { label: "スキャン · Claude TS", value: "142.8 ms", ms: "142.8", kind: "before" },
-        { label: "スキャン · Claude Rust", value: "25.1 ms", ms: "25.1", kind: "after" },
-        { label: "スキャン · Codex TS", value: "182.0 ms", ms: "182.0", kind: "before" },
-        { label: "スキャン · Codex Rust", value: "31.3 ms", ms: "31.3", kind: "after" },
-        { label: "ターミナル · legacy", value: "398.8 ms", ms: "398.8", kind: "before" },
-        { label: "ターミナル · daemon", value: "91.0 ms", ms: "91.0", kind: "after" },
-        { label: "使用量 · before", value: "26.4 ms", ms: "26.4", kind: "before" },
-        { label: "使用量 · rollup", value: "0.10 ms", ms: "0.10", kind: "after" },
-      ],
-    },
-    performanceNote:
-      "ベンチマークノート: スキャンはプロバイダー形状の合成コーパス約52 MiBをWindows i7-13700マシンでウォームアップ後3回測定した中央値で、バイト単位の一致を通過する必要がありました。インジェスチョンの数値はheavy-turnとparagraph-burstハーネスからのもので、絶対時間はマシンとワークロードによって異なります。使用量の数値はクエリ全体ではなくデーモン内部の集計演算です。カオスsoakは標準有効化前にプロバイダーごと約150分実行しました。",
-    performanceLinks: {
-      scan: "スキャンベンチマークノート",
-      ingestion: "インジェスチョン測定ノート",
-      usage: "使用量ロールアップノート",
-    },
-    measurement: {
-      measureLabel: "ホットパス",
-      providerLabel: "プロバイダー",
-      beforeLabel: "前",
-      afterLabel: "後",
-      resultLabel: "測定結果",
-      methodLabel: "方法",
-      caveatLabel: "注意点",
-      cases: [
+    features: {
+      title: "Stegoでできること",
+      sub: "それぞれの使い方は、ユーザーガイド(英語)にあります。",
+      guide: "ユーザーガイドを開く",
+      groups: [
         {
-          pillar: "scan",
-          pillarLabel: "スキャン",
-          provider: "claude",
-          providerLabel: "Claude",
-          before: "142.8 ms",
-          after: "25.1 ms",
-          result: "エンドツーエンドで5.68倍短縮",
-          method: "プロダクション形状の使用量スキャン · ウォームアップ後3回の中央値",
-          caveat: "51.8 MiB合成コーパス · Windowsマシン1台",
+          name: "チームで働くボット",
+          items: [
+            {
+              name: "マスターとキャプテン",
+              body: "1体のマスターにしてほしいことを伝えてください。そのプロジェクトのキャプテンが受け取り、下のボットに分けて渡します。",
+            },
+            {
+              name: "ライブスウォーム",
+              body: "1つの目標に向かって、最大16体が同じフォルダで一緒に働きます。掲示板で互いに質問して答え、いつでも割り込めます。",
+            },
+            {
+              name: "記憶と口調",
+              body: "ボットが覚えたいことは、承認してはじめて保存され、あとから取り消せます。知らせは自分の口調で届けます。",
+            },
+          ],
         },
         {
-          pillar: "scan",
-          pillarLabel: "スキャン",
-          provider: "codex",
-          providerLabel: "Codex",
-          before: "182.0 ms",
-          after: "31.3 ms",
-          result: "エンドツーエンドで5.82倍短縮",
-          method: "プロダクション形状の使用量スキャン · ウォームアップ後3回の中央値",
-          caveat: "51.1 MiB合成コーパス · Windowsマシン1台",
+          name: "確かめられる仕事",
+          items: [
+            {
+              name: "作業手順",
+              body: "どのAIも同じ順番で働きます。小さな仕事はすぐに済ませ、それより大きな仕事は目標とタスクを決めてから進めて確かめます。コードを直したあと何も実行しなければ、一度だけ差し戻します。",
+            },
+            {
+              name: "作業記録",
+              body: "頼んだこと、進み具合、結果が1つのチェックリストにまとまります。送ったリンクも、なぜ送ったかと一緒に残ります。",
+            },
+            {
+              name: "作業ルール",
+              body: "「これからは」と言うと、これからもそうするかをカードがたずねます。作業の前にどのくらい質問するかも選べます。",
+            },
+          ],
         },
         {
-          pillar: "ingestion",
-          pillarLabel: "インジェスチョン",
-          provider: "claude",
-          providerLabel: "Claude",
-          before: "raw stdoutがTypeScriptを通過",
-          after: "Rustデーモンが前に位置",
-          result: "メインスレッドCPU 64–79%削減",
-          method: "heavy-turn burst/pacedハーネス · paired run",
-          caveat: "ワークロード形状による範囲 · 絶対CPUはマシンによって異なる",
+          name: "1つのメッセージでもっと",
+          items: [
+            {
+              name: "複数のAIに同時に頼む",
+              body: "誰が何をするかを書いて送ってください。それぞれの仕事は指定したAIが行い、答えは1つにまとまります。",
+            },
+            {
+              name: "画像と短い動画",
+              body: "ページに必要な画像は、Codexで使っているChatGPTのプランで描きます。音のない短い動画は、自分のパソコンで作ります。",
+            },
+            {
+              name: "Stegoのコマンド",
+              body: "/stgswarm、\u200b/stgplan、\u200b/stgreview、\u200b/stggrill-meを、各AIのもとのコマンドと並べて使えます。",
+            },
+          ],
         },
         {
-          pillar: "ingestion",
-          pillarLabel: "インジェスチョン",
-          provider: "codex",
-          providerLabel: "Codex",
-          before: "raw input 1,331.9 MiB",
-          after: "reduced output 655.6 MiB",
-          result: "プロセス間バイト50.78%削減",
-          method: "カオスを含む150.1分のdaemon-front soak",
-          caveat: "semantic fixtureトラフィック · すべてのモデルワークロードを保証しない",
-        },
-        {
-          pillar: "usage",
-          pillarLabel: "使用量集計",
-          provider: "claude",
-          providerLabel: "Claude",
-          before: "20.3 ms",
-          after: "0.07 ms",
-          result: "集計演算をほぼ除去",
-          method: "異なるウィンドウでper-file rollupを再利用",
-          caveat: "デーモン演算のみ · 固定prepare/IPCコストは残る",
-        },
-        {
-          pillar: "usage",
-          pillarLabel: "使用量集計",
-          provider: "codex",
-          providerLabel: "Codex",
-          before: "26.4 ms",
-          after: "0.10 ms",
-          result: "集計演算をほぼ除去",
-          method: "異なるウィンドウでper-file rollupを再利用",
-          caveat: "デーモン演算のみ · 固定prepare/IPCコストは残る",
+          name: "自分のアカウント、自分のパソコン",
+          items: [
+            {
+              name: "始める前に見る使用量",
+              body: "アカウントごとに上限をどこまで使ったかを、止まってからではなく、長い作業を始める前に見られます。",
+            },
+            {
+              name: "別の端末からも",
+              body: "別のパソコンやスマートフォンのブラウザーで、同じスレッドを続けられます。先にネットワークアクセスをオンにしてください。",
+            },
+            {
+              name: "自分のパソコンで動く",
+              body: "コードとメッセージは、自分のパソコンから選んだAIへ直接送られます。StegoはMITライセンスのオープンソースです。",
+            },
+          ],
         },
       ],
     },
-    installTitle: "Stegoをダウンロード",
-    sourceTitle: "ソースから実行",
-    installBody: "OSに合ったインストーラーを入手するか、ソースコードから直接実行してください。",
-    installCommands: [
-      "git clone -c core.longpaths=true https://github.com/KimDaeHyun00/stego.git",
-      "cd stego",
-      "vp i",
-      'vp run dev --home-dir "C:/path/to/.stego-dev-home"',
-    ],
-    installNote:
-      "Windowsのクイックスタート例です。macOSやLinuxでは任意の分離されたStegoホームディレクトリを使ってください。Git、Vite+経由のNodeとpnpm、ネイティブcrate用のRustが必要です。",
-    installReleases: "リリースを追う",
-    installArchitecture: "アーキテクチャを読む",
-    releaseTitle: "デスクトップアプリ",
-    releaseBody: "インストーラーがない環境ではGitHubのリリース一覧が開きます。",
+    performance: {
+      title: "どのくらい速くなったか",
+      sub: "Windows 11のパソコン1台(Intel i7-13700)で、変更の前と後に測った中央値です。作成した会話とリポジトリのコピーを使いました。別のパソコンでは値が変わります。",
+      before: "前",
+      after: "後",
+      legend: "「前」はいつも端まで伸びた棒です。青い棒が短いほど速くなっています。",
+      seconds: "{n}秒",
+      source: "測り方を見る",
+      highlights: {
+        growingAnswer: "ファイルリンクの多い長い回答が伸びるとき、1回の更新ごと",
+        toolServers: "起動の遅いツールサーバーを8つ使うClaudeの会話を再開するとき",
+        savePoint: "変更のないリポジトリが3つあるときの、回答後の保存ポイント",
+      },
+      groups: {
+        app: "アプリの画面",
+        conversations: "長い会話",
+        git: "Git",
+        rust: "Rustに移した部分",
+      },
+      rows: {
+        growingAnswer: {
+          label: "ファイルリンクの多い100 KBの回答が伸びるとき、1回の更新ごと",
+          detail:
+            "実際のメッセージ部品を本番用のReactでビルドし、画面のないブラウザーで測りました。10 KBの回答は6.1 → 1.3 msです。普通の段落はもともと速く、変わりません。",
+        },
+        openConversation: {
+          label: "長い会話を開いて読めるようになるまで",
+          detail:
+            "短い会話は122 → 61 msです。会話の上にマウスを少し置いてから開くと、アプリがもう読み込んでいるので差はありません。",
+        },
+        toolServers: {
+          label: "起動の遅いローカルツールサーバーを8つ使うClaudeの会話を再開するとき",
+          detail:
+            "起動に2秒かかるテスト用サーバーで、最初のリクエストが出るまでを測りました。サーバーが3つ以下のとき、またはプロセッサーが8個より少ないときは変わりません。",
+        },
+        firstVisit: {
+          label: "40 ms離れた別の端末のブラウザーで初めて開くとき",
+          detail:
+            "40 msの遅れがある接続で5回ずつ開きました。同じパソコンでの最初の起動は変わりません。",
+        },
+        afterAnswer: {
+          label: "3,000回やり取りした会話で、回答が終わるたびに行う読み込み",
+          detail:
+            "ディスクから初めて読むときの値です。Windowsがファイルをすでにメモリに置いているときは66 → 3.2 msです。200回の会話では40 → 15 msです。",
+        },
+        beforeWriting: {
+          label: "エージェントが3,000回やり取りした会話に書き込む前の確認",
+          detail:
+            "ディスクから初めて読むときの値です。Windowsがファイルをすでにメモリに置いているときは125 → 2.0 msです。200回の会話では54 → 7.8 msです。",
+        },
+        handOver: {
+          label: "1,000回やり取りした会話を別のアカウントへ渡すための読み込み",
+          detail:
+            "109 MBの会話です。サーバーのメモリは約1 GBから0.37 GBに減りました。最後の30〜50回だけを渡すときは速くなりません。",
+        },
+        savePoint: {
+          label: "回答のあとに残す保存ポイント。変更のないリポジトリが3つあるプロジェクト",
+          detail:
+            "Gitの起動が22回から11回になりました。コミットのない新しいプロジェクトでは2.7 → 0.4秒です。1つの回答が変更をすべて元に戻すと、0.2〜0.4秒長くかかります。",
+        },
+        manyPacks: {
+          label: "同じ処理。Gitのパックファイルが625個たまったリポジトリ",
+          detail:
+            "索引ファイルを1つ足すだけで、パックファイルには触れません。パックが少なければ、短くなる時間も小さくなります。",
+        },
+        changedFiles: {
+          label: "ファイルが35,816個あるリポジトリで、変更したファイルと行数を読む",
+          detail:
+            "ファイルを3つ変更した状態です。230個のリポジトリでは465 → 163 msです。新しいファイルもあるときは、大きいほうで1.5 → 1.0秒です。",
+        },
+        knownRepositories: {
+          label: "すでに知っているリポジトリ8つの再確認",
+          detail:
+            "Gitの起動が24回から0回になりました。Stegoを起動して最初の確認にかかる時間は変わりません。",
+        },
+        claudeHistory: {
+          label: "使用量の画面のためにClaudeの記録52 MiBを読む",
+          detail:
+            "作成した記録を使い、1回の慣らしのあと3回測った中央値です。結果は最後の1バイトまで同じです。",
+        },
+        codexHistory: {
+          label: "同じ処理、Codexの記録",
+          detail:
+            "作成した記録51 MiBを使い、1回の慣らしのあと3回測った中央値です。結果は最後の1バイトまで同じです。",
+        },
+        terminal: {
+          label: "ターミナルの出力が見えるまで",
+          detail: "重い回答を処理するときのメインスレッドのCPU使用も64〜79%減りました。",
+        },
+      },
+    },
+    news: {
+      title: "新着情報",
+      sub: "v0.3のあとに出たすべてのバージョンです。バージョンを選ぶとリリースノートが開きます。",
+      older: "前のバージョンも見る",
+      all: "すべてのリリース",
+    },
+    install: {
+      title: "Stegoをダウンロード",
+      sub: "デスクトップアプリを入手するか、サーバーに1行で入れるか、ソースからビルドしてください。",
+      appTitle: "デスクトップアプリ",
+      appBody: "一度インストールすれば、新しいバージョンはアプリが自分で見つけます。",
+      notes: [
+        "DebianとUbuntuでは.debファイルも使えます。",
+        "Windowsのインストーラーにはまだ署名がないため、開くときに警告が出ることがあります。ファイルが正しいかどうかはSHA256SUMSで確かめられます。",
+        "macOS、ARM、スマートフォン向けのファイルはまだありません。これらではソースからビルドしてください。",
+      ],
+      allFiles: "このバージョンのすべてのファイル",
+      cliTitle: "サーバーとコマンドライン",
+      cliBody:
+        "サーバーで使うときや、デスクトップアプリなしでブラウザーから使うときに入れてください。Nodeもコンパイラも不要です。起動は`stego`、更新は`stego update`です。",
+      cliGuide: "すべてのコマンド(英語)",
+      sourceTitle: "ソースから実行",
+      sourceBody:
+        "ホームフォルダは空のフォルダならどこでもかまいません。Git、Vite+(Nodeとpnpmも用意します)、Rustが必要です。",
+      architecture: "構成を読む",
+      copy: "コピー",
+      copied: "コピーしました",
+      copyFailed: "コピーできません。選択してコピーしてください",
+    },
     download: {
       generic: "Stegoをダウンロード",
       windows: "Windows用ダウンロード",
@@ -310,23 +329,22 @@ export const ja: Messages = {
       viewReleases: "リリースを見る",
       notePending: "GitHubで最新リリースを確認できます。",
       noteDirect: "{version} · 直接ダウンロード",
-      noteFallback: "この端末に合うファイルが見つかりません。リリース一覧をご確認ください。",
-      noteError: "最新リリースを確認できませんでした。GitHub でご確認ください。",
+      noteFallback: "この端末向けのファイルはまだありません。ソースからビルドできます。",
+      noteError: "最新リリースを確認できませんでした。GitHubでご確認ください。",
       directDownload: "ダウンロード",
       releasesPage: "リリースページ",
       unavailable: "リリース一覧を見る",
     },
-    copyCommands: "コマンドをコピー",
-    copiedCommands: "コピーしました",
-    copyFailedCommands: "コピーできません。直接選択してコピーしてください",
-    licenseTitle: "オープンソースとライセンス",
-    licenseParagraphs: [
-      "StegoはMITライセンスで公開されたT3 Codeを基にした独立プロジェクトです。原著作権とライセンス通知を維持し、T3 Tools, Inc.の提携や後援は受けていません。",
-      "MITライセンスはソースコードに適用されます。Stegoの名前とピクセルステゴサウルスはプロジェクトの商標です。",
-    ],
-    licenseSignoff: "Stego maintainers",
-    licenseSignoffRole: "コミュニティフォーク · MITソース",
-    licenseCta: "NOTICE.mdを読む",
-    licenseLicenseCta: "MITライセンスを読む",
+    license: {
+      title: "オープンソースとライセンス",
+      paragraphs: [
+        "StegoはMITライセンスで公開されたT3 Codeを基にした独立プロジェクトです。元の著作権とライセンス表記をそのまま残しており、T3 Tools, Inc.の提携や後援は受けていません。",
+        "MITライセンスはソースコードに適用されます。Stegoの名前とピクセルステゴサウルスはプロジェクトの商標です。",
+      ],
+      signoff: "Stego maintainers",
+      signoffRole: "コミュニティフォーク · MITソース",
+      notice: "NOTICE.mdを読む",
+      mit: "MITライセンスを読む",
+    },
   },
 };

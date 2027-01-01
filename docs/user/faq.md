@@ -77,7 +77,7 @@ Yes—on-device speech on iOS, Android, and macOS 26+ desktop, or via a paired e
 
 ## Does it work on Windows, Mac, and Linux?
 
-The source tree supports Windows, macOS, and Linux server/web use, with desktop and mobile packaging still in progress. Windows users can also run agents inside WSL. There are no published prebuilt platform packages yet; see [Install](./install.md).
+There are ready-made files for Windows x64 and Linux x64, both as a desktop app and as the `stego` command. On macOS and ARM, build Stego from source. Windows users can also run agents inside WSL. See [Install](./install.md).
 
 ## Why is my provider not showing up?
 

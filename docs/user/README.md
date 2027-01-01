@@ -43,7 +43,7 @@ Stego is an open-source control plane for coding agents. It gives the coding age
 
 ### Getting started
 
-- [Install Stego](./install.md) — Source builds, desktop/mobile development surfaces, WSL, and provider setup.
+- [Install Stego](./install.md) — Desktop app, the one-line `stego` command, source builds, WSL, and provider setup.
 - [Welcome page](./welcome-page.md) — First-run setup and importing existing Claude, Codex, and Pi sessions.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
 - [Threads from older Stego versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.
@@ -115,7 +115,7 @@ Stego is an open-source control plane for coding agents. It gives the coding age
 ### Operations, monitoring & admin
 
 - [Running Stego in the background](./background-service.md) — Background user service, `service.env`, Linux OOM protection, and `stego doctor`.
-- [Updating Stego](./updating.md) — Updating source checkouts, providers, and restart continuation.
+- [Updating Stego](./updating.md) — Updating the app, the `stego` command, source checkouts, and providers, and restart continuation.
 - [Usage and limits](./usage.md) — Token/cost tracking, custom model pricing, pooled subscription quotas, CLIProxyAPI hubs, and HTTP quota sources.
 - [Maintenance, power, and diagnostics](./diagnostics.md) — Background activity profiles, keep awake, Diagnostics UI, and `stego trace`.
 - [CLI reference (`stego`)](./cli.md) — Complete overview of `stego` subcommands.
