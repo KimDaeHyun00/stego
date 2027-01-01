@@ -1,11 +1,13 @@
 import * as DateTime from "effect/DateTime";
 import {
   BotId,
+  BotRoutineId,
   BotTaskId,
   EnvironmentId,
   ProjectId,
   ThreadId,
   type Bot,
+  type BotRoutine,
   type BotTask,
   type ScopedThreadRef,
 } from "@stego-dev/contracts";
@@ -61,6 +63,8 @@ vi.mock("~/state/session", async (original) => ({
 vi.mock("./BotAttachments", () => ({
   BotQuestionAttachments: () => null,
 }));
+
+vi.mock("./useServerTimeZone", () => ({ useServerTimeZone: () => null }));
 
 vi.mock("~/state/use-atom-command", () => ({
   useAtomCommand: () => () => Promise.resolve({ _tag: "Success", value: undefined }),
@@ -246,7 +250,11 @@ function makeApprovalProjection(input: {
   };
 }
 
-async function mountConversation(tasks: ReadonlyArray<BotTask>) {
+async function mountConversation(
+  tasks: ReadonlyArray<BotTask>,
+  routines: ReadonlyArray<BotRoutine> = [],
+  roster: ReadonlyArray<Bot> = [],
+) {
   await page.viewport(800, 800);
   const rootRoute = createRootRoute({
     component: () => (
@@ -256,6 +264,10 @@ async function mountConversation(tasks: ReadonlyArray<BotTask>) {
           conversation={buildBotConversation(tasks, [])}
           tasks={tasks}
           environmentId={environmentId}
+          routines={routines}
+          roster={roster}
+          onOpenRoutine={() => {}}
+          onRetry={() => {}}
         />
       </div>
     ),
@@ -597,6 +609,66 @@ describe("BotConversation helpers", () => {
     await using screen = await mountConversation([running]);
 
     await expect.element(screen.getByTestId("approval-action-req-woken")).toBeVisible();
+  });
+});
+
+describe("BotConversation routines", () => {
+  it("shows a routine where a bot set it up, and its runs apart from what the owner said", async () => {
+    state.projections.clear();
+    const docs: Bot = { ...bot, id: BotId.make("bot-docs"), name: "Docs" };
+    const asked = makeTask({ id: BotTaskId.make("asked"), kind: "chat", replyExcerpt: "Done." });
+    const routine: BotRoutine = {
+      id: BotRoutineId.make("trending"),
+      botId,
+      name: "Trending",
+      instruction: "Look at what is trending.",
+      enabled: true,
+      schedule: { type: "interval", everyMs: 3_600_000 },
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      nextRunAt: null,
+      lastRunAt: null,
+      lastRunStatus: "never",
+      lastRunError: null,
+      runCount: 0,
+      changedInTaskId: asked.id,
+      writtenByBot: true,
+    };
+    const run = makeTask({
+      id: BotTaskId.make("run"),
+      ordinal: 2,
+      prompt: routine.instruction,
+      status: "failed",
+      routineId: routine.id,
+    });
+    const turn = (screen: Awaited<ReturnType<typeof mountConversation>>, task: BotTask) =>
+      screen.container.querySelector<HTMLElement>(`[data-bot-task-id="${task.id}"]`)!;
+    {
+      await using screen = await mountConversation(
+        [asked, run],
+        [routine, { ...routine, id: BotRoutineId.make("weekly"), botId: docs.id, name: "Weekly" }],
+        [bot, docs],
+      );
+      const cards = [...turn(screen, asked).querySelectorAll("li")];
+      expect(cards.map((card) => card.textContent)).toEqual([
+        expect.stringMatching(/^TrendingEvery hour/),
+        expect.stringMatching(/^WeeklyDocs · Every hour/),
+      ]);
+      expect(cards.map((card) => card.querySelector('[role="switch"]')?.ariaChecked)).toEqual([
+        "true",
+        "true",
+      ]);
+      expect(turn(screen, run).textContent).toContain(routine.instruction);
+      expect(turn(screen, run).querySelector(".bg-message")).toBeNull();
+      const named = screen.getByRole("button", { name: "Open the routine Trending" });
+      await expect.element(named).toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    }
+    // Without its routine a run could only be repeated as if the owner had said it.
+    await using screen = await mountConversation([asked, run]);
+    expect(turn(screen, run).textContent).toContain("Routine");
+    expect(screen.getByRole("button", { name: "Try again" }).query()).toBeNull();
+    expect(turn(screen, asked).querySelector("li")).toBeNull();
   });
 });
 

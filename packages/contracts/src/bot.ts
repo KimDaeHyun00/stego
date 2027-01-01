@@ -204,6 +204,9 @@ export type BotTaskAttachments = typeof BotTaskAttachments.Type;
 export const BotTaskKind = Schema.Literals(["chat", "task", "review"]);
 export type BotTaskKind = typeof BotTaskKind.Type;
 
+export const BotRoutineId = TrimmedNonEmptyString.pipe(Schema.brand("BotRoutineId"));
+export type BotRoutineId = typeof BotRoutineId.Type;
+
 export const BotTask = Schema.Struct({
   id: BotTaskId,
   botId: BotId,
@@ -256,6 +259,8 @@ export const BotTask = Schema.Struct({
    * of it is left.
    */
   continuesTaskId: Schema.optionalKey(BotTaskId),
+  /** The routine this is a run of: its prompt is a standing instruction, not something just said. */
+  routineId: Schema.optionalKey(BotRoutineId),
   createdAt: IsoDateTime,
   /** When execution actually began — the claim moment, not the enqueue. Null while queued and on rows predating the column. */
   startedAt: Schema.NullOr(IsoDateTime),
@@ -263,13 +268,11 @@ export const BotTask = Schema.Struct({
 });
 export type BotTask = typeof BotTask.Type;
 
-export const BotRoutineId = TrimmedNonEmptyString.pipe(Schema.brand("BotRoutineId"));
-export type BotRoutineId = typeof BotRoutineId.Type;
-
 /**
- * Recurring work an owner schedules for one bot. Firing enqueues the instruction into the bot's
- * own task queue, so a run rides the bot's serial slot, model freeze, and plan gate like any
- * other assigned task. Webhooks stay scheduled-task-only: a routine is time-driven by definition.
+ * Recurring work scheduled for one bot, by its owner or by a bot. Firing enqueues the instruction
+ * into the bot's own task queue, so a run rides the bot's serial slot, model freeze, and plan gate
+ * like any other assigned task. Webhooks stay scheduled-task-only: a routine is time-driven by
+ * definition.
  */
 export const BotRoutineSchedule = Schema.Union([
   Schema.Struct({
@@ -302,6 +305,10 @@ export const BotRoutine = Schema.Struct({
   lastRunStatus: BotRoutineRunStatus,
   lastRunError: Schema.NullOr(Schema.String),
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The turn in which a bot last set this up or changed it, where the chat shows it. */
+  changedInTaskId: Schema.optionalKey(BotTaskId),
+  /** A bot wrote the instruction, so that a run of it never counts as the owner's own words. */
+  writtenByBot: Schema.optionalKey(Schema.Boolean),
 });
 export type BotRoutine = typeof BotRoutine.Type;
 

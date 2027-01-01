@@ -6076,6 +6076,8 @@
   ],
   "99cadc030df0ce1d": "Sugirió algo para guardar",
   "9e6c2bacd699433c": "Intentó sugerir algo para guardar",
+  "bee5ffe174ab7980": "Actualizó las rutinas",
+  "248c5c584d28b549": "Intentó actualizar las rutinas",
   "e0cb838355331a39": [
     [
       "count",
@@ -10414,6 +10416,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó las rutinas",
+        "declined": "Se rechazó comprobar las rutinas",
+        "failed": "No se pudieron comprobar las rutinas",
+        "inProgress": "Comprobando las rutinas",
+        "other": "Comprobando las rutinas",
+        "stopped": "Se dejó de comprobar las rutinas"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualizó las rutinas",
+        "declined": "Se rechazó actualizar las rutinas",
+        "failed": "No se pudieron actualizar las rutinas",
+        "inProgress": "Actualizando las rutinas",
+        "other": "Actualizando las rutinas",
+        "stopped": "Se dejó de actualizar las rutinas"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -10804,6 +10834,8 @@
   "c06b8f2357dcddf1": "Comprobar el trabajo de los bots",
   "501efd52e1ee6a93": "Proponer bots nuevos",
   "56717b15424a50e8": "Sugerir algo para guardar",
+  "52665a38a69a2650": "Comprobar las rutinas",
+  "839544cd3e98f76a": "Actualizar las rutinas",
   "b77bd7bdd63ad5e9": "Iniciar un Swarm",
   "5549d947fd0d0fac": "Publicar en el tablón del Swarm",
   "2ae3aa2e2b0761c0": "Leer el tablón del Swarm",

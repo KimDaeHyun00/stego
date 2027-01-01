@@ -1,4 +1,4 @@
-import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotRoutine, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import {
@@ -17,6 +17,7 @@ import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { DotMatrix } from "../DotMatrix";
 import { InlineButton } from "../ui/button";
 import { BotAvatar } from "./BotAvatar";
+import { BotRoutineSource } from "./BotChatRoutines";
 import {
   exchangeMessageText,
   taskSource,
@@ -186,12 +187,17 @@ function BotReportCard({
   );
 }
 
-/** What the bot was asked: the owner's bubble, a teammate's assignment, or a teammate's report. */
+/**
+ * What started a turn: the owner's bubble, a teammate's assignment or report, or a routine that
+ * came due. Only what the owner said just now wears their color.
+ */
 export function BotOwnerMessage({
   exchange,
   environmentId,
   roster,
   allTasks,
+  routine,
+  onOpenRoutine,
   onPromoteToTask,
   onViewWork,
   onRetrySend,
@@ -202,6 +208,9 @@ export function BotOwnerMessage({
   readonly environmentId: EnvironmentId;
   readonly roster: ReadonlyArray<Bot>;
   readonly allTasks: ReadonlyArray<BotTask>;
+  /** The one this is a run of, while it is there. */
+  readonly routine: BotRoutine | undefined;
+  readonly onOpenRoutine: ((routine: BotRoutine) => void) | undefined;
 } & BotMessageHandlers) {
   const gt = useGT();
   const { task, outgoing } = exchange;
@@ -228,6 +237,9 @@ export function BotOwnerMessage({
       onContextMenu={(event) => openMessageMenu(event)}
     >
       {source === null ? null : <SourceLink source={source} environmentId={environmentId} />}
+      {task?.routineId === undefined ? null : (
+        <BotRoutineSource routine={routine} onOpen={onOpenRoutine} />
+      )}
       <BotMessageAttachments task={task} outgoing={outgoing} environmentId={environmentId} />
       {text.trim() === "" ? null : (
         <div
@@ -235,7 +247,7 @@ export function BotOwnerMessage({
             "max-w-[min(85%,36rem)] min-w-0 origin-bottom-right rounded-2xl rounded-ee-md px-3.5 py-2 text-sm leading-relaxed starting:translate-y-5 starting:scale-90",
             takenBack
               ? "border border-dashed border-muted-foreground/40 text-muted-foreground"
-              : task?.delegatedByTaskId === undefined
+              : task?.delegatedByTaskId === undefined && task?.routineId === undefined
                 ? "bg-message text-message-foreground"
                 : "bg-foreground/6 text-foreground",
             unsent !== null && "opacity-60",

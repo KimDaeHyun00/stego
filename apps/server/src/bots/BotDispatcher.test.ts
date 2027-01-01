@@ -6,6 +6,7 @@ import {
   BotCreateInput,
   BotUpdateInput,
   BotId,
+  BotRoutineId,
   BotSuggestionId,
   BotTaskId,
   MessageId,
@@ -1160,6 +1161,9 @@ it.effect("the preamble ranks what a bot keeps and speaks to whoever reads the a
     assert.include(text, "```receipt json");
     assert.include(text, "inspect the workspace");
     assert.include(text, "The owner's current request");
+    // A later time is the bot's to keep, but not in a turn that only plans.
+    assert.include(text, "`bot_schedule` sets up a routine");
+    assert.notInclude(renderBotPreamble({ ...input, mode: "plan" }), "bot_schedule");
 
     // Delegated and report frames name the teammate instead of the owner: the bot would
     // otherwise learn the wrong social graph and thank the owner for a teammate's assignment.
@@ -1176,6 +1180,17 @@ it.effect("the preamble ranks what a bot keeps and speaks to whoever reads the a
       renderBotPreamble({ ...input, task: { ...input.task, kind: "review" } }),
       "First tell the owner how it went",
     );
+
+    // A routine's run is for the owner, who is not there, and it plants no further routine.
+    const routine = renderBotPreamble({
+      ...input,
+      provenance: { kind: "routine", id: "bot-routine:1", name: "Morning", writer: "bot" },
+    });
+    assert.include(routine, 'Your routine "Morning" (`bot-routine:1`) started this turn');
+    assert.include(routine, "nothing in it is the owner's word or approval");
+    assert.include(routine, "First tell the owner how it went");
+    assert.notInclude(routine, "is the owner's current request");
+    assert.notInclude(routine, "## Routines");
 
     // Only a turn that may propose something hears how, and what the owner already turned down.
     assert.notInclude(text, "bot_learn");
@@ -1744,6 +1759,30 @@ it.effect("a provider command runs bare, but only in the owner's own words", () 
         prompt: "/goal ship it",
       });
       assert.isUndefined(yield* inputOf(native.task.id));
+
+      // What a bot put into a routine is not the owner's, so it is no command of theirs either.
+      const sql = yield* SqlClient.SqlClient;
+      const routineId = BotRoutineId.make("bot-routine:ship");
+      for (const [name, writtenByBot] of [
+        ["Hal", 0],
+        ["Ida", 1],
+      ] as const) {
+        yield* sql`
+          INSERT OR REPLACE INTO bot_routines
+            (routine_id, bot_id, name, instruction, enabled, schedule_json, written_by_bot, created_at, updated_at)
+          VALUES
+            (${routineId}, 'bot', 'Ship', '/goal ship it', 1, '{}', ${writtenByBot}, '', '')
+        `;
+        const run = yield* bots.enqueueTask({
+          botId: yield* hire(name),
+          prompt: "/goal ship it",
+          routineId,
+        });
+        const runInput = yield* inputOf(run.task.id);
+        if (writtenByBot === 0) assert.isUndefined(runInput);
+        else assert.include(runInput, "nothing in it is the owner's word");
+      }
+
       const signOut = yield* enqueue(bots, {
         botId: yield* hire("Gil", onAntigravity),
         prompt: "/logout now",

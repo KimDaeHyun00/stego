@@ -6028,6 +6028,8 @@
   ],
   "99cadc030df0ce1d": "Föreslog något att komma ihåg",
   "9e6c2bacd699433c": "Försökte föreslå något att komma ihåg",
+  "bee5ffe174ab7980": "Uppdaterade rutinerna",
+  "248c5c584d28b549": "Försökte uppdatera rutinerna",
   "e0cb838355331a39": [
     [
       "count",
@@ -10342,6 +10344,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade rutinerna",
+        "declined": "Avböjde att kontrollera rutinerna",
+        "failed": "Kunde inte kontrollera rutinerna",
+        "inProgress": "Kontrollerar rutinerna",
+        "other": "Kontrollerar rutinerna",
+        "stopped": "Slutade kontrollera rutinerna"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade rutinerna",
+        "declined": "Avböjde att uppdatera rutinerna",
+        "failed": "Kunde inte uppdatera rutinerna",
+        "inProgress": "Uppdaterar rutinerna",
+        "other": "Uppdaterar rutinerna",
+        "stopped": "Slutade uppdatera rutinerna"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -10732,6 +10762,8 @@
   "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
   "501efd52e1ee6a93": "Föreslå nya bottar",
   "56717b15424a50e8": "Föreslå något att komma ihåg",
+  "52665a38a69a2650": "Kontrollera rutinerna",
+  "839544cd3e98f76a": "Uppdatera rutinerna",
   "b77bd7bdd63ad5e9": "Starta en swarm",
   "5549d947fd0d0fac": "Skriv på Swarm-tavlan",
   "2ae3aa2e2b0761c0": "Läs Swarm-tavlan",

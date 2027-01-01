@@ -1421,6 +1421,8 @@
   ],
   "99cadc030df0ce1d": "Élément à retenir suggéré",
   "9e6c2bacd699433c": "Tentative de suggestion d’un élément à retenir",
+  "bee5ffe174ab7980": "Routines mises à jour",
+  "248c5c584d28b549": "Tentative de mise à jour des routines",
   "e0cb838355331a39": [
     [
       "count",
@@ -5825,6 +5827,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routines vérifiées",
+        "declined": "Refus de vérifier les routines",
+        "failed": "Impossible de vérifier les routines",
+        "inProgress": "Vérification des routines",
+        "other": "Vérification des routines",
+        "stopped": "Arrêt de la vérification des routines"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routines mises à jour",
+        "declined": "Refus de mettre à jour les routines",
+        "failed": "Impossible de mettre à jour les routines",
+        "inProgress": "Mise à jour des routines",
+        "other": "Mise à jour des routines",
+        "stopped": "Arrêt de la mise à jour des routines"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -6235,6 +6265,8 @@
   "c06b8f2357dcddf1": "Vérifier le travail des bots",
   "501efd52e1ee6a93": "Proposer de nouveaux bots",
   "56717b15424a50e8": "Suggérer un élément à retenir",
+  "52665a38a69a2650": "Vérifier les routines",
+  "839544cd3e98f76a": "Mettre à jour les routines",
   "b77bd7bdd63ad5e9": "Démarrer un Swarm",
   "5549d947fd0d0fac": "Publier sur le tableau du Swarm",
   "2ae3aa2e2b0761c0": "Lire le tableau du Swarm",
@@ -9885,6 +9917,9 @@
   "d443381056a9f613": "Dirige tous vos projets. Vous parlez à un seul bot.",
   "420628fd6f57c528": "Organigramme",
   "03919bf9cf3b76b9": "Faites glisser une carte sur une autre, ou faites un clic droit dessus, pour déplacer un bot.",
+  "5e86ed2338772555": "Routines",
+  "25058ad50d935408": "Routine",
+  "ce20acdd29418dee": ["Ouvrir la routine ", ["name"]],
   "7fac62d6ff31a6b3": [
     "Vous n’êtes pas connecté à ",
     ["host"],
@@ -10006,6 +10041,7 @@
   "3efe9450d1a16066": "Impossible de démarrer un nouveau contexte.",
   "e594d05ee1506071": "Nouveau contexte démarré",
   "a7a269be80880e5b": ["Le prochain message à ", ["bot"], " ouvrira un fil vierge."],
+  "72c34410e07595b7": "Impossible d’exécuter la routine.",
   "967379e24f7b176b": "Activez les workflows pour utiliser Swarm",
   "0b92c30299789863": "Les Swarms s’appuient sur le moteur de workflows en arrière-plan de Stego pour planifier les tâches, exécuter plusieurs agents en parallèle et reprendre entre les étapes. Il est actuellement désactivé sur ce serveur.",
   "c163e3cd422163ee": "Les Swarms s’appuient sur le moteur de workflows en arrière-plan de Stego pour planifier les tâches, exécuter plusieurs agents en parallèle et reprendre entre les étapes. Activez-le dans Paramètres → Labs → Workflows.",
@@ -10443,7 +10479,6 @@
   "dcb200a3781ed48b": "Active",
   "4f7ea0cbd22eaf0e": "Impossible d’enregistrer la routine.",
   "bf501e8ad682bae4": "Impossible de supprimer la routine.",
-  "72c34410e07595b7": "Impossible d’exécuter la routine.",
   "55cc028bbade2a8f": "Exécution mise en file",
   "c822644918042b5b": [["L’instruction est dans la file de ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Décrivez ce que ce bot doit faire.",
@@ -10467,8 +10502,8 @@
   "21d0ab2cb7685f9c": "Pas maintenant",
   "9907874ad7c7f7d3": "La dernière exécution n’a pas démarré",
   "ee29435a561b86a5": "Non planifiée",
-  "0d72d0f07308f553": [["Activer ", ["_gt_1"]]],
   "709d86689f6886fc": "Impossible de mettre à jour la routine.",
+  "0d72d0f07308f553": [["Activer ", ["_gt_1"]]],
   "ae333e1e6cdaba34": "Chargement des routines",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10482,7 +10517,6 @@
   "ee3624f690dee81b": "Exécuter maintenant",
   "4d1c5bb2b01074f8": "Mettre en pause",
   "cce906b01b3a034a": "Reprendre",
-  "5e86ed2338772555": "Routines",
   "099d460c132df3c5": "En pause",
   "00d12a9379981adc": "Terminées",
   "c88f30b05c0106f7": "Qui doit s’en charger ?",

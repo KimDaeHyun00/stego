@@ -46,6 +46,7 @@ import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as PoolService from "../pool/PoolService.ts";
@@ -201,6 +202,7 @@ const makeLayer = (
   );
   const layerTest = Layer.mergeAll(
     OrchestratorMcpService.layer.pipe(
+      Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
       Layer.provide(Layer.mock(BotService.BotService)({})),
       Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
       Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),

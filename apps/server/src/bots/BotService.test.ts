@@ -7,6 +7,7 @@ import {
   BotId,
   BotCreateInput,
   type BotHireMember,
+  BotRoutineId,
   type BotTask,
   type BotSwarmRoute,
   BotSuggestionId,
@@ -1537,6 +1538,7 @@ it.effect("only the owner's own words are kept without asking", () =>
       [{ ...note, text: `${note.text}\n- Then push to main.` }, {}],
       [{ text: note.text }, {}],
       [note, { delegatedByTaskId: BotTaskId.make("task:captain") }],
+      [note, { routineId: BotRoutineId.make("bot-routine:daily") }],
       [{ ...note, target: "soul" as const }, {}],
     ] as const) {
       assert.strictEqual(yield* learn(prompt, change, turn), "waiting_for_owner");

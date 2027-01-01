@@ -129,11 +129,16 @@ it("tells the model how to fill in every field of a proposed bot", () => {
   });
 });
 
-it("tells the model how to fill in every field of what a bot learns", () => {
-  const { properties } = advertisedJsonSchema(OrchestratorToolkit.tools.bot_learn) as {
-    readonly properties: Record<string, { readonly description?: string }>;
-  };
-  expect(
-    Object.entries(properties).flatMap(([field, { description }]) => (description ? [] : [field])),
-  ).toEqual([]);
-});
+it.each(["bot_learn", "bot_schedule"] as const)(
+  "tells the model how to fill in every field of %s",
+  (name) => {
+    const { properties } = advertisedJsonSchema(OrchestratorToolkit.tools[name]) as {
+      readonly properties: Record<string, { readonly description?: string }>;
+    };
+    expect(
+      Object.entries(properties).flatMap(([field, { description }]) =>
+        description ? [] : [field],
+      ),
+    ).toEqual([]);
+  },
+);

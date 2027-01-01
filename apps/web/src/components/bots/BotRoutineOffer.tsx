@@ -52,6 +52,8 @@ export function BotRoutineOffer({
       candidate.botId === bot.id &&
       !candidate.enabled &&
       candidate.lastRunAt === null &&
+      // One that a bot set up has a switch of its own in the chat, and off is the owner's answer.
+      candidate.changedInTaskId === undefined &&
       candidate.schedule.type !== "once" &&
       !answered.includes(candidate.id),
   );

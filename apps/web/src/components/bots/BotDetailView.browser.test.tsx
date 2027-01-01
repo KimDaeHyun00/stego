@@ -1,6 +1,7 @@
 import {
   BotError,
   BotId,
+  BotRoutineId,
   BotSuggestionId,
   BotTaskId,
   EnvironmentId,
@@ -58,6 +59,9 @@ const state = vi.hoisted(() => ({
   updateBot: vi.fn(),
   deleteBot: vi.fn(),
   startSuggestion: vi.fn(),
+  enqueue: vi.fn(),
+  runRoutine: vi.fn(),
+  onRetry: undefined as ((task: BotTask) => void) | undefined,
   tasks: [] as BotTask[],
   suggestions: [] as BotSuggestion[],
   shells: [] as BotWaitShell[],
@@ -101,6 +105,7 @@ vi.mock("~/state/server", async (importOriginal) => {
       deleteBot: command("delete"),
       startMasterSwarm: command("start"),
       startBotSuggestion: command("startSuggestion"),
+      runBotRoutineNow: command("runRoutine"),
       updateSettings: command("updateSettings"),
       configValueAtom: () => ({ atomKey: "config" }),
       providersValueAtom: () => ({ atomKey: "providers" }),
@@ -160,7 +165,11 @@ vi.mock("~/state/use-atom-command", () => ({
             ? (payload: unknown) => state.updateBot(payload)
             : cmd?.atomKey === "delete"
               ? (payload: unknown) => state.deleteBot(payload)
-              : () => Promise.resolve({ _tag: "Success", value: undefined }),
+              : cmd?.atomKey === "enqueue"
+                ? (payload: unknown) => state.enqueue(payload)
+                : cmd?.atomKey === "runRoutine"
+                  ? (payload: unknown) => state.runRoutine(payload)
+                  : () => Promise.resolve({ _tag: "Success", value: undefined }),
 }));
 
 vi.mock("~/state/session", async (importOriginal) => ({
@@ -187,7 +196,10 @@ vi.mock("~/state/environments", () => ({
 }));
 
 vi.mock("./BotConversation", () => ({
-  BotConversation: () => <div data-testid="conversation-stub" />,
+  BotConversation: ({ onRetry }: { readonly onRetry?: typeof state.onRetry }) => {
+    state.onRetry = onRetry;
+    return <div data-testid="conversation-stub" />;
+  },
 }));
 vi.mock("../chat/ChildThreadApprovals", () => ({
   ChildThreadApprovals: ({ threadRef }: { readonly threadRef: ScopedThreadRef }) => (
@@ -319,6 +331,11 @@ function reset() {
   state.updateBot.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   state.deleteBot.mockReset();
   state.startSuggestion.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+  state.enqueue
+    .mockReset()
+    .mockResolvedValue({ _tag: "Success", value: { task: { id: "task-again" } } });
+  state.runRoutine.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+  state.onRetry = undefined;
   state.tasks = [];
   state.suggestions = [];
   state.shells = [];
@@ -536,6 +553,27 @@ describe("BotDetailView requests after a turn", () => {
     state.tasks = [{ ...turn, status: "done" }];
     await using screen = await mountDetail();
     await expect.element(screen.getByTestId("helper-approvals-stub")).toHaveTextContent(threadId);
+  });
+});
+
+describe("BotDetailView trying again", () => {
+  it("starts a routine again as one, and never sends its words as the owner's", async () => {
+    reset();
+    const failed: BotTask = { ...makeWorkTask(), status: "failed" };
+    const routineId = BotRoutineId.make("routine-written-by-a-bot");
+    state.tasks = [failed];
+    await using screen = await mountDetail();
+    await expect.element(screen.getByTestId("conversation-stub")).toBeInTheDocument();
+
+    state.onRetry!({ ...failed, routineId });
+    await expect
+      .poll(() => state.runRoutine.mock.calls)
+      .toEqual([[{ environmentId, input: { id: routineId } }]]);
+    expect(state.enqueue).not.toHaveBeenCalled();
+
+    state.onRetry!(failed);
+    await expect.poll(() => state.enqueue).toHaveBeenCalledOnce();
+    expect(state.runRoutine).toHaveBeenCalledOnce();
   });
 });
 

@@ -1416,6 +1416,8 @@
   ],
   "99cadc030df0ce1d": "Sugirió algo para guardar",
   "9e6c2bacd699433c": "Intentó sugerir algo para guardar",
+  "bee5ffe174ab7980": "Actualizó las rutinas",
+  "248c5c584d28b549": "Intentó actualizar las rutinas",
   "e0cb838355331a39": [
     [
       "count",
@@ -5796,6 +5798,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Comprobó las rutinas",
+        "declined": "Se rechazó comprobar las rutinas",
+        "failed": "No se pudieron comprobar las rutinas",
+        "inProgress": "Comprobando las rutinas",
+        "other": "Comprobando las rutinas",
+        "stopped": "Se dejó de comprobar las rutinas"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Actualizó las rutinas",
+        "declined": "Se rechazó actualizar las rutinas",
+        "failed": "No se pudieron actualizar las rutinas",
+        "inProgress": "Actualizando las rutinas",
+        "other": "Actualizando las rutinas",
+        "stopped": "Se dejó de actualizar las rutinas"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -6206,6 +6236,8 @@
   "c06b8f2357dcddf1": "Comprobar el trabajo de los bots",
   "501efd52e1ee6a93": "Proponer bots nuevos",
   "56717b15424a50e8": "Sugerir algo para guardar",
+  "52665a38a69a2650": "Comprobar las rutinas",
+  "839544cd3e98f76a": "Actualizar las rutinas",
   "b77bd7bdd63ad5e9": "Iniciar un Swarm",
   "5549d947fd0d0fac": "Publicar en el tablón del Swarm",
   "2ae3aa2e2b0761c0": "Leer el tablón del Swarm",
@@ -9827,6 +9859,9 @@
   "d443381056a9f613": "Dirige todos tus proyectos. Solo hablas con un bot.",
   "420628fd6f57c528": "Organigrama",
   "03919bf9cf3b76b9": "Arrastra una tarjeta sobre otra, o haz clic derecho en ella, para mover un bot.",
+  "5e86ed2338772555": "Rutinas",
+  "25058ad50d935408": "Rutina",
+  "ce20acdd29418dee": ["Abrir la rutina ", ["name"]],
   "7fac62d6ff31a6b3": [
     "No has iniciado sesión en ",
     ["host"],
@@ -9943,6 +9978,7 @@
   "3efe9450d1a16066": "No se pudo iniciar un contexto limpio.",
   "e594d05ee1506071": "Contexto limpio iniciado",
   "a7a269be80880e5b": ["El próximo mensaje para ", ["bot"], " abrirá un hilo nuevo."],
+  "72c34410e07595b7": "No se pudo ejecutar la rutina.",
   "967379e24f7b176b": "Activa los flujos de trabajo para usar Swarm",
   "0b92c30299789863": "Los Swarms usan el motor de flujos de trabajo en segundo plano de Stego para planificar tareas, ejecutar varios agentes en paralelo y reanudar entre pasos. Actualmente está desactivado en este servidor.",
   "c163e3cd422163ee": "Los Swarms usan el motor de flujos de trabajo en segundo plano de Stego para planificar tareas, ejecutar varios agentes en paralelo y reanudar entre pasos. Actívalo en Configuración → Labs → Flujos de trabajo.",
@@ -10366,7 +10402,6 @@
   "dcb200a3781ed48b": "Activa",
   "4f7ea0cbd22eaf0e": "No se pudo guardar la rutina.",
   "bf501e8ad682bae4": "No se pudo eliminar la rutina.",
-  "72c34410e07595b7": "No se pudo ejecutar la rutina.",
   "55cc028bbade2a8f": "Ejecución en cola",
   "c822644918042b5b": [["La instrucción está en la cola de ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Describe qué debe hacer este bot.",
@@ -10390,8 +10425,8 @@
   "21d0ab2cb7685f9c": "Ahora no",
   "9907874ad7c7f7d3": "La última ejecución no empezó",
   "ee29435a561b86a5": "No programada",
-  "0d72d0f07308f553": [["Activar ", ["_gt_1"]]],
   "709d86689f6886fc": "No se pudo actualizar la rutina.",
+  "0d72d0f07308f553": [["Activar ", ["_gt_1"]]],
   "ae333e1e6cdaba34": "Cargando rutinas",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10405,7 +10440,6 @@
   "ee3624f690dee81b": "Ejecutar ahora",
   "4d1c5bb2b01074f8": "Pausar",
   "cce906b01b3a034a": "Reanudar",
-  "5e86ed2338772555": "Rutinas",
   "099d460c132df3c5": "En pausa",
   "00d12a9379981adc": "Finalizadas",
   "c88f30b05c0106f7": "¿Quién debería hacerlo?",

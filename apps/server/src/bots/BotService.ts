@@ -7,6 +7,7 @@ import {
   BOT_CHARACTER_HUES,
   BOT_LOOK_AROUND_DEFAULT,
   BotId,
+  type BotRoutine,
   type BotRoutineId,
   type BotSwarmRoute,
   BotSwarmRoutes,
@@ -71,7 +72,13 @@ import { foldSqlUsageRow, summarizeBotUsage } from "./botUsage.ts";
 import { summarizeBotUsageBoard, type BoardTaskRow, type BoardTurnRow } from "./botUsageBoard.ts";
 import { attributeTurnsToTasks, type TaskUsageTurnRow } from "./botTaskUsage.ts";
 import type { RateTable } from "../usage/usagePricing.ts";
-import { BOT_ROUTINE_COLUMNS, decodeBotRoutineRow, type BotRoutineRow } from "./botRoutineRow.ts";
+import {
+  BOT_ROUTINE_COLUMNS,
+  decodeBotRoutineRow,
+  routineOfTask,
+  routineTaskPrefix,
+  type BotRoutineRow,
+} from "./botRoutineRow.ts";
 import {
   BOT_SUGGESTION_COLUMNS,
   BotHireJson,
@@ -146,6 +153,8 @@ export class BotService extends Context.Service<
     ) => Effect.Effect<BotUsageBoardResult, BotError>;
     /** What waits for the owner's word. */
     readonly listSuggestions: () => Effect.Effect<ReadonlyArray<BotSuggestion>, BotError>;
+    /** The routines of every bot, the oldest first. */
+    readonly listRoutines: () => Effect.Effect<ReadonlyArray<BotRoutine>, BotError>;
     /**
      * The owner's word on a suggestion. Starting an idea queues its ask, and starting a request for
      * new bots makes all of them or none. The bot that asked for them goes on with `message` either
@@ -363,8 +372,6 @@ const assignmentOf = (task: BotTask): BotTaskId | null =>
 const sameConversation = (bot: Bot, one: BotTask, other: BotTask): boolean =>
   assignmentOf(one) === assignmentOf(other) && (bot.role === "chief" || one.kind === other.kind);
 
-export const routineTaskPrefix = (id: BotRoutineId) => `bot-task:${id}:`;
-
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
@@ -464,6 +471,7 @@ const make = Effect.gen(function* () {
         reviewRound: row.review_round,
         ...(row.review_for_task_id === null ? {} : { reviewForTaskId: row.review_for_task_id }),
         ...(row.continues_task_id === null ? {} : { continuesTaskId: row.continues_task_id }),
+        ...routineOfTask(row.task_id),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -1987,7 +1995,7 @@ const make = Effect.gen(function* () {
 
   // Routines live in the snapshot because every surface that shows a bot also shows its
   // schedule; the pulse invalidation already covers writes from BotRoutineService.
-  const listRoutineRows = Effect.fn("BotService.listRoutineRows")(function* () {
+  const listRoutines = Effect.fn("BotService.listRoutines")(function* () {
     const rows = yield* sql<BotRoutineRow>`
       SELECT ${sql.literal(BOT_ROUTINE_COLUMNS)}
       FROM bot_routines
@@ -2092,7 +2100,7 @@ const make = Effect.gen(function* () {
           }
           revision = current;
           const rest = yield* Effect.all({
-            routines: listRoutineRows(),
+            routines: listRoutines(),
             suggestions: listSuggestionRows(),
             learned: listLearnedRows(),
             skills: listSkills(),
@@ -2321,6 +2329,7 @@ const make = Effect.gen(function* () {
     listTasks,
     enqueueTask,
     listSuggestions: listSuggestionRows,
+    listRoutines,
     decideSuggestion,
     requestHire,
     learn: knowledge.propose,

@@ -43,6 +43,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -128,7 +129,13 @@ const layerTools = Layer.mergeAll(
   Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(layerLaunches),
-  Layer.provide(Layer.mergeAll(NodeCrypto.layer, Layer.mock(BotService.BotService)({}))),
+  Layer.provide(
+    Layer.mergeAll(
+      NodeCrypto.layer,
+      Layer.mock(BotRoutineService.BotRoutineService)({}),
+      Layer.mock(BotService.BotService)({}),
+    ),
+  ),
   Layer.provide(
     Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
   ),

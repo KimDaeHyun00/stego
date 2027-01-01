@@ -11,12 +11,13 @@ import {
   AuthSettingsWriteScope,
   resolveEffectiveAutoCompactWindow,
   type Bot,
+  type BotRoutine,
   type BotRoutineId,
   type BotTask,
   type EnvironmentId,
 } from "@stego-dev/contracts";
 import { workspaceRelativeFilePath } from "@stego-dev/shared/path";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { SettingsIcon, WaypointsIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -127,6 +128,13 @@ import {
 import { useBotDelivery } from "./useBotDelivery";
 import { useBotProjectName } from "./useBotProjectName";
 import { useBotProviders } from "./useBotProviders";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** The routine that a bot's settings open on, when the chat of another bot leads there. */
+    botRoutineId?: BotRoutineId;
+  }
+}
 
 function readRememberedSwarmBaseRef(environmentId: string, botId: string): string {
   try {
@@ -272,6 +280,7 @@ export function BotDetailView({
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
+  const router = useRouter();
   const search = useKeptPageSearch("/_chat/bots");
   const selectedTaskId = search.task ?? null;
   const openPanel = search.panel ?? null;
@@ -309,7 +318,9 @@ export function BotDetailView({
     if (search.action === undefined) return;
     void navigate({ to: "/bots", search: { ...search, action: undefined }, replace: true });
   }, [navigate, search]);
-  const [selectedRoutineId, setSelectedRoutineId] = useState<BotRoutineId | null>(null);
+  const [selectedRoutineId, setSelectedRoutineId] = useState<BotRoutineId | null>(
+    () => router.state.location.state.botRoutineId ?? null,
+  );
   const [selectedFile, setSelectedFile] = useState<BotFileKey | null>(null);
   const headerWorkButtonRef = useRef<HTMLButtonElement | null>(null);
   const workPanelOpenerRef = useRef<HTMLButtonElement | null>(null);
@@ -366,6 +377,10 @@ export function BotDetailView({
   });
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "enable workflows",
+    reportFailure: false,
+  });
+  const runRoutineNow = useAtomCommand(serverEnvironment.runBotRoutineNow, {
+    label: "bot routine run again",
     reportFailure: false,
   });
   const startMasterSwarm = useAtomCommand(serverEnvironment.startMasterSwarm, {
@@ -507,6 +522,14 @@ export function BotDetailView({
     setSelectedRoutineId(id);
     setSelectedFile(null);
     navigateToSettings();
+  };
+  const openRoutine = (routine: BotRoutine) => {
+    if (routine.botId === bot.id) return openRoutineSettings(routine.id);
+    void navigate({
+      to: "/bots",
+      search: { environment: environmentId, bot: routine.botId, settings: true },
+      state: { botRoutineId: routine.id },
+    });
   };
   const openFileSettings = (file: BotFileKey) => {
     setSelectedRoutineId(null);
@@ -1061,6 +1084,12 @@ ${starter}`,
       description: gt`The next message to ${{ bot: bot.name }} will open a clean thread.`,
     });
   };
+  /** A routine runs again as one: what a bot wrote there must not turn into the owner's words. */
+  const tryAgain = async (task: BotTask) => {
+    if (task.routineId === undefined) return delivery.askAgain(task);
+    const result = await runRoutineNow({ environmentId, input: { id: task.routineId } });
+    reportBotActionFailure(result, gt`Could not run the routine.`);
+  };
   const renderPlan = (task: BotTask) => (
     <BotPlanCard
       task={task}
@@ -1221,6 +1250,7 @@ ${starter}`,
                 activity={activity}
                 roster={tasksQuery.data?.bots ?? []}
                 allTasks={tasksQuery.data?.tasks ?? []}
+                routines={tasksQuery.data?.routines ?? []}
                 selectedTaskId={selectedTaskId}
                 canReply={canReply}
                 onReply={(task) => {
@@ -1228,7 +1258,7 @@ ${starter}`,
                   if (openPanel !== null) closePanel();
                   focusComposer();
                 }}
-                onRetry={canWrite ? delivery.askAgain : undefined}
+                onRetry={canWrite ? (task) => void tryAgain(task) : undefined}
                 onStop={canOperate ? stop : undefined}
                 stoppingTaskId={interruptingId ?? cancellingId}
                 onPromoteToTask={canWrite ? (task) => void promoteToTask(task) : undefined}
@@ -1249,6 +1279,7 @@ ${starter}`,
                 onDiscardUnsent={delivery.discard}
                 renderPlan={renderPlan}
                 renderLearned={renderLearned}
+                onOpenRoutine={openRoutine}
               >
                 <BotConversationIntro bot={bot} />
               </BotConversation>

@@ -6429,6 +6429,8 @@
   ],
   "99cadc030df0ce1d": "Zaproponowano coś do zapamiętania",
   "9e6c2bacd699433c": "Próbowano zaproponować coś do zapamiętania",
+  "bee5ffe174ab7980": "Zaktualizowano rutyny",
+  "248c5c584d28b549": "Próbowano zaktualizować rutyny",
   "e0cb838355331a39": [
     [
       "count",
@@ -11233,6 +11235,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono rutyny",
+        "declined": "Odrzucono sprawdzanie rutyn",
+        "failed": "Nie udało się sprawdzić rutyn",
+        "inProgress": "Sprawdzanie rutyn",
+        "other": "Sprawdzanie rutyn",
+        "stopped": "Zatrzymano sprawdzanie rutyn"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaktualizowano rutyny",
+        "declined": "Odrzucono aktualizowanie rutyn",
+        "failed": "Nie udało się zaktualizować rutyn",
+        "inProgress": "Aktualizowanie rutyn",
+        "other": "Aktualizowanie rutyn",
+        "stopped": "Zatrzymano aktualizowanie rutyn"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -11623,6 +11653,8 @@
   "c06b8f2357dcddf1": "Sprawdź pracę botów",
   "501efd52e1ee6a93": "Zaproponuj nowe boty",
   "56717b15424a50e8": "Zaproponuj coś do zapamiętania",
+  "52665a38a69a2650": "Sprawdź rutyny",
+  "839544cd3e98f76a": "Zaktualizuj rutyny",
   "b77bd7bdd63ad5e9": "Uruchom Swarm",
   "5549d947fd0d0fac": "Dodaj wpis na tablicy Swarm",
   "2ae3aa2e2b0761c0": "Przeczytaj tablicę Swarm",

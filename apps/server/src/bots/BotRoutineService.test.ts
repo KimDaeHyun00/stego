@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId } from "@stego-dev/contracts";
+import { BotTaskId, ProjectId, type BotRoutineUpsertInput } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -135,6 +135,38 @@ it.effect("editing only the name keeps the pending slot instead of pushing it ou
   }).pipe(Effect.provide(serviceLayer)),
 );
 
+it.effect("an instruction stays a bot's words until the owner writes another", () =>
+  Effect.gen(function* () {
+    yield* pinClock;
+    const bot = (yield* createBot).bot;
+    const service = yield* BotRoutineService.BotRoutineService;
+    const first = BotTaskId.make("task:first");
+    const { routine } = yield* service.upsert(
+      {
+        botId: bot.id,
+        name: "Build watch",
+        instruction: "Tell when the build breaks.",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 3_600_000 },
+      },
+      first,
+    );
+    assert.deepEqual([routine.writtenByBot, routine.changedInTaskId], [true, first]);
+    const save = (change: Partial<BotRoutineUpsertInput>, changedIn?: BotTaskId) =>
+      Effect.map(service.upsert({ ...routine, ...change }, changedIn), ({ routine }) => [
+        routine.writtenByBot ?? false,
+        routine.changedInTaskId,
+      ]);
+    assert.deepEqual(yield* save({ name: "Build" }), [true, first]);
+    const instruction = "Tell when the build breaks or gets slow.";
+    assert.deepEqual(yield* save({ instruction }), [false, first]);
+    // Other times are not other words.
+    const second = BotTaskId.make("task:second");
+    const schedule = { type: "interval", everyMs: 7_200_000 } as const;
+    assert.deepEqual(yield* save({ instruction, schedule }, second), [false, second]);
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
 it.effect("disabling clears the due instant and enabling recomputes it", () =>
   Effect.gen(function* () {
     yield* pinClock;
@@ -163,6 +195,7 @@ it.effect("a due fire enqueues the instruction into the bot's own queue", () =>
     assert.strictEqual(tasks.tasks.length, 1);
     assert.strictEqual(tasks.tasks[0]?.prompt, "Summarize what changed overnight.");
     assert.strictEqual(tasks.tasks[0]?.kind, "task");
+    assert.strictEqual(tasks.tasks[0]?.routineId, created.routine.id);
     // The state assertions read through a fresh decode below; a second tick must not re-fire.
     yield* runDue(service);
     const rows = yield* sql<{

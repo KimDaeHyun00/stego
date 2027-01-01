@@ -1617,6 +1617,8 @@
   ],
   "99cadc030df0ce1d": "Zaproponowano coś do zapamiętania",
   "9e6c2bacd699433c": "Próbowano zaproponować coś do zapamiętania",
+  "bee5ffe174ab7980": "Zaktualizowano rutyny",
+  "248c5c584d28b549": "Próbowano zaktualizować rutyny",
   "e0cb838355331a39": [
     [
       "count",
@@ -6525,6 +6527,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono rutyny",
+        "declined": "Odrzucono sprawdzanie rutyn",
+        "failed": "Nie udało się sprawdzić rutyn",
+        "inProgress": "Sprawdzanie rutyn",
+        "other": "Sprawdzanie rutyn",
+        "stopped": "Zatrzymano sprawdzanie rutyn"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaktualizowano rutyny",
+        "declined": "Odrzucono aktualizowanie rutyn",
+        "failed": "Nie udało się zaktualizować rutyn",
+        "inProgress": "Aktualizowanie rutyn",
+        "other": "Aktualizowanie rutyn",
+        "stopped": "Zatrzymano aktualizowanie rutyn"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -6937,6 +6967,8 @@
   "c06b8f2357dcddf1": "Sprawdź pracę botów",
   "501efd52e1ee6a93": "Zaproponuj nowe boty",
   "56717b15424a50e8": "Zaproponuj coś do zapamiętania",
+  "52665a38a69a2650": "Sprawdź rutyny",
+  "839544cd3e98f76a": "Zaktualizuj rutyny",
   "b77bd7bdd63ad5e9": "Uruchom Swarm",
   "5549d947fd0d0fac": "Dodaj wpis na tablicy Swarm",
   "2ae3aa2e2b0761c0": "Przeczytaj tablicę Swarm",
@@ -10798,6 +10830,9 @@
   "d443381056a9f613": "Prowadzi projekty. Rozmawiasz tylko z nim.",
   "420628fd6f57c528": "Schemat organizacyjny",
   "03919bf9cf3b76b9": "Aby przenieść bota, przeciągnij kartę na inną lub kliknij ją prawym przyciskiem myszy.",
+  "5e86ed2338772555": "Rutyny",
+  "25058ad50d935408": "Rutyna",
+  "ce20acdd29418dee": ["Otwórz rutynę ", ["name"]],
   "7fac62d6ff31a6b3": [
     "Nie zalogowano do ",
     ["host"],
@@ -10922,6 +10957,7 @@
   "3efe9450d1a16066": "Nie udało się rozpocząć nowego kontekstu.",
   "e594d05ee1506071": "Rozpoczęto nowy kontekst",
   "a7a269be80880e5b": ["Następna wiadomość do ", ["bot"], " otworzy czysty wątek."],
+  "72c34410e07595b7": "Nie można uruchomić rutyny.",
   "967379e24f7b176b": "Włącz przepływy pracy, aby używać Swarm",
   "0b92c30299789863": "Swarm korzysta z silnika przepływów pracy Stego w tle, aby planować zadania, uruchamiać wielu agentów równolegle i wznawiać kolejne kroki. Na tym serwerze funkcja jest obecnie wyłączona.",
   "c163e3cd422163ee": "Swarm korzysta z silnika przepływów pracy Stego w tle, aby planować zadania, uruchamiać wielu agentów równolegle i wznawiać kolejne kroki. Włącz go w Ustawienia → Eksperymenty → Przepływy pracy.",
@@ -11359,7 +11395,6 @@
   "dcb200a3781ed48b": "Aktywna",
   "4f7ea0cbd22eaf0e": "Nie można zapisać rutyny.",
   "bf501e8ad682bae4": "Nie można usunąć rutyny.",
-  "72c34410e07595b7": "Nie można uruchomić rutyny.",
   "55cc028bbade2a8f": "Uruchomienie w kolejce",
   "c822644918042b5b": [["Instrukcja jest w kolejce bota ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Opisz, co ten bot ma robić.",
@@ -11383,8 +11418,8 @@
   "21d0ab2cb7685f9c": "Nie teraz",
   "9907874ad7c7f7d3": "Ostatnie uruchomienie nie wystartowało",
   "ee29435a561b86a5": "Nie zaplanowano",
-  "0d72d0f07308f553": [["Włącz ", ["_gt_1"]]],
   "709d86689f6886fc": "Nie można zaktualizować rutyny.",
+  "0d72d0f07308f553": [["Włącz ", ["_gt_1"]]],
   "ae333e1e6cdaba34": "Wczytywanie rutyn",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -11398,7 +11433,6 @@
   "ee3624f690dee81b": "Uruchom teraz",
   "4d1c5bb2b01074f8": "Wstrzymaj",
   "cce906b01b3a034a": "Wznów",
-  "5e86ed2338772555": "Rutyny",
   "099d460c132df3c5": "Wstrzymane",
   "00d12a9379981adc": "Zakończone",
   "c88f30b05c0106f7": "Kto ma to zrobić?",

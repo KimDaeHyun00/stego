@@ -1411,6 +1411,8 @@
   ],
   "99cadc030df0ce1d": "Föreslog något att komma ihåg",
   "9e6c2bacd699433c": "Försökte föreslå något att komma ihåg",
+  "bee5ffe174ab7980": "Uppdaterade rutinerna",
+  "248c5c584d28b549": "Försökte uppdatera rutinerna",
   "e0cb838355331a39": [
     [
       "count",
@@ -5767,6 +5769,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade rutinerna",
+        "declined": "Avböjde att kontrollera rutinerna",
+        "failed": "Kunde inte kontrollera rutinerna",
+        "inProgress": "Kontrollerar rutinerna",
+        "other": "Kontrollerar rutinerna",
+        "stopped": "Slutade kontrollera rutinerna"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade rutinerna",
+        "declined": "Avböjde att uppdatera rutinerna",
+        "failed": "Kunde inte uppdatera rutinerna",
+        "inProgress": "Uppdaterar rutinerna",
+        "other": "Uppdaterar rutinerna",
+        "stopped": "Slutade uppdatera rutinerna"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -6177,6 +6207,8 @@
   "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
   "501efd52e1ee6a93": "Föreslå nya bottar",
   "56717b15424a50e8": "Föreslå något att komma ihåg",
+  "52665a38a69a2650": "Kontrollera rutinerna",
+  "839544cd3e98f76a": "Uppdatera rutinerna",
   "b77bd7bdd63ad5e9": "Starta en swarm",
   "5549d947fd0d0fac": "Skriv på Swarm-tavlan",
   "2ae3aa2e2b0761c0": "Läs Swarm-tavlan",
@@ -9775,6 +9807,9 @@
   "d443381056a9f613": "Leder alla projekt. Du pratar bara med en bot.",
   "420628fd6f57c528": "Organisationsschema",
   "03919bf9cf3b76b9": "Dra ett kort till ett annat, eller högerklicka på det, för att flytta en bot.",
+  "5e86ed2338772555": "Rutiner",
+  "25058ad50d935408": "Rutin",
+  "ce20acdd29418dee": ["Öppna rutinen ", ["name"]],
   "7fac62d6ff31a6b3": [
     "Du är inte inloggad på ",
     ["host"],
@@ -9891,6 +9926,7 @@
   "3efe9450d1a16066": "Kunde inte starta en ny kontext.",
   "e594d05ee1506071": "Ny kontext startad",
   "a7a269be80880e5b": ["Nästa meddelande till ", ["bot"], " öppnar en ren tråd."],
+  "72c34410e07595b7": "Kunde inte köra rutinen.",
   "967379e24f7b176b": "Aktivera arbetsflöden för att använda Swarm",
   "0b92c30299789863": "Swarms använder Stegos bakgrundsmotor för arbetsflöden för att planera uppgifter, köra flera agenter parallellt och återuppta mellan steg. Den är för närvarande avstängd för den här servern.",
   "c163e3cd422163ee": "Swarms använder Stegos bakgrundsmotor för arbetsflöden för att planera uppgifter, köra flera agenter parallellt och återuppta mellan steg. Aktivera den i Inställningar → Labs → Arbetsflöden.",
@@ -10311,7 +10347,6 @@
   "dcb200a3781ed48b": "Aktiv",
   "4f7ea0cbd22eaf0e": "Kunde inte spara rutinen.",
   "bf501e8ad682bae4": "Kunde inte ta bort rutinen.",
-  "72c34410e07595b7": "Kunde inte köra rutinen.",
   "55cc028bbade2a8f": "Körning köad",
   "c822644918042b5b": [["Instruktionen ligger i kön för ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Beskriv vad den här boten ska göra.",
@@ -10335,8 +10370,8 @@
   "21d0ab2cb7685f9c": "Inte nu",
   "9907874ad7c7f7d3": "Senaste körningen startade inte",
   "ee29435a561b86a5": "Inte schemalagd",
-  "0d72d0f07308f553": [["Aktivera ", ["_gt_1"]]],
   "709d86689f6886fc": "Kunde inte uppdatera rutinen.",
+  "0d72d0f07308f553": [["Aktivera ", ["_gt_1"]]],
   "ae333e1e6cdaba34": "Läser in rutiner",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10350,7 +10385,6 @@
   "ee3624f690dee81b": "Kör nu",
   "4d1c5bb2b01074f8": "Pausa",
   "cce906b01b3a034a": "Återuppta",
-  "5e86ed2338772555": "Rutiner",
   "099d460c132df3c5": "Pausad",
   "00d12a9379981adc": "Avslutade",
   "c88f30b05c0106f7": "Vem ska göra det?",

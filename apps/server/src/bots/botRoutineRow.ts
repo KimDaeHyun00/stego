@@ -1,7 +1,7 @@
 // Row shape and decode for bot_routines, shared by BotRoutineService (writes) and BotService
 // (subscription snapshots) so the two never drift on what a stored routine means. The snapshot
 // reader cannot depend on the routine service — the service depends on it for enqueueing.
-import { BotError, BotRoutine } from "@stego-dev/contracts";
+import { BotError, BotRoutine, type BotRoutineId } from "@stego-dev/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -17,6 +17,8 @@ export interface BotRoutineRow {
   readonly last_run_status: string;
   readonly last_run_error: string | null;
   readonly run_count: number;
+  readonly changed_in_task_id: string | null;
+  readonly written_by_bot: number;
   readonly created_at: string;
   readonly updated_at: string;
 }
@@ -33,9 +35,23 @@ export const BOT_ROUTINE_COLUMNS = `
   last_run_status,
   last_run_error,
   run_count,
+  changed_in_task_id,
+  written_by_bot,
   created_at,
   updated_at
 `;
+
+/** A routine's runs carry its id in their own, which is how the next one finds them. */
+export const routineTaskPrefix = (id: BotRoutineId) => `bot-task:${id}:`;
+
+/**
+ * The routine a task is a run of, as the field of a task that leaves out what is not there. Read
+ * from the id because the column `routine_id` is empty for runs from before it was added.
+ */
+export const routineOfTask = (taskId: string): { readonly routineId?: string } => {
+  const routineId = /^bot-task:(bot-routine:[^:]+):/.exec(taskId)?.[1];
+  return routineId === undefined ? {} : { routineId };
+};
 
 const decodeRoutine = Schema.decodeUnknownEffect(BotRoutine);
 const RoutineScheduleJson = Schema.fromJsonString(BotRoutine.fields.schedule);
@@ -59,6 +75,8 @@ export const decodeBotRoutineRow = Effect.fnUntraced(
       lastRunStatus: row.last_run_status,
       lastRunError: row.last_run_error,
       runCount: row.run_count,
+      ...(row.changed_in_task_id === null ? {} : { changedInTaskId: row.changed_in_task_id }),
+      ...(row.written_by_bot === 0 ? {} : { writtenByBot: true }),
     });
   },
   (effect, _row) =>

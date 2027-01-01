@@ -74,9 +74,31 @@ export function useRoutineStatus(): (
   };
 }
 
-function RoutineCard({
+/** Switches a routine on or off, and says so when that did not work. */
+export function useRoutineToggle(
+  environmentId: EnvironmentId,
+): (routine: BotRoutine, enabled: boolean) => Promise<void> {
+  const gt = useGT();
+  const setEnabled = useAtomCommand(serverEnvironment.setBotRoutineEnabled, {
+    label: "bot routine set enabled",
+    reportFailure: false,
+  });
+  return async ({ id }, enabled) => {
+    const result = await setEnabled({ environmentId, input: { id, enabled } });
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not update the routine.`,
+      description: error instanceof Error ? error.message : undefined,
+    });
+  };
+}
+
+export function RoutineCard({
   environmentId,
   routine,
+  owner,
   nowMs,
   disabled,
   onOpen,
@@ -84,6 +106,8 @@ function RoutineCard({
 }: {
   readonly environmentId: EnvironmentId;
   readonly routine: BotRoutine;
+  /** The bot that runs it, where the place does not say so. */
+  readonly owner?: Bot | undefined;
   readonly nowMs: number;
   readonly disabled: boolean;
   readonly onOpen: () => void;
@@ -116,7 +140,14 @@ function RoutineCard({
           >
             {routine.name}
           </span>
-          <span className="truncate text-xs leading-4.5 text-muted-foreground">{scheduleText}</span>
+          <span className="flex min-w-0 items-center gap-1 text-xs leading-4.5 text-muted-foreground">
+            {owner === undefined ? null : (
+              <BotAvatar hue={owner.avatarHue} still className="size-4" />
+            )}
+            <span className="truncate">
+              {owner === undefined ? scheduleText : `${owner.name} · ${scheduleText}`}
+            </span>
+          </span>
           <span
             className={cn(
               "truncate text-xs leading-4.5",
@@ -156,10 +187,7 @@ export function BotRoutinesListPage({
   const gt = useGT();
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
   const query = useEnvironmentQuery(serverEnvironment.botsLive({ environmentId, input: {} }));
-  const setEnabledCommand = useAtomCommand(serverEnvironment.setBotRoutineEnabled, {
-    label: "bot routine set enabled",
-    reportFailure: false,
-  });
+  const toggle = useRoutineToggle(environmentId);
   const routines = routineAgenda(
     (query.data?.routines ?? [])
       .filter((routine) => routine.botId === bot.id)
@@ -167,20 +195,6 @@ export function BotRoutinesListPage({
     nowMs,
   ).flatMap((group) => group.items.map((item) => item.routine));
   const attachListMotion = useListMotion(routines.map((routine) => routine.id).join());
-
-  const toggle = async (routine: BotRoutine, enabled: boolean) => {
-    const result = await setEnabledCommand({
-      environmentId,
-      input: { id: routine.id, enabled },
-    });
-    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-    const error = squashAtomCommandFailure(result);
-    toastManager.add({
-      type: "error",
-      title: gt`Could not update the routine.`,
-      description: error instanceof Error ? error.message : undefined,
-    });
-  };
 
   return (
     <div

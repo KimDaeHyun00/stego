@@ -89,11 +89,12 @@ that the bot's provider runs, `BotDispatcher` stores nothing, so the bare text g
   files. Codex reads no commands itself: Stego carries out `/goal` and `/compact` for it, and only
   without files, so nothing else counts there. `/logout` never counts, because in a thread it takes the
   right to manage providers, which the bot methods do not ask for.
-- Only the owner's own words qualify, and a routine's instruction counts as such. A planning turn, a
-  review or its revision, an answer to a question, work another bot assigned, and a result that climbs
-  back are always wrapped, so a provider that reads commands only at the start of a prompt runs none of
-  them. Antigravity looks for commands in the whole prompt, so the dispatcher also breaks up a `/logout`
-  that opens a wrapped message; any other command in wrapped text can still start there.
+- Only the owner's own words qualify, and so does the instruction of a [routine](#routines) the owner
+  wrote. A planning turn, a review or its revision, an answer to a question, a routine a bot wrote, work
+  another bot assigned, and a result that climbs back are always wrapped, so a provider that reads
+  commands only at the start of a prompt runs none of them. Antigravity looks for commands in the whole
+  prompt, so the dispatcher also breaks up a `/logout` that opens a wrapped message; any other command in
+  wrapped text can still start there.
 - A turn under the plan gate has to return a plan, which a native command never does, so the composer
   sends such a command as chat.
 - The same module decides whose a name is. Everything Stego adds starts with `/stg` and any other name is
@@ -123,10 +124,9 @@ never sees it. Teammates cannot call it, which is what keeps the depth at three.
   proposals open.
 - A typed "yes" applies the stored proposal by its id (`approve`), never a text the agent writes again.
   The server accepts it only for the bot's own proposal and in a turn that was queued after the card, and
-  refuses it in a report, a review and a turn that another bot assigned. It cannot check that the owner's
-  words were a yes, and it cannot tell a routine's turn from one the owner wrote. What the owner changed
-  on the card exists only there until they approve there, so the card says so as soon as something is
-  changed.
+  refuses it in a report, a review, the run of a routine and a turn that another bot assigned. It cannot
+  check that the owner's words were a yes. What the owner changed on the card exists only there until they
+  approve there, so the card says so as soon as something is changed.
 - How to choose an AI and how to write a SOUL.md stands in the descriptions of the fields `target` and
   `soul`, where the agent reads it while it fills them in. A description on a schema that trims its text
   never reaches an agent, so these fields put it on the text before the trimming (`describedText`), and
@@ -171,7 +171,8 @@ them only through `bot_learn`.
 - `bot_learn` makes a card, whatever the agent says. The one exception is a memory note with `ownerAsked`
   whose every line stands in the message its owner wrote for this turn: it is saved at once and goes by
   its own words. A quote beside the note would prove nothing, because a page can fool a bot into giving
-  one. Assignments, reports and work started from a suggestion are not the owner's words.
+  one. Assignments, reports, the runs of routines and work started from a suggestion are not the owner's
+  words.
 - Neither saving a change nor taking it back queues a turn: the next preamble carries the new text. The
   row keeps the text that went and the text that came, so undo makes the same change backwards and
   refuses when the file has moved on.
@@ -195,6 +196,37 @@ in the sidebar. The number on the inbox does count it.
   which asks first, does.
 - Clients show Skills and What it learned only with the `botLearning` capability. Without it, the pages
   for `SOUL.md` and `MEMORY.md` say that the bot can edit them itself, because on such a server it does.
+
+## Routines
+
+A routine is an instruction to one bot and the times it comes back, a row of `bot_routines`. The owner
+sets one up in the bot's settings, and a bot with `bot_schedule`. When its time comes,
+[`BotRoutineService`](../../apps/server/src/bots/BotRoutineService.ts) queues the instruction as a task of
+that bot.
+
+- `bot_schedule` counts at once. There is no card to approve, because the owner has just asked for it in
+  words, and a card would send them to a button for what the bot can do. The way back is the switch in
+  the chat, or a word to the bot.
+- A bot sets up routines for itself and for the bots it leads (`botLeads`), which is narrower than whom it
+  reaches. A run answers the owner in the chat of the bot that runs it. Before the words of one bot become
+  the work of another, `requireNoWiderAccess` compares their MCP servers, as for `bot_send`.
+- Every run is a whole turn on the owner's account. So `bot_schedule` stops at `MAX_BOT_ROUTINES` for one
+  bot and at five minutes between two runs. The run of a routine can change or remove routines but never
+  adds one, or one request could multiply by itself. None of this limits what the owner sets up by hand.
+- `written_by_bot` says whose words the instruction is, and changes only together with the text: an owner
+  who moves the time of a routine has not written it. What a bot wrote must never come back as the word of
+  the owner. So "Try again" under a failed run starts the routine again instead of sending its text, and
+  is gone once the routine is. A run whose text is no longer that of its routine, because it was rewritten
+  or removed while the run waited, counts as nobody's words.
+- `changed_in_task_id` is the turn in which a bot last set a routine up or changed it. The chat shows the
+  routine under that turn and nowhere else
+  ([`BotChatRoutines`](../../apps/web/src/components/bots/BotChatRoutines.tsx)), so it has one card, and
+  the card always says how things stand now.
+- A run carries the id of its routine in its own task id, and `routineOfTask` reads it from there.
+- `schedule_task` does not bind to a bot's own chat. A scheduled run has no task there, so the chat would
+  not show what came of it.
+- Both tools say times in words, with the weekday and the time zone, and `bot_routines` says what time it
+  is. A model that works out a weekday by itself often gets it wrong.
 
 ## Moving bots
 

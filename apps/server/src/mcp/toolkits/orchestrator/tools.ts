@@ -5,6 +5,10 @@ import {
   OrchestratorMcpBotLearnResult,
   OrchestratorMcpBotListInput,
   OrchestratorMcpBotListResult,
+  OrchestratorMcpBotRoutinesInput,
+  OrchestratorMcpBotRoutinesResult,
+  OrchestratorMcpBotScheduleInput,
+  OrchestratorMcpBotScheduleResult,
   OrchestratorMcpBotSendInput,
   OrchestratorMcpBotSendResult,
   OrchestratorMcpBotTasksInput,
@@ -213,6 +217,35 @@ const BotLearnTool = Tool.make("bot_learn", {
   .annotate(Tool.Title, "Suggest something to keep")
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+const BotRoutinesTool = Tool.make("bot_routines", {
+  description:
+    "List your routines and those of the bots you lead: instruction, times, next run. Also tells what time it is here.",
+  parameters: OrchestratorMcpBotRoutinesInput,
+  success: OrchestratorMcpBotRoutinesResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List routines")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+const BotScheduleTool = Tool.make("bot_schedule", {
+  description:
+    "Set up, change, pause or remove a routine: an instruction that starts a turn of yours by itself, again and again or once at a later time. It counts at once, without a card or a button. Every run starts new work in your queue and ends with a message to the owner in this chat.",
+  parameters: OrchestratorMcpBotScheduleInput,
+  success: OrchestratorMcpBotScheduleResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Set up a routine")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
 const WorkflowStopTool = Tool.make("stego_workflow_stop", {
@@ -475,6 +508,8 @@ export const OrchestratorToolkit = Toolkit.make(
   BotTasksTool,
   BotCreateTool,
   BotLearnTool,
+  BotRoutinesTool,
+  BotScheduleTool,
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,
