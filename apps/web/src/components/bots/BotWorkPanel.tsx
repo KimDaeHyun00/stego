@@ -60,7 +60,10 @@ export function BotWorkPanel({
   const closeLabel = gt`Close work panel`;
   return (
     <div
-      className="bot-tone @container flex min-h-0 min-w-0 flex-1 flex-col bg-card text-card-foreground"
+      className={cn(
+        "bot-tone @container flex min-h-0 min-w-0 flex-1 flex-col",
+        !inline && "bg-card text-card-foreground",
+      )}
       style={botToneStyle(bot.avatarHue)}
     >
       <header

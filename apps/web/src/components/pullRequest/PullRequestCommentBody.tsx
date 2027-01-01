@@ -30,7 +30,11 @@ export function PullRequestCommentBody({
       <div
         ref={clip}
         id={id}
-        className={cn("relative", !expanded && "max-h-[240px] overflow-hidden")}
+        className={cn(
+          "relative",
+          !expanded && "max-h-[240px] overflow-hidden",
+          !expanded && overflowing && "mask-b-from-80%",
+        )}
         onFocusCapture={() => setExpanded(true)}
       >
         <div
@@ -43,12 +47,6 @@ export function PullRequestCommentBody({
         >
           <PullRequestMarkdown {...props} />
         </div>
-        {overflowing && !expanded ? (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-background to-transparent"
-          />
-        ) : null}
       </div>
       {overflowing ? (
         <Button

@@ -65,6 +65,14 @@ them, so a feature names one only for a frame of its own.
   takes a translucent tint; only what has to cover something takes the opaque `bg-sidebar`.
 - Nothing begins at the line where the sidebar and the page meet, or the line would show. A page's
   header has no fill of its own there, and a picture comes up from the line with a mask.
+- The right panel belongs to that sheet too. Beside a chat or a bot's page it is a pane of its own,
+  joined by one hairline. On a page without other panes, such as the issues, it is part of the page.
+- Headers, rows, lists and trees in the panel lie straight on the glass, because a fill of their own
+  would begin at the hairline. Only code, a terminal and a web page are a solid canvas, which fills its
+  whole scroller, the scrollbar's strip included.
+- A heading that content runs under takes `sticky-heading`. It covers only while it is stuck, and then
+  looks like the pane around it. Content that is cut off fades with a mask (`mask-b-from-*`), because a
+  gradient to `--background` would show on the glass.
 
 ## Start pages
 
